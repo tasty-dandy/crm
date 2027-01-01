@@ -863,6 +863,11 @@ pub fn upgrade(state: &mut SettingsState) {
         ] {
             field.entry(column).or_insert(Value::Null);
         }
+        let usual = match field["type"] == "text" {
+            true => "single_line".into(),
+            false => Value::Null,
+        };
+        field.entry("format").or_insert(usual);
     }
     for row in state.get_mut(REFERENCE).into_iter().flatten() {
         if let Some(reference) = row.as_object_mut() {

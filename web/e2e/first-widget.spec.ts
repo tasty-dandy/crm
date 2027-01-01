@@ -70,4 +70,21 @@ test("the first widget of a module is made from its page", async ({ browser }) =
   const module = page.getByLabel("Module", { exact: true });
   await expect(module.locator("option:checked")).toHaveText("Ventes");
   await expect(page.getByRole("link", { name: "Suivi", exact: true }).first()).toBeVisible();
+
+  // Its column, then the direction in which it goes.
+  await page.getByRole("radio", { name: "Tableau", exact: true }).click();
+  await button(page, "Continuer").click();
+  await gridOf(page).getByRole("radio", { name: "Opportunité", exact: true }).check();
+  await button(page, "Continuer").click();
+  const sort = gridOf(page).getByLabel("Tri", { exact: true });
+  await expect(gridOf(page).getByText("Par « Nom ».", { exact: false })).toBeVisible(SLOW);
+  await sort.selectOption("Responsable");
+  const direction = gridOf(page).getByLabel("Sens", { exact: true });
+  await expect(direction.locator("option")).toHaveText(["De A à Z", "De Z à A"]);
+  await direction.selectOption("De Z à A");
+  await sort.selectOption("Ajouté le");
+  await expect(direction.locator("option:checked")).toHaveText("Du plus ancien au plus récent");
+  await page.screenshot({ path: "test-results/widget-sort.png" });
+  await sort.selectOption("Ordre habituel");
+  await expect(direction).toHaveCount(0);
 });

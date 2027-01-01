@@ -3,7 +3,8 @@ import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, ownName } from "../../i18n/names.ts";
-import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Loading } from "../../ui/controls.tsx";
+import { missingScreen } from "../../ui/outdated.tsx";
 import { objectsOf } from "../schemas/objects/model.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
@@ -13,18 +14,14 @@ import { useApplicationEvents } from "./queries.ts";
 
 /** They only come when someone looks at the events. */
 const load = () => import("./EventPage.tsx");
-/** The program may have changed since this page was opened. */
-const failed = (error: unknown) => ({
-  default: () => <LoadFailure error={error} retry={() => location.reload()} />,
-});
 const List = lazy(() =>
-  import("./EventsPage.tsx").then((page) => ({ default: page.EventList }), failed),
+  import("./EventsPage.tsx").then((page) => ({ default: page.EventList }), missingScreen),
 );
-const New = lazy(() => load().then((page) => ({ default: page.NewEvent }), failed));
-const Edit = lazy(() => load().then((page) => ({ default: page.EditEvent }), failed));
+const New = lazy(() => load().then((page) => ({ default: page.NewEvent }), missingScreen));
+const Edit = lazy(() => load().then((page) => ({ default: page.EditEvent }), missingScreen));
 
 const OneDate = lazy(() =>
-  import("./DateRules.tsx").then((page) => ({ default: page.OneDateRule }), failed),
+  import("./DateRules.tsx").then((page) => ({ default: page.OneDateRule }), missingScreen),
 );
 
 const shown = (Page: ComponentType) => (

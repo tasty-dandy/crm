@@ -11,6 +11,24 @@ const schemas: Texts["schemas"] = {
     link: "Verknüpfung mit einem Objekt",
     object: "Feldgruppe",
   },
+  format: "Format",
+  formats: {
+    single_line: "Eine Zeile",
+    multiline: "Mehrere Zeilen",
+    mermaid: "Mermaid-Diagramm",
+  },
+  formatHelp: {
+    single_line: "Ein Feld mit einer Zeile.",
+    multiline: "Ein großes Feld über die ganze Breite.",
+    mermaid: "Der Text des Diagramms wird eingegeben, das Diagramm erscheint darunter über die ganze Breite.",
+  },
+  diagram: "Diagramm",
+  diagramOf: (name: string) => `Diagramm: ${name}`,
+  diagramExample: "Beispiel: flowchart LR, dann in einer neuen Zeile A[Angebot] --> B[Auftrag]",
+  /** `line`: where to look, if it is known. */
+  notDrawn: (line: number | null): string =>
+    line === null ? "Dieses Diagramm kann nicht gezeichnet werden." : `Dieses Diagramm kann nicht gezeichnet werden: Prüfen Sie Zeile ${line}.`,
+  keptAnyway: "Der Text bleibt unverändert erhalten.",
 
   groupDeletedToo: "Die Felder dieser Gruppe werden ebenfalls gelöscht.",
 

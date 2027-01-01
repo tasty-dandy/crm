@@ -93,6 +93,8 @@ export default {
   movedOnScreen: (name: string, place: number, count: number) =>
     `« ${name} » : place ${number(place)} sur ${number(count)} sur la fiche.`,
   noFurther: "Impossible d'aller plus loin.",
+  rename: "Renommer",
+  dragHelp: "Glisser pour déplacer",
   renameHelp: "Double-clic pour renommer",
   widthOf: (name: string) => `Largeur de « ${name} »`,
   addWidgetTo: (name: string) => `Ajouter un widget dans « ${name} »`,
@@ -152,23 +154,27 @@ export default {
   met: (count: number, total: number) => `${number(count)} sur ${number(total)}.`,
   sort: "Tri",
   usualOrder: "Ordre habituel",
+  usualOrderHelp: (name: string) => `Par « ${name} ». Choisissez une colonne pour changer.`,
+  direction: "Sens",
   /** By kind of information: in one direction, then in the other. */
   orders: {
-    text: [(name: string) => `${name}, de A à Z`, (name: string) => `${name}, de Z à A`],
-    number: [
-      (name: string) => `${name}, du plus petit au plus grand`,
-      (name: string) => `${name}, du plus grand au plus petit`,
-    ],
-    date: [
-      (name: string) => `${name}, du plus ancien au plus récent`,
-      (name: string) => `${name}, du plus récent au plus ancien`,
-    ],
+    text: ["de A à Z", "de Z à A"],
+    number: ["du plus petit au plus grand", "du plus grand au plus petit"],
+    date: ["du plus ancien au plus récent", "du plus récent au plus ancien"],
+    boolean: ["d'abord non", "d'abord oui"],
+    /** As its values are listed. */
+    listed: ["dans l'ordre de la liste", "dans l'ordre inverse de la liste"],
   },
   limit: "Au plus",
   limitHelp: "10 si rien n'est dit, 50 au maximum.",
   onClick: "Au clic",
   openRecord: "Ouvrir la fiche",
   nothing: "Rien",
+  adds: "Bouton d'ajout",
+  addsHelp:
+    "Il crée une fiche, pour qui en a le droit. Sur la fiche d'un autre objet, elle y est reliée tout de suite : il ne se voit que si le widget passe par un lien direct.",
+  addsText: "Texte du bouton",
+  addsExample: "Exemple : Nouveau ticket",
   information: "Informations",
   calculations: "Calculs",
   count: "Nombre de fiches",
@@ -198,7 +204,18 @@ export default {
   hideIt: "Le cacher",
   showIt: "Le montrer",
   supplied: "Fourni par le CRM",
-  suppliedHelp: "Il se déplace et se retire. Il n'a pas d'autre réglage.",
+  suppliedNameHelp: "Sans nom, il garde le sien.",
+  fields: "Champs",
+  fieldsHelp:
+    "« Tous » montre aussi les champs ajoutés plus tard. Ce choix ne vaut que pour cette page.",
+  whichFields: "Montrer",
+  fieldChoices: { all: "Tous", chosen: "Un choix" },
+  chosenFields: "Dans cet ordre",
+  addField: "Ajouter un champ",
+  /** Of a widget that other pages have too. */
+  alsoOn: (pages: string) =>
+    `Il sert aussi ailleurs : ${pages}. Changer son contenu le change partout.`,
+  saveFirst: "Enregistrez pour ouvrir ses réglages dans « Modules ».",
   notSet: "Il reste des réglages à faire.",
   titleNeeded: "Choisissez ce qui sert de titre à chaque ligne.",
   problems: {

@@ -18,7 +18,7 @@ export default {
   backTo: (module: string) => `Vers ${module}`,
   diagramOf: (object: string) => `Diagramme de l'objet ${object}`,
   diagramOfList: (list: string) => `Diagramme de la liste ${list}`,
-  tableHelp: "Flèches haut et bas pour parcourir ses champs.",
+  tableHelp: "Flèches haut et bas pour parcourir ses champs. F2 pour renommer.",
   linkHelp: "Entrée pour voir la liaison.",
   zoomIn: "Agrandir",
   zoomOut: "Réduire",
@@ -113,6 +113,11 @@ export default {
   keptThere: "Elle reste, avec « À changer »",
   open: (name: string) => `Ouvrir ${name}`,
 
+  newFieldName: "Nom du nouveau champ",
+  rename: "Double-cliquez pour renommer",
+  addFieldTo: (table: string) => `Nouveau champ dans « ${table} »`,
+  singularName: "Nom au singulier",
+  englishMissing: "Ajoutez le nom en anglais : il sert à créer la clé.",
   addField: "Ajouter un champ",
   newField: "Nouveau champ",
   createField: "Créer le champ",
@@ -121,6 +126,14 @@ export default {
   fieldDeleted: (name: string) => `Le champ « ${name} » est supprimé.`,
   deleteField: "Supprimer le champ",
   fieldUnused: "Aucune fiche ne l'utilise.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Fond du diagramme",
+    addTable: "Ajouter une table",
+    supplied: "Fourni par le CRM : il ne se supprime pas.",
+    fieldUsed: "Des fiches ont déjà une valeur : ce champ s'archive, il ne se supprime pas.",
+  },
   fieldArchived: "Champ archivé : il n'apparaît plus dans les fiches, mais ses valeurs sont gardées.",
   noField: "Aucun champ pour le moment.",
 

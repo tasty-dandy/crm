@@ -13,6 +13,7 @@ import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import type { Section } from "../../../api/types/Section.ts";
 import type { SectionWidth } from "../../../api/types/SectionWidth.ts";
 import type { SectionTab } from "../../../api/types/SectionTab.ts";
+import { BlockContext } from "../../../core/block.ts";
 import { languageOf, reference, t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { Icon } from "../../../ui/Icon.tsx";
@@ -83,10 +84,13 @@ export function nameOf(element: Element, { data }: Pick<Mode, "data">): string {
     case "widget": {
       const { widget: key } = element.placed;
       const widget = data.widgets.find((one) => one.key === key);
-      return widget ? named(widget.labels) : key;
+      if (!widget) return key;
+      // While its name is being written again.
+      return named(widget.labels) || named(componentOf(data, widget.component).names);
     }
     case "supplied": {
-      const { key } = element.supplied;
+      const { key, labels = {} } = element.supplied;
+      if (named(labels)) return named(labels);
       const names = data.screen.supplied.find((one) => one.key === key)?.names;
       return names ? named(names) : key;
     }
@@ -566,7 +570,7 @@ function SuppliedFrame({ supplied }: { supplied: Supplied }) {
         <Icon name="pen" size={16} />
       </Handle>
       <div inert>
-        {drawn[key]}
+        <BlockContext value={supplied}>{drawn[key]}</BlockContext>
         {/* Only seen when it shows nothing: it must still be there to click on. */}
         <section className="card stack arrange-nothing">
           <h2>{name}</h2>

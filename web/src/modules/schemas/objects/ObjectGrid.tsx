@@ -29,6 +29,7 @@ import {
   OtherError,
   renamed,
   translations,
+  useNamedElsewhere,
 } from "./Grid.tsx";
 import { AddTableButton } from "./LinkedGrid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
@@ -36,6 +37,7 @@ import { addedFields, nativeFields } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
 import { pathTo, pathToModule } from "./place.ts";
+import { followed } from "./plurals.ts";
 import { RemoveButton } from "./Removal.tsx";
 import { SeeArchived } from "./SeeArchived.tsx";
 import { type Arrival, useObject } from "./scope.ts";
@@ -75,7 +77,9 @@ const valuesOf = ({ labels, plurals }: Draft): Record<string, Value> => ({
 
 function changed(draft: Draft, property: string, value: Value): Draft {
   const labels = renamed(draft.labels, property, value);
-  if (labels) return { ...draft, labels };
+  if (labels) {
+    return { ...draft, labels, plurals: followed(draft.plurals, draft.labels, labels) };
+  }
   const plurals = renamed(draft.plurals, property, value, PLURALS);
   return plurals ? { ...draft, plurals } : draft;
 }
@@ -103,6 +107,12 @@ export function ObjectGrid({
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const draft = typed ?? { labels: object.labels, plurals: object.plurals };
+  useNamedElsewhere(object.labels, (labels) =>
+    setTyped((now) => now && { ...now, labels: { ...now.labels, ...labels } }),
+  );
+  useNamedElsewhere(object.plurals, (plurals) =>
+    setTyped((now) => now && { ...now, plurals: { ...now.plurals, ...plurals } }),
+  );
   const save = useSchemaChange(
     (input: Draft) => api("PUT", `/schemas/modules/${module.key}/objects/${object.key}`, input),
     () => {

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { MenuItem } from "../ui/Menu.tsx";
 import type { Point } from "./layout.ts";
 
 /** Colour of the title of a table. */
@@ -11,6 +12,15 @@ export interface TableField {
   detail: string;
   /** Stands out from the others. */
   added?: boolean;
+  /** Without it, its name does not change here. */
+  renaming?: Renaming;
+}
+
+export interface Renaming {
+  /** What is changed, which may not be what is shown. */
+  name: string;
+  /** Of the input, e.g. "Nom au singulier". */
+  label: string;
 }
 
 /** All the texts are already translated. */
@@ -27,6 +37,10 @@ export interface DiagramTable {
   /** Tables of a same column are one above the other, in the order given. */
   column: "left" | "right";
   fields: TableField[];
+  /** As for a field. */
+  renaming?: Renaming;
+  /** Label of its last line, which adds a field. Without it, there is none. */
+  adding?: string;
 }
 
 export interface DiagramLink {
@@ -65,6 +79,19 @@ export interface DiagramTexts {
   focus: string;
   /** Of the button that puts the tables back. */
   tidy: string;
+  /** Of the input for the name of a new field. */
+  fieldName: string;
+  /** Shown on what can be named again. */
+  rename: string;
+}
+
+/** What opens with the right button, or with the key that does the same. */
+export interface DiagramMenu {
+  /** What it is about. */
+  title: string;
+  items: MenuItem[];
+  /** E.g. why something cannot be done. */
+  note?: ReactNode;
 }
 
 /** A table is to be pointed at: until then, nothing else is chosen. */
@@ -88,6 +115,11 @@ export interface DiagramProps {
   onTidy?: () => void;
   /** Another value shows all of it again, in the middle. */
   opening?: string;
+  /** Once a name is typed. Tells whether it is done: otherwise, it is still there to be corrected. */
+  onRename?: (selection: Selection, name: string) => Promise<boolean>;
+  onAdd?: (table: string, name: string) => Promise<boolean>;
+  /** `null`: on the background. Without it, the menu is the one of the browser. */
+  menuOf?: (target: Selection | null) => DiagramMenu;
   /** In a corner. */
   legend?: ReactNode;
   texts: DiagramTexts;

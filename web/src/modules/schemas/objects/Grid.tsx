@@ -220,6 +220,17 @@ export function renamed(
   return { ...labels, [key.slice(prefix.length)]: String(value ?? "") };
 }
 
+/** Names changed in the diagram while others were being typed here: both are kept. */
+export function useNamedElsewhere(labels: Labels, follow: (changed: Labels) => void) {
+  const [known, setKnown] = useState(labels);
+  if (known === labels) return;
+  setKnown(labels);
+  const changed = Object.entries(labels).filter(
+    ([language, name]) => known[language as Language] !== name,
+  );
+  if (changed.length > 0) follow(Object.fromEntries(changed));
+}
+
 /** Only when there are other languages. */
 export const translations = (tenant: TenantAccess) =>
   translationsIn(languagesOf(tenant).slice(1));

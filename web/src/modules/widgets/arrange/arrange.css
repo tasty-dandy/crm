@@ -176,6 +176,18 @@
   background: var(--blue);
   color: #fff;
 }
+/* The page is seen as it will be: the handles only come over what is pointed at, selected or
+   reached by keyboard. Without a pointer that hovers, they stay. */
+.arrange-widget > .arrange-handle,
+.arrange-tool:has(select) {
+  transition: opacity 0.12s;
+}
+@media (hover: hover) {
+  .arrange-widget:not(:hover, :focus-within, .selected) > .arrange-handle,
+  .arrange-frame:not(:hover, :focus-within, .selected) > .arrange-head .arrange-tool:has(select) {
+    opacity: 0;
+  }
+}
 .arrange-slot.dragged {
   opacity: 0.4;
 }

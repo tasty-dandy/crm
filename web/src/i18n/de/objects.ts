@@ -18,7 +18,7 @@ const objects: Texts["objects"] = {
   /** Those that the tenant made. */
   diagramOf: (object) => `Diagramm des Objekts ${object}`,
   diagramOfList: (list) => `Diagramm der Liste ${list}`,
-  tableHelp: "Pfeiltasten nach oben und unten, um die Felder zu durchlaufen.",
+  tableHelp: "Pfeiltasten nach oben und unten, um die Felder zu durchlaufen. F2 zum Umbenennen.",
   linkHelp: "Eingabetaste, um die Verknüpfung zu sehen.",
   zoomIn: "Vergrößern",
   zoomOut: "Verkleinern",
@@ -113,6 +113,11 @@ const objects: Texts["objects"] = {
   keptThere: "Er bleibt, mit „Zu ändern“",
   open: (name) => `${name} öffnen`,
 
+  newFieldName: "Name des neuen Feldes",
+  rename: "Zum Umbenennen doppelklicken",
+  addFieldTo: (table) => `Neues Feld in „${table}“`,
+  singularName: "Name im Singular",
+  englishMissing: "Geben Sie den englischen Namen an: Daraus wird der Schlüssel gebildet.",
   addField: "Feld hinzufügen",
   newField: "Neues Feld",
   createField: "Feld anlegen",
@@ -121,6 +126,14 @@ const objects: Texts["objects"] = {
   fieldDeleted: (name) => `Das Feld „${name}“ wurde gelöscht.`,
   deleteField: "Feld löschen",
   fieldUnused: "Kein Eintrag verwendet es.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Hintergrund des Diagramms",
+    addTable: "Tabelle hinzufügen",
+    supplied: "Vom CRM vorgegeben: Es lässt sich nicht löschen.",
+    fieldUsed: "Einige Einträge haben schon einen Wert: Dieses Feld wird archiviert, nicht gelöscht.",
+  },
   fieldArchived:
     "Archiviertes Feld: Es erscheint nicht mehr in den Einträgen, seine Werte bleiben aber erhalten.",
   noField: "Noch kein Feld.",

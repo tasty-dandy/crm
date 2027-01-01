@@ -8,7 +8,8 @@ import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Loading } from "../../ui/controls.tsx";
+import { missingScreen } from "../../ui/outdated.tsx";
 import { arrangePath } from "./address.ts";
 import { useNames } from "./arrange/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
@@ -19,16 +20,12 @@ import { tellLayout, tellWidget, widgetIn, withArriving } from "./telling.ts";
 /** They only come when someone arranges a screen or builds a widget. */
 const loadArrange = () => import("./arrange/ArrangePage.tsx");
 const loadBuild = () => import("./build/WidgetsPage.tsx");
-/** The program may have changed since this page was opened. */
-const failed = (error: unknown) => ({
-  default: () => <LoadFailure error={error} retry={() => location.reload()} />,
-});
-const Arrange = lazy(() => loadArrange().then((page) => ({ default: page.ArrangePage }), failed));
-const New = lazy(() => loadBuild().then((page) => ({ default: page.NewWidget }), failed));
+const Arrange = lazy(() => loadArrange().then((page) => ({ default: page.ArrangePage }), missingScreen));
+const New = lazy(() => loadBuild().then((page) => ({ default: page.NewWidget }), missingScreen));
 const loadForms = () => import("./forms/FormPage.tsx");
-const NewForm = lazy(() => loadForms().then((page) => ({ default: page.NewForm }), failed));
-const EditForm = lazy(() => loadForms().then((page) => ({ default: page.EditForm }), failed));
-const Edit = lazy(() => loadBuild().then((page) => ({ default: page.EditWidget }), failed));
+const NewForm = lazy(() => loadForms().then((page) => ({ default: page.NewForm }), missingScreen));
+const EditForm = lazy(() => loadForms().then((page) => ({ default: page.EditForm }), missingScreen));
+const Edit = lazy(() => loadBuild().then((page) => ({ default: page.EditWidget }), missingScreen));
 
 const shown = (Page: ComponentType) => (
   <Suspense fallback={<Loading />}>

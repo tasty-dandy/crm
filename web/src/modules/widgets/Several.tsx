@@ -1,6 +1,7 @@
 import { t } from "../../i18n/index.ts";
 import type { Choice, Control } from "../../property-grid/index.ts";
 import { Icon } from "../../ui/Icon.tsx";
+import { useSorting } from "../../ui/sorting.ts";
 
 /** Several things in a property of a grid, in an order that people choose. */
 export function Several<T>({
@@ -27,13 +28,14 @@ export function Several<T>({
 }) {
   const { "aria-labelledby": label, ...tied } = control;
   const codes = list.map(codeOf);
+  const sorting = useSorting(list, onChange, "y");
   const left = offered.filter(({ value }) => !codes.includes(value));
   return (
     <div className="arrange-several">
       {list.length > 0 && (
         <ul aria-labelledby={label}>
           {list.map((one, index) => (
-            <li key={codeOf(one)}>
+            <li key={codeOf(one)} {...sorting(index)} title={t.arrange.dragHelp}>
               <span>{nameOf(one)}</span>
               <Order name={nameOf(one)} {...{ index, list, onChange }} />
             </li>

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Field } from "../../api/types/Field.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
-import { chosen, filledBy, restarted, startWith, typedIn } from "./start.ts";
+import { chosen, filledBy, restarted, startWith, typedIn, withGiven } from "./start.ts";
 
 const property = (key: string, multiple = false): Field => ({
   id: key,
@@ -14,6 +14,7 @@ const property = (key: string, multiple = false): Field => ({
   required: false,
   list: null,
   nested_schema_id: null, target: null,
+  format: null,
   norm: null,
   minimum: null,
   maximum: null, guard: null, search_guard: null,
@@ -58,6 +59,15 @@ describe("a form that starts with a preset", () => {
     expect(restarted(now, start(spain), start(null)).fields).toEqual({
       city: "Vigo",
       country: "FR",
+    });
+  });
+
+  test("never changes what the new row is made for", () => {
+    const given = { door: "A", gone: "x" };
+    const opened = withGiven(start(spain), given, properties, []);
+    expect(opened).toEqual({
+      fields: { city: "", country: "ES" },
+      extended: { door: "A", tags: ["a"] },
     });
   });
 

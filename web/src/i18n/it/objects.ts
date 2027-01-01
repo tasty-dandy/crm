@@ -18,7 +18,7 @@ const objects: Texts["objects"] = {
   /** Those that the tenant made. */
   diagramOf: (object) => `Diagramma dell'oggetto ${object}`,
   diagramOfList: (list) => `Diagramma dell'elenco ${list}`,
-  tableHelp: "Frecce su e giù per scorrere i suoi campi.",
+  tableHelp: "Frecce su e giù per scorrere i suoi campi. F2 per rinominare.",
   linkHelp: "Invio per vedere il collegamento.",
   zoomIn: "Ingrandisci",
   zoomOut: "Riduci",
@@ -113,6 +113,11 @@ const objects: Texts["objects"] = {
   keptThere: "Resta, con «Da cambiare»",
   open: (name) => `Apri ${name}`,
 
+  newFieldName: "Nome del nuovo campo",
+  rename: "Doppio clic per rinominare",
+  addFieldTo: (table) => `Nuovo campo in «${table}»`,
+  singularName: "Nome al singolare",
+  englishMissing: "Aggiunga il nome in inglese: serve a creare la chiave.",
   addField: "Aggiungi un campo",
   newField: "Nuovo campo",
   createField: "Crea il campo",
@@ -121,6 +126,14 @@ const objects: Texts["objects"] = {
   fieldDeleted: (name) => `Il campo «${name}» è stato eliminato.`,
   deleteField: "Elimina il campo",
   fieldUnused: "Nessuna scheda lo usa.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Sfondo del diagramma",
+    addTable: "Aggiungi una tabella",
+    supplied: "Fornito dal CRM: non si può eliminare.",
+    fieldUsed: "Alcune schede hanno già un valore: questo campo si archivia, non si elimina.",
+  },
   fieldArchived: "Campo archiviato: non appare più nelle schede, ma i suoi valori sono conservati.",
   noField: "Nessun campo per ora.",
 

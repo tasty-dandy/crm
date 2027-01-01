@@ -11,7 +11,7 @@ export function SignOutButton({ label = t.core.signOut }: { label?: string }) {
       className="link"
       onClick={() => {
         // Leaves at once; the server closes the session if it can be reached.
-        request("POST", "/auth/logout").catch(() => {});
+        request("POST", "/auth/logout", { keepalive: true }).catch(() => {});
         signOut();
         queryClient.clear();
       }}

@@ -1,4 +1,5 @@
 /** What a widget is, before it is saved or placed: its form, its object, and what it shows. */
+import type { InformationKind } from "../../api/types/InformationKind.ts";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { TextPart } from "../../api/types/TextPart.ts";
 import type { WidgetButton } from "../../api/types/WidgetButton.ts";
@@ -8,6 +9,8 @@ import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import type { WidgetInput } from "../../api/types/WidgetInput.ts";
 import type { WidgetPlace } from "../../api/types/WidgetPlace.ts";
 import type { WidgetPlug } from "../../api/types/WidgetPlug.ts";
+import { t } from "../../i18n/index.ts";
+import { isOwnTarget } from "../schemas/keys.ts";
 import type { Node } from "./tree/paths.ts";
 
 export type Settings = Omit<WidgetInput, "key">;
@@ -29,7 +32,11 @@ function ordered(value: unknown): unknown {
   const entries = Object.entries(value)
     .filter(([key, one]) => !isLeftOut(key, one))
     .map(([key, one]) => [key, ordered(one)] as const)
-    .filter(([, one]) => !(typeof one === "object" && one && Object.keys(one).length === 0));
+    .filter(
+      // A button to add is there even before it has a text.
+      ([key, one]) =>
+        key === "adds" || !(typeof one === "object" && one && Object.keys(one).length === 0),
+    );
   return Object.fromEntries(entries.toSorted(([a], [b]) => (a < b ? -1 : 1)));
 }
 
@@ -44,6 +51,10 @@ export const suits = (place: WidgetPlace, { kind }: WidgetInformation) =>
 
 export const accepts = (place: WidgetPlace, type: "calculation" | "text") =>
   place.accepts.some((one) => one.type === type);
+
+/** Whether a button can make one more of its records. The same on the server. */
+export const canAdd = ({ reading }: WidgetComponent, object: string) =>
+  reading === "many" && isOwnTarget(object);
 
 /** Whether it only means something for a single record. */
 export const needsOne = ({ reading, places }: WidgetComponent) =>
@@ -107,9 +118,16 @@ export function plugOf(code: string): WidgetPlug {
   return { type: "calculation", calculation, ...(key && { of: key }) };
 }
 
-/** Texts, numbers and dates have an order that people expect. The same on the server. */
+/** What has a single value has an order. The same on the server. */
 export const sortable = ({ kind, several, archived }: WidgetInformation) =>
-  !several && !archived && ["text", "number", "date"].includes(kind);
+  !several && !archived && kind !== "rows";
+
+/** Both directions, in words, for a kind of information. */
+export function ordersOf(kind: InformationKind | undefined): readonly string[] {
+  const { orders } = t.arrange;
+  if (kind === "number" || kind === "date" || kind === "boolean") return orders[kind];
+  return kind === "choice" || kind === "list" ? orders.listed : orders.text;
+}
 
 /**
  * The settings that go on meaning something in another component: the places in common. `several`:
@@ -131,7 +149,7 @@ export function reshaped(
     const kept = (definition.places?.[place.key] ?? []).filter(fits(place)).slice(0, place.most);
     return kept.length > 0 ? [[place.key, kept] as const] : [];
   });
-  const { guard, sort, limit, opens, steps, button } = definition;
+  const { guard, sort, limit, opens, adds, steps, button } = definition;
   // It has a guard of its own, that tells why it waits.
   if (to.reading === "button") return { button: button ?? { event: "" } };
   return {
@@ -139,6 +157,7 @@ export function reshaped(
     ...(many && sort && { sort }),
     ...(many && limit && { limit }),
     ...(to.opens && opens && { opens }),
+    ...(many && adds && { adds }),
     ...(to.reading === "steps" && {
       steps: steps ?? { type: "guards" as const, in_order: true, steps: [] },
     }),
@@ -176,6 +195,12 @@ export const MAX_STEPS = 10;
 
 export type Problem = "title" | "event" | "place" | "steps" | "step" | "text";
 
+/** What to say of it, next to its property. */
+export const problemText = (path: string, problem: Problem) =>
+  problem === "place" && path === "definition.places.title"
+    ? t.arrange.titleNeeded
+    : t.arrange.problems[problem];
+
 /** What is missing in a widget, by path on the server. */
 export function problemsOf(
   { labels, definition }: Pick<Settings, "labels" | "definition">,
@@ -192,6 +217,9 @@ export function problemsOf(
         problems[`definition.places.${place.key}[${index}].labels.${own}`] = "text";
       }
     });
+  }
+  if (definition.adds && !definition.adds.labels[own]?.trim()) {
+    problems[`definition.adds.labels.${own}`] = "text";
   }
   if (component.reading === "steps") {
     const { steps } = definition;

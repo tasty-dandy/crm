@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
+import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { tableName } from "../../i18n/names.ts";
@@ -27,10 +28,11 @@ export function Accounts({
   const { path } = useTenant();
   const [open, setOpen] = useState<"add" | { link: LinkShown; removing: boolean } | null>(null);
   const close = () => setOpen(null);
+  const title = useBlockTitle(tableName(ACCOUNTS.name));
   return (
     <section className="card stack">
       <div className="row apart">
-        <h2>{tableName(ACCOUNTS.name)}</h2>
+        <h2>{title}</h2>
         {!frozen && (
           <Button writes locked={locked} onClick={() => setOpen("add")}>
             {t.contacts.addAccount}

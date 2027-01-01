@@ -6,7 +6,8 @@ import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
-import type { DiagramLink, DiagramTable, Selection } from "../../../diagram/index.ts";
+import type { DiagramLink, DiagramTable,
+  DiagramTexts, Selection } from "../../../diagram/index.ts";
 import { culture, languageOf, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import { activeFields } from "../values.ts";
@@ -339,3 +340,19 @@ export function selectionOf(scope: Scope, place: Place): Selection | null {
   const added = addedField(scope, own, id);
   return { kind: "field", table, field: added ? rootOf(scope, added.field).id : id };
 }
+
+/** What the diagram says, besides what is in it. */
+export const diagramTexts = (title: string): DiagramTexts => ({
+  title,
+  tableHelp: t.objects.tableHelp,
+  linkHelp: t.objects.linkHelp,
+  link: t.objects.link,
+  zoomIn: t.objects.zoomIn,
+  zoomOut: t.objects.zoomOut,
+  zoom: t.objects.zoom,
+  fit: t.objects.fit,
+  focus: t.objects.focus,
+  tidy: t.objects.tidy,
+  fieldName: t.objects.newFieldName,
+  rename: t.objects.rename,
+});

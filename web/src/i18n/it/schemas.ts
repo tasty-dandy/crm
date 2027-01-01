@@ -11,6 +11,24 @@ const schemas: Texts["schemas"] = {
     link: "Collegamento a un oggetto",
     object: "Gruppo di campi",
   },
+  format: "Formato",
+  formats: {
+    single_line: "Una riga",
+    multiline: "Più righe",
+    mermaid: "Diagramma Mermaid",
+  },
+  formatHelp: {
+    single_line: "Un campo su una sola riga.",
+    multiline: "Un campo grande, su tutta la larghezza.",
+    mermaid: "Si scrive il testo del diagramma e il diagramma appare sotto, su tutta la larghezza.",
+  },
+  diagram: "Diagramma",
+  diagramOf: (name: string) => `Diagramma: ${name}`,
+  diagramExample: "Esempio: flowchart LR, poi a capo A[Preventivo] --> B[Ordine]",
+  /** `line`: where to look, if it is known. */
+  notDrawn: (line: number | null): string =>
+    line === null ? "Questo diagramma non può essere disegnato." : `Questo diagramma non può essere disegnato: controlli la riga ${line}.`,
+  keptAnyway: "Il testo sarà conservato così com'è.",
 
   groupDeletedToo: "Verranno eliminati anche i campi di questo gruppo.",
 

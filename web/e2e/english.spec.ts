@@ -115,6 +115,60 @@ test("names are proposed in English once the CRM has a key", async ({ browser })
   await page.getByRole("button", { name: "Créer l'objet" }).click();
   await expect(page.getByText("L'objet est créé.")).toBeVisible(SLOW);
 
+  // In the diagram: a field is named in its place, and the rest follows.
+  const table = page.getByRole("group", { name: /^Inconnus/ });
+  const line = (name: string) => table.getByRole("button", { name, exact: false });
+  const plus = table.getByRole("button", { name: "Nouveau champ dans « Inconnus »" });
+  const input = table.getByRole("textbox");
+  await plus.click();
+  await expect(input).toBeFocused();
+  // Just above the line that adds one.
+  const [above, below] = [await input.boundingBox(), await plus.boundingBox()];
+  expect(above!.y).toBeLessThan(below!.y);
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
+  await expect(plus).toBeFocused();
+  await plus.press("Enter");
+  await input.fill("Priorité");
+  await page.screenshot({ path: "test-results/inline-field.png" });
+  await input.press("Enter");
+  await expect(line("Priorité")).toBeVisible(SLOW);
+  await expect(page.getByText("Le champ « Priorité » est créé.")).toBeVisible();
+  await expect(page.locator(".pg").getByText("priority", { exact: true })).toBeVisible();
+  await expect(plus).toBeFocused();
+
+  // A name that cannot be translated goes on in the grid, where nothing typed is lost.
+  await plus.click();
+  await input.fill("Bidule");
+  await input.press("Enter");
+  await expect(typed(page, "Nom")).toHaveValue("Bidule", SLOW);
+  await expect(page.getByText("Ajoutez le nom en anglais", { exact: false })).toBeVisible();
+  await english.fill("Gadget");
+  await page.getByRole("button", { name: "Créer le champ", exact: true }).click();
+  await expect(line("Bidule")).toBeVisible(SLOW);
+
+  // Named again with a double click. The plural of an object follows, and can be corrected.
+  await line("Priorité").dblclick();
+  await expect(input).toHaveValue("Priorité");
+  await input.fill("Urgence");
+  await input.press("Enter");
+  await expect(line("Urgence")).toBeVisible(SLOW);
+  await expect(typed(page, "Nom")).toHaveValue("Urgence");
+  await table.getByRole("button", { name: /^Inconnus/ }).dblclick();
+  await expect(input).toHaveValue("Inconnu");
+  await input.fill("Demande d'aide");
+  // Going elsewhere keeps it too.
+  await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
+  await expect(page.getByRole("group", { name: /^Demandes d'aide/ })).toBeVisible(SLOW);
+  await expect(typed(page, "Au pluriel")).toHaveValue("Demandes d'aide");
+  await typed(page, "Nom").fill("Cheval");
+  await expect(typed(page, "Au pluriel")).toHaveValue("Chevaux");
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  // What the CRM supplies does not change.
+  const whole = page.getByRole("group", { name: /^Chevaux/ });
+  await whole.getByRole("button", { name: "Date de création" }).dblclick();
+  await expect(whole.getByRole("textbox")).toHaveCount(0);
+
   // A company that works in English: both ways, for each name.
   const culture = { culture: "en-GB", cultures: ["en-GB", "fr-FR"] };
   await claire(copy.id, "PUT", "/tenant/cultures", culture);

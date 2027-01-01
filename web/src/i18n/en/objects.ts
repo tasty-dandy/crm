@@ -18,7 +18,7 @@ const objects: Texts["objects"] = {
   /** Those that the tenant made. */
   diagramOf: (object) => `Diagram of the object ${object}`,
   diagramOfList: (list) => `Diagram of the list ${list}`,
-  tableHelp: "Up and down arrows to go through its fields.",
+  tableHelp: "Up and down arrows to go through its fields. F2 to rename.",
   linkHelp: "Enter to see the link.",
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
@@ -113,6 +113,11 @@ const objects: Texts["objects"] = {
   keptThere: "It stays, marked “To change”",
   open: (name) => `Open ${name}`,
 
+  newFieldName: "Name of the new field",
+  rename: "Double-click to rename",
+  addFieldTo: (table) => `New field in “${table}”`,
+  singularName: "Singular name",
+  englishMissing: "Add the name in English: it is used to make the key.",
   addField: "Add a field",
   newField: "New field",
   createField: "Create the field",
@@ -121,6 +126,14 @@ const objects: Texts["objects"] = {
   fieldDeleted: (name) => `The field “${name}” is deleted.`,
   deleteField: "Delete the field",
   fieldUnused: "No record uses it.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Background of the diagram",
+    addTable: "Add a table",
+    supplied: "Supplied by the CRM: it cannot be deleted.",
+    fieldUsed: "Some records already have a value: this field is archived, not deleted.",
+  },
   fieldArchived: "Archived field: it no longer appears in the records, but its values are kept.",
   noField: "No field yet.",
 

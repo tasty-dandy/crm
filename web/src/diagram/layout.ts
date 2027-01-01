@@ -3,7 +3,7 @@ import type { DiagramLink, DiagramTable } from "./types.ts";
 /** Same sizes as in diagram.css. */
 export const WIDTH = 190;
 const TITLE = 34;
-const ROW = 26;
+export const ROW = 26;
 /** Between two anchors: the top left corner of every table is on one. */
 export const GRID = 20;
 /** Room for what is written at the ends of the links. */
@@ -25,7 +25,11 @@ export const anchored = ({ x, y }: Point): Point => ({
 
 export type Side = "left" | "right" | "top" | "bottom";
 
-export const heightOf = ({ fields }: DiagramTable) => TITLE + fields.length * ROW + 2;
+export const heightOf = ({ fields, adding }: DiagramTable) =>
+  TITLE + (fields.length + (adding ? 1 : 0)) * ROW + 2;
+
+/** With the line that adds a field, even for those who do not have it: the tables are at the same place for everyone. */
+const roomFor = ({ fields }: DiagramTable) => TITLE + (fields.length + 1) * ROW + 2;
 
 /** Top left corner of each table, before anyone moves it. */
 export function positionsOf(tables: DiagramTable[]): Map<string, Point> {
@@ -34,7 +38,7 @@ export function positionsOf(tables: DiagramTable[]): Map<string, Point> {
     tables.map((table) => {
       const { column } = table;
       const position = { x: column === "left" ? 0 : WIDTH + BETWEEN_COLUMNS, y: next[column] };
-      next[column] += Math.ceil((heightOf(table) + BETWEEN_TABLES) / GRID) * GRID;
+      next[column] += Math.ceil((roomFor(table) + BETWEEN_TABLES) / GRID) * GRID;
       return [table.key, position];
     }),
   );
@@ -50,7 +54,7 @@ export function startOf(tables: DiagramTable[], places: Record<string, Point> = 
       places[key] ? anchored(places[key]) : position,
     ]),
   );
-  const bottoms = staying.map((table) => start.get(table.key)!.y + heightOf(table));
+  const bottoms = staying.map((table) => start.get(table.key)!.y + roomFor(table));
   const left = Math.min(...[...start.values()].map(({ x }) => x));
   const below = anchored({ x: left, y: Math.max(...bottoms) + BETWEEN_TABLES });
   tables

@@ -646,7 +646,7 @@ async fn each_place_takes_what_suits_it(pool: PgPool) {
         ),
         (
             "list",
-            json!({ "places": named, "sort": { "information": "status" } }),
+            json!({ "places": named, "sort": { "information": "addresses.city" } }),
             is("sort.information", "unsuited_order"),
         ),
         (
@@ -694,16 +694,20 @@ async fn each_place_takes_what_suits_it(pool: PgPool) {
 async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
-    let client = client(&db, &app, "Tenant").await;
+    let (_, client) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let schema = schema(&client).await;
     add_field(&client, &schema, "since", "Client depuis", "date").await;
     add_field(&client, &schema, "size", "Effectif", "number").await;
     add_field(&client, &schema, "origin", "Origine", "text").await;
     let group = account(&client, "Groupe", json!({})).await;
-    for (name, status, since, size, origin) in [
+    let me = client.get("/auth/me").await.1["user"]["id"].clone();
+    // By code it would be Austria, Belgium, then Germany.
+    for (name, status, country, owner, since, size, origin) in [
         (
             "Port",
             "customer",
+            "DE",
+            &Value::Null,
             Some("2024-03-12"),
             Some(5),
             Some("Salon"),
@@ -711,14 +715,17 @@ async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
         (
             "Halles",
             "prospect",
+            "BE",
+            &me,
             Some("2023-09-04"),
             Some(20),
             Some("salon"),
         ),
-        ("Quai", "customer", None, None, None),
+        ("Quai", "customer", "AT", &Value::Null, None, None, None),
     ] {
         let extended = json!({ "since": since, "size": size, "origin": origin });
-        let more = json!({ "status": status, "parent_id": group["id"], "extended": extended });
+        let more = json!({ "status": status, "country": country, "assigned_user_id": owner,
+                           "parent_id": group["id"], "extended": extended });
         account(&client, name, more).await;
     }
     let named = |more: Value| {
@@ -728,6 +735,7 @@ async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
         )
     };
     let by_size = json!({ "sort": { "information": "extended.size", "descending": true } });
+    let by = |key: &str, descending: bool| json!({ "sort": { "information": key, "descending": descending } });
     let grouped =
         |by: &str, value: Value| json!({ "places": { "group": information(by), "value": value } });
     let sum = json!([{ "type": "calculation", "calculation": "sum", "of": "extended.size" }]);
@@ -736,13 +744,25 @@ async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
     for (title, component, definition) in [
         ("noms", "table", named(json!({ "limit": 2 }))),
         ("tailles", "table", named(by_size)),
+        ("etapes", "table", named(by("status", false))),
+        ("pays", "table", named(by("country", false))),
+        ("responsables", "table", named(by("assigned_user_id", true))),
         ("statuts", "bars", grouped("status", count())),
         ("origines", "bars", grouped("extended.origin", sum)),
         ("arrivees", "timeline", timeline),
     ] {
         add(&client, widget(title, component, "account", definition)).await;
     }
-    let titles = ["noms", "tailles", "statuts", "origines", "arrivees"];
+    let titles = [
+        "noms",
+        "tailles",
+        "etapes",
+        "pays",
+        "responsables",
+        "statuts",
+        "origines",
+        "arrivees",
+    ];
     let content: Vec<_> = titles
         .iter()
         .map(|key| placed(key, &["children"]))
@@ -755,6 +775,11 @@ async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
         (vec!["Halles", "Port"], &json!(3))
     );
     assert_eq!(names(&read("tailles").await), ["Halles", "Port", "Quai"]);
+    // What people read makes the order, not the keys.
+    let first = |shown: &Value| names(shown)[0].to_owned();
+    assert_eq!(first(&read("etapes").await), "Halles");
+    assert_eq!(names(&read("pays").await), ["Port", "Quai", "Halles"]);
+    assert_eq!(first(&read("responsables").await), "Halles");
     let shown = rows(&read("statuts").await);
     assert_eq!(shown, [json!(["customer", 2]), json!(["prospect", 1])]);
     // « Salon » and « salon » are the same.
@@ -1513,6 +1538,7 @@ fn a_screen_holds_or_nothing_starts() {
             read: None,
             aside: false,
             past: false,
+            fields: None,
         }
     }
     let refused = |screens: Screens| match Registry::new(modules(screens)) {
