@@ -893,6 +893,7 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Rejouer** reprend un message en erreur comme s'il arrivait : il est comparé de nouveau au contrat (`Module::check_again`), son identifiant est calculé s'il manque ou si son calcul a changé, puis la transaction **du moment** est jouée. Il reste en erreur, et bloquant, jusque-là (`kernel.incoming.replay_at`). S'il échoue encore, il garde la nouvelle raison. S'il réussit, ceux qui attendaient suivent, dans l'ordre.
 - **Abandonner** : il ne sera jamais traité, et les suivants passent. Il reste dans le journal, avec son erreur et le nom de qui l'a fait. Un message en erreur dont le contenu est effacé est abandonné de fait.
 - **Un message déjà traité n'est jamais rejoué.** Si un plus récent de la même fiche est déjà traité (`overtaken`), l'écran demande confirmation : rejouer l'ancien remettrait ses valeurs.
+- **Ce qu'on peut faire** vient du serveur (`BlockageAction`) : « Rejouer », « Rejouer la sélection », « Abandonner ». Un message en train d'être rejoué les refuse (`message_replaying`). Un changement de réglages ne refuse rien : le rejeu attend la fin.
 - L'écran est dans « Réglages › Évènements › Blocages », pour les administrateurs.
 
 **Essayer avec un message** (`trial.rs`)
@@ -956,9 +957,9 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 | `GET /api/events/catalogue/{évènement}` | Le dernier exemple d'un évènement, avec tout ce que reçoit un `Listener`. `null` s'il n'est jamais arrivé |
 | `GET /api/events/failures` | Les évènements mis de côté après trop d'échecs |
 | `POST /api/events/failures/{id}/retry` | En retraiter un, puis ceux du même objet qui attendaient derrière |
-| `GET /api/events/blockages` | Les messages en erreur, du plus ancien au plus récent, avec le nombre de ceux qui attendent derrière. Filtres `service`, `object` et `search` (l'identifiant). Page suivante avec `after` |
+| `GET /api/events/blockages` | Les messages en erreur (`blockages`), du plus ancien au plus récent, avec le nombre de ceux qui attendent derrière et ce qu'on peut faire de chacun (`actions`). `actions` de la page : sur plusieurs à la fois. Filtres `service`, `object` et `search` (l'identifiant). Page suivante avec `after` |
 | `GET /api/events/blockages/summary` | Combien il y en a, avec les services et les objets à proposer dans les filtres |
-| `GET /api/events/blockages/{id}` | Tous les messages de la même file que celui-ci, dans l'ordre d'arrivée, avec leur état |
+| `GET /api/events/blockages/{id}` | Tous les messages de la même file que celui-ci, dans l'ordre d'arrivée, avec leur état. Ceux en erreur ont leurs `actions` |
 | `POST /api/events/blockages/replay` | Rejoue de 1 à 100 messages en erreur (`ids`), et rend ceux qui seront rejoués |
 | `GET /api/events/blockages/progress` | Ce que sont devenus les messages rejoués (`ids`, séparés par des virgules) |
 | `POST /api/events/blockages/{id}/abandon` | Abandonne un message en erreur |

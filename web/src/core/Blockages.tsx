@@ -2,12 +2,17 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import type { Action } from "../api/types/Action.ts";
 import type { Blockage } from "../api/types/Blockage.ts";
+import type { BlockageAction } from "../api/types/BlockageAction.ts";
+import type { BlockagePage } from "../api/types/BlockagePage.ts";
 import type { Replayed } from "../api/types/Replayed.ts";
 import type { ReplayProgress } from "../api/types/ReplayProgress.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
+import { textOf } from "../i18n/messages.ts";
 import { ownName } from "../i18n/names.ts";
+import { number, type Reason } from "../i18n/words.ts";
 import { SearchBox } from "../modules/records/SearchBox.tsx";
 import { useWebhooks } from "../modules/webhooks/queries.ts";
 import { Button, Dialog, ErrorNote, LoadFailure, Loading } from "../ui/controls.tsx";
@@ -41,7 +46,7 @@ export function useServiceName() {
 
 function Blocked() {
   const texts = t.blockages;
-  const { tenant, api } = useTenant();
+  const { tenant, api, perform } = useTenant();
   const key = useBlockageKey();
   const [params, setParams] = useSearchParams();
   const summary = useBlockageSummary().data;
@@ -57,10 +62,10 @@ function Blocked() {
     queryFn: ({ pageParam }) => {
       const page = new URLSearchParams(query);
       if (pageParam) page.set("after", pageParam);
-      return api<Blockage[]>("GET", `/events/blockages?${page}`);
+      return api<BlockagePage>("GET", `/events/blockages?${page}`);
     },
     initialPageParam: null as string | null,
-    getNextPageParam: (page) => (page.length === MAX ? page.at(-1)!.id : null),
+    getNextPageParam: ({ blockages }) => (blockages.length === MAX ? blockages.at(-1)!.id : null),
     refetchOnMount: "always",
     refetchInterval: LOOK_AGAIN,
   });
@@ -70,7 +75,8 @@ function Blocked() {
   const [asked, setAsked] = useState<{ ids: string[]; at: number } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const replay = useAction({
-    mutationFn: (ids: string[]) => api<Replayed>("POST", "/events/blockages/replay", { ids }),
+    mutationFn: ({ action, ids }: { action: Action<BlockageAction>; ids: string[] }) =>
+      perform<Replayed>(action, "POST", "/events/blockages/replay", { ids }),
     onSuccess: async ({ ids }) => {
       // None: someone else did it just before.
       setAsked(ids.length > 0 ? { ids, at: Date.now() } : null);
@@ -123,8 +129,13 @@ function Blocked() {
     );
   };
 
-  const all = blocked.data?.pages.flat();
-  const ready = (all ?? []).filter(({ replaying }) => !replaying);
+  const all = blocked.data?.pages.flatMap(({ blockages }) => blockages);
+  // Of several pages, one where it is possible is enough.
+  const several = (blocked.data?.pages ?? [])
+    .flatMap(({ actions }) => actions)
+    .filter(({ key }) => key === "replay_selected");
+  const selected = several.find(({ off }) => !off) ?? several[0];
+  const ready = (all ?? []).filter(canReplay);
   const offered = ready.slice(0, MAX);
   // One that is done meanwhile is not chosen any more.
   const ids = ready.filter(({ id }) => chosen.has(id)).map(({ id }) => id);
@@ -135,7 +146,7 @@ function Blocked() {
     else next.delete(id);
     setChosen(next);
   };
-  const send = () => replay.mutate(ids);
+  const send = () => selected && replay.mutate({ action: selected, ids });
   const blocking = all?.filter((one) => !isApart(one)) ?? [];
   const apart = all?.filter(isApart) ?? [];
   const told = progress.data;
@@ -196,13 +207,17 @@ function Blocked() {
               />
               {texts.selectAll}
             </label>
-            <Button
-              idle={ids.length === 0}
-              busy={replay.isPending}
-              onClick={() => (overtaken > 0 ? setConfirming(true) : send())}
-            >
-              {texts.replaySelected(ids.length)}
-            </Button>
+            {selected && (
+              <Button
+                idle={selected.off !== null || ids.length === 0}
+                busy={replay.isPending}
+                onClick={() => (overtaken > 0 ? setConfirming(true) : send())}
+              >
+                {ownName(selected.names)}
+                {ids.length > 0 && ` (${number(ids.length)})`}
+              </Button>
+            )}
+            {selected?.off && <span className="muted">{textOf(selected.off as Reason)}</span>}
           </div>
           {blocking.length > 0 && (
             <>
@@ -238,6 +253,8 @@ function Blocked() {
     </>
   );
 }
+
+const canReplay = ({ actions }: Blockage) => actions.some(({ key, off }) => key === "replay" && !off);
 
 function Lines({
   label,
@@ -285,7 +302,7 @@ function Lines({
                         type="checkbox"
                         aria-label={texts.select(name)}
                         checked={chosen.has(one.id)}
-                        disabled={one.replaying || (full && !chosen.has(one.id))}
+                        disabled={!canReplay(one) || (full && !chosen.has(one.id))}
                         onChange={(event) => choose(one.id, event.target.checked)}
                       />
                     </span>

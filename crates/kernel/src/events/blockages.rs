@@ -21,6 +21,7 @@ use super::failures::Known;
 use super::journal::{Journal, Named, Title, WaitsFor, out_of_range};
 use super::queues::{AllExpected, expected, with_expected};
 use super::replaying;
+use crate::actions::Action;
 use crate::culture::Names;
 use crate::http::{Json, Path, Query};
 use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx};
@@ -30,6 +31,75 @@ const MAX_PAGE: usize = 100;
 /// Messages told about the same thing: those still to be done, then the last ones done.
 const MAX_LEFT: i64 = 200;
 const MAX_DONE: i64 = 50;
+
+/// What is changed here. The screens have something to do for each one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub(super) enum BlockageAction {
+    /// One message.
+    Replay,
+    /// Several at once.
+    ReplaySelected,
+    Abandon,
+}
+
+type Told = Action<BlockageAction>;
+
+impl BlockageAction {
+    const fn names(self) -> Names {
+        match self {
+            Self::Replay => Names::new(
+                "Rejouer",
+                "Replay",
+                "Reprocesar",
+                "Erneut verarbeiten",
+                "Rielabora",
+            ),
+            Self::ReplaySelected => Names::new(
+                "Rejouer la sélection",
+                "Replay the selection",
+                "Reprocesar la selección",
+                "Auswahl erneut verarbeiten",
+                "Rielabora la selezione",
+            ),
+            Self::Abandon => Names::new(
+                "Abandonner",
+                "Abandon",
+                "Abandonar",
+                "Verwerfen",
+                "Abbandona",
+            ),
+        }
+    }
+
+    /// `off`: what would refuse it now.
+    fn told(self, off: Option<&Error>) -> Told {
+        Action::new(self, self.names(), off)
+    }
+}
+
+/// What can be done with a message in error. Settings that are being changed refuse
+/// nothing: what is asked for meanwhile is done once it is over.
+fn of_message(replaying: bool) -> Vec<Told> {
+    let off = replaying.then(being_replayed);
+    [BlockageAction::Replay, BlockageAction::Abandon]
+        .map(|action| action.told(off.as_ref()))
+        .into()
+}
+
+/// With several lines: nothing if there is none.
+fn of_lines(replaying: &[bool]) -> Vec<Told> {
+    if replaying.is_empty() {
+        return Vec::new();
+    }
+    let off = replaying.iter().all(|one| *one).then(being_replayed);
+    vec![BlockageAction::ReplaySelected.told(off.as_ref())]
+}
+
+fn being_replayed() -> Error {
+    Error::conflict(Reason::MessageReplaying)
+}
 
 type Knowledge = Extension<Arc<Known>>;
 
@@ -42,6 +112,16 @@ pub(super) struct Filters {
     search: Option<String>,
     /// Id of the last one already read.
     after: Option<Uuid>,
+}
+
+/// A page of what is blocked.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub(super) struct BlockagePage {
+    /// On several of them at once.
+    actions: Vec<Told>,
+    /// The oldest first.
+    blockages: Vec<Blockage>,
 }
 
 /// What is blocked: a message in error, and those that wait for it.
@@ -64,8 +144,7 @@ pub(super) struct Blockage {
     error: IncomingError,
     /// Name of the record that the error is about.
     stuck_on: Option<Title>,
-    /// Someone asked for it again just now.
-    replaying: bool,
+    actions: Vec<Told>,
     /// Messages that wait for it.
     #[ts(type = "number")]
     waiting: i64,
@@ -127,13 +206,12 @@ macro_rules! overtaken {
     };
 }
 
-/// The oldest first.
 pub(super) async fn list(
     State(db): State<Db>,
     Extension(known): Knowledge,
     ctx: Context,
     Query(filters): Query<Filters>,
-) -> Result<Json<Vec<Blockage>>> {
+) -> Result<Json<BlockagePage>> {
     let mut journal = Journal::open(&db, &ctx, &known.catalogue).await?;
     let all = AllExpected::read(&mut journal.company).await?;
     let search = filters.search.filter(|search| !search.trim().is_empty());
@@ -178,7 +256,8 @@ pub(super) async fn list(
         .filter_map(|line| Some((line.event_id, journal.record_of(&line.error)?)))
         .collect();
     let titles = journal.titles(stuck.values().cloned().collect()).await?;
-    let lines = lines.into_iter().map(|line| Blockage {
+    let replaying: Vec<bool> = lines.iter().map(|line| line.replaying).collect();
+    let blockages = lines.into_iter().map(|line| Blockage {
         stuck_on: (stuck.get(&line.event_id)).and_then(|named| titles.get(named).cloned()),
         object_names: names_of(&journal, line.object.as_deref()),
         id: line.event_id,
@@ -190,11 +269,14 @@ pub(super) async fn list(
         identifier: line.identifier,
         personal: line.personal,
         error: line.error.0,
-        replaying: line.replaying,
+        actions: of_message(line.replaying),
         waiting: line.waiting,
         overtaken: line.overtaken,
     });
-    Ok(Json(lines.collect()))
+    Ok(Json(BlockagePage {
+        actions: of_lines(&replaying),
+        blockages: blockages.collect(),
+    }))
 }
 
 fn names_of(journal: &Journal, object: Option<&str>) -> Option<Names> {
@@ -328,6 +410,8 @@ struct QueuedMessage {
     method: Option<String>,
     version: Option<String>,
     state: MessageState,
+    /// Only for one in error.
+    actions: Vec<Told>,
     error: Option<IncomingError>,
     stuck_on: Option<Title>,
     /// The one in error that it waits for.
@@ -515,6 +599,10 @@ pub(super) async fn queue(
                 _ => 0,
             },
             stuck_on: (stuck.get(&one.event_id)).and_then(|named| titles.get(named).cloned()),
+            actions: match one.is_in_error() {
+                true => of_message(one.is_processing),
+                false => Vec::new(),
+            },
             id: one.event_id,
             received_at: one.received_at,
             service_id: one.service_id,
@@ -606,10 +694,25 @@ pub(super) async fn replay(
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let ids = replaying::replay(&mut tx, &input.ids).await?;
     if ids.is_empty() {
-        return Err(Error::conflict(Reason::MessageNotInError));
+        return Err(refused(&mut tx, &input.ids).await?);
     }
     tx.commit().await?;
     Ok(Json(Replayed { ids }))
+}
+
+/// Why nothing can be done with any of these, as their actions tell it.
+async fn refused(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Error> {
+    let replaying: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM kernel.incoming
+                        WHERE event_id = ANY ($1) AND replay_at IS NOT NULL)",
+    )
+    .bind(ids)
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(match replaying {
+        true => being_replayed(),
+        false => Error::conflict(Reason::MessageNotInError),
+    })
 }
 
 pub(super) async fn abandon(
@@ -625,7 +728,7 @@ pub(super) async fn abandon(
                 .fetch_one(tx.conn())
                 .await?;
         return Err(match known {
-            true => Error::conflict(Reason::MessageNotInError),
+            true => refused(&mut tx, &[id]).await?,
             false => Error::NotFound,
         });
     }
@@ -676,6 +779,37 @@ pub(super) async fn progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each action, with the reason when it is not possible.
+    fn told(actions: &[Told]) -> Vec<String> {
+        let tell = |action: &Told| {
+            let off = action.off.as_ref().map(|off| &off["reason"]);
+            format!(
+                "{:?} {}",
+                action.key,
+                off.unwrap_or(&serde_json::Value::Null)
+            )
+        };
+        actions.iter().map(tell).collect()
+    }
+
+    #[test]
+    fn what_is_being_replayed_can_neither_be_replayed_nor_given_up() {
+        assert_eq!(told(&of_message(false)), ["Replay null", "Abandon null"]);
+        let off = [
+            r#"Replay "message_replaying""#,
+            r#"Abandon "message_replaying""#,
+        ];
+        assert_eq!(told(&of_message(true)), off);
+    }
+
+    #[test]
+    fn several_are_replayed_while_one_can_be() {
+        assert!(of_lines(&[]).is_empty());
+        assert_eq!(told(&of_lines(&[true, false])), ["ReplaySelected null"]);
+        let off = [r#"ReplaySelected "message_replaying""#];
+        assert_eq!(told(&of_lines(&[true, true])), off);
+    }
 
     #[test]
     fn a_message_is_in_one_state() {

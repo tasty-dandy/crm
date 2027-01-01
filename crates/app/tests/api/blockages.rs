@@ -112,7 +112,15 @@ impl Two {
 
     async fn list(&self, filter: &str) -> Vec<Value> {
         let all = get(self.client(), &format!("{BLOCKAGES}{filter}")).await;
-        all.as_array().unwrap().clone()
+        all["blockages"].as_array().unwrap().clone()
+    }
+
+    /// What is told of these actions: the key, and why it is not possible.
+    fn told(actions: &Value) -> Vec<(&str, &Value)> {
+        let actions = actions.as_array().unwrap().iter();
+        actions
+            .map(|one| (one["key"].as_str().unwrap(), &one["off"]["reason"]))
+            .collect()
     }
 
     async fn count(&self) -> Value {
@@ -218,7 +226,7 @@ async fn one_without_identifier_keeps_nobody(pool: PgPool) {
 
     // They are shown apart, and can be given up one by one.
     let all = get(recette, BLOCKAGES).await;
-    let all = all.as_array().unwrap();
+    let all = all["blockages"].as_array().unwrap();
     assert_eq!(all.len(), 2, "{all:?}");
     for (line, id) in all.iter().zip([&first, &unknown]) {
         assert_eq!(&line["id"], id);
@@ -261,6 +269,12 @@ async fn what_is_blocked_is_told_by_identifier(pool: PgPool) {
     assert_eq!(line["waiting"], 2);
     assert_eq!(line["error"]["reason"], "step");
     assert_eq!(line["overtaken"], false);
+    let free = [("replay", &Value::Null), ("abandon", &Value::Null)];
+    assert_eq!(Two::told(&line["actions"]), free);
+    let page = get(two.client(), BLOCKAGES).await;
+    let several = [("replay_selected", &Value::Null)];
+    assert_eq!(Two::told(&page["actions"]), several);
+    assert_eq!(page["actions"][0]["names"]["fr"], "Rejouer la sélection");
 
     // What can be asked for.
     let summary = get(two.client(), &format!("{BLOCKAGES}/summary")).await;
@@ -292,6 +306,11 @@ async fn what_is_blocked_is_told_by_identifier(pool: PgPool) {
     let states = ["processed", "error", "waiting", "waiting"];
     assert_eq!(two.states(&first).await, states);
     assert_eq!(messages[1]["frees"], 2, "{queue}");
+    // Only the one in error has something to do.
+    assert_eq!(Two::told(&messages[1]["actions"]), free);
+    for other in [0, 2, 3] {
+        assert_eq!(messages[other]["actions"], json!([]), "{queue}");
+    }
     assert_eq!(queue["identifier"], "C-1");
     let orders = two.sales.orders().await;
     assert_eq!(queue["record"]["id"], orders[0]["id"]);
@@ -332,6 +351,9 @@ async fn once_corrected_all_is_done_in_order(pool: PgPool) {
     // Asked for while the settings change: it waits for the end of it.
     two.replay(&[&first]).await;
     assert_eq!(two.states(&first).await[0], "processing");
+    // It was compared again and is not in error any more: nothing else can be asked for.
+    let queue = two.queue(&first).await;
+    assert_eq!(queue["messages"][0]["actions"], json!([]));
     let progress = two.progress(&[&first]).await;
     assert_eq!(progress, json!({ "left": 1, "done": 0, "failed": 0 }));
     ended_batch(recette).await;
@@ -428,15 +450,25 @@ async fn two_people_at_once_have_it_done_once(pool: PgPool) {
     let (path, input) = (format!("{BLOCKAGES}/replay"), json!({ "ids": [first] }));
     let (one, other) = tokio::join!(
         recette.send("POST", &path, input.clone()),
-        recette.send("POST", &path, input)
+        recette.send("POST", &path, input.clone())
     );
     let mut answers = [one.0.as_u16(), other.0.as_u16()];
     answers.sort_unstable();
     assert_eq!(answers, [200, 409]);
-    // Nobody gives up what someone just asked for.
+    // Nobody gives up what someone just asked for. The actions say it as the refusals do.
+    let reason = json!("message_replaying");
     let give_up = format!("{BLOCKAGES}/{first}/abandon");
-    let answer = recette.send("POST", &give_up, Value::Null).await;
-    assert_eq!(why(&answer), refusal(409, "-", "message_not_in_error"));
+    for (path, body) in [(&path, &input), (&give_up, &Value::Null)] {
+        let answer = recette.send("POST", path, body.clone()).await;
+        assert_eq!(why(&answer), refusal(409, "-", "message_replaying"));
+    }
+    let off = [("replay", &reason), ("abandon", &reason)];
+    let queue = two.queue(&first).await;
+    assert_eq!(Two::told(&queue["messages"][0]["actions"]), off);
+    let page = get(recette, BLOCKAGES).await;
+    assert_eq!(Two::told(&page["blockages"][0]["actions"]), off);
+    let off = [("replay_selected", &reason)];
+    assert_eq!(Two::told(&page["actions"]), off);
     // Two programs at once.
     let registry = crate::common::registry();
     let other = registry.dispatcher(crate::common::db_of(&pool, &registry).await);

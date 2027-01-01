@@ -204,6 +204,26 @@ test.describe("messages in error", () => {
     await expect(page.getByRole("main")).toContainText('"118,50"');
     await page.goBack();
 
+    // Someone else is replaying it: the server says that nothing can be done, and why.
+    const queues = /\/events\/blockages\/[0-9a-f-]{36}$/;
+    type Shown = { messages: { actions: { off: unknown }[] }[] };
+    await page.route(queues, async (route) => {
+      const response = await route.fetch();
+      const shown = (await response.json()) as Shown;
+      for (const action of shown.messages.flatMap(({ actions }) => actions)) {
+        action.off = { reason: "message_replaying" };
+      }
+      await route.fulfill({ response, json: shown });
+    });
+    await page.reload();
+    await expect(page.getByText("Ce message est en train d'être rejoué.")).toBeVisible();
+    for (const name of ["Rejouer", "Abandonner"]) {
+      await expect(button(page, name)).toHaveAttribute("aria-disabled", "true");
+    }
+    await shot(page, "08-refused");
+    await page.unroute(queues);
+    await page.reload();
+
     // Nothing is corrected yet.
     await button(page, "Rejouer").click();
     await expect(page.getByText(/Le message .+ est encore en erreur\./)).toBeVisible();
@@ -213,16 +233,20 @@ test.describe("messages in error", () => {
       const steps = [{ action: "upsert", script: CORRECTED, table: "m_sales.order", key: ["number"] }];
       await ask("PUT", `/transactions/sales/${id}`, { version: 1, steps });
     }
-    await ask("POST", "/environments/batch/close", { name: "Totaux à virgule" });
+    // Asked for while the settings change, it waits: nothing else can be asked for meanwhile.
     await page.reload();
     await button(page, "Rejouer").click();
+    await expect(page.getByText(/Rejeu en cours… Les réglages sont en cours de modification/)).toBeVisible();
+    await expect(button(page, "Rejouer")).toHaveCount(0);
+    await shot(page, "08-replaying");
+    await ask("POST", "/environments/batch/close", { name: "Totaux à virgule" });
     await expect(
       page.getByText(/Le message .+ est traité\. Les 3 messages en attente ont suivi, dans l'ordre\./),
     ).toBeVisible();
     await expect(messages.filter({ hasText: "Traité" })).toHaveCount(5);
     expect(await totalOf("Commande C-1042")).toBe(127);
     await expect(views.getByRole("link", { name: "Blocages · 2" })).toBeVisible();
-    await shot(page, "08-replayed");
+    await shot(page, "08-replayed-after");
 
     // The next one in error stops the queue.
     await send(paris, METHODS[0]!, "C-1060", "12,00");

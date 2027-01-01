@@ -109,6 +109,7 @@ export const reasons: ReasonTexts = {
   record_changed: "Otra persona ha modificado esta ficha mientras tanto.",
   list_changed: "La lista ha cambiado mientras tanto. Vuelva a empezar.",
   message_not_in_error: "Este mensaje ya no está en error: se acaba de volver a procesar o de abandonar.",
+  message_replaying: "Este mensaje se está reprocesando.",
   chain_too_long: ({ max }) =>
     `Demasiadas reacciones en cadena: ${number(max)} como máximo. Compruebe que los workflows no se vuelvan a iniciar entre sí.`,
   missing_permission: ({ permission }) =>

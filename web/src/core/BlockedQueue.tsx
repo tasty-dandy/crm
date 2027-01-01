@@ -3,13 +3,17 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api/error.ts";
+import type { Action } from "../api/types/Action.ts";
+import type { BlockageAction } from "../api/types/BlockageAction.ts";
 import type { MessageQueue } from "../api/types/MessageQueue.ts";
 import type { MessageState } from "../api/types/MessageState.ts";
 import type { QueuedMessage } from "../api/types/QueuedMessage.ts";
 import type { Replayed } from "../api/types/Replayed.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
+import { textOf } from "../i18n/messages.ts";
 import { ownName } from "../i18n/names.ts";
+import type { Reason } from "../i18n/words.ts";
 import { BackLink, Button, Dialog, ErrorNote, LinkButton, LoadFailure, Loading } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
 import { BLOCKAGES, LOOK_AGAIN, useBlockageKey, useRecount, useRefreshBlockages } from "./blockages.ts";
@@ -30,6 +34,16 @@ const LOOKS: Record<MessageState, string> = {
   nothing: "inactive",
 };
 
+type MessageAction = Action<BlockageAction> & { key: AskedFor["what"] };
+const isOfMessage = (action: Action<BlockageAction>): action is MessageAction =>
+  action.key === "replay" || action.key === "abandon";
+
+/** An action on a message. */
+interface Asking {
+  action: MessageAction;
+  message: QueuedMessage;
+}
+
 export function BlockedQueue() {
   const { id } = useParams();
   const { path } = useTenant();
@@ -43,13 +57,13 @@ export function BlockedQueue() {
 
 function Queue({ id }: { id: string }) {
   const texts = t.blockages;
-  const { tenant, api, path } = useTenant();
+  const { tenant, api, path, perform } = useTenant();
   const modules = useContext(Modules);
   const nameOf = useServiceName();
   const refresh = useRefreshBlockages();
   const recount = useRecount();
   const [asked, setAsked] = useState<AskedFor | null>(null);
-  const [confirming, setConfirming] = useState<{ what: AskedFor["what"]; message: QueuedMessage } | null>(null);
+  const [confirming, setConfirming] = useState<Asking | null>(null);
   const found = useQuery({
     queryKey: [...useBlockageKey(), "one", id],
     queryFn: async () => {
@@ -66,11 +80,12 @@ function Queue({ id }: { id: string }) {
   });
   const queue = found.data;
   const act = useAction({
-    mutationFn: async ({ what, message }: { what: AskedFor["what"]; message: QueuedMessage }) => {
-      if (what === "replay") await api<Replayed>("POST", "/events/blockages/replay", { ids: [message.id] });
-      else await api<void>("POST", `/events/blockages/${message.id}/abandon`);
+    mutationFn: async ({ action, message }: Asking) => {
+      if (action.key === "replay") {
+        await perform<Replayed>(action, "POST", "/events/blockages/replay", { ids: [message.id] });
+      } else await perform<void>(action, "POST", `/events/blockages/${message.id}/abandon`);
     },
-    onSuccess: async (_, { what, message }) => {
+    onSuccess: async (_, { action: { key: what }, message }) => {
       const after = queue!.messages.slice(queue!.messages.indexOf(message) + 1);
       const next = after.filter(({ state }) => state === "waiting").map((one) => one.id);
       setAsked({ id: message.id, what, frees: message.frees, next, at: Date.now() });
@@ -90,10 +105,10 @@ function Queue({ id }: { id: string }) {
   const object = queue.object_names ? ownName(queue.object_names) : queue.object;
   const when = whenOf(queue.messages);
   const toRecord = queue.record && queue.object && lookOf(queue.object, modules).path?.(queue.record.id);
-  const ask = (what: AskedFor["what"], message: QueuedMessage) => {
+  const ask = (asking: Asking) => {
     act.reset();
-    if (what === "abandon" || message.overtaken) setConfirming({ what, message });
-    else act.mutate({ what, message });
+    if (asking.action.key === "abandon" || asking.message.overtaken) setConfirming(asking);
+    else act.mutate(asking);
   };
   return (
     <div className="stack">
@@ -132,18 +147,11 @@ function Queue({ id }: { id: string }) {
                 <td data-label={t.journal.method}>{message.method ?? texts.unknownMethod}</td>
                 <td data-label={texts.state}>
                   <State message={message} when={when}>
-                    {message.state === "error" && (
-                      <div className="row">
-                        <Button
-                          primary
-                          busy={act.isPending && act.variables.what === "replay" && act.variables.message.id === message.id}
-                          onClick={() => ask("replay", message)}
-                        >
-                          {texts.replay}
-                        </Button>
-                        <Button onClick={() => ask("abandon", message)}>{texts.abandon}</Button>
-                      </div>
-                    )}
+                    <Actions
+                      message={message}
+                      running={act.isPending && act.variables.message.id === message.id ? act.variables.action.key : null}
+                      ask={ask}
+                    />
                   </State>
                 </td>
               </tr>
@@ -155,13 +163,13 @@ function Queue({ id }: { id: string }) {
       {confirming && (
         <Dialog
           title={
-            confirming.what === "abandon"
+            confirming.action.key === "abandon"
               ? texts.abandonTitle(when(confirming.message.received_at))
               : texts.overtakenTitle
           }
           onClose={() => setConfirming(null)}
         >
-          {confirming.what === "abandon" ? (
+          {confirming.action.key === "abandon" ? (
             <>
               <p>
                 {texts.abandonHelp} {texts.frees(confirming.message.frees)}
@@ -173,13 +181,47 @@ function Queue({ id }: { id: string }) {
           )}
           <div className="row">
             <Button danger busy={act.isPending} onClick={() => act.mutate(confirming)}>
-              {confirming.what === "abandon" ? texts.abandon : texts.anyway}
+              {confirming.action.key === "abandon" ? ownName(confirming.action.names) : texts.anyway}
             </Button>
             <Button onClick={() => setConfirming(null)}>{t.common.cancel}</Button>
           </div>
         </Dialog>
       )}
     </div>
+  );
+}
+
+/** What the server lets do with a message. */
+function Actions({
+  message,
+  running,
+  ask,
+}: {
+  message: QueuedMessage;
+  /** What was just asked for. */
+  running: BlockageAction | null;
+  ask: (asking: Asking) => void;
+}) {
+  const shown = message.actions.filter(isOfMessage);
+  const off = shown.find((action) => action.off)?.off;
+  if (shown.length === 0) return null;
+  return (
+    <>
+      <div className="row">
+        {shown.map((action) => (
+          <Button
+            key={action.key}
+            primary={action.key === "replay"}
+            idle={action.off !== null}
+            busy={running === action.key}
+            onClick={() => ask({ action, message })}
+          >
+            {ownName(action.names)}
+          </Button>
+        ))}
+      </div>
+      {off && <p className="muted">{textOf(off as Reason)}</p>}
+    </>
   );
 }
 
