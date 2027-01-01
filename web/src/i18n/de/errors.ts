@@ -34,6 +34,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "Eigenschaften der Datensätze anpassen",
   "schemas.create_modules": "Module anlegen",
   "guards.write": "Guards anlegen und ändern",
+  "views.export": "in eine Tabellenkalkulation exportieren",
   "workflows.force": "einen Schritt eines Workflows erzwingen",
   "presets.write": "Presets anlegen und ändern",
   "accounts.read": "Firmen ansehen",
@@ -54,6 +55,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "Diese Rolle kann in einer Testumgebung auch ein Änderungspaket öffnen und schließen. In die Produktion übernimmt es weiterhin der Administrator.",
+  "views.export":
+    "Damit lässt sich in einer Excel-Datei mitnehmen, was Listen und Tabellen zeigen. Für eine Datei gilt keine Berechtigung mehr.",
   "workflows.force":
     "Die Person bringt einen Eintrag zum nächsten Schritt, ohne dass die Bedingung erfüllt ist, und gibt einen Grund an. Ist der Button bestimmten Rollen vorbehalten, braucht sie eine davon.",
   "api.connect_agent":
@@ -436,6 +439,9 @@ export const reasons: ReasonTexts = {
   already_linked: "Dieser Kontakt ist bereits mit dieser Firma verknüpft.",
   already_there: "Dieser Kontakt hat sie bereits.",
 
+  nothing_to_export: "Es gibt nichts zu exportieren.",
+  too_many_lines: ({ count, most }) => `${number(count)} Zeilen: Ein Export endet bei ${number(most)}.`,
+  export_running: "Ein anderer Export läuft bereits. Warten Sie auf seine Datei.",
   views_read: () => "Verbindungen lesen, was Sie ändern: Es wurde nichts gespeichert.",
   setting_used: ({ used_by }) =>
     `Einstellungen verwenden dies: ${used_by.map(({ labels }) => `„${named(labels)}“`).join(", ")}. Archivieren Sie es, oder ändern Sie diese zuerst.`,

@@ -81,6 +81,7 @@ pub struct Property {
     /// Of the type of record that has it.
     pub target: &'static str,
     pub key: String,
+    pub id: Uuid,
 }
 
 /// Where it is, in SQL.
@@ -465,6 +466,7 @@ impl Added<'_> {
             property: Some(Property {
                 target,
                 key: field.key.clone(),
+                id: field.id,
             }),
             of_link: false,
             place,
@@ -671,6 +673,7 @@ fn by_fields(
                 field: Some(Property {
                     target,
                     key: field.key.clone(),
+                    id: field.id,
                 }),
                 archived: field.archived_at.is_some(),
             };

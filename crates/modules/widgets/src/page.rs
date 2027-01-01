@@ -507,6 +507,10 @@ async fn placed_at(tx: &mut TenantTx, screen: &ScreenType, key: &str) -> Result<
     Ok((placed, widget))
 }
 
+pub async fn widget_at(tx: &mut TenantTx, screen: &ScreenType, key: &str) -> Result<Widget> {
+    Ok(placed_at(tx, screen, key).await?.1)
+}
+
 /// The button that is placed there.
 pub async fn button_at(tx: &mut TenantTx, screen: &ScreenType, key: &str) -> Result<Button> {
     let (_, widget) = placed_at(tx, screen, key).await?;

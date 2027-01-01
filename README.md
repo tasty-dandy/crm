@@ -680,6 +680,22 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 - **Ce qu'un preset utilise** : un champ ajouté s'archive, mais ne se supprime pas. Une valeur retirée de sa liste n'est plus proposée par le preset, et y revient si on la remet.
 - **Écrans** : dans « Modules » (`objets/presets`) pour les construire, dans « Réglages › Profils » pour les donner.
 
+### Exporter vers un tableur
+
+Le bouton « Exporter », à droite du titre d'une liste ou d'un widget « Liste » ou « Tableau », donne un fichier Excel : les mêmes lignes, colonnes, filtres et ordre que l'écran, mais toutes les pages. Un widget d'une fiche ne donne que les lignes de cette fiche. Tout est dans `crates/modules/views/src/exports.rs`, et l'écriture du fichier dans `sheets.rs`.
+
+- **Un droit à part**, « Exporter vers un tableur » (`views.export`), pour tout le CRM. Seuls les administrateurs l'ont au départ. Il ne montre rien de plus que ce que la personne voit déjà.
+- **Données personnelles** : les colonnes marquées « RGPD » sont citées avant l'export, et absentes du fichier tant qu'on ne les a pas cochées. « Responsable » en fait partie, parce qu'elle donne le nom d'un membre. Une colonne dit de quels champs elle est faite avec `Column::about()` : sans cela, sa marque n'est pas vue.
+- **50 000 lignes au plus** : au-delà, le refus dit combien il y en a. Rien n'est coupé sans le dire.
+- **Un fichier à la fois** par personne.
+- **Une trace** pour chaque export (`views.exports`, évènement `export.done`) : qui, quand, quelle liste, combien de lignes, quelles colonnes RGPD. Le fichier et la recherche ne sont pas gardés.
+
+| Route (sous `/api`) | Ce qu'elle fait |
+| --- | --- |
+| `GET /views/{objet}/export` | L'action `export` (grisée si la liste est vide), les colonnes RGPD, et s'il y a trop de lignes. Mêmes paramètres que la liste |
+| `POST /views/{objet}/export` | Le fichier. `keep` : les colonnes RGPD à garder |
+| `GET`, `POST /views/screens/{écran}/widgets/{clé}/export?record=` | Les mêmes, pour un widget |
+
 ### Widgets et rangement des écrans
 
 Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiffre, Informations, Liste, Tableau, Barres, Chronologie, Étapes), un type de fiche et ce qui va dans chaque emplacement. Il ne sait pas où il est posé. Le rangement d'un écran dit quels widgets y sont, dans quelles sections, et par quelles relations passer depuis la fiche affichée. Ce sont deux réglages de l'entreprise, versionnés et verrouillés comme les autres.

@@ -15,6 +15,7 @@ import { IconTile } from "../../ui/tiles.tsx";
 import { GuardFilter } from "../guards/GuardFilter.tsx";
 import { actionOf, useListActions } from "./actions.tsx";
 import { type RecordKind, titleOf } from "./kind.ts";
+import { Exporter } from "./Exporter.tsx";
 import { RecordLockNote } from "./lock.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { OFF_RULE } from "../schemas/offRule.ts";
@@ -126,6 +127,12 @@ export function RecordList<Item extends { id: string }>({
     query.set("sort", sort.key.replace(/^-/, ""));
     if (sort.key.startsWith("-")) query.set("descending", "true");
   }
+  // The same, whole.
+  const all = new URLSearchParams(query);
+  for (const only of ["limit", "offset", "descending"]) all.delete(only);
+  if (all.has("sort")) all.set("sort", sort!.key);
+  if (chosen) all.set("columns", chosen.join(","));
+  const exported = `/views/${encodeURIComponent(kind.one)}/export?${all}`;
   const records = useRecords<{ items: Item[]; total: number }>(kind, query.toString());
   const actions = useListActions(kind);
   const create = actionOf(actions.data, "create");
@@ -167,14 +174,15 @@ export function RecordList<Item extends { id: string }>({
           <h2 className={heading === within.page ? "visually-hidden" : undefined}>{heading}</h2>
         </div>
       )}
-      {!archived && create && (
-        <div className="row">
+      <div className="row">
+        <Exporter address={exported} kind={kind.name} name={heading} />
+        {!archived && create && (
           <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
             <Icon name="plus" />
             {named(create.names)}
           </LinkButton>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
   const quiet = within && tenant.records_locked && !tenant.updating;

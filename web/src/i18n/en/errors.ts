@@ -34,6 +34,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "customise the properties of records",
   "schemas.create_modules": "create modules",
   "guards.write": "create and change guards",
+  "views.export": "export to a spreadsheet",
   "workflows.force": "force a step of a workflow",
   "presets.write": "create and change presets",
   "accounts.read": "see accounts",
@@ -54,6 +55,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "This role can also open and close a batch in a test environment. Applying in production is still up to the administrator.",
+  "views.export":
+    "They can take what lists and tables show them away in an Excel file. No right follows a file any more.",
   "workflows.force":
     "They move a record to the next step without the condition being met, and give a reason. If the button is reserved for some roles, they need one of them.",
   "api.connect_agent":
@@ -433,6 +436,9 @@ export const reasons: ReasonTexts = {
   already_linked: "This contact is already linked to this account.",
   already_there: "This contact already has it.",
 
+  nothing_to_export: "There is nothing to export.",
+  too_many_lines: ({ count, most }) => `${number(count)} lines: an export stops at ${number(most)}.`,
+  export_running: "Another export is being made. Wait for its file.",
   views_read: () => "Connections read what you are changing: nothing was saved.",
   setting_used: ({ used_by }) =>
     `Some settings use it: ${used_by.map(({ labels }) => `“${named(labels)}”`).join(", ")}. Archive it, or change them first.`,

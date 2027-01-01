@@ -40,6 +40,7 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+calamine.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 hmac.workspace = true

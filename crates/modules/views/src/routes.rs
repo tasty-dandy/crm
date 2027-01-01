@@ -14,14 +14,16 @@ use crate::Program;
 use crate::calls::{self, Chosen, Opening};
 use crate::contract::{Action, Doing, Done, Record, Records, View, Views};
 use crate::listing::{self, ListingView};
-use crate::{deeds, mcp};
+use crate::{deeds, exports, mcp};
 
-pub fn for_screens() -> Router<Db> {
+pub fn for_screens(program: Program) -> Router<Db> {
     Router::new()
+        .merge(exports::routes())
         .route("/{object}", get(of_object))
         .route("/{object}/actions", get(actions_of_list))
         .route("/{object}/actions/create", get(new_record))
         .route("/{object}/records/{id}/actions", get(actions_of_record))
+        .layer(axum::Extension(program))
 }
 
 async fn actions(
