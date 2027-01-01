@@ -130,11 +130,6 @@ export default {
   /** What opens with the right button, in the diagram. */
   menu: {
     background: "Fond du diagramme",
-    addTable: "Ajouter une table",
-    addList: "Ajouter un référentiel (liste de valeurs)",
-    addValues: "Ajouter des valeurs",
-    supplied: "Fourni par le CRM : il ne se supprime pas.",
-    fieldUsed: "Des fiches ont déjà une valeur : ce champ s'archive, il ne se supprime pas.",
   },
   fieldArchived: "Champ archivé : il n'apparaît plus dans les fiches, mais ses valeurs sont gardées.",
   noField: "Aucun champ pour le moment.",
@@ -200,7 +195,6 @@ export default {
   addInCopy: "Ajoutez la valeur dans un environnement de test, puis appliquez-la en production.",
   changeInCopy:
     "Les réglages de la production sont verrouillés. Changez la liste dans un environnement de test, puis appliquez-la en production.",
-  renameListHelp: "Les fiches ne changent pas.",
   listNameTaken: (name: string) => `« ${name} » existe déjà : choisissez un autre nom.`,
   listStays: (fields: number): string =>
     fields === 1

@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::members::{admins, has_admin};
 use super::new_tenant::{LIMIT, PRODUCTION, address_of};
 use super::profiles::{self, BuiltinProfile};
-use super::{Permission, access_profiles, objects, tenant_database};
+use super::{Permission, connections, objects, tenant_database};
 use crate::db::{Address, SystemTx};
 use crate::{Context, Db, Error, RegistryError, Result, TenantTx, events};
 
@@ -99,7 +99,7 @@ pub(crate) async fn bring_up(
     .bind(&members)
     .execute(tx.conn())
     .await?;
-    access_profiles::carry(former, &mut tx).await?;
+    connections::carry(former, &mut tx).await?;
     // The profiles are those of then. If nobody could administer any more, those
     // who do now still can.
     if !has_admin(&mut tx).await? {

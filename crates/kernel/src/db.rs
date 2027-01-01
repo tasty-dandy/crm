@@ -13,6 +13,7 @@ use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use crate::auth::Calls;
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
@@ -55,6 +56,7 @@ struct Inner {
     rooms: Mutex<HashMap<Uuid, Arc<Room>>>,
     /// Most connections to one server.
     connections: u32,
+    calls: Calls,
     looks: Arc<Looks>,
     creations: Semaphore,
     backups: PathBuf,
@@ -148,6 +150,7 @@ impl Db {
         secret_key: Option<SecretKey>,
         backups: PathBuf,
         connections: u32,
+        calls: Calls,
         scripts: Arc<Runner>,
         content: Content,
     ) -> Self {
@@ -158,6 +161,7 @@ impl Db {
             tenants: Mutex::default(),
             rooms: Mutex::default(),
             connections,
+            calls,
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
             backups,
@@ -168,6 +172,11 @@ impl Db {
     /// The system database, without any tenant.
     pub(crate) fn system(&self) -> &PgPool {
         &self.0.system
+    }
+
+    /// Those that the connections of the tenants make.
+    pub(crate) fn calls(&self) -> &Calls {
+        &self.0.calls
     }
 
     /// What encrypts the passwords of the other servers.
@@ -301,10 +310,12 @@ impl Db {
         let owner: Option<Uuid> = sqlx::query_scalar(
             "SELECT (SELECT id FROM kernel.settings)
              FROM set_config('app.operation_id', $1, true) operation,
-                  set_config('app.actor', $2, true) actor",
+                  set_config('app.actor', $2, true) actor,
+                  set_config('app.connection_id', $3, true) connection",
         )
         .bind(Uuid::now_v7().to_string())
         .bind(&ctx.actor)
+        .bind(ctx.connection.map(|id| id.to_string()).unwrap_or_default())
         .fetch_one(&mut *tx)
         .await?;
         let tx = TenantTx {
@@ -345,11 +356,13 @@ impl Db {
         sqlx::query(
             "SELECT set_config('app.tenant_id', $1, true),
                     set_config('app.operation_id', $2, true),
-                    set_config('app.actor', $3, true)",
+                    set_config('app.actor', $3, true),
+                    set_config('app.connection_id', $4, true)",
         )
         .bind(ctx.tenant_id.to_string())
         .bind(Uuid::now_v7().to_string())
         .bind(&ctx.actor)
+        .bind(ctx.connection.map(|id| id.to_string()).unwrap_or_default())
         .execute(&mut *tx)
         .await?;
         Ok(SystemTx {

@@ -1,5 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
+import type { ModuleActions } from "../../../api/types/ModuleActions.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
@@ -16,6 +18,27 @@ export function useStructure() {
     // Read again with the schemas: an object can be new.
     queryKey: [tenant.id, "schemas", "structure"],
     queryFn: () => api<Structure>("GET", "/structure"),
+  });
+}
+
+/** What can be done with each thing that the diagrams of a module show, as the server tells it. */
+export function useModuleActions(module: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    // Another answer once the settings are locked or not any more.
+    queryKey: [tenant.id, "schemas", "actions", module, tenant.settings_locked],
+    queryFn: () => api<ModuleActions>("GET", `/schemas/modules/${module}/actions`),
+  });
+}
+
+/** What is asked to make something, or to change it, as the server tells it. */
+export function useActionForm(path: string) {
+  const { tenant, api } = useTenant();
+  const { culture, cultures, settings_locked } = tenant;
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "form", path, culture, cultures, settings_locked],
+    queryFn: () => api<ActionForm>("GET", `/schemas/${path}/form`),
+    placeholderData: keepPreviousData,
   });
 }
 

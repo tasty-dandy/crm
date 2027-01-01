@@ -1,5 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
-import { Navigate, Outlet, useParams } from "react-router";
+import { Navigate, Outlet, useParams, useSearchParams } from "react-router";
 import type { AccessProfile } from "../api/types/AccessProfile.ts";
 import type { AccessProfileInput } from "../api/types/AccessProfileInput.ts";
 import type { Grant } from "../api/types/Grant.ts";
@@ -16,6 +16,7 @@ import {
   Loading,
   LockNote,
   Opener,
+  Select,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
@@ -23,7 +24,8 @@ import {
 import { list } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { IconTile } from "../ui/tiles.tsx";
-import { API_ACCESS_PAGE, opensApiAccess } from "./apiAccess.ts";
+import { API_ACCESS_PAGE, NEW_KEY_PAGE, opensApiAccess } from "./apiAccess.ts";
+import { Connections } from "./Connections.tsx";
 import { useAccessProfiles, useGrants, useRefresh } from "./queries.ts";
 import { RightsTable } from "./RightsTable.tsx";
 import { labelsOf, rightsAmong, summaryOf, useRights, withPermission } from "./roles.ts";
@@ -44,6 +46,9 @@ export function ApiAccess() {
       </div>
       {opensApiAccess(can) ? (
         <Outlet />
+      ) : tenant.has_connections ? (
+        // They still see what works for them, and can cut it off.
+        <Connections />
       ) : (
         <LockNote title={t.failures.forbidden}>
           {t.common.askAccess(t.access.toOpen, tenant.name)}
@@ -61,10 +66,16 @@ interface Data {
 }
 
 export function AccessProfiles() {
-  return <Loaded>{(data) => <List {...data} />}</Loaded>;
+  return (
+    <>
+      <Loaded>{(data) => <List {...data} />}</Loaded>
+      <Connections />
+    </>
+  );
 }
 
 export function NewAccessProfile() {
+  const [search] = useSearchParams();
   return (
     <Loaded>
       {({ available, grants }) => (
@@ -73,6 +84,7 @@ export function NewAccessProfile() {
           available={available}
           grants={grants}
           initial={{ name: "", permissions: available }}
+          then={search.has("cle") ? NEW_KEY_PAGE : API_ACCESS_PAGE}
         />
       )}
     </Loaded>
@@ -88,7 +100,7 @@ export function AccessProfilePage() {
         const profile = profiles.find((one) => one.id === id);
         // Deleted elsewhere, or that of someone else.
         if (!profile) return <Navigate to={path(API_ACCESS_PAGE)} replace />;
-        return <Form key={profile.id} {...rights} initial={profile} profile={profile} />;
+        return <Form key={profile.id} {...rights} initial={profile} profile={profile} then={API_ACCESS_PAGE} />;
       }}
     </Loaded>
   );
@@ -137,7 +149,7 @@ function List({ profiles, available, grants }: Data) {
       <p className="muted">{texts.intro(tenant.name)}</p>
       <h2>{texts.mine}</h2>
       <ul className="stack tight">
-        {profiles.map(({ id, name, permissions }) => {
+        {profiles.map(({ id, name, permissions, used_by }) => {
           const lost = labelsOf(lostFrom(permissions, available), rights);
           const left = permissions.filter((one) => available.includes(one));
           return (
@@ -148,6 +160,9 @@ function List({ profiles, available, grants }: Data) {
                     <Opener to={path(`${API_ACCESS_PAGE}/${id}`)}>{name}</Opener>
                   </strong>
                   <span className="muted">{summaryOf({ permissions: left, scopes: {} }, rights)}</span>
+                  <span className="muted">
+                    {used_by.length ? texts.usedBy(quotedList(used_by)) : texts.notUsed}
+                  </span>
                   {lost.length > 0 && <span>{texts.lost(lost.length, quotedList(lost))}</span>}
                 </span>
               </span>
@@ -172,7 +187,13 @@ function Form({
   grants,
   initial,
   profile,
-}: Omit<Data, "profiles"> & { initial: AccessProfileInput; profile?: AccessProfile }) {
+  then,
+}: Omit<Data, "profiles"> & {
+  initial: AccessProfileInput;
+  profile?: AccessProfile;
+  /** Where to go once it is saved. */
+  then: string;
+}) {
   const texts = t.access;
   const { api, path } = useTenant();
   const refresh = useRefresh();
@@ -185,7 +206,7 @@ function Form({
   const [deleting, setDeleting] = useState(false);
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(!same({ name, permissions }, before), toSave);
-  const back = () => unsaved.leave(path(API_ACCESS_PAGE), { replace: true });
+  const back = () => unsaved.leave(path(then), { replace: true });
   const save = useAction({
     mutationFn: (body: AccessProfileInput) =>
       profile
@@ -227,6 +248,11 @@ function Form({
           if (!save.isPending) save.mutate({ name, permissions });
         }}
       >
+        {profile && profile.used_by.length > 0 && (
+          <p className="banner warm">
+            {texts.inUse(profile.used_by.length, list(profile.used_by))}
+          </p>
+        )}
         <TextInput
           label={t.common.name}
           required
@@ -261,7 +287,7 @@ function Form({
             <Button type="submit" primary writes busy={save.isPending}>
               {profile ? t.common.save : texts.submit}
             </Button>
-            <LinkButton to={path(API_ACCESS_PAGE)}>{t.common.cancel}</LinkButton>
+            <LinkButton to={path(then)}>{t.common.cancel}</LinkButton>
           </div>
           {profile && <Button onClick={() => setDeleting(true)}>{texts.askDeletion}</Button>}
         </div>
@@ -293,8 +319,18 @@ function Deletion({
   const texts = t.access;
   const { api } = useTenant();
   const refresh = useRefresh();
+  const known = useAccessProfiles().data?.profiles ?? [];
+  // It may be used since the page opened.
+  const used = (known.find(({ id }) => id === profile.id) ?? profile).used_by.length;
+  const others = known.filter(({ id }) => id !== profile.id);
+  const [chosen, setChosen] = useState("");
+  const successor = others.find(({ id }) => id === chosen)?.id ?? others[0]?.id ?? "";
+  const stuck = used > 0 && !others.length;
   const remove = useAction({
-    mutationFn: () => api<void>("DELETE", `/access-profiles/${profile.id}`),
+    mutationFn: () => {
+      const query = used ? `?successor=${successor}` : "";
+      return api<void>("DELETE", `/access-profiles/${profile.id}${query}`);
+    },
     onSuccess: () => {
       onDeleted();
       return refresh();
@@ -304,13 +340,26 @@ function Deletion({
   });
   return (
     <Dialog title={t.common.deleting(profile.name)} onClose={onClose}>
-      <p>{texts.unused}</p>
-      <ErrorNote error={remove.error} />
+      {stuck ? (
+        <p>{t.reasons.last_access_profile}</p>
+      ) : used ? (
+        <Select
+          label={texts.successor(used)}
+          value={successor}
+          onChange={setChosen}
+          options={others.map(({ id, name }) => ({ value: id, label: name }))}
+        />
+      ) : (
+        <p>{texts.unused}</p>
+      )}
+      {!stuck && <ErrorNote error={remove.error} />}
       <div className="row">
-        <Button onClick={onClose}>{t.common.cancel}</Button>
-        <Button danger primary busy={remove.isPending} onClick={() => remove.mutate()}>
-          {texts.delete}
-        </Button>
+        <Button onClick={onClose}>{stuck ? t.common.close : t.common.cancel}</Button>
+        {!stuck && (
+          <Button danger primary busy={remove.isPending} onClick={() => remove.mutate()}>
+            {texts.delete}
+          </Button>
+        )}
       </div>
     </Dialog>
   );

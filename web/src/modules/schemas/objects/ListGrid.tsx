@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError } from "../../../api/error.ts";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
 import type { ListValueInput } from "../../../api/types/ListValueInput.ts";
@@ -36,6 +37,7 @@ import {
 } from "../valueTree.ts";
 import { valueKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
+import { Asked } from "./Asked.tsx";
 import { useArrivals } from "./FieldGrid.tsx";
 import {
   Deletion,
@@ -64,6 +66,7 @@ import {
 import { keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { isOwn } from "./ownLists.ts";
+import { groupOf, propertyOf } from "./parameters.ts";
 import { pathTo } from "./place.ts";
 import { useValueChange, useValueUses } from "./queries.ts";
 import { useDeleting, useObject } from "./scope.ts";
@@ -248,8 +251,17 @@ function NativeListGrid({ table, values }: ListProps) {
 }
 
 /** One that the tenant made: its name can change, and it can go once no field uses it. */
-function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
-  const { tenant, path, api } = useTenant();
+const OwnListGrid = (props: ListProps & { list: ValueList }) => (
+  <Asked path={`lists/${props.list.key}`}>{(form) => <Known {...props} form={form} />}</Asked>
+);
+
+function Known({
+  table,
+  values,
+  list,
+  form,
+}: ListProps & { list: ValueList; form: ActionForm }) {
+  const { path, api, perform } = useTenant();
   const { scope, arrival, open } = useObject();
   const navigate = useNavigate();
   const lock = useListLock(table);
@@ -267,7 +279,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
   useNamedElsewhere(list.labels, (labels) => setTyped((now) => now && { ...now, ...labels }));
   const url = `/schemas/lists/${list.key}`;
   const save = useSchemaChange(
-    (input: ValueListUpdate) => api("PUT", url, input),
+    (input: ValueListUpdate) => perform(form.action, "PUT", url, input),
     () => {
       setTyped(null);
       setDone(t.objects.saved);
@@ -289,8 +301,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
     }
   }
   const properties: Property[] = [
-    ...nameProperties(tenant, locked, t.objects.renameListHelp),
-    { ...READ_ONLY, key: "key", label: t.objects.key },
+    ...form.parameters.map((one) => propertyOf(one, locked)),
     ...(users.length === 0 ? [{ ...READ_ONLY, key: "users", label: t.objects.usedBy }] : []),
     ...users.map(
       (user, index): Property => ({
@@ -320,8 +331,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
         lock={elsewhere ? t.objects.changeInCopy : lock}
         done={done}
         groups={[
-          { key: "general", label: t.objects.general },
-          ...translations(tenant),
+          ...form.groups.map(groupOf),
           ...valueGroups,
         ]}
         properties={properties}

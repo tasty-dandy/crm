@@ -7,6 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import links from "./links.ts";
+import objects from "./objects.ts";
 import workflows from "./workflows.ts";
 import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -19,6 +21,7 @@ export const failures: FailureTexts = {
   unauthorized: "Su sesión ha terminado. Inicie sesión de nuevo.",
   forbidden: "No tiene permiso para hacer esto.",
   too_many_attempts: "Demasiados intentos. Espere unos minutos y vuelva a intentarlo.",
+  too_many_calls: "Demasiadas llamadas en un minuto. Espere un momento y vuelva a intentarlo.",
   identity_provider: "El servicio de conexión no ha respondido como se esperaba. Reinténtelo.",
   not_found: "No encontrado. Puede que este elemento se haya eliminado.",
   invalid: "Este valor no se acepta.",
@@ -131,6 +134,11 @@ export const reasons: ReasonTexts = {
   team_name_taken: "Ya hay un equipo con este nombre.",
   access_profile_name_taken: "Uno de sus perfiles de acceso ya tiene este nombre.",
   nothing_allowed: "Marque al menos un permiso: sin ninguno, este perfil de acceso no permitiría nada.",
+  accesses_for_people: "Una aplicación no tiene acceso a las conexiones ni a los perfiles de acceso: solo la persona los gestiona.",
+  last_access_profile: "Es su último perfil de acceso, y hay conexiones que lo utilizan. Cree otro, o córtelas primero.",
+  unknown_access_profile: "Este perfil de acceso ya no existe. Elija otro.",
+  last_day_over: "Elija hoy o un día futuro.",
+  key_in_address: "Una clave nunca se escribe en una dirección: envíela en la cabecera Authorization. Corte esta, y cree otra.",
   already_member: "Esta persona ya tiene acceso a la empresa.",
   already_administrator: "Esta persona ya administra esta cuenta de cliente.",
   already_invited: "Ya hay una invitación pendiente para esta persona. Anúlela para crear otra.",
@@ -285,6 +293,10 @@ export const reasons: ReasonTexts = {
   list_mismatch: "Elija una lista de valores.",
   list_exists: ({ name }) => `La lista «${name}» ya existe: elíjala o cambie el nombre.`,
   list_used: "Un campo usa esta lista: no se puede eliminar.",
+  list_has_fields: ({ count }) => objects.listStays(count),
+  supplied_by_crm: "Incluido en el CRM: no se puede eliminar.",
+  of_another_module: links.elsewhere,
+  field_has_values: "Hay fichas que ya tienen un valor: este campo se archiva, no se elimina.",
   duplicate_value: "Este valor ya está elegido.",
   unknown_value: "Este valor no existe.",
   value_archived: "Este valor se retiró de la lista, solo o con el que lo contiene.",

@@ -27,6 +27,52 @@ const access: Texts["access"] = {
   delete: "Zugriffsprofil löschen",
   unused: "Keine Verbindung verwendet es.",
   toOpen: "Um Zugriffsprofile zu erstellen",
+  connections: "Meine Verbindungen",
+  newKey: "Neuer API-Schlüssel",
+  noConnection: "Keine Verbindung",
+  noConnectionHelp: "Mit einem API-Schlüssel arbeitet eine Anwendung für Sie, mit einem Ihrer Zugriffsprofile.",
+  kinds: { key: "API-Schlüssel", agent: "Agent" },
+  kind: "Typ",
+  profile: "Zugriffsprofil",
+  end: "Ende",
+  endless: "Ohne Ende",
+  lastCall: "Letzter Aufruf",
+  never: "nie",
+  state: "Status",
+  states: { active: "Aktiv", suspended: "Ausgesetzt", ended: "Abgelaufen", cut: "Getrennt" },
+  suspended: "Mit Ihrer Rolle können Sie keinen API-Schlüssel mehr erstellen. Ihre Schlüssel sind ausgesetzt und funktionieren wieder, sobald Sie dieses Recht zurückerhalten.",
+  usedBy: (names) =>
+    `Verwendet von: ${names}.`,
+  notUsed: "Verwendet von: keiner Verbindung.",
+  inUse: (count, names) =>
+    count === 1
+      ? `Eine Verbindung verwendet dieses Profil: ${names}. Die Änderung gilt ab dem nächsten Aufruf.`
+      : `${count} Verbindungen verwenden dieses Profil: ${names}. Die Änderung gilt ab dem nächsten Aufruf.`,
+  successor: (count) =>
+    count === 1 ? "Eine Verbindung verwendet es. Welches Profil ersetzt es?" : `${count} Verbindungen verwenden es. Welches Profil ersetzt es?`,
+  profileFirst: "Beginnen Sie mit einem Zugriffsprofil",
+  profileFirstHelp: "Es legt fest, was der Schlüssel darf. Danach kehren Sie zum Schlüssel zurück.",
+  keyExample: "Beispiel: Website",
+  keyName: "Der Name der Anwendung, die ihn verwendet. Er erscheint im Verlauf der Einträge.",
+  ends: { days: "In 90 Tagen", year: "In 1 Jahr", date: "An einem Datum", never: "Ohne Ende" },
+  lastDay: "Letzter Tag",
+  until: (day) =>
+    `Er funktioniert bis einschließlich ${day}.`,
+  endlessHelp: "Er funktioniert, bis Sie ihn trennen.",
+  createKey: "Schlüssel erstellen",
+  ready: "Ihr Schlüssel ist bereit",
+  copyNow: "Kopieren Sie ihn jetzt: Er wird nie wieder angezeigt.",
+  key: "API-Schlüssel",
+  copiedKey: "Ich habe den Schlüssel kopiert",
+  leavingKey: "Dieser Schlüssel wird nie wieder angezeigt. Wenn Sie ihn nicht kopiert haben, müssen Sie einen neuen erstellen.",
+  stay: "Bleiben",
+  askCut: "Trennen…",
+  cutOne: (name) =>
+    `„${name}“ trennen`,
+  cutTitle: (name) =>
+    `„${name}“ trennen?`,
+  cutHelp: "Ihre Aufrufe werden sofort abgelehnt. Eine getrennte Verbindung lässt sich nicht wiederherstellen: Sie müssen einen neuen Schlüssel erstellen.",
+  cut: "Verbindung trennen",
 };
 
 export default access;

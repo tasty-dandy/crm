@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { AccessProfilePage, AccessProfiles, ApiAccess, NewAccessProfile } from "./core/ApiAccess.tsx";
+import { CompanyConnection, CompanyConnections } from "./core/CompanyConnections.tsx";
+import { NewKey } from "./core/Connections.tsx";
 import { API_ACCESS_PAGE } from "./core/apiAccess.ts";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
 import { Crash, WholeCrash } from "./core/Crash.tsx";
@@ -53,6 +55,7 @@ const tenantPages = {
       children: [apart([
         { index: true, element: <AccessProfiles /> },
         { path: "nouveau", element: <NewAccessProfile /> },
+        { path: "nouvelle-cle", element: <NewKey /> },
         { path: ":id", element: <AccessProfilePage /> },
       ])],
     },
@@ -77,6 +80,8 @@ const tenantPages = {
         { path: "services-webhook", element: <Webhooks /> },
         { path: "services-webhook/nouveau", element: <NewWebhookService /> },
         { path: "services-webhook/:id", element: <WebhookServicePage /> },
+        { path: "connexions-api", element: <CompanyConnections /> },
+        { path: "connexions-api/:id", element: <CompanyConnection /> },
         { path: "environnements", element: <EnvironmentsPage /> },
         { path: "environnements/depot", element: <RepositoryPage /> },
         { path: "environnements/:id", element: <EnvironmentPage /> },

@@ -25,8 +25,8 @@ use super::sign_up::Customer;
 use super::space::{self, TenantSpace};
 use super::tenant::{Identity, identity};
 use super::{
-    Context, Permission, customer_admins, customers, external, handoff, hash_secret, new_secret,
-    new_tenant, objects, password, servers, sign_up, site,
+    Context, Permission, connections, customer_admins, customers, external, handoff, hash_secret,
+    new_secret, new_tenant, objects, password, servers, sign_up, site,
 };
 use crate::culture::Culture;
 use crate::db::SystemTx;
@@ -277,6 +277,8 @@ struct TenantAccess {
     /// The people whose records are seen, by permission. Those of everyone for
     /// one that is missing.
     owners_seen: HashMap<String, Vec<Uuid>>,
+    /// Programs work for the person, or did.
+    has_connections: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -341,6 +343,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
         .await?;
     events::record(&mut tx, objects::USER_UPDATED, user.id).await?;
     let locks = environments::locks(&mut tx).await?;
+    let has_connections = connections::has_some(&mut tx, user.id).await?;
     let Identity { country, .. } = identity(&mut tx).await?;
     tx.commit().await?;
     let tenant = sqlx::query_as(AssertSqlSafe(format!(
@@ -357,6 +360,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
         country,
         tenant,
         owners_seen: sight.into_owners(),
+        has_connections,
         changes_settings,
         membership,
         settings_locked: locks.settings,

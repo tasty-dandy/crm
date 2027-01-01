@@ -1,0 +1,472 @@
+//! What can be done with each thing of a module: the menu of the right button in
+//! the diagram, and the actions that a program is given. Both read it here, and
+//! nothing else tells it: what is added to a menu is in both at once.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use axum::extract::State;
+use axum::{Extension, Router, routing::get};
+use crm_kernel::actions::Action;
+use crm_kernel::culture::Names;
+use crm_kernel::http::{Json, Path};
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, settings_lock};
+use serde::Serialize;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::reach::{self, BASE, block_of};
+use crate::routes::Tables;
+use crate::structure::Properties;
+use crate::{CREATE_MODULES, Reason, WRITE, business, linked, modules, own, store};
+
+pub fn routes() -> Router<Db> {
+    Router::new().route("/modules/{module}/actions", get(of_module))
+}
+
+/// The screens have something to do for each one: theirs is not complete until they
+/// have it for a new one too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ModuleAction {
+    AddModule,
+    Update,
+    SeeRecords,
+    AddTable,
+    AddLinkedTable,
+    AddList,
+    AddField,
+    AddValues,
+    Archive,
+    Delete,
+}
+
+impl ModuleAction {
+    const fn names(self) -> Names {
+        match self {
+            Self::AddModule => Names::new(
+                "Nouveau module",
+                "New module",
+                "Nuevo módulo",
+                "Neues Modul",
+                "Nuovo modulo",
+            ),
+            Self::Update => Names::new("Modifier", "Change", "Modificar", "Ändern", "Modifica"),
+            Self::SeeRecords => Names::new(
+                "Voir les fiches",
+                "See the records",
+                "Ver las fichas",
+                "Einträge ansehen",
+                "Vedi le schede",
+            ),
+            Self::AddTable => Names::new(
+                "Ajouter une table",
+                "Add a table",
+                "Añadir una tabla",
+                "Tabelle hinzufügen",
+                "Aggiungi una tabella",
+            ),
+            Self::AddLinkedTable => Names::new(
+                "Ajouter une table liée",
+                "Add a linked table",
+                "Añadir una tabla vinculada",
+                "Verknüpfte Tabelle hinzufügen",
+                "Aggiungi una tabella collegata",
+            ),
+            Self::AddList => Names::new(
+                "Ajouter un référentiel (liste de valeurs)",
+                "Add a reference list (list of values)",
+                "Añadir un referencial (lista de valores)",
+                "Referenzliste hinzufügen (Werteliste)",
+                "Aggiungi un elenco di riferimento (elenco di valori)",
+            ),
+            Self::AddField => Names::new(
+                "Ajouter un champ",
+                "Add a field",
+                "Añadir un campo",
+                "Feld hinzufügen",
+                "Aggiungi un campo",
+            ),
+            Self::AddValues => Names::new(
+                "Ajouter des valeurs",
+                "Add values",
+                "Añadir valores",
+                "Werte hinzufügen",
+                "Aggiungi valori",
+            ),
+            Self::Archive => {
+                Names::new("Archiver", "Archive", "Archivar", "Archivieren", "Archivia")
+            }
+            Self::Delete => Names::new("Supprimer", "Delete", "Eliminar", "Löschen", "Elimina"),
+        }
+    }
+
+    /// `off`: what would refuse it now.
+    pub fn told(self, off: Option<&Error>) -> Told {
+        Action::new(self, self.names(), off)
+    }
+}
+
+pub type Told = Action<ModuleAction>;
+
+/// In the order of the menus.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+struct ModuleActions {
+    /// Of the module itself: the background of its diagram.
+    module: Vec<Told>,
+    /// Of each object, linked table and list, by its key in the structure. Those of the
+    /// other modules are there too: they are shown next to those of this one.
+    tables: BTreeMap<String, Vec<Told>>,
+    /// Of each field that the tenant added, by its id.
+    fields: BTreeMap<Uuid, Vec<Told>>,
+    /// Of every field that the program supplies.
+    supplied_field: Vec<Told>,
+}
+
+/// What would refuse each kind of change, whatever it is about.
+pub struct Locks {
+    pub modules: Option<Error>,
+    /// Also for the lists that the tenant made.
+    pub fields: Option<Error>,
+    /// For the lists of the program.
+    supplied_lists: Option<Error>,
+}
+
+impl Locks {
+    pub async fn of(tx: &mut TenantTx) -> Result<Self> {
+        let lock = settings_lock(tx).await?;
+        let any = || lock.any.as_ref().map(again);
+        let without = |permission| tx.context().require(permission).err();
+        Ok(Self {
+            modules: (without(WRITE).or_else(|| without(CREATE_MODULES)))
+                .or_else(|| lock.in_batch.as_ref().map(again)),
+            fields: without(WRITE).or_else(any),
+            supplied_lists: without(Permission::Admin).or_else(any),
+        })
+    }
+}
+
+/// The same refusal.
+fn again(error: &Error) -> Error {
+    Error::conflict(error.reason())
+}
+
+enum TableKind {
+    Object,
+    /// Linked to an object, or a relation.
+    Part,
+    /// How many fields have it.
+    List(usize),
+}
+
+/// What decides of the actions on a table.
+struct Table {
+    kind: TableKind,
+    /// The tenant made it.
+    own: bool,
+    /// It is shown in the module, but belongs to another one.
+    elsewhere: bool,
+    /// The tenant can add fields to it.
+    extended: bool,
+    /// Whoever asks can see its records.
+    readable: bool,
+}
+
+impl Table {
+    fn actions(&self, locks: &Locks) -> Vec<Told> {
+        use ModuleAction::{AddField, AddLinkedTable, AddValues, Delete, SeeRecords, Update};
+        let mut all = Vec::new();
+        if matches!(self.kind, TableKind::Object) && self.readable {
+            all.push(SeeRecords.told(None));
+        }
+        if self.elsewhere {
+            all.push(Delete.told(Some(&Error::conflict(Reason::OfAnotherModule))));
+            return all;
+        }
+        let supplied = || Error::conflict(Reason::SuppliedByCrm);
+        if let TableKind::List(users) = self.kind {
+            let (lock, held) = match (self.own, users) {
+                (false, _) => (&locks.supplied_lists, Some(supplied())),
+                (true, 0) => (&locks.fields, None),
+                (true, count) => {
+                    let used = Error::conflict(Reason::ListHasFields { count });
+                    (&locks.fields, Some(used))
+                }
+            };
+            if self.own {
+                all.push(Update.told(lock.as_ref()));
+            }
+            all.push(AddValues.told(lock.as_ref()));
+            all.push(Delete.told(held.as_ref().or(lock.as_ref())));
+            return all;
+        }
+        if self.own {
+            all.push(Update.told(locks.modules.as_ref()));
+        }
+        if self.extended {
+            all.push(AddField.told(locks.fields.as_ref()));
+            if matches!(self.kind, TableKind::Object) {
+                all.push(AddLinkedTable.told(locks.modules.as_ref()));
+            }
+        }
+        let held = (!self.own).then(supplied);
+        all.push(Delete.told(held.as_ref().or(locks.modules.as_ref())));
+        all
+    }
+}
+
+/// `own`: the tenant made it, rather than the program.
+fn of_background(own: bool, locks: &Locks) -> Vec<Told> {
+    use ModuleAction::{AddLinkedTable, AddList, AddTable, Update};
+    let mut all = Vec::new();
+    if own {
+        all.push(Update.told(locks.modules.as_ref()));
+        all.push(AddTable.told(locks.modules.as_ref()));
+    }
+    all.push(AddLinkedTable.told(locks.modules.as_ref()));
+    all.push(AddList.told(locks.fields.as_ref()));
+    all
+}
+
+/// `used`: some records have a value.
+fn of_field(elsewhere: bool, used: bool, locks: &Locks) -> Vec<Told> {
+    use ModuleAction::{Archive, Delete};
+    let lock = locks.fields.as_ref();
+    if elsewhere {
+        vec![Delete.told(Some(&Error::conflict(Reason::OfAnotherModule)))]
+    } else if used {
+        let off = Error::conflict(Reason::FieldHasValues);
+        vec![Archive.told(lock), Delete.told(Some(lock.unwrap_or(&off)))]
+    } else {
+        vec![Delete.told(lock)]
+    }
+}
+
+/// How many fields have each list, archived ones and those of the groups included.
+fn users(properties: &Properties) -> HashMap<&str, usize> {
+    let mut users = HashMap::new();
+    for list in properties.fields.iter().filter_map(|f| f.list.as_deref()) {
+        *users.entry(list).or_default() += 1;
+    }
+    users
+}
+
+/// The menus of everything that the diagrams of a module show: one of the tenant, or
+/// the base one.
+async fn of_module(
+    State(db): State<Db>,
+    Extension(known): Tables,
+    ctx: Context,
+    Path(module): Path<String>,
+) -> Result<Json<ModuleActions>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let own = module != BASE;
+    if own {
+        modules::check_exists(&mut tx, &module).await?;
+    }
+    let locks = Locks::of(&mut tx).await?;
+    let properties = store::properties(&mut tx).await?;
+    let own_objects: HashSet<String> = (own::find_all(&mut tx).await?.iter())
+        .filter_map(own::Object::table)
+        .collect();
+    let own_parts: HashSet<String> = (linked::find_all(&mut tx).await?.iter())
+        .filter_map(linked::Linked::table)
+        .collect();
+
+    let mut tables = BTreeMap::new();
+    // Names in the schemas of what the module has itself.
+    let mut here = HashSet::new();
+    for record in tx.records().await?.iter() {
+        let object = record.object;
+        let elsewhere = block_of(object.name) != module;
+        let of = |kind, own, target: Option<&'static str>| Table {
+            kind,
+            own,
+            elsewhere,
+            extended: target.is_some(),
+            readable: ctx.allows(record.table.read),
+        };
+        let target = object.properties.as_ref().map(|p| p.target);
+        let table = of(
+            TableKind::Object,
+            own_objects.contains(object.table),
+            target,
+        );
+        tables.insert(object.table.to_owned(), table.actions(&locks));
+        let mut targets = vec![target];
+        for part in object.parts {
+            let target = part.properties.as_ref().map(|p| p.target);
+            let table = of(TableKind::Part, own_parts.contains(part.table), target);
+            tables.insert(part.table.to_owned(), table.actions(&locks));
+            targets.push(target);
+        }
+        if !elsewhere {
+            here.extend(targets.into_iter().flatten());
+        }
+    }
+    let users = users(&properties);
+    let lists: Vec<(String, bool)> =
+        sqlx::query_as("SELECT key, module IS NULL FROM schemas.lists")
+            .fetch_all(tx.conn())
+            .await?;
+    for (key, own) in lists {
+        let table = Table {
+            kind: TableKind::List(users.get(key.as_str()).copied().unwrap_or(0)),
+            own,
+            elsewhere: false,
+            extended: false,
+            readable: true,
+        };
+        tables.insert(key, table.actions(&locks));
+    }
+
+    let reached = own::tables(&mut tx, known).await?;
+    let used = store::used_fields(&mut tx, &reached, None).await?;
+    let used: HashSet<Uuid> = used.into_iter().collect();
+    // A group of fields can be in several tables: one of this module is enough.
+    let mut schemas: HashMap<Uuid, bool> = HashMap::new();
+    for root in &properties.schemas {
+        // What an event says is not a field of a table.
+        if business::is_event(root.target.as_deref()) {
+            continue;
+        }
+        let Some(target) = &root.target else { continue };
+        for schema in reach::within(&properties, root.id) {
+            *schemas.entry(schema).or_default() |= here.contains(target.as_str());
+        }
+    }
+    let fields = properties.fields.iter().filter_map(|field| {
+        let here = schemas.get(&field.schema_id)?;
+        Some((field.id, of_field(!here, used.contains(&field.id), &locks)))
+    });
+    Ok(Json(ModuleActions {
+        module: of_background(own, &locks),
+        fields: fields.collect(),
+        tables,
+        supplied_field: vec![
+            ModuleAction::Delete.told(Some(&Error::conflict(Reason::SuppliedByCrm))),
+        ],
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OPEN: Locks = Locks {
+        modules: None,
+        fields: None,
+        supplied_lists: None,
+    };
+
+    fn locked() -> Locks {
+        let lock = || Some(Error::conflict(crm_kernel::Reason::SettingsLocked));
+        Locks {
+            modules: lock(),
+            fields: lock(),
+            supplied_lists: lock(),
+        }
+    }
+
+    fn table(kind: TableKind, own: bool) -> Table {
+        Table {
+            kind,
+            own,
+            elsewhere: false,
+            extended: true,
+            readable: true,
+        }
+    }
+
+    /// Each action, with the reason when it is not possible.
+    fn told(actions: &[Told]) -> Vec<String> {
+        let tell = |action: &Told| {
+            let key = serde_json::to_value(action.key).unwrap();
+            let key = key.as_str().unwrap().to_owned();
+            match &action.off {
+                Some(off) => format!("{key}: {}", off["reason"].as_str().unwrap()),
+                None => key,
+            }
+        };
+        actions.iter().map(tell).collect()
+    }
+
+    #[test]
+    fn an_object_of_the_tenant_has_its_whole_menu() {
+        let object = table(TableKind::Object, true);
+        let all = [
+            "see_records",
+            "update",
+            "add_field",
+            "add_linked_table",
+            "delete",
+        ];
+        assert_eq!(told(&object.actions(&OPEN)), all);
+        let off = [
+            "see_records",
+            "update: settings_locked",
+            "add_field: settings_locked",
+            "add_linked_table: settings_locked",
+            "delete: settings_locked",
+        ];
+        assert_eq!(told(&object.actions(&locked())), off);
+    }
+
+    #[test]
+    fn what_the_program_supplies_stays_even_locked() {
+        for locks in [OPEN, locked()] {
+            let object = told(&table(TableKind::Object, false).actions(&locks));
+            assert_eq!(object.last().unwrap(), "delete: supplied_by_crm");
+            let list = told(&table(TableKind::List(0), false).actions(&locks));
+            assert_eq!(list.last().unwrap(), "delete: supplied_by_crm");
+        }
+    }
+
+    #[test]
+    fn what_is_elsewhere_is_only_seen() {
+        let object = Table {
+            elsewhere: true,
+            ..table(TableKind::Object, true)
+        };
+        let all = ["see_records", "delete: of_another_module"];
+        assert_eq!(told(&object.actions(&OPEN)), all);
+        let hidden = Table {
+            readable: false,
+            ..object
+        };
+        let all = ["delete: of_another_module"];
+        assert_eq!(told(&hidden.actions(&OPEN)), all);
+    }
+
+    #[test]
+    fn a_list_stays_while_a_field_has_it() {
+        let free = table(TableKind::List(0), true);
+        assert_eq!(
+            told(&free.actions(&OPEN)),
+            ["update", "add_values", "delete"]
+        );
+        let used = table(TableKind::List(2), true).actions(&OPEN);
+        assert_eq!(
+            told(&used),
+            ["update", "add_values", "delete: list_has_fields"]
+        );
+        assert_eq!(used[2].off.as_ref().unwrap()["count"], 2);
+    }
+
+    #[test]
+    fn a_field_with_values_is_archived() {
+        assert_eq!(told(&of_field(false, false, &OPEN)), ["delete"]);
+        let used = ["archive", "delete: field_has_values"];
+        assert_eq!(told(&of_field(false, true, &OPEN)), used);
+        let elsewhere = ["delete: of_another_module"];
+        assert_eq!(told(&of_field(true, true, &OPEN)), elsewhere);
+    }
+
+    #[test]
+    fn only_a_module_of_the_tenant_gets_tables() {
+        let own = ["update", "add_table", "add_linked_table", "add_list"];
+        assert_eq!(told(&of_background(true, &OPEN)), own);
+        assert_eq!(told(&of_background(false, &OPEN)), own[2..]);
+    }
+}

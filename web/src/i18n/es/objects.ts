@@ -130,11 +130,6 @@ const objects: Texts["objects"] = {
   /** What opens with the right button, in the diagram. */
   menu: {
     background: "Fondo del diagrama",
-    addTable: "Añadir una tabla",
-    addList: "Añadir un referencial (lista de valores)",
-    addValues: "Añadir valores",
-    supplied: "Incluido en el CRM: no se puede eliminar.",
-    fieldUsed: "Hay fichas que ya tienen un valor: este campo se archiva, no se elimina.",
   },
   fieldArchived: "Campo archivado: ya no aparece en las fichas, pero sus valores se conservan.",
   noField: "Ningún campo por ahora.",
@@ -197,7 +192,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Añada el valor en un entorno de prueba y aplíquelo después en producción.",
   changeInCopy:
     "Los ajustes de producción están bloqueados. Cambie la lista en un entorno de prueba y aplíquela después en producción.",
-  renameListHelp: "Las fichas no cambian.",
   listNameTaken: (name) => `«${name}» ya existe: elija otro nombre.`,
   listStays: (fields) =>
     fields === 1

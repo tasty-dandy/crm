@@ -130,11 +130,6 @@ const objects: Texts["objects"] = {
   /** What opens with the right button, in the diagram. */
   menu: {
     background: "Background of the diagram",
-    addTable: "Add a table",
-    addList: "Add a reference list (list of values)",
-    addValues: "Add values",
-    supplied: "Supplied by the CRM: it cannot be deleted.",
-    fieldUsed: "Some records already have a value: this field is archived, not deleted.",
   },
   fieldArchived: "Archived field: it no longer appears in the records, but its values are kept.",
   noField: "No field yet.",
@@ -197,7 +192,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Add the value in a test environment, then apply it in production.",
   changeInCopy:
     "The settings of the production are locked. Change the list in a test environment, then apply it in production.",
-  renameListHelp: "The records do not change.",
   listNameTaken: (name) => `“${name}” already exists: choose another name.`,
   listStays: (fields) =>
     fields === 1

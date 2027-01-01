@@ -51,6 +51,7 @@ function event(kind: string, changes: Partial<Event["changes"][number]>[]): Even
     occurred_at: "",
     actor: "token:Site web",
     actor_name: null,
+    connection: null,
     origin: null,
     origin_name: null,
     labels: null,
@@ -126,6 +127,8 @@ test("events are told in plain words", () => {
   ]);
   const created = event("account.created", []);
   expect([authorOf(created), originOf(created)]).toEqual(["Site web", null]);
+  const byKey = { ...created, actor: "user:1", actor_name: "Zoé", connection: "Site web" };
+  expect(authorOf(byKey)).toBe("Zoé, via Site web");
   const reaction = { ...created, actor: "system:sales.next", origin: "user:1", origin_name: "Zoé" };
   expect([authorOf(reaction), originOf(reaction)]).toEqual(["Le système", "Zoé"]);
 });

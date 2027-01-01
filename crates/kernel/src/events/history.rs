@@ -20,6 +20,8 @@ pub struct Event {
     pub actor: String,
     /// Name of the person, when the actor is one.
     pub actor_name: Option<String>,
+    /// Name of the connection that did it for them.
+    pub connection: Option<String>,
     /// Who was at the origin, when the actor is the system: it reacted to what
     /// they did.
     pub origin: Option<String>,
@@ -61,12 +63,14 @@ pub async fn history(
     let followers = settings.modules().iter().flat_map(|m| m.followers());
     let followers: Vec<&str> = followers.map(|follower| follower.object).collect();
     let mut events: Vec<Event> = sqlx::query_as(
-        "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name, e.kind,
+        "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name,
+                c.name AS connection, e.kind,
                 e.entity_id,
                 CASE WHEN e.object_type = 'event' THEN e.payload -> 'labels' END AS labels,
                 e.root_actor AS origin, o.name AS origin_name
          FROM kernel.events e
              LEFT JOIN kernel.members u ON e.actor = 'user:' || u.user_id
+             LEFT JOIN kernel.connections c ON c.id = e.connection_id
              LEFT JOIN kernel.members o ON e.root_actor = 'user:' || o.user_id
          WHERE e.id IN (SELECT id FROM kernel.events WHERE entity_id = $1
                         UNION ALL

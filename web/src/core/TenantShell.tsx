@@ -7,7 +7,7 @@ import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { EntryBlocked, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
-import { API_ACCESS_PAGE, opensApiAccess } from "./apiAccess.ts";
+import { API_ACCESS_PAGE, MANAGE_CONNECTIONS, opensApiAccess } from "./apiAccess.ts";
 import { Entrance } from "./Entrance.tsx";
 import { MainMenu } from "./MainMenu.tsx";
 import { type Branch, branches, inOrder } from "./menu.ts";
@@ -161,7 +161,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           <Avatar name={user.name} size="medium" />
           <span className="lines">
             <strong>{user.name}</strong>
-            {opensApiAccess(can) && (
+            {(opensApiAccess(can) || tenant.has_connections) && (
               <NavLink className="link" to={path(API_ACCESS_PAGE)}>
                 {t.access.title}
               </NavLink>
@@ -204,8 +204,9 @@ const settings = (): MenuItem => ({
 });
 
 function allowedMenu(modules: ScreenModule[], tenant: TenantAccess): Branch[] {
-  const ofAdministrators = tenant.is_admin ? [settings()] : [];
-  const items = [...modules.flatMap((module) => module.menu()), ...ofAdministrators];
+  // The others only find there the page that they have the right to.
+  const opens = tenant.is_admin || isAllowed(tenant, MANAGE_CONNECTIONS);
+  const items = [...modules.flatMap((module) => module.menu()), ...(opens ? [settings()] : [])];
   return branches(
     inOrder(items).filter(
       ({ permission, hidden }) => !hidden && (!permission || isAllowed(tenant, permission)),

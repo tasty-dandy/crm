@@ -61,6 +61,15 @@ pub enum Reason {
     AccessProfileNameTaken,
     /// An access profile that would allow nothing.
     NothingAllowed,
+    /// A program never reaches the access profiles nor the connections.
+    AccessesForPeople,
+    /// None is left to take over from the one deleted.
+    LastAccessProfile,
+    UnknownAccessProfile,
+    /// A key that would already be over.
+    LastDayOver,
+    /// An address ends up in logs: a key only goes in the header.
+    KeyInAddress,
     AlreadyMember,
     AlreadyAdministrator,
     /// Another link for the same person still works.

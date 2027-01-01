@@ -180,6 +180,22 @@ crate::declare_events! { ACCESS_PROFILE_EVENTS:
     ACCESS_PROFILE_DELETED = "access_profile.deleted", DELETED;
 }
 
+crate::declare_events! { CONNECTION_EVENTS:
+    CONNECTION_CREATED = "connection.created", CREATED;
+    CONNECTION_UPDATED = "connection.updated", UPDATED;
+    CONNECTION_CUT = "connection.cut", Names::new(
+        "Coupure",
+        "Cut off",
+        "Corte",
+        "Trennung",
+        "Interruzione",
+    );
+}
+
+crate::declare_events! { API_LIMIT_EVENTS:
+    API_LIMIT_UPDATED = "api_limit.updated", UPDATED;
+}
+
 crate::declare_events! { INVITATION_EVENTS:
     INVITATION_CREATED = "invitation.created", CREATED;
     INVITATION_UPDATED = "invitation.updated", UPDATED;
@@ -259,6 +275,40 @@ const OWNER: Column = Column {
         "Proprietario",
     ),
 };
+const ACCESS_PROFILE: Column = Column {
+    key: "access_profile_id",
+    names: Names::new(
+        "Profil d'accès",
+        "Access profile",
+        "Perfil de acceso",
+        "Zugriffsprofil",
+        "Profilo di accesso",
+    ),
+};
+const LAST_DAY: Column = Column {
+    key: "last_day",
+    names: Names::new("Fin", "End", "Fin", "Ende", "Fine"),
+};
+const CUT_AT: Column = Column {
+    key: "cut_at",
+    names: Names::new(
+        "Coupée le",
+        "Cut off on",
+        "Cortada el",
+        "Getrennt am",
+        "Interrotta il",
+    ),
+};
+const CALLS_PER_MINUTE: Column = Column {
+    key: "calls_per_minute",
+    names: Names::new(
+        "Appels par minute",
+        "Calls per minute",
+        "Llamadas por minuto",
+        "Aufrufe pro Minute",
+        "Chiamate al minuto",
+    ),
+};
 const PERMISSIONS: Column = Column {
     key: "permissions",
     names: Names::new("Droits", "Permissions", "Permisos", "Rechte", "Permessi"),
@@ -324,7 +374,7 @@ const REVOKED_AT: Column = Column {
 
 /// The first ones are in the database of each tenant, the others in the system
 /// one.
-pub(crate) static OBJECTS: [ObjectType; 11] = [
+pub(crate) static OBJECTS: [ObjectType; 13] = [
     ObjectType {
         name: "user",
         names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
@@ -422,6 +472,46 @@ pub(crate) static OBJECTS: [ObjectType; 11] = [
         parts: &[],
         properties: None,
         events: ACCESS_PROFILE_EVENTS,
+    },
+    ObjectType {
+        name: "connection",
+        names: Names::new(
+            "Connexion API",
+            "API connection",
+            "Conexión API",
+            "API-Verbindung",
+            "Connessione API",
+        ),
+        table: "kernel.connections",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[("user_id", "user"), ("access_profile_id", "access_profile")],
+        fields: &[NAME, OWNER, ACCESS_PROFILE, LAST_DAY, CUT_AT],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: CONNECTION_EVENTS,
+    },
+    ObjectType {
+        name: "api_limit",
+        names: Names::new(
+            "Seuil d'appels API",
+            "API call limit",
+            "Límite de llamadas API",
+            "Grenze der API-Aufrufe",
+            "Limite di chiamate API",
+        ),
+        table: "kernel.api_limit",
+        list: None,
+        id: "id",
+        title: &[],
+        links: &[],
+        fields: &[CALLS_PER_MINUTE],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: API_LIMIT_EVENTS,
     },
     ObjectType {
         name: "tenant",

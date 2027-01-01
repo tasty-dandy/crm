@@ -130,11 +130,6 @@ const objects: Texts["objects"] = {
   /** What opens with the right button, in the diagram. */
   menu: {
     background: "Sfondo del diagramma",
-    addTable: "Aggiungi una tabella",
-    addList: "Aggiungi un elenco di riferimento (elenco di valori)",
-    addValues: "Aggiungi valori",
-    supplied: "Fornito dal CRM: non si può eliminare.",
-    fieldUsed: "Alcune schede hanno già un valore: questo campo si archivia, non si elimina.",
   },
   fieldArchived: "Campo archiviato: non appare più nelle schede, ma i suoi valori sono conservati.",
   noField: "Nessun campo per ora.",
@@ -197,7 +192,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Aggiunga il valore in un ambiente di prova, poi lo applichi in produzione.",
   changeInCopy:
     "Le impostazioni della produzione sono bloccate. Modifichi l'elenco in un ambiente di prova, poi lo applichi in produzione.",
-  renameListHelp: "Le schede non cambiano.",
   listNameTaken: (name) => `«${name}» esiste già: scelga un altro nome.`,
   listStays: (fields) =>
     fields === 1

@@ -145,6 +145,10 @@ const SYSTEM: &[Migration] = &[
         version: 33,
         sql: include_str!("../migrations/system/0033_receivers.sql"),
     },
+    Migration {
+        version: 34,
+        sql: include_str!("../migrations/system/0034_connection_keys.sql"),
+    },
 ];
 
 /// Longest wait for a table that someone else is using, so that nobody waits
@@ -238,15 +242,27 @@ const TENANT: &[Migration] = &[
     },
     Migration {
         version: 22,
-        sql: include_str!("../migrations/company/0022_trials.sql"),
+        sql: include_str!("../migrations/company/0022_connections.sql"),
+    },
+    Migration {
+        version: 23,
+        sql: include_str!("../migrations/company/0023_connection_cut_by.sql"),
+    },
+    Migration {
+        version: 24,
+        sql: include_str!("../migrations/company/0024_trials.sql"),
     },
     Migration {
         version: 25,
-        sql: include_str!("../migrations/company/0025_blockages.sql"),
+        sql: include_str!("../migrations/company/0025_api_limit.sql"),
     },
     Migration {
         version: 26,
-        sql: include_str!("../migrations/company/0026_checks.sql"),
+        sql: include_str!("../migrations/company/0026_blockages.sql"),
+    },
+    Migration {
+        version: 27,
+        sql: include_str!("../migrations/company/0027_checks.sql"),
     },
 ];
 

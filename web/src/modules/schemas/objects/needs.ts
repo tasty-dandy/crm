@@ -7,32 +7,6 @@ export interface Needing {
   needs: string[];
 }
 
-/**
- * The modules that lead from one to another by what they need, both included, if any do.
- * The shortest way: it is the easiest to understand.
- */
-export function wayBetween<Module extends Needing>(
-  modules: Module[],
-  from: string,
-  to: string,
-): Module[] | null {
-  const seen = new Set<string>();
-  let ways: Module[][] = modules.filter(({ key }) => key === from).map((module) => [module]);
-  while (ways.length > 0) {
-    const next: Module[][] = [];
-    for (const way of ways) {
-      const last = way.at(-1)!;
-      if (last.key === to) return way;
-      if (seen.has(last.key)) continue;
-      seen.add(last.key);
-      const needed = modules.filter(({ key }) => last.needs.includes(key));
-      next.push(...needed.map((module) => [...way, module]));
-    }
-    ways = next;
-  }
-  return null;
-}
-
 /** Those that need this one. */
 export const neededBy = <Module extends Needing>(modules: Module[], key: string) =>
   modules.filter(({ needs }) => needs.includes(key));

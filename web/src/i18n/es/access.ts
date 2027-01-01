@@ -27,6 +27,52 @@ const access: Texts["access"] = {
   delete: "Eliminar el perfil de acceso",
   unused: "Ninguna conexión lo utiliza.",
   toOpen: "Para crear perfiles de acceso",
+  connections: "Mis conexiones",
+  newKey: "Nueva clave de API",
+  noConnection: "Ninguna conexión",
+  noConnectionHelp: "Una clave de API permite que una aplicación trabaje en su lugar, con uno de sus perfiles de acceso.",
+  kinds: { key: "Clave de API", agent: "Agente" },
+  kind: "Tipo",
+  profile: "Perfil de acceso",
+  end: "Fin",
+  endless: "Sin fin",
+  lastCall: "Última llamada",
+  never: "nunca",
+  state: "Estado",
+  states: { active: "Activa", suspended: "Suspendida", ended: "Finalizada", cut: "Cortada" },
+  suspended: "Su rol ya no le permite crear una clave de API. Sus claves están suspendidas, y volverán a funcionar si se le devuelve este permiso.",
+  usedBy: (names) =>
+    `Utilizado por: ${names}.`,
+  notUsed: "Utilizado por: ninguna conexión.",
+  inUse: (count, names) =>
+    count === 1
+      ? `Una conexión utiliza este perfil: ${names}. El cambio se aplica a su próxima llamada.`
+      : `${count} conexiones utilizan este perfil: ${names}. El cambio se aplica a su próxima llamada.`,
+  successor: (count) =>
+    count === 1 ? "Una conexión lo utiliza. ¿Qué perfil lo sustituye?" : `${count} conexiones lo utilizan. ¿Qué perfil lo sustituye?`,
+  profileFirst: "Empiece por un perfil de acceso",
+  profileFirstHelp: "Indica lo que podrá hacer la clave. Después volverá a la clave.",
+  keyExample: "Ejemplo: Sitio web",
+  keyName: "El nombre de la aplicación que la utiliza. Aparece en el historial de las fichas.",
+  ends: { days: "En 90 días", year: "En 1 año", date: "En una fecha", never: "Sin fin" },
+  lastDay: "Último día",
+  until: (day) =>
+    `Funcionará hasta el ${day} incluido.`,
+  endlessHelp: "Funcionará hasta que usted la corte.",
+  createKey: "Crear la clave",
+  ready: "Su clave está lista",
+  copyNow: "Cópiela ahora: no se volverá a mostrar nunca.",
+  key: "Clave de API",
+  copiedKey: "He copiado la clave",
+  leavingKey: "Esta clave no se volverá a mostrar nunca. Si no la ha copiado, tendrá que crear otra.",
+  stay: "Quedarse",
+  askCut: "Cortar…",
+  cutOne: (name) =>
+    `Cortar «${name}»`,
+  cutTitle: (name) =>
+    `¿Cortar «${name}»?`,
+  cutHelp: "Sus llamadas se rechazarán de inmediato. Una conexión cortada no se restablece: habrá que crear una nueva clave.",
+  cut: "Cortar la conexión",
 };
 
 export default access;

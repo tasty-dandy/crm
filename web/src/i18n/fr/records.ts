@@ -41,6 +41,8 @@ export default {
   otherChange: "a fait un changement",
   byUpdate: "Une mise à jour du CRM",
   bySupport: "Le support du CRM",
+  /** « Claire Morvan, via Site web »: a program did it for them. */
+  through: (name: string, connection: string) => `${name}, via ${connection}`,
   bySystem: "Le système",
   following: (person: string) => `À la suite d'une action de ${person}`,
   empty: "vide",

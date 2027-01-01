@@ -7,6 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import links from "./links.ts";
+import objects from "./objects.ts";
 import workflows from "./workflows.ts";
 import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -19,6 +21,7 @@ export const failures: FailureTexts = {
   unauthorized: "Your session has ended. Sign in again.",
   forbidden: "You are not allowed to do this.",
   too_many_attempts: "Too many attempts. Wait a few minutes, then try again.",
+  too_many_calls: "Too many calls in one minute. Wait a moment, then try again.",
   identity_provider: "The sign-in service did not answer as expected. Try again.",
   not_found: "Not found. This item may have been deleted.",
   invalid: "This value is not accepted.",
@@ -130,6 +133,11 @@ export const reasons: ReasonTexts = {
   team_name_taken: "A team already has this name.",
   access_profile_name_taken: "One of your access profiles already has this name.",
   nothing_allowed: "Check at least one permission: without any, this access profile would allow nothing.",
+  accesses_for_people: "An application has no access to the connections nor to the access profiles: only the person manages them.",
+  last_access_profile: "This is your last access profile, and connections use it. Create another one, or cut them off first.",
+  unknown_access_profile: "This access profile no longer exists. Choose another one.",
+  last_day_over: "Choose today or a day to come.",
+  key_in_address: "A key is never written in an address: send it in the Authorization header. Cut this one off, and create another one.",
   already_member: "This person already has access to the company.",
   already_administrator: "This person already administers this customer account.",
   already_invited: "An invitation is already waiting for this person. Cancel it to create another one.",
@@ -285,6 +293,10 @@ export const reasons: ReasonTexts = {
   list_mismatch: "Choose a list of values.",
   list_exists: ({ name }) => `The list “${name}” already exists: choose it, or change the name.`,
   list_used: "A field uses this list: it cannot be deleted.",
+  list_has_fields: ({ count }) => objects.listStays(count),
+  supplied_by_crm: "Supplied by the CRM: it cannot be deleted.",
+  of_another_module: links.elsewhere,
+  field_has_values: "Some records already have a value: this field is archived, not deleted.",
   duplicate_value: "This value is already chosen.",
   unknown_value: "This value does not exist.",
   value_archived: "This value was withdrawn from the list, by itself or with the one that contains it.",

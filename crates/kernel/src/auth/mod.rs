@@ -3,11 +3,14 @@
 //! A person has one account for all their tenants. They sign in with a
 //! password, or with an OpenID Connect provider declared by a tenant, which
 //! then only opens that tenant. Each request names the tenant it is about.
-//! Other software uses API tokens, which belong to a single tenant.
+//! Other software uses the key of a [connection](connections), which works for a person, or
+//! an API token, which has every right. Both belong to a single tenant.
 
 mod access;
 mod access_profiles;
+mod calls;
 mod client_address;
+mod connections;
 mod customer_admins;
 mod customers;
 mod deletion;
@@ -36,6 +39,7 @@ mod tenant_database;
 pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
 pub(crate) use access_profiles::PERMISSIONS;
+pub(crate) use calls::Calls;
 pub use client_address::{ClientAddress, with_client_address};
 pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;

@@ -54,6 +54,11 @@ enum Command {
         #[arg(long, env = "CRM_CONNECTIONS", default_value_t = 50,
               value_parser = clap::value_parser!(u32).range(20..))]
         connections: u32,
+        /// Nombre maximum d'appels par minute qu'une entreprise peut permettre à
+        /// chacune de ses connexions API
+        #[arg(long, env = "CRM_API_CALLS", default_value_t = 600,
+              value_parser = clap::value_parser!(u32).range(1..=1_000_000))]
+        api_calls: u32,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -121,12 +126,14 @@ async fn start() -> anyhow::Result<()> {
     if let Command::Serve {
         backups,
         connections,
+        api_calls,
         ..
     } = &cli.command
     {
         registry = registry
             .with_backups(backups.clone())
-            .with_connections(*connections);
+            .with_connections(*connections)
+            .with_calls(*api_calls);
     }
     let pool = PgPool::connect(&cli.database_url)
         .await
@@ -144,6 +151,7 @@ async fn start() -> anyhow::Result<()> {
             client_address_header,
             backups: _,
             connections: _,
+            api_calls: _,
         } => {
             let oidc = match public_url {
                 Some(public_url) => Oidc::new(OidcConfig {

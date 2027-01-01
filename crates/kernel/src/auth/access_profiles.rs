@@ -2,6 +2,8 @@
 //! tenant. Made out of their own rights, and never more than these. Not to be mistaken
 //! for the [profiles](super::profiles) of the members.
 
+use std::collections::HashMap;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
@@ -11,8 +13,8 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::members::{Assignments, Permissions, grantable};
-use super::{Context, Permission, objects};
-use crate::http::{Json, Path};
+use super::{Context, Permission, connections, objects};
+use crate::http::{Json, Path, Query};
 use crate::text::required;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
 
@@ -41,6 +43,8 @@ struct AccessProfile {
     permissions: Vec<String>,
     /// What the person may do since they last saved it, and did not choose.
     gained: Vec<String>,
+    /// Names of the connections that have it, without those that no longer work.
+    used_by: Vec<String>,
 }
 
 /// Those of the person who asks, in one tenant.
@@ -69,7 +73,7 @@ struct Row {
 }
 
 impl Row {
-    fn shown(self, rights: &Offer) -> AccessProfile {
+    fn shown(self, rights: &Offer, used_by: Vec<String>) -> AccessProfile {
         let gained = rights.available.iter().map(Permission::name);
         let gained = gained.filter(|name| {
             let has = |names: &[String]| names.iter().any(|one| one == name);
@@ -77,6 +81,7 @@ impl Row {
         });
         AccessProfile {
             gained: gained.map(str::to_owned).collect(),
+            used_by,
             id: self.id,
             name: self.name,
             permissions: (self.permissions.into_iter())
@@ -145,12 +150,10 @@ impl Offer {
 
 /// Opens the tenant for a person who may have access profiles, and says who.
 async fn begin(db: &Db, ctx: &Context) -> Result<(TenantTx, Uuid)> {
+    let person = connections::by_themselves(ctx)?;
     if !ctx.allows(CONNECT_AGENT) {
         ctx.require(CREATE_KEY)?;
     }
-    let person = ctx
-        .user_id()
-        .ok_or_else(|| Error::forbidden(Reason::PersonExpected))?;
     Ok((db.begin(ctx, Permission::Member).await?, person))
 }
 
@@ -170,10 +173,33 @@ async fn list(
     .bind(person)
     .fetch_all(tx.conn())
     .await?;
+    let mut used: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (profile, connection) in connections::users_of(&mut tx, person).await? {
+        used.entry(profile).or_default().push(connection);
+    }
+    let profiles = rows.into_iter().map(|row| {
+        let used_by = used.remove(&row.id).unwrap_or_default();
+        row.shown(&offer, used_by)
+    });
     Ok(Json(AccessProfiles {
         available: offer.names(),
-        profiles: rows.into_iter().map(|row| row.shown(&offer)).collect(),
+        profiles: profiles.collect(),
     }))
+}
+
+/// Refuses one that is not theirs. Waits for the end of its deletion, if it is being deleted.
+pub async fn check(tx: &mut TenantTx, person: Uuid, id: Uuid, field: &'static str) -> Result<()> {
+    let found: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM kernel.access_profiles WHERE id = $1 AND user_id = $2 FOR KEY SHARE",
+    )
+    .bind(id)
+    .bind(person)
+    .fetch_optional(tx.conn())
+    .await?;
+    match found {
+        Some(_) => Ok(()),
+        None => Err(Error::invalid(Reason::UnknownAccessProfile).on(field)),
+    }
 }
 
 async fn create(
@@ -203,7 +229,7 @@ async fn create(
     .map_err(name_taken)?;
     events::record(&mut tx, objects::ACCESS_PROFILE_CREATED, row.id).await?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(row.shown(&offer))))
+    Ok((StatusCode::CREATED, Json(row.shown(&offer, Vec::new()))))
 }
 
 /// One of someone else is not found, even by an administrator.
@@ -242,28 +268,55 @@ async fn update(
     .await
     .map_err(name_taken)?;
     events::record(&mut tx, objects::ACCESS_PROFILE_UPDATED, id).await?;
+    let users = connections::users_of(&mut tx, person).await?;
+    let users = users.into_iter().filter(|(profile, _)| *profile == id);
+    let used_by = users.map(|(_, connection)| connection).collect();
     tx.commit().await?;
-    Ok(Json(row.shown(&offer)))
+    Ok(Json(row.shown(&offer, used_by)))
 }
 
-async fn remove(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Replacement {
+    /// The one that its connections get.
+    successor: Option<Uuid>,
+}
+
+async fn remove(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Query(Replacement { successor }): Query<Replacement>,
+) -> Result<StatusCode> {
     let (mut tx, person) = begin(&db, &ctx).await?;
-    let gone = sqlx::query("DELETE FROM kernel.access_profiles WHERE id = $1 AND user_id = $2")
-        .bind(id)
-        .bind(person)
-        .execute(tx.conn())
-        .await?
-        .rows_affected();
-    if gone == 0 {
+    // All of them, in order: two of these at once must not leave a connection without any.
+    let own: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM kernel.access_profiles WHERE user_id = $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(person)
+    .fetch_all(tx.conn())
+    .await?;
+    if !own.contains(&id) {
         return Err(Error::NotFound);
     }
+    if successor.is_some_and(|successor| successor == id || !own.contains(&successor)) {
+        return Err(Error::invalid(Reason::UnknownAccessProfile).on("successor"));
+    }
+    let users = connections::users_of(&mut tx, person).await?;
+    if own.len() == 1 && users.iter().any(|(profile, _)| *profile == id) {
+        return Err(Error::conflict(Reason::LastAccessProfile));
+    }
+    connections::replace_profile(&mut tx, id, successor).await?;
+    sqlx::query("DELETE FROM kernel.access_profiles WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
     events::record(&mut tx, objects::ACCESS_PROFILE_DELETED, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Gives a database just filled with a backup the access profiles of now, once it has the
-/// members of now: what a person took out of one since must not come back.
+/// See [`connections::carry`].
 pub async fn carry(former: &mut TenantTx, tx: &mut TenantTx) -> Result<()> {
     sqlx::query("LOCK TABLE kernel.access_profiles IN SHARE MODE")
         .execute(former.conn())

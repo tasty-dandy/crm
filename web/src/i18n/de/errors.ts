@@ -7,6 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import links from "./links.ts";
+import objects from "./objects.ts";
 import workflows from "./workflows.ts";
 import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -19,6 +21,7 @@ export const failures: FailureTexts = {
   unauthorized: "Ihre Sitzung ist beendet. Melden Sie sich erneut an.",
   forbidden: "Dazu sind Sie nicht berechtigt.",
   too_many_attempts: "Zu viele Versuche. Warten Sie einige Minuten und versuchen Sie es erneut.",
+  too_many_calls: "Zu viele Aufrufe in einer Minute. Warten Sie einen Moment und versuchen Sie es erneut.",
   identity_provider: "Der Anmeldedienst hat nicht wie erwartet geantwortet. Versuchen Sie es erneut.",
   not_found: "Nicht gefunden. Der Eintrag wurde vielleicht gelöscht.",
   invalid: "Dieser Wert wird nicht akzeptiert.",
@@ -130,6 +133,11 @@ export const reasons: ReasonTexts = {
   team_name_taken: "Ein Team hat bereits diesen Namen.",
   access_profile_name_taken: "Eines Ihrer Zugriffsprofile hat bereits diesen Namen.",
   nothing_allowed: "Kreuzen Sie mindestens ein Recht an: Sonst würde dieses Zugriffsprofil nichts erlauben.",
+  accesses_for_people: "Eine Anwendung hat keinen Zugriff auf die Verbindungen und die Zugriffsprofile: Nur die Person verwaltet sie.",
+  last_access_profile: "Das ist Ihr letztes Zugriffsprofil, und Verbindungen verwenden es. Erstellen Sie ein anderes, oder trennen Sie diese zuerst.",
+  unknown_access_profile: "Dieses Zugriffsprofil gibt es nicht mehr. Wählen Sie ein anderes.",
+  last_day_over: "Wählen Sie heute oder einen späteren Tag.",
+  key_in_address: "Ein Schlüssel gehört nie in eine Adresse: Senden Sie ihn im Header Authorization. Trennen Sie diesen, und erstellen Sie einen neuen.",
   already_member: "Diese Person hat bereits Zugriff auf das Unternehmen.",
   already_administrator: "Diese Person verwaltet dieses Kundenkonto bereits.",
   already_invited: "Für diese Person ist bereits eine Einladung offen. Widerrufen Sie sie, um eine neue zu erstellen.",
@@ -286,6 +294,10 @@ export const reasons: ReasonTexts = {
   list_mismatch: "Wählen Sie eine Werteliste.",
   list_exists: ({ name }) => `Die Liste „${name}“ gibt es bereits: Wählen Sie sie aus oder ändern Sie den Namen.`,
   list_used: "Ein Feld verwendet diese Liste: Sie kann nicht gelöscht werden.",
+  list_has_fields: ({ count }) => objects.listStays(count),
+  supplied_by_crm: "Vom CRM vorgegeben: Es lässt sich nicht löschen.",
+  of_another_module: links.elsewhere,
+  field_has_values: "Einige Einträge haben schon einen Wert: Dieses Feld wird archiviert, nicht gelöscht.",
   duplicate_value: "Dieser Wert ist bereits ausgewählt.",
   unknown_value: "Diesen Wert gibt es nicht.",
   value_archived: "Dieser Wert wurde aus der Liste zurückgezogen, allein oder mit dem Wert, zu dem er gehört.",

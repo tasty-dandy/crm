@@ -27,6 +27,52 @@ const access: Texts["access"] = {
   delete: "Delete the access profile",
   unused: "No connection uses it.",
   toOpen: "To create access profiles",
+  connections: "My connections",
+  newKey: "New API key",
+  noConnection: "No connection",
+  noConnectionHelp: "An API key lets an application work for you, with one of your access profiles.",
+  kinds: { key: "API key", agent: "Agent" },
+  kind: "Type",
+  profile: "Access profile",
+  end: "End",
+  endless: "No end",
+  lastCall: "Last call",
+  never: "never",
+  state: "State",
+  states: { active: "Active", suspended: "Suspended", ended: "Ended", cut: "Cut off" },
+  suspended: "Your role no longer lets you create an API key. Your keys are suspended, and will work again if this permission is given back to you.",
+  usedBy: (names) =>
+    `Used by: ${names}.`,
+  notUsed: "Used by: no connection.",
+  inUse: (count, names) =>
+    count === 1
+      ? `One connection uses this profile: ${names}. The change applies to its next call.`
+      : `${count} connections use this profile: ${names}. The change applies to their next call.`,
+  successor: (count) =>
+    count === 1 ? "One connection uses it. Which profile replaces it?" : `${count} connections use it. Which profile replaces it?`,
+  profileFirst: "Start with an access profile",
+  profileFirstHelp: "It says what the key can do. You will then come back to the key.",
+  keyExample: "Example: Website",
+  keyName: "The name of the application that uses it. It appears in the history of the records.",
+  ends: { days: "In 90 days", year: "In 1 year", date: "On a date", never: "No end" },
+  lastDay: "Last day",
+  until: (day) =>
+    `It will work until ${day} included.`,
+  endlessHelp: "It will work until you cut it off.",
+  createKey: "Create the key",
+  ready: "Your key is ready",
+  copyNow: "Copy it now: it will never be shown again.",
+  key: "API key",
+  copiedKey: "I have copied the key",
+  leavingKey: "This key will never be shown again. If you have not copied it, you will have to create another one.",
+  stay: "Stay",
+  askCut: "Cut off…",
+  cutOne: (name) =>
+    `Cut off “${name}”`,
+  cutTitle: (name) =>
+    `Cut off “${name}”?`,
+  cutHelp: "Its calls will be refused at once. A connection that is cut off cannot be restored: you will have to create a new key.",
+  cut: "Cut off the connection",
 };
 
 export default access;
