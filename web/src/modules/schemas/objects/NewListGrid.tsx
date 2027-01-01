@@ -1,34 +1,36 @@
 import { useRef, useState } from "react";
 import { ApiError } from "../../../api/error.ts";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { MadeList } from "../../../api/types/MadeList.ts";
 import type { NewValueList } from "../../../api/types/NewValueList.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
-import type { Property } from "../../../property-grid/index.ts";
 import { Button, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { listKeyFor } from "../keys.ts";
 import { useLists, useOwnModules, useSchemaChange } from "../queries.ts";
+import { Asked } from "./Asked.tsx";
 import { CancelButton, useArrivals } from "./FieldGrid.tsx";
 import {
   errorsOf,
   Grid,
   LABELS,
   nameValues,
-  newNameProperties,
-  newTranslations,
   OtherError,
   renamed,
   useListLocks,
 } from "./Grid.tsx";
-import { READ_ONLY, useElsewhere } from "./ListGrid.tsx";
+import { useElsewhere } from "./ListGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
+import { groupOf, propertyOf } from "./parameters.ts";
 import { pathTo } from "./place.ts";
 import { useObject } from "./scope.ts";
 
 /** A list of values that no field has yet, in the module of the object on the screen. */
-export function NewListGrid() {
-  const { tenant, api } = useTenant();
+export const NewListGrid = () => <Asked path="new-list">{(form) => <New form={form} />}</Asked>;
+
+function New({ form }: { form: ActionForm }) {
+  const { tenant, perform } = useTenant();
   const { main } = useObject().scope;
   const lists = useLists().data ?? [];
   const own = (useOwnModules().data ?? []).some(({ key }) => key === main.block);
@@ -44,7 +46,7 @@ export function NewListGrid() {
   const key = keyOf(labels, lists.map((list) => list.key), listKeyFor);
   const add = useSchemaChange(
     () =>
-      api<MadeList>("POST", "/schemas/lists", {
+      perform<MadeList>(form.action, "POST", "/schemas/lists", {
         ...(own && { module: main.block }),
         list: { ...(key && { key }), labels: namesToSend(tenant, labels, LABELS), tree },
       } satisfies NewValueList),
@@ -54,18 +56,7 @@ export function NewListGrid() {
       goTo(pathTo(main.object, place), { notice: t.objects.listMade });
     },
   );
-  const properties: Property[] = [
-    ...newNameProperties(tenant, locked, t.objects.listExample),
-    { ...READ_ONLY, key: "key", label: t.objects.key, help: t.objects.keyHelp },
-    {
-      key: "tree",
-      label: t.objects.tree,
-      group: "general",
-      type: "boolean",
-      readOnly: locked,
-      help: t.objects.treeHelp,
-    },
-  ];
+  const properties = form.parameters.map((one) => propertyOf(one, locked));
   const errors = errorsOf(add.error, properties);
   if (add.error instanceof ApiError && add.error.field) {
     const { field, reason } = add.error;
@@ -80,7 +71,7 @@ export function NewListGrid() {
         kind={t.objects.list}
         title={t.objects.newList}
         lock={lock}
-        groups={[{ key: "general", label: t.objects.general }, ...newTranslations(tenant)]}
+        groups={form.groups.map(groupOf)}
         properties={properties}
         values={{ ...nameValues(labels), key, tree }}
         onChange={(property, value) => {

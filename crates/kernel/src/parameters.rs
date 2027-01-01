@@ -14,8 +14,9 @@ use crate::culture::{Labels, Names};
 pub enum ParameterKind {
     Text,
     LongText,
-    /// Yes or no.
+    /// One of several that can be taken together.
     Check,
+    YesNo,
     /// One of its `choices`.
     Choice,
 }

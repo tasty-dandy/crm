@@ -81,7 +81,7 @@ async fn asked(client: &Client, path: &str) -> (String, Vec<String>, Value) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_server_tells_what_an_object_and_a_table_ask(pool: PgPool) {
+async fn the_server_tells_what_objects_tables_and_lists_ask(pool: PgPool) {
     let db = db(&pool).await;
     let (_, _, recette) = ready(&db).await;
     let of_lines = "/schemas/tables/m_sales.deal/new-linked-table/form";
@@ -110,7 +110,20 @@ async fn the_server_tells_what_an_object_and_a_table_ask(pool: PgPool) {
         let path = format!("{MODULES}/sales/{path}/form");
         assert_eq!(asked(&recette, &path).await.0, "update");
     }
+
+    let (action, keys, _) = asked(&recette, "/schemas/new-list/form").await;
+    assert_eq!(action, "add_list");
+    assert_eq!(keys, ["labels.fr", "labels.en", "key", "tree"]);
+    let levels =
+        json!({ "list": { "key": "levels", "labels": { "fr": "Niveaux" }, "tree": false } });
+    recette.ok("POST", "/schemas/lists", levels).await;
+    let (action, keys, _) = asked(&recette, "/schemas/lists/levels/form").await;
+    assert_eq!(action, "update");
+    assert_eq!(keys, ["labels.fr", "key"]);
+
     for path in [
+        // The CRM supplies it: its name stays.
+        "/schemas/lists/accounts.industries/form".to_owned(),
         format!("{MODULES}/ghost/new-object/form"),
         format!("{MODULES}/sales/objects/ghost/form"),
         format!("{MODULES}/sales/linked_tables/accounts/ghost/form"),
