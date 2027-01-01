@@ -71,6 +71,55 @@ async fn history(client: &Client, record: &str) -> Vec<Value> {
     events.as_array().unwrap().clone()
 }
 
+/// What is asked at this address: the key of the action, then of each parameter.
+async fn asked(client: &Client, path: &str) -> (String, Vec<String>, Value) {
+    let form = client.ok("GET", path, Value::Null).await;
+    let text = |value: &Value| value["key"].as_str().unwrap().to_owned();
+    let parameters = form["parameters"].as_array().unwrap();
+    let keys = parameters.iter().map(text).collect();
+    (text(&form["action"]), keys, form["parameters"].clone())
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_server_tells_what_an_object_and_a_table_ask(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let of_lines = "/schemas/tables/m_sales.deal/new-linked-table/form";
+    let of_contracts = "/schemas/tables/accounts/new-linked-table/form";
+    let (_, _, parameters) = asked(&recette, of_contracts).await;
+    let module = parameters.as_array().unwrap().last().unwrap().clone();
+    assert_eq!(module["key"], "module");
+    // No module needs that of the accounts yet.
+    assert_eq!(module["choices"], json!([]));
+
+    both(&recette).await;
+    let (action, _, parameters) = asked(&recette, of_contracts).await;
+    assert_eq!(action, "add_linked_table");
+    let module = parameters.as_array().unwrap().last().unwrap().clone();
+    assert_eq!(module["choices"][0]["value"], "sales");
+    // It can only be in the module of its object.
+    let (_, keys, _) = asked(&recette, of_lines).await;
+    assert_eq!(keys, ["labels.fr", "labels.en", "key"]);
+
+    let new = format!("{MODULES}/sales/new-object/form");
+    let (action, keys, _) = asked(&recette, &new).await;
+    assert_eq!(action, "add_table");
+    // The name in English only makes the key: the company does not speak it.
+    assert_eq!(keys, ["labels.fr", "plurals.fr", "labels.en", "key"]);
+    for path in ["objects/deal", "linked_tables/accounts/contracts"] {
+        let path = format!("{MODULES}/sales/{path}/form");
+        assert_eq!(asked(&recette, &path).await.0, "update");
+    }
+    for path in [
+        format!("{MODULES}/ghost/new-object/form"),
+        format!("{MODULES}/sales/objects/ghost/form"),
+        format!("{MODULES}/sales/linked_tables/accounts/ghost/form"),
+        "/schemas/tables/ghost/new-linked-table/form".to_owned(),
+    ] {
+        assert_eq!(recette.send("GET", &path, Value::Null).await.0, 404);
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_table_is_linked_to_any_object_within_reach(pool: PgPool) {
     let db = db(&pool).await;

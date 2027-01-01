@@ -4,8 +4,7 @@ import type { ModuleAction } from "./ModuleAction";
 import type { Parameter } from "./Parameter";
 import type { ParameterGroup } from "./ParameterGroup";
 
-export type ModuleForm = { 
 /**
- * What its values are for.
+ * What an action needs to know.
  */
-action: Action<ModuleAction>, groups: Array<ParameterGroup>, parameters: Array<Parameter>, };
+export type ActionForm = { action: Action<ModuleAction>, groups: Array<ParameterGroup>, parameters: Array<Parameter>, };

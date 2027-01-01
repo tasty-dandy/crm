@@ -19,8 +19,6 @@ const modules: Texts["modules"] = {
   createObject: "Crear el objeto",
   objectCreated: "El objeto se ha creado. Solo lo ve el administrador, que puede abrirlo a los roles que elija.",
   seeRecords: "Ver las fichas",
-  plural: "En plural",
-  pluralIn: (language) => `${language}, en plural`,
   supplied: "Lo aporta el CRM",
   suppliedFields: "Nombre, responsable, fechas de creación y de modificación",
   functions: "Funciones",

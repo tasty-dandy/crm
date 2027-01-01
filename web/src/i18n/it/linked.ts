@@ -37,7 +37,6 @@ const linked: typeof fr = {
   newTable: "Nuova tabella collegata",
   createTable: "Crea la tabella",
   created: "La tabella è stata creata. Ora aggiunga i suoi campi.",
-  moduleHelp: "La tabella starà in questo modulo e andrà in produzione con esso.",
   suppliedFields: (one) => `Il collegamento alla scheda (${one})`,
   suppliedHistory: (one) => `In quella della scheda (${one})`,
   noModule: (block) =>

@@ -1,55 +1,77 @@
-//! What is asked to make a module, or to change one: its grid on the screen, and
-//! the parameters of a program that does the same.
+//! What is asked to make something in « Modules », or to change it: its grid on the
+//! screen, and the parameters of a program that does the same.
 
 use std::collections::HashMap;
 
 use axum::extract::State;
-use axum::{Router, routing::get};
+use axum::{Extension, Router, routing::get};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::http::{Json, Path};
-use crm_kernel::parameters::{Parameter, ParameterGroup, ParameterKind};
-use crm_kernel::{Context, Db, Permission, Result};
+use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterGroup, ParameterKind};
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::menus::{Locks, ModuleAction, Told};
 use crate::modules::{self, Needable};
 use crate::reach::block_of;
+use crate::routes::Tables;
+use crate::{linked, own};
 
 pub fn routes() -> Router<Db> {
     Router::new()
         // Not below the modules: a module can have any key.
-        .route("/new-module/form", get(of_new))
-        .route("/modules/{module}/form", get(of_known))
+        .route("/new-module/form", get(new_module))
+        .route("/modules/{module}/form", get(module))
+        .route("/modules/{module}/new-object/form", get(new_object))
+        .route("/modules/{module}/objects/{key}/form", get(object))
+        .route(
+            "/modules/{module}/linked_tables/{object}/{key}/form",
+            get(linked_table),
+        )
+        .route(
+            "/tables/{target}/new-linked-table/form",
+            get(new_linked_table),
+        )
 }
 
+/// What an action needs to know.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
-struct ModuleForm {
-    /// What its values are for.
+struct ActionForm {
     action: Told,
     groups: Vec<ParameterGroup>,
     parameters: Vec<Parameter>,
+}
+
+impl ActionForm {
+    fn new(action: Told, parameters: Vec<Parameter>) -> Json<Self> {
+        Json(Self {
+            action,
+            groups: groups(&parameters),
+            parameters,
+        })
+    }
 }
 
 const GENERAL: &str = "general";
 const NEEDS: &str = "needs";
 const TRANSLATIONS: &str = "translations";
 
-async fn of_new(State(db): State<Db>, ctx: Context) -> Result<Json<ModuleForm>> {
-    form(&db, &ctx, None).await
+async fn new_module(State(db): State<Db>, ctx: Context) -> Result<Json<ActionForm>> {
+    of_module(&db, &ctx, None).await
 }
 
-async fn of_known(
+async fn module(
     State(db): State<Db>,
     ctx: Context,
     Path(module): Path<String>,
-) -> Result<Json<ModuleForm>> {
-    form(&db, &ctx, Some(&module)).await
+) -> Result<Json<ActionForm>> {
+    of_module(&db, &ctx, Some(&module)).await
 }
 
 /// `module`: none for a new one.
-async fn form(db: &Db, ctx: &Context, module: Option<&str>) -> Result<Json<ModuleForm>> {
+async fn of_module(db: &Db, ctx: &Context, module: Option<&str>) -> Result<Json<ActionForm>> {
     let mut tx = db.begin(ctx, Permission::Member).await?;
     let locks = Locks::of(&mut tx).await?;
     let languages = culture::languages(&mut tx).await?;
@@ -62,20 +84,110 @@ async fn form(db: &Db, ctx: &Context, module: Option<&str>) -> Result<Json<Modul
     let mut blocks = db.blocks();
     blocks.retain(|block| objects.contains_key(block.key));
     let needable = modules::needable(&mut tx, &blocks, module).await?;
-    let mut parameters = names(&languages, module.is_none());
+    let new = module.is_none();
+    let mut parameters = names(&languages, new);
+    parameters.push(key(new));
+    parameters.extend(descriptions(&languages));
     parameters.extend(needable.into_iter().map(|one| {
         let objects = objects.remove(one.key.as_str());
         need(one, objects.unwrap_or_default())
     }));
-    let action = match module {
-        None => ModuleAction::AddModule,
-        Some(_) => ModuleAction::Update,
+    let action = match new {
+        true => ModuleAction::AddModule,
+        false => ModuleAction::Update,
     };
-    Ok(Json(ModuleForm {
-        action: action.told(locks.modules.as_ref()),
-        groups: groups(&parameters),
+    let action = action.told(locks.modules.as_ref());
+    Ok(ActionForm::new(action, parameters))
+}
+
+async fn new_object(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(module): Path<String>,
+) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    modules::check_exists(&mut tx, &module).await?;
+    of_object(&mut tx, ModuleAction::AddTable).await
+}
+
+async fn object(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((module, key)): Path<(String, String)>,
+) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let all = own::find_all(&mut tx).await?;
+    if !all.iter().any(|one| one.module == module && one.key == key) {
+        return Err(Error::NotFound);
+    }
+    of_object(&mut tx, ModuleAction::Update).await
+}
+
+async fn of_object(tx: &mut TenantTx, action: ModuleAction) -> Result<Json<ActionForm>> {
+    let locks = Locks::of(tx).await?;
+    let languages = culture::languages(tx).await?;
+    let new = action != ModuleAction::Update;
+    let mut parameters = with_plurals(names(&languages, new), &languages);
+    parameters.push(key(new));
+    Ok(ActionForm::new(
+        action.told(locks.modules.as_ref()),
         parameters,
-    }))
+    ))
+}
+
+async fn linked_table(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((module, object, key)): Path<(String, String, String)>,
+) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let all = linked::find_all(&mut tx).await?;
+    let is = |one: &linked::Linked| one.module == module && one.object == object && one.key == key;
+    if !all.iter().any(is) {
+        return Err(Error::NotFound);
+    }
+    of_linked(&mut tx, ModuleAction::Update, None).await
+}
+
+/// `object`: its name in the schemas.
+async fn new_linked_table(
+    State(db): State<Db>,
+    Extension(known): Tables,
+    ctx: Context,
+    Path(object): Path<String>,
+) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let all = own::tables(&mut tx, known).await?;
+    if !all
+        .iter()
+        .any(|one| one.owner.is_none() && one.target == object)
+    {
+        return Err(Error::NotFound);
+    }
+    // Never in another module of the tenant than that of the object.
+    let homes = match own::module_of(&object) {
+        Some(_) => None,
+        None => Some(modules::needing(&mut tx, block_of(&object)).await?),
+    };
+    of_linked(&mut tx, ModuleAction::AddLinkedTable, homes).await
+}
+
+/// `homes`: the modules where it can be, when there is a choice.
+async fn of_linked(
+    tx: &mut TenantTx,
+    action: ModuleAction,
+    homes: Option<Vec<(String, Labels)>>,
+) -> Result<Json<ActionForm>> {
+    let locks = Locks::of(tx).await?;
+    let languages = culture::languages(tx).await?;
+    let new = action != ModuleAction::Update;
+    let mut parameters = names(&languages, new);
+    parameters.push(key(new));
+    parameters.extend(homes.map(home));
+    Ok(ActionForm::new(
+        action.told(locks.modules.as_ref()),
+        parameters,
+    ))
 }
 
 /// Only those that have something.
@@ -134,6 +246,13 @@ const ENGLISH_HELP: Names = Names::new(
     "Daraus wird der Schlüssel gebildet.",
     "Serve a creare la chiave.",
 );
+const PLURAL: Names = Names::new(
+    "Au pluriel",
+    "Plural",
+    "En plural",
+    "Im Plural",
+    "Al plurale",
+);
 const KEY: Names = Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave");
 const KEY_HELP: Names = Names::new(
     "Créée à partir du nom en anglais. Elle ne changera plus.",
@@ -150,10 +269,10 @@ const DESCRIPTION: Names = Names::new(
     "Descrizione",
 );
 
-/// Its name, its key and its description. `languages`: those of the tenant, its own
-/// one first. The name in English is always asked for a new one: the key comes from it.
+/// Its name in each language. `languages`: those of the tenant, its own one first.
+/// The name in English is always asked for a new one: the key comes from it.
 fn names(languages: &[Language], new: bool) -> Vec<Parameter> {
-    use ParameterKind::{LongText, Text};
+    use ParameterKind::Text;
     let Some((&own, others)) = languages.split_first() else {
         return Vec::new();
     };
@@ -191,10 +310,36 @@ fn names(languages: &[Language], new: bool) -> Vec<Parameter> {
             false => one,
         });
     }
-    let key = Parameter::new("key", KEY, GENERAL, Text).read_only();
-    all.push(if new { key.help(KEY_HELP) } else { key });
-    for language in languages {
-        let (names, group) = if *language == own {
+    all
+}
+
+/// Those of several of them, each in the group of the name that it goes with.
+fn with_plurals(names: Vec<Parameter>, languages: &[Language]) -> Vec<Parameter> {
+    let plural = |index: usize, language: Language| {
+        let key = format!("plurals.{}", language.code());
+        if index == 0 {
+            return Parameter::new(key, PLURAL, GENERAL, ParameterKind::Text).required();
+        }
+        let names = Labels::in_each(|read| {
+            let language = capital(language.names().get(read));
+            format!("{language}, {}", uncapital(PLURAL.get(read)))
+        });
+        Parameter::new(key, names, TRANSLATIONS, ParameterKind::Text)
+    };
+    let mut plurals = (languages.iter().enumerate()).map(|(index, one)| plural(index, *one));
+    let mut names = names.into_iter();
+    let first = names.next().into_iter().chain(plurals.next());
+    first.chain(names).chain(plurals).collect()
+}
+
+fn key(new: bool) -> Parameter {
+    let key = Parameter::new("key", KEY, GENERAL, ParameterKind::Text).read_only();
+    if new { key.help(KEY_HELP) } else { key }
+}
+
+fn descriptions(languages: &[Language]) -> Vec<Parameter> {
+    let describe = |(index, language): (usize, &Language)| {
+        let (names, group) = if index == 0 {
             (DESCRIPTION.into(), GENERAL)
         } else {
             let names = Labels::in_each(|read| {
@@ -204,9 +349,26 @@ fn names(languages: &[Language], new: bool) -> Vec<Parameter> {
             (names, TRANSLATIONS)
         };
         let key = format!("descriptions.{}", language.code());
-        all.push(Parameter::new(key, names, group, LongText));
-    }
-    all
+        Parameter::new(key, names, group, ParameterKind::LongText)
+    };
+    languages.iter().enumerate().map(describe).collect()
+}
+
+/// The module that will have a linked table.
+fn home(homes: Vec<(String, Labels)>) -> Parameter {
+    let names = Names::new("Module", "Module", "Módulo", "Modul", "Modulo");
+    let choices = homes.into_iter();
+    let choices = choices.map(|(value, names)| ParameterChoice { value, names });
+    Parameter::new("module", names, GENERAL, ParameterKind::Choice)
+        .required()
+        .choices(choices.collect())
+        .help(Names::new(
+            "La table sera rangée dans ce module, et ira en production avec lui.",
+            "The table will be kept in this module, and go to production with it.",
+            "La tabla se guardará en este módulo e irá a producción con él.",
+            "Die Tabelle gehört dann zu diesem Modul und geht mit ihm in die Produktion.",
+            "La tabella starà in questo modulo e andrà in produzione con esso.",
+        ))
 }
 
 /// What is shown without a translation, as read in this language.
@@ -224,6 +386,13 @@ fn untranslated(own: Language, read: Language) -> String {
 fn capital(text: &str) -> String {
     let mut letters = text.chars();
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
+}
+
+/// A name after a comma.
+fn uncapital(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_lowercase);
     first.chain(letters).collect()
 }
 
@@ -252,6 +421,8 @@ fn need(one: Needable, objects: Vec<Labels>) -> Parameter {
 mod tests {
     use super::*;
 
+    const THREE: [Language; 3] = [Language::Fr, Language::En, Language::De];
+
     fn keys(all: &[Parameter]) -> Vec<&str> {
         all.iter().map(|one| one.key.as_str()).collect()
     }
@@ -262,16 +433,8 @@ mod tests {
 
     #[test]
     fn a_new_module_asks_for_its_name_in_english() {
-        let all = names(&[Language::Fr, Language::En, Language::De], true);
-        let expected = [
-            "labels.fr",
-            "labels.en",
-            "labels.de",
-            "key",
-            "descriptions.fr",
-            "descriptions.en",
-            "descriptions.de",
-        ];
+        let all = names(&THREE, true);
+        let expected = ["labels.fr", "labels.en", "labels.de"];
         assert_eq!(keys(&all), expected);
         let english = of(&all, "labels.en");
         assert!(english.required && english.group == GENERAL);
@@ -281,22 +444,24 @@ mod tests {
         let help = german.help.as_ref().unwrap();
         let text = "Sans traduction, le nom en français est affiché.";
         assert_eq!(help.get(Language::Fr), Some(text));
-        let description = of(&all, "descriptions.de");
+        assert!(key(true).read_only && key(true).help.is_some());
+        let descriptions = descriptions(&THREE);
+        let description = of(&descriptions, "descriptions.de");
         let name = description.names.get(Language::Fr);
         assert_eq!(name, Some("Description (allemand)"));
 
         // Once made, its key does not change: the name in English is a translation.
-        let known = names(&[Language::Fr, Language::En, Language::De], false);
+        let known = names(&THREE, false);
         assert_eq!(keys(&known), expected);
         let english = of(&known, "labels.en");
         assert!(!english.required && english.group == TRANSLATIONS);
-        assert!(of(&known, "key").read_only && of(&known, "key").help.is_none());
+        assert!(key(false).read_only && key(false).help.is_none());
     }
 
     #[test]
     fn a_company_in_english_is_asked_once() {
         let all = names(&[Language::En], true);
-        assert_eq!(keys(&all), ["labels.en", "key", "descriptions.en"]);
+        assert_eq!(keys(&all), ["labels.en"]);
         let name = of(&all, "labels.en");
         assert_eq!(name.names.get(Language::En), Some("Name"));
         assert_eq!(name.names.get(Language::Fr), Some("Nom en anglais"));
@@ -304,5 +469,23 @@ mod tests {
         assert_eq!(help.get(Language::En), None);
         assert_eq!(help.get(Language::Fr), Some("Sert à créer la clé."));
         assert!(!groups(&all).iter().any(|group| group.key == TRANSLATIONS));
+    }
+
+    #[test]
+    fn each_name_has_its_plural() {
+        let all = with_plurals(names(&THREE, true), &THREE);
+        let expected = [
+            "labels.fr",
+            "plurals.fr",
+            "labels.en",
+            "labels.de",
+            "plurals.en",
+            "plurals.de",
+        ];
+        assert_eq!(keys(&all), expected);
+        assert!(of(&all, "plurals.fr").required && !of(&all, "plurals.de").required);
+        let german = &of(&all, "plurals.de").names;
+        assert_eq!(german.get(Language::Fr), Some("Allemand, au pluriel"));
+        assert_eq!(german.get(Language::De), Some("Deutsch, im Plural"));
     }
 }

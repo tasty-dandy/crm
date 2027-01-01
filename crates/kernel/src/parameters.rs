@@ -16,6 +16,15 @@ pub enum ParameterKind {
     LongText,
     /// Yes or no.
     Check,
+    /// One of its `choices`.
+    Choice,
+}
+
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export)]
+pub struct ParameterChoice {
+    pub value: String,
+    pub names: Labels,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -34,6 +43,7 @@ pub struct Parameter {
     pub help: Option<Labels>,
     /// What it stands for, e.g. the objects of a module.
     pub detail: Vec<Labels>,
+    pub choices: Vec<ParameterChoice>,
     /// Why it cannot be chosen now, as in a refusal. `None` if it can.
     #[ts(type = "{ reason: string } | null")]
     pub off: Option<Map<String, Value>>,
@@ -55,6 +65,7 @@ impl Parameter {
             required: false,
             help: None,
             detail: Vec::new(),
+            choices: Vec::new(),
             off: None,
         }
     }
@@ -82,6 +93,10 @@ impl Parameter {
 
     pub fn detail(self, detail: Vec<Labels>) -> Self {
         Self { detail, ..self }
+    }
+
+    pub fn choices(self, choices: Vec<ParameterChoice>) -> Self {
+        Self { choices, ..self }
     }
 
     /// `off`: what would refuse it.

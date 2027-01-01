@@ -116,7 +116,7 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 118;
+export const WAITING_COUNT = 114;
 export const WAITING: Calls = {
   "core/Batch.tsx": ["POST BATCH"],
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
@@ -188,10 +188,6 @@ export const WAITING: Calls = {
     "PUT `/schemas/${id}/order`",
   ],
   "modules/schemas/objects/LinkGrid.tsx": ["PUT `/schemas/${schema_id}/fields/${id}`"],
-  "modules/schemas/objects/LinkedGrid.tsx": [
-    "PUT `/schemas/modules/${module.key}/linked_tables/${linked.object}/${linked.key}`",
-    "POST `/schemas/modules/${module}/linked_tables`",
-  ],
   "modules/schemas/objects/ListGrid.tsx": [
     "PUT url",
     "DELETE url",
@@ -205,10 +201,6 @@ export const WAITING: Calls = {
   ],
   "modules/schemas/objects/NewListGrid.tsx": ['POST "/schemas/lists"'],
   "modules/schemas/objects/NormGrid.tsx": ["PUT url", "DELETE url", 'POST "/schemas/norms"'],
-  "modules/schemas/objects/ObjectGrid.tsx": [
-    "PUT `/schemas/modules/${module.key}/objects/${object.key}`",
-    "POST `/schemas/modules/${module.key}/objects`",
-  ],
   "modules/schemas/objects/References.tsx": [
     "PUT `${address}/${one.id}`",
     "POST address",

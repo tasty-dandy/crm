@@ -37,7 +37,6 @@ const linked: typeof fr = {
   newTable: "New linked table",
   createTable: "Create the table",
   created: "The table is created. Now add its fields.",
-  moduleHelp: "The table will be kept in this module, and go to production with it.",
   suppliedFields: (one) => `The link to the record (${one})`,
   suppliedHistory: (one) => `In that of the record (${one})`,
   noModule: (block) =>
