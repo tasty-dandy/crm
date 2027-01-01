@@ -1816,3 +1816,12 @@ input[type="color"].color {
   height: 44px;
   padding: 4px;
 }
+/* A part of a record that no longer applies: its values are only read. */
+.card:has(> .no-longer) {
+  background: transparent;
+}
+.no-longer > h2,
+.no-longer strong,
+.no-longer dd {
+  color: var(--muted);
+}

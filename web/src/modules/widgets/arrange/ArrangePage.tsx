@@ -31,7 +31,7 @@ import type { Returned } from "../../guards/roundTrip.ts";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { type Lock, useScreenLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { pathTo, pathToModule } from "../../schemas/objects/place.ts";
-import { arrangePath, pageAt } from "../address.ts";
+import { arrangePath, pageAt, REPORTS, REPORTS_PATH } from "../address.ts";
 import { blockOf } from "../blocks.ts";
 import { type GuardPlace, problemsOf, problemText } from "../definition.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
@@ -97,7 +97,7 @@ import "./arrange.css";
 export function ArrangePage() {
   const { screen = "", record = null } = useParams();
   const { tenant, path, can } = useTenant();
-  usePageTitle(t.arrange.customize);
+  usePageTitle(screen === REPORTS ? t.reports.customize : t.arrange.customize);
   const reading = useArrangement(screen);
   const lock = useScreenLock();
   // Someone else's version replaces what was there.
@@ -352,12 +352,14 @@ export function Arranging({
 
   const look = modules.map(({ objects }) => objects?.[screen.object ?? ""]).find(Boolean);
   /** Whoever comes from « Modules » stays there. */
-  const stays = own !== undefined || record === null;
+  const stays = own !== undefined || (record === null && screen.object !== null);
   const back = path(
     origin ??
       (own
         ? pathToModule(own.page.module)
-        : record === null
+        : screen.key === REPORTS
+          ? REPORTS_PATH
+          : record === null
           ? pathTo(screen.object ?? "")
           : look?.path?.(record) || look?.list || ""),
   );

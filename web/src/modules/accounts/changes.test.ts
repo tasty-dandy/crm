@@ -25,6 +25,7 @@ const account: AccountDetail = {
   archived_at: null,
   addresses: [],
   off_format: [],
+  specializations: [],
   extended: { size: 10 },
 };
 const size: Field = {

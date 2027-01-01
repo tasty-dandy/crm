@@ -8,6 +8,7 @@ type Calls = Record<string, string[]>;
 export const SCREEN_ONLY: Calls = {
   "core/AuthorizeAgent.tsx": ['POST "/auth/agents/preview"'],
   "core/Emails.tsx": ['POST "/emails/preview"'],
+  "modules/records/specializations.tsx": ["POST `/schemas/specializations/${target}/active`"],
   "modules/schemas/objects/EditableDiagram.tsx": ['POST "/schemas/translation"'],
   "modules/schemas/objects/proposals.ts": ['POST "/schemas/translation"'],
   "modules/schemas/objects/queries.ts": [
@@ -148,9 +149,8 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 79;
+export const WAITING_COUNT = 78;
 export const WAITING: Calls = {
-  "core/Batch.tsx": ["POST BATCH"],
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
   "core/LanguageSettings.tsx": ['PUT "/tenant/cultures"'],
   "core/Teams.tsx": ["PUT `/teams/${team.id}`", 'POST "/teams"', "DELETE `/teams/${team.id}`"],

@@ -14,7 +14,7 @@ import { Button, LinkButton } from "../../../ui/controls.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { pathToModule } from "../../schemas/objects/place.ts";
-import { formInReach, homeOf, objectsOn, rootsOf } from "../arrange/editor.ts";
+import { formInReach, goesOn, homeOf, objectsOn, rootsOf } from "../arrange/editor.ts";
 import { blockOf, isOfProgram } from "../blocks.ts";
 import { needsOne, reshaped, type Settings } from "../definition.ts";
 import type { WidgetTrip } from "../roundTrip.ts";
@@ -177,7 +177,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                     value={step.component}
                     cards={data.components
                       // Those that no object here can have are only of other modules.
-                      .filter((one) => !one.form || offered(one).length > 0)
+                      .filter((one) => (!one.form && goesOn(screen, one.key)) || offered(one).length > 0)
                       .map(({ key, names, form }) => ({
                         key,
                         name: named(names),

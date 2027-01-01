@@ -1,11 +1,21 @@
 import type { Field } from "../../api/types/Field.ts";
+import type { Specialization } from "../../api/types/Specialization.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, valuesOf } from "../schemas/values.ts";
 import { same } from "./changes.ts";
-import { type AnyRecord, keysOf, type RecordKind } from "./kind.ts";
+import { type AnyRecord, fieldsOf, keysOf, type RecordKind } from "./kind.ts";
+
+/** What is typed in the specializations of a record, by key. */
+export type SpecializationDrafts = Record<string, DraftObject>;
+
+/** One of an object: its key, and the name of its fields in the schemas. */
+export type SpecializationOf = Pick<Specialization, "key" | "table">;
 
 /** What is being typed in the form of a record. */
-export type RecordDraft<Key extends string> = Record<Key, string> & { extended: DraftObject };
+export type RecordDraft<Key extends string> = Record<Key, string> & {
+  extended: DraftObject;
+  specializations: SpecializationDrafts;
+};
 
 export function draftOf<Key extends string>(
   kind: RecordKind<Key>,
@@ -18,8 +28,27 @@ export function draftOf<Key extends string>(
   return {
     ...(own as Record<Key, string>),
     extended: draftsOf(fields, record.extended, schemas),
+    specializations: Object.fromEntries(
+      (record.specializations ?? []).map(({ key, table, extended }) => [
+        key,
+        draftsOf(fieldsOf(table, schemas), extended, schemas),
+      ]),
+    ),
   };
 }
+
+/** What to send of these specializations: those that are left out stay as they are. */
+export const specializationsOf = (
+  of: SpecializationOf[],
+  drafts: SpecializationDrafts,
+  schemas: ExtendedSchema[],
+) =>
+  Object.fromEntries(
+    of.map(({ key, table }) => [
+      key,
+      valuesOf(activeOnly(fieldsOf(table, schemas)), drafts[key] ?? {}, schemas),
+    ]),
+  );
 
 /** What to send. An empty field is sent as nothing, unless it is required. */
 export function inputOf<Key extends string>(
@@ -27,11 +56,16 @@ export function inputOf<Key extends string>(
   draft: RecordDraft<Key>,
   fields: Field[],
   schemas: ExtendedSchema[],
+  specializations: SpecializationOf[] = [],
 ) {
   const own = Object.fromEntries(
     keysOf(kind).map((key) => [key, draft[key] || (kind.required.includes(key) ? "" : null)]),
   );
-  return { ...own, extended: valuesOf(activeOnly(fields), draft.extended, schemas) };
+  return {
+    ...own,
+    extended: valuesOf(activeOnly(fields), draft.extended, schemas),
+    specializations: specializationsOf(specializations, draft.specializations, schemas),
+  };
 }
 
 /**
@@ -48,11 +82,22 @@ export function merge<Key extends string>(
   const own = Object.fromEntries(
     keysOf(kind).map((key) => [key, pick(base[key], mine[key], theirs[key])]),
   );
-  const extended = { ...theirs.extended };
-  for (const key of Object.keys(mine.extended)) {
-    extended[key] = pick(base.extended[key], mine.extended[key], theirs.extended[key]);
-  }
-  return { ...(own as unknown as Record<Key, string>), extended };
+  const merged = (base: DraftObject = {}, mine: DraftObject = {}, theirs: DraftObject = {}) => {
+    const all = { ...theirs };
+    for (const key of Object.keys(mine)) all[key] = pick(base[key], mine[key], theirs[key])!;
+    return all;
+  };
+  const keys = Object.keys({ ...theirs.specializations, ...mine.specializations });
+  return {
+    ...(own as unknown as Record<Key, string>),
+    extended: merged(base.extended, mine.extended, theirs.extended),
+    specializations: Object.fromEntries(
+      keys.map((key) => [
+        key,
+        merged(base.specializations[key], mine.specializations[key], theirs.specializations[key]),
+      ]),
+    ),
+  };
 }
 
 /** Whether a difference is about something also changed in this form. */
@@ -64,6 +109,10 @@ export function isTouched<Key extends string>(
   if (key.startsWith("extended.")) {
     const property = key.slice("extended.".length);
     return !same(base.extended[property], mine.extended[property]);
+  }
+  const [specialization, name = "", property = ""] = key.split(".");
+  if (specialization === "specializations") {
+    return !same(base.specializations[name]?.[property], mine.specializations[name]?.[property]);
   }
   return !same(base[key as Key], mine[key as Key]);
 }

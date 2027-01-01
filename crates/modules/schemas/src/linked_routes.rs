@@ -8,7 +8,6 @@ use axum::{Extension, Router};
 use crm_kernel::culture::{self, Labels, Names};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::records::RecordType;
-use crm_kernel::structure::PartLook;
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
 use serde::Deserialize;
 use serde_json::json;
@@ -16,12 +15,12 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::linked::{self, Linked, Shown};
+use crate::linked::{self, Kind, Linked, Shown};
 use crate::model::is_key;
 use crate::own::{self, MAX_LENGTH};
 use crate::reach::block_of;
 use crate::routes::Tables;
-use crate::{Reason, Table, modules, objects, store};
+use crate::{Reason, Table, modules, objects, specializations, store};
 
 /// What any record has, whether its module tells it or not.
 const ALWAYS: [&str; 6] = [
@@ -55,6 +54,12 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Shown>>> {
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "LinkedTableInput")]
 struct Input {
+    /// Lines if it is not told.
+    #[serde(default = "lines")]
+    kind: Kind,
+    /// Key of the one that the records have to meet, only for a specialization.
+    #[serde(default)]
+    guard: Option<String>,
     /// Name of the object in the schemas.
     object: String,
     /// Made from its name in English. It never changes.
@@ -68,6 +73,27 @@ struct Input {
 #[ts(export, rename = "LinkedTableUpdate")]
 struct Update {
     labels: Labels,
+    /// As in [`Input`].
+    #[serde(default)]
+    guard: Option<String>,
+}
+
+fn lines() -> Kind {
+    Kind::Lines
+}
+
+/// Only a specialization has a guard, about the records of its object.
+async fn check_guard(
+    tx: &mut TenantTx,
+    object: &Table,
+    kind: Kind,
+    guard: Option<&str>,
+) -> Result<()> {
+    match (kind, guard) {
+        (_, None) => Ok(()),
+        (Kind::Lines, Some(_)) => Err(Error::invalid(Reason::OnlyForSpecialization).on("guard")),
+        (Kind::Specialization, Some(key)) => specializations::check_guard(tx, object, key).await,
+    }
 }
 
 /// The object that a table of this module can be linked to.
@@ -119,12 +145,15 @@ async fn add(
     check_key(&record, &input.key)?;
     let others = linked::find_every(&mut tx).await?;
     check_name(&mut tx, &record, &labels, None).await?;
+    check_guard(&mut tx, object, input.kind, input.guard.as_deref()).await?;
     let one = Linked {
         id: Uuid::now_v7(),
         module,
         object: object.target.to_owned(),
         key: input.key,
         labels,
+        kind: input.kind,
+        guard: input.guard,
     };
     let own = own::find_every(&mut tx).await?;
     let table = one.table().filter(|table| {
@@ -137,17 +166,19 @@ async fn add(
         return Err(Error::conflict(Reason::ObjectKeyReserved { key }).on("key"));
     };
     let made: Linked = sqlx::query_as(
-        "INSERT INTO schemas.linked_tables (id, module, object, key, labels)
-         VALUES ($1, $2, $3, $4, $5) RETURNING *",
+        "INSERT INTO schemas.linked_tables (id, module, object, key, labels, kind, guard)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
     )
     .bind(one.id)
     .bind(one.module)
     .bind(one.object)
     .bind(one.key)
     .bind(Jsonb(one.labels))
+    .bind(one.kind)
+    .bind(one.guard)
     .fetch_one(tx.conn())
     .await?;
-    store::run(&mut tx, &linked::create(&table, object.name)).await?;
+    store::run(&mut tx, &linked::create(&table, object.name, made.kind)).await?;
     events::record(&mut tx, objects::LINKED_CREATED, made.id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(made.into())))
@@ -171,12 +202,15 @@ async fn update(
     let record = record(&mut tx, object).await?;
     let changed = labels.changed_from(&before.labels);
     check_name(&mut tx, &record, &changed, Some(&key)).await?;
-    let table: Linked =
-        sqlx::query_as("UPDATE schemas.linked_tables SET labels = $2 WHERE id = $1 RETURNING *")
-            .bind(before.id)
-            .bind(Jsonb(labels))
-            .fetch_one(tx.conn())
-            .await?;
+    check_guard(&mut tx, object, before.kind, input.guard.as_deref()).await?;
+    let table: Linked = sqlx::query_as(
+        "UPDATE schemas.linked_tables SET labels = $2, guard = $3 WHERE id = $1 RETURNING *",
+    )
+    .bind(before.id)
+    .bind(Jsonb(labels))
+    .bind(input.guard)
+    .fetch_one(tx.conn())
+    .await?;
     events::record(&mut tx, objects::LINKED_UPDATED, before.id).await?;
     // Its fields are told by its name too.
     if let (Some(target), Some(name)) = (table.table(), table.labels.get(language)) {
@@ -226,11 +260,7 @@ async fn check_name(
 ) -> Result<()> {
     let others = record.table.parts.iter();
     let others = others.filter(|part| Some(part.field) != except);
-    let others: Vec<_> = others
-        .map(|part| match part.look {
-            PartLook::Table(names) | PartLook::Relation { names, .. } => names,
-        })
-        .collect();
+    let others: Vec<_> = others.map(|part| part.look.names()).collect();
     let taken: Option<(String, String)> = sqlx::query_as(
         "SELECT language, theirs.value
          FROM jsonb_array_elements($1) other, jsonb_each_text(other) theirs (language, value)

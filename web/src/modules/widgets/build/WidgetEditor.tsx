@@ -37,7 +37,7 @@ import {
 } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
-import { arrangePath } from "../address.ts";
+import { arrangePath, REPORTS } from "../address.ts";
 import { formInReach, sorted } from "../arrange/editor.ts";
 import { Others } from "../arrange/grids.tsx";
 import { type Building, useRecordCount, useWidgetChange } from "../arrange/queries.ts";
@@ -201,8 +201,7 @@ function Editing({
   const unsaved = useUnsavedChanges(changed, toSave);
   /** Where it goes back to: a page of a module, or that of a record. */
   const screen = data.screens.find((one) => one.key === trip?.screen) ?? null;
-  const module = screen?.module ?? null;
-  const returning = module === null ? t.building : t.pages;
+  const returning = screen && screen.object === null ? t.pages : t.building;
   const key =
     widget?.key ??
     keyOf(
@@ -346,7 +345,10 @@ function Editing({
       })),
       ...(uses.length > 0 && !readOnly && { help: t.building.keepsObject }),
     },
-    ...definitionProperties(filling),
+    // All the records of a report are there, page by page.
+    ...definitionProperties(filling).filter(
+      ({ key }) => screen?.key !== REPORTS || key !== "definition.limit",
+    ),
     ...(widget
       ? [
           {

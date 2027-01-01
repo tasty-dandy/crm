@@ -8,6 +8,7 @@ import {
   addedField,
   countOf,
   diagramOf,
+  specializationsIn,
   linkName,
   listsLeftBy,
   listUsers,
@@ -346,4 +347,25 @@ test("a link of an added field leads to an object, dotted when it is that of ano
   const { tables } = drawn("account");
   expect(tables).toContainEqual(["Opportunités", true]);
   expect(tables).toContainEqual(["Adresses", false]);
+});
+
+test("what only some records have is drawn with the guard that tells which", () => {
+  const key = "m_sales.base__accounts__score";
+  const only = { ...link("score", key, ACCOUNTS, "owner_id"), kind: "specialization" as const };
+  const structure = {
+    ...STRUCTURE,
+    tables: [...STRUCTURE.tables, { ...table(key, "part", "account", "Score"), target: key }],
+    links: [...STRUCTURE.links, only],
+  };
+  const account = scopeOf(structure, SCHEMAS, [], "account", () => true)!;
+  expect([...specializationsIn(account)]).toEqual([key]);
+  const drawn = (guards: Map<string, string>) => {
+    const { tables, links } = diagramOf(account, undefined, guards);
+    return [tables.find((one) => one.key === key)!.label, links.find((one) => one.key === "score")!] as const;
+  };
+  const [label, guarded] = drawn(new Map([[key, "Prospect"]]));
+  expect(label).toBe("Score, Spécialisation");
+  expect(guarded).toMatchObject({ dashed: true, note: "si « Prospect »", ends: ["1", "1"] });
+  expect(guarded.label).toBe("Score → Comptes, si « Prospect »");
+  expect(drawn(new Map())[1].note).toBeUndefined();
 });

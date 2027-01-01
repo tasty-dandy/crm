@@ -83,7 +83,7 @@ interface TableOf {
 function useTables(object: OwnObject, schemas: ExtendedSchema[]): TableOf[] {
   const linked = useLinkedTables().data ?? [];
   return linked
-    .filter((one) => one.object === ownTableName(object))
+    .filter((one) => one.kind === "lines" && one.object === ownTableName(object))
     .map(({ table, key, labels }) => ({
       table,
       key,

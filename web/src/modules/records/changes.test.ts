@@ -13,7 +13,7 @@ const words = {
   fields: [],
   own: {},
   schemas: [{ id: "c", target: TABLE, name: "c", fields, lists: [], norms: [], created_at: "", archived_at: null }],
-  linked: [{ module: "sales", object: "accounts", key: "contracts", labels: { fr: "Contrats" }, table: TABLE }],
+  linked: [{ module: "sales", object: "accounts", key: "contracts", labels: { fr: "Contrats" }, table: TABLE, kind: "lines" }],
 };
 const kind = { name: "accounts", one: "account", labels: { name: "Nom" } } as unknown as RecordKind<string>;
 
@@ -290,4 +290,12 @@ test("why an event had nothing start is told, without naming another record", ()
     "Le départ ne dit pas quelle fiche suivre depuis ce type de fiche : Contact.",
   );
   expect(refused({ reason: "archived", link: null }).details[0]).toBe("Cette fiche est archivée.");
+});
+
+test("what changes in a specialization is told with the record, not as a line", () => {
+  const specialized = { ...words, linked: words.linked.map((one) => ({ ...one, kind: "specialization" })) };
+  const changes = [change("1", { x_number: null, x_place: "Brest" }, { x_number: "C-1", x_place: "Lyon" })];
+  const event = { kind: "account.updated", changes } as unknown as Event;
+  const { details } = describeCommon(kind, event, specialized as never);
+  expect(details).toEqual(["Contrats, Numéro : vide → C-1", "Contrats, Lieu : Brest → Lyon"]);
 });

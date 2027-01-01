@@ -70,6 +70,9 @@ function useLooks(): Record<string, ObjectLook> {
     linked_table: {
       ...looks.linked_table!,
       value: (field, value) => {
+        if (field === "kind") {
+          return value === "specialization" ? t.linked.specialization : t.objects.part;
+        }
         return field === "object" && typeof value === "string" ? nameOf(value) : undefined;
       },
     },

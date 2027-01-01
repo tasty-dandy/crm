@@ -40,7 +40,7 @@ interface Kept<Draft> {
   draft: Draft;
   changed: boolean;
   /** The one that a guard made on the way is for. */
-  property: keyof LinkGuards;
+  property: string;
 }
 
 export function useLinkGuards<Draft extends LinkGuards>({
@@ -116,7 +116,7 @@ export function useLinkGuards<Draft extends LinkGuards>({
 }
 
 /** What was typed here before someone went to a guard, with the one that they made. */
-export function useResumed<Draft extends LinkGuards>(place: Place): Draft | null {
+export function useResumed<Draft>(place: Place): Draft | null {
   const { tenant } = useTenant();
   const { scope } = useObject();
   const { pathname, search, state } = useLocation();

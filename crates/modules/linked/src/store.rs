@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::{Assignment, Error, Result, TenantTx, events};
-use crm_schemas::{LINKED_OWNER as OWNER, Reason, Table};
+use crm_schemas::{LINKED_OWNER as OWNER, LinkedKind, OwnTable, Reason, Table};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
@@ -21,6 +21,17 @@ pub struct Place {
     pub table: &'static Table,
     /// Who may see and change the records, and what tells that one changed.
     pub assignment: &'static Assignment,
+}
+
+/// The same for those that have lines. A specialization has none to add: its values are saved
+/// with the record.
+pub async fn with_lines(tx: &mut TenantTx, known: &'static [Table], name: &str) -> Result<Place> {
+    let linked = crm_schemas::linked_tables(tx, known).await?;
+    let is = |own: &&OwnTable| own.table.target == name && own.kind == LinkedKind::Lines;
+    match linked.into_iter().any(|own| is(&own)) {
+        true => find(tx, known, name).await,
+        false => Err(Error::NotFound),
+    }
 }
 
 /// The table with this name, among those that the tenant linked to objects.

@@ -31,7 +31,10 @@ use crate::Db;
 use crate::auth::Oidc;
 
 pub(crate) use batches::may_change;
-pub use batches::{SettingsLock, check_batch, settings_lock, settings_since};
+pub use batches::{
+    Batch, CHANGE as CHANGE_SETTINGS, SettingsLock, batch, check_batch, settings_lock,
+    settings_since, start as start_batch,
+};
 pub(crate) use branches::start as start_branch;
 pub use branches::{keep_sending as keep_sending_branches, send_late as send_branches};
 pub use changes::{Action as SettingAction, Change as SettingChange};

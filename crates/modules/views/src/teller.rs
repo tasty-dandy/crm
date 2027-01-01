@@ -116,6 +116,15 @@ impl Teller {
         }
     }
 
+    /// Names of a type of record that only programs open, by this view.
+    pub fn know(&mut self, object: &str, view: &str, names: Vec<(Uuid, Labels)>) {
+        self.views.insert(object.to_owned(), view.to_owned());
+        let names = names.into_iter();
+        let names = names.map(|(id, labels)| (id, Some(self.words.text(&labels))));
+        let names: HashMap<_, _> = names.collect();
+        self.records.insert(object.to_owned(), names);
+    }
+
     pub fn view_of(&self, object: &str) -> Option<String> {
         self.views.get(object).cloned()
     }

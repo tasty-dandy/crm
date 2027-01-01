@@ -3,6 +3,10 @@ import { pathToModule } from "../schemas/objects/place.ts";
 /** A page that the tenant made, by the key of its screen. */
 const OWN = /^m_(.+):page:(.+)$/;
 
+/** Key of the screen of the reports, and where it is seen. */
+export const REPORTS = "reports";
+export const REPORTS_PATH = "rapports";
+
 /** Address where a page of a module is composed, inside the tenant. */
 export const pathToPage = (module: string, key: string) =>
   `${pathToModule(module)}/pages/${encodeURIComponent(key)}`;

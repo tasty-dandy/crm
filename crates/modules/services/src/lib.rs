@@ -42,6 +42,7 @@ mod store;
 mod way;
 
 use axum::Router;
+use crm_kernel::elements::{self, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
@@ -181,6 +182,25 @@ impl Module for Services {
             let mut uses = store::relying_on(tx, setting).await?;
             uses.extend(fills::relying_on(tx, self.tables, setting).await?);
             Ok(uses)
+        })
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(async {
+            let contract = Row {
+                // Nobody translates it.
+                labels: "jsonb_build_object('en', name)",
+                ..elements::IN_A_MODULE
+            };
+            let category = Row {
+                module: "NULL::text",
+                archived_at: "NULL::timestamptz",
+                ..elements::IN_A_MODULE
+            };
+            let mut all = elements::rows(tx, Kind::Contract, CONTRACTS, contract).await?;
+            all.extend(elements::rows(tx, Kind::Service, SERVICES, elements::IN_A_MODULE).await?);
+            all.extend(elements::rows(tx, Kind::ServiceCategory, CATEGORIES, category).await?);
+            Ok(all)
         })
     }
 

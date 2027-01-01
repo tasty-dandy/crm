@@ -32,6 +32,7 @@ import {
   numberOf,
   pageOf,
   REPOSITORY_PAGE,
+  started,
   versionName,
 } from "./environments.ts";
 import { VersionTile } from "./EnvironmentTile.tsx";
@@ -116,7 +117,7 @@ function Shown({ one, all }: { one: Environment; all: Environments }) {
         <p className="banner warm">
           <span>
             <strong>{texts.changing}.</strong>{" "}
-            {texts.startedBy(one.batch.author, moment(one.batch.opened_at))} {texts.copyLater}
+            {started(one.batch)} {texts.copyLater}
           </span>
         </p>
       )}

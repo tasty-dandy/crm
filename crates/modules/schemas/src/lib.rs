@@ -16,13 +16,16 @@
 //! properties like the others.
 
 mod asked;
+mod building;
 mod business;
 mod copying;
 mod definition;
 mod duplicate_routes;
 mod duplicates;
+mod elements;
 pub mod formats;
 mod forms;
+mod keys;
 mod layouts;
 mod linked;
 mod linked_routes;
@@ -44,6 +47,7 @@ mod reference_routes;
 mod routes;
 mod rows;
 mod rules;
+mod specializations;
 mod store;
 mod structure;
 mod table;
@@ -53,9 +57,13 @@ mod wholes;
 mod wholes_routes;
 
 use axum::Router;
+use crm_kernel::building::{Form, Site};
+use crm_kernel::deeds::Deed;
 use crm_kernel::duplicates::Duplicates;
+use crm_kernel::elements::{Detail, Element};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::people::Person;
+use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -71,17 +79,19 @@ pub use business::{
 pub use definition::{Definition, MAX_TEXT};
 pub use duplicates::{Creating, Twin, created, refuse as refuse_duplicates, twins_of};
 pub use forms::{
-    new_record, property_key, record_fields, record_values, row_fields, schema_fields, usual,
+    new_record, property_key, record_fields, record_values, row_fields, schema_fields,
+    specialization_key, usual,
 };
 pub use linked::{
-    OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to, linked_to,
+    Kind as LinkedKind, OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to,
+    linked_to,
 };
 pub use links::{leading_to, names as record_names};
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
-    MODULES, begin as begin_module, check_exists as check_module, lock as module_lock,
-    names as module_names, needs_in, needs_of,
+    MODULES, Module as OwnModule, begin as begin_module, check_exists as check_module,
+    every as every_module, lock as module_lock, names as module_names, needs_in, needs_of,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
 pub use own::{
@@ -94,7 +104,11 @@ pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input};
 pub use rules::{Norm, date};
-pub use store::{fields_by_target, off_rule};
+pub use specializations::{
+    Specialization, Specializations, given as specializations_given, read as specializations,
+    read_at as specializations_at,
+};
+pub use store::{fields_by_target, lock_structure, off_rule};
 pub use table::{Inner, Table};
 pub use values::{definition_of, validate, values_of};
 pub use views::{columns, named_values, property_name, tracked};
@@ -247,6 +261,14 @@ impl Module for Schemas {
                 version: 22,
                 sql: include_str!("../migrations/0022_duplicate_rules.sql"),
             },
+            Migration {
+                version: 23,
+                sql: include_str!("../migrations/0023_archived_at.sql"),
+            },
+            Migration {
+                version: 24,
+                sql: include_str!("../migrations/0024_specializations.sql"),
+            },
         ]
     }
 
@@ -397,6 +419,46 @@ impl Module for Schemas {
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         structure::removals(self.tables, before, after)
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(elements::all(tx))
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(elements::detail(tx, self.tables, element))
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(building::deeds(tx, site))
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(building::form(tx, site, key, given))
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Uuid>>> {
+        Box::pin(building::build(tx, site, key, values))
     }
 
     fn routes(&self) -> Router<Db> {

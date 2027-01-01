@@ -84,6 +84,7 @@ function Preview({
           component: component.key,
           form: component.form?.id ?? null,
           object,
+          guard: definition.guard ?? null,
           opens: Boolean(definition.opens),
           // As the server does: only from a screen without a record, or by a direct link.
           adds:

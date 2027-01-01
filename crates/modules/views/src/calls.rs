@@ -6,23 +6,23 @@ use std::time::Duration;
 use axum::http::HeaderMap;
 use crm_kernel::auth::check_change;
 use crm_kernel::deeds::{Deed, Place};
-use crm_kernel::{Context, Db, Permission, Result, TenantTx, note_view_read, views};
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, note_view_read, views};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::contract::{Action, ArchivedDuplicate, Doing, Done, Record, Records, View, Views};
 use crate::deeds::{self, Outcome, Wrong};
-use crate::menu::{self, Listed};
+use crate::menu::{self, Listed, Shows};
 use crate::requests::{self, Request};
 use crate::sheet::{self, Wanted};
 use crate::teller::{self, Teller, Words};
-use crate::{Program, listing, reason, telling};
+use crate::{Program, batch, building, listing, modules, reason, telling};
 
 /// Of a call: a program must not keep the database from the people.
 const LONGEST: Duration = Duration::from_secs(10);
 
 /// What the person has in the menu, and how to tell it to them.
-async fn begin(
+pub async fn begin(
     db: &Db,
     ctx: &Context,
     headers: &HeaderMap,
@@ -36,13 +36,24 @@ async fn begin(
 }
 
 pub async fn all(db: &Db, ctx: &Context, headers: &HeaderMap) -> Result<Views> {
-    let (_, views, _) = begin(db, ctx, headers).await?;
-    let views = views.into_iter().map(|view| view.summary).collect();
+    let (_, views, teller) = begin(db, ctx, headers).await?;
+    let last = views.len() + 1;
+    let mut views: Vec<_> = views.into_iter().map(|view| view.summary).collect();
+    views.extend(modules::is_seen(ctx).then(|| modules::summary(&teller, last)));
     Ok(Views { views })
 }
 
 pub async fn describe(db: &Db, ctx: &Context, headers: &HeaderMap, view: &str) -> Result<View> {
+    // Before the rest: it is not in the same database.
+    let batch = match modules::is_it(ctx, view) {
+        true => Some(crm_kernel::batch(db, ctx).await?),
+        false => None,
+    };
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
+    if let Some(batch) = batch {
+        let summary = modules::summary(&teller, views.len() + 1);
+        return modules::describe(&mut tx, &mut teller, summary, batch).await;
+    }
     let view = menu::find(views, view)?;
     let mut told = listing::describe(&mut tx, &mut teller, &view).await?;
     let place = Place::of(&mut tx, view.record.object.name, None).await?;
@@ -62,13 +73,26 @@ pub async fn records(
 ) -> Result<Records> {
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let (tx, teller) = (&mut tx, &mut teller);
+    if modules::is_it(ctx, view) {
+        return modules::records(tx, teller, parameters).await;
+    }
     let view = menu::find(views, view)?;
     let object = view.record.object.name;
-    let listing = listing::listing(tx, object, view.columns.as_deref()).await?;
-    let asked = listing::asked(tx, teller, &view.record, &listing, parameters).await?;
-    let lines = views::lines(tx, object, &asked).await?;
-    let (total, page) = (lines.total, asked.page);
-    let records = teller.lines(tx, &listing.columns, lines).await?;
+    let (columns, lines, page) = match &view.shows {
+        Shows::List { columns } => {
+            let listing = listing::listing(tx, object, columns.as_deref()).await?;
+            let asked =
+                listing::asked(tx, teller, view.record.table.read, &listing, parameters).await?;
+            let lines = views::lines(tx, object, &asked).await?;
+            (listing.columns, lines, asked.page)
+        }
+        Shows::Report { key } => {
+            let (report, page) = listing::of_report(tx, key, parameters).await?;
+            (report.columns, report.lines, page)
+        }
+    };
+    let total = lines.total;
+    let records = teller.lines(tx, &columns, lines).await?;
     note_view_read(db, ctx, &view.summary.name);
     Ok(Records {
         total,
@@ -97,7 +121,6 @@ pub async fn open(
     opening: Opening,
 ) -> Result<Record> {
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
-    let view = menu::find(views, view)?;
     let Opening {
         section,
         limit,
@@ -109,8 +132,18 @@ pub async fn open(
         section,
         page: chosen.then_some(page),
     };
-    let id = teller::id(key)?;
     let (tx, teller) = (&mut tx, &mut teller);
+    if modules::is_it(ctx, view) {
+        let id = teller::id(key)?;
+        let opened = modules::open(tx, ctx, teller, id, &wanted).await;
+        let Err(Error::NotFound) = opened else {
+            return opened;
+        };
+        // What is being changed is opened too, and is not in the same database.
+        return batch::open(db, ctx, headers, id, &wanted).await;
+    }
+    let view = menu::find(views, view)?;
+    let id = teller::id(key)?;
     let components = program.components;
     let mut opened = sheet::open(tx, ctx, teller, components, &view, id, &wanted).await?;
     let place = Place::of(tx, view.record.object.name, Some(id)).await?;
@@ -159,6 +192,12 @@ pub async fn describe_action(
     chosen: Chosen<'_>,
     given: &Map<String, Value>,
 ) -> Result<Action> {
+    if modules::is_it(ctx, chosen.view) {
+        return match batch::is_it(&chosen) {
+            true => batch::describe_action(db, ctx, headers).await,
+            false => building::describe(db, ctx, headers, &chosen, given).await,
+        };
+    }
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let view = menu::find(views, chosen.view)?;
     let (tx, teller) = (&mut tx, &mut teller);
@@ -182,6 +221,12 @@ pub async fn act(
     check_change(db, ctx).await?;
     let Doing { values, request } = doing;
     let request = request.as_deref().map(Request::read).transpose()?;
+    if modules::is_it(ctx, chosen.view) {
+        return match batch::is_it(&chosen) {
+            true => batch::act(db, ctx, &values).await,
+            false => building::act(db, ctx, headers, &chosen, &values, request).await,
+        };
+    }
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let view = menu::find(views, chosen.view)?;
     let object = view.record.object.name;
@@ -246,12 +291,7 @@ async fn refused(
     wrong: Vec<Wrong>,
 ) -> Result<Done> {
     let action = describe_action(db, ctx, headers, program, chosen, given).await?;
-    let errors = wrong.into_iter().map(|Wrong { field, error }| {
-        let mut told = error.reason().cloned().unwrap_or_default();
-        told.insert("field".to_owned(), field.into());
-        Value::Object(told)
-    });
-    Err(reason::wrong_values(errors.collect(), action))
+    Err(reason::wrong_values(Wrong::told(wrong), action))
 }
 
 /// The same view if it shows such records.
@@ -279,6 +319,7 @@ async fn told(
         archived_at: twin.archived_at,
     });
     Ok(Done {
+        name: None,
         archived_duplicates: archived.collect(),
         view,
         key: done.id,

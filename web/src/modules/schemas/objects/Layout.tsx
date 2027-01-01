@@ -189,13 +189,25 @@ export function ItsObjects({
       usual
       items={objectsOf(structure)
         .filter(({ block }) => block === module)
-        .map(({ key, object, one }) => ({
-          key,
-          label: capital(ownName(one)),
-          to: pathTo(object),
-          state: OPENING,
-          current: object === current,
-        }))}
+        .flatMap(({ key, object, one }) => [
+          {
+            key,
+            label: capital(ownName(one)),
+            to: pathTo(object),
+            state: OPENING,
+            current: object === current,
+          },
+          ...structure.links
+            .filter(({ kind, to }) => kind === "specialization" && to === key)
+            .map(({ from }) => ({
+              key: from,
+              label: ownName(structure.tables.find((table) => table.key === from)!.names),
+              to: pathTo(object, { kind: "table", table: from }),
+              state: OPENING,
+              current: from === current,
+              under: true,
+            })),
+        ])}
       add={
         own &&
         can("schemas.create_modules") && {

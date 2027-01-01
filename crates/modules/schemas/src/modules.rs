@@ -48,22 +48,22 @@ pub fn routes() -> Router<Db> {
 /// A module that the tenant made.
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export, rename = "OwnModule")]
-struct Module {
+pub struct Module {
     #[serde(skip_serializing)]
     #[ts(skip)]
-    id: Uuid,
-    key: String,
+    pub id: Uuid,
+    pub key: String,
     #[sqlx(json)]
-    labels: Labels,
+    pub labels: Labels,
     #[sqlx(json)]
-    descriptions: Labels,
+    pub descriptions: Labels,
     /// Keys of the modules whose objects it can use, sorted: others of the
     /// tenant, or a block of the program.
-    needs: Vec<String>,
+    pub needs: Vec<String>,
     /// It is put aside: see `wholes`. Nothing changes in it, and it is told apart
     /// from the others.
     #[serde(skip)]
-    archived_at: Option<DateTime<Utc>>,
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 /// Everyone sees them: their objects are for everyone.
@@ -78,6 +78,11 @@ fn present(all: &[Module]) -> Vec<Module> {
     all.cloned().collect()
 }
 
+/// With those that are archived.
+pub async fn every(tx: &mut TenantTx) -> Result<Vec<Module>> {
+    find_all(tx).await
+}
+
 async fn find_all(tx: &mut TenantTx) -> Result<Vec<Module>> {
     Ok(sqlx::query_as("SELECT * FROM schemas.modules ORDER BY key")
         .fetch_all(tx.conn())
@@ -87,23 +92,23 @@ async fn find_all(tx: &mut TenantTx) -> Result<Vec<Module>> {
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
-struct ModuleInput {
+pub struct ModuleInput {
     /// Made from its name in English. It never changes.
-    key: String,
-    labels: Labels,
-    descriptions: Labels,
-    needs: Vec<String>,
+    pub key: String,
+    pub labels: Labels,
+    pub descriptions: Labels,
+    pub needs: Vec<String>,
 }
 
 /// What may change once it exists: its key may not.
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
-struct ModuleUpdate {
-    labels: Labels,
+pub struct ModuleUpdate {
+    pub labels: Labels,
     /// None is required.
-    descriptions: Labels,
-    needs: Vec<String>,
+    pub descriptions: Labels,
+    pub needs: Vec<String>,
 }
 
 impl ModuleUpdate {
@@ -125,14 +130,20 @@ impl ModuleUpdate {
 
 /// What is needed to make or change a module, whoever asks.
 pub async fn begin(db: &Db, ctx: &Context) -> Result<TenantTx> {
-    // Roles have both.
-    ctx.require(WRITE)?;
     let mut tx = db.begin(ctx, CREATE_MODULES).await?;
-    check_batch(&mut tx).await?;
+    enter(&mut tx).await?;
+    Ok(tx)
+}
+
+/// The same once a transaction began.
+pub async fn enter(tx: &mut TenantTx) -> Result<()> {
+    // Roles have both.
+    tx.context().require(WRITE)?;
+    tx.context().require(CREATE_MODULES)?;
+    check_batch(tx).await?;
     // Their names, their keys and what they need are looked at one after the
     // other.
-    store::lock_structure(&mut tx).await?;
-    Ok(tx)
+    store::lock_structure(tx).await
 }
 
 /// What [`begin`] would refuse now, to tell it before anyone tries.
@@ -150,7 +161,14 @@ async fn add(
     Json(input): Json<ModuleInput>,
 ) -> Result<(StatusCode, Json<Module>)> {
     let mut tx = begin(&db, &ctx).await?;
-    let language = culture::reference(&mut tx).await?.language();
+    let module = make(&mut tx, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(module)))
+}
+
+/// After [`enter`].
+pub async fn make(tx: &mut TenantTx, input: ModuleInput) -> Result<Module> {
+    let language = culture::reference(tx).await?.language();
     let key = input.key;
     let input = ModuleUpdate {
         labels: input.labels,
@@ -158,10 +176,10 @@ async fn add(
         needs: input.needs,
     };
     let input = input.validated(language)?;
-    let others = find_all(&mut tx).await?;
-    check_key(&db, &key, &others)?;
-    let blocks = db.blocks();
-    check_labels(&mut tx, &input.labels, &blocks, None).await?;
+    let others = find_all(tx).await?;
+    check_key(tx, &key, &others)?;
+    let blocks = tx.blocks();
+    check_labels(tx, &input.labels, &blocks, None).await?;
     let present = present(&others);
     let modules = Modules::new(&present, &blocks);
     // Nothing needs it yet, unless it is asked to need itself.
@@ -177,9 +195,8 @@ async fn add(
     .bind(input.needs)
     .fetch_one(tx.conn())
     .await?;
-    events::record(&mut tx, objects::MODULE_CREATED, module.id).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(module)))
+    events::record(tx, objects::MODULE_CREATED, module.id).await?;
+    Ok(module)
 }
 
 async fn update(
@@ -189,21 +206,28 @@ async fn update(
     Json(input): Json<ModuleUpdate>,
 ) -> Result<Json<Module>> {
     let mut tx = begin(&db, &ctx).await?;
-    let language = culture::reference(&mut tx).await?.language();
+    let module = change(&mut tx, &key, input).await?;
+    tx.commit().await?;
+    Ok(Json(module))
+}
+
+/// After [`enter`]. `key`: that of the module.
+pub async fn change(tx: &mut TenantTx, key: &str, input: ModuleUpdate) -> Result<Module> {
+    let language = culture::reference(tx).await?.language();
     let input = input.validated(language)?;
-    let all = find_all(&mut tx).await?;
+    let all = find_all(tx).await?;
     let before = all.iter().find(|module| module.key == key);
     let before = before.ok_or(Error::NotFound)?;
     if before.archived_at.is_some() {
         return Err(Error::conflict(Reason::ModuleArchived));
     }
-    let blocks = db.blocks();
+    let blocks = tx.blocks();
     // One named before the program had the same name can still be changed.
     let changed = input.labels.changed_from(&before.labels);
-    check_labels(&mut tx, &changed, &blocks, Some(&key)).await?;
-    Modules::new(&present(&all), &blocks).check_needs(&key, &before.labels, &input.needs)?;
+    check_labels(tx, &changed, &blocks, Some(key)).await?;
+    Modules::new(&present(&all), &blocks).check_needs(key, &before.labels, &input.needs)?;
     for needed in before.needs.iter().filter(|key| !input.needs.contains(key)) {
-        let uses = uses_of(&mut tx, before, needed).await?;
+        let uses = uses_of(tx, before, needed).await?;
         if !uses.is_empty() {
             let by = before.labels.clone();
             return Err(on_need(
@@ -222,9 +246,8 @@ async fn update(
     .bind(input.needs)
     .fetch_one(tx.conn())
     .await?;
-    events::record(&mut tx, objects::MODULE_UPDATED, before.id).await?;
-    tx.commit().await?;
-    Ok(Json(module))
+    events::record(tx, objects::MODULE_UPDATED, before.id).await?;
+    Ok(module)
 }
 
 /// Refuses a module that is not one of the tenant, or that is archived.
@@ -415,7 +438,7 @@ fn on_need(error: Error, needed: &str) -> Error {
     error.on(format!("needs.{needed}"))
 }
 
-fn check_key(db: &Db, key: &str, others: &[Module]) -> Result<()> {
+fn check_key(tx: &TenantTx, key: &str, others: &[Module]) -> Result<()> {
     let refused = if key.is_empty() {
         Error::invalid(Common::Required)
     } else if key.len() > MAX_LENGTH {
@@ -428,7 +451,7 @@ fn check_key(db: &Db, key: &str, others: &[Module]) -> Result<()> {
             name: other.labels.clone(),
             archived: other.archived_at.is_some(),
         })
-    } else if db.is_reserved(key) {
+    } else if tx.is_reserved(key) {
         let key = key.to_owned();
         Error::conflict(Reason::ModuleKeyReserved { key })
     } else {

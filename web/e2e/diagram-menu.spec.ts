@@ -112,6 +112,7 @@ test("the right button deletes, adds and opens from the diagram", async ({ brows
     "Voir les fiches",
     "Ajouter un champ",
     "Ajouter une table liée",
+    "Ajouter une spécialisation",
     "Nouvelle règle de dédoublonnage",
     "Supprimer",
   ]);
@@ -185,6 +186,7 @@ test("the right button deletes, adds and opens from the diagram", async ({ brows
     "Voir les fiches",
     "Ajouter un champ",
     "Ajouter une table liée",
+    "Ajouter une spécialisation",
     "Nouvelle règle de dédoublonnage",
   ]);
   await expect(menu).toContainText("Fourni par le CRM");

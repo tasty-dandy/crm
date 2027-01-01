@@ -50,5 +50,27 @@ const linked: typeof fr = {
   tables: "Linked tables",
   row: (index) => `Line ${index}`,
   rows: (count) => plural(count, "line", "lines"),
+
+  /** What only some records of an object have. */
+  noLonger: "No longer applies",
+  noFieldYet: "No field yet.",
+  specialization: "Specialization",
+  newSpecialization: "New specialization",
+  createSpecialization: "Create the specialization",
+  specializationCreated: "The specialization is created. Now add its fields.",
+  specializationOf: (object) => `Specialization of “${object}”`,
+  /** On the line that leads to it. `guard`: what a record has to meet. */
+  onlyIf: (guard) => `if “${guard}”`,
+  dashed: "Dashed line: the specialization only exists for some records.",
+  everyRecord: "All records",
+  /** « 42 tickets sur 310. » */
+  activeFor: (records, total) => `${records} out of ${total}.`,
+  changingGuard: (guard) => `Change the guard “${guard}”?`,
+  /** `records`: « 10 tickets ». `one`: there is only one. */
+  leaving: (records, name) =>
+    `${records} will no longer have “${name}”. What is already filled in is kept.`,
+  noModuleForIt: (block) =>
+    `The specialization must be kept in one of your modules, and none has ticked “${block}” in “Needs”.`,
+  noSuppliedField: "None: you add them",
 };
 export default linked;

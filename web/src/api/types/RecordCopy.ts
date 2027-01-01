@@ -11,6 +11,10 @@ export type RecordCopy = {
  */
 values: Record<string, unknown>, extended: Record<string, unknown>, 
 /**
+ * By key, those of the specializations that have some.
+ */
+specializations: Record<string, Record<string, unknown>>, 
+/**
  * The linked tables that have rows.
  */
 parts: Array<CopiedRows>, 

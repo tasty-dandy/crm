@@ -48,6 +48,8 @@ pub struct Removal {
     pub(super) tables: Vec<Emptied>,
     /// It was put aside already: someone wants it gone for good.
     pub(super) archived: bool,
+    /// What the records have there is never erased: it can only be put aside.
+    pub(super) never_erased: bool,
 }
 
 /// A table whose rows go away.
@@ -122,6 +124,7 @@ impl Removal {
             whole: None,
             tables: Vec::new(),
             archived: !row[ARCHIVED].is_null() && held == Held::Records,
+            never_erased: false,
         })
     }
 
@@ -146,6 +149,12 @@ impl Removal {
         }
         self.whole = Some(whole);
         self.tables = tables;
+        self
+    }
+
+    /// As long as records have something there, it can only be put aside.
+    pub fn never_erased(mut self, never: bool) -> Self {
+        self.never_erased = never;
         self
     }
 

@@ -32,7 +32,9 @@ export function targetsOf(module: string, objects: OwnObject[], linked: LinkedTa
     .filter((object) => object.module === module)
     .flatMap((object) => {
       const table = ownTableName(object);
-      const its = linked.filter((one) => one.module === module && one.object === table);
+      const its = linked.filter(
+        (one) => one.kind === "lines" && one.module === module && one.object === table,
+      );
       return [
         { table, labels: object.labels, parent: null },
         ...its.map((one) => ({ table: one.table, labels: one.labels, parent: table })),

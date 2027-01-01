@@ -16,6 +16,7 @@ use crate::model::{
 };
 use crate::offer::{self, Offer};
 use crate::path::Path;
+use crate::reports::{self, REPORTS};
 
 pub const MAX_LEVELS: usize = 4;
 /// Sections, tabs and widgets of a screen.
@@ -351,6 +352,10 @@ impl Layout<'_> {
                 Item::Section(section) => self.section(section, &path, level + 1, seen)?,
                 Item::Widget(placed) => self.placed(placed, &path, seen)?,
                 Item::Supplied(block) => self.supplied(block, &path, seen)?,
+                // It would be shown nowhere.
+                Item::Link(_) if self.screen.screen.key == REPORTS => {
+                    return Err(Error::invalid(Reason::ReportIsTable).on(path));
+                }
                 Item::Link(link) => self.link(link, &path, seen)?,
                 Item::List(list) => self.list(list, &path, seen)?,
             }
@@ -377,6 +382,9 @@ impl Layout<'_> {
             let key = placed.widget.clone();
             return Err(Error::invalid(Reason::UnknownWidget { key }).on(format!("{path}.widget")));
         };
+        if self.screen.screen.key == REPORTS {
+            reports::check(placed, widget).map_err(|error| error.within(path))?;
+        }
         let central = self.screen.screen.object;
         self::path(self.catalogue, self.components, central, placed, widget)
             .map_err(|error| error.within(path))?;

@@ -8,10 +8,11 @@ use axum::{Extension, Router, routing::get};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterGroup, ParameterKind};
-use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, conditions};
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::linked::Kind;
 use crate::menus::{Locks, ModuleAction, Told};
 use crate::modules::{self, Needable};
 use crate::reach::block_of;
@@ -32,6 +33,10 @@ pub fn routes() -> Router<Db> {
         .route(
             "/tables/{target}/new-linked-table/form",
             get(new_linked_table),
+        )
+        .route(
+            "/tables/{target}/new-specialization/form",
+            get(new_specialization),
         )
         .route("/new-list/form", get(new_list))
         .route("/lists/{list}/form", get(list))
@@ -57,7 +62,9 @@ impl ActionForm {
 }
 
 pub const GENERAL: &str = "general";
-const NEEDS: &str = "needs";
+/// What only some records have.
+const RULES: &str = "conditions";
+pub const NEEDS: &str = "needs";
 const TRANSLATIONS: &str = "translations";
 
 async fn new_module(State(db): State<Db>, ctx: Context) -> Result<Json<ActionForm>> {
@@ -76,16 +83,26 @@ async fn module(
 async fn of_module(db: &Db, ctx: &Context, module: Option<&str>) -> Result<Json<ActionForm>> {
     let mut tx = db.begin(ctx, Permission::Member).await?;
     let locks = Locks::of(&mut tx).await?;
-    let languages = culture::languages(&mut tx).await?;
+    let action = match module {
+        None => ModuleAction::AddModule,
+        Some(_) => ModuleAction::Update,
+    };
+    let action = action.told(locks.modules.as_ref());
+    Ok(ActionForm::new(action, for_module(&mut tx, module).await?))
+}
+
+/// What a module is made with. `module`: none for a new one.
+pub async fn for_module(tx: &mut TenantTx, module: Option<&str>) -> Result<Vec<Parameter>> {
+    let languages = culture::languages(tx).await?;
     let mut objects: HashMap<&str, Vec<Labels>> = HashMap::new();
     let records = tx.records().await?;
     for record in records.iter() {
         let names = objects.entry(block_of(record.object.name)).or_default();
         names.push(record.table.names.into());
     }
-    let mut blocks = db.blocks();
+    let mut blocks = tx.blocks();
     blocks.retain(|block| objects.contains_key(block.key));
-    let needable = modules::needable(&mut tx, &blocks, module).await?;
+    let needable = modules::needable(tx, &blocks, module).await?;
     let new = module.is_none();
     let mut parameters = names(&languages, new);
     parameters.push(key(new));
@@ -94,12 +111,7 @@ async fn of_module(db: &Db, ctx: &Context, module: Option<&str>) -> Result<Json<
         let objects = objects.remove(one.key.as_str());
         need(one, objects.unwrap_or_default())
     }));
-    let action = match new {
-        true => ModuleAction::AddModule,
-        false => ModuleAction::Update,
-    };
-    let action = action.told(locks.modules.as_ref());
-    Ok(ActionForm::new(action, parameters))
+    Ok(parameters)
 }
 
 async fn new_object(
@@ -145,18 +157,51 @@ async fn linked_table(
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let all = linked::find_all(&mut tx).await?;
     let is = |one: &linked::Linked| one.module == module && one.object == object && one.key == key;
-    if !all.iter().any(is) {
-        return Err(Error::NotFound);
-    }
-    of_linked(&mut tx, ModuleAction::Update, None).await
+    let one = all.iter().find(|one| is(one)).ok_or(Error::NotFound)?;
+    let guards = match one.kind {
+        Kind::Lines => None,
+        Kind::Specialization => Some(guards(&mut tx, &object).await?),
+    };
+    of_linked(&mut tx, ModuleAction::Update, None, guards).await
+}
+
+/// Those that a specialization of this object can have.
+async fn guards(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {
+    let records = tx.records().await?;
+    let mut records = records.iter();
+    let record = records.find(|record| {
+        let properties = record.object.properties.as_ref();
+        properties.is_some_and(|one| one.target == object)
+    });
+    let name = record.ok_or(Error::NotFound)?.object.name;
+    conditions::about(tx, name).await
+}
+
+async fn new_linked_table(
+    db: State<Db>,
+    known: Tables,
+    ctx: Context,
+    object: Path<String>,
+) -> Result<Json<ActionForm>> {
+    new_linked(db, known, ctx, object, Kind::Lines).await
+}
+
+async fn new_specialization(
+    db: State<Db>,
+    known: Tables,
+    ctx: Context,
+    object: Path<String>,
+) -> Result<Json<ActionForm>> {
+    new_linked(db, known, ctx, object, Kind::Specialization).await
 }
 
 /// `object`: its name in the schemas.
-async fn new_linked_table(
+async fn new_linked(
     State(db): State<Db>,
     Extension(known): Tables,
     ctx: Context,
     Path(object): Path<String>,
+    kind: Kind,
 ) -> Result<Json<ActionForm>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let all = own::tables(&mut tx, known).await?;
@@ -171,20 +216,30 @@ async fn new_linked_table(
         Some(_) => None,
         None => Some(modules::needing(&mut tx, block_of(&object)).await?),
     };
-    of_linked(&mut tx, ModuleAction::AddLinkedTable, homes).await
+    let (action, guards) = match kind {
+        Kind::Lines => (ModuleAction::AddLinkedTable, None),
+        Kind::Specialization => {
+            let guards = guards(&mut tx, &object).await?;
+            (ModuleAction::AddSpecialization, Some(guards))
+        }
+    };
+    of_linked(&mut tx, action, homes, guards).await
 }
 
-/// `homes`: the modules where it can be, when there is a choice.
+/// `homes`: the modules where it can be, when there is a choice. `guards`: those that it can
+/// have, for a specialization.
 async fn of_linked(
     tx: &mut TenantTx,
     action: ModuleAction,
     homes: Option<Vec<(String, Labels)>>,
+    guards: Option<Vec<(String, Labels)>>,
 ) -> Result<Json<ActionForm>> {
     let locks = Locks::of(tx).await?;
     let languages = culture::languages(tx).await?;
     let new = action != ModuleAction::Update;
     let mut parameters = names(&languages, new);
     parameters.push(key(new));
+    parameters.extend(guards.map(guard));
     parameters.extend(homes.map(home));
     Ok(ActionForm::new(
         action.told(locks.modules.as_ref()),
@@ -222,11 +277,16 @@ async fn of_list(tx: &mut TenantTx, action: ModuleAction) -> Result<Json<ActionF
 }
 
 /// Only those that have something.
-fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
+pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
     let all = [
         ParameterGroup {
             key: GENERAL,
             names: Names::new("Général", "General", "General", "Allgemein", "Generale"),
+            help: None,
+        },
+        ParameterGroup {
+            key: RULES,
+            names: Names::new("Règles", "Rules", "Reglas", "Regeln", "Regole"),
             help: None,
         },
         ParameterGroup {
@@ -444,6 +504,22 @@ fn home(homes: Vec<(String, Labels)>) -> Parameter {
             "La tabla se guardará en este módulo e irá a producción con él.",
             "Die Tabelle gehört dann zu diesem Modul und geht mit ihm in die Produktion.",
             "La tabella starà in questo modulo e andrà in produzione con esso.",
+        ))
+}
+
+/// What tells which records have a specialization.
+fn guard(guards: Vec<(String, Labels)>) -> Parameter {
+    let names = Names::new("Guard", "Guard", "Guard", "Guard", "Guard");
+    let choices = guards.into_iter();
+    let choices = choices.map(|(value, names)| ParameterChoice { value, names });
+    Parameter::new("guard", names, RULES, ParameterKind::Choice)
+        .choices(choices.collect())
+        .help(Names::new(
+            "Seules les fiches qui le respectent ont cette spécialisation. Sans guard, toutes l’ont.",
+            "Only the records that meet it have this specialization. Without a guard, all have it.",
+            "Solo las fichas que lo cumplen tienen esta especialización. Sin guard, la tienen todas.",
+            "Nur die Einträge, die ihn erfüllen, haben diese Spezialisierung. Ohne Guard haben sie alle.",
+            "Solo le schede che lo rispettano hanno questa specializzazione. Senza guard, l’hanno tutte.",
         ))
 }
 

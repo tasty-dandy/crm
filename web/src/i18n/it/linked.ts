@@ -50,5 +50,27 @@ const linked: typeof fr = {
   tables: "Tabelle collegate",
   row: (index) => `Riga ${index}`,
   rows: (count) => plural(count, "riga", "righe"),
+
+  /** What only some records of an object have. */
+  noLonger: "Non si applica più",
+  noFieldYet: "Ancora nessun campo.",
+  specialization: "Specializzazione",
+  newSpecialization: "Nuova specializzazione",
+  createSpecialization: "Crea la specializzazione",
+  specializationCreated: "La specializzazione è stata creata. Ora aggiunga i suoi campi.",
+  specializationOf: (object) => `Specializzazione di «${object}»`,
+  /** On the line that leads to it. `guard`: what a record has to meet. */
+  onlyIf: (guard) => `se «${guard}»`,
+  dashed: "Linea tratteggiata: la specializzazione esiste solo per alcune schede.",
+  everyRecord: "Tutte le schede",
+  /** « 42 tickets sur 310. » */
+  activeFor: (records, total) => `${records} su ${total}.`,
+  changingGuard: (guard) => `Cambiare il guard «${guard}»?`,
+  /** `records`: « 10 tickets ». `one`: there is only one. */
+  leaving: (records, name, one) =>
+    `${records} non ${one ? "avrà" : "avranno"} più «${name}». Ciò che è già compilato viene conservato.`,
+  noModuleForIt: (block) =>
+    `La specializzazione deve stare in uno dei suoi moduli, e nessuno ha selezionato «${block}» in «Ha bisogno di».`,
+  noSuppliedField: "Nessuno: li aggiunge lei",
 };
 export default linked;
