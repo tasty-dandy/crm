@@ -173,6 +173,7 @@ export default {
   lostRecords: {
     account: (count: number) => plural(count, "compte", "comptes"),
     contact: (count: number) => plural(count, "contact", "contacts"),
+    incoming: (count: number) => plural(count, "message reçu", "messages reçus"),
   },
   otherRecords: (count: number) => plural(count, "fiche", "fiches"),
   lostDetail: (records: string, people: number) => `${records}. Travail de ${plural(people, "personne", "personnes")}.`,

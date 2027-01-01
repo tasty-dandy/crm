@@ -29,6 +29,70 @@ export default {
   unused: "No service uses it",
   deleteContract: "Delete the contract",
 
+  here: "Address of this environment",
+  inProduction: "You are in production. A test environment has its own address and its own secret.",
+  inCopy: "You are in a test environment. The production has its own address and its own secret.",
+  receivingAddress: "Receiving address",
+  secrets: { hmac: "Secret", api_key: "API key" },
+  savedOn: {
+    hmac: (day: string) => `Saved: ${day}`,
+    api_key: (day: string) => `Saved: ${day}`,
+  },
+  noSecret: { hmac: "No secret saved", api_key: "No key saved" },
+  replace: "Replace",
+  refusedWithoutSecret: "All messages are refused as long as nothing is saved here.",
+  secretForOther:
+    "The proof of identity has changed: what was saved is no longer used. All messages are refused meanwhile.",
+  giving: { hmac: "Save the secret", api_key: "Save the API key" },
+  replacing: { hmac: "Replace the secret", api_key: "Replace the API key" },
+  replaces: "The former one stops working right away. The sender stays the same.",
+  secretHelp: "The same as at the sender. It will never be shown again.",
+  refusedToday: (count: number, time: string) =>
+    `${plural(count, "message refused", "messages refused")} today, the last one at ${time}`,
+  refusedLately: (count: number, when: string) =>
+    `${plural(count, "message refused", "messages refused")} in the last 30 days. The last one: ${when}`,
+  refusedBecause: (told: string, why: string | null) =>
+    why ? `${told}. Reason of the last refusal: ${why}` : `${told}.`,
+  refusals: {
+    proof: "wrong or missing signature or key. Check these settings.",
+    time: "timestamp missing, or more than 5 minutes away from the time of the CRM.",
+    no_secret: "nothing was saved to check the sender.",
+    unreadable: "the message is not a readable JSON object.",
+    too_large: "the message is over 1 MB.",
+    not_exposed: "the method is not exposed.",
+    too_many: "too many messages in the same minute.",
+  },
+
+  reception: "Reception",
+  sender: "Sender",
+  senderOfName: "Written in each message received. When empty, it is made from the name of the service.",
+  senderHelp: "Written in each message received. Those already received keep the former one.",
+  contractKey: "Contract identifier",
+  contractKeyHelp: "Written in each message received. It never changes.",
+  methodIn: "Method read in",
+  methodSources: { field: "A field of the message", header: "A header" },
+  methodField: "Name of the field",
+  methodHeader: "Name of the header",
+  identity: "Proof of identity",
+  proofs: { hmac: "HMAC signature", api_key: "API key" },
+  hmacHelp: "Each message is signed with a secret that is never sent.",
+  apiKeyHelp: "Less safe than a signature: the key is sent in each message.",
+  algorithm: "Algorithm",
+  weak: (name: string) => `${name} (weak)`,
+  weakHelp: "SHA-1 is a weak algorithm. Keep it only if the sender offers no other.",
+  encoding: "Encoding of the signature",
+  encodings: { hex: "Hexadecimal" },
+  signatureHeader: "Signature header",
+  prefix: "Prefix",
+  signed: "What is signed",
+  signedParts: { body: "The body only", timestamp_body: "The timestamp and the body" },
+  timestampHeader: "Timestamp header",
+  separator: "Separator",
+  margin: "A message signed more than 5 minutes away from the time of the CRM is refused.",
+  headerNotSigned:
+    "The signature does not protect the headers: someone who intercepts a message could change its method.",
+  keyHeader: "Key header",
+
   methods: "Methods to expose",
   expose: (method: string) => `Expose ${method}`,
   count: (exposed: number, all: number) => `${number(exposed)} of ${number(all)} exposed`,
@@ -83,5 +147,6 @@ export default {
 
   askDeletion: "Delete the service…",
   delete: "Delete the service",
-  deletes: "Its exposed methods and its GDPR marks will be deleted with it. This cannot be undone.",
+  deletes:
+    "Its settings, its address and its secret will be deleted with it, in this environment. Its messages will be refused; those already received stay in the journal. This cannot be undone.",
 };

@@ -195,10 +195,12 @@ test("an address of its own for each company", async ({ page, browser }) => {
 
   // Signing out counts for all the addresses.
   await page.goto(`${at("norelia-france")}/comptes`);
+  const closed = page.waitForResponse("**/api/auth/logout");
   await page.getByRole("button", { name: "Se déconnecter" }).click();
   await expect(page.getByLabel("E-mail")).toBeVisible();
+  await closed;
   await page.goto(`${GENERAL}/administration`);
-  await expect(page.getByLabel("E-mail")).toBeVisible();
+  await expect(page.getByLabel("Mot de passe", { exact: true })).toBeVisible();
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Adresse du site" })).toBeVisible();
 

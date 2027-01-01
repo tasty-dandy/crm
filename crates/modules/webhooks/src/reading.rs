@@ -111,6 +111,14 @@ pub async fn again(files: Vec<File>) -> Result<(Vec<File>, Contract)> {
     }
 }
 
+/// The same files, ready to compare messages with them.
+pub async fn sources(files: Vec<File>) -> Result<Vec<Source>> {
+    let read = move || files.iter().map(source).collect();
+    let read: std::result::Result<Vec<Source>, Stop> = (tokio::task::spawn_blocking(read).await)
+        .map_err(|error| Error::Internal(error.to_string()))?;
+    read.map_err(|stop| Error::Internal(format!("a contract that was read before: {stop:?}")))
+}
+
 /// Apart: a big one takes a while, and everyone else would wait.
 async fn told(files: Vec<File>) -> Result<(Vec<File>, std::result::Result<Contract, Stop>)> {
     if size(&files) > MAX_SIZE || files.len() > MAX_FILES {

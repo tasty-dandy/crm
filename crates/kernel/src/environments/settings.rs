@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
+use uuid::Uuid;
 
 use super::code::Code;
 use super::profiles::{self, PROFILES, ROLES, TEAMS};
@@ -185,6 +186,18 @@ impl Settings {
             code.extend(module.code(state)?);
         }
         Ok(code)
+    }
+
+    /// What received messages with some settings, and does not with others.
+    pub fn receivers_gone(&self, before: &SettingsState, after: &SettingsState) -> Vec<Uuid> {
+        let of = |state| -> Vec<Uuid> {
+            let modules = self.modules().iter();
+            modules.flat_map(|one| one.receivers(state)).collect()
+        };
+        let left = of(after);
+        let mut gone = of(before);
+        gone.retain(|id| !left.contains(id));
+        gone
     }
 
     /// Refuses settings that cannot be used as they are.

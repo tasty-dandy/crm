@@ -394,6 +394,19 @@ pub trait Module: Send + Sync {
         Vec::new()
     }
 
+    /// The services of these settings that have a public address: see
+    /// [`crate::receivers`]. Once one is gone, so is its address.
+    fn receivers(&self, settings: &SettingsState) -> Vec<Uuid> {
+        let _ = settings;
+        Vec::new()
+    }
+
+    /// What anyone can call, under `/api/incoming/<name>`: nobody is known there, and
+    /// nothing is checked before. Whatever comes is hostile until it proves otherwise.
+    fn public_routes(&self) -> Option<Router<Db>> {
+        None
+    }
+
     fn routes(&self) -> Router<Db>;
 }
 
@@ -408,10 +421,11 @@ pub(crate) fn is_reserved(name: &str) -> bool {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 15] = [
+const RESERVED: [&str; 16] = [
     "auth",
     "environments",
     "events",
+    "incoming",
     "kernel",
     "modules",
     "permissions",
@@ -701,8 +715,9 @@ impl Registry {
         ))
     }
 
-    /// The whole HTTP API. Everything under `/api` requires authentication,
-    /// except signing in and installing under `/api/auth`.
+    /// The whole HTTP API. Everything under `/api` requires authentication, except
+    /// signing in and installing under `/api/auth`, and what other programs send under
+    /// `/api/incoming`.
     pub fn router(&self, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
         let names = self.names();
         let (structure, catalogue) = (self.structure.clone(), self.catalogue.clone());
@@ -730,6 +745,12 @@ impl Registry {
         for module in &self.modules {
             api = api.nest(&format!("/{}", module.name()), module.routes());
         }
+        let mut incoming = Router::new();
+        for module in &self.modules {
+            if let Some(routes) = module.public_routes() {
+                incoming = incoming.nest(&format!("/{}", module.name()), routes);
+            }
+        }
         // What the modules call other sites with.
         let api = api.layer(Extension(caller));
         let api = api.layer(middleware::from_fn_with_state(
@@ -739,6 +760,7 @@ impl Registry {
         Router::new()
             .route("/health", get(health))
             .nest("/api", api)
+            .nest("/api/incoming", incoming)
             .with_state(db.clone())
             .nest("/api/reference", countries::routes(db.clone()))
             .nest(

@@ -3,6 +3,7 @@ import type { WebhookContract } from "../../api/types/WebhookContract.ts";
 import type { WebhookField } from "../../api/types/WebhookField.ts";
 import type { WebhookModel } from "../../api/types/WebhookModel.ts";
 import type { WebhookShape } from "../../api/types/WebhookShape.ts";
+import { t } from "../../i18n/index.ts";
 
 /** Where a model is in a message. */
 export interface Section {
@@ -145,3 +146,13 @@ export const sameMarks = (one: Marks, other: Marks) => {
     JSON.stringify(Object.entries(marks).map(([key, all]) => [key, [...all].sort()]).sort());
   return text(one) === text(other);
 };
+
+/** « date et heure », « texte ou nombre (liste) ». */
+export function typeOf({ kinds, format, wraps, nullable }: WebhookShape): string {
+  const texts = t.webhooks;
+  const formats: Partial<Record<string, string>> = texts.formats;
+  const names = kinds.map((kind) => (kind === "text" && format && formats[format]) || texts.kinds[kind]);
+  const what = names.length ? names.join(texts.or) : texts.unsaid;
+  const held = wraps.map((wrap) => ` (${texts.wraps[wrap]})`).join("");
+  return `${what}${held}${nullable ? texts.orEmpty : ""}`;
+}

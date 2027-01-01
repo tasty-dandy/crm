@@ -146,3 +146,15 @@
     border-radius: 20px;
   }
 }
+
+/* What goes together, side by side when there is room. */
+.webhook-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 16px;
+}
+.webhook-pair > .field {
+  flex: 1 1 240px;
+  min-width: 0;
+}

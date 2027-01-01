@@ -742,7 +742,7 @@ async fn keys_of(pool: &PgPool, client: &Client) -> usize {
 }
 
 /// Every text of every table of a database, but those of the encrypted columns.
-async fn everywhere(database: &mut PgConnection, text: &str) -> Vec<String> {
+pub async fn everywhere(database: &mut PgConnection, text: &str) -> Vec<String> {
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT format('%I.%I', n.nspname, c.relname) FROM pg_class c
          JOIN pg_namespace n ON n.oid = c.relnamespace

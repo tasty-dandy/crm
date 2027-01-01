@@ -6,6 +6,10 @@ import type { WebhookContract } from "./WebhookContract";
  */
 export type WebhookExposed = { id: string, name: string, 
 /**
+ * Names the contract in each message, with its version.
+ */
+contract_key: string, contract_version: string, 
+/**
  * With the exposed methods only.
  */
 contract: WebhookContract, personal: Record<string, Array<string>>, };

@@ -13,11 +13,11 @@ pub struct ClientAddress(pub IpAddr);
 
 impl ClientAddress {
     /// When nothing tells it: all those requests count together.
-    pub(super) const UNKNOWN: Self = Self(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    pub const UNKNOWN: Self = Self(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
 
     /// What the requests of a same place have in common. With IPv6, anyone has
     /// a whole /64 of their own.
-    pub(super) fn place(self) -> String {
+    pub fn place(self) -> String {
         match self.0.to_canonical() {
             IpAddr::V4(address) => address.to_string(),
             IpAddr::V6(address) => {
