@@ -19,6 +19,7 @@ const common: Texts["common"] = {
   edit: "Modifica",
   change: "Cambia",
   delete: "Elimina",
+  actions: "Azioni",
   remove: "Rimuovi",
   add: "Aggiungi",
   archive: "Archivia",

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, addIn, adding } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -140,12 +140,10 @@ test("a module brings its widgets, which leave the screens and come back with it
   // From the screen of an account, it is asked where the new one goes.
   await page.goto(`${recette}/comptes/${quai.id}`);
   await page.getByRole("link", { name: "Personnaliser la fiche" }).click(SLOW);
-  await page.getByRole("button", { name: "Section", exact: true }).first().click(SLOW);
-  await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("list", { name: "Opportunités" })).toContainText(
-    "Montant en cours",
-  );
-  await button(page, "Nouveau widget").click();
+  await page.getByRole("button", { name: "Ajouter une section" }).first().click(SLOW);
+  const offered = await adding(page);
+  await expect(offered).toContainText("Montant en cours");
+  await offered.getByRole("menuitem", { name: "Nouveau widget" }).click();
   await radio(page, "Chiffre").check(SLOW);
   await button(page, "Continuer").click();
   await expect(gridOf(page).getByRole("radiogroup", { name: "Module" }).getByRole("radio")).toHaveCount(3);
@@ -180,9 +178,8 @@ test("a module brings its widgets, which leave the screens and come back with it
   await expect(
     gridOf(page).getByText("Sa disposition est livrée avec le module."),
   ).toBeVisible(SLOW);
-  await page.getByRole("button", { name: "Section", exact: true }).first().click();
-  await button(page, "Widget").click();
-  await button(page, "Nouveau widget").click();
+  await page.getByRole("button", { name: "Ajouter une section" }).first().click();
+  await addIn(page, "Nouveau widget");
   await radio(page, "Chiffre").check(SLOW);
   await button(page, "Continuer").click();
   await expect(radio(page, "Réclamations")).toHaveCount(0);
@@ -272,8 +269,7 @@ test("a module brings its widgets, which leave the screens and come back with it
   await page.goto(`${recette}/comptes/${quai.id}`);
   await page.getByRole("link", { name: "Personnaliser la fiche" }).click(SLOW);
   await page.getByRole("button", { name: SECTION }).first().click(SLOW);
-  await button(page, "Widget").click();
-  await gridOf(page).getByRole("button", { name: /^Réclamations ouvertes/ }).click();
+  await addIn(page, /^Réclamations ouvertes/);
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.locator(".arrange-bar")).toHaveCount(0, SLOW);
   await page.goto(`${recette}/objets/archives/sales`);

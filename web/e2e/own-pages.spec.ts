@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, adding, addIn } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -100,16 +100,23 @@ test("a page is made in a module, composed, then seen by the roles that are tick
 
   // Only the widgets in reach, and none that needs a record. The list of the records is there too.
   await page.locator(".arrange-add").click();
-  await button(page, "Widget").click();
-  await expect(gridOf(page).locator(".arrange-cards button")).toHaveCount(2);
+  const offered = (await adding(page)).getByRole("menuitem");
+  await expect(offered).toHaveText([
+    "Section",
+    /^La liste «\s/,
+    /^Affaires en cours/,
+    "Nouveau widget",
+    "Ne vont pas sur cette page (2)",
+  ]);
+  await offered.last().click();
   // The others are told apart, with what keeps them away.
   const refused = gridOf(page).getByRole("list", { name: "Ne vont pas sur cette page" });
   await expect(refused.getByRole("listitem")).toHaveCount(2);
   await expect(refused.getByRole("listitem").filter({ hasText: "Nombre de comptes" })).toContainText(
     "cochez ce module dans « A besoin de », dans « Ventes »",
   );
-  await expect(gridOf(page).getByText("Toutes : cette page ne part pas d'une fiche.")).toBeVisible();
-  await gridOf(page).getByRole("button", { name: /^Affaires en cours/ }).click();
+  await button(page, "Fermer").click();
+  await addIn(page, /^Affaires en cours/);
   // Leaving can save it, and goes on.
   await menu(page).getByRole("link", { name: "Contacts" }).click();
   await page.getByRole("button", { name: "Enregistrer et quitter" }).click();
@@ -122,15 +129,16 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await its(page).getByRole("link", { name: "Suivi commercial" }).click();
   await shows(page, "Suivi commercial");
   await page.getByRole("button", { name: "Régler « Section sans nom »" }).click();
-  await button(page, "Widget").click();
-  await expect(gridOf(page).locator(".arrange-cards button")).toHaveCount(3);
-  await expect(gridOf(page).getByRole("button", { name: /Étapes/ })).toHaveCount(0);
+  await adding(page);
+  await expect(offered).toHaveCount(6);
+  await expect(offered.filter({ hasText: "Étapes" })).toHaveCount(0);
+  await offered.last().click();
   await expect(refused.getByRole("listitem")).toHaveCount(1);
   await expect(refused).toContainText("Étapes du compte");
   await expect(refused).toContainText("Il montre une seule fiche, et cette page les montre toutes.");
 
   // One that is not there yet is built on the way: nothing is lost.
-  await button(page, "Nouveau widget").click();
+  await addIn(page, "Nouveau widget");
   await page.getByRole("radio", { name: "Chiffre", exact: true }).check(SLOW);
   await button(page, "Continuer").click();
   // It is kept in the module of its object: two are possible here, the one of the page first.
@@ -255,9 +263,9 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   await shows(phone, "Bilan");
   await phone.locator(".arrange-add").focus();
   await phone.keyboard.press("Enter");
-  await button(phone, "Widget").focus();
+  await phone.locator(".arrange").getByRole("button", { name: "Ajouter dans « Section sans nom »" }).focus();
   await phone.keyboard.press("Enter");
-  await gridOf(phone).getByRole("button", { name: /^Affaires/ }).focus();
+  await phone.getByRole("menuitem", { name: /^Affaires/ }).focus();
   await phone.keyboard.press("Enter");
   await phone.locator(".arrange").getByRole("button", { name: "Déplacer « Affaires en cours »" }).focus();
   await phone.keyboard.press("ArrowDown");

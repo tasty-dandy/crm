@@ -19,6 +19,7 @@ export default {
   edit: "Modifier",
   change: "Changer",
   delete: "Supprimer",
+  actions: "Actions",
   remove: "Retirer",
   add: "Ajouter",
   archive: "Archiver",

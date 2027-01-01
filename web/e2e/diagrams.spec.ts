@@ -1,4 +1,4 @@
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, act } from "./company.ts";
 
 const GOOD = "flowchart LR\n  A[Demande] --> B{Urgent ?}\n  B -->|oui| C[Appeler]\n  B -->|non| D[Planifier]";
 
@@ -10,7 +10,7 @@ test("un champ texte a un format, et un schéma Mermaid se dessine", async ({ co
 
   // The format comes under the type, and only for a text.
   await claire.open(page, "objets/account");
-  await page.getByRole("button", { name: "Ajouter un champ", exact: true }).first().click();
+  await act(page, "Ajouter un champ");
   const grid = page.locator(".pg");
   const typed = (name: string) => grid.getByLabel(name, { exact: true });
   await expect(typed("Format")).toHaveValue("single_line");

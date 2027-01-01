@@ -108,9 +108,14 @@ test("the right button deletes, adds and opens from the diagram", async ({ brows
   // With the keyboard, on the object. The focus comes back.
   await title.focus();
   await page.keyboard.press("Shift+F10");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Voir les fiches", "Supprimer"]);
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "Voir les fiches",
+    "Ajouter un champ",
+    "Ajouter une table liée",
+    "Supprimer",
+  ]);
   await expect(item("Voir les fiches")).toBeFocused();
-  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
   await expect(item("Supprimer")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(title).toBeFocused();
@@ -158,6 +163,10 @@ test("the right button deletes, adds and opens from the diagram", async ({ brows
   await grid.getByLabel("Nom", { exact: true }).fill("Appel");
   await grid.getByLabel("Nom en anglais").fill("Call");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  // Ready for the next one, until it is closed.
+  await expect(grid.getByText("« Appel » est ajoutée.")).toBeVisible();
+  await expect(grid.getByLabel("Nom", { exact: true })).toHaveValue("");
+  await grid.getByRole("button", { name: "Fermer" }).click();
   await expect(grid.getByRole("button", { name: /^Appel/ })).toBeVisible();
 
   // The object itself, with all that goes with it.
@@ -168,10 +177,14 @@ test("the right button deletes, adds and opens from the diagram", async ({ brows
   await removal.getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(page.getByText("Ce module n'a pas encore d'objet.")).toBeVisible(SLOW);
 
-  // An object of the CRM: only its records, as it cannot be deleted.
+  // An object of the CRM: it cannot be deleted.
   await page.goto(`${HOME}/${copy.slug}/objets/account`);
   await diagram.getByRole("button", { name: "Comptes, Objet" }).click(RIGHT);
-  await expect(menu.getByRole("menuitem")).toHaveText(["Voir les fiches"]);
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "Voir les fiches",
+    "Ajouter un champ",
+    "Ajouter une table liée",
+  ]);
   await expect(menu).toContainText("Fourni par le CRM");
   await item("Voir les fiches").click();
   await expect(page).toHaveURL(/\/comptes$/);

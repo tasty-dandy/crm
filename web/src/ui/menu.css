@@ -71,3 +71,33 @@
   border: 1px solid var(--muted);
   border-radius: 4px;
 }
+.context-menu hr {
+  margin: 6px 4px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.context-menu .context-menu-group {
+  padding-top: 10px;
+  font-weight: 600;
+}
+.context-menu small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.menu-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.menu-button:is(:hover, [aria-expanded="true"]) {
+  background: var(--blue-soft);
+  color: var(--blue);
+}

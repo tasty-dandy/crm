@@ -1,4 +1,4 @@
-import { addProperty, expect, nameIt, nameList, test } from "./company.ts";
+import { addProperty, expect, nameIt, nameList, test, act } from "./company.ts";
 import { opened } from "./families.ts";
 
 test("a field, its new list and its values", async ({ page, company }) => {
@@ -13,7 +13,7 @@ test("a field, its new list and its values", async ({ page, company }) => {
   const key = page.getByLabel("Clé", { exact: true });
   const create = page.getByRole("button", { name: "Créer le champ" });
 
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await expect(page.getByRole("heading", { name: "Nouveau champ" })).toBeVisible();
   await nameIt(page, "Origine du contact", "Contact source");
   await expect(grid.getByText("contact_source", { exact: true })).toBeVisible();
@@ -50,14 +50,17 @@ test("a field, its new list and its values", async ({ page, company }) => {
   ).toBeVisible();
 
   const add = async (name: string, english: string, as?: string) => {
-    await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
-    await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
     await nameIt(page, name, english);
     if (as) await key.fill(as);
     await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   };
+  // One after the other, without leaving.
+  await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
+  await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
   await add("Salon", "Trade fair");
   await expect(grid.getByText("« Salon » est ajoutée.")).toBeVisible();
+  await expect(label).toHaveValue("");
+  await expect(label).toBeFocused();
   await add("Site web", "Website", "web");
   await expect(grid.getByText("« Site web » est ajoutée.")).toBeVisible();
   await add("salon", "Trade fair");
@@ -72,6 +75,8 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await key.fill("");
   await expect(key).toHaveValue("phone_call");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(grid.getByText("« Appel » est ajoutée.")).toBeVisible();
+  await grid.getByRole("button", { name: "Fermer" }).click();
   await expect(grid.getByRole("button", { name: "Valeurs (3)" })).toBeVisible();
 
   // Several of them in a record, which has their keys.
@@ -175,11 +180,16 @@ test("whoever changes the fields changes their lists, and nobody else", async ({
   await nameIt(page, "Salon");
   await expect(page.getByLabel("Fait partie de")).toHaveValue("top");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(grid.getByText("« Salon » est ajoutée.")).toBeVisible();
+  await grid.getByRole("button", { name: "Fermer" }).click();
   await grid.getByRole("button", { name: "Salon" }).click();
   await grid.getByRole("button", { name: "Ajouter dans Salon" }).click();
   await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
   await nameIt(page, "Paris");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(grid.getByText("« Paris » est ajoutée.")).toBeVisible();
+  await grid.getByRole("button", { name: "Fermer" }).click();
+  await admin.open(page, "objets/account/tables/origines");
   await expect(grid.getByRole("listitem").nth(1)).toHaveAttribute("aria-level", "2");
 });
 

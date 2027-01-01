@@ -1,10 +1,25 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { t } from "../i18n/index.ts";
 import { Icon } from "./Icon.tsx";
 import "./menu.css";
 
 export interface MenuItem {
   key: string;
   label: string;
+  /** In small, after its name. */
+  detail?: string;
+  /** What it is among: told once above those that follow each other. */
+  group?: string;
+  /** Apart from what comes before. */
+  apart?: boolean;
   danger?: boolean;
   /** One to check: the menu stays open. */
   checked?: boolean;
@@ -104,26 +119,34 @@ export function Menu({ title, items, note, x, y, onClose }: Props) {
       <p id={name} role="presentation" className="context-menu-title">
         {title}
       </p>
-      {items.map(({ key, label, danger, checked, disabled, onSelect }) => (
-        <button
-          key={key}
-          type="button"
-          role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
-          aria-checked={checked}
-          aria-disabled={disabled || undefined}
-          tabIndex={-1}
-          className={danger ? "danger" : undefined}
-          onClick={() => {
-            if (disabled) return;
-            if (checked === undefined) onClose(true);
-            onSelect();
-          }}
-        >
-          {checked !== undefined && (
-            <span className="context-menu-check">{checked && <Icon name="check" size={16} />}</span>
+      {items.map(({ key, label, detail, group, apart, danger, checked, disabled, onSelect }, index) => (
+        <Fragment key={key}>
+          {apart && index > 0 && <hr />}
+          {group && group !== items[index - 1]?.group && (
+            <p role="presentation" className="context-menu-group">
+              {group}
+            </p>
           )}
-          {label}
-        </button>
+          <button
+            type="button"
+            role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
+            aria-checked={checked}
+            aria-disabled={disabled || undefined}
+            tabIndex={-1}
+            className={danger ? "danger" : undefined}
+            onClick={() => {
+              if (disabled) return;
+              if (checked === undefined) onClose(true);
+              onSelect();
+            }}
+          >
+            {checked !== undefined && (
+              <span className="context-menu-check">{checked && <Icon name="check" size={16} />}</span>
+            )}
+            {label}
+            {detail && <small>{` ${detail}`}</small>}
+          </button>
+        </Fragment>
       ))}
       {note && (
         <p id={told} role="presentation" className="context-menu-note">
@@ -131,5 +154,42 @@ export function Menu({ title, items, note, x, y, onClose }: Props) {
         </p>
       )}
     </div>
+  );
+}
+
+/** « ⋯ »: what can be done with what is beside it. Nothing when there is nothing to do. */
+export function MenuButton({ title, items, note }: Pick<Props, "title" | "items" | "note">) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
+  if (items.length === 0) return null;
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="menu-button"
+        aria-label={t.common.actions}
+        title={t.common.actions}
+        aria-haspopup="menu"
+        aria-expanded={place !== null}
+        onClick={({ currentTarget }) => {
+          if (place) return setPlace(null);
+          const { left, bottom } = currentTarget.getBoundingClientRect();
+          setPlace({ x: left, y: bottom + 4 });
+        }}
+      >
+        <Icon name="more" size={20} />
+      </button>
+      {place && (
+        <Menu
+          {...{ title, items, note }}
+          {...place}
+          onClose={() => {
+            setPlace(null);
+            button.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </>
   );
 }

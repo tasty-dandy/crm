@@ -7,7 +7,7 @@ import { useSchemas } from "../../schemas/queries.ts";
 import { Several } from "../Several.tsx";
 import { nameOf } from "./Canvas.tsx";
 import { sorted, useEditor } from "./editor.ts";
-import { choices, Moves, moveInto, Others, withinProperty } from "./grids.tsx";
+import { choices, Actions, moveInto, Others, withinProperty } from "./grids.tsx";
 import { edit, type Found, type Listing } from "./sections.ts";
 
 /** The list of a type of record: its columns on this page, and its place. */
@@ -83,12 +83,8 @@ export function ListedGrid({ list, found }: { list: Listing; found: Found }) {
         // From what is shown already: it is shorter to take some away.
         else choose(value === "chosen" ? usual.map((column) => column.key) : undefined);
       }}
-      footer={
-        <>
-          <Others texts={others} />
-          <Moves of={key} />
-        </>
-      }
+      actions={<Actions of={key} />}
+      footer={others.length > 0 && <Others texts={others} />}
     />
   );
 }

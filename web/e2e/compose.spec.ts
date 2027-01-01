@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, addIn } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -104,8 +104,7 @@ test("a section is set on the page itself, and a mistake is undone", async ({ br
 
   // Going to make a widget, then giving up at each step.
   const start = async () => {
-    await frame.getByRole("button", { name: "Ajouter un widget dans « Chiffres »" }).click();
-    await button(page, "Nouveau widget").click();
+    await addIn(page, "Nouveau widget", "Chiffres");
     await page.getByRole("radio", { name: "Chiffre", exact: true }).check(SLOW);
   };
   const next = () => button(page, "Continuer").click();
@@ -152,8 +151,7 @@ test("a section is set on the page itself, and a mistake is undone", async ({ br
   await expect(page.locator(".arrange-widget")).toHaveCount(1);
 
   // One that exists goes there at once.
-  await frame.getByRole("button", { name: "Ajouter un widget dans « Chiffres »" }).click();
-  await gridOf(page).getByRole("button", { name: /^Total/ }).click();
+  await addIn(page, /^Total/, "Chiffres");
   await expect(page.locator(".arrange-widget")).toHaveCount(2);
 
   // Its name in the other language is in the grid.

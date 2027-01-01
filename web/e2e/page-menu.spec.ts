@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, addIn } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -83,8 +83,7 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   await button(page, "Créer la page").click();
   await expect(page.getByText("La page est créée.")).toBeVisible(SLOW);
   await page.locator(".arrange-add").click();
-  await button(page, "Widget").click();
-  await gridOf(page).getByRole("button", { name: /^La liste « Opportunités »/ }).click();
+  await addIn(page, /^La liste « Opportunités »/);
   await shows(page, "La liste « Opportunités »");
   await expect(page.locator(".arrange-screen").getByText("Nouvelle fiche").first()).toBeVisible(SLOW);
   // What is told to those who use the page would only be in the way here.
@@ -140,7 +139,7 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   ]);
   await typed(page, "Placée après").selectOption("Opportunités");
   await page.locator(".arrange-add").click();
-  await button(page, "Lien vers une page").click();
+  await addIn(page, "Lien vers une page");
   await gridOf(page).getByRole("radio", { name: /^Opportunités/ }).check();
   await button(page, "Ajouter à la page").click();
   await expect(typed(page, "Page ouverte")).toHaveValue("m_sales:page:deals", SLOW);
