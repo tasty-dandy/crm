@@ -57,6 +57,15 @@ impl ActionForm {
         Json(Self::of(action, parameters))
     }
 
+    /// With groups that only its own module knows.
+    pub fn with(action: Told, groups: Vec<ParameterGroup>, parameters: Vec<Parameter>) -> Self {
+        Self {
+            action,
+            groups,
+            parameters,
+        }
+    }
+
     pub fn of(action: Told, parameters: Vec<Parameter>) -> Self {
         Self {
             action,

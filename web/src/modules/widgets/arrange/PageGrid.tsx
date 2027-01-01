@@ -1,29 +1,26 @@
 /** The settings of a page that the tenant made in a module. */
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useAction } from "../../../api/useAction.ts";
 import type { OwnPage } from "../../../api/types/OwnPage.ts";
-import { Modules } from "../../../core/module.ts";
-import { inOrder } from "../../../core/menu.ts";
 import { useRefresh, useRoles } from "../../../core/queries.ts";
 import { roleName, useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { enumeration } from "../../../i18n/words.ts";
-import type { Choice, Property, Value } from "../../../property-grid/index.ts";
+import type { Value } from "../../../property-grid/index.ts";
 import { Button, Dialog, ErrorNote, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { useArrivals } from "../../schemas/objects/FieldGrid.tsx";
 import {
   Grid,
-  nameProperties,
   nameValues,
   renamed,
-  translations,
 } from "../../schemas/objects/Grid.tsx";
-import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
+import { groupOf, propertyOf } from "../../schemas/objects/parameters.ts";
 import { pathToModule } from "../../schemas/objects/place.ts";
 import { sorted } from "./editor.ts";
 import { Others } from "./grids.tsx";
-import type { PageDraft } from "./pageDraft.ts";
+import { actionOf, type PageDraft } from "./pageDraft.ts";
+import { usePageForm } from "./queries.ts";
 
 const ROLE = "roles.";
 
@@ -43,68 +40,29 @@ interface Props {
 }
 
 export function PageGrid({ page, draft, module, onChange, errors = {}, lock, leaving }: Props) {
-  const { tenant } = useTenant();
   const { data: roles = [], error } = useRoles();
   const [deleting, setDeleting] = useState(false);
   const locked = Boolean(lock);
   const isTitle = page.kind === "title";
-  const entries = useEntries(page, draft.under);
-  const follows = draft.follows ?? "";
-  const under = draft.under ?? "";
-  const properties: Property[] = [
-    ...nameProperties(tenant, locked),
-    { ...READ_ONLY, key: "key", label: t.objects.key },
-    ...(isTitle
-      ? []
-      : [
-          {
-            key: "in_menu",
-            label: t.pages.inMenu,
-            group: "menu",
-            type: "boolean",
-            required: true,
-            readOnly: locked,
-          } satisfies Property,
-        ]),
-    ...(draft.in_menu && !isTitle
-      ? [
-          {
-            key: "under",
-            label: t.pages.under,
-            group: "menu",
-            type: "choice",
-            required: true,
-            readOnly: locked || entries.holds,
-            help: entries.holds ? t.pages.holds : t.pages.underHelp,
-            choices: withKnown(entries.above, under),
-          } satisfies Property,
-        ]
-      : []),
-    ...(draft.in_menu
-      ? [
-          {
-            key: "follows",
-            label: t.pages.follows,
-            group: "menu",
-            type: "choice",
-            required: true,
-            readOnly: locked,
-            choices: withKnown(entries.before, follows),
-          } satisfies Property,
-        ]
-      : []),
-    ...(isTitle ? [] : roles).map(
-      (role): Property => ({
-        key: ROLE + role.id,
-        label: roleName(role),
-        group: "roles",
-        type: "check",
-        ...((locked || role.is_admin || role.is_default) && { disabled: true }),
-        ...(!locked && role.is_admin && { help: t.pages.administrator }),
-        ...(!locked && role.is_default && { help: t.pages.member }),
-      }),
+  const asked = usePageForm(page, draft);
+  const form = asked.data;
+  const values: Record<string, Value> = {
+    ...nameValues(draft.labels),
+    key: page.key,
+    in_menu: draft.in_menu,
+    under: draft.under ?? "",
+    follows: draft.follows ?? "",
+    ...Object.fromEntries(
+      roles.map(({ id, is_admin }) => [ROLE + id, is_admin || draft.roles.includes(id)]),
     ),
-  ];
+  };
+  const properties = (form?.parameters ?? []).map((one) => {
+    const property = propertyOf(one, locked);
+    const nowhere = NOWHERE[one.key]?.();
+    return nowhere && property.type === "choice"
+      ? { ...property, required: true, choices: [{ value: "", label: nowhere }, ...property.choices] }
+      : property;
+  });
   const { placed, others } = sorted(errors, properties);
 
   function change(key: string, value: Value) {
@@ -127,30 +85,14 @@ export function PageGrid({ page, draft, module, onChange, errors = {}, lock, lea
         kind={isTitle ? t.pages.titleOf(module) : t.pages.of(module)}
         title={named(draft.labels) || named(page.labels)}
         lock={lock?.why}
-        groups={[
-          { key: "general", label: t.objects.general },
-          { key: "menu", label: t.pages.menu },
-          ...(isTitle
-            ? []
-            : [{ key: "roles", label: t.pages.seenBy, help: t.pages.seenByHelp }]),
-          ...translations(tenant),
-        ]}
+        groups={(form?.groups ?? []).map(groupOf)}
         properties={properties}
-        values={{
-          ...nameValues(draft.labels),
-          key: page.key,
-          in_menu: draft.in_menu,
-          under,
-          follows,
-          ...Object.fromEntries(
-            roles.map(({ id, is_admin }) => [ROLE + id, is_admin || draft.roles.includes(id)]),
-          ),
-        }}
+        values={values}
         errors={placed}
         onChange={change}
         footer={
           <>
-            <ErrorNote error={error} />
+            <ErrorNote error={error ?? asked.error} />
             <Others texts={others} />
             {lock ? (
               lock.action
@@ -178,26 +120,11 @@ export function PageGrid({ page, draft, module, onChange, errors = {}, lock, lea
   );
 }
 
-/** What is set may not be known to this person. */
-const withKnown = (choices: Choice[], value: string) =>
-  choices.some((one) => one.value === value) ? choices : [...choices, { value, label: value }];
-
-/** What it can be under in the menu, and come after there, in the order that they are seen. */
-function useEntries(page: OwnPage, under: string | null) {
-  const modules = useContext(Modules);
-  const items = inOrder(modules.flatMap((module) => module.menu()));
-  const seen = items.filter(({ name, hidden }) => name && !hidden && name !== page.screen);
-  const among = (chosen: string | null) =>
-    seen
-      .filter((item) => (item.under ?? null) === chosen)
-      .map(({ name, label }) => ({ value: name!, label }));
-  return {
-    above: [{ value: "", label: t.pages.firstLevel }, ...among(null)],
-    before: [{ value: "", label: t.pages.last }, ...among(under)],
-    /** There is only one level below the first. */
-    holds: items.some((item) => item.under === page.screen),
-  };
-}
+/** What the menu has when nothing is chosen. */
+const NOWHERE: Record<string, () => string> = {
+  under: () => t.pages.firstLevel,
+  follows: () => t.pages.last,
+};
 
 function PageDeletion({
   page,
@@ -212,11 +139,12 @@ function PageDeletion({
   onClose: () => void;
 }) {
   const name = named(page.labels);
-  const { api } = useTenant();
+  const { perform } = useTenant();
   const refresh = useRefresh();
   const goTo = useArrivals(leave);
+  const deletion = actionOf(page, "delete");
   const remove = useAction({
-    mutationFn: () => api("DELETE", `/widgets/pages/${page.module}/${page.key}`),
+    mutationFn: () => perform(deletion, "DELETE", `/widgets/pages/${page.module}/${page.key}`),
     onSuccess: () => {
       // First: what is read again does not have it any more.
       release();

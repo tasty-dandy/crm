@@ -79,7 +79,11 @@ use crm_kernel::{
 };
 use uuid::Uuid;
 
-pub use asked::{GENERAL, groups as asked_groups, names as asked_names, texts as asked_texts};
+pub use asked::{
+    ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
+    texts as asked_texts,
+};
+pub use building::{deed_of as module_deed, labels_told, texts as given_texts};
 pub use business::{
     BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, depart, event_in,
     event_with_fields, events_in, key_of, listening_to, send, send_as,
@@ -90,6 +94,7 @@ pub use forms::{
     new_record, property_key, record_fields, record_values, row_fields, schema_fields,
     specialization_key, usual,
 };
+pub use keys::of_object as object_key;
 pub use linked::{
     Kind as LinkedKind, OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to,
     linked_to,
@@ -99,10 +104,12 @@ pub use links::{
     names as record_names, seen_of as records_seen,
 };
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
+pub use menus::{ModuleAction, Told as ToldAction};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
     MODULES, Module as OwnModule, begin as begin_module, check_exists as check_module,
-    every as every_module, lock as module_lock, names as module_names, needs_in, needs_of,
+    enter as enter_module, every as every_module, lock as module_lock, names as module_names,
+    needs_in, needs_of,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
 pub use own::{

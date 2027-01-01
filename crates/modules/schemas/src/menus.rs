@@ -41,6 +41,7 @@ pub enum ModuleAction {
     AddField,
     AddValues,
     AddReference,
+    AddPage,
     Withdraw,
     PutBack,
     Archive,
@@ -128,6 +129,13 @@ impl ModuleAction {
                 "Añadir un dato de referencia",
                 "Referenzdatensatz hinzufügen",
                 "Aggiungi un dato di riferimento",
+            ),
+            Self::AddPage => Names::new(
+                "Ajouter une page",
+                "Add a page",
+                "Añadir una página",
+                "Seite hinzufügen",
+                "Aggiungi una pagina",
             ),
             Self::Withdraw => {
                 Names::new("Retirer", "Withdraw", "Retirar", "Zurückziehen", "Ritira")

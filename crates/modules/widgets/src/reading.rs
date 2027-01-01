@@ -41,6 +41,45 @@ pub struct Entry {
     pub lists: Vec<RecordList>,
 }
 
+/// Each entry of the menu that names another one comes just after it. The screens do the
+/// same: see `web/src/core/menu.ts`.
+pub fn in_order<T>(
+    entries: Vec<T>,
+    name: impl Fn(&T) -> &str,
+    follows: impl Fn(&T) -> Option<&str>,
+) -> Vec<T> {
+    /// `after`: what each one comes after, by its place.
+    fn add(after: &[Option<usize>], i: usize, order: &mut Vec<usize>) {
+        if order.contains(&i) {
+            return;
+        }
+        order.push(i);
+        for (next, one) in after.iter().enumerate() {
+            if *one == Some(i) {
+                add(after, next, order);
+            }
+        }
+    }
+    let place = |asked: &str| entries.iter().position(|one| name(one) == asked);
+    let after = entries.iter().map(|one| follows(one).and_then(place));
+    let after: Vec<_> = after.collect();
+    let mut order = Vec::new();
+    for (i, one) in after.iter().enumerate() {
+        if one.is_none() {
+            add(&after, i, &mut order);
+        }
+    }
+    // Those that only follow each other.
+    for i in 0..after.len() {
+        add(&after, i, &mut order);
+    }
+    let mut entries: Vec<_> = entries.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .filter_map(|i| entries[i].take())
+        .collect()
+}
+
 /// The pages that the tenant put in its menu, and those that only group others.
 pub async fn menu(tx: &mut TenantTx, ctx: &Context) -> Result<Vec<Entry>> {
     let screens = tx.screens().await?;

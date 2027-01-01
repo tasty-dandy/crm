@@ -22,7 +22,7 @@ fn told(all: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 /// An action, as it is told with what a program said so far.
-async fn given(client: &Client, on: &Value, action: &str, values: Value) -> Value {
+pub async fn given(client: &Client, on: &Value, action: &str, values: Value) -> Value {
     let values = percent(&values.to_string());
     let path = format!("{}?given={values}", at(Some(on), action));
     client.ok("GET", &path, Value::Null).await
