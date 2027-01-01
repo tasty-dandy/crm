@@ -111,6 +111,54 @@ const SHAPES = {
     </>
   ),
   bolt: <path d="M13 3L5 13.5h6L10 21l8-10.5h-6z" />,
+  /** What is on a page: a section, then each form of widget. */
+  section: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" strokeDasharray="3.2 3.2" />
+      <path d="M12 9v6M9 12h6" />
+    </>
+  ),
+  records: (
+    <>
+      <rect x="3" y="3" width="18" height="6" rx="3" />
+      <path d="M17 6h0M4 13.5h16M4 17h16M4 20.5h10" />
+    </>
+  ),
+  figure: <path d="M5 9l4-3v12M5 18h8M15 8.5a2.5 2.5 0 0 1 5 0c0 3-5 5-5 9.5h5" />,
+  details: <path d="M4 6h5M4 12h5M4 18h5M13 6h7M13 12h7M13 18h7" />,
+  rows: <path d="M4 6h.01M4 12h.01M4 18h.01M8.5 6H20M8.5 12H20M8.5 18H20" />,
+  table: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 9.5h18M3 14.7h18M9 4v16M15 4v16" />
+    </>
+  ),
+  bars: <path d="M4 20h16M7 16v-4M12 16V5M17 16V9" strokeWidth="2.4" />,
+  timeline: (
+    <>
+      <path d="M6 3v2M6 9v6M6 19v2M11 7h9M11 17h6" />
+      <circle cx="6" cy="7" r="2" />
+      <circle cx="6" cy="17" r="2" />
+    </>
+  ),
+  steps: (
+    <>
+      <path d="M7 12h3M14 12h3" />
+      <circle cx="5" cy="12" r="2" fill="currentColor" />
+      <circle cx="12" cy="12" r="2" />
+      <circle cx="19" cy="12" r="2" />
+    </>
+  ),
+  button: (
+    <>
+      <rect x="3" y="7" width="18" height="10" rx="5" />
+      <path d="M8 12h8" />
+    </>
+  ),
+  code: <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" />,
+  link: (
+    <path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7L12 17" />
+  ),
   undo: <path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" />,
 } satisfies Record<string, ReactNode>;
 

@@ -6,6 +6,7 @@ import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
+import type { IconName } from "../../../ui/Icon.tsx";
 import type { MenuItem } from "../../../ui/Menu.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { blockOf } from "../blocks.ts";
@@ -28,6 +29,7 @@ import {
   textsOf,
   useEditor,
 } from "./editor.ts";
+import { iconOf } from "../icons.ts";
 import { type Adding, nameOf } from "./Canvas.tsx";
 import type { Draft } from "./draft.ts";
 import { type Arrangement, useRecordCount } from "./queries.ts";
@@ -51,8 +53,15 @@ export function addingTo(editor: Editor, container: string): Adding {
     editor.setDraft(placed.draft);
     editor.select(placed.key);
   };
-  const item = (value: Choice, group: string, label: string, detail?: string): MenuItem => ({
+  const item = (
+    value: Choice,
+    icon: IconName,
+    group: string,
+    label: string,
+    detail?: string,
+  ): MenuItem => ({
     key: JSON.stringify(value),
+    icon,
     group,
     label,
     ...(detail && { detail }),
@@ -72,17 +81,23 @@ export function addingTo(editor: Editor, container: string): Adding {
     ...listed
       .filter(({ object }) => blockOf(data.structure, object) === key)
       .map(({ object, names }) =>
-        item({ list: object }, label, t.pages.listOf(named(names)), t.pages.listDetail),
+        item({ list: object }, "records", label, t.pages.listOf(named(names)), t.pages.listDetail),
       ),
     ...known
       .filter(({ object }) => blockOf(data.structure, object) === key)
       .map(({ key: widget, labels, component }) =>
-        item({ widget }, label, named(labels), named(componentOf(data, component).names)),
+        item(
+          { widget },
+          iconOf(component),
+          label,
+          named(labels),
+          named(componentOf(data, component).names),
+        ),
       ),
   ]);
   const supplied = data.screen.supplied
     .filter(({ key }) => draft.removed.includes(key))
-    .map(({ key, names }) => item({ supplied: key }, t.arrange.supplied, named(names)));
+    .map(({ key, names }) => item({ supplied: key }, "box", t.arrange.supplied, named(names)));
   const offered = [...widgets, ...supplied];
   const refused = refusedOn(data).length;
   return {
@@ -92,6 +107,7 @@ export function addingTo(editor: Editor, container: string): Adding {
         ? [
             {
               key: "section",
+              icon: "section" as const,
               label: t.arrange.section,
               onSelect: () => editor.addSection(container),
             },
@@ -100,6 +116,7 @@ export function addingTo(editor: Editor, container: string): Adding {
       ...offered,
       {
         key: "new",
+        icon: "plus",
         label: t.building.create,
         apart: true,
         onSelect: () => editor.toNewWidget(container, nameIn(editor, container)),
@@ -108,6 +125,7 @@ export function addingTo(editor: Editor, container: string): Adding {
         ? [
             {
               key: "link",
+              icon: "link" as const,
               label: t.pages.linkTo,
               onSelect: () => editor.setPanel({ type: "link", container, page: null }),
             },
@@ -117,6 +135,7 @@ export function addingTo(editor: Editor, container: string): Adding {
         ? [
             {
               key: "refused",
+              icon: "eyeOff" as const,
               label: textsOf(data).refused,
               detail: `(${refused})`,
               onSelect: () => editor.setPanel({ type: "refused", container }),

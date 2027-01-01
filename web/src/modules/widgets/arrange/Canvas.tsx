@@ -478,7 +478,8 @@ function AddButton({ section, name }: { section: string; name: string }) {
         type="button"
         className="arrange-tool"
         aria-label={t.arrange.addInside(name)}
-        title={t.common.add}
+        // Under it, the menu would be hidden.
+        title={place ? undefined : t.common.add}
         aria-haspopup="menu"
         aria-expanded={place !== null}
         onClick={({ currentTarget }) => {
