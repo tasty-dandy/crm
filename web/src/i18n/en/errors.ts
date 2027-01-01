@@ -91,6 +91,7 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `the automation “${named(use.automation)}”`;
   if ("transaction" in use) return `the transaction “${named(use.transaction)}”`;
   if ("date_rule" in use) return `the date “${named(use.date_rule)}” of an event`;
+  if ("service" in use) return `the service “${named(use.service)}”`;
   return `the widget “${named(use.widget)}”`;
 }
 
@@ -495,14 +496,15 @@ export const reasons: ReasonTexts = {
   code_stopped: "This widget is stopped: its code has changed since it was accepted. Tell an administrator.",
 
   address_unreadable: "This is not a web address.",
-  address_not_secure: "This address does not start with “https://”: what is sent could be read on its way.",
   address_not_public: "This address leads to a private network, or does not exist. The CRM only calls public sites.",
-  address_too_full: "No “?”, “#” or password in the address: add each parameter below, and the key in “Access”.",
-  placeholder_empty: ({ name }) => `Nothing fills “{${name}}”: add something that goes in “Part of the address”.`,
-  placeholder_unknown: ({ name }) => `The address has no “{${name}}”.`,
-  header_refused: ({ name }) => `The header “${name}” is not possible: the CRM writes it itself, or it is not the name of a header.`,
-  body_refused: "This method sends no body. Choose POST, PUT or PATCH.",
-  sent_twice: ({ name }) => `“${name}” is already sent in the same place.`,
+  body_not_written: ({ media }) => `This method expects “${media}” content, which the CRM cannot write.`,
+  access_not_known: ({ name }) => `This method asks for an access that the CRM cannot give: ${name}.`,
+  external_contract_unknown: "This external contract does not exist, or no longer does.",
+  external_method_unknown: "The contract does not have this method, or no longer does.",
+  part_out_of_reach: ({ module }) =>
+    `This is in ${module === "base" ? "the base module" : `the module with the key “${module}”`}, which is not ticked in “Needs”.`,
+  input_taken: ({ key }) => `The record already has a field “${key}”. Change the name in English.`,
+  service_script_wrong: ({ line, column }) => `Incorrect script${line === null ? "" : `: error on line ${number(line)}${column === null ? "" : `, column ${number(column)}`}`}.`,
   service_key_taken: ({ key }) => `The key “${key}” is already taken by another service of this module.`,
   part_key_twice: ({ key }) => `The key “${key}” is used twice. Change the name in English.`,
   too_many_parts: ({ max }) => `${number(max)} at most.`,
@@ -528,6 +530,24 @@ export const reasons: ReasonTexts = {
   service_refuses: ({ status }) => `The service refuses the request (code ${status}).`,
   service_too_large: "The service sends too large an answer.",
   service_unreadable: "The service sends an answer that these settings cannot read.",
+  service_script: ({ script, why, line, column }) => {
+    const which = { parameters: "of the parameters", body: "of the body", keep: "of what is kept" }[script];
+    const at = line === null ? "" : ` (line ${number(line)}${column === null ? "" : `, column ${number(column)}`})`;
+    if (why === "data") return `The script ${which} does not work with this information${at}.`;
+    if (why === "too_heavy") return `The script ${which} takes too much time or room${at}.`;
+    return `The script ${which} is incorrect${at}.`;
+  },
+  service_unfit: ({ faults }) => {
+    if (faults.length === 0) return "The CRM could not compare what is sent with the contract. Nothing was sent.";
+    const told = {
+      missing: (field: string) => `“${field}” is required, and the script does not give it.`,
+      type: (field: string) => `“${field}” is not of the expected type.`,
+      unknown: (field: string) => `“${field}” does not exist in the contract.`,
+      value: (field: string) => `“${field}” has a value that the contract does not accept.`,
+    };
+    return faults.map(({ field, wrong }) => told[wrong](field || "the content")).join(" ");
+  },
+  service_method_gone: ({ method }) => `The contract no longer has the method “${method}”. Nothing was sent.`,
   service_too_many_calls: "Too many calls to services in a short time. Wait a minute.",
 
   automation_key_taken: ({ key, name }) =>

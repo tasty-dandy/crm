@@ -72,6 +72,8 @@ const journal: Texts["journal"] = {
     method_unknown: (method) => `Il contratto non ha alcun metodo «${method}».`,
     missing: (fields) => `Campi obbligatori assenti: ${fields}.`,
     type: (fields) => `Campi di tipo diverso da quello del contratto: ${fields}.`,
+    unknown: (fields) => `Campi che il contratto non ha: ${fields}.`,
+    value: (fields) => `Valori che il contratto non accetta: ${fields}.`,
     unchecked: "Il contratto è troppo complesso per verificare questo messaggio.",
     not_exposed: (method) => `Il servizio non espone più il metodo «${method}».`,
     service_gone: "Il servizio webhook di questo messaggio non esiste più.",

@@ -51,8 +51,8 @@ test("what will leave by itself is listed, with its reasons", async ({ browser }
   const all = await norelia();
   const on = <T>(method: string, path: string, body?: unknown) =>
     all.claire<T>(all.copy.id, method, path, body);
-  await postal(all);
-  const service = await on<{ id: string }>("POST", "/services", sms(`${site.state.url}/sms`));
+  await postal(all, site);
+  const service = await on<{ id: string }>("POST", "/services", sms());
   await on("PUT", `/services/${service.id}/live`, { live: true });
   const needs = ["base", "postal"];
   await on("POST", "/schemas/modules", { key: "support", labels: labels("Support"), descriptions: {}, needs });

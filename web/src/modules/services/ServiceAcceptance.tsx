@@ -6,6 +6,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { enumeration } from "../../i18n/words.ts";
 import { Checkbox, PasswordInput } from "../../ui/controls.tsx";
+import type { Script } from "./draft.ts";
 
 /** The key, for the production only. */
 export interface TypedKey {
@@ -13,6 +14,9 @@ export interface TypedKey {
   onChange: (value: string) => void;
   error: string | null;
 }
+
+/** In the order that they run. */
+const SCRIPTS: Script[] = ["parameters", "body", "keep"];
 
 const siteName = (site: string) => site.replace(/^https?:\/\//, "");
 const toldAs = (what: Labels[]) =>
@@ -65,6 +69,23 @@ export function ServiceAcceptance({
           <dd>{sends.changes ? texts.effects.changes : texts.effects.reads}</dd>
         </div>
       </dl>
+      {SCRIPTS.map((script) => {
+        const now = sends.scripts[script] ?? "";
+        const then = sent?.scripts[script] ?? "";
+        if (!now && !then) return null;
+        return (
+          <div key={script} className="stack tight">
+            <h3>{texts.scripts[script]}</h3>
+            <pre className="event-content">{now || texts.noScript}</pre>
+            {sent && then !== now && (
+              <details>
+                <summary>{texts.scriptBefore}</summary>
+                <pre className="event-content">{then || texts.noScript}</pre>
+              </details>
+            )}
+          </div>
+        );
+      })}
       {typedKey && <KeyInput {...typedKey} />}
       <Checkbox label={texts.accept} checked={accepted} onChange={onAccept} />
     </section>

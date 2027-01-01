@@ -8,14 +8,6 @@
 .service-line > .field {
   flex: 1 1 140px;
 }
-/* The longest texts to choose from. */
-.service-line > .field:first-child {
-  flex-basis: 200px;
-}
-.service-line > .service-wide {
-  flex: 4 1 280px;
-  min-width: 0;
-}
 /* In front of the inputs, below their labels. */
 .service-line > .button {
   margin-top: 29px;
@@ -35,35 +27,28 @@
   flex-basis: 96px;
 }
 
-/* What came, to choose from. */
-.service-received {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+/* The key of an input, on a line of its own. */
+.service-key {
+  flex-basis: 100%;
 }
-.service-received li {
-  max-width: 100%;
+
+/* What is expected beside what gives it, as long as both hold. */
+.service-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px 24px;
+  align-items: start;
 }
-.service-pick {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  min-height: 38px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.service-pick:hover {
-  background: var(--page);
-}
-.service-pick > :is(code, .muted) {
+.service-sides > * {
   min-width: 0;
+}
+.service-url,
+.service-method {
+  overflow-wrap: anywhere;
+}
+/* The words of the engine, on several lines. */
+.service-detail {
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

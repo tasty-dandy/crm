@@ -44,7 +44,8 @@ import { sorted } from "../../widgets/arrange/editor.ts";
 import { Others } from "../../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../../widgets/arrange/queries.ts";
 import { MODULE } from "../../widgets/roundTrip.ts";
-import { contractPath } from "../address.ts";
+import { contractPath, FOR_SERVICE, newServicePath } from "../address.ts";
+import { fullName } from "../queries.ts";
 import { accessOf } from "./methods.ts";
 import { Methods } from "./Methods.tsx";
 import {
@@ -99,14 +100,17 @@ function Adding({
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(read !== null, toSave);
   usePageTitle(texts.create);
-  const back = path(origin ?? pathToModule(module.key));
+  /** A service waits for it. */
+  const forService = useSearchParams()[0].has(FOR_SERVICE);
+  const back = path(origin ?? (forService ? newServicePath(module.key) : pathToModule(module.key)));
   const add = useContractChange<ExternalContractInput, ExternalContractView>(
     ({ perform }, input) => perform(action, "POST", CONTRACTS, input),
     {
       onSaved: unsaved.release,
-      onDone: ({ id }) => {
+      onDone: (added) => {
         const arrival: Arrival = { notice: texts.added };
-        unsaved.leave(path(contractPath(id)), { replace: true, state: arrival });
+        const next = forService ? newServicePath(module.key, fullName(added)) : contractPath(added.id);
+        unsaved.leave(path(next), { replace: true, state: arrival });
       },
     },
   );

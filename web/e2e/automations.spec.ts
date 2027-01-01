@@ -36,10 +36,10 @@ test.beforeAll(async () => {
   });
   all = await norelia();
   recette = `${HOME}/${all.copy.slug}`;
-  await postal(all);
+  await postal(all, site);
   const add = <T>(path: string, body: unknown, method = "POST") =>
     all.claire<T>(all.copy.id, method, path, body);
-  await add("/services", sms(`${site.state.url}/sms`));
+  await add("/services", sms());
   const needs = ["base", "postal"];
   await add("/schemas/modules", { key: "support", labels: labels("Support"), descriptions: {}, needs });
   const ticket = { key: "ticket", labels: labels("Ticket"), plurals: labels("Tickets") };
@@ -239,10 +239,9 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   await typed(page, "Réussi").selectOption("Fin");
 
   // The service that it calls stays, and tells who uses it.
-  const services = await all.claire<{ id: string }[]>(all.copy.id, "GET", "/services");
+  const { services } = await all.claire<{ services: { id: string }[] }>(all.copy.id, "GET", "/services");
   await page.goto(`${recette}/objets/services/${services[0]!.id}`);
   await button(page, "Supprimer").click(SLOW);
-  await page.getByRole("dialog").getByRole("button", { name: "Supprimer le service" }).click();
   const link = page.getByRole("dialog").getByRole("link", { name: "Accueillir un nouveau client" });
   await expect(link).toBeVisible(SLOW);
   await link.click();

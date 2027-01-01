@@ -20,6 +20,6 @@ pub use contract::calls::{
     ParameterPlace, Writing,
 };
 pub use contract::{
-    Contract, Field, Kind, Method, Model, Reserved, Shape, Source, Stop, Told, Wrap, check,
+    Contract, Field, Kind, Method, Model, Reserved, Shape, Source, Stop, Told, Wrap, check, sample,
 };
 pub use reason::Reason;

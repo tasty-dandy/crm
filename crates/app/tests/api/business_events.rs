@@ -13,6 +13,7 @@ use crm_kernel::http::Json;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Context, Db, Migration, Module, Permission, Registry, Result, TenantTx};
 use crm_schemas::Sending;
+use crm_scripts::Runner;
 use serde_json::{Map, Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -149,7 +150,8 @@ pub async fn ready(pool: &PgPool) -> Place {
     let shared = Arc::<Shared>::default();
     let mut modules = crm_app::modules();
     modules.push(Box::new(Probe(shared.clone())));
-    let registry = Registry::new(modules).unwrap();
+    let runner = Runner::new(env!("CARGO_BIN_EXE_crm"));
+    let registry = Registry::new(modules).unwrap().with_scripts(runner);
     let db = db_of(pool, &registry).await;
     let (mut norelia, copy, mut recette) = with_deals(&db).await;
     let app = crm_app::router(&registry, db.clone(), Oidc::disabled());

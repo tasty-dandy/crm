@@ -3,8 +3,7 @@ import type { Labels } from "./Labels";
 import type { ServiceInputType } from "./ServiceInputType";
 
 /**
- * Something that whoever uses the service gives. What it does not say is left out, so
- * that those saved before there was more than a text stay the same, to the letter.
+ * Something that whoever uses the service gives. What it does not say is left out.
  */
 export type ServiceInputPart = { key: string, labels: Labels, 
 /**
