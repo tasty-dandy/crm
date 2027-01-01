@@ -1,4 +1,4 @@
-//! What is done when a record enters a step or leaves it: each action calls a service, in
+//! What is done when a record enters a step, stays there or leaves it: each action calls a service, in
 //! the transaction that has the record advance. The workflow does it, not the person:
 //! nobody needs the right to create a ticket for a workflow to make one.
 //!
@@ -81,7 +81,8 @@ pub struct Going<'a> {
     pub object: &'a str,
     pub record: Uuid,
     pub definition: &'a Definition,
-    /// The step that it leaves, and when it entered it.
+    /// The step that it leaves, and when it entered it. That where it stays, for what is
+    /// done during it.
     pub from: Option<(&'a Step, DateTime<Utc>)>,
     pub to: &'a Step,
     pub at: DateTime<Utc>,
@@ -366,7 +367,7 @@ impl Going<'_> {
     /// When the record entered the step of an action.
     fn entered(&self, moment: Moment) -> DateTime<Utc> {
         match self.from {
-            Some((_, entered)) if moment == Moment::Exit => entered,
+            Some((_, entered)) if moment != Moment::Enter => entered,
             _ => self.at,
         }
     }
@@ -496,7 +497,7 @@ impl Going<'_> {
             to: self.to.labels.clone(),
             step: step.labels.clone(),
             moment,
-            rank: rank + 1,
+            rank: step.turn(moment, rank) + 1,
             service: service.map(|service| service.labels).unwrap_or_default(),
             creates: action.makes().is_some(),
             object: record.map(|record| record.object.names.into()),

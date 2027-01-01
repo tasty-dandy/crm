@@ -193,7 +193,7 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
   await expect(next).toContainText("À appeler", SLOW);
   const history = hugo.locator(".timeline");
   await expect(history).toContainText(
-    "Déclenché par le workflow « Installation », en passant à « Terminée »",
+    "Déclenché par le workflow « Installation », à l'étape « Terminée »",
     SLOW,
   );
   await expect(history).toContainText("A déclenché « Installation terminée »");

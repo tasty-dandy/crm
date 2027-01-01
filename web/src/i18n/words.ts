@@ -60,11 +60,12 @@ export interface FailureParts {
 
 /** « La fiche « Livrer la tireuse » (Ticket) n'a pas été créée. Champ « Contact » : À remplir. » */
 export function actionFailed(
-  { to, creates, object, name, rank, service, on, why }: FailedAction & { why: string },
+  { to, moment, creates, object, name, rank, service, on, why }: FailedAction & { why: string },
   texts: FailureParts,
 ): string {
   return [
-    texts.passage(named(to)),
+    // Nothing but the action was to be done during a step: the record goes nowhere.
+    ...(moment === "during" ? [] : [texts.passage(named(to))]),
     creates && object
       ? texts.notMade(capital(named(object)), name)
       : texts.failed(rank, named(service)),

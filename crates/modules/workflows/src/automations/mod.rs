@@ -30,4 +30,4 @@ pub(crate) use calls::call_next;
 pub(crate) use coming::told as coming;
 pub(crate) use routes::routes;
 pub(crate) use running::{Launched, begin, forget, go_on, held, launch, stop, wake};
-pub(crate) use store::{Automation, as_workflows, kept, name_of, process, started_by};
+pub(crate) use store::{Automation, as_workflows, kept, name_of, named, process, started_by};

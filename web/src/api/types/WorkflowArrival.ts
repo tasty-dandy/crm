@@ -14,4 +14,8 @@ goes_on: boolean,
 /**
  * When it would leave it by itself, if it goes there now.
  */
-expires_at: string | null, };
+expires_at: string | null, 
+/**
+ * It does something later, counted from now if the record goes there.
+ */
+acts_later: boolean, };

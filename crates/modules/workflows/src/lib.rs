@@ -37,6 +37,7 @@ mod composing;
 mod counting;
 mod delay;
 mod does;
+mod during;
 mod engine;
 mod following;
 mod forcing;
@@ -175,6 +176,10 @@ impl Module for Workflows {
                 version: 11,
                 sql: include_str!("../migrations/0011_timers.sql"),
             },
+            Migration {
+                version: 12,
+                sql: include_str!("../migrations/0012_timed_actions.sql"),
+            },
         ]
     }
 
@@ -265,7 +270,7 @@ impl Module for Workflows {
         Box::pin(automations::go_on(tx))
     }
 
-    /// The waits of the automations, and the steps that expire.
+    /// The waits of the automations, and what the steps do by themselves.
     fn depart<'a>(&'a self, tx: &'a mut TenantTx, due: &'a Due) -> BoxFuture<'a, Result<bool>> {
         Box::pin(async { Ok(automations::wake(tx, due).await? || timing::wake(tx, due).await?) })
     }

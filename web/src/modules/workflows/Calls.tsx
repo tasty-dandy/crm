@@ -62,7 +62,8 @@ function FailedCall({
       <p className="error">{whyOf(call.reason)}</p>
       <p className="muted">{t.workflows.failedAt(placeOf(call), moment(since))}</p>
       <p>
-        {texts.stays} {next}
+        {call.moment !== "during" && `${texts.stays} `}
+        {next}
       </p>
       {action && !frozen && (
         <div>

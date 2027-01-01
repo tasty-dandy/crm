@@ -182,10 +182,29 @@ const workflows: Texts["workflows"] = {
     told: (amount, unit) => `La etapa venció, después de ${time(amount, unit)}`,
   },
 
-  moments: { enter: "Al entrar en la etapa", exit: "Al salir de la etapa" },
-  shortMoments: { enter: "Al entrar", exit: "Al salir" },
+  /** What a step does some time after a record entered it. */
+  timed: {
+    when: "Cuándo",
+    after: "Después de",
+    help: "Se cuenta desde la entrada en la etapa.",
+    dropped: "Se eliminan si la ficha sale de la etapa.",
+    outsideHelp: "El CRM lo llama llegado el momento. Si no responde, el CRM vuelve a llamarlo un poco más tarde, mientras la ficha esté en esta etapa.",
+    delay: (amount, unit) => `Después de ${time(amount, unit)}`,
+    line: (after, action) => `${after} · ${action}`,
+    onlyIf: (guard) => `si «${guard}»`,
+    coming: "Próximamente en esta etapa",
+    expires: (step) => `La etapa vence, hacia «${step}»`,
+    fromNow: "Las acciones programadas de esta etapa se cuentan desde ahora.",
+    told: (amount, unit, step) =>
+      `Por sí solo, después de ${time(amount, unit)}${step ? ` en «${step}»` : ""}`,
+    failed: (workflow, action) => `${workflow}: «${action}» no se ha podido hacer`,
+  },
+
+  moments: { enter: "Al entrar en la etapa", during: "Durante la etapa", exit: "Al salir de la etapa" },
+  shortMoments: { enter: "Al entrar", during: "Durante la etapa", exit: "Al salir" },
   momentOf: {
     enter: (step) => `al entrar en «${step}»`,
+    during: (step) => `durante «${step}»`,
     exit: (step) => `al salir de «${step}»`,
   },
   noAction: "Ninguna acción.",
@@ -352,7 +371,7 @@ const workflows: Texts["workflows"] = {
     onVersion: (step, version) => `${step} (versión ${version})`,
     step: "Nueva etapa",
     proposed: "Es la misma etapa, en la nueva versión.",
-    noAction: "Las acciones de esta etapa no se ejecutarán. Las fichas ya creadas siguen vinculadas al workflow.",
+    noAction: "Las acciones de entrada de esta etapa no se ejecutarán. Las fichas ya creadas siguen vinculadas al workflow.",
     ends: "Esta etapa termina el workflow.",
     goesOn: "Sus fichas ya están listas: justo después pasará sola a la etapa siguiente, cuyas acciones se ejecutarán.",
     submit: "Pasar la ficha",
@@ -440,6 +459,10 @@ const workflows: Texts["workflows"] = {
   },
 
   told: {
+    acted: (action, workflow) => `ha hecho en «${workflow}»: ${action}`,
+    passedOver: (action, workflow) => `ha omitido una acción de «${workflow}»: ${action}`,
+    notActed: (action, workflow) => `no ha podido hacer una acción de «${workflow}»: ${action}`,
+    dropped: (count) => plural(count, "acción programada eliminada", "acciones programadas eliminadas"),
     guard: (guard) => `Guard cumplido: «${guard}»`,
     made: (workflow, step) => `ha creado esta ficha desde el workflow «${workflow}», en la etapa «${step}»`,
     stayed: (workflow) => `no ha hecho avanzar nada en «${workflow}»`,
@@ -452,7 +475,7 @@ const workflows: Texts["workflows"] = {
     event: (event) => `Evento: ${event}`,
     because: (event) => `Solo, a causa de: ${event}`,
     /** Of this event. */
-    sentBy: (workflow, step) => `Activado por el workflow «${workflow}», al pasar a «${step}»`,
+    sentBy: (workflow, step) => `Activado por el workflow «${workflow}», en la etapa «${step}»`,
     sent: (event) => `Ha activado «${event}»`,
     button: (button) => `Botón «${button}»`,
     forced: (workflow, from, to) => `ha forzado «${workflow}»: ${from} → ${to}`,

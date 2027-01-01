@@ -80,7 +80,22 @@ export interface DraftEvent {
   cases: DraftCase[];
 }
 
-/** The call of a service on entering a step, or on leaving it. */
+/** When the actions of a step are done, in this order. */
+export const MOMENTS = ["enter", "during", "exit"] as const satisfies WorkflowMoment[];
+/** Where the server has those of each moment. */
+export const LISTS = {
+  enter: "actions",
+  during: "timed_actions",
+  exit: "exit_actions",
+} as const satisfies Record<WorkflowMoment, string>;
+
+/** How long after the record entered the step. `null` until it is typed. */
+export interface DraftDelay {
+  amount: number | null;
+  unit: WorkflowDelayUnit;
+}
+
+/** The call of a service on entering a step, while the record is there, or on leaving it. */
 export interface DraftAction {
   /** Among those of the same list. */
   id: number;
@@ -89,6 +104,8 @@ export interface DraftAction {
   service: string;
   context: Record<string, string>;
   guard: string | null;
+  /** Of what is done during the step only. */
+  after?: DraftDelay;
   /** By key of field. The others stay empty. */
   values: Record<string, PresetFill>;
 }
@@ -101,7 +118,7 @@ export interface DraftStep {
   labels: Labels;
   fields: string[];
   events: DraftEvent[];
-  /** On entering it, and on leaving it. */
+  /** Those that are done during it are not in the order of time: see `inTime`. */
   actions: Record<WorkflowMoment, DraftAction[]>;
   expiration: DraftExpiration;
 }
@@ -146,7 +163,7 @@ export const newStep = (steps: DraftStep[]): DraftStep => ({
   labels: {},
   fields: [],
   events: [],
-  actions: { enter: [], exit: [] },
+  actions: { enter: [], during: [], exit: [] },
   expiration: NEVER,
 });
 
@@ -191,7 +208,7 @@ export const newEvent = (events: DraftEvent[], more: Partial<DraftEvent> = {}): 
 /** The key of the next action: `action_1`, that nobody has to type. */
 function nextKey({ steps }: WorkflowDraft): string {
   const taken = steps.flatMap(({ actions }) =>
-    [...actions.enter, ...actions.exit].map(({ key }) => key),
+    MOMENTS.flatMap((moment) => actions[moment].map(({ key }) => key)),
   );
   let rank = taken.length + 1;
   while (taken.includes(`action_${rank}`)) rank++;
@@ -201,18 +218,25 @@ function nextKey({ steps }: WorkflowDraft): string {
 export const newAction = (
   draft: WorkflowDraft,
   others: DraftAction[],
-  more: Pick<DraftAction, "service" | "context" | "values">,
+  more: Pick<DraftAction, "service" | "context" | "values" | "after">,
 ): DraftAction => ({ id: nextId(others), key: nextKey(draft), guard: null, ...more });
 
 const actionsOf = (actions: WorkflowAction[] = []): DraftAction[] =>
   actions.map((action, id) => ({ ...action, id }));
 
+/** The server tells that it is missing. */
+const sentDelay = ({ amount, unit }: DraftDelay) => ({
+  amount: Number.isInteger(amount) ? amount : null,
+  unit,
+});
+
 const sentActions = (actions: DraftAction[]): WorkflowAction[] =>
-  actions.map(({ key, service, context, guard, values }) => ({
+  actions.map(({ key, service, context, guard, after, values }) => ({
     key,
     service,
     context,
     guard,
+    ...(after && { after: sentDelay(after) }),
     values,
   }));
 
@@ -331,14 +355,18 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
       guard,
       follows: follows ?? {},
     })),
-    steps: steps.map(({ key, labels, fields, transitions, actions, exit_actions, expiration }, id) => ({
+    steps: steps.map(({ key, labels, fields, transitions, actions, timed_actions, exit_actions, expiration }, id) => ({
       id,
       key,
       saved: true,
       labels,
       fields,
       events: eventsOf(transitions, steps),
-      actions: { enter: actionsOf(actions), exit: actionsOf(exit_actions) },
+      actions: {
+        enter: actionsOf(actions),
+        during: actionsOf(timed_actions),
+        exit: actionsOf(exit_actions),
+      },
       expiration: expiration
         ? { ...expiration.after, to: steps.findIndex((step) => step.key === expiration.to) }
         : NEVER,
@@ -358,7 +386,7 @@ const buttonOf = ({ button, confirm, question, roles }: DraftEvent, key: string)
 function expirationOf({ expiration }: DraftStep, steps: DraftStep[]): WorkflowExpiration {
   const { amount, unit, to } = expiration;
   return {
-    after: { amount: Number.isInteger(amount) ? amount : null, unit },
+    after: sentDelay({ amount, unit }),
     to: steps.find(({ id }) => id === to)?.key ?? "",
   };
 }
@@ -413,6 +441,7 @@ export function definitionOf({ multiple, starts, steps }: WorkflowDraft): Workfl
       labels,
       fields,
       actions: sentActions(actions.enter),
+      ...(actions.during.length > 0 && { timed_actions: sentActions(actions.during) }),
       ...(actions.exit.length > 0 && { exit_actions: sentActions(actions.exit) }),
       transitions: transitionsOf(step, steps),
       ...(expires(step) && { expiration: expirationOf(step, steps) }),
@@ -513,12 +542,28 @@ export const changedAction = (
     step.actions[moment].map((action) => (action.id === id ? { ...action, ...more } : action)),
   );
 
+/** To compare two of them, as the server does. */
+const minutesOf = (after: DraftDelay | undefined) =>
+  (after?.amount ?? 0) * { minute: 1, hour: 60, day: 24 * 60 }[after?.unit ?? "day"];
+
+/** The actions of a step as they are done. Those of a same time keep their order. */
+export const inTime = (actions: DraftAction[]): DraftAction[] =>
+  actions.toSorted((one, other) => minutesOf(one.after) - minutesOf(other.after));
+
+/** The one that it changes places with. None before or after it, or at another time. */
+export function neighbourOf(actions: DraftAction[], id: number, by: -1 | 1): DraftAction | undefined {
+  const sorted = inTime(actions);
+  const from = sorted.findIndex((action) => action.id === id);
+  const [one, other] = [sorted[from], sorted[from + by]];
+  return one && other && minutesOf(one.after) === minutesOf(other.after) ? other : undefined;
+}
+
 /** One place up or down. The server refuses to put it before one that it uses. */
 export function movedAction(actions: DraftAction[], id: number, by: -1 | 1): DraftAction[] {
-  const from = actions.findIndex((action) => action.id === id);
-  const to = from + by;
-  if (from < 0 || to < 0 || to >= actions.length) return actions;
-  return actions.toSpliced(from, 1).toSpliced(to, 0, actions[from]!);
+  const other = neighbourOf(actions, id, by);
+  const one = actions.find((action) => action.id === id);
+  if (!one || !other) return actions;
+  return actions.map((action) => (action === one ? other : action === other ? one : action));
 }
 
 /**
@@ -552,7 +597,7 @@ export type Subject =
 /** Where the server has a problem: `definition.steps[1].transitions[0].event`. */
 export function subjectOf(field: string, { steps }: WorkflowDraft): Subject {
   const [, place, list, rank] =
-    /^definition\.steps\[(\d+)\](?:\.(transitions|actions|exit_actions)\[(\d+)\])?/.exec(field) ??
+    /^definition\.steps\[(\d+)\](?:\.(transitions|actions|timed_actions|exit_actions)\[(\d+)\])?/.exec(field) ??
     [];
   const step = place === undefined ? undefined : steps[Number(place)];
   if (!step) return { type: "workflow" };
@@ -560,7 +605,7 @@ export function subjectOf(field: string, { steps }: WorkflowDraft): Subject {
     const event = eventAt(step, Number(rank));
     if (event) return { type: "event", step: step.id, event: event.id };
   } else if (list) {
-    const moment = list === "actions" ? "enter" : "exit";
+    const moment = MOMENTS.find((one) => LISTS[one] === list)!;
     const action = step.actions[moment][Number(rank)];
     if (action) return { type: "action", step: step.id, moment, action: action.id };
   }

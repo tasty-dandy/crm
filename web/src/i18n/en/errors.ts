@@ -618,6 +618,8 @@ export const reasons: ReasonTexts = {
     const where = workflows.momentOf[moment](named(step));
     return `This value comes from action ${rank} ${where}, which is done after this one. Put it before.`;
   },
+  after_expiration: "The step expires before that: give a shorter time, or remove this action.",
+  nothing_later: "This step ends the workflow: nothing can be done there later. Remove this action, or add something that can happen at the step.",
   unknown_source: "This value comes from something that does not exist here. Choose another one.",
   unsuited_source: "This source does not suit this field.",
   unsuited_look: "This format does not go with this information.",

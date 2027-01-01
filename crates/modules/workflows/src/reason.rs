@@ -90,6 +90,10 @@ pub enum Reason {
         #[ts(type = "number")]
         rank: usize,
     },
+    /// The step expires before this action would be done.
+    AfterExpiration,
+    /// The workflow is over at this step: nothing is done there later.
+    NothingLater,
     /// The value comes from something that is not there, at this step at least.
     UnknownSource,
     /// The value does not go in this field.

@@ -32,6 +32,7 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { RecordRuns } from "./automations/RecordRuns.tsx";
+import { toldAction } from "./actions.ts";
 import { Awaited } from "./Awaited.tsx";
 import { Calls } from "./Calls.tsx";
 import { ForceDialog, type Forced, forceName } from "./Forcing.tsx";
@@ -180,13 +181,17 @@ function Failed({
         ? texts.told.records(named(by.object))
         : by.kind === "expired"
           ? texts.expiration.told(by.after.amount ?? 0, by.after.unit)
-          : by.kind === "button" && named(by.labels);
+          : by.kind === "timed"
+            ? texts.timed.told(by.after.amount ?? 0, by.after.unit, null)
+            : by.kind === "button" && named(by.labels);
   return (
     <section className="card stack tight" aria-labelledby={title}>
       <h2 id={title}>
-        {failure.instance_id
-          ? texts.notAdvanced(named(failure.labels))
-          : texts.notStarted(named(failure.labels))}
+        {by.kind === "timed"
+          ? texts.timed.failed(named(failure.labels), toldAction(by.action))
+          : failure.instance_id
+            ? texts.notAdvanced(named(failure.labels))
+            : texts.notStarted(named(failure.labels))}
       </h2>
       <p className="error">
         {textOf(failure.reason as unknown as Reason) ?? t.failures.invalid}
@@ -300,8 +305,12 @@ function Followed({
           ? texts.endedAt(moment(workflow.ended_at))
           : texts.since(moment(workflow.entered_at))}
       </p>
-      {workflow.expires && (
-        <p>{texts.expiration.on(moment(workflow.expires.at), named(workflow.expires.to))}</p>
+      {workflow.planned.length > 0 ? (
+        <Planned workflow={workflow} />
+      ) : (
+        workflow.expires && (
+          <p>{texts.expiration.on(moment(workflow.expires.at), named(workflow.expires.to))}</p>
+        )
       )}
       {move && canPress && (
         <div className="row">
@@ -351,6 +360,30 @@ function Followed({
 }
 
 /** Two versions can have a step with the same key. */
+/** What its step is still to do by itself, in order. It expires last. */
+function Planned({ workflow: { planned, expires } }: { workflow: FollowedWorkflow }) {
+  const texts = t.workflows.timed;
+  const title = useId();
+  return (
+    <div className="stack tight">
+      <h3 id={title}>{texts.coming}</h3>
+      <ul className="workflow-planned" aria-labelledby={title}>
+        {planned.map(({ at, action, guard }, rank) => (
+          <li key={rank}>
+            <strong>{moment(at)}</strong> · {toldAction(action)}
+            {guard && <span className="muted"> · {texts.onlyIf(named(guard))}</span>}
+          </li>
+        ))}
+        {expires && (
+          <li>
+            <strong>{moment(expires.at)}</strong> · {texts.expires(named(expires.to))}
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
 const pastOf = ({ key, version }: FollowedStep) => `${version ?? ""} ${key}`;
 
 function PastPill({

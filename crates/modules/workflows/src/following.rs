@@ -25,15 +25,16 @@ use crate::acting::{self, AllMade, Going, Made, Named};
 use crate::calling::{self, CallView};
 use crate::counting::{self, Counted};
 use crate::delay::Delay;
+use crate::during::{self, ActionName};
 use crate::engine::{self, Trigger};
 use crate::forcing::{self, Forced, WayView};
-use crate::model::{Change, Definition, Step, Transition};
+use crate::model::{Action, Change, Definition, Step, Transition};
 use crate::moving::{self, Moved};
 use crate::objects::{ADVANCED, FAILED, FORCED, RECORD_ADDED, RUN_STARTED, START_REFUSED, STARTED};
 use crate::origin::{self, Aimed, Arrival, Known, Left, Reach, Unstarted, Why};
 use crate::sending::{self, EventSent, Sender};
 use crate::store::{self, Held, Workflow, objects};
-use crate::timing::{self, Expires};
+use crate::timing::{self, Expires, Planned};
 use crate::{AUTOMATIONS, Reason, WORKFLOW, automations, does, sources};
 
 /// Times that a workflow can go to the same step in a chain of events that lead one to
@@ -114,6 +115,14 @@ pub struct Passage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sent_events: Option<Vec<EventSent>>,
+    /// How many actions of the step that it left were still to come, and never will.
+    #[serde(default, skip_serializing_if = "is_none")]
+    #[ts(as = "Option<u32>", optional)]
+    pub dropped: u32,
+}
+
+fn is_none(count: &u32) -> bool {
+    *count == 0
 }
 
 /// What had a record start or advance.
@@ -160,6 +169,11 @@ pub enum By {
     Expired {
         after: Delay,
     },
+    /// The record was there for some time: an action of the step is done.
+    Timed {
+        after: Delay,
+        action: ActionName,
+    },
     /// Someone, without what the step expects.
     Force(Forced),
     /// An administrator, to another version.
@@ -175,7 +189,7 @@ pub struct Instance {
     pub version_id: Uuid,
     pub number: i32,
     /// Key of the module of the workflow.
-    module: String,
+    pub module: String,
     #[sqlx(json)]
     pub labels: Labels,
     pub object: String,
@@ -189,7 +203,7 @@ pub struct Instance {
     pub entered_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
     #[sqlx(json)]
-    made: AllMade,
+    pub made: AllMade,
     /// The one that it started with, if the tenant made it.
     pub event_id: Option<Uuid>,
 }
@@ -204,6 +218,16 @@ impl Instance {
     pub fn step(&self) -> Result<&Step> {
         let step = self.definition.step(&self.step);
         step.ok_or_else(|| Error::Internal(format!("{} has no step {}", self.id, self.step)))
+    }
+
+    /// What its actions made, once it enters a step: what this one does during it is still
+    /// to be done, whatever came of it another time.
+    pub fn made_at(&self, step: &Step) -> AllMade {
+        let mut made = self.made.clone();
+        for action in &step.timed_actions {
+            made.remove(&action.key);
+        }
+        made
     }
 
     /// What its guards can be about.
@@ -755,6 +779,8 @@ pub struct Failure {
     labels: Labels,
     /// None if it did not start.
     instance: Option<Uuid>,
+    /// Key of the action of the step, if nothing but this one was refused.
+    action: Option<String>,
     object: String,
     record: Uuid,
 }
@@ -765,8 +791,17 @@ impl Failure {
             workflow: instance.workflow_id,
             labels: instance.labels.clone(),
             instance: Some(instance.id),
+            action: None,
             object: instance.object.clone(),
             record: instance.record_id,
+        }
+    }
+
+    /// That of an action that is done during its step.
+    pub fn during(instance: &Instance, action: &Action) -> Self {
+        Self {
+            action: Some(action.key.clone()),
+            ..Self::of(instance)
         }
     }
 
@@ -775,6 +810,7 @@ impl Failure {
             workflow: workflow.id,
             labels: workflow.labels.clone(),
             instance: None,
+            action: None,
             object: workflow.object.clone(),
             record,
         }
@@ -800,13 +836,13 @@ impl Failure {
         };
         point(tx, "ROLLBACK TO SAVEPOINT advancing").await?;
         point(tx, "RELEASE SAVEPOINT advancing").await?;
-        self.clear(tx).await?;
+        self.replace(tx).await?;
         let id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO workflows.failures
                  (id, workflow_id, instance_id, object, record_id, labels, by, reason, about,
-                  failed_at, operation_id, event_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                  failed_at, operation_id, event_id, action)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         )
         .bind(id)
         .bind(self.workflow)
@@ -820,6 +856,7 @@ impl Failure {
         .bind(cause.at)
         .bind(cause.operation)
         .bind(cause.sent.as_ref().map(|sent| sent.id))
+        .bind(&self.action)
         .execute(tx.conn())
         .await?;
         events::record_about(tx, FAILED, id, &[(&self.object, self.record)]).await?;
@@ -827,6 +864,23 @@ impl Failure {
     }
 
     /// It went through since, or fails otherwise.
+    pub async fn replace(&self, tx: &mut TenantTx) -> Result<()> {
+        sqlx::query(
+            "DELETE FROM workflows.failures
+             WHERE record_id = $1 AND object = $2 AND workflow_id = $3
+                 AND instance_id IS NOT DISTINCT FROM $4 AND action IS NOT DISTINCT FROM $5",
+        )
+        .bind(self.record)
+        .bind(&self.object)
+        .bind(self.workflow)
+        .bind(self.instance)
+        .bind(&self.action)
+        .execute(tx.conn())
+        .await?;
+        Ok(())
+    }
+
+    /// The record started or left its step: whatever failed there is over.
     pub async fn clear(&self, tx: &mut TenantTx) -> Result<()> {
         sqlx::query(
             "DELETE FROM workflows.failures
@@ -1153,6 +1207,7 @@ async fn start(
             at,
             made: None,
             sent_events: None,
+            dropped: 0,
         };
         sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")
             .bind(known.id)
@@ -1177,6 +1232,7 @@ async fn start(
         at,
         made: None,
         sent_events: None,
+        dropped: 0,
     };
     let id = Uuid::now_v7();
     let version = version_of(tx, &workflow).await?;
@@ -1379,6 +1435,7 @@ pub async fn advance(
     if !moved.actions.is_empty() || matches!(has, Has::Settled(_)) {
         check_rounds(tx, instance.workflow_id, to).await?;
     }
+    let mut made = instance.made_at(to);
     let mut passed = instance.passed.clone();
     passed.push(Passed {
         step: instance.step.clone(),
@@ -1395,10 +1452,12 @@ pub async fn advance(
         at,
         made: None,
         sent_events: None,
+        dropped: timing::leave(tx, instance.id, instance.record_id).await?,
     };
     sqlx::query(
         "UPDATE workflows.instances
-         SET step = $2, passed = $3, entered_at = $4, ended_at = $5, last = $6 WHERE id = $1",
+         SET step = $2, passed = $3, entered_at = $4, ended_at = $5, last = $6, made = $7
+         WHERE id = $1",
     )
     .bind(instance.id)
     .bind(&to.key)
@@ -1406,6 +1465,7 @@ pub async fn advance(
     .bind(at)
     .bind(to.is_end().then_some(at))
     .bind(Json(passage))
+    .bind(Json(&made))
     .execute(tx.conn())
     .await?;
     let about: &[(&str, Uuid)] = &[(&instance.object, instance.record_id)];
@@ -1421,7 +1481,6 @@ pub async fn advance(
         _ => ADVANCED,
     };
     events::record_about(tx, event, instance.id, about).await?;
-    let mut made = instance.made.clone();
     let going = Going {
         catalogue,
         instance: instance.id,
@@ -1514,6 +1573,8 @@ pub struct InstanceView {
     pub change_version: Option<Deed>,
     /// When it leaves this step by itself. None for an archived record, that stays there.
     expires: Option<Expires>,
+    /// What this step is still to do by itself, in order. The same.
+    planned: Vec<Planned>,
     /// What people read as long as an event would do nothing.
     waits_for: Vec<Labels>,
     /// What the ways out of this step expect of the records of the workflow.
@@ -1711,6 +1772,10 @@ async fn view(
         Some(_) => timing::expires(tx, one.id, &one.definition, step).await?,
         None => None,
     };
+    let planned = match here {
+        Some((catalogue, _)) => timing::planned(tx, catalogue, &one, step).await?,
+        None => Vec::new(),
+    };
     let versions = moving::former(tx, &one.passed).await?;
     let (steps, former) = moving::trail(&one.definition, &one.step, &one.passed, &versions);
     let moves_to = moving::target(&one, now);
@@ -1729,6 +1794,7 @@ async fn view(
         step: one.step,
         buttons,
         expires,
+        planned,
         waits_for,
         records,
     })
@@ -1895,8 +1961,9 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         Json<Vec<Named>>,
         Option<Uuid>,
         Option<Uuid>,
+        Option<String>,
     );
-    let sql = "SELECT workflow_id, instance_id, by, about, operation_id, event_id
+    let sql = "SELECT workflow_id, instance_id, by, about, operation_id, event_id, action
                FROM workflows.failures WHERE id = $1";
     let found: Option<Row> = sqlx::query_as(sql)
         .bind(id)
@@ -1904,7 +1971,8 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         .await?;
     // Someone else did it since.
     let gone = || Error::conflict(Reason::StepChanged { step: None });
-    let (workflow, instance, Json(by), Json(about), operation, event) = found.ok_or_else(gone)?;
+    let (workflow, instance, Json(by), Json(about), operation, event, action) =
+        found.ok_or_else(gone)?;
     let sent = origin::of(tx, event).await?;
     let at = now(tx).await?;
     let unmet = || Error::conflict(Reason::ConditionUnmet { otherwise: None });
@@ -1913,6 +1981,21 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         // Whoever did it was told at once.
         By::Button { .. } | By::Force(_) | By::Move(_) | By::Launch(_) => {
             return Err(Error::Internal("nothing else leaves a failure".to_owned()));
+        }
+        By::Timed { .. } => {
+            let open = open(tx, &object, record).await?.into_iter();
+            let one = open.into_iter().find(|one| Some(one.id) == instance);
+            let one = one.ok_or_else(gone)?;
+            let step = one.step()?;
+            let rank = step
+                .timed_actions
+                .iter()
+                .position(|one| Some(&one.key) == action.as_ref());
+            let rank = rank.ok_or_else(gone)?;
+            return match during::act(tx, &ctx, &catalogue, &one, rank, by, at).await? {
+                true => Ok(()),
+                false => Err(unmet()),
+            };
         }
         By::Expired { .. } => {
             let open = open(tx, &object, record).await?.into_iter();

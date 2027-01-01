@@ -82,6 +82,8 @@ pub struct Arrival {
     goes_on: bool,
     /// When it would leave it by itself, if it goes there now.
     expires_at: Option<DateTime<Utc>>,
+    /// It does something later, counted from now if the record goes there.
+    acts_later: bool,
 }
 
 pub async fn choices(tx: &mut TenantTx, id: Uuid) -> Result<Choices> {
@@ -102,6 +104,7 @@ pub async fn choices(tx: &mut TenantTx, id: Uuid) -> Result<Choices> {
             is_end: step.is_end(),
             goes_on,
             expires_at: timing::expiry(tx, step, at).await?,
+            acts_later: !step.timed_actions.is_empty(),
         });
     }
     let (name, table) = (name_of(&kind), kind.object.table);
@@ -170,11 +173,13 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
         at,
         made: None,
         sent_events: None,
+        dropped: timing::leave(tx, one.id, one.record_id).await?,
     };
     let version = version_of(tx, &workflow).await?;
     sqlx::query(
         "UPDATE workflows.instances
-         SET version_id = $2, step = $3, passed = $4, entered_at = $5, ended_at = $6, last = $7
+         SET version_id = $2, step = $3, passed = $4, entered_at = $5, ended_at = $6, last = $7,
+             made = $8
          WHERE id = $1",
     )
     .bind(one.id)
@@ -184,6 +189,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
     .bind(at)
     .bind(to.is_end().then_some(at))
     .bind(Json(passage))
+    .bind(Json(one.made_at(to)))
     .execute(tx.conn())
     .await?;
     // What the former version could not do is not to be tried again.

@@ -69,6 +69,7 @@ test("a wait says what it counts from, and what comes next", () => {
 
 test("a step that expires says how long the record stayed, and where it goes", () => {
   const details: WorkflowComing = {
+    kind: "expiration",
     step: { fr: "En attente" },
     after: { amount: 15, unit: "day" },
     to: { fr: "Fermé" },
@@ -81,4 +82,28 @@ test("a step that expires says how long the record stayed, and where it goes", (
     launches: ["Passage à « Fermé »"],
     setIn: "Module « Support », workflow « Support »",
   });
+});
+
+test("an action that a step does later says what it does, and if what", () => {
+  const details: WorkflowComing = {
+    kind: "action",
+    step: { fr: "En attente" },
+    after: { amount: 3, unit: "day" },
+    action: {
+      service: "crm:create_record",
+      labels: { fr: "Créer une fiche" },
+      target: { fr: "ticket" },
+      name: "Relancer",
+    },
+    guard: { fr: "Client prioritaire" },
+  };
+  const told = plain(stepComing.tell(event("Support", details)));
+  expect(told).toMatchObject({
+    title: "Action programmée du workflow « Support »",
+    delay: "3 jours après l'entrée dans l'étape",
+    onlyIf: "« Client prioritaire », regardé au moment du départ",
+    launches: ["Créer une fiche : Ticket « Relancer »"],
+  });
+  const always = stepComing.tell(event("Support", { ...details, guard: null }));
+  expect(always.onlyIf).toBe("Toujours");
 });

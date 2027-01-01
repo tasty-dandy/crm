@@ -150,12 +150,45 @@ test("what a workflow made or could not do is told", () => {
   const failed = line("workflow_failure.created", "workflows.failures", {
     labels: { fr: "Installation" },
     instance_id: null,
+    by: { kind: "event" },
     reason,
   });
   expect(failed.verb).toBe("n'a pas pu démarrer le workflow « Installation »");
   expect(failed.details).toEqual([
     "Le passage à « En cours » n'a pas pu se faire. La fiche « Livrer la tireuse » (Ticket) n'a pas été créée. Champ « Contact » : À remplir. Rien n'a été enregistré.",
   ]);
+});
+
+test("what a step did later is told, and what it will never do", () => {
+  const passage = (kind_: string, last: object) => {
+    const changes = [change("1", null, { last } as never, "workflows.instances")];
+    const event = { kind: `workflow_instance.${kind_}`, changes } as unknown as Event;
+    const { verb, details } = describeCommon(kind, event, words as never);
+    return [verb, ...details].map((text) => text.replaceAll("\u00a0", " "));
+  };
+  const action = {
+    service: "crm:create_record",
+    labels: { fr: "Créer une fiche" },
+    target: { fr: "ticket" },
+    name: "Relancer",
+  };
+  const by = { kind: "timed", after: { amount: 3, unit: "day" }, action };
+  const last = { workflow: { fr: "Suivi" }, from: null, to: { fr: "En attente" }, by };
+  const why = "Tout seul, après 3 jours à « En attente »";
+  expect(passage("acted", last)).toEqual([
+    "a fait dans « Suivi » : Créer une fiche : Ticket « Relancer »",
+    why,
+  ]);
+  expect(passage("action_passed_over", { ...last, guard: { fr: "Client" } })).toEqual([
+    "a passé une action de « Suivi » : Créer une fiche : Ticket « Relancer »",
+    why,
+    "Condition non remplie : Client",
+  ]);
+  const left = { ...last, from: { fr: "En attente" }, to: { fr: "En cours" } };
+  const button = { kind: "button", labels: { fr: "Reprendre" } };
+  expect(passage("advanced", { ...left, by: button, dropped: 2 }).at(-1)).toBe(
+    "2 actions programmées supprimées",
+  );
 });
 
 test("the event that a workflow sends links it to the one that it starts", () => {
@@ -184,7 +217,7 @@ test("the event that a workflow sends links it to the one that it starts", () =>
   expect(passage("started", { ...started, by: { ...by, from } })).toEqual([
     "a démarré le workflow « Suivi client » à l'étape « À appeler »",
     "Évènement : Suivi · Installation terminée",
-    "Déclenché par le workflow « Installation », en passant à « Terminée »",
+    "Déclenché par le workflow « Installation », à l'étape « Terminée »",
   ]);
   // A button of the record sent it.
   expect(passage("started", { ...started, by })).toHaveLength(2);

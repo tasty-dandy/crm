@@ -204,3 +204,20 @@ pub(super) async fn changes_of(tx: &mut TenantTx, operations: &[Uuid]) -> Result
     .fetch_all(tx.conn())
     .await?)
 }
+
+/// Whether this happened to an object at this time or since.
+pub async fn happened_since(
+    tx: &mut TenantTx,
+    kind: &str,
+    object: Uuid,
+    since: DateTime<Utc>,
+) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT FROM kernel.events
+                              WHERE entity_id = $1 AND kind = $2 AND occurred_at >= $3)";
+    Ok(sqlx::query_scalar(sql)
+        .bind(object)
+        .bind(kind)
+        .bind(since)
+        .fetch_one(tx.conn())
+        .await?)
+}
