@@ -54,6 +54,7 @@ mod links;
 mod lists;
 mod mcp;
 mod menus;
+mod messages_kept;
 mod module_widgets;
 mod modules;
 mod modules_batch;

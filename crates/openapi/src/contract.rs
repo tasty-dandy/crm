@@ -7,6 +7,7 @@
 pub mod calls;
 pub mod check;
 pub mod compare;
+pub mod personal;
 pub mod sample;
 
 use std::collections::{HashMap, HashSet, VecDeque};

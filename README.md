@@ -1069,6 +1069,7 @@ Un service webhook reçoit les données d'un autre logiciel. Un administrateur l
 | `GET /api/webhooks/services/{id}/receiver` | L'adresse du service dans cet environnement, la date de son secret, et les messages refusés : combien, quand, pourquoi |
 | `PUT /api/webhooks/services/{id}/secret` | Donne ou remplace le secret, ou la clé. Il ne se relit jamais |
 | `POST /api/incoming/webhooks/{adresse}` | Pour l'autre logiciel, sans connexion au CRM : envoie un message. Rend l'id de l'évènement (`event_id`) |
+| `PUT /api/webhooks/retention` | La durée maximale de conservation des messages, pour toute l'entreprise (`max_days`, `null` pour aucune). Si des services la dépassent, refusé (`retention_above`) avec leurs noms, jusqu'à `confirmed: true` : leur durée est alors ramenée au maximum |
 | `GET /api/webhooks/exposed` | Pour qui crée des modules (`schemas.create_modules`) : les méthodes exposées seulement, et leurs modèles |
 
 Les autres appels demandent d'être administrateur. Un service est un réglage : il se change dans un lot, et part en production avec lui. Son adresse et son secret n'en sont pas : chaque environnement a les siens, même quand ses réglages sont verrouillés. Ils ne sont ni dans git, ni dans une copie.
@@ -1121,7 +1122,23 @@ Quand l'autre logiciel change de contrat, le service accepte l'ancien et le nouv
 - **« Raccourcir »** garde les 16 premiers caractères du SHA-256, en hexadécimal. L'original, de 2 000 caractères au plus, reste dans `_external_id_full`. Si un même expéditeur envoie deux originaux différents qui donnent la même empreinte, le second message est en erreur et n'a pas d'`_external_id` : rien n'est remplacé.
 - **Toujours le même** : une expression qui lit l'heure, le hasard, `_event_id` ou `_integrated_at` est refusée à l'enregistrement. Une expression mal écrite l'est aussi, avec la ligne et la colonne.
 - **RGPD** : si l'expression lit une propriété marquée, les deux champs sont personnels aussi (`personal`), même raccourcis : l'empreinte d'une adresse e-mail désigne encore quelqu'un. C'est recalculé à chaque enregistrement du service. En cas de doute (`$..email`, champ absent du contrat), ils sont personnels. Chaque message garde le calcul du jour de sa réception dans `kernel.incoming.identifying`.
-- **Changer le calcul** ne touche pas aux messages déjà reçus. L'écran prévient avant d'enregistrer que les nouvelles fiches ne retrouveront plus les anciennes.
+- **Changer le calcul** ne touche pas aux identifiants des messages déjà reçus. L'écran prévient avant d'enregistrer que les nouvelles fiches ne retrouveront plus les anciennes.
+
+**La conservation des messages** (`retention.rs` dans le noyau et dans le module, `contract/personal.rs` dans `crates/openapi`)
+
+Un message qui contient des données personnelles n'est pas gardé pour toujours. À une date, le CRM l'anonymise ou l'efface.
+
+- **Un message est « RGPD »** si sa méthode utilise un modèle marqué, ou s'il contient un champ que le contrat ne décrit pas. Les champs du CRM et celui de la méthode ne comptent pas. Un message dont la méthode, la version ou le service est inconnu l'est en entier.
+- **Le réglage est sur chaque service** (`retention: { days, action }`) : 90 jours et « Anonymiser » par défaut. Il y a toujours une fin : 0 ou vide est refusé (`retention_days`). L'entreprise peut fixer un maximum (`webhooks.limits`) ; sans lui, le logiciel n'accepte que 36 500 jours au plus.
+- **La date est celle de la réception, plus la durée.** Elle est dans `kernel.incoming_retention`, avec les propriétés concernées, puis ce qui a été fait et quand. `kernel.events` et `kernel.tracking` ne sont jamais modifiés.
+- **Anonymiser** vide les propriétés marquées, à chaque ligne d'une liste, et retire ce que le contrat ne décrit pas. Le reste se lit toujours. **Effacer** retire tout le contenu. Dans les deux cas, les textes d'erreur et les avertissements partent aussi, et `_external_id` s'il est personnel. La ligne du journal reste, et les fiches créées par le message ne changent pas.
+- **Un message ainsi traité n'est plus rejoué** (`message_anonymised`, `message_erased`). S'il était en erreur, il est abandonné, et les suivants passent. Le journal prévient 7 jours avant.
+- **Le travail se fait en tâche de fond**, par lots de 50, société par société. Il reprend où il en était après un arrêt.
+- **Un réglage qui change recalcule les messages déjà reçus** : durée, action, marques, contrat. `kernel.incoming.retention_rule` retient avec quel réglage chacun a été jugé. En production, `PUT` est refusé (`retention_confirm`) avec le nombre de messages concernés et de ceux traités tout de suite, jusqu'à `confirmed: true`. Pour un lot, ces nombres sont sur la page de mise en production (`messages`). Dans une copie, rien n'est demandé : ses propres messages sont recalculés à la fin du lot.
+- **Une personne anonymisée à la demande** suit le même chemin, tout de suite : `kernel.empty_message` est la seule façon de vider un message. S'y ajoute tout ce qui parle d'elle. Ces messages sont alors « anonymisés », comme à leur date.
+- **Une marque de plus** vide aussi les messages déjà anonymisés. Rien ne rend ce qui a été vidé, sauf une sauvegarde remise.
+- **Une sauvegarde remise** est nettoyée avant que quiconque y entre (`events::clean`). Les fichiers de sauvegarde, eux, gardent les données jusqu'à leur suppression.
+- **Une nouvelle version d'un contrat** reprend les marques de la précédente. L'écran signale les propriétés nouvelles, à relire.
 
 ### Transactions
 
@@ -1232,7 +1249,7 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 
 | Requête | Effet |
 |---|---|
-| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`, et pour les messages reçus (`object=incoming`) `sender`, `contract`, `version`, `method`, et `warned=true` pour ceux faits avec un avertissement. Page suivante avec `before` |
+| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`, et pour les messages reçus (`object=incoming`) `sender`, `contract`, `version`, `method`, `warned=true` pour ceux faits avec un avertissement, `personal=true` pour ceux qui sont RGPD, `waiting=true` pour ceux encore à traiter, et `expiring=true` pour ceux en erreur qui vont bientôt être abandonnés. Page suivante avec `before` |
 | `GET /api/events/{id}` | Un évènement : ce qui a changé, sa cause, ce qu'il a déclenché, les lignes suivies en base |
 | `GET /api/events/coming` | Ce qui partira tout seul, du plus proche au plus lointain : les départs des règles de date et les attentes des automatismes, avec leurs raisons. Filtres `object` et `event`. Page suivante avec `after`, à qui on donne le `next` reçu |
 | `GET /api/events/coming/choices` | Les types de fiches et les évènements qui ont quelque chose de prévu, pour ces filtres |
@@ -1244,7 +1261,7 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 | `GET /api/events/failures` | Les évènements mis de côté après trop d'échecs |
 | `POST /api/events/failures/{id}/retry` | En retraiter un, puis ceux du même objet qui attendaient derrière |
 | `GET /api/events/blockages` | Les messages en erreur (`blockages`), du plus ancien au plus récent, avec le nombre de ceux qui attendent derrière et ce qu'on peut faire de chacun (`actions`). `actions` de la page : sur plusieurs à la fois. Filtres `service`, `object` et `search` (l'identifiant). Page suivante avec `after` |
-| `GET /api/events/blockages/summary` | Combien il y en a, avec les services et les objets à proposer dans les filtres |
+| `GET /api/events/blockages/summary` | Combien il y en a, combien seront bientôt abandonnés (`expiring`, `expiring_at`), avec les services et les objets à proposer dans les filtres |
 | `GET /api/events/blockages/{id}` | Tous les messages de la même file que celui-ci, dans l'ordre d'arrivée, avec leur état. Ceux en erreur ont leurs `actions` |
 | `POST /api/events/blockages/replay` | Rejoue de 1 à 100 messages en erreur (`ids`), et rend ceux qui seront rejoués |
 | `GET /api/events/blockages/progress` | Ce que sont devenus les messages rejoués (`ids`, séparés par des virgules) |

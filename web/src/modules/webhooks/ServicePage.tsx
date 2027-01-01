@@ -1,10 +1,12 @@
 import { type ReactNode, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
-import type { WebhookContractRow } from "../../api/types/WebhookContractRow.ts";
+import type { MessagesTouched } from "../../api/types/MessagesTouched.ts";
+import type { Webhooks } from "../../api/types/Webhooks.ts";
 import type { WebhookServiceInput } from "../../api/types/WebhookServiceInput.ts";
 import type { WebhookServiceView } from "../../api/types/WebhookServiceView.ts";
 import type { WebhookSource } from "../../api/types/WebhookSource.ts";
+import { ApiError, isRefused } from "../../api/error.ts";
 import { useAction } from "../../api/useAction.ts";
 import { SettingsLockNote, useSettingsLock } from "../../core/SettingsLock.tsx";
 import { useTenant } from "../../core/tenant.ts";
@@ -36,6 +38,8 @@ import {
   VERSION,
   versionPage,
 } from "./queries.ts";
+import { RetentionConfirm, RetentionFields } from "./Retention.tsx";
+import { freshIn, retentionInput, retentionOf, sameRetention } from "./retention.ts";
 import { type From, SourceChoice } from "./Source.tsx";
 import { Structure } from "./Structure.tsx";
 import { carried, type Marks, sameMarks } from "./structure.ts";
@@ -48,7 +52,7 @@ export function NewWebhookService() {
   const { tenant } = useTenant();
   // The frame of the settings says whom they are for.
   return tenant.is_admin ? (
-    <WithContracts>{(contracts) => <Form contracts={contracts} />}</WithContracts>
+    <WithContracts>{(all) => <Form all={all} />}</WithContracts>
   ) : null;
 }
 
@@ -71,11 +75,11 @@ function Known({ id, version }: { id: string; version: string | null }) {
   if (data) {
     return (
       <WithContracts>
-        {(contracts) => (
+        {(all) => (
           <Form
             key={round}
             service={data}
-            contracts={contracts}
+            all={all}
             onVersion={async (next) => {
               if (next !== version) return navigate(path(versionPage(id, next)), { replace: true });
               await refresh();
@@ -89,9 +93,9 @@ function Known({ id, version }: { id: string; version: string | null }) {
   return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
 }
 
-function WithContracts({ children }: { children: (contracts: WebhookContractRow[]) => ReactNode }) {
+function WithContracts({ children }: { children: (all: Webhooks) => ReactNode }) {
   const { data, error, refetch } = useWebhooks();
-  if (data) return children(data.contracts);
+  if (data) return children(data);
   return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
 }
 
@@ -106,11 +110,12 @@ const sourceOf = ({ url, contract_id }: WebhookServiceView): WebhookSource =>
 
 function Form({
   service: latest,
-  contracts,
+  all: { contracts, retention: limit },
   onVersion,
 }: {
   service?: WebhookServiceView;
-  contracts: WebhookContractRow[];
+  /** The contracts to choose from, and how long the company lets messages be kept. */
+  all: Webhooks;
   /** One was added or taken away: the one to look at then. */
   onVersion?: (version: string) => void;
 }) {
@@ -138,6 +143,9 @@ function Form({
   const [sender, setSender] = useState(service?.sender ?? "");
   const [draft, setDraft] = useState(() => draftOf(service));
   const [versioning, setVersioning] = useState(() => versioningOf(service));
+  const [retention, setRetention] = useState(() => retentionOf(service, limit.usual_days));
+  /** The messages already received that would change too, to be confirmed. */
+  const [touched, setTouched] = useState<MessagesTouched | null>(null);
   const [deleting, setDeleting] = useState(false);
   /** What is typed above is not what is shown below. */
   const [unread, setUnread] = useState(false);
@@ -178,7 +186,8 @@ function Form({
       changedIn(identifiers, service.identifiers).length > 0 ||
       sender !== service.sender ||
       !sameReception(draft, draftOf(service)) ||
-      !sameVersioning(versioning, versioningOf(service))
+      !sameVersioning(versioning, versioningOf(service)) ||
+      !sameRetention(retention, retentionOf(service, limit.usual_days))
     : Boolean(name || url || read || sender) || !sameReception(draft, draftOf());
   const unsaved = useUnsavedChanges(changed, toSave);
   const back = () => unsaved.leave(path(PAGE), { replace: true });
@@ -192,7 +201,11 @@ function Form({
       return refresh();
     },
     // A new one has an address to give, and waits for its secret.
-    onError: () => setChanging(null),
+    onError: (error) => {
+      setChanging(null);
+      const reason = error instanceof ApiError ? error.reason : null;
+      setTouched(reason?.reason === "retention_confirm" ? reason.messages : null);
+    },
     onDone: ({ id }) => (service ? back() : unsaved.leave(path(servicePage(id)), { replace: true })),
   });
   /** Of those that had an identifier, and of which messages came, or may have in production. */
@@ -202,7 +215,8 @@ function Form({
           service.identifiers[method] && (service.received.includes(method) || production !== null),
       )
     : [];
-  const submit = (confirmed: boolean) => {
+  /** `confirmed`: the new identifiers, then what becomes of the messages already received. */
+  const submit = (confirmed: boolean, recalculates = false) => {
     if (locked || save.isPending) return;
     if (!read || !matches) return setUnread(true);
     const incomplete = unfinished(identifiers);
@@ -219,10 +233,17 @@ function Form({
       reception: receptionOf(draft),
       versioning: versioningInput(versioning),
       identifiers: inputsOf(identifiers),
+      retention: retentionInput(retention),
+      confirmed: recalculates,
       version: service?.version ?? null,
     });
   };
   const nameProblem = problemOf(save.error, "name");
+  const isTold =
+    nameProblem !== null ||
+    isToldInReception(save.error) ||
+    ["version_name", "retention"].some((field) => problemOf(save.error, field) !== null) ||
+    isRefused(save.error, "retention_confirm");
   const several = (service?.versions.length ?? 0) > 1;
 
   return (
@@ -304,7 +325,13 @@ function Form({
           contractKey={service?.contract_key ?? null}
           error={save.error}
         />
-        {!nameProblem && !isToldInReception(save.error) && !problemOf(save.error, "version_name") && <ErrorNote error={save.error} />}
+        <RetentionFields
+          value={retention}
+          onChange={setRetention}
+          max={limit.max_days}
+          error={save.error}
+        />
+        {!isTold && <ErrorNote error={save.error} />}
         <div className="row apart">
           <div className="row">
             <Button type="submit" primary locked={locked} busy={save.isPending}>
@@ -334,6 +361,14 @@ function Form({
             </Button>
           </div>
         </Dialog>
+      )}
+      {touched && (
+        <RetentionConfirm
+          messages={touched}
+          busy={save.isPending}
+          onConfirm={() => submit(true, true)}
+          onClose={() => setTouched(null)}
+        />
       )}
       {deleting && service && (
         <Deletion
@@ -382,6 +417,9 @@ function Contract({
 }) {
   const texts = t.webhooks;
   const { methods, reserved } = contract;
+  // The newest of two versions: nobody looked yet at what the other one does not have.
+  const [first, last] = service?.comparison ? service.versions : [];
+  const former = last && last.name === service!.contract_version ? first!.name : null;
   return (
     <>
       {lost.length > 0 && (
@@ -433,7 +471,12 @@ function Contract({
         <div className="wide stack">
           {shown !== null && (
             <>
-              <Structure contract={contract} method={shown} {...{ marks, onMarks, heading }} />
+              <Structure
+                {...{ contract, marks, onMarks, heading }}
+                method={shown}
+                fresh={former ? freshIn(service!.comparison, shown) : null}
+                former={former}
+              />
               <Identifier
                 key={shown}
                 {...{ contract, marks, error }}

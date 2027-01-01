@@ -21,6 +21,6 @@ pub use contract::calls::{
 };
 pub use contract::{
     Contract, Field, Kind, MAX_VERSION, Method, Model, Reserved, Shape, Source, Stop, Told, Wrap,
-    check, compare, sample,
+    check, compare, personal, sample,
 };
 pub use reason::Reason;

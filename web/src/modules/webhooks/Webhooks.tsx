@@ -19,6 +19,7 @@ import {
 import { list } from "../../ui/format.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Deposit } from "./Deposit.tsx";
+import { Maximum } from "./Retention.tsx";
 import { PAGE, servicePage, useRefreshWebhooks, useWebhooks } from "./queries.ts";
 
 /** What sends data to the company. */
@@ -35,7 +36,7 @@ function Loaded() {
   return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
 }
 
-function Lists({ services, contracts }: All) {
+function Lists({ services, contracts, retention }: All) {
   const texts = t.webhooks;
   const { path } = useTenant();
   const locked = useSettingsLock();
@@ -47,6 +48,7 @@ function Lists({ services, contracts }: All) {
   return (
     <>
       <SettingsLockNote />
+      <Maximum limit={retention} />
       {services.length ? (
         <>
           <p className="muted">{texts.intro}</p>

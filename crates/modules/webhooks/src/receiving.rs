@@ -24,7 +24,9 @@ use axum::routing::post;
 use axum::{Extension, Json, Router};
 use chrono::Utc;
 use crm_kernel::auth::ClientAddress;
-use crm_kernel::events::{self, Checked, Former, Identifying, IncomingError, Known, Message};
+use crm_kernel::events::{
+    self, Checked, Former, Identifying, IncomingError, Judged, Known, Message,
+};
 use crm_kernel::receivers::{self, Receiver};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
 use crm_openapi::document::{self, Node};
@@ -34,6 +36,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::gate::{Gate, Sender};
+use crate::retention::{self, Judging};
 use crate::store::{self, MethodSource, Service, Version};
 use crate::versions::{self, Found, Policy, Ready, Said, Way};
 use crate::{Refusal, proof};
@@ -326,14 +329,19 @@ async fn keep(
             .and_then(|(source, name)| header(source, name)),
     };
     let asked = Asked::of(&service);
+    let kept = Judging::of(receiver.service, &service);
     // Apart: a big one takes a while, and everyone else would wait.
     let found = tokio::task::spawn_blocking(move || {
         let text = String::from_utf8(body).ok()?;
-        let found = asked.found(&ways, &text, told)?;
-        Some((found, text))
+        let (found, message) = asked.found(&ways, &text, told)?;
+        let judged = match &found {
+            Found::Kept { known, .. } => Some(judged(&kept, &ways, known.as_ref(), &message)),
+            Found::NotExposed(_) => None,
+        };
+        Some((found, judged, text))
     });
     let found = (found.await).map_err(|error| Error::Internal(error.to_string()))?;
-    let Some((found, text)) = found else {
+    let Some((found, judged, text)) = found else {
         return Ok(Done::Refused(Refusal::Unreadable));
     };
     let Found::Kept {
@@ -356,6 +364,7 @@ async fn keep(
         version_from,
         error,
         identifying,
+        judged,
         content: &text,
     };
     match events::receive(&mut tx, &message).await {
@@ -366,6 +375,16 @@ async fn keep(
         Err(error) if events::is_unreadable(&error) => Ok(Done::Refused(Refusal::Unreadable)),
         Err(error) => Err(error),
     }
+}
+
+/// What becomes of it later, with what it has about people.
+fn judged(kept: &Judging, ways: &[Way], known: Option<&Known>, message: &Node) -> Judged {
+    let way = |known: &Known| ways.iter().find(|way| way.name == known.version);
+    let found = known.and_then(|known| {
+        let (contract, marks) = (way(known)?.contract.told(), kept.marks(&known.version)?);
+        retention::found(contract, &known.method, marks, kept.own(), message)
+    });
+    kept.judged(known.map(|known| known.version.as_str()), found)
 }
 
 /// How what it is about is worked out.
@@ -409,8 +428,9 @@ impl Asked {
         }
     }
 
-    /// Which message it is, and what is wrong in it. `None` if it is not an object.
-    fn found(&self, ways: &[Way], text: &str, told: Headers) -> Option<Found> {
+    /// Which message it is, and what is wrong in it, with what it holds. `None` if it is
+    /// not an object.
+    fn found(&self, ways: &[Way], text: &str, told: Headers) -> Option<(Found, Node)> {
         let message = document::message(text)?;
         let Node::Map(members) = &message else {
             return None;
@@ -441,7 +461,8 @@ impl Asked {
             own: own.collect(),
             policy: self.policy,
         };
-        Some(versions::find(ways, said))
+        let found = versions::find(ways, said);
+        Some((found, message))
     }
 }
 
@@ -508,7 +529,7 @@ impl Rehearsal {
         };
         let field = asked.method.clone();
         let read = tokio::task::spawn_blocking(move || {
-            let found = asked.found(&ways, &text, told)?;
+            let (found, _) = asked.found(&ways, &text, told)?;
             Some((found, text))
         });
         let read = (read.await).map_err(|error| Error::Internal(error.to_string()))?;
@@ -532,6 +553,7 @@ impl Rehearsal {
             version_from: None,
             error,
             identifying: self.version.identifiers.get(method).cloned(),
+            judged: None,
             content: &text,
         };
         match events::rehearse(db, ctx, &message).await {
@@ -576,7 +598,7 @@ pub async fn check_again(db: &Db, ctx: &Context, message: &Former) -> Result<Opt
     let (asked, text) = (Asked::of(&service), message.content.clone());
     let found = tokio::task::spawn_blocking(move || asked.found(&ways, &text, told));
     let found = (found.await).map_err(|error| Error::Internal(error.to_string()))?;
-    let found =
+    let (found, _) =
         found.ok_or_else(|| Error::Internal("a message that was read before".to_owned()))?;
     let (known, version_from, error) = match found {
         Found::Kept {

@@ -82,6 +82,7 @@ export default {
     unchecked: "Le contrat est trop complexe pour vérifier ce message.",
     not_exposed: (method: string) => `Le service n'expose plus la méthode « ${method} ».`,
     service_gone: "Le service webhook de ce message n'existe plus.",
+    expired: "Ce message a été anonymisé ou effacé avant d'être traité.",
     identifier_empty: "L'identifiant calculé est vide.",
     identifier_not_simple: "L'identifiant calculé n'est ni un texte, ni un nombre, ni une liste de valeurs simples.",
     identifier_too_long: (max: number) =>
@@ -135,9 +136,39 @@ export default {
     no_parent: "aucune fiche à laquelle rattacher ces lignes.",
     several_parents: "plusieurs fiches pourraient recevoir ces lignes.",
     refused: (field: string | null, why: string) => field ? `champ « ${field} ». ${why}` : why,
+    forgotten: "la raison contenait peut-être des données du message : elle a été effacée avec elles.",
     unsaved: "la base de données refuse ces valeurs.",
     check: (message: string | null, cut: boolean) => message === null ? "une vérification du script a échoué." : `${message}${cut ? "… (texte coupé)" : ""}`,
   },
+  /** What becomes of what a message has about people. */
+  retention: {
+    will: {
+      anonymise: (day: string) => `sera anonymisé le ${day}`,
+      erase: (day: string) => `sera effacé le ${day}`,
+    },
+    done: {
+      anonymised: (when: string) => `Anonymisé le ${when}`,
+      erased: (when: string) => `Effacé le ${when}`,
+    },
+    title: "Données personnelles",
+    marked: "Propriétés marquées RGPD",
+    undescribed: "Champs que le contrat ne décrit pas",
+    whole: "Le contrat ne décrit pas ce message : tout son contenu est traité comme personnel.",
+    nothing: "Ce message ne contient aucune des propriétés marquées.",
+    untouched: "Les fiches créées par ce message n'ont pas changé.",
+    soon: "Ce message est en erreur. Il sera abandonné à cette date : corrigez-le et rejouez-le avant.",
+    filter: "RGPD",
+    any: "RGPD ou non",
+    all: "RGPD",
+    waiting: "RGPD, encore à traiter",
+    expiring: "RGPD, en erreur et bientôt abandonnés",
+    warning: (count: number, day: string) =>
+      count === 1
+        ? `1 message en erreur sera abandonné le ${day} : ses données personnelles seront anonymisées ou effacées.`
+        : `${number(count)} messages en erreur seront bientôt abandonnés, le premier le ${day} : leurs données personnelles seront anonymisées ou effacées.`,
+    see: "Voir ces messages",
+  },
+
   lastMessage: "Dernier message reçu",
   noMessage: "Aucun message sans erreur n'a encore été reçu.",
 };

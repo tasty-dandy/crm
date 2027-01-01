@@ -198,6 +198,14 @@ impl Site {
         sqlx::query(query).execute(&self.pool).await.unwrap();
     }
 
+    /// Going back is told as over before the former database is dropped: until
+    /// then, a night leaves the company for its next round.
+    async fn all_tidied(&self) {
+        let turn = "SELECT pg_advisory_xact_lock(hashtextextended('system.backups:' || $1, 0))";
+        let query = sqlx::query(turn).bind(self.norelia.to_string());
+        query.execute(&self.pool).await.unwrap();
+    }
+
     async fn settings(&self) -> Value {
         self.ada.ok("GET", SETTINGS, Value::Null).await
     }
@@ -274,6 +282,7 @@ async fn each_night_every_production_is_saved(pool: PgPool) {
     assert_eq!(site.accounts(&site.ada).await, ["Durand"]);
 
     // The old ones go away, never the last one.
+    site.all_tidied().await;
     site.a_day_goes_by().await;
     site.night().await;
     let nights = |found: Vec<Value>| found.iter().filter(|one| one["nightly"] == true).count();

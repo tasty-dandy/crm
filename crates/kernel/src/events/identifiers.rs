@@ -398,7 +398,7 @@ async fn put_off(tx: &mut TenantTx, event: Uuid) -> Result<()> {
     Ok(())
 }
 
-/// The last message of this method that a service received, with what it holds: to try a
+/// The last message of this method that a service received, and that is whole, with what it holds: to try a
 /// script on it. The outer `None` when there is none, the inner one as for [`identify`].
 pub async fn last_received(
     tx: &mut TenantTx,
@@ -407,8 +407,10 @@ pub async fn last_received(
     method: &str,
 ) -> Result<Option<(Uuid, Option<String>)>> {
     let last: Option<Uuid> = sqlx::query_scalar(
-        "SELECT event_id FROM kernel.incoming
+        "SELECT event_id FROM kernel.incoming i
          WHERE method = $2 AND service_id = $1 AND content IS NOT NULL
+             AND NOT EXISTS (SELECT FROM kernel.incoming_retention r
+                             WHERE r.event_id = i.event_id AND r.done_at IS NOT NULL)
              AND ($3::text IS NULL OR contract_version = $3)
          ORDER BY received_at DESC, event_id DESC LIMIT 1",
     )

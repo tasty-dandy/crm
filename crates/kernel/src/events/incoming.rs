@@ -12,6 +12,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::retention::{self, Judged, RetentionTold};
 use crate::{Error, Result, TenantTx};
 
 /// Start of the names of these events, and of no other:
@@ -99,6 +100,8 @@ pub enum IncomingError {
         row: Option<usize>,
         failure: Box<StepFailure>,
     },
+    /// Nothing was done with it before it was anonymised or erased.
+    Expired,
 }
 
 /// Why a step could not be done. Trying again changes nothing.
@@ -145,6 +148,9 @@ pub enum StepFailure {
         #[ts(type = "{ reason: string } & Record<string, unknown>")]
         refusal: serde_json::Map<String, Value>,
     },
+    /// The same, once the message was anonymised or erased: the reason could repeat what it
+    /// held.
+    Forgotten,
     /// The database cannot keep it.
     Unsaved,
     /// A check of its script stopped it.
@@ -269,6 +275,8 @@ pub struct Message<'a> {
     pub error: Option<IncomingError>,
     /// Worked out afterwards: see `identifiers`.
     pub identifying: Option<Identifying>,
+    /// How long it is kept as it is. `None` if nobody knows yet.
+    pub judged: Option<Judged>,
     /// As it was received: an object, in JSON.
     pub content: &'a str,
 }
@@ -335,6 +343,7 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
         version_from,
         error,
         identifying,
+        judged,
         content,
     } = message;
     let kind = source
@@ -359,9 +368,9 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     sqlx::query(concat!(
         "INSERT INTO kernel.incoming (event_id, sender, contract_id, contract_version, method,
                                       service_id, error, identifying, identify_at, process_at,
-                                      version_from, content)
+                                      version_from, retention_rule, content)
          VALUES ($1, $2, $3, $4, $5, $9, $10, $11, CASE WHEN $11 IS NOT NULL THEN now() END,
-             CASE WHEN $12 THEN now() END, $13, ",
+             CASE WHEN $12 THEN now() END, $13, $14, ",
         held!(),
         ")"
     ))
@@ -378,8 +387,12 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     .bind(identifying.as_ref().map(Json))
     .bind(expected)
     .bind(version_from)
+    .bind(judged.as_ref().map_or("", |judged| judged.rule.as_str()))
     .execute(tx.conn())
     .await?;
+    if let Some(judged) = judged {
+        retention::note(tx, id, judged).await?;
+    }
     can_be_asked(tx, sender, contract, known.as_ref()).await?;
     Ok(id)
 }
@@ -449,6 +462,9 @@ pub struct IncomingTold {
     /// Someone gave it up, or what it held was erased before its error was corrected:
     /// nothing will ever be done with it.
     pub abandoned: bool,
+    /// It has something about people, or something that its contract does not describe:
+    /// what becomes of it, and when.
+    pub retention: Option<RetentionTold>,
 }
 
 /// What can be asked for among the messages.

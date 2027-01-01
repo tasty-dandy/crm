@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useContext, useId, useState } from "react";
+import { Fragment, type ReactNode, useContext, useId, useState } from "react";
 import { Link, NavLink, useParams, useSearchParams } from "react-router";
 import type { Author } from "../api/types/Author.ts";
 import type { EventObject } from "../api/types/EventObject.ts";
@@ -8,6 +8,8 @@ import type { IncomingSource } from "../api/types/IncomingSource.ts";
 import type { IncomingTold } from "../api/types/IncomingTold.ts";
 import type { JournalDetail } from "../api/types/JournalDetail.ts";
 import type { JournalEvent } from "../api/types/JournalEvent.ts";
+import type { PersonalTold } from "../api/types/PersonalTold.ts";
+import type { RetentionTold } from "../api/types/RetentionTold.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { SentEvent } from "../api/types/SentEvent.ts";
 import { ApiError } from "../api/error.ts";
@@ -19,9 +21,9 @@ import { servicePage } from "../modules/webhooks/queries.ts";
 import { useSchemas } from "../modules/schemas/queries.ts";
 import { valueText } from "../modules/schemas/values.ts";
 import { BackLink, Button, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
-import { calendarDate, moment, timeOf, wholeDayOf } from "../ui/format.ts";
+import { calendarDate, dayOf, moment, timeOf, wholeDayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { number } from "../i18n/words.ts";
+import { capital, number } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
 import { BLOCKAGES, useBlockageSummary } from "./blockages.ts";
 import { whenOf } from "./outcomes.ts";
@@ -46,6 +48,10 @@ const INCOMING_FILTERS = {
   methode: "method",
   avertissement: "warned",
 } as const;
+/** The same for what is about people: its values in the address, and on the server. */
+const PERSONAL = "rgpd";
+const PERSONAL_FILTERS = { tous: "personal", "a-traiter": "waiting", bientot: "expiring" } as const;
+const EXPIRING = `reglages/evenements?${new URLSearchParams({ objet: INCOMING, [PERSONAL]: "bientot", periode: ALWAYS })}`;
 
 export function useEventCatalogue() {
   const { tenant, api } = useTenant();
@@ -80,6 +86,14 @@ export function EventViews({ children }: { children: ReactNode }) {
           {t.coming.tab}
         </NavLink>
       </nav>
+      {blocked && blocked.expiring_at && (
+        <p className="banner warm">
+          <span>
+            {t.journal.retention.warning(blocked.expiring, dayOf(blocked.expiring_at))}{" "}
+            <Link to={path(EXPIRING)}>{t.journal.retention.see}</Link>
+          </span>
+        </p>
+      )}
       {children}
     </>
   );
@@ -106,12 +120,14 @@ function Events() {
   const period = asked === ALWAYS || PERIODS.includes(asked) ? asked : USUAL;
   const query = new URLSearchParams({ limit: String(PAGE) });
   const ofMessages = Object.entries(INCOMING_FILTERS);
+  const personal = PERSONAL_FILTERS[params.get(PERSONAL) as keyof typeof PERSONAL_FILTERS];
   const messages =
-    params.get("objet") === INCOMING || ofMessages.some(([name]) => params.has(name));
+    params.get("objet") === INCOMING || personal !== undefined || ofMessages.some(([name]) => params.has(name));
   for (const [name, server] of [...Object.entries(FILTERS), ...ofMessages]) {
     const value = params.get(name);
     if (value) query.set(server, value);
   }
+  if (personal) query.set(personal, "true");
   if (period !== ALWAYS) query.set("days", period);
   const events = useInfiniteQuery({
     queryKey: [tenant.id, "events", query.toString()],
@@ -153,6 +169,7 @@ function Events() {
       }
       if (name === "objet" && value !== INCOMING) {
         for (const [filter] of ofMessages) current.delete(filter);
+        current.delete(PERSONAL);
       }
       return current;
     });
@@ -245,6 +262,11 @@ function Events() {
               known(sources.map(({ method }) => method)),
             )}
             {select("avertissement", t.journal.warned, t.journal.anyWarned, [["true", t.journal.onlyWarned]])}
+            {select(PERSONAL, t.journal.retention.filter, t.journal.retention.any, [
+              ["tous", t.journal.retention.all],
+              ["a-traiter", t.journal.retention.waiting],
+              ["bientot", t.journal.retention.expiring],
+            ])}
           </>
         )}
       </search>
@@ -300,6 +322,47 @@ function State({ of }: { of: Handling | null }) {
 const isMoving = ({ incoming, waits_for }: JournalEvent) =>
   Boolean(incoming && (incoming.identifying || (incoming.processing && !waits_for)));
 
+/** « sera anonymisé le 12 mars », or what was done, and when. */
+function fateOf({ due_at, action, done, done_at }: RetentionTold): string {
+  const texts = t.journal.retention;
+  return done && done_at ? texts.done[done](dayOf(done_at)) : texts.will[action](dayOf(due_at));
+}
+
+/** What is about people in a message, and what becomes of it. */
+function PersonalData({ retention, personal }: { retention: RetentionTold; personal: PersonalTold }) {
+  const texts = t.journal.retention;
+  const { marked, undescribed, whole } = personal;
+  const names = (title: string, all: string[]) =>
+    all.length > 0 && (
+      <li>
+        {title}
+        {t.common.colon}
+        {all.map((name, index) => (
+          <Fragment key={name}>
+            {index > 0 && ", "}
+            <code>{name}</code>
+          </Fragment>
+        ))}
+      </li>
+    );
+  return (
+    <section>
+      <h3>{texts.title}</h3>
+      <ul>
+        <li>
+          <strong>{capital(fateOf(retention))}</strong>
+        </li>
+        {names(texts.marked, marked)}
+        {names(texts.undescribed, undescribed)}
+        {whole && <li>{texts.whole}</li>}
+        {!retention.done && !whole && marked.length + undescribed.length === 0 && <li>{texts.nothing}</li>}
+        {retention.done && <li>{texts.untouched}</li>}
+      </ul>
+      {retention.soon && <p className="banner warm">{texts.soon}</p>}
+    </section>
+  );
+}
+
 /** What kind of data it is, and whether it can be used. */
 function MessageTags({ event: { incoming: told, waits_for: blocking } }: { event: JournalEvent }) {
   if (!told) return null;
@@ -322,6 +385,13 @@ function MessageTags({ event: { incoming: told, waits_for: blocking } }: { event
         <>
           {" "}
           <span className="chip prospect">{t.journal.warned}</span>
+        </>
+      )}
+      {told.retention && (
+        <>
+          {" "}
+          <span className="chip to-change">{t.webhooks.personal}</span>{" "}
+          <span className="muted">{fateOf(told.retention)}</span>
         </>
       )}
     </>
@@ -546,6 +616,9 @@ function Message({
         <p>
           <Link to={path(`${BLOCKAGES}/${event.id}`)}>{t.blockages.see}</Link>
         </p>
+      )}
+      {told.retention && event.personal && (
+        <PersonalData retention={told.retention} personal={event.personal} />
       )}
       {told.contract_version && (
         <section>

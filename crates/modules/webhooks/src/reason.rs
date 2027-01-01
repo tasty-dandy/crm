@@ -1,6 +1,9 @@
+use crm_kernel::events::MessagesTouched;
 use crm_kernel::uses::Usage;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use crate::retention::Above;
 
 /// Why this module refuses something, besides [`crm_kernel::Reason`],
 /// [`crm_openapi::Reason`] and [`crm_kernel::services::ServiceFailure`].
@@ -63,6 +66,30 @@ pub enum Reason {
     },
     /// Another service has this key, or had it: it is never given again.
     SenderTaken,
+    /// For how many days the messages can be kept.
+    RetentionDays {
+        min: i32,
+        max: i32,
+    },
+    /// The tenant does not let its services keep their messages so long.
+    RetentionTooLong {
+        max: i32,
+    },
+    /// The same, for settings that come from elsewhere.
+    RetentionTooLongFor {
+        service: String,
+        max: i32,
+    },
+    /// Messages already received are concerned: whoever asks says again that they want it.
+    RetentionConfirm {
+        messages: MessagesTouched,
+    },
+    /// Those services keep their messages longer: they are brought to the maximum once
+    /// whoever asks says so again. `messages`: nothing in a copy.
+    RetentionAbove {
+        services: Vec<Above>,
+        messages: Option<MessagesTouched>,
+    },
     /// Not the name of an HTTP header.
     HeaderFormat,
     /// Anyone could guess such a secret.

@@ -194,7 +194,15 @@ async fn a_message_becomes_an_event(pool: PgPool) {
         "identifying": false, "identifier_personal": false,
         // No transaction does anything with it.
         "processing": false, "processed": false, "abandoned": false, "warned": false });
-    assert_eq!(shown["incoming"], told);
+    let about = |shown: &Value| {
+        let mut incoming = shown["incoming"].clone();
+        let retention = incoming.as_object_mut().unwrap().remove("retention");
+        (incoming, retention.unwrap())
+    };
+    // The contract does not describe all of it.
+    let (incoming, retention) = about(&shown);
+    assert_eq!(incoming, told);
+    assert_eq!(retention["action"], "anonymise");
 
     // All that came, and what the CRM adds instead of what the sender wrote there.
     let held = &shown["received"];
@@ -254,7 +262,7 @@ async fn a_message_becomes_an_event(pool: PgPool) {
         .unwrap();
     let shown = event(&recette, &kept).await;
     assert_eq!(shown["received"], Value::Null);
-    assert_eq!(shown["incoming"], told);
+    assert_eq!(about(&shown), (told, retention));
 }
 
 /// Whatever listens, by its kinds or by choosing.

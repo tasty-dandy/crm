@@ -81,6 +81,7 @@ const journal: Texts["journal"] = {
     unchecked: "Il contratto è troppo complesso per verificare questo messaggio.",
     not_exposed: (method) => `Il servizio non espone più il metodo «${method}».`,
     service_gone: "Il servizio webhook di questo messaggio non esiste più.",
+    expired: "Questo messaggio è stato anonimizzato o cancellato prima di essere elaborato.",
     identifier_empty: "L'identificativo calcolato è vuoto.",
     identifier_not_simple: "L'identificativo calcolato non è né un testo, né un numero, né un elenco di valori semplici.",
     identifier_too_long: (max) => `L'identificativo calcolato supera i ${number(max)} caratteri.`,
@@ -132,9 +133,39 @@ const journal: Texts["journal"] = {
     no_parent: "nessuna scheda a cui collegare queste righe.",
     several_parents: "più schede potrebbero ricevere queste righe.",
     refused: (field, why) => field ? `campo «${field}». ${why}` : why,
+    forgotten: "il motivo poteva contenere dati del messaggio: è stato cancellato con essi.",
     unsaved: "il database rifiuta questi valori.",
     check: (message, cut) => message === null ? "un controllo dello script non è riuscito." : `${message}${cut ? "… (testo tagliato)" : ""}`,
   },
+  /** What becomes of what a message has about people. */
+  retention: {
+    will: {
+      anonymise: (day: string) => `sarà anonimizzato il ${day}`,
+      erase: (day: string) => `sarà cancellato il ${day}`,
+    },
+    done: {
+      anonymised: (when: string) => `Anonimizzato il ${when}`,
+      erased: (when: string) => `Cancellato il ${when}`,
+    },
+    title: "Dati personali",
+    marked: "Proprietà contrassegnate GDPR",
+    undescribed: "Campi che il contratto non descrive",
+    whole: "Il contratto non descrive questo messaggio: tutto il suo contenuto è trattato come personale.",
+    nothing: "Questo messaggio non contiene nessuna delle proprietà contrassegnate.",
+    untouched: "Le schede create da questo messaggio non sono cambiate.",
+    soon: "Questo messaggio è in errore. Sarà abbandonato in quella data: lo corregga e lo rielabori prima.",
+    filter: "GDPR",
+    any: "GDPR o no",
+    all: "GDPR",
+    waiting: "GDPR, ancora da trattare",
+    expiring: "GDPR, in errore e presto abbandonati",
+    warning: (count: number, day: string) =>
+      count === 1
+        ? `1 messaggio in errore sarà abbandonato il ${day}: i suoi dati personali saranno anonimizzati o cancellati.`
+        : `${number(count)} messaggi in errore saranno presto abbandonati, il primo il ${day}: i loro dati personali saranno anonimizzati o cancellati.`,
+    see: "Vedere questi messaggi",
+  },
+
   lastMessage: "Ultimo messaggio ricevuto",
   noMessage: "Non è ancora stato ricevuto alcun messaggio senza errori.",
 };
