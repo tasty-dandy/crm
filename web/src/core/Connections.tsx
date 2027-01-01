@@ -36,10 +36,13 @@ const LOOKS: Record<ConnectionState, string> = {
 
 /** What became of it, and because of whom. */
 export function StateChip({
-  connection: { state, cut_by },
+  connection: { state, cut_by, blocked },
 }: {
-  connection: Pick<Connection, "state" | "cut_by">;
+  connection: Pick<Connection, "state" | "cut_by" | "blocked">;
 }) {
+  if (state === "active" && blocked) {
+    return <span className="chip to-change">{t.connections.blocked}</span>;
+  }
   const chip = <span className={`chip ${LOOKS[state]}`}>{t.access.states[state]}</span>;
   if (!cut_by) return chip;
   return (

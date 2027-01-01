@@ -13,6 +13,7 @@ use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use crate::auth::Calls;
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
@@ -55,6 +56,7 @@ struct Inner {
     rooms: Mutex<HashMap<Uuid, Arc<Room>>>,
     /// Most connections to one server.
     connections: u32,
+    calls: Calls,
     looks: Arc<Looks>,
     creations: Semaphore,
     backups: PathBuf,
@@ -148,6 +150,7 @@ impl Db {
         secret_key: Option<SecretKey>,
         backups: PathBuf,
         connections: u32,
+        calls: Calls,
         scripts: Arc<Runner>,
         content: Content,
     ) -> Self {
@@ -158,6 +161,7 @@ impl Db {
             tenants: Mutex::default(),
             rooms: Mutex::default(),
             connections,
+            calls,
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
             backups,
@@ -168,6 +172,11 @@ impl Db {
     /// The system database, without any tenant.
     pub(crate) fn system(&self) -> &PgPool {
         &self.0.system
+    }
+
+    /// Those that the connections of the tenants make.
+    pub(crate) fn calls(&self) -> &Calls {
+        &self.0.calls
     }
 
     /// What encrypts the passwords of the other servers.

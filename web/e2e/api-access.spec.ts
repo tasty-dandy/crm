@@ -303,3 +303,47 @@ test("the owner sees who cut a key off", async ({ page, company }) => {
     "par Claire Morvan",
   );
 });
+
+test("a program that calls too much is refused for a minute", async ({ page, company, request }) => {
+  const claire = await company.admin();
+  const input = { name: "Lecture", permissions: ["accounts.read"] };
+  const profile = await claire.api("POST", "/access-profiles", input);
+  const made = await claire.api<{ key: string }>("POST", "/connections", {
+    name: "Site web",
+    access_profile_id: profile.id,
+    end: "never",
+  });
+  const limit = page.getByLabel("Appels par minute, pour chaque connexion");
+  const save = page.getByRole("button", { name: "Enregistrer" });
+
+  await claire.open(page, "reglages/connexions-api");
+  await expect(limit).toHaveValue("120");
+  for (const wrong of ["", "0", "601"]) {
+    await limit.fill(wrong);
+    await save.click();
+    await expect(page.getByText("Entre 1 et 600.")).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Annuler" }).click();
+  await expect(limit).toHaveValue("120");
+  await expect(page.getByText("Entre 1 et 600.")).toHaveCount(0);
+  await limit.fill("1");
+  await save.click();
+  await expect(page.getByText("Seuil enregistré.")).toBeVisible();
+
+  const headers = { Authorization: `Bearer ${made.key}` };
+  expect((await request.get("/api/accounts", { headers })).status()).toBe(200);
+  const refused = await request.get("/api/accounts", { headers });
+  expect(refused.status()).toBe(429);
+  expect(Number(refused.headers()["retry-after"])).toBeGreaterThan(0);
+  const line = page.getByRole("row").filter({ hasText: "Site web" });
+  await expect(async () => {
+    await page.reload();
+    await expect(line).toContainText("Seuil atteint", { timeout: 1000 });
+  }).toPass();
+  await expect(limit).toHaveValue("1");
+  await page.getByRole("link", { name: "Site web" }).click();
+  await expect(page.getByText("Le seuil a été dépassé aujourd'hui : 1 appel refusé")).toBeVisible();
+  // People on screen never wait.
+  await page.getByRole("link", { name: "Comptes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Comptes", exact: true })).toBeVisible();
+});

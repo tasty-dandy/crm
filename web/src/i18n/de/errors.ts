@@ -19,6 +19,7 @@ export const failures: FailureTexts = {
   unauthorized: "Ihre Sitzung ist beendet. Melden Sie sich erneut an.",
   forbidden: "Dazu sind Sie nicht berechtigt.",
   too_many_attempts: "Zu viele Versuche. Warten Sie einige Minuten und versuchen Sie es erneut.",
+  too_many_calls: "Zu viele Aufrufe in einer Minute. Warten Sie einen Moment und versuchen Sie es erneut.",
   identity_provider: "Der Anmeldedienst hat nicht wie erwartet geantwortet. Versuchen Sie es erneut.",
   not_found: "Nicht gefunden. Der Eintrag wurde vielleicht gelöscht.",
   invalid: "Dieser Wert wird nicht akzeptiert.",

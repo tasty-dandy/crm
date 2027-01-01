@@ -8,6 +8,7 @@
 
 mod access;
 mod access_profiles;
+mod calls;
 mod client_address;
 mod connections;
 mod customer_admins;
@@ -38,6 +39,7 @@ mod tenant_database;
 pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
 pub(crate) use access_profiles::PERMISSIONS;
+pub(crate) use calls::Calls;
 pub use client_address::{ClientAddress, with_client_address};
 pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;

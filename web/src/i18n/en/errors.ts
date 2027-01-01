@@ -19,6 +19,7 @@ export const failures: FailureTexts = {
   unauthorized: "Your session has ended. Sign in again.",
   forbidden: "You are not allowed to do this.",
   too_many_attempts: "Too many attempts. Wait a few minutes, then try again.",
+  too_many_calls: "Too many calls in one minute. Wait a moment, then try again.",
   identity_provider: "The sign-in service did not answer as expected. Try again.",
   not_found: "Not found. This item may have been deleted.",
   invalid: "This value is not accepted.",

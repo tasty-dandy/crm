@@ -8,7 +8,7 @@ use crm_scripts::Runner;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::auth::{self, Oidc};
+use crate::auth::{self, Calls, Oidc};
 use crate::conditions::{Asked, Condition};
 use crate::db::Content;
 use crate::environments::Settings;
@@ -568,6 +568,7 @@ pub struct Registry {
     listeners: Vec<Arc<dyn Listener>>,
     backups: PathBuf,
     connections: u32,
+    calls: u32,
     scripts: Arc<Runner>,
 }
 
@@ -671,6 +672,7 @@ impl Registry {
             listeners,
             backups: std::env::temp_dir().join("crm-backups"),
             connections: 50,
+            calls: 600,
             scripts: Arc::default(),
         })
     }
@@ -686,6 +688,12 @@ impl Registry {
     /// that make, copy or measure a database, a few at most, come on top.
     pub fn with_connections(mut self, most: u32) -> Self {
         self.connections = most;
+        self
+    }
+
+    /// Most calls in a minute that a tenant may allow to each API connection.
+    pub fn with_calls(mut self, most: u32) -> Self {
+        self.calls = most;
         self
     }
 
@@ -748,6 +756,7 @@ impl Registry {
             secret_key,
             self.backups.clone(),
             self.connections,
+            Calls::new(self.calls),
             self.scripts.clone(),
             Content {
                 settings: Settings::new(self.modules.clone()),

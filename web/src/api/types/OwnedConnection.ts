@@ -21,4 +21,8 @@ last_used_at: string | null,
 /**
  * Name of who cut it off, if this is known.
  */
-cut_by: string | null, };
+cut_by: string | null, 
+/**
+ * It made too many calls: they are refused until the end of the minute.
+ */
+blocked: boolean, };

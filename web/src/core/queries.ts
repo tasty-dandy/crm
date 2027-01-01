@@ -2,6 +2,7 @@ import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanst
 import { request } from "../api/client.ts";
 import type { AccessProfiles } from "../api/types/AccessProfiles.ts";
 import type { Connection } from "../api/types/Connection.ts";
+import type { ApiLimit } from "../api/types/ApiLimit.ts";
 import type { ConnectionDetail } from "../api/types/ConnectionDetail.ts";
 import type { ConnectionPage } from "../api/types/ConnectionPage.ts";
 import type { Grant } from "../api/types/Grant.ts";
@@ -87,6 +88,9 @@ export function useConnections() {
   });
 }
 
+/** One that makes too many calls is blocked, then goes on: seen without reloading. */
+const HALF_A_MINUTE = 30_000;
+
 /** Those of everyone, for whoever manages them. */
 export function useCompanyConnections(query: string) {
   const { tenant, api } = useTenant();
@@ -94,6 +98,7 @@ export function useCompanyConnections(query: string) {
     queryKey: [tenant.id, "connections", "all", query],
     queryFn: () => api<ConnectionPage>("GET", `/connections/all?${query}`),
     placeholderData: keepPreviousData,
+    refetchInterval: HALF_A_MINUTE,
   });
 }
 
@@ -102,6 +107,16 @@ export function useConnection(id: string) {
   return useQuery({
     queryKey: [tenant.id, "connections", "one", id],
     queryFn: () => api<ConnectionDetail>("GET", `/connections/${encodeURIComponent(id)}`),
+    refetchInterval: HALF_A_MINUTE,
+  });
+}
+
+/** How many calls each connection may make in a minute. */
+export function useApiLimit() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "connections", "limit"],
+    queryFn: () => api<ApiLimit>("GET", "/connections/limit"),
   });
 }
 
