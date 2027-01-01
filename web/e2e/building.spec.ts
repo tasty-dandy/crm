@@ -154,6 +154,36 @@ test("une adresse ouverte juste après la création d'un widget se charge", asyn
   await expect(page.getByRole("heading", { name: "Comptes", exact: true })).toBeVisible(SLOW);
 });
 
+test("les étapes d'un widget créé sont quittées avant que la liste le montre", async ({ company, page }) => {
+  const claire = await company.admin();
+  await claire.open(page, "objets/widgets/nouveau");
+  await pick(page, "Chiffre");
+  const place = () => page.evaluate(() => (history.state as { idx: number }).idx);
+  const first = await place();
+  await press(grid(page), "Continuer");
+  await pick(page, "Contact");
+  await press(grid(page), "Continuer");
+  await line(page, "Nom").fill("Effectif");
+  await line(page, "Nom en anglais").fill("Headcount");
+  await line(page, "Valeur").selectOption("Nombre de fiches");
+  expect(await place()).toBe(first + 2);
+  // Meanwhile the editor is still there: from now on, going back over its steps
+  // would cancel an address that someone opens.
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/api\/guards/, async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await press(grid(page), "Créer le widget");
+  await expect(its(page).getByRole("link", { name: "Effectif", exact: true })).toBeVisible(SLOW);
+  expect(await place()).toBe(first);
+  await expect(line(page, "Nom")).toHaveValue("Effectif");
+  answer();
+  await expect(page).toHaveURL(/\/objets\/widgets\/[0-9a-f-]{36}$/, SLOW);
+  expect(await place()).toBe(first);
+});
+
 test("un widget se règle, et le journal le raconte", async ({ company, page }) => {
   const { claire } = await simple(company, page);
   const port = await claire.account("Brasserie du Port");

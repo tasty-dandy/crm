@@ -576,9 +576,16 @@ const listen = (listener: () => void) => {
 /** For what is outside of the page, and would take away what is being typed there. */
 export const useAnyUnsaved = () => useSyncExternalStore(listen, () => typed.size > 0);
 
-interface LeaveOptions extends NavigateOptions {
-  /** How many steps of what is made are left behind: going back never leads to them again. */
-  steps?: number;
+/**
+ * Once the browser is back on the first step of what was made. Listened to from the start: the
+ * listeners of the window are called in their order, and the router would show that step.
+ */
+let backOnFirst: (() => void) | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    backOnFirst?.();
+    backOnFirst = null;
+  });
 }
 
 export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: LeavingTexts = {}) {
@@ -586,11 +593,15 @@ export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: Leavi
   const leaving = useRef(false);
   /** Saved, and another address is already loading. */
   const unloading = useRef(false);
+  /** Until the steps of what was made are left behind. */
+  const steppingBack = useRef<Promise<void> | null>(null);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
   const running = useIsMutating();
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+  const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
+    // The page stays where it is.
+    if (steppingBack.current && historyAction === "POP") return false;
     const samePage = currentLocation.pathname === nextLocation.pathname;
     if (samePage && stepOf(currentLocation) === stepOf(nextLocation)) return false;
     if (changed && !released.current) return true;
@@ -674,21 +685,40 @@ export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: Leavi
   );
   return {
     dialog,
-    release: () => {
+    /**
+     * `steps`: how many of them are left behind, for what is made in several ones. Going back
+     * never leads to them again. It is done at once, before anything shows what was made:
+     * afterwards, it would cancel the address that someone opens then.
+     */
+    release: (steps = 0) => {
       released.current = true;
       // Asked to leave before the answer came: nothing is lost any more.
       proceed();
+      if (steps === 0 || leaving.current || unloading.current) return;
+      const here = window.location.pathname + window.location.search;
+      const { key, usr } = window.history.state as { key?: string; usr?: unknown };
+      steppingBack.current = new Promise((done) => {
+        // The page stays as it is, in the place of that step.
+        backOnFirst = () => {
+          window.history.replaceState({ ...window.history.state, key, usr }, "", here);
+          // Once the router knows it too.
+          setTimeout(() => {
+            steppingBack.current = null;
+            done();
+          });
+        };
+        void navigate(-steps);
+      });
     },
     kept: () => {
       if (saving) proceed();
     },
-    leave: (to: string, { steps = 0, ...options }: LeaveOptions = {}) => {
-      if (leaving.current) return;
-      const go = () => void navigate(to, options);
-      // Going back in the history would cancel the address that is loading.
-      if (steps === 0 || unloading.current) return go();
-      window.addEventListener("popstate", go, { once: true });
-      void navigate(-steps);
+    leave: (to: string, options: NavigateOptions = {}) => {
+      const go = () => {
+        if (!leaving.current) void navigate(to, options);
+      };
+      if (steppingBack.current) void steppingBack.current.then(go);
+      else go();
     },
   };
 }
