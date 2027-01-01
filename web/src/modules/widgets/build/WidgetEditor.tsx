@@ -180,10 +180,7 @@ function Editing({
   /** `null` when it was not made in steps. */
   const [start] = useState(() => resumed?.start ?? (state as Started | null)?.start ?? null);
   /** To leave them all behind. */
-  const leaving = () => ({
-    replace: true,
-    steps: start === null ? 0 : Math.max(0, placeInHistory() - start),
-  });
+  const stepsBehind = () => (start === null ? 0 : Math.max(0, placeInHistory() - start));
   const [asked, setAsked] = useState(false);
   const [naming, setNaming] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; from: Element | null } | null>(null);
@@ -266,16 +263,16 @@ function Editing({
           }),
     {
       onSaved: () => {
-        if (trip || !widget) unsaved.release();
+        if (trip || !widget) unsaved.release(stepsBehind());
       },
       onDone: (saved) => {
         if (trip) {
           const state: Made = widget ? {} : { widget: saved.key };
-          return unsaved.leave(path(trip.back), { ...leaving(), state });
+          return unsaved.leave(path(trip.back), { replace: true, state });
         }
         if (!widget) {
           const state: Arrival = { made: true };
-          return unsaved.leave(path(widgetPath(saved.id)), { ...leaving(), state });
+          return unsaved.leave(path(widgetPath(saved.id)), { replace: true, state });
         }
         shows(saved, t.building.saved);
       },
