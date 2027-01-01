@@ -180,6 +180,9 @@ mod tests {
     fn a_record_is_only_read_where_it_can_be() {
         let script = r#"record("account", $.account)"#;
         assert!(read(script, &records::KNOWN).is_ok());
+        // What is in it is read by its name.
+        let named = r#"{ "a:": record("account", $.account), "b": a:$.folder }"#;
+        assert!(read(named, &records::KNOWN).is_ok());
         assert!(read(script, FunctionRegistry::builtin()).is_err());
         for script in [
             "record($.type, $.account)",

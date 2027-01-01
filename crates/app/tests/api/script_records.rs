@@ -118,18 +118,18 @@ async fn given(client: &Client, script: &str, data: &Value) -> Value {
     client.ok("POST", "/running", asked).await
 }
 
-const FOLDER: &str = r#"{ "folder": record("account", $.account).folder }"#;
+const FOLDER: &str = r#"{ "a:": record("account", $.account), "folder": a:$.folder }"#;
 
 #[sqlx::test(migrations = false)]
 async fn a_script_reads_a_record_by_its_id(pool: PgPool) {
     let (_db, norelia, recette) = support(&pool).await;
+    close(&recette).await;
     let parent = crate::workflow_actions::account(&recette, "Groupe ACME", Some("D-1")).await;
     let acme = json!({ "name": "ACME", "status": "customer", "parent_id": parent,
                        "extended": { "folder": "D-7" } });
     let acme = recette.ok("POST", "/accounts", acme).await;
     let ticket = json!({ "name": "Panne", "extended": { "folder": "D-9", "account": acme["id"] } });
     let ticket = recette.ok("POST", TICKETS, ticket).await;
-    close(&recette).await;
 
     // From a ticket to its account, then to the one above it.
     let script = r#"{
@@ -187,9 +187,8 @@ async fn a_script_reads_a_record_by_its_id(pool: PgPool) {
     nothing(&recette, all, acme["id"].clone()).await;
 
     // Too many of them: the script is stopped. The same one is only read once.
-    let each = |key: &str| {
-        format!(r#"[ {{ "$source": range(0, 60), "a": record("account", {key}).name }} ]"#)
-    };
+    let each =
+        |key: &str| format!(r#"[ {{ "$source": range(0, 60), "a": record("account", {key}) }} ]"#);
     let found = given(&recette, &each("string($)"), &Value::Null).await;
     assert_eq!(found, json!({ "too_many": crm_scripts::MAX_RECORDS }));
     let same = given(&recette, &each("\"x\""), &Value::Null).await;
@@ -228,6 +227,6 @@ async fn a_script_only_reads_what_its_module_needs(pool: PgPool) {
     let item = json!({ "name": "Vis", "extended": { "place": "B12" } });
     close(&recette).await;
     let item = recette.ok("POST", "/records/stock/item", item).await;
-    let place = r#"record("m_stock:item", $.id).place"#;
-    assert_eq!(given(&recette, place, &item).await, "B12");
+    let place = r#"{ "i:": record("m_stock:item", $.id), "place": i:$.place }"#;
+    assert_eq!(given(&recette, place, &item).await["place"], "B12");
 }

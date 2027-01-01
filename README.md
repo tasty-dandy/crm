@@ -928,7 +928,7 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 
 **Lire une fiche par sa clé** (`records.rs`, dans `crm-scripts` et dans le module des services)
 
-`record("account", $.account)` rend la fiche, avec ses champs, ses propriétés et son `id`, tous au même niveau. On peut enchaîner : `{ "a:": record("account", $.account), "groupe": record("account", a:$.parent_id).name }`.
+`record("account", $.account)` rend la fiche, avec ses champs, ses propriétés et son `id`, tous au même niveau. On la range dans une variable pour lire ses champs, et on peut enchaîner : `{ "a:": record("account", $.account), "g:": record("account", a:$.parent_id), "groupe": g:$.name }`.
 
 - **Seul un script lancé par `run_with` a cette fonction**, avec `reads_records` pour le vérifier. Les autres ne la connaissent pas : l'identifiant d'un message et les transactions ne lisent que leur message.
 - **Le processus du script n'ouvre toujours rien.** Il écrit la fiche qu'il veut sur sa sortie et attend. Le CRM la lit, avec les droits de la personne pour qui le script tourne, et la lui donne. Chaque lecture a sa propre transaction, très courte.
