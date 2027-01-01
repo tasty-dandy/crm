@@ -16,6 +16,10 @@ count: number, held: Held,
  */
 can_keep: boolean, 
 /**
+ * Not for what records have and never lose.
+ */
+can_erase: boolean, 
+/**
  * It was, and someone wants it gone for good.
  */
 archived: boolean, 

@@ -5,7 +5,7 @@
 use crm_kernel::culture::Names;
 use crm_kernel::records::{self, EXTENDED, RecordType, Values};
 use crm_kernel::{Error, IN_CHARGE, Permission, Result, TenantTx};
-use crm_schemas::{Definition, property_key, record_fields, record_values};
+use crm_schemas::{Definition, property_key, record_fields, record_values, specialization_key};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -204,6 +204,7 @@ impl Within {
         };
         let one = |key: &str| Map::from_iter([(key.to_owned(), value.clone())]);
         let values = match property_key(&field) {
+            None if specialization_key(&field).is_some() => record_values(&one(&field)),
             None => one(&field),
             Some(key) => {
                 let kind = self.field.as_ref().map(|field| field.kind);

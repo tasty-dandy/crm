@@ -30,7 +30,7 @@ async fn begin(
     table: &str,
 ) -> Result<(TenantTx, Place)> {
     let mut tx = db.begin(ctx, Permission::Member).await?;
-    let place = store::find(&mut tx, tables, table).await?;
+    let place = store::with_lines(&mut tx, tables, table).await?;
     ctx.require(place.assignment.read)?;
     Ok((tx, place))
 }

@@ -140,6 +140,10 @@
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+.family-items li.under > * {
+  justify-content: flex-start;
+  padding-left: 26px;
+}
 .family-items li > a:hover {
   background: #fff;
 }

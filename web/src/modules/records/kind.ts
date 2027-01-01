@@ -1,5 +1,6 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
+import type { Specialization } from "../../api/types/Specialization.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { MenuItem } from "../../core/module.ts";
@@ -64,6 +65,8 @@ export interface AnyRecord {
   updated_at: string;
   archived_at: string | null;
   extended: Values;
+  /** What only some records of its object have. Of this one, even those that it does not. */
+  specializations?: Specialization[];
 }
 
 /** What is needed to put names on the data of a record. */
@@ -95,7 +98,7 @@ export const propertiesOf = (kind: RecordKind<string>, schemas: ExtendedSchema[]
   fieldsOf(targetOf(kind), schemas);
 
 /** Address of its records on the server, after `/api`. */
-export const apiOf = ({ name, made }: RecordKind<string>) => `/${made?.api ?? name}`;
+export const apiOf = ({ name, made }: Pick<RecordKind<string>, "name" | "made">) => `/${made?.api ?? name}`;
 /** Name of its properties in the schemas. */
 export const targetOf = ({ name, made }: RecordKind<string>) => made?.table ?? name;
 /** Several of them, at the top of their list. */

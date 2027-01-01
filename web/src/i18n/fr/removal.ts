@@ -41,6 +41,7 @@ export default {
   contains: (held: string) => `La production contient ${held} : que faire ?`,
   archiveHelp: "Il disparaît des écrans. Les données restent et peuvent revenir.",
   eraseHelp: "Les données sont effacées. Une sauvegarde est faite juste avant.",
+  neverErased: "Des fiches ont des informations dedans : elles sont gardées. Vous pouvez seulement l'archiver.",
   alreadyArchived:
     "Il est déjà archivé. Pour le garder, rétablissez-le dans l'environnement de test, ou abandonnez ce changement.",
   comesBack: (held: string) =>

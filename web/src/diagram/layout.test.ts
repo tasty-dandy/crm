@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { anchored, framed, GRID, heightOf, positionsOf, sidesOf, startOf, WIDTH } from "./layout.ts";
+import { anchored, framed, GRID, heightOf, linesOf, positionsOf, sidesOf, startOf, WIDTH } from "./layout.ts";
 import type { DiagramLink, DiagramTable } from "./types.ts";
 
 const table = (key: string, column: "left" | "right", fields = 2): DiagramTable => ({
@@ -95,4 +95,9 @@ test("a table that is only passing goes below the others, that do not move", () 
   expect(start.get("deals")!.x).toBe(-160);
   expect(start.get("deals")!.y).toBeGreaterThan(bottom);
   expect(start.get("quotes")!.x).toBeGreaterThan(start.get("deals")!.x + WIDTH);
+});
+
+test("a text is cut between its words", () => {
+  expect(linesOf("si « Ticket matériel »", 12)).toEqual(["si « Ticket", "matériel »"]);
+  expect(linesOf("si « Raccordements »", 12)).toEqual(["si", "« Raccordements »"]);
 });

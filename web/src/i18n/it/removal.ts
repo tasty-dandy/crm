@@ -41,6 +41,7 @@ const removal: Texts["removal"] = {
   contains: (held) => `La produzione contiene ${held}: che cosa fare?`,
   archiveHelp: "Scompare dalle schermate. I dati restano e possono tornare.",
   eraseHelp: "I dati sono cancellati. Un backup è fatto subito prima.",
+  neverErased: "Alcune schede hanno informazioni al suo interno: vengono conservate. Può solo archiviarla.",
   alreadyArchived:
     "È già archiviato. Per conservarlo, lo ripristini nell'ambiente di prova o rinunci a questa modifica.",
   comesBack: (held) =>

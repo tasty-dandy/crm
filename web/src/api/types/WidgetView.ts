@@ -17,6 +17,10 @@ form: string | null,
  */
 object: string, 
 /**
+ * Key of the guard that they all meet, if there is one.
+ */
+guard: string | null, 
+/**
  * A click opens a record.
  */
 opens: boolean, 

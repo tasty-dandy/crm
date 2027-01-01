@@ -2,7 +2,7 @@
 
 use crm_kernel::views::{Line, Lines, Page, Part, Table as Shown};
 use crm_kernel::{Result, TenantTx, screens};
-use crm_schemas::{Table, columns};
+use crm_schemas::{LinkedKind, Table, columns};
 use uuid::Uuid;
 
 use crate::store;
@@ -20,6 +20,15 @@ pub async fn part(
     let place = store::find(tx, known, name).await?;
     let definition = place.table.definition(tx).await?;
     let columns = columns(tx, definition.as_ref(), &[]).await?;
+    let object = crm_schemas::linked_tables(tx, known).await?;
+    let own = object.into_iter().find(|own| own.table.target == name);
+    if own.is_some_and(|own| own.kind == LinkedKind::Specialization) {
+        // Whoever does not see the record does not see what it has there either.
+        let rows = store::all(tx, &place, id, None).await?;
+        let values = rows.into_iter().next().map(|row| row.extended);
+        let values = crm_schemas::named_values(&[], values.unwrap_or_default());
+        return Ok(Some(Part::Fields(columns, values)));
+    }
     let rows = store::all(tx, &place, id, None).await?;
     let total = i64::try_from(rows.len()).unwrap_or(i64::MAX);
     let lines = page.of(rows).into_iter().map(|row| Line {

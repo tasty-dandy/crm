@@ -24,6 +24,7 @@ mod source;
 mod store;
 
 use axum::Router;
+use crm_kernel::elements::Element;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -110,6 +111,10 @@ impl Module for Presets {
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(store::relying_on(tx, self.tables, setting))
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(store::elements(tx))
     }
 
     fn routes(&self) -> Router<Db> {

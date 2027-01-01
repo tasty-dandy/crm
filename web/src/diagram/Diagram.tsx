@@ -32,6 +32,8 @@ import {
 import {
   framed,
   heightOf,
+  linesOf,
+  NOTE,
   type Point,
   startOf,
   type Side,
@@ -720,16 +722,37 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
 
 function Link(props: EdgeProps<LinkEdge>) {
   const { id, data, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition } = props;
-  const [path] = data!.round
+  const [path, labelX, labelY] = data!.round
     ? getSmoothStepPath({ ...props, borderRadius: 10, offset: 24 })
     : getBezierPath(props);
+  const { note, dashed } = data!.link;
   const [start, end] = data!.link.ends;
   return (
     <>
-      <BaseEdge id={id} path={path} interactionWidth={24} />
+      <BaseEdge
+        id={id}
+        path={path}
+        interactionWidth={24}
+        {...(dashed && { className: "dg-dashed" })}
+      />
+      {note && <Note text={note} x={labelX} y={labelY} />}
       <End text={start} x={sourceX} y={sourceY} side={sourcePosition} below={sourceY > targetY} />
       <End text={end} x={targetX} y={targetY} side={targetPosition} below={targetY > sourceY} />
     </>
+  );
+}
+
+/** In the middle of a line, on several ones: two tables can be close to each other. */
+function Note({ text, x, y }: { text: string; x: number; y: number }) {
+  const lines = linesOf(text, NOTE);
+  return (
+    <text aria-hidden="true" className="dg-end" textAnchor="middle">
+      {lines.map((line, index) => (
+        <tspan key={index} x={x} y={y + 4 + (index - (lines.length - 1) / 2) * 15}>
+          {line}{" "}
+        </tspan>
+      ))}
+    </text>
   );
 }
 

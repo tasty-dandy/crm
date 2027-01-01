@@ -13,11 +13,16 @@ use uuid::Uuid;
 
 pub use crate::check::LISTED;
 use crate::component::Component;
+pub use crate::data::Wanted;
 use crate::data::{self, Data};
+pub use crate::model::Sort;
 pub use crate::model::{Block, RecordList};
 use crate::model::{Kept, Section};
 use crate::page::{self, ItemView, SectionView};
-use crate::{LAYOUTS, PAGES, check, forms, layout, pages};
+pub use crate::reports::{
+    NAMES as REPORTS_NAMES, Report, ReportIn, names_of, reports_in, seen as reports,
+};
+use crate::{LAYOUTS, PAGES, REPORTS, STANDARD, check, forms, layout, pages};
 
 /// A page in the menu, or a title that groups some.
 pub struct Entry {
@@ -201,7 +206,7 @@ pub async fn listed(tx: &mut TenantTx, screen: &ScreenType, key: &str) -> Result
     }
 }
 
-/// What a widget of the page of a record shows, as [`views::Table`]. `part`: some other
+/// What a widget of the page of a record shows, as [`views::Table`]. `wanted`: some other
 /// lines than those of the screen. `None` for a button.
 pub async fn table(
     tx: &mut TenantTx,
@@ -210,36 +215,120 @@ pub async fn table(
     screen: &ScreenType,
     key: &str,
     record: Option<Uuid>,
-    part: Option<views::Page>,
+    wanted: Wanted,
 ) -> Result<Option<Table>> {
     let components = forms::with_standard(tx, standard).await?;
-    let data = page::data_from(tx, ctx, &components, screen, key, record, part).await?;
+    let data = page::data_from(tx, ctx, &components, screen, key, record, wanted).await?;
     Ok(match data {
         Data::Rows {
             columns,
             rows,
             total,
+            ..
         } => {
             let columns = named(columns, &rows);
-            let lines = rows.into_iter().map(|row| Line {
-                id: row.id,
-                values: columns
-                    .iter()
-                    .map(|column| column.key.clone())
-                    .zip(row.values.0)
-                    .collect(),
-            });
             Some(Table {
                 object: None,
-                lines: Lines {
-                    lines: lines.collect(),
-                    total,
-                },
+                lines: lines(&columns, rows, total),
                 columns,
             })
         }
         Data::Steps { steps } => Some(steps_table(steps)),
         Data::Button { .. } => None,
+    })
+}
+
+fn lines(columns: &[views::Column], rows: Vec<data::Row>, total: i64) -> Lines {
+    let lines = rows.into_iter().map(|row| Line {
+        id: row.id,
+        values: columns
+            .iter()
+            .map(|column| column.key.clone())
+            .zip(row.values.0)
+            .collect(),
+    });
+    Lines {
+        lines: lines.collect(),
+        total,
+    }
+}
+
+/// A report for the programs: see [`crate::reports`].
+pub struct ReportTable {
+    /// Called after the information that each one tells: they keep their name when someone
+    /// puts them in another order.
+    pub columns: Vec<views::Column>,
+    pub lines: Lines,
+    /// What its records can be in the order of, the usual one first.
+    pub sorts: Vec<(Sort, Labels)>,
+}
+
+pub async fn report(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    key: &str,
+    wanted: Wanted,
+) -> Result<ReportTable> {
+    let screens = tx.screens().await?;
+    let screen = layout::screen(&screens, REPORTS)?;
+    let usual = page::widget_at(tx, screen, key).await?.definition.0.sort;
+    let data = page::data_from(tx, ctx, &STANDARD, screen, key, None, wanted).await?;
+    let Data::Rows {
+        columns,
+        rows,
+        total,
+        ..
+    } = data
+    else {
+        return Err(Error::NotFound);
+    };
+    let mut sorts: Vec<(Sort, Labels)> = Vec::new();
+    for column in &columns {
+        let Some(information) = &column.sort else {
+            continue;
+        };
+        for descending in [false, true] {
+            let sort = Sort {
+                information: information.clone(),
+                descending,
+            };
+            if sorts.iter().all(|(known, _)| *known != sort) {
+                sorts.push((sort, column.labels.clone().unwrap_or_default()));
+            }
+        }
+    }
+    if let Some(usual) = usual {
+        let known = sorts.iter().position(|(sort, _)| *sort == usual);
+        let first = match known {
+            Some(at) => sorts.remove(at),
+            None => {
+                let information = std::slice::from_ref(&usual.information);
+                let object = page::widget_at(tx, screen, key).await?.object;
+                let names = names_of(tx, &object, information).await?;
+                (usual, names.into_iter().next().unwrap_or_default())
+            }
+        };
+        sorts.insert(0, first);
+    }
+    let columns: Vec<_> = columns
+        .into_iter()
+        .map(|mut column| {
+            let several = column.information.is_some() && column.sort.is_none();
+            if let Some(information) = &column.information {
+                column.place.clone_from(information);
+            }
+            (column, several)
+        })
+        .collect();
+    let (columns, several): (Vec<_>, Vec<_>) = columns.into_iter().unzip();
+    let columns = named(columns, &[]).into_iter().zip(several);
+    let columns: Vec<_> = columns
+        .map(|(column, several)| if several { column.many() } else { column })
+        .collect();
+    Ok(ReportTable {
+        lines: lines(&columns, rows, total),
+        columns,
+        sorts,
     })
 }
 

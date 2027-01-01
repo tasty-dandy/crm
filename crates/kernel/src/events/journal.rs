@@ -25,7 +25,7 @@ use super::incoming::{
 };
 use super::retention::{self, PersonalTold, soon};
 use super::{occurrence, queues};
-use crate::culture::{Labels, Names};
+use crate::culture::{Labels, Language, Names};
 use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
 use crate::structure::{Block, MODULE};
@@ -120,6 +120,22 @@ struct Row {
 pub enum Title {
     Text(String),
     Labels(BTreeMap<String, String>),
+}
+
+impl Title {
+    /// The same for every language when nobody translated it.
+    pub(crate) fn labels(&self) -> Labels {
+        match self {
+            Self::Text(text) => Labels::in_every_language(text),
+            Self::Labels(labels) => {
+                let labels = labels.iter();
+                let labels = labels.filter_map(|(language, name)| {
+                    Some((Language::coded(language)?, name.clone()))
+                });
+                labels.collect()
+            }
+        }
+    }
 }
 
 /// An event of the journal. The names are missing when nothing declares it any
@@ -801,12 +817,20 @@ impl Journal {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
+        // Those of a copy are in its own base: they only start to change its settings here.
+        let in_copies: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT connection_id, connection_name FROM system.settings_batches
+             WHERE connection_id = ANY ($1) AND connection_name IS NOT NULL",
+        )
+        .bind(&ids)
+        .fetch_all(self.system.conn())
+        .await?;
         let names: Vec<(Uuid, String)> =
             sqlx::query_as("SELECT id, name FROM kernel.connections WHERE id = ANY ($1)")
                 .bind(ids)
                 .fetch_all(self.company.conn())
                 .await?;
-        Ok(names.into_iter().collect())
+        Ok(in_copies.into_iter().chain(names).collect())
     }
 
     /// The record that the error of a message is about.

@@ -115,6 +115,17 @@ pub struct Sort {
     pub descending: bool,
 }
 
+impl Sort {
+    /// As an address says it: a « - » puts the last ones first.
+    pub fn read(text: &str) -> Self {
+        let information = text.strip_prefix('-');
+        Self {
+            descending: information.is_some(),
+            information: information.unwrap_or(text).to_owned(),
+        }
+    }
+}
+
 /// What is in a place.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]

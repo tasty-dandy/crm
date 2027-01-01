@@ -35,7 +35,7 @@ export function useRecords<Page>(kind: Kind, query: string, enabled = true) {
 type Access = Pick<ReturnType<typeof useTenant>, "tenant" | "api">;
 
 export function recordQuery<Detail>(
-  kind: Kind,
+  kind: Pick<Kind, "name" | "made">,
   id: string,
   at: string | null,
   { tenant, api }: Access,
@@ -98,6 +98,9 @@ export function useRecordChange<Input, Output>(
   });
 }
 
+const given = <Input,>(input: Input | (() => Promise<Input>)) =>
+  typeof input === "function" ? (input as () => Promise<Input>)() : input;
+
 /**
  * Saves the fields of a record, on top of the version that was read. `as`: the button that
  * does it, when it is not « Edit ».
@@ -115,9 +118,18 @@ export function useSave<Input>(
   if (now && now !== edit) setEdit(now);
   return useRecordChange(
     kind,
-    async ({ version, input, as = edit }: { version: number; input: Input; as?: ScreenAction }) => {
+    async ({
+      version,
+      input,
+      as = edit,
+    }: {
+      version: number;
+      /** Or what makes it, when something must be asked first. */
+      input: Input | (() => Promise<Input>);
+      as?: ScreenAction;
+    }) => {
       if (!as) throw new ApiError(409, "conflict", null, { reason: "record_changed" });
-      const body = { version, [kind.made?.body ?? kind.one]: input };
+      const body = { version, [kind.made?.body ?? kind.one]: await given(input) };
       return perform(as, "PUT", `${apiOf(kind)}/${id}`, body);
     },
     onDone,

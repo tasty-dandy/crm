@@ -20,7 +20,7 @@ import {
   TextInput,
   useAnyUnsaved,
 } from "../ui/controls.tsx";
-import { moment } from "../ui/format.ts";
+import { started } from "./environments.ts";
 import { lookOf, placeOfSetting, titleIn, told } from "./events.ts";
 import { type ScreenModule, useTellingModules } from "./module.ts";
 import { useRefreshAccess } from "./queries.ts";
@@ -30,10 +30,13 @@ const BATCH = "/environments/batch";
 
 /** Starts changing the settings of this copy. */
 export function useOpenBatch(onSuccess?: () => void) {
-  const { api } = useTenant();
+  const { tenant, perform } = useTenant();
   const refresh = useRefreshAccess();
   return useAction({
-    mutationFn: () => api("POST", BATCH),
+    mutationFn: async () => {
+      // Without it, someone else has started meanwhile: the screen only has to know.
+      if (tenant.change_settings) await perform(tenant.change_settings, "POST", BATCH);
+    },
     ...(onSuccess && { onSuccess }),
     onSettled: refresh,
   });
@@ -153,6 +156,7 @@ export function Batch() {
 
 function Closed({ made, onStart }: { made: NewVersion | null; onStart: () => void }) {
   const texts = t.environments;
+  const { tenant } = useTenant();
   const open = useOpenBatch(onStart);
   return (
     <section className="card stack">
@@ -170,7 +174,7 @@ function Closed({ made, onStart }: { made: NewVersion | null; onStart: () => voi
       <ErrorNote error={open.error} />
       <div className="row">
         <Button primary={!made} writes busy={open.isPending} onClick={() => open.mutate()}>
-          {made ? texts.changeMore : texts.changeSettings}
+          {made || !tenant.change_settings ? texts.changeMore : ownName(tenant.change_settings.names)}
         </Button>
       </div>
     </section>
@@ -194,7 +198,7 @@ function Opened({ onEnd }: { onEnd: (made: NewVersion | null) => void }) {
     <section className="card stack">
       <h2>{texts.changing}</h2>
       <p className="muted">
-        {opening && `${texts.startedBy(opening.author, moment(opening.opened_at))} `}
+        {opening && `${started(opening)} `}
         {texts.changingHelp}
       </p>
       {!found ? (

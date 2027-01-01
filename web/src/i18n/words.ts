@@ -20,7 +20,7 @@ import type { TransactionReason } from "../api/types/TransactionReason.ts";
 import type { WebhookReason } from "../api/types/WebhookReason.ts";
 import type { WidgetsReason } from "../api/types/WidgetsReason.ts";
 import type { WorkflowsReason } from "../api/types/WorkflowsReason.ts";
-import { culture, perCulture } from "./index.ts";
+import { culture, languageOf, perCulture } from "./index.ts";
 import { named } from "./names.ts";
 
 const numbers = perCulture((of) => new Intl.NumberFormat(of, { maximumFractionDigits: 20 }));
@@ -134,3 +134,9 @@ const languages = perCulture((of) => new Intl.DisplayNames(of, { type: "language
 export function languageName(language: string): string {
   return languages().of(language) ?? language;
 }
+
+/** The name of a type of record inside a sentence: « Comptes » is « comptes » there, « SAV » stays. */
+export const inSentence = (name: string) =>
+  languageOf(culture) === "de" || name.charAt(1) !== name.charAt(1).toLocaleLowerCase(culture)
+    ? name
+    : name.charAt(0).toLocaleLowerCase(culture) + name.slice(1);

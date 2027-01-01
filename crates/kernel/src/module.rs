@@ -9,10 +9,13 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::{self, Calls, Oidc};
+use crate::building::{Form, Site};
 use crate::conditions::{Asked, Condition};
+use crate::culture::Labels;
 use crate::db::Content;
 use crate::deeds::{Asks, Deed, Done, Place};
 use crate::duplicates::Duplicates;
+use crate::elements::{Detail, Element};
 use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
@@ -282,6 +285,58 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(None) })
     }
 
+    /// What it brings to the modules of « Modules », those of the tenant and those of the
+    /// program, archived ones included: see [`crate::elements`].
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<Vec<Element>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// What one of them has. `None` from the modules that did not tell it, and for a kind
+    /// that has nothing more to tell.
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, crate::Result<Option<Detail>>> {
+        let _ = (tx, element);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// What a program can do there to build modules: see [`crate::building`].
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, crate::Result<Vec<Deed>>> {
+        let _ = (tx, site);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// What one of these asks for. `None` for those of the others.
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, crate::Result<Option<Form>>> {
+        let _ = (tx, site, key, given);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Does one of these. `None` for those of the others.
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, crate::Result<Option<Uuid>>> {
+        let _ = (tx, site, key, values);
+        Box::pin(async { Ok(None) })
+    }
+
     /// What programs call, under `/api/v1`, and nothing else for them. Its contract is
     /// published: nothing is ever taken out of it.
     fn published(&self) -> Option<Router<Db>> {
@@ -313,6 +368,16 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<Option<Condition>>> {
         let _ = (tx, asked);
         Box::pin(async { Ok(None) })
+    }
+
+    /// Keys and names of those that are about this type of record alone.
+    fn conditions_about<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Vec<(String, Labels)>>> {
+        let _ = (tx, object);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Its tables that hold settings: what a tenant tries apart, then puts in
@@ -826,7 +891,7 @@ pub enum RegistryError {
 pub struct Registry {
     modules: Vec<Arc<dyn Module>>,
     catalogue: Catalogue,
-    structure: structure::View,
+    structure: Arc<structure::View>,
     records: Arc<[RecordType]>,
     screens: Arc<[ScreenType]>,
     listeners: Vec<Arc<dyn Listener>>,
@@ -930,7 +995,7 @@ impl Registry {
         Ok(Self {
             modules,
             catalogue,
-            structure,
+            structure: Arc::new(structure),
             records,
             screens,
             listeners,
@@ -1031,6 +1096,8 @@ impl Registry {
                 records: self.records.clone(),
                 screens: self.screens.clone(),
                 listeners: self.listeners.clone(),
+                structure: self.structure.clone(),
+                catalogue: self.catalogue.clone(),
             },
         ))
     }
@@ -1041,18 +1108,15 @@ impl Registry {
     /// `/api/incoming`.
     pub fn router(&self, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
         let names = self.names();
-        let (structure, catalogue) = (self.structure.clone(), self.catalogue.clone());
         let oidc = oidc.into();
         let caller = oidc.caller();
         let mut api = Router::new()
             .route("/modules", get(async move || Json(names)))
             .route(
                 "/structure",
-                get(async move |State(db): State<Db>, ctx: Context| {
+                get(async |State(db): State<Db>, ctx: Context| {
                     let mut tx = db.begin(&ctx, Permission::Member).await?;
-                    let own = own::all(&mut tx).await?;
-                    let parts = own::parts(&mut tx).await?;
-                    structure.with(&own, &parts, &catalogue).map(Json)
+                    tx.structure().await.map(Json)
                 }),
             )
             .merge(auth::member_routes(

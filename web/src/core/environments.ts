@@ -1,7 +1,9 @@
 import type { Environment } from "../api/types/Environment.ts";
 import type { Environments } from "../api/types/Environments.ts";
+import type { SettingsBatch } from "../api/types/SettingsBatch.ts";
 import type { SettingsVersion } from "../api/types/SettingsVersion.ts";
 import { t } from "../i18n/index.ts";
+import { moment } from "../ui/format.ts";
 
 export const ENVIRONMENTS_PAGE = "reglages/environnements";
 export const REPOSITORY_PAGE = `${ENVIRONMENTS_PAGE}/depot`;
@@ -20,6 +22,13 @@ export const versionName = ({ number, name }: SettingsVersion) =>
   name ?? (number === 1 ? t.environments.firstVersion : t.environments.asInProduction);
 
 export const numberOf = (one: Environment | undefined) => one?.version?.number ?? 0;
+
+/** Who started to change the settings of a copy, and when. */
+export const started = ({ author, connection, opened_at }: SettingsBatch) =>
+  t.environments.startedBy(
+    author && connection ? t.records.through(author, connection) : author,
+    moment(opened_at),
+  );
 
 /** Whether this copy has settings that the production does not have yet. */
 export const isAhead = (copy: Environment, { environments }: Environments) =>

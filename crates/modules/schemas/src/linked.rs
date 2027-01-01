@@ -33,6 +33,18 @@ const BETWEEN: &str = "__";
 /// Starts the name of a table linked to an object of the program.
 const PROGRAM: &str = "base";
 
+/// How many rows a record has there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type, TS)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+#[ts(export, rename = "LinkedTableKind")]
+pub enum Kind {
+    /// Any number.
+    Lines,
+    /// One at most: what only the records that meet its guard have.
+    Specialization,
+}
+
 /// A table that the tenant linked to an object.
 #[derive(Clone, Debug, Deserialize, sqlx::FromRow)]
 pub struct Linked {
@@ -45,6 +57,9 @@ pub struct Linked {
     /// Several rows, as well as one of them.
     #[sqlx(json)]
     pub labels: Labels,
+    pub kind: Kind,
+    /// Key of the one that the records have to meet, for a specialization.
+    pub guard: Option<String>,
 }
 
 /// What everyone knows of one.
@@ -61,6 +76,9 @@ pub struct Shown {
     pub labels: Labels,
     /// Its name, in the schemas and in the events.
     pub table: String,
+    pub kind: Kind,
+    /// Key of the one that the records have to meet, for a specialization.
+    pub guard: Option<String>,
 }
 
 impl From<Linked> for Shown {
@@ -71,6 +89,8 @@ impl From<Linked> for Shown {
             object: linked.object,
             key: linked.key,
             labels: linked.labels,
+            kind: linked.kind,
+            guard: linked.guard,
         }
     }
 }
@@ -80,6 +100,9 @@ impl From<Linked> for Shown {
 pub struct OwnTable {
     pub part: OwnPart,
     pub table: Table,
+    pub kind: Kind,
+    /// Key of the one that the records have to meet, for a specialization.
+    pub guard: Option<&'static str>,
 }
 
 impl Linked {
@@ -109,6 +132,8 @@ impl Linked {
             object: object.name.to_owned(),
             labels: in_all_languages(&self.labels, reference),
             owner: in_all_languages(&object.one.into(), reference),
+            kind: self.kind,
+            guard: self.guard.clone(),
         };
         // Nothing can be left half-written there.
         let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
@@ -154,10 +179,15 @@ impl Linked {
                 table: PartTable {
                     field,
                     fields: &[],
-                    look: PartLook::Table(names),
+                    look: match self.kind {
+                        Kind::Lines => PartLook::Table(names),
+                        Kind::Specialization => PartLook::Specialization(names),
+                    },
                 },
             },
             table,
+            kind: self.kind,
+            guard: self.guard.as_deref().map(text),
         }
     }
 }
@@ -185,6 +215,8 @@ struct Known {
     object: String,
     labels: [String; 5],
     owner: [String; 5],
+    kind: Kind,
+    guard: Option<String>,
 }
 
 /// Those told so far: see that of the objects.
@@ -223,6 +255,12 @@ pub async fn all(tx: &mut TenantTx, known: &'static [Table]) -> Result<Vec<&'sta
 pub async fn linked_to(tx: &mut TenantTx, object: &Table) -> Result<Vec<&'static Table>> {
     let linked = tell(&find_all(tx).await?, &[object], Language::En).into_iter();
     Ok(linked.map(|own| &own.table).collect())
+}
+
+/// Without the specializations.
+pub fn only_lines(mut linked: Vec<Linked>) -> Vec<Linked> {
+    linked.retain(|one| one.kind == Kind::Lines);
+    linked
 }
 
 /// The same with what is archived.
@@ -276,7 +314,7 @@ pub fn made(known: &[Table], before: &SettingsState, after: &SettingsState) -> V
             Some(table) => table.name.to_owned(),
             None => one.object.clone(),
         };
-        Some(create(&one.table()?, &object))
+        Some(create(&one.table()?, &object, one.kind))
     })
     .flatten()
     .collect()
@@ -293,8 +331,12 @@ pub fn gone(before: &SettingsState, after: &SettingsState) -> Vec<String> {
 
 /// A table with only what the standard asks: the fields are added like those of
 /// any other.
-pub fn create(table: &str, object: &str) -> [String; 4] {
+pub fn create(table: &str, object: &str, kind: Kind) -> [String; 4] {
     let (schema, _) = table.split_once('.').unwrap_or_default();
+    let once = match kind {
+        Kind::Lines => "",
+        Kind::Specialization => "UNIQUE ",
+    };
     [
         format!("CREATE SCHEMA IF NOT EXISTS {schema};"),
         format!(
@@ -303,7 +345,7 @@ pub fn create(table: &str, object: &str) -> [String; 4] {
  {OWNER} uuid NOT NULL REFERENCES {object} (id)
 );"
         ),
-        format!("CREATE INDEX ON {table} ({OWNER});"),
+        format!("CREATE {once}INDEX ON {table} ({OWNER});"),
         format!(
             "SELECT kernel.track_table({0}, '{OWNER}'), kernel.guard_records({0});
 SELECT kernel.allow_inner({0});",
@@ -339,6 +381,8 @@ mod tests {
             object: object.to_owned(),
             key: key.to_owned(),
             labels: Labels::from_iter([(Language::Fr, "Lignes".to_owned())]),
+            kind: Kind::Lines,
+            guard: None,
         };
         linked.table()
     }

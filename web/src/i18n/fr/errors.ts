@@ -396,6 +396,9 @@ export const reasons: ReasonTexts = {
       : `La clé « ${key} » est réservée au CRM. Changez le nom en anglais.`,
   table_exists: ({ name }) => `Une table de cet objet s'appelle déjà « ${name} » : choisissez un autre nom.`,
   archived_record: "Cette fiche est archivée : restaurez-la pour la changer.",
+  specialization_inactive: ({ specialization, guard }) =>
+    `« ${named(specialization)} » ne s'applique pas à cette fiche${guard ? ` : elle ne remplit pas « ${named(guard)} »` : ""}. Ses informations ne se modifient plus.`,
+  only_for_specialization: "Seule une spécialisation peut avoir un guard.",
   duplicate: ({ fields, record }) =>
     `Une autre fiche a déjà ${fields.length === 1 ? "la même valeur" : "les mêmes valeurs"} dans ${quotedAll(fields)}${record ? ` : ${record.name}` : ""}.`,
   archived_twins: () => "Une fiche archivée a déjà ces valeurs.",
@@ -486,6 +489,7 @@ export const reasons: ReasonTexts = {
   path_too_long: ({ max }) => `${number(max)} relations au maximum.`,
   path_leads_elsewhere: "Ce chemin ne mène pas à l'objet du widget.",
   single_record_needed: "Ce widget montre une seule fiche, et ce chemin peut en donner plusieurs.",
+  report_is_table: "Cette page ne reçoit que des rapports : des widgets « Tableau ».",
   too_many_section_levels: ({ max }) => `${number(max)} niveaux de sections au maximum.`,
   section_inside_itself: ({ key }) => `La section « ${key} » ne peut pas être dans elle-même.`,
   element_twice: ({ key }) => `La clé « ${key} » est utilisée deux fois sur cette page.`,

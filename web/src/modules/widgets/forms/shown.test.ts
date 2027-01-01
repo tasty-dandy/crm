@@ -6,6 +6,7 @@ const column = (place: string, kind: WidgetColumn["kind"]): WidgetColumn => ({
   place,
   kind,
   labels: null,
+  sort: null,
   list: null,
   choices: [],
 });
@@ -18,6 +19,7 @@ test("a form gets what goes in its places, and no id", () => {
     {
       type: "rows",
       columns: [column("value", "number"), column("label", "list"), column("since", "date")],
+      sort: null,
       rows: [
         { id: "0190-secret", values: [12, "north", "2026-12-30"] },
         { id: "0191-secret", values: [null, null, null] },
@@ -45,6 +47,7 @@ test("several values: written together for a text, the first one otherwise", () 
     {
       type: "rows",
       columns: [column("label", "text"), column("value", "number")],
+      sort: null,
       rows: [{ id: null, values: [["a", "b"], [3, 4]] }],
       total: 1,
     },

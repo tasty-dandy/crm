@@ -4,10 +4,10 @@
 use crm_kernel::culture::Labels;
 use crm_kernel::{BrokenView, Error, Loss, Result, SettingsState, TenantTx, views};
 use crm_schemas::{modules_in, object_in, present, properties_in};
-use crm_widgets::reading::{LISTED, PageIn, RecordList, pages_in};
+use crm_widgets::reading::{LISTED, PageIn, RecordList, names_of, pages_in, reports_in};
 
 use crate::listing::setting;
-use crate::menu::{label_of, name_of};
+use crate::menu::{label_of, name_of, name_of_report};
 
 /// `tx` is in a tenant that has the settings `before`.
 pub async fn views(
@@ -15,17 +15,17 @@ pub async fn views(
     before: &SettingsState,
     after: &SettingsState,
 ) -> Result<Vec<BrokenView>> {
+    let mut broken = of_reports(tx, before, after).await?;
     let pages: Vec<PageIn> = pages_in(before)
         .into_iter()
         .filter(|page| page.in_menu && !page.lists.is_empty())
         .collect();
     if pages.is_empty() {
-        return Ok(Vec::new());
+        return Ok(broken);
     }
     let (before, after) = (present(before), present(after));
     let modules = modules_in(&before);
     let (now, kept) = (pages_in(&after), modules_in(&after));
-    let mut broken = Vec::new();
     for page in &pages {
         let Some((_, module)) = modules.iter().find(|(key, _)| *key == page.module) else {
             continue;
@@ -60,6 +60,46 @@ pub async fn views(
                 });
             }
         }
+    }
+    Ok(broken)
+}
+
+/// The same for the reports, that are always in the menu.
+async fn of_reports(
+    tx: &mut TenantTx,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<Vec<BrokenView>> {
+    let reports = reports_in(before);
+    if reports.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (before, after) = (present(before), present(after));
+    let now = reports_in(&after);
+    let mut broken = Vec::new();
+    for report in reports_in(&before) {
+        let same = now.iter().find(|one| one.key == report.key);
+        let object = object_in(&before, &report.object);
+        let losses = match (object, same) {
+            (Some(labels), _) if object_in(&after, &report.object).is_none() => {
+                vec![Loss::Object { labels }]
+            }
+            (_, Some(same)) if same.object == report.object => {
+                let mut gone = report.columns;
+                gone.retain(|key| !same.columns.contains(key));
+                if gone.is_empty() {
+                    continue;
+                }
+                let names = names_of(tx, &report.object, &gone).await?.into_iter();
+                names.map(|labels| Loss::Column { labels }).collect()
+            }
+            _ => vec![Loss::List],
+        };
+        broken.push(BrokenView {
+            name: name_of_report(&report.key),
+            labels: report.labels,
+            losses,
+        });
     }
     Ok(broken)
 }

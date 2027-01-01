@@ -71,9 +71,21 @@ pub struct PartTable {
 pub enum PartLook {
     /// A table of its own, with the name of several of its rows.
     Table(Names),
+    /// The same with one row at most for each record: what only some of them have.
+    Specialization(Names),
     /// A link: the column `to` leads to another object, and there can be any
     /// number on each side.
     Relation { to: &'static str, names: Names },
+}
+
+impl PartLook {
+    pub const fn names(self) -> Names {
+        match self {
+            Self::Table(names) | Self::Specialization(names) | Self::Relation { names, .. } => {
+                names
+            }
+        }
+    }
 }
 
 /// A column of a table, and what it holds.
@@ -186,16 +198,16 @@ pub enum FieldKind {
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "Structure")]
-pub(crate) struct View {
-    blocks: Vec<Block>,
-    tables: Vec<TableView>,
-    links: Vec<LinkView>,
+pub struct View {
+    pub blocks: Vec<Block>,
+    pub tables: Vec<TableView>,
+    pub links: Vec<LinkView>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
-enum TableKind {
+pub enum TableKind {
     /// The standard of what exists on its own.
     Object,
     /// The standard of what is always inside a record.
@@ -208,59 +220,61 @@ enum TableKind {
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "StructureTable")]
-struct TableView {
+pub struct TableView {
     /// Never changes: the key of a list, or the full name of a table.
-    key: &'static str,
-    kind: TableKind,
+    pub key: &'static str,
+    pub kind: TableKind,
     /// Key of its block.
-    block: &'static str,
+    pub block: &'static str,
     /// Type of object that it holds, or that its rows belong to.
-    object: &'static str,
-    names: Names,
+    pub object: &'static str,
+    pub names: Names,
     /// One of its rows.
-    one: Names,
+    pub one: Names,
     /// Permission needed to see its rows.
-    read: &'static str,
+    pub read: &'static str,
     /// Its name in the schemas, when tenants add fields to it.
-    target: Option<&'static str>,
-    values: Option<Values>,
-    fields: Vec<FieldView>,
+    pub target: Option<&'static str>,
+    pub values: Option<Values>,
+    pub fields: Vec<FieldView>,
 }
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "NativeField")]
-struct FieldView {
-    key: &'static str,
-    names: Names,
-    kind: FieldKind,
-    required: bool,
+pub struct FieldView {
+    pub key: &'static str,
+    pub names: Names,
+    pub kind: FieldKind,
+    pub required: bool,
     /// One of what it leads to.
-    target: Option<Names>,
+    pub target: Option<Names>,
 }
 
-#[derive(Clone, Copy, Serialize, TS)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
-enum LinkKind {
+pub enum LinkKind {
     /// Each row has one at most of the other table.
     Column,
     /// Each row belongs to one of the other table.
     Part,
+    /// The same, and there is one at most.
+    Specialization,
     /// Any number on both sides. The table with the same key has what it holds.
     Relation,
 }
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "StructureLink")]
-struct LinkView {
-    key: String,
-    kind: LinkKind,
+pub struct LinkView {
+    pub key: String,
+    pub kind: LinkKind,
     /// Keys of the tables.
-    from: &'static str,
-    to: &'static str,
+    pub from: &'static str,
+    pub to: &'static str,
     /// Column of the first one. None for a relation.
-    field: Option<&'static str>,
-    required: bool,
+    pub field: Option<&'static str>,
+    pub required: bool,
 }
 
 fn key_of(object: &ObjectType) -> &'static str {
@@ -357,7 +371,10 @@ pub fn supplied(record: &RecordType) -> Vec<Supplied> {
     for described in table.parts {
         let mut parts = object.parts.iter();
         if let Some(part) = parts.find(|part| part.field == described.field) {
-            if matches!(described.look, PartLook::Table(_)) {
+            if matches!(
+                described.look,
+                PartLook::Table(_) | PartLook::Specialization(_)
+            ) {
                 all.push(plain(part.table, part.owner));
             }
             all.extend(of(part.table, described.fields));
@@ -470,8 +487,9 @@ impl View {
             fields: Vec::new(),
             ..one.clone()
         };
-        let names = match described.look {
-            PartLook::Table(names) => names,
+        let (names, link) = match described.look {
+            PartLook::Table(names) => (names, LinkKind::Part),
+            PartLook::Specialization(names) => (names, LinkKind::Specialization),
             PartLook::Relation { to: column, names } => {
                 let other = link_of(part.links, column).and_then(|name| catalogue.object(name));
                 let fields = self.fields(
@@ -500,7 +518,7 @@ impl View {
         };
         self.links.push(LinkView {
             key: format!("{}.{}", part.table, part.owner),
-            kind: LinkKind::Part,
+            kind: link,
             from: part.table,
             to: one.key,
             field: Some(part.owner),

@@ -496,8 +496,12 @@ pub async fn condition(
     let ctx = tx.context().clone();
     let query = Query::new(&catalogue, &ctx, None, asked.parameter);
     Ok(conditions::Condition {
-        sql: query.row(&guard, asked.row).map_err(Error::conflict)?,
-        input: query.input(None, None),
+        sql: match asked.draft {
+            Some(draft) => query.draft(&guard, draft),
+            None => query.row(&guard, asked.row),
+        }
+        .map_err(Error::conflict)?,
+        input: query.input(None, asked.draft),
         labels: guard.labels,
     })
 }
@@ -562,6 +566,37 @@ pub async fn is_met(
 pub struct Count {
     met: i64,
     total: i64,
+}
+
+/// How many records meet a guard now, and would no longer with these conditions, among those
+/// not archived. All of them: what this guard gives does not depend on who looks.
+pub async fn leaving(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    catalogue: &Catalogue,
+    guard: &Guard,
+    next: &Guard,
+) -> Result<i64> {
+    let record = catalogue.record(&guard.object).map_err(Error::invalid)?;
+    let (now, then) = (
+        Query::new(catalogue, ctx, None, 1),
+        Query::new(catalogue, ctx, None, 2),
+    );
+    // One that names something deleted lets nothing in.
+    let Ok(met) = now.row(guard, "t") else {
+        return Ok(0);
+    };
+    let still = then.row(next, "t").map_err(Error::invalid)?;
+    let table = record.object.table;
+    Ok(sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT count(*) FROM {table} t
+         WHERE t.archived_at IS NULL AND ({met}) AND NOT ({still})
+           AND ($1::jsonb IS NULL OR $2::jsonb IS NULL OR true)"
+    )))
+    .bind(now.input(None, None))
+    .bind(then.input(None, None))
+    .fetch_one(tx.conn())
+    .await?)
 }
 
 pub async fn count(

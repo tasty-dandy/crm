@@ -418,7 +418,9 @@ async fn writable(
     let objects = crm_schemas::own_objects(tx).await?;
     let linked = crm_schemas::linked_tables(tx, tables).await?;
     let objects: Vec<_> = objects.into_iter().map(|own| (own, &own.table)).collect();
-    let linked = linked.into_iter().filter(|own| own.part.module == module);
+    let linked = linked
+        .into_iter()
+        .filter(|own| own.part.module == module && own.kind == crm_schemas::LinkedKind::Lines);
     let linked = linked.map(|own| {
         // The names of the program are in the code.
         let known = tables.iter().chain(objects.iter().map(|(_, table)| *table));

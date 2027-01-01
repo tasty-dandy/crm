@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::EventType;
 use crm_kernel::records::{self, Values};
 use crm_kernel::{Context, Error, Reason, Result, TenantTx, check_in_charge, events, history};
-use crm_schemas::Own;
+use crm_schemas::{Own, Specializations};
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
@@ -206,6 +206,7 @@ async fn create_as(
     check_in_charge(tx, own.table.read, input.assigned_user_id, None).await?;
     let definition = own.table.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let specializations = Specializations::of(tx, &own.table, None, &input.specializations).await?;
     let record = sqlx::query_as(AssertSqlSafe(format!(
         "INSERT INTO {} (id, name, assigned_user_id) VALUES ($1, $2, $3) RETURNING {COLUMNS}",
         own.table.name
@@ -218,6 +219,7 @@ async fn create_as(
     own.table
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
+    specializations.save(tx, id).await?;
     tell(tx, own, What::Created, id).await?;
     told(tx, own, record, extended).await
 }
@@ -246,7 +248,9 @@ pub async fn update(
     let definition = own.table.definition(tx).await?;
     let current = own.table.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
-    if input.matches(&before) && extended == current {
+    let specializations =
+        Specializations::of(tx, &own.table, Some(id), &input.specializations).await?;
+    if input.matches(&before) && extended == current && !specializations.change() {
         return told(tx, own, before, extended).await;
     }
     let (name, owner) = (input.name, input.assigned_user_id);
@@ -254,6 +258,7 @@ pub async fn update(
     own.table
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
+    specializations.save(tx, id).await?;
     tell(tx, own, What::Updated, id).await?;
     told(tx, own, record, extended).await
 }
@@ -298,6 +303,7 @@ pub async fn change_values(
         name: record.name,
         assigned_user_id: record.assigned_user_id,
         extended: own.table.read(tx, id, definition.as_ref()).await?,
+        specializations: crm_schemas::specializations_given(tx, &own.table, id, values).await?,
     };
     let input = records::input_over(&current, values)?;
     update(tx, own, id, record.version, input).await?;

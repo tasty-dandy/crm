@@ -294,7 +294,10 @@ pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
             }
             let needed = needed(before, after, &whole);
             taken.push(whole.clone());
-            removals.push(removal.whole(whole, tables).keeping(needed));
+            let removal = removal.whole(whole, tables).keeping(needed);
+            // It goes alone: the records stay, with what they say there.
+            let specialization = table == LINKED && row["kind"] == "specialization";
+            removals.push(removal.never_erased(specialization));
         }
     }
     removals

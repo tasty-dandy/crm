@@ -3,7 +3,7 @@ import type { WidgetDetail } from "../../../api/types/WidgetDetail.ts";
 import { blockOf } from "../blocks.ts";
 import { waysFor } from "../definition.ts";
 import { type Node, reached } from "../tree/paths.ts";
-import { componentOf, formInReach, homeOf, inReach, objectsOn, rootsOf } from "./editor.ts";
+import { componentOf, formInReach, goesOn, homeOf, inReach, objectsOn, rootsOf } from "./editor.ts";
 import type { Arrangement } from "./queries.ts";
 
 type Known = Pick<Arrangement, "screen" | "objects" | "components" | "modules" | "structure">;
@@ -26,6 +26,8 @@ export type Refusal =
   | { why: "object" | "form"; module: string }
   /** It shows a single record, and only several are there. */
   | { why: "single" }
+  /** The page of the reports only takes tables. */
+  | { why: "report" }
   /** Nothing leads to its records. */
   | { why: "apart" };
 
@@ -37,6 +39,7 @@ export function refusalOf(data: Known, widget: Placed, nodes = nodesOn(data)): R
     return { why: "object", module: blockOf(data.structure, widget.object) ?? "" };
   }
   const component = componentOf(data, widget.component);
+  if (!goesOn(data.screen, component.key)) return { why: "report" };
   if (component.form && homeOf(data) !== null && !formInReach(data, component, widget.object)) {
     return { why: "form", module: component.form.module };
   }

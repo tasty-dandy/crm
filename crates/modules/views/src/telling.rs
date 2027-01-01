@@ -12,7 +12,8 @@ use crate::contract::{Action, ActionSummary, FieldType, FilterValue, Parameter, 
 use crate::requests::Request;
 use crate::teller::{Teller, Words};
 
-/// What the screens say above a page that cannot change for now.
+/// What the screens say above a page that cannot change for now. What is between braces is
+/// in the refusal.
 fn text_of(reason: &str) -> Option<Names> {
     Some(match reason {
         "records_locked" => Names::new(
@@ -36,17 +37,54 @@ fn text_of(reason: &str) -> Option<Names> {
             "Einstellungen gesperrt",
             "Impostazioni bloccate",
         ),
+        "copy_behind" => Names::new(
+            "Cette copie n'a pas les derniers réglages (version {version}). Reprenez-les d'abord depuis la page de la copie.",
+            "This copy does not have the latest settings (version {version}). Take them first, from the page of the copy.",
+            "Esta copia no tiene los últimos ajustes (versión {version}). Tómelos primero desde la página de la copia.",
+            "Diese Kopie hat nicht die neuesten Einstellungen (Version {version}). Übernehmen Sie sie zuerst auf der Seite der Kopie.",
+            "Questa copia non ha le ultime impostazioni (versione {version}). Le prenda prima dalla pagina della copia.",
+        ),
+        "other_batch_open" => Names::new(
+            "Les réglages sont déjà en cours de modification dans « {environment} ». Terminez d'abord là-bas.",
+            "The settings are already being changed in “{environment}”. Finish there first.",
+            "Los ajustes ya se están modificando en «{environment}». Termine primero allí.",
+            "Die Einstellungen werden bereits in „{environment}“ geändert. Schließen Sie es zuerst dort ab.",
+            "Le impostazioni sono già in corso di modifica in «{environment}». Finisca prima lì.",
+        ),
+        "copy_in_progress" => Names::new(
+            "Une copie de cet environnement n'est pas terminée. Attendez qu'elle soit prête, ou abandonnez-la.",
+            "A copy of this environment is not finished. Wait until it is ready, or give it up.",
+            "Una copia de este entorno no está terminada. Espere a que esté lista o abandónela.",
+            "Eine Kopie dieser Umgebung ist nicht fertig. Warten Sie, bis sie bereit ist, oder brechen Sie sie ab.",
+            "Una copia di questo ambiente non è terminata. Attenda che sia pronta oppure la abbandoni.",
+        ),
+        "module_circle" => Names::new(
+            "Ce module a déjà besoin du vôtre, directement ou par un autre. Deux modules ne peuvent pas avoir besoin l'un de l'autre.",
+            "This module already needs yours, directly or through another one. Two modules cannot need each other.",
+            "Este módulo ya necesita el suyo, directamente o a través de otro. Dos módulos no pueden necesitarse mutuamente.",
+            "Dieses Modul benötigt Ihres bereits, direkt oder über ein anderes. Zwei Module können einander nicht gegenseitig benötigen.",
+            "Questo modulo ha già bisogno del suo, direttamente o tramite un altro. Due moduli non possono aver bisogno l'uno dell'altro.",
+        ),
         _ => return None,
     })
 }
 
-fn unavailable(words: &Words, error: &Error) -> Unavailable {
+pub fn unavailable(words: &Words, error: &Error) -> Unavailable {
     let reason = error.reason().and_then(|told| told["reason"].as_str());
     let reason = reason.unwrap_or_default();
     // What whoever set it wrote for the people.
     let said = error.reason().and_then(|told| told.get("otherwise"));
     let said = said.and_then(|said| Labels::deserialize(said).ok());
-    let text = text_of(reason).map(|names| names.get(words.language).to_owned());
+    let text = text_of(reason).map(|names| {
+        let text = names.get(words.language).to_owned();
+        let told = error.reason().into_iter().flatten();
+        told.fold(text, |text, (key, value)| {
+            let value = value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned);
+            text.replace(&format!("{{{key}}}"), &value)
+        })
+    });
     Unavailable {
         text: text.or_else(|| said.map(|said| words.text(&said))),
         reason: reason.to_owned(),
@@ -113,6 +151,11 @@ async fn parameters(
             values: values_of(tx, teller, place, field).await?,
             view: (field.object.as_ref()).and_then(|object| teller.view_of(object)),
             fields: inside,
+            group: None,
+            help: None,
+            detail: Vec::new(),
+            read_only: false,
+            unavailable: None,
         });
     }
     Ok(told)

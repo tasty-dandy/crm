@@ -188,6 +188,8 @@ struct UsedSetting {
     held: Held,
     /// Not if a new setting took its place, nor if it was archived already.
     can_keep: bool,
+    /// Not for what records have and never lose.
+    can_erase: bool,
     /// It was, and someone wants it gone for good.
     archived: bool,
     /// The tables that go away with a module or an object, with what they have.
@@ -403,6 +405,7 @@ pub(super) async fn preview(
                 count: used.count,
                 held: used.removal.held,
                 can_keep: used.can_keep,
+                can_erase: !used.removal.never_erased,
                 archived: used.removal.archived,
                 tables: used.tables,
             }),
@@ -629,7 +632,7 @@ async fn prepare(
             ..
         } = used;
         match input.choices.get(&removal.id) {
-            Some(SettingChoice::Erase) => erased.push(removal.id),
+            Some(SettingChoice::Erase) if !removal.never_erased => erased.push(removal.id),
             Some(SettingChoice::Keep) if can_keep => {
                 kept.extend(removal.keep.take().into_iter().flatten());
                 aside.extend(removal.whole.take().map(|whole| (whole, removal, tables)));

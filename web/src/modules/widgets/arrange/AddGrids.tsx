@@ -199,6 +199,8 @@ function reasonOf(data: Arrangement, widget: WidgetDetail, refusal: Refusal): st
       const object = objectOf(data, widget);
       return texts.apart(object ? named(object.names) : widget.object);
     }
+    case "report":
+      return t.reports.arrange.refusals.report;
     default:
       return texts[refusal.why];
   }

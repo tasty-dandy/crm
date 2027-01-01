@@ -6,7 +6,7 @@ use crm_kernel::culture::{Labels, Language, Names};
 use crm_kernel::deeds::{Asks, Deed, Done, Place as At};
 use crm_kernel::records::{EXTENDED, Values};
 use crm_kernel::{Result, TenantTx};
-use crm_schemas::{Doing, Line, OwnTable, Rows, Table, line_of, row_input};
+use crm_schemas::{Doing, Line, LinkedKind, OwnTable, Rows, Table, line_of, row_input};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -57,7 +57,7 @@ async fn tables(
         return Ok(Vec::new());
     }
     let mut all = crm_schemas::linked_tables(tx, known).await?;
-    all.retain(|own| own.table.object == at.record.object.table);
+    all.retain(|own| own.kind == LinkedKind::Lines && own.table.object == at.record.object.table);
     Ok(all)
 }
 

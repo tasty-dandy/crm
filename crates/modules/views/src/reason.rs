@@ -33,6 +33,12 @@ enum Reason<'a> {
     GivenTwice {
         message: String,
     },
+    OnlyInCopy {
+        message: String,
+    },
+    SettingsLocked {
+        message: String,
+    },
     UnknownAction {
         message: String,
         known: &'a [String],
@@ -91,6 +97,24 @@ pub fn export_running() -> Error {
 pub fn unknown_action(name: &str, known: &[String]) -> Error {
     let message = format!("There is no action called « {name} » here for this key.");
     Error::missing(Reason::UnknownAction { message, known }).on("action")
+}
+
+/// For what the CRM is built from, in a production.
+pub fn only_in_copy() -> Error {
+    let message = "This connection is to the production, where this is never changed. It takes \
+                   a connection to a test copy. If there is none, a person has to make it on the \
+                   screen: no program can."
+        .to_owned();
+    Error::conflict(Reason::OnlyInCopy { message })
+}
+
+/// For the same, in a copy where nobody started.
+pub fn settings_locked() -> Error {
+    let message = "Nothing was done: the settings are locked. Call the action `change_settings` \
+                   of the view `modules` first. If a person ended the changes meanwhile, ask \
+                   them before you start again."
+        .to_owned();
+    Error::conflict(Reason::SettingsLocked { message })
 }
 
 /// Told with the other values that are refused.

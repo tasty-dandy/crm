@@ -68,7 +68,15 @@ import {
   sentence,
   typeOf,
 } from "./definition.ts";
-import { useCount, useFound, useGuardChange, useGuards, useKnown, useOutcome } from "./queries.ts";
+import {
+  useCount,
+  useFound,
+  useGuardChange,
+  useGuards,
+  useKnown,
+  useLeaving,
+  useOutcome,
+} from "./queries.ts";
 import { type Returned, type RoundTrip, roundTripOf } from "./roundTrip.ts";
 import "./guards.css";
 
@@ -532,6 +540,7 @@ function Change({
       {before && after && <p>{texts.beforeAfter(before.met, after.met)}</p>}
       <p>{texts.changeUsedHelp}</p>
       <Uses uses={guard.used_by} />
+      <Leaving guard={guard} definition={definition} />
       {inProgress.length > 0 && <InProgress workflows={inProgress} />}
       <ErrorNote error={error} />
       <div className="row">
@@ -542,6 +551,23 @@ function Change({
       </div>
     </Dialog>
   );
+}
+
+/** The records that would no longer have the specializations that use it. */
+function Leaving({ guard, definition }: { guard: GuardDetail; definition: GuardGroup }) {
+  const specializations = guard.used_by.filter(({ object }) => object === "linked_table");
+  const leaving = useLeaving(
+    specializations.length > 0 && isComplete(definition) ? { id: guard.id, definition } : null,
+  ).data;
+  const objects = objectsOf(useStructure().data ?? { blocks: [], tables: [], links: [] });
+  if (!leaving) return null;
+  const records = recordsText(
+    leaving,
+    objects.find((one) => one.object === guard.object),
+  );
+  return specializations.map(({ id, labels }) => (
+    <p key={id}>{t.linked.leaving(records, named(labels), leaving === 1)}</p>
+  ));
 }
 
 /** The records that a change of a guard concerns at once. */
