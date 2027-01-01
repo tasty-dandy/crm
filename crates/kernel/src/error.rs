@@ -278,17 +278,25 @@ impl Error {
     }
 }
 
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
+impl Error {
+    /// What the answer says, for a protocol that has its own way to fail. What a client may
+    /// not know goes to the logs.
+    pub fn answer(self) -> (StatusCode, Value) {
         // The reason of an unavailable database is logged where it is known.
         let logged = matches!(self, Self::Unavailable);
         if !logged && self.status_and_code().0.is_server_error() {
-            // Details go to the logs only, never to the client.
             tracing::error!(error = ?self, "request failed");
         }
-        let wait = self.retry_after();
         let (status, error) = self.describe();
-        let mut response = (status, Json(serde_json::json!({ "error": error }))).into_response();
+        (status, serde_json::json!({ "error": error }))
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let wait = self.retry_after();
+        let (status, body) = self.answer();
+        let mut response = (status, Json(body)).into_response();
         if let Some(wait) = wait {
             let headers = response.headers_mut();
             headers.insert(RETRY_AFTER, HeaderValue::from(wait));

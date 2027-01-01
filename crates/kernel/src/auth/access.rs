@@ -189,6 +189,10 @@ pub(super) fn bearer(headers: &HeaderMap) -> Result<&str> {
 /// Where the calls made for programs are, under `/api`.
 pub(crate) const PUBLISHED: &str = "/v1";
 
+/// Where agents call them, by MCP: always with a POST, even to read. What changes something
+/// there has to call [`check_entry`] itself.
+pub(super) const BY_AGENTS: &str = "/v1/mcp";
+
 const FOR_SCREENS: &str = "This address is for the screens of the CRM. Programs call those \
      under /api/v1, told in /api/v1/openapi.json.";
 
@@ -202,6 +206,7 @@ pub(crate) async fn authenticate(
     }
     let published = (request.uri().path().strip_prefix(PUBLISHED))
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    let by_agents = request.uri().path() == BY_AGENTS;
     let token = bearer(request.headers())?;
     let tenant_id = match request.headers().get(TENANT_HEADER) {
         None => None,
@@ -215,8 +220,8 @@ pub(crate) async fn authenticate(
     };
     let mut context = if token.starts_with("crm_") {
         api_token(&db, token, tenant_id).await?
-    } else if connections::is_key(token) {
-        connections::authenticate(&db, token, tenant_id).await?
+    } else if connections::is_program(token) {
+        connections::authenticate(&db, token, tenant_id, by_agents).await?
     } else {
         session(&db, token, tenant_id).await?
     };
@@ -229,7 +234,9 @@ pub(crate) async fn authenticate(
     if request.headers().contains_key(ACCEPTS_HEADER) {
         context.is_warned = false;
     }
-    check_entry(&db, context.tenant_id, request.method()).await?;
+    if !by_agents {
+        check_entry(&db, context.tenant_id, request.method()).await?;
+    }
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
 }
@@ -394,6 +401,13 @@ pub(super) async fn withdraw(tx: &mut SystemTx, user_id: Uuid) -> Result<()> {
     // For good: those of the programs that worked for them do not come back with it.
     sqlx::query(
         "DELETE FROM system.connection_keys
+         WHERE tenant_id = system.current_tenant() AND user_id = $1",
+    )
+    .bind(user_id)
+    .execute(tx.conn())
+    .await?;
+    sqlx::query(
+        "DELETE FROM system.agent_grants
          WHERE tenant_id = system.current_tenant() AND user_id = $1",
     )
     .bind(user_id)

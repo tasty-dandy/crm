@@ -1,5 +1,5 @@
 //! Connections: the programs that work for a person in a tenant, with a key that the person
-//! gave them. What one may do is what its [access profile](super::access_profiles) allows
+//! gave them or, for an [agent](super::agents), after they signed in. What one may do is what its [access profile](super::access_profiles) allows
 //! and what its owner may do, both read at each request. It never has every right, even for
 //! an administrator, and never reaches the accesses themselves.
 
@@ -19,7 +19,7 @@ use super::access::{Rights, Standing, begin_reading, has_access, role_of};
 use super::access_profiles::{self, CONNECT_AGENT, CREATE_KEY, MANAGE_CONNECTIONS};
 use super::calls;
 use super::sight::Scopes;
-use super::{Context, Permission, hash_secret, new_secret, objects};
+use super::{Context, Permission, agents, hash_secret, new_secret, objects};
 use crate::http::{Json, Path, Query};
 use crate::text::required;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
@@ -29,20 +29,27 @@ const PREFIX: &str = "crmkey";
 /// Length of what follows it.
 const RANDOM: usize = 64;
 
-/// Whether this is the key of a connection, working or not.
-pub fn is_key(secret: &str) -> bool {
-    secret
-        .strip_prefix(PREFIX)
-        .is_some_and(|rest| rest.starts_with('_'))
+fn starts_with(secret: &str, prefix: &str) -> bool {
+    let rest = secret.strip_prefix(prefix);
+    rest.is_some_and(|rest| rest.starts_with('_'))
 }
 
-/// Whether a key is in there. An address ends up in the logs of every server on its way.
+/// Whether this is what a connection presents, working or not.
+pub fn is_program(secret: &str) -> bool {
+    let all = [PREFIX, agents::ACCESS, agents::REFRESH];
+    all.iter().any(|prefix| starts_with(secret, prefix))
+}
+
+/// Whether one of these is in there. An address ends up in the logs of every server on its
+/// way.
 pub fn has_key(address: &str) -> bool {
-    address.match_indices(PREFIX).any(|(start, _)| {
-        let rest = address[start + PREFIX.len()..].strip_prefix('_');
-        let random = rest.and_then(|rest| rest.as_bytes().get(..RANDOM));
-        random.is_some_and(|random| random.iter().all(u8::is_ascii_hexdigit))
-    })
+    let all = [PREFIX, agents::ACCESS, agents::REFRESH].into_iter();
+    all.flat_map(|prefix| address.match_indices(prefix))
+        .any(|(start, prefix)| {
+            let rest = address[start + prefix.len()..].strip_prefix('_');
+            let random = rest.and_then(|rest| rest.as_bytes().get(..RANDOM));
+            random.is_some_and(|random| random.iter().all(u8::is_ascii_hexdigit))
+        })
 }
 
 pub fn routes() -> Router<Db> {
@@ -374,6 +381,36 @@ struct NewKey {
     key: String,
 }
 
+async fn add(
+    tx: &mut TenantTx,
+    person: Uuid,
+    kind: Kind,
+    name: &str,
+    profile: Uuid,
+    last_day: Option<NaiveDate>,
+) -> Result<Uuid> {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO kernel.connections (id, user_id, kind, name, access_profile_id, last_day)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(id)
+    .bind(person)
+    .bind(kind)
+    .bind(name)
+    .bind(profile)
+    .bind(last_day)
+    .execute(tx.conn())
+    .await?;
+    events::record(tx, objects::CONNECTION_CREATED, id).await?;
+    Ok(id)
+}
+
+/// That of an agent that a person accepted, with one of their access profiles.
+pub async fn add_agent(tx: &mut TenantTx, person: Uuid, name: &str, profile: Uuid) -> Result<Uuid> {
+    add(tx, person, Kind::Agent, name, profile, None).await
+}
+
 async fn create(
     State(db): State<Db>,
     ctx: Context,
@@ -398,21 +435,9 @@ async fn create(
     if past {
         return Err(Error::invalid(Reason::LastDayOver).on("end"));
     }
-    let id = Uuid::now_v7();
     let key = new_secret(PREFIX);
-    sqlx::query(
-        "INSERT INTO kernel.connections (id, user_id, kind, name, access_profile_id, last_day)
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(id)
-    .bind(person)
-    .bind(Kind::Key)
-    .bind(name)
-    .bind(input.access_profile_id)
-    .bind(last_day)
-    .execute(tx.conn())
-    .await?;
-    events::record(&mut tx, objects::CONNECTION_CREATED, id).await?;
+    let profile = input.access_profile_id;
+    let id = add(&mut tx, person, Kind::Key, &name, profile, last_day).await?;
     let row = read(&mut tx, person, Some(id)).await?.pop();
     let connection = row.ok_or(Error::NotFound)?;
     // First: alone, a hash opens nothing.
@@ -433,6 +458,14 @@ async fn create(
 async fn cut(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     one(&mut tx, &ctx, id).await?;
+    drop(tx);
+    cut_off(&db, &ctx, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Cuts one off for good, whoever it belongs to.
+pub async fn cut_off(db: &Db, ctx: &Context, id: Uuid) -> Result<()> {
+    let mut tx = db.begin(ctx, Permission::Member).await?;
     let done: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE kernel.connections SET cut_at = now(), cut_by = kernel.current_actor()
          WHERE id = $1 AND cut_at IS NULL RETURNING id",
@@ -442,14 +475,15 @@ async fn cut(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result
     .await?;
     events::record_all(&mut tx, objects::CONNECTION_CUT, &done).await?;
     // First: whatever fails in between, it opens nothing any more.
-    let mut system = db.begin_system(&ctx, Permission::Member).await?;
-    sqlx::query("DELETE FROM system.connection_keys WHERE id = $1")
-        .bind(id)
-        .execute(system.conn())
-        .await?;
+    let mut system = db.begin_system(ctx, Permission::Member).await?;
+    for query in [
+        "DELETE FROM system.connection_keys WHERE id = $1",
+        "DELETE FROM system.agent_grants WHERE id = $1",
+    ] {
+        sqlx::query(query).bind(id).execute(system.conn()).await?;
+    }
     system.commit().await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    tx.commit().await
 }
 
 /// Shows as cut off those of a person who leaves. Their keys went with their access.
@@ -526,26 +560,47 @@ fn rights(names: Vec<String>, owner: &Rights) -> Rights {
     Rights::Granted(Arc::new(allowed.collect::<HashSet<_>>()))
 }
 
-/// Lets in a program with its key. Whatever is wrong with this one, the answer is the same:
-/// only its owner learns why.
-pub async fn authenticate(db: &Db, key: &str, requested: Option<Uuid>) -> Result<Context> {
+/// Lets in a program with its key, or an agent with its token, which is only for the address
+/// of the agents (`by_agents`). Whatever is wrong with it, the answer is the same: only its
+/// owner learns why. But an agent that only waits for its owner to get their right back is
+/// told so: it would ask them to sign in again.
+pub async fn authenticate(
+    db: &Db,
+    key: &str,
+    requested: Option<Uuid>,
+    by_agents: bool,
+) -> Result<Context> {
+    let found = if starts_with(key, PREFIX) {
+        "SELECT id, tenant_id, user_id FROM system.connection_keys WHERE key_hash = $1"
+    } else if by_agents {
+        "SELECT grant_id, tenant_id, NULL::uuid FROM system.agent_tokens
+         WHERE token_hash = $1 AND kind = 'access' AND expires_at > now()"
+    } else {
+        return Err(Error::Unauthorized);
+    };
     let hash = hash_secret(key);
     let mut tx = db.system().begin().await?;
     sqlx::query("SELECT set_config('app.presented_secret', $1, true)")
         .bind(&hash)
         .execute(&mut *tx)
         .await?;
-    let (id, tenant_id, owner): (Uuid, Uuid, Uuid) = sqlx::query_as(
-        "SELECT id, tenant_id, user_id FROM system.connection_keys WHERE key_hash = $1",
-    )
-    .bind(&hash)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(Error::Unauthorized)?;
+    let (id, tenant_id, owner): (Uuid, Uuid, Option<Uuid>) = sqlx::query_as(found)
+        .bind(&hash)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::Unauthorized)?;
     drop(tx);
     calls::check(db, tenant_id, id)?;
     let reading = Context::unrestricted(tenant_id, "sign-in");
     let mut system = db.begin_system(&reading, Permission::Member).await?;
+    let owner = match owner {
+        Some(owner) => owner,
+        None => sqlx::query_scalar("SELECT user_id FROM system.agent_grants WHERE id = $1")
+            .bind(id)
+            .fetch_optional(system.conn())
+            .await?
+            .ok_or(Error::Unauthorized)?,
+    };
     if !has_access(&mut system, owner).await? {
         return Err(Error::Unauthorized);
     }
@@ -569,7 +624,12 @@ pub async fn authenticate(db: &Db, key: &str, requested: Option<Uuid>) -> Result
     let standing = Standing::read(&mut tx, owner).await?;
     let standing = standing.ok_or(Error::Unauthorized)?;
     if !standing.rights.allows(kind.permission()) {
-        return Err(Error::Unauthorized);
+        return Err(match kind {
+            Kind::Key => Error::Unauthorized,
+            Kind::Agent => Error::forbidden(Reason::MissingPermission {
+                permission: kind.permission().name(),
+            }),
+        });
     }
     calls::count(db, tenant_id, id, limit)?;
     if requested.is_some_and(|requested| requested != tenant_id) {
@@ -744,8 +804,10 @@ mod tests {
     #[test]
     fn a_key_is_told_from_anything_else() {
         let key = new_secret(PREFIX);
-        assert!(is_key(&key));
-        assert!(!is_key(&new_secret("crm")) && !is_key(&new_secret("ses")));
+        assert!(is_program(&key) && is_program(&new_secret(agents::ACCESS)));
+        assert!(!is_program(&new_secret("crm")) && !is_program(&new_secret("ses")));
+        let token = new_secret(agents::ACCESS);
+        assert!(has_key(&format!("/api/v1/mcp?access_token={token}")));
         assert!(has_key(&format!("/api/accounts?key={key}&page=2")));
         assert!(has_key(&format!("/api/accounts?q=crmkey_&key={key}")));
         assert!(!has_key("/api/accounts?q=crmkey_&page=2"));

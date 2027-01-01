@@ -3,6 +3,7 @@
 mod access_profiles;
 mod accounts;
 mod address_types;
+mod agents;
 mod api_keys;
 mod automation_runs;
 mod automations;
@@ -46,6 +47,7 @@ mod linked_fields;
 mod linked_tables;
 mod links;
 mod lists;
+mod mcp;
 mod menus;
 mod module_widgets;
 mod modules;

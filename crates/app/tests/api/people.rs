@@ -158,7 +158,7 @@ async fn nothing_tells_who_it_was(pool: PgPool) {
         "Directrice du port",
         "someone@example.com",
     ];
-    assert_eq!(still_said(&own, &words).await, [String::new(); 0]);
+    assert_eq!(still_said(&own, &words).await, Vec::<String>::new());
 
     // The record stays, with what it leads to.
     let after = client.ok("GET", &path, Value::Null).await;
@@ -285,6 +285,6 @@ async fn a_backup_does_not_bring_anyone_back(pool: PgPool) {
     let own = inside(&pool, "Norélia").await;
     assert_eq!(
         still_said(&own, &["Lambert", "julie@"]).await,
-        [String::new(); 0]
+        Vec::<String>::new()
     );
 }

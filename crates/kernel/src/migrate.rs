@@ -167,7 +167,11 @@ const SYSTEM: &[Migration] = &[
     },
     Migration {
         version: 39,
-        sql: include_str!("../migrations/system/0039_anonymised.sql"),
+        sql: include_str!("../migrations/system/0039_agents.sql"),
+    },
+    Migration {
+        version: 40,
+        sql: include_str!("../migrations/system/0040_anonymised.sql"),
     },
 ];
 

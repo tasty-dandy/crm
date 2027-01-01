@@ -71,6 +71,8 @@ pub enum Reason {
     UnknownAccessProfile,
     /// A key that would already be over.
     LastDayOver,
+    /// An agent that did not introduce itself, or that sends people elsewhere than it said.
+    InvalidAgentRequest,
     /// An address ends up in logs: a key only goes in the header.
     KeyInAddress,
     /// What the screens call is not for programs, which have their own API. Most of

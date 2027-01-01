@@ -27,8 +27,8 @@ use super::sign_up::Customer;
 use super::space::{self, TenantSpace};
 use super::tenant::{Identity, identity};
 use super::{
-    Context, Permission, connections, customer_admins, customers, external, forgotten, handoff,
-    hash_secret, new_secret, new_tenant, objects, password, servers, sign_up, site,
+    Context, Permission, agents, connections, customer_admins, customers, external, forgotten,
+    handoff, hash_secret, new_secret, new_tenant, objects, password, servers, sign_up, site,
 };
 use crate::culture::Culture;
 use crate::db::SystemTx;
@@ -82,6 +82,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .merge(codes::routes())
         .merge(emails::routes())
         .merge(backups::routes())
+        .merge(agents::screen_routes())
         .with_state(Services { db, oidc })
 }
 
@@ -122,6 +123,11 @@ pub struct SignedIn {
 impl SignedIn {
     pub async fn check_tenant(&self, db: &Db, tenant_id: Uuid) -> Result<()> {
         check_session_tenant(db, self.opening.tenant_id, tenant_id).await
+    }
+
+    /// The only one reachable, with the copies of it, if a provider opened the session.
+    pub fn only_tenant(&self) -> Option<Uuid> {
+        self.opening.tenant_id
     }
 
     pub fn group_id(&self) -> Uuid {
@@ -190,7 +196,7 @@ impl FromRequestParts<Services> for SignedIn {
 #[ts(export)]
 pub struct Profile {
     user: User,
-    tenants: Vec<Tenant>,
+    pub tenants: Vec<Tenant>,
     /// Those that the person is creating.
     creations: Vec<UnfinishedTenant>,
     /// Those that the person administers. Nothing in a session opened by a
@@ -203,8 +209,8 @@ pub struct Profile {
 /// A tenant that someone may enter.
 #[derive(Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
-struct Tenant {
-    id: Uuid,
+pub struct Tenant {
+    pub id: Uuid,
     name: String,
     slug: String,
     /// The one that it is a copy of, if it is one.
