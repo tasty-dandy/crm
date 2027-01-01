@@ -661,6 +661,15 @@ impl TenantTx {
         self.ctx.tenant_id
     }
 
+    /// Gives up after this long, rather than keep the database busy.
+    pub async fn limit_time(&mut self, longest: Duration) -> Result<()> {
+        sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+            .bind(format!("{}ms", longest.as_millis()))
+            .execute(self.conn())
+            .await?;
+        Ok(())
+    }
+
     /// Whoever asks.
     pub fn context(&self) -> &Context {
         &self.ctx

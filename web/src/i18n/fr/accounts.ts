@@ -30,11 +30,9 @@ export default {
     noMatchHelp: "Essayez un autre nom, ou moins de filtres.",
     count: (count: number) => plural(count, "compte", "comptes"),
   },
-  account: "Compte",
   allStatuses: "Tous les statuts",
   allIndustries: "Tous les secteurs",
   noIndustry: "Sans secteur",
-  lastChange: "Dernière modification",
 
   create: "Créer le compte",
   toCreate: "Pour créer un compte",

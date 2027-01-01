@@ -23,6 +23,7 @@ crm-services = { path = "crates/modules/services" }
 crm-scripts = { path = "crates/scripts" }
 crm-schemas = { path = "crates/modules/schemas" }
 crm-transactions = { path = "crates/modules/transactions" }
+crm-views = { path = "crates/modules/views" }
 crm-webhooks = { path = "crates/modules/webhooks" }
 crm-widgets = { path = "crates/modules/widgets" }
 crm-workflows = { path = "crates/modules/workflows" }
@@ -56,6 +57,7 @@ regex = "1"
 regex-syntax = "0.8"
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
+schemars = { version = "1", features = ["chrono04", "uuid1"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3.2", default-features = false, features = ["deserialize"] }
 serde_json = "1"

@@ -7,6 +7,7 @@ use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{
     Block, Choice, FieldKind, ObjectTable, PartLook, PartTable, Shown, Structure, Values,
 };
+use crm_kernel::views::Shows;
 
 use crate::{ADDRESSES, READ, TABLE};
 
@@ -102,6 +103,7 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: false,
         past: true,
+        shows: Shows::Properties,
         fields: Some(TABLE.target),
     },
     Supplied {
@@ -111,6 +113,7 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: false,
         past: true,
+        shows: Shows::Part,
         fields: None,
     },
     Supplied {
@@ -120,6 +123,7 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: false,
         past: true,
+        shows: Shows::Owner,
         fields: None,
     },
     Supplied {
@@ -135,6 +139,7 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: true,
         past: true,
+        shows: Shows::History,
         fields: None,
     },
 ];

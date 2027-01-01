@@ -35,3 +35,6 @@ export function lastDayOf(choice: KeyEndChoice, typed: string, zone: string, now
   }
   return day.toISOString().slice(0, 10);
 }
+
+/** What programs can call, in OpenAPI 3.1: anyone reads it, without a key. */
+export const CONTRACT = "/api/v1/openapi.json";

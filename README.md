@@ -24,6 +24,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
+| `crates/modules/views` | L'API des programmes : les vues du menu, leurs fiches, et le contrat qui les décrit. Il ne garde rien |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
 | `web/src/property-grid` | La grille de propriétés, qui ne connaît rien du CRM et en sortira. Voir son `README.md` |
@@ -173,7 +174,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - « Forcer une étape d'un workflow » (`workflows.force`) ne demande aucun autre droit, et le droit de modifier une fiche ne le donne pas. Aucun rôle ne l'a au départ, sauf l'administrateur.
 - Trois droits ouvrent l'API : connecter un agent (`api.connect_agent`), créer une clé (`api.create_key`) et gérer les connexions de tous (`api.manage_connections`). Aucun rôle ne les a au départ, sauf l'administrateur.
 - Un **profil d'accès** dit ce qu'une personne laisse une application ou un agent faire à sa place. À ne pas confondre avec le profil d'un membre. Un des deux premiers droits suffit pour en créer, dans « Accès API », sous son nom dans le menu. Il ne contient que des droits que la personne a, et jamais les trois droits de l'API. Un droit qu'elle perd y reste sans effet, et reprend s'il lui est rendu. Un droit qu'elle reçoit n'y entre pas tout seul. Personne d'autre ne le modifie, même un administrateur ; qui gère les connexions voit ce que permet celui d'une connexion. Ce n'est pas un réglage : il change en production, n'est ni dans git ni dans les copies, et revenir à une sauvegarde garde ceux du moment.
-- Une **clé d'API** (`crmkey_…`) laisse une application travailler à la place d'une personne. Elle s'envoie comme un jeton (`Authorization: Bearer`), sans `X-Tenant`. Elle peut ce que permettent à la fois son profil d'accès et les droits de la personne, relus à chaque appel, et ne voit que les fiches que la personne voit. Celle d'un administrateur n'administre rien, et aucune n'atteint les connexions ni les profils d'accès.
+- Une **clé d'API** (`crmkey_…`) laisse une application travailler à la place d'une personne. Elle s'envoie comme un jeton (`Authorization: Bearer`), sans `X-Tenant`. Elle peut ce que permettent à la fois son profil d'accès et les droits de la personne, relus à chaque appel, et ne voit que les fiches que la personne voit. Celle d'un administrateur n'administre rien, et aucune n'atteint les connexions ni les profils d'accès. Elle n'ouvre que [l'API des programmes](#api-des-programmes) : les adresses des écrans la refusent (403, `for_screens`).
 - Une clé n'est montrée qu'une fois. Seule son empreinte est gardée, dans la base système (`system.connection_keys`) ; le reste est dans la base de l'entreprise (`kernel.connections`). Une clé écrite dans une adresse est refusée (`key_in_address`) : les adresses finissent dans les journaux des serveurs.
 - Une clé inconnue, coupée, finie ou suspendue reçoit la même réponse (401) : seul l'écran de la personne dit pourquoi. Elle est suspendue tant que la personne n'a plus le droit d'en créer. Couper l'accès de la personne coupe ses clés pour de bon ; changer de mot de passe ne les coupe pas.
 - « Réglages › Connexions API » montre les connexions de toute l'entreprise à qui a le droit « Gérer les connexions API ». On y voit et on y coupe, sans modifier le profil d'accès de quelqu'un d'autre. Pour qui n'est pas administrateur, « Réglages » n'ouvre que cette page. Le propriétaire voit qui a coupé la sienne.
@@ -311,6 +312,38 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `GET /api/reference/languages` | Langues, sans jeton : `code`, `names` |
 
 ## API
+
+### API des programmes
+
+Ce qu'une application lit avec une clé d'API. Elle voit ce que la personne voit à l'écran, ni plus ni moins.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/v1/openapi.json` | Le contrat, en OpenAPI 3.1, sans clé. « Accès API » y mène |
+| `GET /api/v1/views` | Les vues : comptes, contacts, et les listes des pages mises dans le menu. `name` ne change jamais, `label` suit la langue (`Accept-Language`) |
+| `GET /api/v1/views/{vue}` | Ses colonnes, ses filtres et leurs valeurs, ses tris |
+| `GET /api/v1/views/{vue}/records` | Ses fiches, par pages : `limit` (50, au plus 200), `offset`, `sort`, `search`, `archived`, et ses filtres. Sans rien, ce que montre la page quand on l'ouvre |
+| `GET /api/v1/views/{vue}/records/{clé}` | Une fiche, avec les sections de sa page. Chaque section donne ses premières lignes et leur total ; `section`, `limit` et `offset` donnent la suite |
+
+- **Une seule définition** : chaque module dit ses colonnes, ses filtres, ses tris et le haut de ses fiches dans `listing()`. L'API et les écrans la lisent tous les deux (`GET /api/views/{objet}` pour les écrans, qui ne gardent que le dessin de chaque colonne). En ajouter une ici l'ajoute aux deux.
+- **Seulement à l'écran** : les filtres `guard` et `off_rule`, où mènent des liens des réglages, et la colonne qui dit ce qui part en production.
+- **Un widget écrit en TypeScript** donne ses données : les lignes et les valeurs que le CRM lui remet. Ce que son code calcule ou dessine n'y est pas.
+- **Un bouton** n'est pas une section : il ne montre rien.
+- **Ce qui n'existe pas** : une vue ou une fiche que la personne ne voit pas répond comme une inconnue (404). Un filtre, une valeur, un tri ou une section inconnus sont refusés, avec ceux qui existent.
+- **Temps limité** : 10 secondes par appel, puis 503 (`too_slow`).
+- **Le contrat** vient du code (`openapi.rs`). `crates/modules/views/contract/v1.json` garde ce qui est publié : un test échoue si un champ en disparaît ou change. Après un ajout, le mettre à jour :
+
+```bash
+PUBLISH_CONTRACT=1 cargo test -p crm-views
+```
+
+Pour vérifier qu'un outil du commerce le lit :
+
+```bash
+npx @redocly/cli lint crates/modules/views/contract/v1.json
+```
+
+### API des écrans
 
 | Appel | Effet |
 |---|---|
@@ -1029,6 +1062,7 @@ Règles à respecter :
 - **Relations** : `relations()` dit par où aller d'un type de fiche à un autre, à travers une table du module. C'est le seul endroit où elles sont déclarées. Une relation fausse empêche le CRM de démarrer.
 - **Guards** : garder la clé d'un guard dans ses réglages après `crm_guards::check`, demander `crm_guards::is_met` pour une fiche, ou `crm_guards::filter` pour une condition à mettre dans sa propre requête. Dire dans `uses()` lesquels de ses réglages utilisent un guard. Une liste d'objets accepte `?guard=`, et `list` dans les `objects` de ses écrans donne son adresse.
 - **Widgets** : rien à faire pour que les fiches et les relations d'un module y soient proposées : tout vient des types d'objets et de `relations()`. `screens()` déclare un écran que l'entreprise range, `supplied()` un widget que le module fournit, avec le droit nécessaire. Une erreur empêche le CRM de démarrer.
+- **API des programmes** : une fiche y est lue sans rien écrire dans le module `views`. Le module donne `listing()` et `lines()` pour la liste, `sheet()` pour la fiche, `in_menu()` si sa liste est dans le menu, et `part()` pour ses propres widgets (`Shows::Part` dans `supplied()`). Modèle : `views.rs`, dans `accounts`. Le test `every_part_of_a_page_is_told` échoue quand un widget ne dit rien.
 - **Un composant de plus** : l'ajouter à la liste donnée à `Widgets` (`STANDARD` dans `component.rs`), et son dessin dans `web/src/modules/widgets/components.tsx`. Ni les widgets, ni les rangements ne changent.
 - **Réglages qui en utilisent d'autres** : `uses()` les donne. Avant de supprimer un réglage, appeler `uses::check_none` ; avant d'en enregistrer un qui dépend d'un autre, `uses::lock`.
 - **Ce qui disparaît avec un module, un objet ou une table** : un module qui garde des réglages sur des objets les retire dans `take_away()`, dit dans `unsound()` ceux qui ne tiennent plus, et écarte partout ceux qui sont archivés (`schemas.is_archived`). `former_objects()` donne à l'historique les objets disparus.
@@ -1062,7 +1096,7 @@ Règles à respecter :
   - `web/src/writes/lists.ts` garde les exceptions : ce qui ne sert qu'à l'écran, ce qui est réservé aux personnes, et ce qui ne suit pas encore la règle. Cette dernière liste ne fait que raccourcir.
 - **Sans le droit** : un bouton reste visible, avec `locked`.
 - **Enregistrer sans quitter l'écran** : `SaveButton`. Il est bleu tant qu'il y a quelque chose à enregistrer, puis vert avec « ✓ Enregistré ».
-- **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe.
+- **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe. Il prend ses colonnes, ses filtres et ses tris au serveur ; l'écran ne donne que le dessin de chacun, par sa clé.
   - Les autres actions (Retirer, Tester…) gardent leur bouton, qui dit ce qu'il fait.
   - Une ligne qui n'ouvre rien, ou qui ouvre plusieurs choses comme un pays, ne se clique pas.
 - **Place à l'écran** : `FoldButton` cache une colonne avec un chevron, `Splitter` règle la largeur d'un panneau. Le navigateur s'en souvient.

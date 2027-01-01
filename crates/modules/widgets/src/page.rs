@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::Labels;
 use crm_kernel::screens::ScreenType;
+use crm_kernel::views as kernel;
 use crm_kernel::{Context, Error, Permission, Result, TenantTx};
 use serde::Serialize;
 use sqlx::AssertSqlSafe;
@@ -26,27 +27,27 @@ use crate::{button, check, data, layout, offer, pages, store};
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "ScreenPage")]
 pub struct Page {
-    sections: Vec<SectionView>,
+    pub sections: Vec<SectionView>,
     /// Something is placed there, even if this person sees none of it.
     placed: bool,
 }
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
-struct SectionView {
+pub struct SectionView {
     key: String,
     /// Shown above, if it has one.
-    labels: Option<Labels>,
+    pub labels: Option<Labels>,
     width: Width,
     arrangement: Arrangement,
-    content: Vec<ItemView>,
-    tabs: Vec<TabView>,
+    pub content: Vec<ItemView>,
+    pub tabs: Vec<TabView>,
 }
 
 #[derive(Debug, Serialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
-enum ItemView {
+pub enum ItemView {
     Section(SectionView),
     Widget(WidgetView),
     Supplied(Block),
@@ -58,7 +59,7 @@ enum ItemView {
 /// It leads to a page that this person can open.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
-struct LinkView {
+pub struct LinkView {
     key: String,
     /// The name of the page, unless it has another text.
     labels: Labels,
@@ -70,23 +71,23 @@ struct LinkView {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
-struct TabView {
+pub struct TabView {
     key: String,
-    labels: Labels,
-    sections: Vec<SectionView>,
+    pub labels: Labels,
+    pub sections: Vec<SectionView>,
 }
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
-struct WidgetView {
+pub struct WidgetView {
     /// To read what it shows.
-    key: String,
-    labels: Labels,
-    component: String,
+    pub key: String,
+    pub labels: Labels,
+    pub component: String,
     /// The form that the component is, when a tenant wrote it: its code is read apart.
     form: Option<Uuid>,
     /// Type of its records.
-    object: String,
+    pub object: String,
     /// A click opens a record.
     opens: bool,
     /// A button makes one more, for whoever may do so.
@@ -98,7 +99,7 @@ struct WidgetView {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "WidgetAddsView")]
-struct AddsView {
+pub struct AddsView {
     labels: Labels,
     /// Key of its property that links it to the record of the screen. None if the
     /// screen has no record.
@@ -466,6 +467,19 @@ pub async fn data(
     key: &str,
     record: Option<Uuid>,
 ) -> Result<data::Data> {
+    data_from(tx, ctx, components, screen, key, record, None).await
+}
+
+/// The same, for a part of its lines.
+pub async fn data_from(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    components: &[Component],
+    screen: &ScreenType,
+    key: &str,
+    record: Option<Uuid>,
+    part: Option<kernel::Page>,
+) -> Result<data::Data> {
     let catalogue = Catalogue::load(tx).await?;
     ctx.require(to_open(&catalogue, screen))?;
     let (placed, widget) = placed_at(tx, screen, key).await?;
@@ -476,6 +490,7 @@ pub async fn data(
         central: screen.screen.object,
         record,
         tries: false,
+        part,
     };
     read(tx, asker, &placed, &widget).await
 }
@@ -569,6 +584,7 @@ pub async fn preview(
         central,
         record,
         tries: true,
+        part: None,
     };
     read(tx, asker, &placed, &widget).await
 }
@@ -583,6 +599,7 @@ struct Asker<'a> {
     record: Option<Uuid>,
     /// They are setting it: it is shown even if it is for others.
     tries: bool,
+    part: Option<kernel::Page>,
 }
 
 /// What a widget shows from the end of a path, to whoever may follow it.
@@ -599,6 +616,7 @@ async fn read(
         central,
         record,
         tries,
+        part,
     } = asker;
     let path = check::path(catalogue, components, central, placed, widget)?;
     for read in path.permissions() {
@@ -628,6 +646,7 @@ async fn read(
         widget,
         path: &path,
         from: record.filter(|_| central.is_some()),
+        part,
     };
     data::read(tx, &asked).await
 }

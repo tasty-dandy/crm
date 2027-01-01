@@ -224,7 +224,8 @@ async fn access_requires_a_live_token(pool: PgPool) {
                 "linked",
                 "transactions",
                 "accounts",
-                "contacts"
+                "contacts",
+                "views"
             ])
         )
     );

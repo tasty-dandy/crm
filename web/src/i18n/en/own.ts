@@ -24,15 +24,6 @@ const own: Texts["own"] = {
     count: (count) => plural(count, "record", "records"),
   },
   archivedOf: (title) => `${title}: archived records`,
-  createdAt: "Created on",
-  updatedAt: "Changed on",
-  sorts: {
-    name: "Name, A to Z",
-    nameBackwards: "Name, Z to A",
-    lastCreated: "Last created first",
-    firstCreated: "First created first",
-    lastUpdated: "Last changed first",
-  },
 
   create: "Create the record",
   toCreate: "To create a record",

@@ -8,10 +8,14 @@
 
 mod routes;
 mod store;
+mod views;
 
 use axum::Router;
-use crm_kernel::{Db, Migration, Module};
+use crm_kernel::events::BoxFuture;
+use crm_kernel::views::{Page, Part};
+use crm_kernel::{Db, Migration, Module, Result, TenantTx};
 use crm_schemas::Table;
+use uuid::Uuid;
 
 pub use store::{Place, change, check_open, find, ids, put, take_out, tell};
 
@@ -32,6 +36,18 @@ impl Module for Linked {
     /// It has no table of its own.
     fn migrations(&self) -> &'static [Migration] {
         &[]
+    }
+
+    fn part<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        key: &'a str,
+        object: &'a str,
+        id: Uuid,
+        page: Page,
+    ) -> BoxFuture<'a, Result<Option<Part>>> {
+        let _ = object;
+        Box::pin(views::part(tx, self.tables, key, id, page))
     }
 
     fn routes(&self) -> Router<Db> {

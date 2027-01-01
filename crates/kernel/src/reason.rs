@@ -68,6 +68,11 @@ pub enum Reason {
     LastDayOver,
     /// An address ends up in logs: a key only goes in the header.
     KeyInAddress,
+    /// What the screens call is not for programs, which have their own API. Most of
+    /// those who get this only read what their program got: `message` is for them.
+    ForScreens {
+        message: &'static str,
+    },
     AlreadyMember,
     AlreadyAdministrator,
     /// Another link for the same person still works.

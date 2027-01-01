@@ -353,19 +353,22 @@ pub async fn value_keys(tx: &mut TenantTx) -> Result<HashMap<String, HashSet<Str
 }
 
 /// A value of a list, for the modules that show them in order.
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Listed {
     pub key: String,
     #[sqlx(json)]
     pub labels: Labels,
     pub archived: bool,
+    /// Key of the value that contains it, in a list with levels.
+    pub parent: Option<String>,
 }
 
-/// The values of a list without levels, in its order.
+/// The values of a list, in the order of each level.
 pub async fn listed(tx: &mut TenantTx, list: &str) -> Result<Vec<Listed>> {
     Ok(sqlx::query_as(
-        "SELECT key, labels, archived_at IS NOT NULL AS archived
-         FROM schemas.list_values WHERE list = $1 ORDER BY position, id",
+        "SELECT v.key, v.labels, v.archived_at IS NOT NULL AS archived, p.key AS parent
+         FROM schemas.list_values v LEFT JOIN schemas.list_values p ON p.id = v.parent_id
+         WHERE v.list = $1 ORDER BY v.position, v.id",
     )
     .bind(list)
     .fetch_all(tx.conn())

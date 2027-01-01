@@ -175,6 +175,12 @@ pub(super) fn bearer(headers: &HeaderMap) -> Result<&str> {
         .ok_or(Error::Unauthorized)
 }
 
+/// Where the calls made for programs are, under `/api`.
+pub(crate) const PUBLISHED: &str = "/v1";
+
+const FOR_SCREENS: &str = "This address is for the screens of the CRM. Programs call those \
+     under /api/v1, told in /api/v1/openapi.json.";
+
 pub(crate) async fn authenticate(
     State(db): State<Db>,
     mut request: Request,
@@ -183,6 +189,8 @@ pub(crate) async fn authenticate(
     if connections::has_key(&request.uri().to_string()) {
         return Err(Error::invalid(Reason::KeyInAddress));
     }
+    let published = (request.uri().path().strip_prefix(PUBLISHED))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
     let token = bearer(request.headers())?;
     let tenant_id = match request.headers().get(TENANT_HEADER) {
         None => None,
@@ -201,6 +209,12 @@ pub(crate) async fn authenticate(
     } else {
         session(&db, token, tenant_id).await?
     };
+    // What the screens call changes with them: no program can rely on it.
+    if context.connection.is_some() && !published {
+        return Err(Error::forbidden(Reason::ForScreens {
+            message: FOR_SCREENS,
+        }));
+    }
     check_entry(&db, context.tenant_id, request.method()).await?;
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
