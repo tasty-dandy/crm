@@ -192,7 +192,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Aggiunga il valore in un ambiente di prova, poi lo applichi in produzione.",
   changeInCopy:
     "Le impostazioni della produzione sono bloccate. Modifichi l'elenco in un ambiente di prova, poi lo applichi in produzione.",
-  renameListHelp: "Le schede non cambiano.",
   listNameTaken: (name) => `«${name}» esiste già: scelga un altro nome.`,
   listStays: (fields) =>
     fields === 1

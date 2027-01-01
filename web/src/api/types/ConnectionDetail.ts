@@ -9,6 +9,10 @@ export type ConnectionDetail = { created_at: string, cut_at: string | null,
  */
 permissions: Array<string>, 
 /**
+ * Calls refused today because there were too many.
+ */
+refused_today: number, last_refused_at: string | null, 
+/**
  * Which records its owner is limited to, by permission. All of them without.
  */
 scopes: { [key in string]: Scope }, 
@@ -27,4 +31,8 @@ last_used_at: string | null,
 /**
  * Name of who cut it off, if this is known.
  */
-cut_by: string | null, };
+cut_by: string | null, 
+/**
+ * It made too many calls: they are refused until the end of the minute.
+ */
+blocked: boolean, };

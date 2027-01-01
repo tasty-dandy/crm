@@ -195,7 +195,6 @@ export default {
   addInCopy: "Ajoutez la valeur dans un environnement de test, puis appliquez-la en production.",
   changeInCopy:
     "Les réglages de la production sont verrouillés. Changez la liste dans un environnement de test, puis appliquez-la en production.",
-  renameListHelp: "Les fiches ne changent pas.",
   listNameTaken: (name: string) => `« ${name} » existe déjà : choisissez un autre nom.`,
   listStays: (fields: number): string =>
     fields === 1

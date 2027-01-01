@@ -800,6 +800,18 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ListView>>> 
     Ok(Json(lists.collect()))
 }
 
+/// Whether the tenant made this list. Not one that is archived with its module.
+pub async fn is_own(tx: &mut TenantTx, list: &str) -> Result<bool> {
+    let own = "SELECT EXISTS (SELECT FROM schemas.lists
+                              WHERE key = $1 AND module IS NULL
+                                  AND (own_module IS NULL
+                                       OR NOT schemas.is_archived('m_' || own_module || '.')))";
+    Ok(sqlx::query_scalar(own)
+        .bind(list)
+        .fetch_one(tx.conn())
+        .await?)
+}
+
 /// Two lists never have the same name, in the same language. `path` is where
 /// these ones were given.
 async fn check_list_labels(

@@ -1,5 +1,6 @@
 /** The programs that work for the members of a company, for whoever manages them. */
 import type { Texts } from "../index.ts";
+import { number } from "../words.ts";
 
 const connections: Texts["connections"] = {
   title: "API-Verbindungen",
@@ -38,6 +39,16 @@ const connections: Texts["connections"] = {
   cutBy: (name) =>
     `von ${name}`,
   toOpen: "Um die API-Verbindungen zu verwalten",
+  blocked: "Grenze erreicht",
+  limit: "Aufrufgrenze",
+  perMinute: "Aufrufe pro Minute, für jede Verbindung",
+  limitHelp: (most) =>
+    `Darüber werden Aufrufe bis zur nächsten Minute abgelehnt. Höchstens ${most}. Gilt sofort, ohne Änderungspaket.`,
+  limitSaved: "Grenze gespeichert.",
+  refused: (count, time) =>
+    count === 1
+      ? `Die Grenze wurde heute überschritten: 1 Aufruf abgelehnt, um ${time}.`
+      : `Die Grenze wurde heute überschritten: ${number(count)} Aufrufe abgelehnt, der letzte um ${time}.`,
 };
 
 export default connections;

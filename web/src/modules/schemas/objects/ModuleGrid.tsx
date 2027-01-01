@@ -1,7 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
-import type { ModuleForm } from "../../../api/types/ModuleForm.ts";
 import type { ModuleInput } from "../../../api/types/ModuleInput.ts";
 import type { ModuleUpdate } from "../../../api/types/ModuleUpdate.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
@@ -17,6 +17,7 @@ import type { Group, Value } from "../../../property-grid/index.ts";
 import { Button, ErrorNote, SaveButton, useUnsavedChanges, SavingButton } from "../../../ui/controls.tsx";
 import { moduleKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
+import { Asked } from "./Asked.tsx";
 import { useArrivals } from "./FieldGrid.tsx";
 import {
   errorsOf,
@@ -30,9 +31,8 @@ import { EnvironmentsButton } from "./ListGrid.tsx";
 import { objectsOf } from "./model.ts";
 import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy } from "./needs.ts";
-import { groupOf, propertyOf } from "./parameters.ts";
+import { groupOf, groupsIn, propertyOf } from "./parameters.ts";
 import { pathTo, pathToModule } from "./place.ts";
-import { useModuleForm } from "./queries.ts";
 import { RemoveButton } from "./Removal.tsx";
 import { SeeArchived } from "./SeeArchived.tsx";
 import type { Arrival } from "./scope.ts";
@@ -142,19 +142,6 @@ function changed(draft: Draft, property: string, value: Value): Draft {
   return { ...draft, needs: value ? [...others, needed] : others };
 }
 
-/** Shows a grid once the server told what it asks. */
-function Asked({
-  module,
-  children,
-}: {
-  /** `null` for a new one. */
-  module: string | null;
-  children: (form: ModuleForm) => ReactNode;
-}) {
-  const { data, error } = useModuleForm(module);
-  return data ? children(data) : <ErrorNote error={error} />;
-}
-
 /** Modules to open. */
 function useRows(): (key: string, label: string, items: Opened[]) => Group {
   const { path } = useTenant();
@@ -197,10 +184,10 @@ interface NeedsProps {
  * with what was typed there.
  */
 export const NeedsGrid = (props: NeedsProps) => (
-  <Asked module={props.module.key}>{(form) => <Needs {...props} form={form} />}</Asked>
+  <Asked path={`modules/${props.module.key}`}>{(form) => <Needs {...props} form={form} />}</Asked>
 );
 
-function Needs({ module, typing, form }: NeedsProps & { form: ModuleForm }) {
+function Needs({ module, typing, form }: NeedsProps & { form: ActionForm }) {
   const { perform } = useTenant();
   const lock = useModuleLock();
   const { labels, descriptions } = module;
@@ -227,7 +214,7 @@ function Needs({ module, typing, form }: NeedsProps & { form: ModuleForm }) {
         kind={named(labels)}
         title={t.links.chooseModules}
         lock={lock?.why}
-        groups={lock ? [] : form.groups.filter(({ key }) => key === "needs").map(groupOf)}
+        groups={lock ? [] : groupsIn(form, "needs")}
         properties={properties}
         values={valuesOf(draft)}
         onChange={(key, value) => setNeeds(changed(draft, key, value).needs)}
@@ -262,7 +249,7 @@ interface ModuleProps extends Props {
 
 /** A module that the tenant made: its key never changes. */
 export const ModuleGrid = (props: ModuleProps) => (
-  <Asked module={props.module.key}>{(form) => <Known {...props} form={form} />}</Asked>
+  <Asked path={`modules/${props.module.key}`}>{(form) => <Known {...props} form={form} />}</Asked>
 );
 
 function Known({
@@ -272,7 +259,7 @@ function Known({
   schemas,
   lists,
   form,
-}: ModuleProps & { form: ModuleForm }) {
+}: ModuleProps & { form: ActionForm }) {
   const { tenant, production, path, perform } = useTenant();
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -297,7 +284,7 @@ function Known({
   const properties = form.parameters
     .filter(({ group }) => !(locked && group === "needs"))
     .map((one) => propertyOf(one, locked));
-  const group = (key: string) => form.groups.filter((one) => one.key === key).map(groupOf);
+  const group = (key: string) => groupsIn(form, key);
   const usedBy = neededBy(modules, module.key).map((one) => one.key);
   return (
     <>
@@ -351,10 +338,10 @@ function Known({
 }
 
 export const NewModuleGrid = () => (
-  <Asked module={null}>{(form) => <New form={form} />}</Asked>
+  <Asked path="new-module">{(form) => <New form={form} />}</Asked>
 );
 
-function New({ form }: { form: ModuleForm }) {
+function New({ form }: { form: ActionForm }) {
   const { tenant, production, path, perform } = useTenant();
   const navigate = useNavigate();
   const lock = useModuleLock();

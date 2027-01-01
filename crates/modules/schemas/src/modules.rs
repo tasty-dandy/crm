@@ -289,6 +289,19 @@ pub async fn needable(
     Ok(blocks.chain(others).collect())
 }
 
+/// The modules that need this one, by name.
+pub async fn needing(tx: &mut TenantTx, needed: &str) -> Result<Vec<(String, Labels)>> {
+    let all: Vec<Module> = sqlx::query_as(
+        "SELECT * FROM schemas.modules WHERE archived_at IS NULL AND $1 = ANY (needs)
+         ORDER BY schemas.plain_label(labels ->> (SELECT split_part(culture::text, '-', 1)
+                                                  FROM kernel.settings)), key",
+    )
+    .bind(needed)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(all.into_iter().map(|one| (one.key, one.labels)).collect())
+}
+
 /// What the modules of the tenant are called, by key.
 pub async fn names(tx: &mut TenantTx) -> Result<HashMap<String, Labels>> {
     let all = find_all(tx).await?.into_iter();

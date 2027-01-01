@@ -1,4 +1,5 @@
 /** The programs that work for the members of a company, for whoever manages them. */
+import { number } from "../words.ts";
 
 export default {
   title: "Connexions API",
@@ -41,4 +42,15 @@ export default {
     `par ${name}`,
   /** Before whom to ask. */
   toOpen: "Pour gérer les connexions API",
+  /** Instead of « Active ». */
+  blocked: "Seuil atteint",
+  limit: "Seuil d'appels",
+  perMinute: "Appels par minute, pour chaque connexion",
+  limitHelp: (most: string) =>
+    `Au-delà, les appels sont refusés jusqu'à la minute suivante. ${most} au plus. S'applique aussitôt, sans passer par un lot.`,
+  limitSaved: "Seuil enregistré.",
+  refused: (count: number, time: string) =>
+    count === 1
+      ? `Le seuil a été dépassé aujourd'hui : 1 appel refusé, à ${time}.`
+      : `Le seuil a été dépassé aujourd'hui : ${number(count)} appels refusés, le dernier à ${time}.`,
 };

@@ -36,7 +36,6 @@ export default {
   newTable: "Nouvelle table liée",
   createTable: "Créer la table",
   created: "La table est créée. Ajoutez maintenant ses champs.",
-  moduleHelp: "La table sera rangée dans ce module, et ira en production avec lui.",
   suppliedFields: (one: string) => `Le lien vers la fiche (${one})`,
   suppliedHistory: (one: string) => `Dans celui de la fiche (${one})`,
   noModule: (block: string) =>

@@ -1,8 +1,10 @@
 use std::fmt;
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::http::StatusCode;
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -23,6 +25,9 @@ pub enum Error {
     Forbidden(Refusal),
     #[error("trop de tentatives, réessayez dans quelques minutes")]
     TooManyAttempts,
+    /// Of a program, that has to wait for this long.
+    #[error("trop d'appels en une minute")]
+    TooManyCalls(Duration),
     #[error("le service de connexion externe n'a pas répondu correctement")]
     IdentityProvider(String),
     #[error("élément introuvable")]
@@ -98,6 +103,7 @@ pub enum ErrorCode {
     Unauthorized,
     Forbidden,
     TooManyAttempts,
+    TooManyCalls,
     IdentityProvider,
     NotFound,
     Invalid,
@@ -184,6 +190,7 @@ impl Error {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized),
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, ErrorCode::Forbidden),
             Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyAttempts),
+            Self::TooManyCalls(_) => (StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyCalls),
             Self::IdentityProvider(_) => (StatusCode::BAD_GATEWAY, ErrorCode::IdentityProvider),
             Self::NotFound => (StatusCode::NOT_FOUND, ErrorCode::NotFound),
             Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Invalid),
@@ -206,14 +213,28 @@ pub(crate) struct Body {
     field: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     detail: Option<String>,
+    /// In seconds, as in `Retry-After`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_after: Option<u64>,
     #[serde(flatten)]
     reason: Map<String, Value>,
 }
 
 impl Error {
+    /// Whole seconds to wait: never too few.
+    fn retry_after(&self) -> Option<u64> {
+        match self {
+            Self::TooManyCalls(left) => {
+                Some((left.as_secs() + u64::from(left.subsec_nanos() > 0)).max(1))
+            }
+            _ => None,
+        }
+    }
+
     /// What a client may know of it.
     pub(crate) fn describe(self) -> (StatusCode, Body) {
         let (status, code) = self.status_and_code();
+        let retry_after = self.retry_after();
         let (refusal, detail) = match self {
             Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) => {
                 (refusal, None)
@@ -225,6 +246,7 @@ impl Error {
             code,
             field: refusal.field,
             detail,
+            retry_after,
             reason: refusal.reason,
         };
         (status, body)
@@ -239,8 +261,14 @@ impl IntoResponse for Error {
             // Details go to the logs only, never to the client.
             tracing::error!(error = ?self, "request failed");
         }
+        let wait = self.retry_after();
         let (status, error) = self.describe();
-        (status, Json(serde_json::json!({ "error": error }))).into_response()
+        let mut response = (status, Json(serde_json::json!({ "error": error }))).into_response();
+        if let Some(wait) = wait {
+            let headers = response.headers_mut();
+            headers.insert(RETRY_AFTER, HeaderValue::from(wait));
+        }
+        response
     }
 }
 

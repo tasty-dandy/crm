@@ -18,8 +18,6 @@ export default {
   createObject: "Créer l'objet",
   objectCreated: "L'objet est créé. Seul l'administrateur le voit : il peut l'ouvrir aux rôles qu'il choisit.",
   seeRecords: "Voir les fiches",
-  plural: "Au pluriel",
-  pluralIn: (language: string) => `${language}, au pluriel`,
   /** What every object has, and what can be done with it. */
   supplied: "Fourni par le CRM",
   suppliedFields: "Nom, responsable, dates de création et de modification",

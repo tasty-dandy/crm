@@ -22,6 +22,7 @@ export const failures: FailureTexts = {
   unauthorized: "Votre session est terminée. Reconnectez-vous.",
   forbidden: "Vous n'avez pas le droit de faire cela.",
   too_many_attempts: "Trop d'essais. Attendez quelques minutes, puis réessayez.",
+  too_many_calls: "Trop d'appels en une minute. Attendez un instant, puis réessayez.",
   identity_provider: "Le service de connexion n'a pas répondu comme prévu. Réessayez.",
   not_found: "Introuvable. Cet élément a peut-être été supprimé.",
   invalid: "Cette valeur est refusée.",

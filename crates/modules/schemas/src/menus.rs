@@ -128,7 +128,7 @@ struct ModuleActions {
 pub struct Locks {
     pub modules: Option<Error>,
     /// Also for the lists that the tenant made.
-    fields: Option<Error>,
+    pub fields: Option<Error>,
     /// For the lists of the program.
     supplied_lists: Option<Error>,
 }
@@ -175,7 +175,7 @@ struct Table {
 
 impl Table {
     fn actions(&self, locks: &Locks) -> Vec<Told> {
-        use ModuleAction::{AddField, AddLinkedTable, AddValues, Delete, SeeRecords};
+        use ModuleAction::{AddField, AddLinkedTable, AddValues, Delete, SeeRecords, Update};
         let mut all = Vec::new();
         if matches!(self.kind, TableKind::Object) && self.readable {
             all.push(SeeRecords.told(None));
@@ -194,9 +194,15 @@ impl Table {
                     (&locks.fields, Some(used))
                 }
             };
+            if self.own {
+                all.push(Update.told(lock.as_ref()));
+            }
             all.push(AddValues.told(lock.as_ref()));
             all.push(Delete.told(held.as_ref().or(lock.as_ref())));
             return all;
+        }
+        if self.own {
+            all.push(Update.told(locks.modules.as_ref()));
         }
         if self.extended {
             all.push(AddField.told(locks.fields.as_ref()));
@@ -389,10 +395,17 @@ mod tests {
     #[test]
     fn an_object_of_the_tenant_has_its_whole_menu() {
         let object = table(TableKind::Object, true);
-        let all = ["see_records", "add_field", "add_linked_table", "delete"];
+        let all = [
+            "see_records",
+            "update",
+            "add_field",
+            "add_linked_table",
+            "delete",
+        ];
         assert_eq!(told(&object.actions(&OPEN)), all);
         let off = [
             "see_records",
+            "update: settings_locked",
             "add_field: settings_locked",
             "add_linked_table: settings_locked",
             "delete: settings_locked",
@@ -429,10 +442,16 @@ mod tests {
     #[test]
     fn a_list_stays_while_a_field_has_it() {
         let free = table(TableKind::List(0), true);
-        assert_eq!(told(&free.actions(&OPEN)), ["add_values", "delete"]);
+        assert_eq!(
+            told(&free.actions(&OPEN)),
+            ["update", "add_values", "delete"]
+        );
         let used = table(TableKind::List(2), true).actions(&OPEN);
-        assert_eq!(told(&used), ["add_values", "delete: list_has_fields"]);
-        assert_eq!(used[1].off.as_ref().unwrap()["count"], 2);
+        assert_eq!(
+            told(&used),
+            ["update", "add_values", "delete: list_has_fields"]
+        );
+        assert_eq!(used[2].off.as_ref().unwrap()["count"], 2);
     }
 
     #[test]

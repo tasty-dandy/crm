@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
-import type { ModuleForm } from "../../../api/types/ModuleForm.ts";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { ModuleActions } from "../../../api/types/ModuleActions.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
@@ -31,14 +31,13 @@ export function useModuleActions(module: string) {
   });
 }
 
-/** What is asked to change a module, or to make one (`null`), as the server tells it. */
-export function useModuleForm(module: string | null) {
+/** What is asked to make something, or to change it, as the server tells it. */
+export function useActionForm(path: string) {
   const { tenant, api } = useTenant();
   const { culture, cultures, settings_locked } = tenant;
-  const path = module === null ? "new-module" : `modules/${module}`;
   return useQuery({
     queryKey: [tenant.id, "schemas", "form", path, culture, cultures, settings_locked],
-    queryFn: () => api<ModuleForm>("GET", `/schemas/${path}/form`),
+    queryFn: () => api<ActionForm>("GET", `/schemas/${path}/form`),
     placeholderData: keepPreviousData,
   });
 }

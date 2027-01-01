@@ -1,5 +1,6 @@
 /** The programs that work for the members of a company, for whoever manages them. */
 import type { Texts } from "../index.ts";
+import { number } from "../words.ts";
 
 const connections: Texts["connections"] = {
   title: "API connections",
@@ -38,6 +39,16 @@ const connections: Texts["connections"] = {
   cutBy: (name) =>
     `by ${name}`,
   toOpen: "To manage API connections",
+  blocked: "Limit reached",
+  limit: "Call limit",
+  perMinute: "Calls per minute, for each connection",
+  limitHelp: (most) =>
+    `Beyond this, calls are refused until the next minute. ${most} at most. Applies at once, without going through a batch.`,
+  limitSaved: "Limit saved.",
+  refused: (count, time) =>
+    count === 1
+      ? `The limit was exceeded today: 1 call refused, at ${time}.`
+      : `The limit was exceeded today: ${number(count)} calls refused, the last one at ${time}.`,
 };
 
 export default connections;

@@ -11,6 +11,7 @@ const parameter = (changes: Partial<Parameter>): Parameter => ({
   required: false,
   help: null,
   detail: [],
+  choices: [],
   off: null,
   ...changes,
 });
@@ -26,6 +27,13 @@ test("a text to type", () => {
   // It is not told in this language.
   expect(propertyOf(parameter({ help: { de: "Hilfe" } }))).not.toHaveProperty("help");
   expect(propertyOf(parameter({ kind: "long_text" }))).toMatchObject({ multiline: true });
+});
+
+test("a choice", () => {
+  const choices = [{ value: "sales", names: { fr: "Ventes" } }];
+  const asked = parameter({ kind: "choice", choices });
+  const shown = { type: "choice", choices: [{ value: "sales", label: "Ventes" }] };
+  expect(propertyOf(asked)).toMatchObject(shown);
 });
 
 test("a box that cannot be ticked tells why", () => {

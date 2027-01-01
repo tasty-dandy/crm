@@ -37,7 +37,6 @@ const linked: typeof fr = {
   newTable: "Neue verknüpfte Tabelle",
   createTable: "Tabelle anlegen",
   created: "Die Tabelle ist angelegt. Fügen Sie jetzt ihre Felder hinzu.",
-  moduleHelp: "Die Tabelle gehört dann zu diesem Modul und geht mit ihm in die Produktion.",
   suppliedFields: (one) => `Die Verknüpfung mit dem Eintrag (${one})`,
   suppliedHistory: (one) => `In dem des Eintrags (${one})`,
   noModule: (block) =>

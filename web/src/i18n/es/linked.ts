@@ -37,7 +37,6 @@ const linked: typeof fr = {
   newTable: "Nueva tabla vinculada",
   createTable: "Crear la tabla",
   created: "La tabla se ha creado. Ahora añada sus campos.",
-  moduleHelp: "La tabla se guardará en este módulo e irá a producción con él.",
   suppliedFields: (one) => `El vínculo con la ficha (${one})`,
   suppliedHistory: (one) => `En el de la ficha (${one})`,
   noModule: (block) =>

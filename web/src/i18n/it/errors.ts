@@ -21,6 +21,7 @@ export const failures: FailureTexts = {
   unauthorized: "La sessione è terminata. Acceda di nuovo.",
   forbidden: "Non è autorizzato a farlo.",
   too_many_attempts: "Troppi tentativi. Attenda qualche minuto e riprovi.",
+  too_many_calls: "Troppe chiamate in un minuto. Attenda un momento e riprovi.",
   identity_provider: "Il servizio di accesso non ha risposto come previsto. Riprovi.",
   not_found: "Non trovato. L'elemento potrebbe essere stato eliminato.",
   invalid: "Questo valore non è accettato.",

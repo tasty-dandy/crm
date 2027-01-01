@@ -1,5 +1,6 @@
 /** The programs that work for the members of a company, for whoever manages them. */
 import type { Texts } from "../index.ts";
+import { number } from "../words.ts";
 
 const connections: Texts["connections"] = {
   title: "Connessioni API",
@@ -38,6 +39,16 @@ const connections: Texts["connections"] = {
   cutBy: (name) =>
     `da ${name}`,
   toOpen: "Per gestire le connessioni API",
+  blocked: "Limite raggiunto",
+  limit: "Limite di chiamate",
+  perMinute: "Chiamate al minuto, per ogni connessione",
+  limitHelp: (most) =>
+    `Oltre, le chiamate sono rifiutate fino al minuto successivo. ${most} al massimo. Si applica subito, senza passare da un lotto.`,
+  limitSaved: "Limite salvato.",
+  refused: (count, time) =>
+    count === 1
+      ? `Il limite è stato superato oggi: 1 chiamata rifiutata, alle ${time}.`
+      : `Il limite è stato superato oggi: ${number(count)} chiamate rifiutate, l'ultima alle ${time}.`,
 };
 
 export default connections;

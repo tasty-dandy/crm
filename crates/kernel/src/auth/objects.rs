@@ -192,6 +192,10 @@ crate::declare_events! { CONNECTION_EVENTS:
     );
 }
 
+crate::declare_events! { API_LIMIT_EVENTS:
+    API_LIMIT_UPDATED = "api_limit.updated", UPDATED;
+}
+
 crate::declare_events! { INVITATION_EVENTS:
     INVITATION_CREATED = "invitation.created", CREATED;
     INVITATION_UPDATED = "invitation.updated", UPDATED;
@@ -295,6 +299,16 @@ const CUT_AT: Column = Column {
         "Interrotta il",
     ),
 };
+const CALLS_PER_MINUTE: Column = Column {
+    key: "calls_per_minute",
+    names: Names::new(
+        "Appels par minute",
+        "Calls per minute",
+        "Llamadas por minuto",
+        "Aufrufe pro Minute",
+        "Chiamate al minuto",
+    ),
+};
 const PERMISSIONS: Column = Column {
     key: "permissions",
     names: Names::new("Droits", "Permissions", "Permisos", "Rechte", "Permessi"),
@@ -360,7 +374,7 @@ const REVOKED_AT: Column = Column {
 
 /// The first ones are in the database of each tenant, the others in the system
 /// one.
-pub(crate) static OBJECTS: [ObjectType; 12] = [
+pub(crate) static OBJECTS: [ObjectType; 13] = [
     ObjectType {
         name: "user",
         names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
@@ -478,6 +492,26 @@ pub(crate) static OBJECTS: [ObjectType; 12] = [
         parts: &[],
         properties: None,
         events: CONNECTION_EVENTS,
+    },
+    ObjectType {
+        name: "api_limit",
+        names: Names::new(
+            "Seuil d'appels API",
+            "API call limit",
+            "Límite de llamadas API",
+            "Grenze der API-Aufrufe",
+            "Limite di chiamate API",
+        ),
+        table: "kernel.api_limit",
+        list: None,
+        id: "id",
+        title: &[],
+        links: &[],
+        fields: &[CALLS_PER_MINUTE],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: API_LIMIT_EVENTS,
     },
     ObjectType {
         name: "tenant",
