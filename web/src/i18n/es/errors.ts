@@ -588,6 +588,7 @@ export const reasons: ReasonTexts = {
   step_missing: "Añada al menos una etapa.",
   step_key_taken: ({ key }) => `La clave «${key}» ya es la de otra etapa.`,
   trigger_missing: "Elija lo que lleva a esta etapa.",
+  condition_missing: "Elija un guard: sin él, los casos siguientes nunca se probarían.",
   no_such_step: "Elija la etapa a la que ir.",
   step_out_of_reach: ({ name }) => `Nunca se puede llegar a la etapa «${named(name)}».`,
   change_of_nothing: "Solo una modificación de la propia ficha puede precisar un campo.",
@@ -600,7 +601,7 @@ export const reasons: ReasonTexts = {
       : `Este módulo no ha marcado el de clave «${module}» en «Necesita».`,
   step_changed: "La ficha ha cambiado de etapa mientras tanto. Aquí se ve por dónde va.",
   condition_unmet: ({ otherwise }) =>
-    otherwise ? sentence(named(otherwise)) : "No se cumple la condición de este paso.",
+    otherwise ? sentence(named(otherwise)) : "No se cumple ningún caso: la ficha se queda en su etapa.",
   record_not_counted: "Este workflow no espera ninguna ficha de este objeto.",
   nothing_to_force: "La condición se cumple: no hay nada que forzar.",
   newer_version: ({ version }) => `Este workflow ha pasado a la versión ${version} mientras tanto. Compruebe la nueva etapa y vuelva a intentarlo.`,

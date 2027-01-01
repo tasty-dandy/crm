@@ -2,21 +2,26 @@ import { describe, expect, it } from "vitest";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
 import { addPath, placeOf } from "./address.ts";
 import {
+  addedCase,
+  aloneIn,
   changedActions,
   changedStep,
   definitionOf,
   type DraftRecords,
   draftOf,
+  eventLike,
   movedAction,
+  movedCase,
   newAction,
+  newCase,
+  newEvent,
   newRecords,
   newStep,
-  newWay,
+  rankOf,
   subjectOf,
   withoutStep,
-  withStep,
 } from "./draft.ts";
-import { type Known, wayText } from "./words.ts";
+import { caseText, happensText, type Known } from "./words.ts";
 
 const definition: WorkflowDefinition = {
   multiple: false,
@@ -62,7 +67,7 @@ describe("a workflow that is being set", () => {
     Object.assign(set.steps[0]!.transitions[0]!.button!, { question, roles: ["r1"] });
     const draft = draftOf({ labels: {}, definition: set });
     expect(definitionOf(draft)).toEqual(set);
-    draft.steps[0]!.ways[0]!.confirm = false;
+    draft.steps[0]!.events[0]!.confirm = false;
     expect(definitionOf(draft).steps[0]!.transitions[0]!.button).toEqual({
       labels: { fr: "Lancer" },
       confirm: false,
@@ -70,24 +75,24 @@ describe("a workflow that is being set", () => {
     });
   });
 
-  it("gets a step after another one, with a button to go there", () => {
+  it("tells the steps that nothing leads to, until something does", () => {
     const step = { ...newStep(draft.steps), key: "check", labels: { fr: "Contrôle" } };
-    const { steps } = definitionOf(withStep(draft, step, 0, { fr: "Faire contrôler" }));
-    expect(steps.map(({ key }) => key)).toEqual(["ready", "check", "closed"]);
-    expect(steps[0]!.transitions.map(({ to }) => to)).toEqual(["closed", "check"]);
-    expect(steps[0]!.transitions[1]).toEqual({
-      event: null,
-      button: { labels: { fr: "Faire contrôler" }, confirm: false },
-      guard: null,
-      otherwise: null,
-      to: "check",
-    });
+    const more = { ...draft, steps: [...draft.steps, step] };
+    expect([...aloneIn(draft)]).toEqual([]);
+    expect([...aloneIn(more)]).toEqual([step.id]);
+    const button = newEvent([], { by: "button", cases: [newCase([], { to: step.id })] });
+    expect([...aloneIn(changedStep(more, 1, { events: [button] }))]).toEqual([]);
+    // Leading to each other is not enough.
+    const other = { ...newStep(more.steps), key: "again", events: [button] };
+    const back = { ...button, cases: [newCase([], { to: other.id })] };
+    const loop = { ...more, steps: [...draft.steps, { ...step, events: [back] }, other] };
+    expect(aloneIn(loop).size).toBe(2);
   });
 
-  it("loses a step with what led there", () => {
+  it("loses a step with the cases that led there, and what happened then is to be set", () => {
     const { steps } = definitionOf(withoutStep(draft, 1));
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.transitions).toEqual([]);
+    expect(steps[0]!.transitions).toMatchObject([{ button: { labels: { fr: "Lancer" } }, to: "" }]);
   });
 
   it("keeps the passage to a step whose key is typed again", () => {
@@ -112,9 +117,9 @@ describe("a workflow that is being set", () => {
 
   it("shows where the server has a problem", () => {
     expect(subjectOf("definition.steps[0].transitions[0].event", draft)).toEqual({
-      type: "way",
+      type: "event",
       step: 0,
-      way: 0,
+      event: 0,
     });
     expect(subjectOf("definition.steps[0].exit_actions[0].values.user", draft)).toEqual({
       type: "action",
@@ -142,8 +147,9 @@ describe("a change that a workflow waits for", () => {
   });
 
   it("is a button's no more", () => {
-    const way = { ...draft.steps[0]!.ways[0]!, change: first!.change };
-    const steps = [{ ...draft.steps[0]!, ways: [way] }];
+    const button = draft.steps[0]!.events[0]!;
+    const cases = [{ ...button.cases[0]!, change: first!.change }];
+    const steps = [{ ...draft.steps[0]!, events: [{ ...button, cases }] }];
     expect("change" in definitionOf({ ...draft, steps }).steps[0]!.transitions[0]!).toBe(false);
   });
 });
@@ -171,15 +177,16 @@ describe("a way that waits for records", () => {
     expect(again(withButton)).toEqual(withButton);
     const alone = withWay({ records, button: null, guard: null, otherwise: null });
     expect(again(alone)).toEqual(alone);
-    expect(draftOf({ labels: {}, definition: alone }).steps[0]!.ways[0]!.by).toBe("records");
+    expect(draftOf({ labels: {}, definition: alone }).steps[0]!.events[0]!.by).toBe("records");
     const told = withWay({ records, guard: null, otherwise: { fr: "Il en reste" } });
     expect(again(told)).toEqual(told);
   });
 
   it("asks for what is missing", () => {
     const sent = (more: Partial<DraftRecords>) => {
-      const way = newWay([], { by: "records", records: { ...newRecords("account"), ...more } });
-      return definitionOf(changedStep(draft, 0, { ways: [way] })).steps[0]!.transitions[0]!;
+      const one = newCase([], { records: { ...newRecords("account"), ...more } });
+      const event = newEvent([], { by: "records", cases: [one] });
+      return definitionOf(changedStep(draft, 0, { events: [event] })).steps[0]!.transitions[0]!;
     };
     expect(sent({})).toEqual({
       event: null,
@@ -230,14 +237,127 @@ describe("a way that waits for records", () => {
         },
       ],
     };
-    const text = (more: Partial<WorkflowDefinition["steps"][0]["transitions"][0]>) =>
-      wayText(known, draftOf({ labels: {}, definition: withWay(more) }).steps[0]!.ways[0]!);
-    expect(text({ records, button: null, guard: null })).toBe(
-      "Dès que les fiches sont prêtes (Ticket : au moins 2 « Clôturé », total de « Coût » plus que 10,5)",
-    );
-    expect(text({ records: { ...records, total: null }, guard: null })).toBe(
-      "On clique sur « Lancer », une fois les fiches prêtes (Ticket : au moins 2 « Clôturé »)",
-    );
+    const text = (more: Partial<WorkflowDefinition["steps"][0]["transitions"][0]>) => {
+      const event = draftOf({ labels: {}, definition: withWay(more) }).steps[0]!.events[0]!;
+      return [happensText(known, event), caseText(known, event, event.cases[0]!)];
+    };
+    expect(text({ records, button: null, guard: null })).toEqual([
+      "Les fiches sont prêtes",
+      "une fois les fiches prêtes (Ticket : au moins 2 « Clôturé », total de « Coût » plus que 10,5)",
+    ]);
+    expect(text({ records: { ...records, total: null }, guard: "closed" })).toEqual([
+      "Bouton « Lancer »",
+      "si « Clôturé », une fois les fiches prêtes (Ticket : au moins 2 « Clôturé »)",
+    ]);
+  });
+});
+
+describe("what can happen at a step", () => {
+  type Way = WorkflowDefinition["steps"][0]["transitions"][0];
+  const way = (to: string, more: Partial<Way>): Way => ({
+    event: null,
+    button: null,
+    guard: null,
+    otherwise: null,
+    to,
+    ...more,
+  });
+  const at = (...transitions: Way[]) => {
+    const [ready, closed] = definition.steps as [(typeof definition.steps)[0], (typeof definition.steps)[0]];
+    const waiting = { ...closed, key: "waiting", labels: { fr: "En attente" } };
+    return { ...definition, steps: [{ ...ready, transitions }, closed, waiting] };
+  };
+  const eventsOf = (definition: WorkflowDefinition) =>
+    draftOf({ labels: {}, definition }).steps[0]!.events;
+  const sent = (events: ReturnType<typeof eventsOf>) => {
+    const whole = draftOf({ labels: {}, definition: at() });
+    return definitionOf(changedStep(whole, 0, { events })).steps[0]!.transitions;
+  };
+  const close = { labels: { fr: "Clôturer" }, confirm: false };
+  const known = { events: [], guards: [] } as unknown as Known;
+
+  it("has the former ways of an event as its cases, in their order", () => {
+    const [first, button, last] = [
+      way("closed", { event: "a.b", guard: "one", otherwise: { fr: "Une" } }),
+      way("closed", { button: close }),
+      way("waiting", { event: "a.b", guard: "two", otherwise: { fr: "Deux" } }),
+    ];
+    const events = eventsOf(at(first, button, last));
+    expect(events.map(({ by, cases }) => [by, cases.map(({ guard }) => guard)])).toEqual([
+      ["event", ["one", "two"]],
+      ["button", [null]],
+    ]);
+    // Nothing is lost, even a sentence that only one of them has.
+    expect(sent(events)).toEqual([first, last, button]);
+  });
+
+  it("keeps two buttons apart, and the cases of one together", () => {
+    const two = [way("closed", { button: close }), way("waiting", { button: close })];
+    expect(eventsOf(at(...two))).toHaveLength(2);
+    const key = { ...close, key: "button_1" };
+    const one = [way("closed", { button: key, guard: "one" }), way("waiting", { button: key })];
+    const events = eventsOf(at(...one));
+    expect(events).toHaveLength(1);
+    expect(sent(events)).toEqual(one);
+    expect(events[0]!.cases.map((each) => caseText(known, events[0]!, each))).toEqual([
+      "si « one »",
+      "sinon",
+    ]);
+  });
+
+  it("gives a button a key of its own once it has several cases", () => {
+    const [one, other] = eventsOf(
+      at(way("closed", { button: close }), way("closed", { button: { ...close, key: "button_1" } })),
+    ) as [ReturnType<typeof newEvent>, ReturnType<typeof newEvent>];
+    const keys = sent([{ ...one, ...addedCase(one) }, { ...other, ...addedCase(other) }]);
+    expect(keys.map(({ button }) => button!.key)).toEqual([
+      "button_2",
+      "button_2",
+      "button_1",
+      "button_1",
+    ]);
+    expect(sent([one])[0]!.button).toEqual(close);
+  });
+
+  it("keeps « otherwise » last, whatever is added or moved", () => {
+    const [one] = eventsOf(at(way("closed", { button: close })));
+    const two = { ...one!, ...addedCase(one!, { guard: "two" }) };
+    const three = { ...two, ...addedCase(two, { guard: "three" }) };
+    const guards = ({ cases }: Pick<typeof three, "cases">) => cases.map(({ guard }) => guard);
+    expect(guards(three)).toEqual(["two", "three", null]);
+    expect(guards(movedCase(three, three.cases[0]!.id, 1))).toEqual(["three", "two", null]);
+    expect(guards(movedCase(three, three.cases[1]!.id, 1))).toEqual(["two", "three", null]);
+    expect(guards(movedCase(three, three.cases[2]!.id, -1))).toEqual(["two", "three", null]);
+  });
+
+  it("is never about the same event twice, but for the buttons", () => {
+    const whole = draftOf({
+      labels: {},
+      definition: at(way("closed", { event: "a.b" }), way("closed", { button: close })),
+    });
+    const step = whole.steps[0]!;
+    expect(eventLike(step, { by: "event", event: "a.b" })?.id).toBe(0);
+    expect(eventLike(step, { by: "event", event: "a.c" })).toBeUndefined();
+    expect(eventLike(step, { by: "button", event: "" })).toBeUndefined();
+  });
+
+  it("is found from any of its cases", () => {
+    const button = { ...close, key: "button_1" };
+    const whole = draftOf({
+      labels: {},
+      definition: at(
+        way("closed", { event: "a.b", guard: "one" }),
+        way("waiting", { event: "a.b" }),
+        way("closed", { button, guard: "one" }),
+        way("waiting", { button }),
+      ),
+    });
+    expect(rankOf(whole.steps[0]!, 1)).toBe(2);
+    expect(subjectOf("definition.steps[0].transitions[3].to", whole)).toEqual({
+      type: "event",
+      step: 0,
+      event: 1,
+    });
   });
 });
 

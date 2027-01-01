@@ -11,14 +11,21 @@ import { countOf } from "../schemas/objects/model.ts";
 import type { Known as Values } from "../guards/definition.ts";
 import { changeText, type DraftChange } from "./change.ts";
 import { objectText } from "./actions.ts";
-import type { DraftRecords, DraftStart, DraftWay } from "./draft.ts";
+import {
+  type DraftCase,
+  type DraftEvent,
+  type DraftRecords,
+  type DraftStart,
+  isOtherwise,
+  isPlain,
+} from "./draft.ts";
 
 export interface Known {
   events: WorkflowEvent[];
   guards: { key: string; labels: WorkflowEvent["labels"] }[];
   /** What the records have, for the changes of them. */
   values: Values;
-  /** What they are called, for the records that a way waits for. */
+  /** What they are called, for the records that a case waits for. */
   objects?: WidgetObject[];
 }
 
@@ -49,7 +56,7 @@ export const boundText = ({ is, value }: Pick<FollowedTotal, "is" | "value">) =>
   [t.workflows.records.bounds[is], number(value)] as const;
 
 /** What lacked when someone forced a step. It names no record. */
-export function unmetText({ guard, records }: WorkflowUnmet): string {
+export function unmetText({ guard, records, first }: WorkflowUnmet): string {
   const texts = t.workflows.force;
   const { all, met, expected, total, names } = records ?? {};
   return [
@@ -63,6 +70,7 @@ export function unmetText({ guard, records }: WorkflowUnmet): string {
         ]
       : []),
     ...(total ? [texts.total(named(total.field), ...boundText(total))] : []),
+    ...(first ? [texts.first(named(first))] : []),
   ].join(" ");
 }
 
@@ -85,18 +93,28 @@ function recordsExpected(known: Known, records: DraftRecords): string {
 export const startText = (known: Known, { event, change, guard }: Pick<DraftStart, "event" | "change" | "guard">) =>
   withGuard(known, happening(known, event, change), guard);
 
-export function wayText(known: Known, way: Omit<DraftWay, "id">): string {
-  const { by, button, event, change, guard, records } = way;
-  const expected = records && recordsExpected(known, records);
-  if (by === "records") {
-    return withGuard(known, t.workflows.records.ready(expected ?? t.workflows.toChoose), guard);
+/** What happens: « Bouton « Clôturer » ». */
+export const happensText = (known: Known, { by, button, event }: Pick<DraftEvent, "by" | "button" | "event">) =>
+  by === "button"
+    ? t.workflows.told.button(named(button) || t.workflows.unnamed)
+    : by === "records"
+      ? t.workflows.recordsReady
+      : eventText(known, event);
+
+/** When a case is taken: « si « Solution remplie » », « toujours », « sinon ». */
+export function caseText(known: Known, event: DraftEvent, one: DraftCase): string {
+  const texts = t.workflows.cases;
+  const { change, guard, records } = one;
+  if (isPlain(one)) {
+    if (isOtherwise(event, one)) return texts.otherwise;
+    return event.cases.length > 1 ? texts.ifNone : texts.always;
   }
-  const what =
-    by === "button"
-      ? t.workflows.clicking(named(button) || t.workflows.unnamed)
-      : happening(known, event, change);
-  const whole = withGuard(known, what, guard);
-  return expected ? t.workflows.records.waiting(whole, expected) : whole;
+  const object = event.event.slice(0, event.event.lastIndexOf("."));
+  return [
+    ...(change ? [changeText(known.values, object, change)] : []),
+    ...(guard === null ? [] : [texts.if(guardText(known, guard))]),
+    ...(records ? [texts.ready(recordsExpected(known, records))] : []),
+  ].join(", ");
 }
 
 /** « 5 comptes ». Without the object, only the number. */

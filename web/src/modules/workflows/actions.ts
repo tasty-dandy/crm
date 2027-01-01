@@ -10,7 +10,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
 import type { Insertable } from "./Composer.tsx";
-import type { DraftAction, DraftStep, WorkflowDraft } from "./draft.ts";
+import { type DraftAction, type DraftStep, nextOf, type WorkflowDraft } from "./draft.ts";
 import { originPlaces } from "./origins.ts";
 import { isBlank, outline } from "./texts.ts";
 
@@ -117,13 +117,14 @@ export interface Place {
 /** Whether something leads from the end of a step to another one, maybe itself. */
 function leads(steps: DraftStep[], from: DraftStep, to: DraftStep): boolean {
   const seen = new Set<number>();
-  const next = from.ways.map((way) => way.to);
+  const next = nextOf(from);
   while (next.length > 0) {
     const id = next.pop();
-    if (id === null || id === undefined || seen.has(id)) continue;
+    if (id === undefined || seen.has(id)) continue;
     if (id === to.id) return true;
     seen.add(id);
-    next.push(...(steps.find((step) => step.id === id)?.ways.map((way) => way.to) ?? []));
+    const step = steps.find((step) => step.id === id);
+    if (step) next.push(...nextOf(step));
   }
   return false;
 }
@@ -172,9 +173,13 @@ export function placesAt(
       ? draft.starts.map(({ event }) => event)
       : []),
     ...draft.steps.flatMap((step) =>
-      step.ways
-        .filter(({ by, to }) =>
-          by === "event" && (spot.moment === "enter" ? to === spot.step.id : step.id === spot.step.id),
+      step.events
+        .filter(
+          ({ by, cases }) =>
+            by === "event" &&
+            (spot.moment === "enter"
+              ? cases.some(({ to }) => to === spot.step.id)
+              : step.id === spot.step.id),
         )
         .map(({ event }) => event),
     ),

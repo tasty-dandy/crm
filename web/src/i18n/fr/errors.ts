@@ -591,6 +591,7 @@ export const reasons: ReasonTexts = {
   step_missing: "Ajoutez au moins une étape.",
   step_key_taken: ({ key }) => `La clé « ${key} » est déjà celle d'une autre étape.`,
   trigger_missing: "Choisissez ce qui fait passer à cette étape.",
+  condition_missing: "Choisissez un guard : sans lui, les cas suivants ne seraient jamais essayés.",
   no_such_step: "Choisissez l'étape où aller.",
   step_out_of_reach: ({ name }) => `On ne peut jamais arriver à l'étape « ${named(name)} ».`,
   change_of_nothing: "Seule une modification de la fiche elle-même peut préciser un champ.",
@@ -603,7 +604,7 @@ export const reasons: ReasonTexts = {
       : `Ce module n'a pas coché celui de clé « ${module} » dans « A besoin de ».`,
   step_changed: "La fiche a changé d'étape entre-temps. Voici où elle en est.",
   condition_unmet: ({ otherwise }) =>
-    otherwise ? sentence(named(otherwise)) : "La condition de ce passage n'est pas remplie.",
+    otherwise ? sentence(named(otherwise)) : "Aucun cas n'est rempli : la fiche reste à son étape.",
   record_not_counted: "Ce workflow n'attend aucune fiche de cet objet.",
   nothing_to_force: "La condition est remplie : il n'y a rien à forcer.",
   newer_version: ({ version }) => `Ce workflow est passé à la version ${version} entre-temps. Vérifiez la nouvelle étape, puis recommencez.`,

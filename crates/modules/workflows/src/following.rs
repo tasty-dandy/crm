@@ -4,11 +4,11 @@
 //! The engine only says where it goes: everything is saved here, in the transaction
 //! of whoever asks.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use crm_guards::Catalogue;
+use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, Sent, SentEvent};
 use crm_kernel::records::RecordType;
@@ -97,6 +97,10 @@ pub struct Passage {
     /// Where it is now.
     pub to: Labels,
     pub by: By,
+    /// Name of the guard that was met, if this one told where to go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub guard: Option<Labels>,
     /// Twice the same is still two things that happened.
     pub at: DateTime<Utc>,
     /// The records that its actions added then, in order, or the one that someone did.
@@ -887,9 +891,9 @@ pub struct News<'a> {
 #[derive(Clone, Copy)]
 pub enum Has<'a> {
     Happened(&'a News<'a>),
-    /// Rank of its transition.
+    /// Rank of one of the cases of the button.
     Pressed(usize),
-    /// The same for one that waits for nothing any more.
+    /// Rank of a transition that waits for nothing any more.
     Settled(usize),
     /// The same, whatever it waits for.
     Forced(usize),
@@ -1016,6 +1020,7 @@ async fn start(
             workflow: known.labels,
             from: None,
             by,
+            guard: None,
             at,
             made: None,
             sent_events: None,
@@ -1039,6 +1044,7 @@ async fn start(
         from: None,
         to: step.labels.clone(),
         by,
+        guard: None,
         at,
         made: None,
         sent_events: None,
@@ -1169,13 +1175,17 @@ pub async fn advance(
     let sent = origin::of(tx, instance.event_id).await?;
     let known = instance.known(sent.as_ref());
     let mut met = Vec::new();
+    let cases = match has {
+        Has::Pressed(rank) => from.cases(rank),
+        _ => Vec::new(),
+    };
     for (rank, transition) in from.transitions.iter().enumerate() {
         let concerned = match has {
             Has::Happened(news) => {
                 transition.event.as_deref() == Some(news.event)
                     && news.tells(transition.change.as_ref())
             }
-            Has::Pressed(pressed) => rank == pressed,
+            Has::Pressed(_) => cases.contains(&rank),
             // This was looked at.
             Has::Settled(ready) | Has::Forced(ready) => {
                 met.extend((rank == ready).then_some(rank));
@@ -1190,13 +1200,27 @@ pub async fn advance(
             Some(records) => counting::is_met(tx, instance.id, records).await?,
             None => true,
         };
+        // The first one is taken.
         if ready {
             met.push(rank);
+            break;
         }
     }
-    if met.is_empty() {
+    let Some(taken) = met.first().and_then(|rank| from.transitions.get(*rank)) else {
         return Ok(false);
-    }
+    };
+    let guard = taken
+        .guard
+        .clone()
+        .filter(|_| !matches!(has, Has::Forced(_)));
+    let guard = match guard {
+        Some(key) => {
+            let keys = [key];
+            let guards = Conditions::load(tx, ctx, catalogue, &keys, 1).await?;
+            guards.labels(&keys[0]).cloned()
+        }
+        None => None,
+    };
     let (definition, step) = (&instance.definition, instance.step.as_str());
     let by = |trigger| engine::advance(definition, step, trigger, &met);
     let moved = match has {
@@ -1226,6 +1250,7 @@ pub async fn advance(
         from: Some(from.labels.clone()),
         to: to.labels.clone(),
         by: cause.by.clone(),
+        guard,
         at,
         made: None,
         sent_events: None,
@@ -1342,14 +1367,15 @@ pub struct StepView {
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "FollowedButton")]
 struct ButtonView {
-    /// Its rank at this step, to give back.
+    /// Its rank at this step, to give back: that of its first case, if it has several.
     #[ts(type = "number")]
     transition: usize,
     labels: Labels,
     confirm: bool,
     /// What it asks then, about this record.
     question: Option<String>,
-    /// Whether it does something now.
+    /// Whether it does something now. It is looked at again when it is pressed: the record
+    /// may change until then.
     met: bool,
     otherwise: Option<Labels>,
 }
@@ -1431,7 +1457,10 @@ async fn view(
     };
     let known = one.known(sent.as_ref());
     let (mut buttons, mut waits_for, mut records) = (Vec::new(), Vec::new(), Vec::new());
-    for (transition, by) in one.step()?.transitions.iter().enumerate() {
+    let step = one.step()?;
+    // What an event without effect would tell, by rank of its first case, unless it has some.
+    let mut told: BTreeMap<usize, Option<Vec<Labels>>> = BTreeMap::new();
+    for (transition, by) in step.transitions.iter().enumerate() {
         let mut ready = true;
         if let Some(expected) = &by.records {
             let mut counted = counting::look(tx, one.id, transition, expected).await?;
@@ -1447,7 +1476,16 @@ async fn view(
             let guard = by.guard.as_deref();
             let met = ready && known.meets(tx, ctx, catalogue, guard).await?;
             let otherwise = by.otherwise.clone().filter(|_| !met);
+            let lead = step.lead(transition);
             match &by.button {
+                Some(_) if lead != transition => {
+                    let mut known = buttons.iter_mut();
+                    let known = known.find(|one: &&mut ButtonView| one.transition == lead);
+                    if let Some(known) = known.filter(|_| met) {
+                        known.met = true;
+                        known.otherwise = None;
+                    }
+                }
                 Some(button) => {
                     let (object, id) = (one.object.as_str(), one.record_id);
                     let question = &button.question;
@@ -1460,8 +1498,21 @@ async fn view(
                         otherwise,
                     });
                 }
-                None => waits_for.extend(otherwise),
+                None => {
+                    let told = told.entry(lead).or_insert_with(|| Some(Vec::new()));
+                    // Nobody knows yet what will change.
+                    if met && by.change.is_none() {
+                        *told = None;
+                    } else if let Some(told) = told {
+                        told.extend(otherwise);
+                    }
+                }
             }
+        }
+    }
+    for one in told.into_values().flatten().flatten() {
+        if !waits_for.contains(&one) {
+            waits_for.push(one);
         }
     }
     let forced = match here {

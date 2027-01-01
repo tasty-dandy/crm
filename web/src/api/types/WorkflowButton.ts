@@ -2,7 +2,13 @@
 import type { Labels } from "./Labels";
 import type { TextPart } from "./TextPart";
 
-export type WorkflowButton = { labels: Labels, 
+export type WorkflowButton = { 
+/**
+ * Among those of the step, for a button that can lead to several steps: each
+ * transition with the same one is a case of this button, that is as in the first one.
+ * Not kept when it is alone.
+ */
+key?: string, labels: Labels, 
 /**
  * Asks « Are you sure? » first.
  */

@@ -83,6 +83,7 @@ mod webhooks;
 mod widgets;
 mod withdrawn_values;
 mod workflow_actions;
+mod workflow_cases;
 mod workflow_events;
 mod workflow_origins;
 mod workflow_records;

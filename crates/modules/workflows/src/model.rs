@@ -317,6 +317,10 @@ fn is_empty(fill: &Fill) -> bool {
 
 /// Either an event or a button. With neither, the record advances by itself, as soon as
 /// the records of the workflow are as expected.
+///
+/// Those of a step that are about the same event are its cases, and so are the buttons with
+/// the same key: they are tried in their order, and the first one whose condition is met
+/// tells where the record goes. See [`Step::cases`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "WorkflowTransition")]
@@ -348,6 +352,12 @@ pub struct Transition {
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "WorkflowButton")]
 pub struct Button {
+    /// Among those of the step, for a button that can lead to several steps: each
+    /// transition with the same one is a case of this button, that is as in the first one.
+    /// Not kept when it is alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub key: Option<String>,
     pub labels: Labels,
     /// Asks « Are you sure? » first.
     #[serde(default)]
@@ -510,6 +520,7 @@ impl Definition {
                     return Err(refused.on(format!("{path}.to")));
                 }
             }
+            step.settle(&format!("steps[{place}]"), reference)?;
         }
         let reached = self.reached();
         let lost = self
@@ -714,6 +725,69 @@ impl Definition {
 }
 
 impl Step {
+    /// The ranks of the cases of what happens in the one with this rank, in the order that
+    /// they are tried.
+    pub fn cases(&self, rank: usize) -> Vec<usize> {
+        let Some(one) = self.transitions.get(rank) else {
+            return Vec::new();
+        };
+        let all = self.transitions.iter().enumerate();
+        all.filter(|(other, way)| *other == rank || one.is_with(way))
+            .map(|(other, _)| other)
+            .collect()
+    }
+
+    /// The first one of them.
+    pub fn lead(&self, rank: usize) -> usize {
+        self.cases(rank).first().copied().unwrap_or(rank)
+    }
+
+    /// Refuses a case after which nothing is tried, unless it is the last one, and has those
+    /// of a button tell the same of it.
+    fn settle(&mut self, path: &str, reference: Language) -> Result<()> {
+        for rank in 0..self.transitions.len() {
+            let cases = self.cases(rank);
+            if cases[0] != rank {
+                continue;
+            }
+            let always = |rank: &usize| self.transitions[*rank].is_plain();
+            let place = cases.iter().position(always);
+            if let Some(place) = place.filter(|place| place + 1 < cases.len()) {
+                let refused = Error::invalid(Reason::ConditionMissing);
+                let rank = cases[place];
+                return Err(refused.on(format!("{path}.transitions[{rank}].guard")));
+            }
+            let Some(mut button) = self.transitions[rank].button.clone() else {
+                continue;
+            };
+            if cases.len() == 1 {
+                button.key = None;
+            }
+            // People wonder why a button does nothing. The records that are missing are told
+            // anyway.
+            let typed = cases.iter().find_map(|rank| {
+                let one = self.transitions[*rank].otherwise.as_ref();
+                one.filter(|one| has_text(one))
+            });
+            let guarded = |rank: &usize| self.transitions[*rank].guard.is_some();
+            let asks = typed.is_some() || cases.iter().any(guarded);
+            let otherwise = match place.is_none() && asks {
+                true => {
+                    let labels = typed.cloned().unwrap_or_default();
+                    let path = format!("{path}.transitions[{rank}].otherwise");
+                    Some(labels.validated(&path, reference)?)
+                }
+                false => None,
+            };
+            for rank in cases {
+                let one = &mut self.transitions[rank];
+                one.button = Some(button.clone());
+                one.otherwise.clone_from(&otherwise);
+            }
+        }
+        Ok(())
+    }
+
     /// What is done then.
     pub fn list(&self, moment: Moment) -> &[Action] {
         match moment {
@@ -802,6 +876,20 @@ impl Transition {
         self.event.is_none() && self.button.is_none()
     }
 
+    /// It expects nothing more than what happens.
+    pub fn is_plain(&self) -> bool {
+        self.guard.is_none() && self.change.is_none() && self.records.is_none()
+    }
+
+    /// Whether the same thing happens in both.
+    fn is_with(&self, other: &Self) -> bool {
+        match (&self.button, &other.button) {
+            (Some(one), Some(other)) => one.key.is_some() && one.key == other.key,
+            (None, None) => self.event == other.event,
+            _ => false,
+        }
+    }
+
     fn validate(&mut self, path: &str, reference: Language) -> Result<()> {
         if self.event.as_deref() == Some("") {
             self.event = None;
@@ -812,6 +900,9 @@ impl Transition {
             (None, Some(button)) => {
                 let labels = std::mem::take(&mut button.labels);
                 let path = format!("{path}.button");
+                if let Some(key) = &button.key {
+                    check_key(key).map_err(|error| error.on(format!("{path}.key")))?;
+                }
                 button.labels = labels.validated(&format!("{path}.labels"), reference)?;
                 button.question.retain(|_| button.confirm);
                 crm_filling::texts::clean_text(&mut button.question)
@@ -832,22 +923,22 @@ impl Transition {
         if let Some(records) = &mut self.records {
             records.validate(&format!("{path}.records"))?;
         }
-        if self.guard.is_none() && self.records.is_none() {
-            self.otherwise = None;
+        // Its cases tell it together: see [`Step::settle`].
+        if self.button.is_some() {
             return Ok(());
         }
-        // People wonder why a button does nothing. Nobody waits for an event, and the
-        // records that are missing are told anyway.
-        let otherwise = self.otherwise.take();
-        let typed = otherwise
-            .as_ref()
-            .is_some_and(|one| one.iter().any(|(_, text)| !text.trim().is_empty()));
-        if self.button.is_some() && self.guard.is_some() || typed {
-            let labels = otherwise.unwrap_or_default();
-            self.otherwise = Some(labels.validated(&format!("{path}.otherwise"), reference)?);
-        }
+        // Nobody waits for an event: nothing has to be told.
+        let expects = self.guard.is_some() || self.records.is_some();
+        let otherwise = self.otherwise.take().filter(|one| expects && has_text(one));
+        self.otherwise = otherwise
+            .map(|labels| labels.validated(&format!("{path}.otherwise"), reference))
+            .transpose()?;
         Ok(())
     }
+}
+
+fn has_text(labels: &Labels) -> bool {
+    labels.iter().any(|(_, text)| !text.trim().is_empty())
 }
 
 /// For the key of a workflow, and that of a step.
@@ -1040,6 +1131,89 @@ mod tests {
         let done = validated(definition).unwrap();
         let told = done.steps[0].transitions[0].otherwise.as_ref().unwrap();
         assert_eq!(told.get(Language::Fr), Some("Il reste des tickets."));
+    }
+
+    /// With these ways out of « À préparer ».
+    fn leaving(ways: Value) -> Value {
+        let mut definition = workflow();
+        definition["steps"][0]["transitions"] = ways;
+        definition
+    }
+
+    fn case(key: &str, name: &str, guard: Value, otherwise: Value, to: &str) -> Value {
+        json!({ "button": { "key": key, "labels": { "fr": name } },
+                "guard": guard, "otherwise": otherwise, "to": to })
+    }
+
+    #[test]
+    fn the_cases_of_a_button_say_the_same_of_it() {
+        let told = json!({ "fr": "Il manque quelque chose." });
+        let definition = validated(leaving(json!([
+            case("go", "Lancer", "client".into(), Value::Null, "running"),
+            { "event": "account.updated", "to": "closed" },
+            case("go", "Autre", "big".into(), told.clone(), "closed"),
+        ])))
+        .unwrap();
+        let step = &definition.steps[0];
+        assert_eq!(step.cases(2), [0, 2]);
+        assert_eq!((step.lead(2), step.lead(1)), (0, 1));
+        let (one, other) = (&step.transitions[0], &step.transitions[2]);
+        assert_eq!(one.button, other.button);
+        assert_eq!(one.otherwise, other.otherwise);
+        assert_eq!(serde_json::to_value(&one.otherwise).unwrap(), told);
+
+        // With « otherwise », it always does something.
+        let definition = validated(leaving(json!([
+            case("go", "Lancer", "client".into(), told.clone(), "running"),
+            case("go", "Lancer", Value::Null, told.clone(), "closed"),
+        ])))
+        .unwrap();
+        let ways = &definition.steps[0].transitions;
+        assert!(ways.iter().all(|way| way.otherwise.is_none()));
+
+        // A button alone has no case: it stays as before there were any.
+        let alone = leaving(json!([case("go", "Lancer", Value::Null, told, "running")]));
+        let definition = validated(alone).unwrap();
+        let button = definition.steps[0].transitions[0].button.as_ref().unwrap();
+        assert_eq!(button.key, None);
+    }
+
+    #[test]
+    fn a_case_that_is_never_tried_is_refused() {
+        let sentence = json!({ "fr": "Non" });
+        for ways in [
+            json!([
+                case("go", "Lancer", Value::Null, Value::Null, "running"),
+                case("go", "Lancer", "client".into(), sentence.clone(), "closed"),
+            ]),
+            json!([
+                { "event": "account.updated", "to": "running" },
+                { "event": "account.updated", "guard": "client", "to": "closed" },
+            ]),
+        ] {
+            assert_refused(
+                |w| *w = leaving(ways.clone()),
+                "steps[0].transitions[0].guard",
+                "condition_missing",
+            );
+        }
+        assert_refused(
+            |w| {
+                *w = leaving(json!([case(
+                    "No way",
+                    "Lancer",
+                    Value::Null,
+                    Value::Null,
+                    "running"
+                )]))
+            },
+            "steps[0].transitions[0].button.key",
+            "key_format",
+        );
+        // Two buttons are never the cases of each other.
+        let button = json!({ "button": { "labels": { "fr": "Lancer" } }, "to": "running" });
+        let definition = validated(leaving(json!([button, button]))).unwrap();
+        assert_eq!(definition.steps[0].cases(1), [1]);
     }
 
     #[test]

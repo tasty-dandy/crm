@@ -1,4 +1,8 @@
-/* The steps from top to bottom, and what leads from one to the next. */
+/* The steps from top to bottom, each with what can happen there. */
+.workflow-diagram {
+  display: grid;
+  gap: 12px;
+}
 .workflow-diagram button {
   color: inherit;
   font: inherit;
@@ -21,46 +25,65 @@
   color: var(--blue);
   font-weight: 600;
 }
+.workflow-card {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+}
 .workflow-step {
   display: grid;
   gap: 2px;
   width: 100%;
-  padding: 14px 18px;
-  border: 2px solid var(--line);
-  border-radius: 16px;
-  background: #fff;
-}
-.workflow-diagram [aria-pressed="true"] {
-  border-color: var(--blue);
-}
-.workflow-line,
-.workflow-gap {
-  display: block;
-  height: 24px;
-  margin-left: 24px;
-}
-.workflow-line {
-  border-left: 2px solid var(--focus);
-}
-.workflow-ways {
-  margin-left: 24px;
-  padding: 6px 0;
-  border-left: 2px solid var(--focus);
-}
-.workflow-ways button {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-height: 38px;
-  margin-left: 12px;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border: 2px solid transparent;
   border-radius: 12px;
   background: none;
 }
-.workflow-ways button:hover {
+.workflow-step:hover,
+.workflow-events button:hover {
   background: var(--blue-soft);
+}
+.workflow-card > p,
+.workflow-events p {
+  margin: 0;
+  padding: 2px 12px 6px;
+}
+.workflow-diagram [aria-pressed="true"] {
+  border-color: var(--blue);
+}
+/* What happens, when, and where it leads: the next cases leave the first column empty. */
+.workflow-events {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-events button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 4px 16px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: none;
+}
+.workflow-leads,
+.workflow-lead {
+  display: grid;
+  gap: 4px 16px;
+}
+.workflow-lead {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+@media (max-width: 800px) {
+  .workflow-events button {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Where a record is. */

@@ -588,6 +588,7 @@ export const reasons: ReasonTexts = {
   step_missing: "Add at least one step.",
   step_key_taken: ({ key }) => `The key “${key}” is already that of another step.`,
   trigger_missing: "Choose what leads to this step.",
+  condition_missing: "Choose a guard: without it, the next cases would never be tried.",
   no_such_step: "Choose the step to go to.",
   step_out_of_reach: ({ name }) => `Nothing ever leads to the step “${named(name)}”.`,
   change_of_nothing: "Only a change of the record itself can name a field.",
@@ -600,7 +601,7 @@ export const reasons: ReasonTexts = {
       : `This module has not ticked the one whose key is “${module}” in “Needs”.`,
   step_changed: "The record has changed step in the meantime. This is where it is now.",
   condition_unmet: ({ otherwise }) =>
-    otherwise ? sentence(named(otherwise)) : "The condition to go on is not met.",
+    otherwise ? sentence(named(otherwise)) : "No case is met: the record stays at its step.",
   record_not_counted: "This workflow waits for no record of this object.",
   nothing_to_force: "The condition is met: there is nothing to force.",
   newer_version: ({ version }) => `This workflow has moved to version ${version} in the meantime. Check the new step, then try again.`,
