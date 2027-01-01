@@ -88,22 +88,22 @@ export function useScreenLock(): Lock | null {
 
 const whereToChange = (
   copy: boolean,
-  { is_admin, changes_settings }: TenantAccess,
+  { is_admin, change_settings }: TenantAccess,
   elsewhere: string,
   notOpen: string,
 ): Lock =>
   copy
-    ? { why: notOpen, action: changes_settings && <OpenBatch /> }
+    ? { why: notOpen, action: change_settings && <OpenBatch action={change_settings} /> }
     : // Only administrators have this page.
       { why: elsewhere, action: is_admin && <EnvironmentsButton /> };
 
-function OpenBatch() {
+function OpenBatch({ action }: { action: NonNullable<TenantAccess["change_settings"]> }) {
   const open = useOpenBatch();
   return (
     <>
       <ErrorNote error={open.error} />
       <Button primary busy={open.isPending} onClick={() => open.mutate()}>
-        {t.environments.changeSettings}
+        {ownName(action.names)}
       </Button>
     </>
   );

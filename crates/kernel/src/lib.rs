@@ -48,14 +48,14 @@ pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
 pub use auth::{Context, Permission, actor_name};
 pub use db::{Db, TenantTx};
 pub use environments::{
-    Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField, DeliveredWidget, Delivery,
-    Emptied, Held, HeldRows, Kept, Mask, Removal, Sends, SettingAction, SettingChange,
-    SettingsLock, SettingsState, SettingsTable, Whole, WidgetDelivery, change_settings,
-    check_batch, check_code, check_held, check_settings, come_back, describe_settings,
-    finish_deletions, finish_updates, grant_permissions_again, keep_finishing_deletions,
-    keep_finishing_updates, keep_sending_branches, module_with, quoted, read_production,
-    revoke_permissions, send_branches, settings_lock, settings_now, settings_since,
-    settings_without,
+    Batch, CHANGE_SETTINGS, Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField,
+    DeliveredWidget, Delivery, Emptied, Held, HeldRows, Kept, Mask, Removal, Sends, SettingAction,
+    SettingChange, SettingsLock, SettingsState, SettingsTable, Whole, WidgetDelivery, batch,
+    change_settings, check_batch, check_code, check_held, check_settings, come_back,
+    describe_settings, finish_deletions, finish_updates, grant_permissions_again,
+    keep_finishing_deletions, keep_finishing_updates, keep_sending_branches, module_with, quoted,
+    read_production, revoke_permissions, send_branches, settings_lock, settings_now,
+    settings_since, settings_without, start_batch,
 };
 pub use error::{Error, Result};
 pub use migrate::Migration;

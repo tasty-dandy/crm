@@ -155,6 +155,7 @@ pub async fn tell(
         filters,
         sorts: sorts.collect(),
         actions: Vec::new(),
+        batch: None,
     })
 }
 

@@ -10,7 +10,7 @@ use crm_kernel::culture::{Labels, Names};
 use crm_kernel::elements::{self, Element, GROUPS, Group, KINDS, Kind as Of, fixed_id};
 use crm_kernel::structure::MODULE;
 use crm_kernel::views::{Column, Kind, Line, Lines, Listing, Page, Sort, Table};
-use crm_kernel::{Context, Error, Result, TenantTx};
+use crm_kernel::{Batch, Context, Error, Result, TenantTx};
 use crm_schemas::{CREATE_MODULES, MODULES, OwnModule, every_module};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -18,10 +18,10 @@ use uuid::Uuid;
 use crate::contract::{FieldValue, Record, Records, Section, View, ViewSummary};
 use crate::sheet::{Named, Wanted};
 use crate::teller::Teller;
-use crate::{listing, reason};
+use crate::{batch, listing, reason};
 
 /// Its name among the views. Those of the menu are named after a type of record.
-const VIEW: &str = "modules";
+pub const VIEW: &str = "modules";
 
 /// What a person sees of « Modules » on the screen takes this.
 pub fn is_seen(ctx: &Context) -> bool {
@@ -110,7 +110,7 @@ impl Module {
     }
 }
 
-fn map(values: Value) -> Map<String, Value> {
+pub fn map(values: Value) -> Map<String, Value> {
     match values {
         Value::Object(values) => values,
         _ => Map::new(),
@@ -155,8 +155,14 @@ pub async fn describe(
     tx: &mut TenantTx,
     teller: &mut Teller,
     summary: ViewSummary,
+    batch: Option<Batch>,
 ) -> Result<View> {
-    listing::tell(tx, teller, &summary, CREATE_MODULES, &told()).await
+    let view = listing::tell(tx, teller, &summary, CREATE_MODULES, &told()).await?;
+    Ok(View {
+        batch: Some(batch::tell(tx, teller, batch.as_ref()).await?),
+        actions: batch::actions(teller, batch),
+        ..view
+    })
 }
 
 /// By name, as people read it: there are never many modules.
@@ -210,7 +216,7 @@ async fn sorted(tx: &mut TenantTx, teller: &Teller, lines: Vec<Line>) -> Result<
     Ok(lines.into_iter().map(|(_, line)| line).collect())
 }
 
-fn page_of(lines: Vec<Line>, page: Page) -> Lines {
+pub fn page_of(lines: Vec<Line>, page: Page) -> Lines {
     let total = i64::try_from(lines.len()).unwrap_or(i64::MAX);
     let (skip, take) = (usize::try_from(page.offset), usize::try_from(page.limit));
     let lines = lines.into_iter().skip(skip.unwrap_or(usize::MAX));

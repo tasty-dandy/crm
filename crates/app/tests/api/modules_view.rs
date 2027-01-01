@@ -286,7 +286,6 @@ async fn only_those_who_make_modules_read_them(pool: PgPool) {
     let answer = of_bob.get("/v1/views/modules").await;
     assert_eq!(why(&answer), refusal(404, "view", "unknown_view"));
 
-    // No action is there yet.
     let answer = claude.get("/v1/views/modules/actions/create").await;
     assert_eq!(why(&answer), refusal(404, "action", "unknown_action"));
 }
