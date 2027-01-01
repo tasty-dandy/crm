@@ -197,3 +197,14 @@
 .webhook-versions .chip {
   white-space: nowrap;
 }
+
+/* What can be copied from another service. */
+.webhook-copies ul {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.webhook-copies .checkbox-help {
+  color: inherit;
+}

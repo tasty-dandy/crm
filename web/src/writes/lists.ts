@@ -20,6 +20,7 @@ export const SCREEN_ONLY: Calls = {
   "modules/services/queries.ts": ["POST `${fillAddress(target)}/search`"],
   "modules/transactions/TransactionPage.tsx": ["POST `${TRANSACTIONS}/${module.key}/trial`"],
   "modules/webhooks/Identifier.tsx": ["POST `/webhooks/services/${service.id}/identifier`"],
+  "modules/webhooks/ServicePage.tsx": ['POST "/webhooks/recognise"'],
   "modules/webhooks/Source.tsx": ['POST "/webhooks/read"'],
   "modules/webhooks/Versions.tsx": ["POST `/webhooks/services/${id}/versions/compare`"],
   "modules/widgets/forms/queries.ts": ["POST `${FORMS}/preview`"],
