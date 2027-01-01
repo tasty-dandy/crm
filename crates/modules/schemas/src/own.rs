@@ -46,7 +46,10 @@ const NAME: Column = Column {
 /// What every object has, as an account does.
 const COLUMNS: &[Column] = &[NAME, IN_CHARGE];
 
-const SHOWN: &[Shown] = &[Shown::text(NAME.key).required(), Shown::link(IN_CHARGE.key)];
+const SHOWN: &[Shown] = &[
+    Shown::text(NAME.key).required().asked(),
+    Shown::link(IN_CHARGE.key).asked(),
+];
 
 /// An object that the tenant made.
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
@@ -242,6 +245,7 @@ fn own(object: &Object, known: &Known) -> Own {
             table: ObjectTable {
                 object: name,
                 names: several,
+                adds: None,
                 read,
                 fields: SHOWN,
                 values: None,

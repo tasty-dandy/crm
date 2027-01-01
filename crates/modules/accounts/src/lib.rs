@@ -7,6 +7,7 @@
 //! column of `accounts.accounts` or of `accounts.addresses`, or a table of its
 //! own.
 
+mod deeds;
 mod model;
 mod objects;
 mod reason;
@@ -17,6 +18,7 @@ mod views;
 
 use axum::Router;
 use crm_kernel::culture::Names;
+use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::events::{BoxFuture, Column, ObjectType};
 use crm_kernel::records::{Relation, Values};
 use crm_kernel::screens::{Screen, Supplied};
@@ -336,6 +338,50 @@ impl Module for Accounts {
                 return Ok(None);
             }
             store::write(tx, id, values).await.map(Some)
+        })
+    }
+
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(deeds::at(tx, place))
+    }
+
+    fn deed_asks<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: &'a Place,
+        key: &'a str,
+        _: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Asks>>> {
+        Box::pin(async move { Ok((key == deeds::MAKE_CUSTOMER).then(Asks::default)) })
+    }
+
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        _: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Done>>> {
+        Box::pin(deeds::act(tx, place, key))
+    }
+
+    fn archive_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+        archived: bool,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            if object != "account" {
+                return Ok(false);
+            }
+            store::set_archived(tx, id, archived).await?;
+            Ok(true)
         })
     }
 

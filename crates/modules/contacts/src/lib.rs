@@ -284,6 +284,22 @@ impl Module for Contacts {
         })
     }
 
+    fn archive_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+        archived: bool,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            if object != "contact" {
+                return Ok(false);
+            }
+            store::set_archived(tx, id, archived).await?;
+            Ok(true)
+        })
+    }
+
     fn in_menu(&self) -> &'static [&'static str] {
         &["contact"]
     }

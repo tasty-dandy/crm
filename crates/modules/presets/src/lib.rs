@@ -34,6 +34,7 @@ use crm_schemas::Table;
 pub use model::{Case, Composed, Fill, Fills, Hole, Look, Part, Since};
 pub use reason::Reason;
 pub use source::{Row, row};
+pub use store::available;
 
 /// Kind of a preset among what uses a setting.
 pub const PRESET: &str = "preset";

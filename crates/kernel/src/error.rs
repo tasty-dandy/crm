@@ -174,7 +174,7 @@ impl Error {
     }
 
     /// The same, to tell before anyone tries what would be refused.
-    pub(crate) fn told(&self) -> Map<String, Value> {
+    pub fn told(&self) -> Map<String, Value> {
         self.reason().cloned().unwrap_or_default()
     }
 
