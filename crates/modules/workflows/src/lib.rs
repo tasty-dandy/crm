@@ -36,6 +36,7 @@ mod calling;
 mod composing;
 mod counting;
 mod delay;
+mod does;
 mod during;
 mod engine;
 mod following;
@@ -57,17 +58,19 @@ use std::sync::Arc;
 
 use axum::Router;
 use crm_kernel::culture::Names;
+use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Told};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
+use crm_kernel::records::Values;
 use crm_kernel::screens::Supplied;
 use crm_kernel::services::Caller;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::views::{Page, Part, Shows};
 use crm_kernel::{
-    Context, CopiedTable, Db, Follower, Migration, Module, Permission, Result, SettingsState,
-    SettingsTable, TenantTx, Whole,
+    Context, CopiedTable, Db, Error, Follower, Migration, Module, Permission, Result,
+    SettingsState, SettingsTable, TenantTx, Whole,
 };
 use uuid::Uuid;
 
@@ -376,6 +379,48 @@ impl Module for Workflows {
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(store::relying_on(tx, setting))
+    }
+
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(does::at(tx, place))
+    }
+
+    fn deed_asks<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        _: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Asks>>> {
+        Box::pin(does::asks(tx, place, key))
+    }
+
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Done>>> {
+        Box::pin(does::act(tx, place, key, values))
+    }
+
+    /// The workflows always take their turn on a record before they change it.
+    fn hold<'a>(&'a self, tx: &'a mut TenantTx, id: Uuid) -> BoxFuture<'a, Result<()>> {
+        Box::pin(following::lock(tx, id))
+    }
+
+    fn deed_gone<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Error>>> {
+        Box::pin(does::gone(tx, place, key))
     }
 
     fn listeners(&self) -> Vec<Arc<dyn Listener>> {

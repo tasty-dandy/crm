@@ -107,7 +107,7 @@ function Form({
   const owners = useOwnerOptions(kind, user.id);
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(start.typed, form);
-  const adding = useAdding(kind.one);
+  const adding = useAdding(kind.one, action);
   const back = adding.back ?? (origin && path(origin.back));
   const create = useRecordChange(
     kind,

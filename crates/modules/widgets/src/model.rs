@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use crate::button::Button;
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
+use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::uses::Usage;
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
@@ -360,6 +361,12 @@ pub struct LayoutView {
     #[serde(flatten)]
     #[ts(flatten)]
     pub layout: Layout,
+    /// To arrange it. None for a page of the tenant.
+    #[ts(as = "Option<ScreenAction>")]
+    pub customize: Option<Deed>,
+    /// To have it as it comes again. None if it is.
+    #[ts(as = "Option<ScreenAction>")]
+    pub reset: Option<Deed>,
     /// The last time that it was arranged. None if nobody did, or if it came with
     /// what the tenant was made from.
     pub changed: Option<LastChange>,

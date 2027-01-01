@@ -6,6 +6,7 @@ import type { FollowedRecords } from "./FollowedRecords";
 import type { FollowedStep } from "./FollowedStep";
 import type { ForcedWay } from "./ForcedWay";
 import type { Labels } from "./Labels";
+import type { ScreenAction } from "./ScreenAction";
 
 export type FollowedWorkflow = { id: string, labels: Labels, version: number, started_at: string, entered_at: string, ended_at: string | null, 
 /**
@@ -28,6 +29,10 @@ forced: Array<ForcedWay>,
  * The version of today, if the person can have the record follow it.
  */
 moves_to: number | null, 
+/**
+ * To have it do so.
+ */
+change_version: ScreenAction | null, 
 /**
  * When it leaves this step by itself. None for an archived record, that stays there.
  */

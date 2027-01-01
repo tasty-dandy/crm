@@ -27,6 +27,8 @@ pub enum Kind {
     Member,
     /// Its own `fields`.
     Group,
+    /// What is set on a page of the CRM, as its API has it.
+    Any,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]

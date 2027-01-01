@@ -417,6 +417,7 @@ fn one(field: &Field, norms: &[Norm], value: &Value) -> Result<Option<Value>> {
         },
         Kind::Group if value.is_object() => Ok(value.clone()),
         Kind::Group => Err(Values::GroupExpected),
+        Kind::Any => Ok(value.clone()),
     };
     kept.map(Some).map_err(Error::invalid)
 }

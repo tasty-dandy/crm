@@ -1,9 +1,10 @@
 //! Tells programs what can be done: see [`crate::deeds`].
 
-use crm_kernel::culture::Names;
+use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{Asks, Deed, Place};
 use crm_kernel::fields::{Field, Kind};
 use crm_kernel::{Error, Result, TenantTx};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -42,8 +43,12 @@ fn text_of(reason: &str) -> Option<Names> {
 fn unavailable(words: &Words, error: &Error) -> Unavailable {
     let reason = error.reason().and_then(|told| told["reason"].as_str());
     let reason = reason.unwrap_or_default();
+    // What whoever set it wrote for the people.
+    let said = error.reason().and_then(|told| told.get("otherwise"));
+    let said = said.and_then(|said| Labels::deserialize(said).ok());
+    let text = text_of(reason).map(|names| names.get(words.language).to_owned());
     Unavailable {
-        text: text_of(reason).map(|names| names.get(words.language).to_owned()),
+        text: text.or_else(|| said.map(|said| words.text(&said))),
         reason: reason.to_owned(),
     }
 }
@@ -77,7 +82,7 @@ pub async fn action(
             .confirmation
             .as_ref()
             .map(|labels| teller.words.text(labels)),
-        request: Request::new(asks.version).text(),
+        request: Request::new(asks.version.clone()).text(),
     })
 }
 

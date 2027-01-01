@@ -195,6 +195,24 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(None) })
     }
 
+    /// Keeps the others from changing what it has on a record, until the end of the
+    /// transaction.
+    fn hold<'a>(&'a self, tx: &'a mut TenantTx, id: Uuid) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, id);
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Why one of its deeds is not there any more. `None` if it says nothing of it.
+    fn deed_gone<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Option<crate::Error>>> {
+        let _ = (tx, place, key);
+        Box::pin(async { Ok(None) })
+    }
+
     /// Its tables of records that follow those of any type: see [`Follower`].
     fn followers(&self) -> &'static [Follower] {
         &[]

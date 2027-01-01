@@ -10,6 +10,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::{Labels, Names};
+use crm_kernel::deeds::{self, Deed, ScreenAction};
 use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, Sent, SentEvent};
 use crm_kernel::records::RecordType;
 use crm_kernel::{Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx};
@@ -34,7 +35,7 @@ use crate::origin::{self, Aimed, Arrival, Known, Left, Reach, Unstarted, Why};
 use crate::sending::{self, EventSent, Sender};
 use crate::store::{self, Held, Workflow, objects};
 use crate::timing::{self, Expires, Planned};
-use crate::{AUTOMATIONS, Reason, WORKFLOW, automations, sources};
+use crate::{AUTOMATIONS, Reason, WORKFLOW, automations, does, sources};
 
 /// Times that a workflow can go to the same step in a chain of events that lead one to
 /// another. Beyond, it answers itself without end.
@@ -1522,15 +1523,19 @@ pub struct Followed {
     /// In progress, then the last one that ended of each other workflow.
     pub workflows: Vec<InstanceView>,
     /// What an event would have done, if an action had not refused. The latest first.
-    failures: Vec<FailureView>,
+    pub failures: Vec<FailureView>,
     /// The outside services that its passages call, as long as they did not answer.
-    calls: Vec<CallView>,
+    pub calls: Vec<CallView>,
 }
 
 #[derive(Debug, sqlx::FromRow, Serialize, TS)]
 #[ts(export, rename = "WorkflowFailure")]
-struct FailureView {
-    id: Uuid,
+pub struct FailureView {
+    pub id: Uuid,
+    /// To try again. None for whoever cannot change the record.
+    #[sqlx(skip)]
+    #[ts(as = "Option<ScreenAction>")]
+    pub retry: Option<Deed>,
     /// The one in progress that did not advance. None if the workflow did not start.
     instance_id: Option<Uuid>,
     /// Name of the workflow.
@@ -1558,11 +1563,14 @@ pub struct InstanceView {
     /// Those that it left in another version, when the steps of this one do not show them.
     former: Vec<StepView>,
     /// Those that the person can press. None on an archived record.
-    buttons: Vec<ButtonView>,
+    pub buttons: Vec<ButtonView>,
     /// The ways out that the person can force.
-    forced: Vec<WayView>,
+    pub forced: Vec<WayView>,
     /// The version of today, if the person can have the record follow it.
     moves_to: Option<i32>,
+    /// To have it do so.
+    #[ts(as = "Option<ScreenAction>")]
+    pub change_version: Option<Deed>,
     /// When it leaves this step by itself. None for an archived record, that stays there.
     expires: Option<Expires>,
     /// What this step is still to do by itself, in order. The same.
@@ -1570,7 +1578,7 @@ pub struct InstanceView {
     /// What people read as long as an event would do nothing.
     waits_for: Vec<Labels>,
     /// What the ways out of this step expect of the records of the workflow.
-    records: Vec<Counted>,
+    pub records: Vec<Counted>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -1587,18 +1595,21 @@ pub struct StepView {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "FollowedButton")]
-struct ButtonView {
+pub struct ButtonView {
+    /// Whether it does something now is not in it: see `met`.
+    #[ts(as = "ScreenAction")]
+    pub action: Deed,
     /// Its rank at this step, to give back: that of its first case, if it has several.
     #[ts(type = "number")]
     transition: usize,
     labels: Labels,
-    confirm: bool,
+    pub confirm: bool,
     /// What it asks then, about this record.
-    question: Option<String>,
+    pub question: Option<String>,
     /// Whether it does something now. It is looked at again when it is pressed: the record
     /// may change until then.
-    met: bool,
-    otherwise: Option<Labels>,
+    pub met: bool,
+    pub otherwise: Option<Labels>,
 }
 
 /// The type of a record that the person can see, and whether it is archived.
@@ -1638,15 +1649,17 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
         true => store::all(tx).await?,
         false => Vec::new(),
     };
+    let pause = deeds::pause(tx).await?;
+    let changes = !archived && kind.write.is_some_and(|write| ctx.allows(write));
     let mut known = HashSet::new();
     let mut workflows = Vec::new();
     for one in all {
         let first = known.insert(one.workflow_id);
         if first || one.ended_at.is_none() {
-            workflows.push(view(tx, &ctx, one, here, &now).await?);
+            workflows.push(view(tx, &ctx, one, here, (&now, pause.as_ref())).await?);
         }
     }
-    let failures = sqlx::query_as(
+    let mut failures: Vec<FailureView> = sqlx::query_as(
         "SELECT id, instance_id, labels, by, reason, failed_at FROM workflows.failures
          WHERE object = $1 AND record_id = $2 ORDER BY failed_at DESC, id DESC",
     )
@@ -1654,11 +1667,20 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
     .bind(record)
     .fetch_all(tx.conn())
     .await?;
+    let mut calls = calling::waiting(tx, object, record).await?;
+    if changes {
+        for one in &mut failures {
+            one.retry = Some(does::retry(one.id, &one.labels, pause.as_ref()));
+        }
+        for one in &mut calls {
+            one.offer_again(pause.as_ref());
+        }
+    }
     Ok(Followed {
         waiting,
         workflows,
         failures,
-        calls: calling::waiting(tx, object, record).await?,
+        calls,
     })
 }
 
@@ -1669,7 +1691,7 @@ async fn view(
     ctx: &Context,
     one: Instance,
     here: Option<(&Catalogue, &RecordType)>,
-    now: &[Workflow],
+    (now, pause): (&[Workflow], Option<&Common>),
 ) -> Result<InstanceView> {
     let changes = here.is_some_and(|(_, kind)| kind.write.is_some_and(|one| ctx.allows(one)));
     let sent = match here {
@@ -1685,7 +1707,10 @@ async fn view(
         let mut ready = true;
         if let Some(expected) = &by.records {
             let mut counted = counting::look(tx, one.id, transition, expected).await?;
-            counted.can_add &= changes;
+            if changes && counted.can_add && one.ended_at.is_none() {
+                let about = (one.id, one.step.as_str(), transition);
+                counted.add = Some(does::add(about, &counted.one, pause));
+            }
             ready = counted.is_met;
             records.push(counted);
         }
@@ -1711,7 +1736,9 @@ async fn view(
                 Some(button) => {
                     let (object, id) = (one.object.as_str(), one.record_id);
                     let question = &button.question;
+                    let about = (one.id, one.step.as_str(), transition);
                     buttons.push(ButtonView {
+                        action: does::press(about, &button.labels, pause),
                         transition,
                         labels: button.labels.clone(),
                         confirm: button.confirm,
@@ -1738,7 +1765,7 @@ async fn view(
         }
     }
     let forced = match here {
-        Some(here) => forcing::ways(tx, ctx, here, &one, &records).await?,
+        Some(here) => forcing::ways(tx, ctx, here, &one, (&records, pause)).await?,
         None => Vec::new(),
     };
     let expires = match here {
@@ -1751,12 +1778,14 @@ async fn view(
     };
     let versions = moving::former(tx, &one.passed).await?;
     let (steps, former) = moving::trail(&one.definition, &one.step, &one.passed, &versions);
+    let moves_to = moving::target(&one, now);
     Ok(InstanceView {
         id: one.id,
         steps,
         former,
         forced,
-        moves_to: moving::target(&one, now),
+        moves_to,
+        change_version: moves_to.map(|version| does::change_version(one.id, version, pause)),
         labels: one.labels,
         version: one.number,
         started_at: one.started_at,
@@ -1777,11 +1806,11 @@ async fn view(
 #[ts(export, rename = "WorkflowPress")]
 pub struct Press {
     /// Key of this step: nothing happens if the record left it.
-    step: String,
+    pub step: String,
     /// When it entered it: it may have come back since.
-    entered_at: DateTime<Utc>,
+    pub entered_at: DateTime<Utc>,
     #[ts(type = "number")]
-    transition: usize,
+    pub transition: usize,
 }
 
 /// Refuses whoever cannot change a record, and one that is archived.
@@ -1819,7 +1848,7 @@ pub async fn open_one(tx: &mut TenantTx, id: Uuid) -> Result<(Catalogue, RecordT
     }
     let mut open = open(tx, &object, record).await?.into_iter();
     let one = open.find(|one| one.id == id);
-    let one = one.ok_or_else(|| Error::conflict(Reason::StepChanged))?;
+    let one = one.ok_or_else(|| Error::conflict(Reason::StepChanged { step: None }))?;
     Ok((catalogue, kind, one))
 }
 
@@ -1833,7 +1862,10 @@ pub async fn standing(
     let found = open_one(tx, id).await?;
     match found.2.step == step && found.2.entered_at == entered_at {
         true => Ok(found),
-        false => Err(Error::conflict(Reason::StepChanged)),
+        false => {
+            let step = Some(found.2.step()?.labels.clone());
+            Err(Error::conflict(Reason::StepChanged { step }))
+        }
     }
 }
 
@@ -1868,8 +1900,8 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
 #[ts(export, rename = "WorkflowRecordInput")]
 pub struct Added {
     /// Its type.
-    object: String,
-    id: Uuid,
+    pub object: String,
+    pub id: Uuid,
 }
 
 /// The workflow counts one more record: the next steps can wait for it. Only of a type
@@ -1880,7 +1912,7 @@ pub async fn add_record(tx: &mut TenantTx, id: Uuid, added: Added) -> Result<()>
     let catalogue = changed(tx, &object, record).await?;
     let mut open = open(tx, &object, record).await?.into_iter();
     let one = open.find(|one| one.id == id);
-    let one = one.ok_or_else(|| Error::conflict(Reason::StepChanged))?;
+    let one = one.ok_or_else(|| Error::conflict(Reason::StepChanged { step: None }))?;
     let mut expected = one.definition.records();
     if !expected.any(|(_, records)| records.object == added.object) {
         return Err(Error::invalid(Reason::RecordNotCounted).on("object"));
@@ -1938,7 +1970,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         .fetch_optional(tx.conn())
         .await?;
     // Someone else did it since.
-    let gone = || Error::conflict(Reason::StepChanged);
+    let gone = || Error::conflict(Reason::StepChanged { step: None });
     let (workflow, instance, Json(by), Json(about), operation, event, action) =
         found.ok_or_else(gone)?;
     let sent = origin::of(tx, event).await?;

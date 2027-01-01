@@ -111,7 +111,6 @@ const workflows: Texts["workflows"] = {
       `Erwartete Summe von „${field}“: ${is} ${value}. Sie wird nicht angezeigt: Sie sehen nicht alle diese Einträge.`,
     hidden: (count) => `${plural(count, "Eintrag", "Einträge")}, die Sie nicht sehen.`,
     others: (count) => `Und ${plural(count, "weiterer Eintrag", "weitere Einträge")}.`,
-    add: (object) => `Eintrag „${object}“ hinzufügen`,
     adding: "Sobald dieser Eintrag erstellt ist, zählt er zu denen des Workflows, und Sie kehren dorthin zurück.",
     madeNotAdded: "Der Eintrag ist erstellt, aber noch nicht im Workflow. Bestätigen Sie erneut: Er wird nicht zweimal erstellt.",
   },
@@ -353,8 +352,6 @@ const workflows: Texts["workflows"] = {
   /** Going on without the condition. */
   force: {
     short: "Erzwingen",
-    button: (button) => `„${button}“ erzwingen`,
-    way: (step) => `Wechsel zu „${step}“ erzwingen`,
     sure: (what) => `${what}?`,
     unmet: "Bedingung nicht erfüllt",
     reason: "Grund",
@@ -364,13 +361,11 @@ const workflows: Texts["workflows"] = {
     total: (field, is, value) => `Summe von „${field}“ nicht wie erwartet: ${is} ${value}.`,
     first: (step) => `Ein anderer Fall kommt zuerst: Der Eintrag ginge zu „${step}“.`,
     arrival: "Zielschritt",
-    some: "Übergang erzwingen",
     notTaken: "Warum der Eintrag nicht dorthin geht",
   },
   /** Following the version of today. */
   move: {
     anyTitle: "In die neue Version verschieben",
-    open: (version) => `In Version ${version} verschieben`,
     title: (name, version) => `${name} in Version ${version} verschieben`,
     current: "Aktueller Schritt",
     onVersion: (step, version) => `${step} (Version ${version})`,

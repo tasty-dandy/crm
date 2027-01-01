@@ -2,6 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, useQueryClien
 import { useEffect, useRef } from "react";
 import type { AutomationRuns } from "../../api/types/AutomationRuns.ts";
 import type { FollowedWorkflows } from "../../api/types/FollowedWorkflows.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
@@ -231,16 +232,18 @@ export function useRuns(kind: RecordKind<string>, id: string, ended: number) {
 
 /** What an event could not have a record do, once it is corrected. */
 export function useRetry(kind: RecordKind<string>) {
-  const { api } = useTenant();
-  return useRecordChange(kind, (failure: string) =>
-    api("POST", `${WORKFLOWS}/failures/${failure}/retry`),
+  const { perform } = useTenant();
+  return useRecordChange(kind, ({ retry, id }: { retry: ScreenAction; id: string }) =>
+    perform(retry, "POST", `${WORKFLOWS}/failures/${id}/retry`),
   );
 }
 
 /** Has a service that did not answer called again now. */
 export function useCallAgain(kind: RecordKind<string>) {
-  const { api } = useTenant();
-  return useRecordChange(kind, (call: string) => api("POST", `${WORKFLOWS}/calls/${call}/retry`));
+  const { perform } = useTenant();
+  return useRecordChange(kind, ({ again, id }: { again: ScreenAction; id: string }) =>
+    perform(again, "POST", `${WORKFLOWS}/calls/${id}/retry`),
+  );
 }
 
 /** Presses a button of the step where a record is. */
@@ -257,12 +260,12 @@ export const useMove = (kind: RecordKind<string>, onDone: () => void) =>
 
 /** What someone does about the step where a record is. */
 function useStep<Input extends object>(kind: RecordKind<string>, how: string, onDone: () => void) {
-  const { tenant, api } = useTenant();
+  const { tenant, perform } = useTenant();
   const queryClient = useQueryClient();
   const change = useRecordChange(
     kind,
-    ({ id, ...input }: Input & { id: string }) =>
-      api("POST", `${WORKFLOWS}/instances/${id}/${how}`, input),
+    ({ action, id, input }: { action: ScreenAction; id: string; input: Input }) =>
+      perform(action, "POST", `${WORKFLOWS}/instances/${id}/${how}`, input),
     onDone,
   );
   const { error } = change;

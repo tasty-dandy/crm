@@ -59,8 +59,10 @@ pub enum Reason {
     WorkflowOutOfReach {
         module: String,
     },
-    /// The record is no longer at this step.
-    StepChanged,
+    /// The record is no longer at this step. Where it is now, if it is still in progress.
+    StepChanged {
+        step: Option<Labels>,
+    },
     /// The condition of the button is not met.
     ConditionUnmet {
         otherwise: Option<Labels>,

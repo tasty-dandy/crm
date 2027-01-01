@@ -10,14 +10,14 @@ use crate::reason;
 
 /// What a description gives to send back with the values: a number, and the version of the
 /// record that was described, when it matters. Programs only copy it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub id: Uuid,
-    pub version: Option<i32>,
+    pub version: Option<String>,
 }
 
 impl Request {
-    pub fn new(version: Option<i32>) -> Self {
+    pub fn new(version: Option<String>) -> Self {
         Self {
             id: Uuid::now_v7(),
             version,
@@ -26,17 +26,15 @@ impl Request {
 
     pub fn read(text: &str) -> Result<Self> {
         let (id, version) = match text.split_once('.') {
-            Some((id, version)) => (id, Some(version)),
+            Some((id, version)) => (id, Some(version.to_owned())),
             None => (text, None),
         };
         let id = id.parse().map_err(|_| reason::unknown_request(text))?;
-        let version = version.map(str::parse).transpose();
-        let version = version.map_err(|_| reason::unknown_request(text))?;
         Ok(Self { id, version })
     }
 
-    pub fn text(self) -> String {
-        match self.version {
+    pub fn text(&self) -> String {
+        match &self.version {
             Some(version) => format!("{}.{version}", self.id),
             None => self.id.to_string(),
         }
@@ -101,11 +99,11 @@ mod tests {
 
     #[test]
     fn a_request_is_read_as_it_was_told() {
-        for version in [None, Some(7)] {
+        for version in [None, Some("7".to_owned())] {
             let request = Request::new(version);
             assert_eq!(Request::read(&request.text()).unwrap(), request);
         }
-        for text in ["", "7", "x.7", &format!("{}.x", Uuid::nil())] {
+        for text in ["", "7", "x.7"] {
             assert!(Request::read(text).is_err(), "{text}");
         }
     }

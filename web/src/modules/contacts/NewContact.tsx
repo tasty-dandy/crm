@@ -169,7 +169,7 @@ function Form({
       account?.id !== from?.id,
     form,
   );
-  const adding = useAdding(CONTACTS.one);
+  const adding = useAdding(CONTACTS.one, action);
   const create = useRecordChange(
     CONTACTS,
     (body: Body) => adding.create(() => perform<ExtendedContact>(action, "POST", "/contacts", body)),

@@ -13,11 +13,12 @@ import { useCallAgain } from "./queries.ts";
 export function Calls({
   kind,
   calls,
-  canRetry,
+  frozen,
 }: {
   kind: RecordKind<string>;
   calls: WorkflowCall[];
-  canRetry: boolean;
+  /** Nothing can be done for now. */
+  frozen: boolean;
 }) {
   const first = calls.filter(({ failed_at }) => failed_at === null);
   return (
@@ -25,7 +26,7 @@ export function Calls({
       {calls.map(
         (call) =>
           call.failed_at && (
-            <FailedCall key={call.id} kind={kind} call={call} since={call.failed_at} canRetry={canRetry} />
+            <FailedCall key={call.id} kind={kind} call={call} since={call.failed_at} frozen={frozen} />
           ),
       )}
       <output className="workflow-calls muted">
@@ -39,16 +40,17 @@ function FailedCall({
   kind,
   call,
   since,
-  canRetry,
+  frozen,
 }: {
   kind: RecordKind<string>;
   call: WorkflowCall;
   since: string;
-  canRetry: boolean;
+  frozen: boolean;
 }) {
   const texts = t.workflows.calls;
   const title = useId();
   const again = useCallAgain(kind);
+  const { id, again: action } = call;
   const next = call.soon
     ? texts.now
     : call.next_attempt_at
@@ -63,9 +65,9 @@ function FailedCall({
         {call.moment !== "during" && `${texts.stays} `}
         {next}
       </p>
-      {canRetry && !call.soon && (
+      {action && !frozen && (
         <div>
-          <Button writes busy={again.isPending} onClick={() => again.mutate(call.id)}>
+          <Button writes busy={again.isPending} onClick={() => again.mutate({ again: action, id })}>
             {t.common.retry}
           </Button>
         </div>

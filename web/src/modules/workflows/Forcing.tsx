@@ -11,13 +11,8 @@ import { useFocusOnRefusal } from "../records/Refusal.tsx";
 import { useForce } from "./queries.ts";
 import { unmetText } from "./words.ts";
 
-/** « Forcer « Clôturer » ». Where it leads is chosen then, if there are several steps. */
-export function forceName(ways: ForcedWay[]): string {
-  const texts = t.workflows.force;
-  const { button, to } = ways[0]!;
-  if (button) return texts.button(named(button));
-  return ways.length > 1 ? texts.some : texts.way(named(to));
-}
+/** Where it leads is chosen then, if there are several steps. */
+export const forceName = ([way]: ForcedWay[]) => named(way!.action.names);
 
 export interface Forced {
   /** The cases of the same event, one at least. */
@@ -53,7 +48,8 @@ export function ForceDialog({
         onSubmit={(event) => {
           event.preventDefault();
           if (force.isPending) return;
-          force.mutate({ id, step, entered_at, transition: way.transition, reason });
+          const { action, transition } = way;
+          force.mutate({ action, id, input: { step, entered_at, transition, reason } });
         }}
       >
         {ways.length > 1 && (

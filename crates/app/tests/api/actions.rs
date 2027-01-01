@@ -405,6 +405,7 @@ async fn the_screens_have_the_same_buttons(pool: PgPool) {
     let expected = [
         "edit",
         "archive",
+        "customize",
         "make_customer",
         "add_address",
         "add_contact",

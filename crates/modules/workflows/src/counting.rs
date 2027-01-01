@@ -8,6 +8,7 @@
 use chrono::{DateTime, Utc};
 use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::Labels;
+use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::{Context, Error, Result, TenantTx, events};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -32,8 +33,8 @@ pub struct Counted {
     #[ts(type = "number")]
     pub transition: usize,
     /// Type of the records, one of them, and several.
-    object: String,
-    one: Labels,
+    pub object: String,
+    pub one: Labels,
     pub names: Labels,
     /// How many count now, and how many of them meet the guard.
     #[ts(type = "number")]
@@ -50,8 +51,12 @@ pub struct Counted {
     /// Those that the person does not see.
     #[ts(type = "number")]
     hidden: i64,
-    /// The person can add one.
+    /// The person can have such records.
+    #[serde(skip)]
     pub can_add: bool,
+    /// To add one. None for whoever cannot.
+    #[ts(as = "Option<ScreenAction>")]
+    pub add: Option<Deed>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -305,6 +310,7 @@ pub async fn look(
             records: told,
             hidden,
             can_add,
+            add: None,
         })
     }
     .await;

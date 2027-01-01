@@ -390,6 +390,7 @@ impl FieldType {
             Kind::Record => Self::Record,
             Kind::Member => Self::Person,
             Kind::Group => Self::Group,
+            Kind::Any => Self::Any,
         }
     }
 

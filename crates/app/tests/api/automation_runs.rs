@@ -532,8 +532,8 @@ async fn an_administrator_stops_one(pool: PgPool) {
     let stop = format!("/workflows/automation-runs/{}/stop", id(&run));
     let answer = ines.send("POST", &stop, Value::Null).await;
     assert_eq!(why(&answer).0, 403);
-    assert_eq!(shown(&ines, &acme).await["can_stop"], false);
-    assert_eq!(shown(&recette, &acme).await["can_stop"], true);
+    assert_eq!(only(&ines, &acme).await["stop"], Value::Null);
+    assert_eq!(run["stop"]["names"]["fr"], "Arrêter « Accueillir »");
 
     recette.ok("POST", &stop, Value::Null).await;
     let run = only(&recette, &acme).await;

@@ -482,6 +482,7 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? `Il modulo con chiave «${by}» non dice di aver bisogno del modulo di base: lo selezioni nel suo «Ha bisogno di» o scelga un'altra forma.`
       : `Questa forma è del modulo con chiave «${module}»: lo selezioni in «Ha bisogno di» del modulo con chiave «${by}» o scelga un'altra forma.`,
+  layout_format: ({ detail }) => `Questa parte della scheda è scritta male: ${detail}`,
   layout_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato questa pagina nel frattempo. La ricarichi.`,
   widget_changed: ({ by }) => `${by ?? "Qualcuno"} ha cambiato un widget di questa pagina nel frattempo. La ricarichi.`,
 
@@ -598,7 +599,10 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? "Questo modulo non ha spuntato il modulo di base in «Ha bisogno di»."
       : `Questo modulo non ha spuntato quello con chiave «${module}» in «Ha bisogno di».`,
-  step_changed: "La scheda ha cambiato fase nel frattempo. Ecco a che punto è.",
+  step_changed: ({ step }) =>
+    step
+      ? `La scheda ha cambiato fase nel frattempo. Ora è alla fase «${named(step)}».`
+      : "La scheda ha cambiato fase nel frattempo. Ecco a che punto è.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Nessun caso è soddisfatto: la scheda resta alla sua fase.",
   record_not_counted: "Questo workflow non attende nessuna scheda di questo oggetto.",

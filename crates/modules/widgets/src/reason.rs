@@ -128,6 +128,10 @@ pub enum Reason {
         /// Key of the one that it lacks.
         module: String,
     },
+    /// This part of a page is not written as it has to be.
+    LayoutFormat {
+        detail: String,
+    },
     /// Someone else saved it meanwhile: their name, when a person did.
     LayoutChanged {
         by: Option<String>,
