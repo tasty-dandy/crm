@@ -144,3 +144,28 @@
 .guard-new:hover {
   background: var(--accent-soft);
 }
+
+/* The choice of a guard in a form: it comes from the grid, whose colors it needs elsewhere. */
+.guard-field {
+  --accent: var(--blue);
+  --accent-soft: var(--blue-soft);
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.guard-field .guard-choice {
+  width: 100%;
+}
+.guard-field .guard-new {
+  width: 48px;
+  border-radius: 14px;
+}
+.guard-field .pg-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

@@ -3,6 +3,7 @@
 //!
 //! - Nothing comes out at first. An administrator chooses the types of record, and their
 //!   columns: see [`exposure`].
+//! - They also prepare views: some records of a type, and some columns. See [`views`].
 //! - A program reads what was chosen, and what its access profile and its owner may see.
 //! - The tables are flat, and linked by identifiers: the program does the rest. They are made
 //!   from what each module tells of its records: see [`tables`].
@@ -14,21 +15,29 @@ mod filter;
 mod links;
 mod objects;
 mod options;
+mod preparing;
 mod reading;
 mod reason;
 mod refused;
 mod serving;
 mod tables;
+mod views;
 
 use axum::Router;
 use crm_kernel::auth::READ_FOR_REPORTS;
-use crm_kernel::events::ObjectType;
-use crm_kernel::{Db, Migration, Module, Permission, SettingsState, SettingsTable, Whole};
+use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::structure::Block;
+use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::{
+    Db, Migration, Module, Permission, Result, SettingsState, SettingsTable, TenantTx, Whole,
+};
 
 pub use reason::Reason;
 
 const EXPOSURE: &str = "data_exposure";
 const EXPOSED: &str = "feed.exposed_objects";
+const VIEW: &str = "report_view";
+const VIEWS: &str = "feed.views";
 
 pub struct Feed;
 
@@ -42,10 +51,16 @@ impl Module for Feed {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_feed.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_feed.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_views.sql"),
+            },
+        ]
     }
 
     fn permissions(&self) -> &'static [Permission] {
@@ -58,20 +73,43 @@ impl Module for Feed {
 
     fn settings(&self) -> &'static [SettingsTable] {
         const {
-            &[SettingsTable::new(EXPOSED)
-                .named_by(&["object"])
-                .also_in_modules(|all| crm_schemas::rows_in_modules(all, EXPOSED, "object"))]
+            &[
+                SettingsTable::new(EXPOSED)
+                    .named_by(&["object"])
+                    .also_in_modules(|all| crm_schemas::rows_in_modules(all, EXPOSED, "object")),
+                SettingsTable::new(VIEWS)
+                    .named_by(&["key"])
+                    .also_in_modules(|all| crm_schemas::rows_in_modules(all, VIEWS, "object")),
+            ]
         }
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
-        if let Some(rows) = state.get_mut(EXPOSED) {
-            rows.retain(|row| !row["object"].as_str().is_some_and(|name| whole.has(name)));
+        for table in [EXPOSED, VIEWS] {
+            if let Some(rows) = state.get_mut(table) {
+                rows.retain(|row| !row["object"].as_str().is_some_and(|name| whole.has(name)));
+            }
         }
     }
 
+    fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        views::check_settings(settings)
+    }
+
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(views::unsound(tx))
+    }
+
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(views::relying_on(tx, setting))
+    }
+
     fn routes(&self) -> Router<Db> {
-        choosing::routes()
+        choosing::routes().merge(preparing::routes())
     }
 
     fn published(&self) -> Option<Router<Db>> {

@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 /// Between the parts of a name. A key never starts with an underscore.
-const BETWEEN: &str = "__";
+pub const BETWEEN: &str = "__";
 /// Longest name that the standard allows.
 const MAX_NAME: usize = 128;
 
@@ -126,6 +126,7 @@ pub enum Kind {
     Values,
     /// A list to choose from.
     List,
+    /// Prepared by an administrator: see [`crate::views`].
     View,
 }
 
@@ -151,6 +152,8 @@ pub struct Table {
     pub keys: usize,
     /// For the values of a field: what is chosen for them to be read.
     pub choice: Option<(String, Labels)>,
+    /// For a view: key of the guard that its records meet.
+    pub guard: Option<String>,
 }
 
 impl Table {
@@ -164,7 +167,7 @@ impl Table {
 }
 
 /// A name made of several, that no others make.
-fn joined(steps: &[&str]) -> String {
+pub fn joined(steps: &[&str]) -> String {
     let name = steps.join(BETWEEN);
     let unsure = steps.iter().any(|step| step.contains(BETWEEN));
     if !unsure && name.len() <= MAX_NAME {
@@ -339,6 +342,7 @@ impl Maker<'_> {
             columns,
             keys: 1,
             choice: None,
+            guard: None,
         });
         for described in record.table.parts {
             let mut parts = object.parts.iter();
@@ -410,6 +414,7 @@ impl Maker<'_> {
             columns,
             keys: 1,
             choice: None,
+            guard: None,
         });
     }
 
@@ -529,6 +534,7 @@ impl Maker<'_> {
                         columns: found,
                         keys: 2,
                         choice: Some((choice, field.labels.clone())),
+                        guard: None,
                     });
                 }
                 StoredIn::Group(inner, fields) => {
@@ -565,6 +571,7 @@ impl Maker<'_> {
                         columns: found,
                         keys: 1,
                         choice: None,
+                        guard: None,
                     });
                 }
             }
@@ -682,6 +689,7 @@ impl Maker<'_> {
             columns,
             keys: 1,
             choice: None,
+            guard: None,
         });
     }
 
@@ -717,6 +725,7 @@ impl Maker<'_> {
             columns,
             keys: 1,
             choice: None,
+            guard: None,
         });
     }
 
@@ -764,13 +773,14 @@ impl Maker<'_> {
                 columns,
                 keys: 1,
                 choice: None,
+                guard: None,
             });
         }
     }
 }
 
 /// « Comptes › Tags », in every language that one of them has.
-fn within(table: &Labels, field: &Labels) -> Labels {
+pub fn within(table: &Labels, field: &Labels) -> Labels {
     Labels::in_each(|language| {
         let of = |labels: &Labels| {
             let any = labels.iter().next().map_or("", |(_, name)| name);
@@ -778,27 +788,6 @@ fn within(table: &Labels, field: &Labels) -> Labels {
         };
         format!("{} › {}", of(table), of(field))
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn two_ways_never_make_the_same_name() {
-        assert_eq!(name_of("account"), "account");
-        assert_eq!(name_of("m_sales:deal"), "m_sales__deal");
-        assert_eq!(
-            list_name("accounts.industries"),
-            "list__accounts__industries"
-        );
-        let (a, b) = (joined(&["m_a__b", "c"]), joined(&["m_a", "b__c"]));
-        assert_ne!(a, b);
-        assert!(a.starts_with("m_a__b__c_") && b.starts_with("m_a__b__c_"));
-        let long = "x".repeat(60);
-        let (a, b) = ([long.as_str(), &long, "a"], [long.as_str(), &long, "b"]);
-        assert!(joined(&a).len() <= MAX_NAME && joined(&a) != joined(&b));
-    }
 }
 
 /// One to write queries for. It has no column `secret`, that is not exposed.
@@ -823,5 +812,27 @@ pub fn sample() -> Table {
         ],
         keys: 1,
         choice: None,
+        guard: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_ways_never_make_the_same_name() {
+        assert_eq!(name_of("account"), "account");
+        assert_eq!(name_of("m_sales:deal"), "m_sales__deal");
+        assert_eq!(
+            list_name("accounts.industries"),
+            "list__accounts__industries"
+        );
+        let (a, b) = (joined(&["m_a__b", "c"]), joined(&["m_a", "b__c"]));
+        assert_ne!(a, b);
+        assert!(a.starts_with("m_a__b__c_") && b.starts_with("m_a__b__c_"));
+        let long = "x".repeat(60);
+        let (a, b) = ([long.as_str(), &long, "a"], [long.as_str(), &long, "b"]);
+        assert!(joined(&a).len() <= MAX_NAME && joined(&a) != joined(&b));
     }
 }

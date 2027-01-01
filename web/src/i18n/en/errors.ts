@@ -34,6 +34,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "customise the properties of records",
   "schemas.create_modules": "create modules",
   "guards.write": "create and change guards",
+  "feed.read": "read the data for reports",
   "views.export": "export to a spreadsheet",
   "relations.write": "add and change types of relation",
   "workflows.force": "force a step of a workflow",
@@ -56,6 +57,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "This role can also open and close a batch in a test environment. Applying in production is still up to the administrator.",
+  "feed.read":
+    "They can give a program such as Excel a key that reads what an administrator chose to expose, among the records that they see themselves.",
   "views.export":
     "They can take what lists and tables show them away in an Excel file. No right follows a file any more.",
   "relations.write":
@@ -150,6 +153,16 @@ export const reasons: ReasonTexts = {
   last_access_profile: "This is your last access profile, and connections use it. Create another one, or cut them off first.",
   unknown_access_profile: "This access profile no longer exists. Choose another one.",
   last_day_over: "Choose today or a day to come.",
+  reports_for_a_year: ({ latest }) => `A key that reads the data for reports lasts a year at most: choose an end no later than ${calendarDate(latest)}.`,
+  reports_need_key: "This data is only read with an API key.",
+  unknown_exposed_object: "This object does not exist, or cannot be exposed.",
+  unknown_exposed_column: ({ name }) => `The column “${name}” no longer exists. Reload the page.`,
+  view_key_format: "Use lowercase letters without accents, digits and “_”, starting with a letter.",
+  view_key_taken: ({ key }) => `The technical name “${key}” is already taken by an object or another view.`,
+  report_view_exists: ({ name }) => `Another view is already called “${name}”.`,
+  view_guard_about_me:
+    "This guard contains “is me”: what comes out would change with the owner of the key. Choose another one.",
+  view_guard_missing: ({ name }) => `The view “${named(name)}” uses a guard that is not there.`,
   invalid_agent_request: "This request is not valid. Nothing was authorized. Start again from the application.",
   key_in_address: "A key is never written in an address: send it in the Authorization header. Cut this one off, and create another one.",
   for_screens: () => "This address is only for the screens of the CRM. An application calls those that start with /api/v1.",

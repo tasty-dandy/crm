@@ -24,6 +24,7 @@ use crate::options::{Options, Wishes};
 use crate::reading::Reader;
 use crate::refused::{Refused, Result, invalid, no_table, read_only, unsupported};
 use crate::tables::{self, Table, Type};
+use crate::views;
 
 /// Under that of the API for programs.
 const PATH: &str = "/data";
@@ -41,10 +42,11 @@ pub fn routes() -> Router<Db> {
 }
 
 /// The tables that the key of this request reads.
-pub async fn tables(tx: &mut TenantTx) -> crm_kernel::Result<Vec<Table>> {
+async fn tables(tx: &mut TenantTx, catalogue: &Catalogue) -> crm_kernel::Result<Vec<Table>> {
     let exposed = Exposed::read(tx).await?;
-    let ctx = tx.context().clone();
-    Ok(exposure::exposed(tables::all(tx).await?, &exposed, &ctx))
+    let tables = tables::all(tx).await?;
+    let views = views::tables(tx, &tables, catalogue).await?;
+    Ok(exposure::exposed(tables, views, &exposed, tx.context()))
 }
 
 /// A place among the readings of a company.
@@ -115,7 +117,8 @@ async fn answer(db: &Db, ctx: &Context, asked: &Asked<'_>) -> Result<Response> {
     let mut tx = db.begin(ctx, Permission::Member).await?;
     tx.limit_time(LONGEST).await?;
     check_reader(&mut tx).await?;
-    let tables = tables(&mut tx).await?;
+    let catalogue = Catalogue::load(&mut tx).await?;
+    let tables = tables(&mut tx, &catalogue).await?;
     let language = culture::reference(&mut tx).await?.language();
     let path = decoded(asked.path, false)?;
     if path == "$metadata" {
@@ -133,8 +136,8 @@ async fn answer(db: &Db, ctx: &Context, asked: &Asked<'_>) -> Result<Response> {
         return Ok(sent(json, body));
     }
     let options = Options::read(&parameters)?;
-    let catalogue = Catalogue::load(&mut tx).await?;
-    let conditions = Conditions::load(&mut tx, ctx, &catalogue, &[], 1).await?;
+    let guards: Vec<_> = tables.iter().filter_map(|one| one.guard.clone()).collect();
+    let conditions = Conditions::load(&mut tx, ctx, &catalogue, &guards, 1).await?;
     let reader = Reader {
         tables: &tables,
         catalogue: &catalogue,

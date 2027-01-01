@@ -109,7 +109,13 @@ impl Chosen {
 }
 
 /// The tables that come out for a program, each with the columns that do.
-pub fn exposed(tables: Vec<Table>, exposed: &Exposed, ctx: &Context) -> Vec<Table> {
+/// `views` are those that it reads, whatever is exposed.
+pub fn exposed(
+    tables: Vec<Table>,
+    views: Vec<Table>,
+    exposed: &Exposed,
+    ctx: &Context,
+) -> Vec<Table> {
     let mut out = Vec::new();
     let mut lists = Vec::new();
     for mut table in tables {
@@ -129,6 +135,7 @@ pub fn exposed(tables: Vec<Table>, exposed: &Exposed, ctx: &Context) -> Vec<Tabl
         }
         out.push(table);
     }
+    out.extend(views);
     with_lists(out, lists)
 }
 

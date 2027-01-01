@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::exposure::{Chosen, Exposed};
 use crate::tables::{self, Column, Kind, PEOPLE, Table, Type};
-use crate::{Reason, objects};
+use crate::{Reason, objects, views};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -31,6 +31,9 @@ pub fn routes() -> Router<Db> {
 #[ts(export)]
 pub enum FeedAction {
     ChangeExposure,
+    AddView,
+    UpdateView,
+    DeleteView,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -313,6 +316,8 @@ async fn copies(
     ctx.require(main.read)?;
     let out = columns_of(&tables, &object)
         .any(|(_, column)| column.personal && exposed.lets_out(&object, column));
+    let views = views::all(&mut tx).await?;
+    let out = out || (views.iter()).any(|view| views::tells_who(view, &tables, &object));
     let readers = match out && object != PEOPLE {
         true => readers(&mut tx).await?,
         false => Vec::new(),

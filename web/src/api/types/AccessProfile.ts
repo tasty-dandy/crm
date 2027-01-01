@@ -12,4 +12,8 @@ gained: Array<string>,
 /**
  * Names of the connections that have it, without those that no longer work.
  */
-used_by: Array<string>, };
+used_by: Array<string>, 
+/**
+ * Those of them that last too long to read the data for reports.
+ */
+too_long: Array<string>, };

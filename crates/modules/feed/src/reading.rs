@@ -5,7 +5,7 @@
 //! identifiers, that never change.
 
 use crm_guards::{Catalogue, Conditions};
-use crm_kernel::TenantTx;
+use crm_kernel::{Error, TenantTx};
 use futures_util::TryStreamExt;
 use serde_json::Value;
 use sqlx::types::Json;
@@ -15,7 +15,7 @@ use crate::filter::{Values, condition};
 use crate::links::ways;
 use crate::options::{After, Options, Wishes};
 use crate::refused::{Result, invalid, no_column};
-use crate::tables::{Column, Table, Type};
+use crate::tables::{Column, Kind, Table, Type};
 
 /// Rows linked to a single one that can be read with it.
 pub const MOST_LINKED: usize = 1_000;
@@ -152,6 +152,14 @@ impl Reader<'_> {
         if let Some(record) = table.record {
             let row = table.record_row.replace('#', prefix);
             all.extend(self.catalogue.seen(record, &row));
+        }
+        if let (Kind::View, Some(object)) = (table.kind, &table.object) {
+            let row = table.record_row.replace('#', prefix);
+            all.push(format!("{row}.\"archived_at\" IS NULL"));
+            if let Some(guard) = &table.guard {
+                let met = self.conditions.sql(guard, object, &row);
+                all.push(format!("({})", met.map_err(Error::conflict)?));
+            }
         }
         Ok(all)
     }

@@ -27,6 +27,8 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/modules/views` | L'API des programmes : les vues du menu, leurs fiches, et le contrat qui les décrit. Il ne garde rien |
+| `crates/modules/feed` | Les données pour les rapports : ce qu'Excel, Power BI ou un autre logiciel lit dans le CRM, par OData V4. Un administrateur choisit ce qui sort |
+| `crates/odata-params` | La lecture des filtres OData. Notre copie d'une bibliothèque qui n'est plus suivie, que nous maintenons. Pas un module. Voir son `README.md` |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
 | `web/src/property-grid` | La grille de propriétés, qui ne connaît rien du CRM et en sortira. Voir son `README.md` |
@@ -447,6 +449,32 @@ On donne à l'agent l'adresse `{CRM_PUBLIC_URL}/api/v1/mcp`, la même pour toute
 - **Deux jetons** : `crmagent_…` ouvre le MCP, et lui seul, pendant 1 heure. `crmrenew_…` en obtient de nouveaux, et change à chaque fois. Un ancien présenté plus d'une minute après son remplacement coupe la connexion : quelqu'un d'autre l'a. Seules les empreintes sont gardées, dans la base système (`system.agent_tokens`).
 - **Droit retiré** : l'agent reçoit 403 (`missing_permission`), et reprend sans se reconnecter quand le droit revient. Connexion coupée : 401, et plus rien ne se renouvelle.
 - **Une demande incorrecte** (agent ou adresse de retour inconnus) ne renvoie personne nulle part : le message s'affiche dans le CRM.
+
+### Données pour les rapports
+
+Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM par OData V4, un standard. Il ne peut rien modifier. Un administrateur choisit ce qui sort dans « Réglages », « Données pour les rapports ».
+
+| Appel | Effet |
+|---|---|
+| `GET /api/v1/data` | Les tables que cette clé peut lire |
+| `GET /api/v1/data/$metadata` | Leurs colonnes et leurs liens, en XML |
+| `GET /api/v1/data/{table}` | Ses lignes, 5 000 par page au plus. `@odata.nextLink` mène à la suite. Options : `$select`, `$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$expand` |
+| `GET /api/v1/data/{table}({id})`, `GET /api/v1/data/{table}/$count` | Une ligne, et le nombre de lignes |
+| `GET` et `PUT /api/feed/exposure` | Pour les administrateurs : ce qui est exposé |
+| `GET` et `POST /api/feed/views`, `PUT` et `DELETE /api/feed/views/{id}` | Pour les administrateurs : les vues préparées |
+| `GET /api/feed/views/preview` | Leurs premières lignes, et leur nombre de fiches, avant de publier |
+| `GET /api/feed/copies/{objet}` | Les connexions qui lisent cet objet, pour le rappel affiché avant d'anonymiser |
+
+- **Rien ne sort au départ.** Cocher un objet fait sortir ses lignes liées (adresses, e-mails…), ses tables liées et ses listes de valeurs. Une colonne « RGPD » reste décochée tant que personne ne l'a choisie. Une autre colonne ajoutée plus tard sort d'elle-même.
+- **La clé d'API** demande le droit `feed.read` dans son profil d'accès, et dure un an au plus. Elle se donne en `Bearer`, ou comme mot de passe avec n'importe quel nom, ce que demandent Excel et Power BI. Elle ne lit que ce que son profil et la personne à qui elle est permettent.
+- **Les noms techniques** (`account`, `m_ventes__deal`) viennent des clés, jamais des noms affichés : renommer un objet ou un champ ne casse aucun rapport.
+- **Aucun objet n'est écrit dans ce module** : les tables viennent de ce que chaque module dit de ses fiches (`tables.rs`). Un objet, un champ ou une table liée de plus y est d'office.
+- **Une vue préparée** (`views.rs`) est une table de plus : un objet, un guard, des colonnes, et celles d'une fiche liée quand elle est seule (`parent_id__name`). Elle sort même si son objet n'est pas exposé, mais demande le droit de le lire.
+  - Les fiches archivées n'y sont pas.
+  - Un guard qui contient « est moi » est refusé (`view_guard_about_me`) : le résultat changerait avec la clé. S'il le devient après coup, la vue ne sort plus et la page la montre « À corriger ».
+  - Un guard ou un champ dont une vue a besoin ne se supprime pas : le refus dit laquelle.
+- **Ce sont des réglages** : ils vont en production avec les autres. Une clé, elle, reste dans son environnement.
+- **Limites** : 3 lectures à la fois par entreprise, 20 secondes chacune. Une page commence après la dernière ligne de la précédente : une fiche ajoutée entre-temps ne décale rien.
 
 ### API des écrans
 

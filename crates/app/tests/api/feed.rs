@@ -616,3 +616,234 @@ async fn a_question_gets_what_it_asks(pool: PgPool) {
         assert_eq!(program.get(&path).await.0, status, "{query}");
     }
 }
+
+const VIEWS: &str = "/feed/views";
+
+/// A guard on the accounts.
+async fn guard(client: &Client, name: &str, field: &str, more: Value) -> Value {
+    let mut condition = json!({ "type": "field", "field": field });
+    let more = more.as_object().unwrap().clone();
+    condition.as_object_mut().unwrap().extend(more);
+    let asked = json!({ "object": "account", "labels": { "fr": name },
+        "definition": { "matching": "all", "conditions": [condition] } });
+    client.ok("POST", "/guards", asked).await
+}
+
+fn view(key: &str, guard: &Value, columns: &[&str]) -> Value {
+    json!({ "key": key, "object": "account", "labels": { "fr": format!("Vue {key}") },
+            "guard": guard, "columns": columns })
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_prepared_view_is_one_more_table(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, ada) = tenant(&db, &app(&db), "Tenant", "ada@example.com").await;
+    let role = json!({ "name": "Sales", "scopes": { "accounts.read": "own" },
+        "permissions": ["accounts.write", "api.create_key", READ] });
+    let role = ada.ok("POST", "/roles", role).await;
+    let bob = join_as(&ada, "bob", &role["id"]).await;
+    let me = bob.ok("GET", "/auth/me", Value::Null).await["user"]["id"].clone();
+    let group = ada.create("Groupe", None).await;
+    for (name, status, of) in [
+        ("Un", "customer", &me),
+        ("Deux", "customer", &Value::Null),
+        ("Trois", "prospect", &me),
+    ] {
+        let account = json!({ "name": name, "status": status, "parent_id": group,
+                              "assigned_user_id": of });
+        ada.ok("POST", "/accounts", account).await;
+    }
+    let customers = guard(
+        &ada,
+        "Clients",
+        "status",
+        json!({ "is": "is", "value": "customer" }),
+    )
+    .await;
+    let key = &customers["key"];
+    let columns = ["parent_id__name", "name", "assigned_user_id__name"];
+
+    // Before it is published.
+    let path = format!(
+        "{VIEWS}/preview?object=account&guard={}&columns={}",
+        key.as_str().unwrap(),
+        columns.join(",")
+    );
+    let shown = ada.ok("GET", &path, Value::Null).await;
+    assert_eq!((&shown["met"], &shown["total"]), (&json!(2), &json!(4)));
+    let names: Vec<_> = shown["rows"].as_array().unwrap().iter().collect();
+    assert_eq!(
+        (&names[0]["name"], &names[0]["parent_id__name"]),
+        (&json!("Un"), &json!("Groupe"))
+    );
+    assert_eq!(names[0]["assigned_user_id__name"], "bob");
+
+    let all = ada.ok("GET", VIEWS, Value::Null).await;
+    let account = all["objects"].as_array().unwrap().iter();
+    let account = { account }
+        .find(|one| one["object"] == "account")
+        .unwrap()
+        .clone();
+    let who = account["columns"].as_array().unwrap().iter();
+    let who = { who }
+        .find(|one| one["key"] == "assigned_user_id__name")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&account["exposed"], &who["personal"]),
+        (&json!(false), &json!(true))
+    );
+
+    let (excel, _) = reader(&ada, "Excel", &["accounts.read"]).await;
+    let (of_bob, _) = reader(&bob, "Bob", &["accounts.read"]).await;
+    let (blind, _) = reader(&ada, "Blind", &["contacts.read"]).await;
+    let made = ada
+        .ok("POST", VIEWS, view("active_customers", key, &columns))
+        .await;
+    // Its type of record stays here.
+    let read = tables(&excel).await;
+    assert!(
+        read.contains(&"active_customers".to_owned()) && !read.contains(&"account".to_owned()),
+        "{read:?}"
+    );
+    let found = rows(&excel, "active_customers").await;
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].as_object().unwrap().len(), 4, "{found:?}");
+    assert!(metadata(&excel).await.contains("parent_id__name"));
+    let path = "active_customers?$filter=parent_id__name eq 'Groupe'&$orderby=name";
+    assert_eq!(self::names(&excel, path).await, ["Deux", "Un"]);
+    // Only what its owner sees, there and in the linked records.
+    let found = rows(&of_bob, "active_customers").await;
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (&found[0]["name"], &found[0]["parent_id__name"]),
+        (&json!("Un"), &Value::Null)
+    );
+    assert_eq!(asked(&blind, "active_customers").await.0, 404);
+    assert_eq!(bob.send("GET", VIEWS, Value::Null).await.0, 403);
+
+    // One that does not meet it any more, then one that is archived.
+    let path = format!(
+        "/accounts/{}",
+        id(&rows(&excel, "active_customers").await[1])
+    );
+    let (_, mut deux) = ada.get(&path).await;
+    if deux.get("account").is_some() {
+        deux = deux["account"].clone();
+    }
+    assert_eq!(deux["name"], "Deux", "{deux}");
+    ada.ok("POST", &format!("{path}/archive"), Value::Null)
+        .await;
+    assert_eq!(self::names(&excel, "active_customers").await, ["Un"]);
+
+    // Its name for the programs never changes.
+    let path = format!("{VIEWS}/{}", id(&made));
+    let less = json!({ "labels": { "fr": "Clients" }, "guard": null, "columns": ["name"] });
+    let saved = ada.ok("PUT", &path, less).await;
+    assert_eq!(saved["key"], "active_customers");
+    assert_eq!(rows(&excel, "active_customers").await.len(), 3);
+    ada.ok("DELETE", &path, Value::Null).await;
+    assert_eq!(asked(&excel, "active_customers").await.0, 404);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_view_keeps_what_it_relies_on(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, ada) = tenant(&db, &app(&db), "Tenant", "ada@example.com").await;
+    let none = Value::Null;
+    for (key, reason) in [
+        ("account", "view_key_taken"),
+        ("people", "view_key_taken"),
+        ("Clients", "view_key_format"),
+        ("m_sales__deal", "view_key_format"),
+        ("1st", "view_key_format"),
+        ("", "required"),
+    ] {
+        let answer = ada.send("POST", VIEWS, view(key, &none, &["name"])).await;
+        let status = answer.0.as_u16();
+        assert_eq!(why(&answer), refusal(status, "key", reason), "{key}");
+    }
+    let mine = guard(&ada, "À moi", "assigned_user_id", json!({ "is": "me" })).await;
+    let about_me = view("mine", &mine["key"], &["name"]);
+    let answer = ada.send("POST", VIEWS, about_me).await;
+    assert_eq!(why(&answer), refusal(422, "guard", "view_guard_about_me"));
+    let answer = ada.send("POST", VIEWS, view("a", &none, &["id"])).await;
+    assert_eq!(
+        why(&answer),
+        refusal(422, "columns", "unknown_exposed_column")
+    );
+    let answer = ada.send("POST", VIEWS, view("a", &none, &[])).await;
+    assert_eq!(why(&answer), refusal(422, "columns", "required"));
+
+    let fields = schema_of(&ada, "accounts").await;
+    let size = ada
+        .ok("POST", &fields, field("crew", "Équipage", "number"))
+        .await;
+    let big = guard(
+        &ada,
+        "Gros",
+        "extended.crew",
+        json!({ "is": "above", "value": 10 }),
+    )
+    .await;
+    ada.ok("POST", VIEWS, view("big", &big["key"], &["name"]))
+        .await;
+    let linked = view("all_of_them", &none, &["parent_id__crew"]);
+    ada.ok("POST", VIEWS, linked).await;
+    let answer = ada.send("POST", VIEWS, view("big", &none, &["name"])).await;
+    assert_eq!(why(&answer), refusal(409, "key", "view_key_taken"));
+
+    let guard = format!("/guards/{}", id(&big));
+    let (status, told) = ada.send("DELETE", &guard, Value::Null).await;
+    assert_eq!(status, 409, "{told}");
+    assert!(told.to_string().contains("Vue big"), "{told}");
+    let path = format!("{fields}/{}", id(&size));
+    let (status, told) = ada.send("DELETE", &path, Value::Null).await;
+    assert_eq!(status, 409, "{told}");
+    assert!(told.to_string().contains("Vue all_of_them"), "{told}");
+
+    // A guard that is changed afterwards: nothing comes out rather than too much.
+    let (excel, _) = reader(&ada, "Excel", &["accounts.read"]).await;
+    assert!(tables(&excel).await.contains(&"big".to_owned()));
+    let changed = json!({ "labels": { "fr": "Gros" }, "definition": { "matching": "all",
+        "conditions": [{ "type": "field", "field": "assigned_user_id", "is": "me" }] } });
+    ada.ok("PUT", &guard, changed).await;
+    assert!(!tables(&excel).await.contains(&"big".to_owned()));
+    let all = ada.ok("GET", VIEWS, Value::Null).await;
+    assert_eq!(all["views"][0]["broken"], true, "{all}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_is_exposed_is_told_in_the_history(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, ada) = tenant(&db, &app(&db), "Tenant", "ada@example.com").await;
+    let role = json!({ "name": "Sales", "permissions": ["contacts.read", "contacts.write"] });
+    let role = ada.ok("POST", "/roles", role).await;
+    let bob = join_as(&ada, "bob", &role["id"]).await;
+    assert_eq!(bob.send("GET", EXPOSURE, Value::Null).await.0, 403);
+    let input = json!({ "objects": [] });
+    assert_eq!(bob.send("PUT", EXPOSURE, input).await.0, 403);
+
+    let copies = "/feed/copies/contact";
+    reader(&ada, "Excel", &["contacts.read"]).await;
+    expose(&ada, &[("contact", &[])]).await;
+    assert_eq!(bob.ok("GET", copies, Value::Null).await, json!([]));
+    expose(&ada, &[("contact", &["contact.last_name"])]).await;
+    assert_eq!(bob.ok("GET", copies, Value::Null).await, json!(["Excel"]));
+    expose(&ada, &[]).await;
+    assert_eq!(bob.ok("GET", copies, Value::Null).await, json!([]));
+    let told: Vec<String> = sqlx::query_scalar(
+        "SELECT kind FROM kernel.events WHERE kind LIKE 'data_exposure.%' ORDER BY id",
+    )
+    .fetch_all(&inside(&pool, "Tenant").await)
+    .await
+    .unwrap();
+    assert_eq!(
+        told,
+        [
+            "data_exposure.created",
+            "data_exposure.updated",
+            "data_exposure.deleted"
+        ]
+    );
+}
