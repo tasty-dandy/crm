@@ -58,11 +58,18 @@ fn text_of(reason: &str) -> Option<Names> {
             "Eine Kopie dieser Umgebung ist nicht fertig. Warten Sie, bis sie bereit ist, oder brechen Sie sie ab.",
             "Una copia di questo ambiente non è terminata. Attenda che sia pronta oppure la abbandoni.",
         ),
+        "module_circle" => Names::new(
+            "Ce module a déjà besoin du vôtre, directement ou par un autre. Deux modules ne peuvent pas avoir besoin l'un de l'autre.",
+            "This module already needs yours, directly or through another one. Two modules cannot need each other.",
+            "Este módulo ya necesita el suyo, directamente o a través de otro. Dos módulos no pueden necesitarse mutuamente.",
+            "Dieses Modul benötigt Ihres bereits, direkt oder über ein anderes. Zwei Module können einander nicht gegenseitig benötigen.",
+            "Questo modulo ha già bisogno del suo, direttamente o tramite un altro. Due moduli non possono aver bisogno l'uno dell'altro.",
+        ),
         _ => return None,
     })
 }
 
-fn unavailable(words: &Words, error: &Error) -> Unavailable {
+pub fn unavailable(words: &Words, error: &Error) -> Unavailable {
     let reason = error.reason().and_then(|told| told["reason"].as_str());
     let reason = reason.unwrap_or_default();
     // What whoever set it wrote for the people.
@@ -144,6 +151,11 @@ async fn parameters(
             values: values_of(tx, teller, place, field).await?,
             view: (field.object.as_ref()).and_then(|object| teller.view_of(object)),
             fields: inside,
+            group: None,
+            help: None,
+            detail: Vec::new(),
+            read_only: false,
+            unavailable: None,
         });
     }
     Ok(told)

@@ -57,7 +57,7 @@ impl ActionForm {
 }
 
 pub const GENERAL: &str = "general";
-const NEEDS: &str = "needs";
+pub const NEEDS: &str = "needs";
 const TRANSLATIONS: &str = "translations";
 
 async fn new_module(State(db): State<Db>, ctx: Context) -> Result<Json<ActionForm>> {
@@ -76,16 +76,26 @@ async fn module(
 async fn of_module(db: &Db, ctx: &Context, module: Option<&str>) -> Result<Json<ActionForm>> {
     let mut tx = db.begin(ctx, Permission::Member).await?;
     let locks = Locks::of(&mut tx).await?;
-    let languages = culture::languages(&mut tx).await?;
+    let action = match module {
+        None => ModuleAction::AddModule,
+        Some(_) => ModuleAction::Update,
+    };
+    let action = action.told(locks.modules.as_ref());
+    Ok(ActionForm::new(action, for_module(&mut tx, module).await?))
+}
+
+/// What a module is made with. `module`: none for a new one.
+pub async fn for_module(tx: &mut TenantTx, module: Option<&str>) -> Result<Vec<Parameter>> {
+    let languages = culture::languages(tx).await?;
     let mut objects: HashMap<&str, Vec<Labels>> = HashMap::new();
     let records = tx.records().await?;
     for record in records.iter() {
         let names = objects.entry(block_of(record.object.name)).or_default();
         names.push(record.table.names.into());
     }
-    let mut blocks = db.blocks();
+    let mut blocks = tx.blocks();
     blocks.retain(|block| objects.contains_key(block.key));
-    let needable = modules::needable(&mut tx, &blocks, module).await?;
+    let needable = modules::needable(tx, &blocks, module).await?;
     let new = module.is_none();
     let mut parameters = names(&languages, new);
     parameters.push(key(new));
@@ -94,12 +104,7 @@ async fn of_module(db: &Db, ctx: &Context, module: Option<&str>) -> Result<Json<
         let objects = objects.remove(one.key.as_str());
         need(one, objects.unwrap_or_default())
     }));
-    let action = match new {
-        true => ModuleAction::AddModule,
-        false => ModuleAction::Update,
-    };
-    let action = action.told(locks.modules.as_ref());
-    Ok(ActionForm::new(action, parameters))
+    Ok(parameters)
 }
 
 async fn new_object(
@@ -222,7 +227,7 @@ async fn of_list(tx: &mut TenantTx, action: ModuleAction) -> Result<Json<ActionF
 }
 
 /// Only those that have something.
-fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
+pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
     let all = [
         ParameterGroup {
             key: GENERAL,

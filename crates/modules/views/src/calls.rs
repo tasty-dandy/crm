@@ -16,7 +16,7 @@ use crate::menu::{self, Listed};
 use crate::requests::{self, Request};
 use crate::sheet::{self, Wanted};
 use crate::teller::{self, Teller, Words};
-use crate::{Program, batch, listing, modules, reason, telling};
+use crate::{Program, batch, building, listing, modules, reason, telling};
 
 /// Of a call: a program must not keep the database from the people.
 const LONGEST: Duration = Duration::from_secs(10);
@@ -183,7 +183,10 @@ pub async fn describe_action(
     given: &Map<String, Value>,
 ) -> Result<Action> {
     if modules::is_it(ctx, chosen.view) {
-        return batch::describe_action(db, ctx, headers, &chosen).await;
+        return match batch::is_it(&chosen) {
+            true => batch::describe_action(db, ctx, headers).await,
+            false => building::describe(db, ctx, headers, &chosen, given).await,
+        };
     }
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let view = menu::find(views, chosen.view)?;
@@ -209,7 +212,10 @@ pub async fn act(
     let Doing { values, request } = doing;
     let request = request.as_deref().map(Request::read).transpose()?;
     if modules::is_it(ctx, chosen.view) {
-        return batch::act(db, ctx, &chosen, &values).await;
+        return match batch::is_it(&chosen) {
+            true => batch::act(db, ctx, &values).await,
+            false => building::act(db, ctx, headers, &chosen, &values, request).await,
+        };
     }
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let view = menu::find(views, chosen.view)?;
@@ -275,12 +281,7 @@ async fn refused(
     wrong: Vec<Wrong>,
 ) -> Result<Done> {
     let action = describe_action(db, ctx, headers, program, chosen, given).await?;
-    let errors = wrong.into_iter().map(|Wrong { field, error }| {
-        let mut told = error.reason().cloned().unwrap_or_default();
-        told.insert("field".to_owned(), field.into());
-        Value::Object(told)
-    });
-    Err(reason::wrong_values(errors.collect(), action))
+    Err(reason::wrong_values(Wrong::told(wrong), action))
 }
 
 /// The same view if it shows such records.
@@ -308,6 +309,7 @@ async fn told(
         archived_at: twin.archived_at,
     });
     Ok(Done {
+        name: None,
         archived_duplicates: archived.collect(),
         view,
         key: done.id,
