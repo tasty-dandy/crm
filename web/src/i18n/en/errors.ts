@@ -140,6 +140,7 @@ export const reasons: ReasonTexts = {
   last_access_profile: "This is your last access profile, and connections use it. Create another one, or cut them off first.",
   unknown_access_profile: "This access profile no longer exists. Choose another one.",
   last_day_over: "Choose today or a day to come.",
+  invalid_agent_request: "This request is not valid. Nothing was authorized. Start again from the application.",
   key_in_address: "A key is never written in an address: send it in the Authorization header. Cut this one off, and create another one.",
   for_screens: () => "This address is only for the screens of the CRM. An application calls those that start with /api/v1.",
   already_member: "This person already has access to the company.",

@@ -21,11 +21,13 @@ import {
 } from "../ui/controls.tsx";
 import { calendarDate, moment } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { API_ACCESS_PAGE, CONTRACT, isCuttable, type KeyEndChoice, lastDayOf, NEW_KEY_PAGE } from "./apiAccess.ts";
+import { AGENTS_ADDRESS, API_ACCESS_PAGE, CONTRACT, isCuttable, type KeyEndChoice, lastDayOf, NEW_KEY_PAGE } from "./apiAccess.ts";
 import { useAccessProfiles, useConnections, useRefresh, useRefreshAccess } from "./queries.ts";
+import { usePlace } from "./site.ts";
 import { useTenant } from "./tenant.ts";
 
 const CREATE_KEY = "api.create_key";
+const CONNECT_AGENT = "api.connect_agent";
 
 const LOOKS: Record<ConnectionState, string> = {
   active: "customer",
@@ -56,6 +58,7 @@ export function StateChip({
 export function Connections() {
   const texts = t.access;
   const { can, path } = useTenant();
+  const { general } = usePlace().site;
   const connections = useConnections();
   const [cutting, setCutting] = useState<Connection | null>(null);
   if (connections.error && !connections.data) {
@@ -76,6 +79,9 @@ export function Connections() {
       {all.some(({ kind, state }) => kind === "key" && state === "suspended") && (
         <p className="banner alert">{texts.suspended}</p>
       )}
+      {all.some(({ kind, state }) => kind === "agent" && state === "suspended") && (
+        <p className="banner alert">{t.agents.suspended}</p>
+      )}
       {all.length ? (
         <div className="card table-card">
           <div className="scroll">
@@ -87,6 +93,9 @@ export function Connections() {
           <strong>{texts.noConnection}</strong>
           <p className="muted">{texts.noConnectionHelp}</p>
         </div>
+      )}
+      {can(CONNECT_AGENT) && general && (
+        <CopyField label={t.agents.address} value={general + AGENTS_ADDRESS} />
       )}
       {can(CREATE_KEY) && (
         <p className="muted">
@@ -173,9 +182,10 @@ export function Cutting({
     onSuccess: refresh,
     onDone: onClose,
   });
+  const help = connection.kind === "agent" ? t.agents.cutHelp : texts.cutHelp;
   return (
     <Dialog title={texts.cutTitle(connection.name)} onClose={onClose}>
-      <p>{owner ? t.connections.cutHelp(owner) : texts.cutHelp}</p>
+      <p>{owner ? t.connections.cutHelp(owner) : help}</p>
       <ErrorNote error={cut.error} />
       <div className="row">
         <Button onClick={onClose}>{t.common.cancel}</Button>

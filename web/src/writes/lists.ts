@@ -6,6 +6,7 @@ type Calls = Record<string, string[]>;
 
 /** They change neither data nor settings: to propose, to try, or to arrange what is looked at. */
 export const SCREEN_ONLY: Calls = {
+  "core/AuthorizeAgent.tsx": ['POST "/auth/agents/preview"'],
   "core/Emails.tsx": ['POST "/emails/preview"'],
   "modules/schemas/objects/EditableDiagram.tsx": ['POST "/schemas/translation"'],
   "modules/schemas/objects/proposals.ts": ['POST "/schemas/translation"'],
@@ -40,6 +41,7 @@ export const PEOPLE_ONLY: Calls = {
   ],
   // A key must not raise its own limit.
   "core/ApiLimitForm.tsx": ['PUT "/connections/limit"'],
+  "core/AuthorizeAgent.tsx": ['POST "/access-profiles"', 'POST "/agents/authorize"'],
   "core/Backups.tsx": ["POST path"],
   "core/Batch.tsx": ["DELETE BATCH", "DELETE BATCH", "POST `${BATCH}/close`"],
   "core/Connections.tsx": ["DELETE `/connections/${connection.id}`", 'POST "/connections"'],

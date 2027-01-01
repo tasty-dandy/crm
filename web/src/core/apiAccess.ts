@@ -38,3 +38,9 @@ export function lastDayOf(choice: KeyEndChoice, typed: string, zone: string, now
 
 /** What programs can call, in OpenAPI 3.1: anyone reads it, without a key. */
 export const CONTRACT = "/api/v1/openapi.json";
+
+/** Where an agent works, at the general address: it finds there how to sign in. */
+export const AGENTS_ADDRESS = "/api/v1/mcp";
+
+/** The page where a person lets an agent in. It sends people there by itself. */
+export const AUTHORIZE_PAGE = "/autoriser";

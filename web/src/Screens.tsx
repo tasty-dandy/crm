@@ -4,7 +4,8 @@ import { RouterProvider } from "react-router/dom";
 import { AccessProfilePage, AccessProfiles, ApiAccess, NewAccessProfile } from "./core/ApiAccess.tsx";
 import { CompanyConnection, CompanyConnections } from "./core/CompanyConnections.tsx";
 import { NewKey } from "./core/Connections.tsx";
-import { API_ACCESS_PAGE } from "./core/apiAccess.ts";
+import { API_ACCESS_PAGE, AUTHORIZE_PAGE } from "./core/apiAccess.ts";
+import { AuthorizeAgent } from "./core/AuthorizeAgent.tsx";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
 import { Crash, WholeCrash } from "./core/Crash.tsx";
 import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
@@ -130,6 +131,7 @@ const generalAddress = () => [
     { path: "/compte/:id/administrateurs", element: <CustomerAdmins /> },
     { path: MY_SIGN_IN_PAGE, element: <MySignIn /> },
     { path: "/inscription", element: <SignUp /> },
+    { path: AUTHORIZE_PAGE, element: <AuthorizeAgent modules={modules} /> },
     { path: "/administration", element: <Administration page="site" /> },
     { path: "/administration/pays", element: <Administration page="countries" /> },
     { path: "/administration/comptes-clients", element: <Administration page="customers" /> },
