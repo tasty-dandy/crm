@@ -4,7 +4,8 @@ import type { ServiceDefinition } from "../../api/types/ServiceDefinition.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, ownName } from "../../i18n/names.ts";
-import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Loading } from "../../ui/controls.tsx";
+import { missingScreen } from "../../ui/outdated.tsx";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
 import { fillPath, FILLS_PATH, servicePath, SERVICES_PATH } from "./address.ts";
@@ -13,12 +14,8 @@ import { ToTable } from "./ToTable.tsx";
 
 /** It only comes when someone sets a service. */
 const load = () => import("./ServicePage.tsx");
-/** The program may have changed since this page was opened. */
-const failed = (error: unknown) => ({
-  default: () => <LoadFailure error={error} retry={() => location.reload()} />,
-});
-const New = lazy(() => load().then((page) => ({ default: page.NewService }), failed));
-const Edit = lazy(() => load().then((page) => ({ default: page.EditService }), failed));
+const New = lazy(() => load().then((page) => ({ default: page.NewService }), missingScreen));
+const Edit = lazy(() => load().then((page) => ({ default: page.EditService }), missingScreen));
 
 const shown = (Page: ComponentType) => (
   <Suspense fallback={<Loading />}>

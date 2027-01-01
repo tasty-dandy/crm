@@ -45,6 +45,19 @@ pub enum FieldType {
     Object,
 }
 
+/// How the values of a field are typed and shown. Each type has its own: see
+/// [`FieldType::formats`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[ts(export)]
+pub enum FieldFormat {
+    SingleLine,
+    Multiline,
+    /// The text of a diagram, which is drawn: https://mermaid.js.org
+    Mermaid,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Field {
@@ -63,6 +76,8 @@ pub struct Field {
     #[serde(rename = "type")]
     #[sqlx(rename = "type")]
     pub field_type: FieldType,
+    /// One of those of its type. `None` if it has none.
+    pub format: Option<FieldFormat>,
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
@@ -88,6 +103,18 @@ pub struct Field {
 }
 
 impl FieldType {
+    /// Those to choose from. The first one is that of a field that says nothing.
+    pub fn formats(self) -> &'static [FieldFormat] {
+        match self {
+            Self::Text => &[
+                FieldFormat::SingleLine,
+                FieldFormat::Multiline,
+                FieldFormat::Mermaid,
+            ],
+            _ => &[],
+        }
+    }
+
     /// As it is told to people's screens.
     pub fn name(self) -> &'static str {
         match self {
@@ -128,6 +155,9 @@ pub struct FieldInput {
     pub labels: Labels,
     #[serde(rename = "type")]
     pub field_type: FieldType,
+    /// One of those of its type: the first one by default.
+    #[ts(optional = nullable)]
+    pub format: Option<FieldFormat>,
     #[serde(default)]
     pub multiple: bool,
     #[serde(default)]
@@ -206,9 +236,10 @@ impl FieldInput {
         if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
             return Err(Error::invalid(Reason::NestedOnlyInGroups).on("nested_schema_id"));
         }
-        if self.field_type != FieldType::Text && self.norm.is_some() {
-            return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
-        }
+        let usual = self.field_type.formats().first().copied();
+        self.format = self.format.or(usual);
+        check_format(self.field_type, self.format)?;
+        check_norm(self.field_type, self.format, &self.norm)?;
         check_link_guards(self.field_type, &self.guard, &self.search_guard)?;
         rules::clean_limits(self.field_type, &mut self.minimum, &mut self.maximum)?;
         rules::check_order(&self.minimum, &self.maximum)?;
@@ -225,6 +256,27 @@ pub fn check_choice(field_type: FieldType, lists: [bool; 2], target: bool) -> Re
     }
     if target != (field_type == FieldType::Link) {
         return Err(Error::invalid(Reason::LinkMismatch).on("target"));
+    }
+    Ok(())
+}
+
+pub fn check_format(field_type: FieldType, format: Option<FieldFormat>) -> Result<()> {
+    let known = format.is_none_or(|format| field_type.formats().contains(&format));
+    if !known {
+        return Err(Error::invalid(Reason::RuleMismatch).on("format"));
+    }
+    Ok(())
+}
+
+/// Only a text respects a norm, unless it is that of a diagram.
+pub fn check_norm(
+    field_type: FieldType,
+    format: Option<FieldFormat>,
+    norm: &Option<String>,
+) -> Result<()> {
+    let free = field_type == FieldType::Text && format != Some(FieldFormat::Mermaid);
+    if norm.is_some() && !free {
+        return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
     }
     Ok(())
 }
@@ -262,6 +314,9 @@ pub struct FieldUpdate {
     #[serde(rename = "type")]
     #[ts(optional = nullable)]
     pub field_type: Option<FieldType>,
+    /// As it is by default, or the first one of a new type.
+    #[ts(optional = nullable)]
+    pub format: Option<FieldFormat>,
     /// With a type: as for a new field.
     #[ts(optional = nullable)]
     pub list: Option<String>,

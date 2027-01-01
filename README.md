@@ -270,6 +270,7 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 
 Un référentiel commun à toutes les entreprises, livré avec le programme et que personne ne modifie : `system.countries`, `system.cultures`, `system.languages`.
 
+- **Un texte a un format** : une ligne, plusieurs lignes ou un schéma [Mermaid](https://mermaid.js.org). Il change la saisie et la largeur, pas ce qui est accepté. Un schéma est dessiné à part (`web/src/modules/schemas/diagrams/`), puis montré comme une image : rien de ce qu'une fiche contient ne s'exécute. Ajouter un format : `FieldType::formats` et la contrainte `fields_format_check`.
 - **Un pays** a ses codes ISO2 et ISO3 et ses cultures. Il y en a 250 : ceux de la norme ISO 3166-1, et le Kosovo.
 - **Une culture** relie un pays et une langue : `fr-CH` est le français de Suisse. C'est elle qui porte le LCID de Microsoft, car un pays en a autant que de langues. Toutes n'en ont pas reçu un.
 - **L'adresse d'un compte** n'accepte qu'un pays de cette liste.
@@ -356,8 +357,8 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `GET`, `POST /api/schemas` | Lister avec les propriétés (`archived`), créer une structure à imbriquer : `{ "name": "Site" }` |
 | `POST /api/schemas/translation` | Proposer le nom de quelque chose de nouveau dans une autre langue : `name`, `from` et `to`. `name` est `null` si le CRM n'a pas de clé DeepL |
 | `GET`, `PUT /api/schemas/{id}` | Schéma et ses propriétés, renommer |
-| `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `labels`, `type`, `multiple`, `required`, `list` ou `new_list`, `norm`, `minimum`, `maximum`, `nested_schema_id`, `position` |
-| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `multiple`, `required`, `norm`, `minimum`, `maximum`, `position`. Une norme ou une limite absente est retirée. Avec `type` (et `list`, `new_list` ou `target`) : changer de type. Sans lui, le type reste |
+| `POST /api/schemas/{id}/fields` | Ajouter une propriété : `key`, `labels`, `type`, `format` (pour un texte : `single_line`, par défaut, `multiline` ou `mermaid`), `multiple`, `required`, `list` ou `new_list`, `norm`, `minimum`, `maximum`, `nested_schema_id`, `position` |
+| `PUT /api/schemas/{id}/fields/{id}` | Modifier `labels`, `format`, `multiple`, `required`, `norm`, `minimum`, `maximum`, `position`. Une norme ou une limite absente est retirée. Avec `type` (et `list`, `new_list` ou `target`) : changer de type. Sans lui, le type reste |
 | `DELETE /api/schemas/{id}/fields/{id}` | Supprimer une propriété qu'aucune fiche n'utilise |
 | `PUT /api/schemas/{id}/order` | Ranger les propriétés : la liste de leurs identifiants, dans l'ordre voulu |
 | `POST …/archive`, `…/restore` | Archiver, restaurer un schéma ou une propriété |

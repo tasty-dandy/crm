@@ -90,6 +90,7 @@ const field = (id: string, schema_id: string, nested: string | null = null): Fie
   required: false,
   list: null,
   nested_schema_id: nested, target: null,
+  format: null,
   norm: null,
   minimum: null,
   maximum: null, guard: null, search_guard: null,

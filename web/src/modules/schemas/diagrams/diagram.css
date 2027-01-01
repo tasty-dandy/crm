@@ -1,0 +1,25 @@
+.diagram {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.diagram-text {
+  display: grid;
+  gap: 8px;
+}
+.diagram-text code,
+textarea.diagram-code {
+  font-family: ui-monospace, monospace;
+  font-size: 14px;
+}
+.diagram-text code {
+  white-space: pre-wrap;
+}
+.diagram-preview {
+  display: block;
+  margin-top: 8px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+}

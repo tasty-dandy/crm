@@ -3,7 +3,8 @@ import type { OwnPage } from "../../api/types/OwnPage.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, ownName } from "../../i18n/names.ts";
-import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Loading } from "../../ui/controls.tsx";
+import { missingScreen } from "../../ui/outdated.tsx";
 import { objectsOf } from "../schemas/objects/model.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { pageAt, pathToPage } from "../widgets/address.ts";
@@ -12,13 +13,9 @@ import { SeenPage } from "../widgets/pages/SeenPage.tsx";
 
 /** They only come when someone composes a page. */
 const load = () => import("../widgets/pages/PagesPage.tsx");
-/** The program may have changed since this page was opened. */
-const failed = (error: unknown) => ({
-  default: () => <LoadFailure error={error} retry={() => location.reload()} />,
-});
-const Compose = lazy(() => load().then((page) => ({ default: page.ComposePage }), failed));
-const New = lazy(() => load().then((page) => ({ default: page.NewPage }), failed));
-const NewTitle = lazy(() => load().then((page) => ({ default: page.NewTitle }), failed));
+const Compose = lazy(() => load().then((page) => ({ default: page.ComposePage }), missingScreen));
+const New = lazy(() => load().then((page) => ({ default: page.NewPage }), missingScreen));
+const NewTitle = lazy(() => load().then((page) => ({ default: page.NewTitle }), missingScreen));
 
 const shown = (Page: ComponentType) => (
   <Suspense fallback={<Loading />}>

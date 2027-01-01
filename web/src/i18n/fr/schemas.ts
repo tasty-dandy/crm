@@ -10,6 +10,24 @@ export default {
     link: "Lien vers un objet",
     object: "Groupe de champs",
   },
+  format: "Format",
+  formats: {
+    single_line: "Ligne simple",
+    multiline: "Plusieurs lignes",
+    mermaid: "Schéma Mermaid",
+  },
+  formatHelp: {
+    single_line: "Une zone de saisie sur une ligne.",
+    multiline: "Une grande zone, sur toute la largeur.",
+    mermaid: "Le texte du schéma se tape, le schéma s'affiche en dessous, sur toute la largeur.",
+  },
+  diagram: "Schéma",
+  diagramOf: (name: string) => `Schéma : ${name}`,
+  diagramExample: "Exemple : flowchart LR, puis à la ligne A[Devis] --> B[Commande]",
+  /** `line`: where to look, if it is known. */
+  notDrawn: (line: number | null): string =>
+    line === null ? "Ce schéma ne peut pas être dessiné." : `Ce schéma ne peut pas être dessiné : vérifiez la ligne ${line}.`,
+  keptAnyway: "Le texte sera gardé tel quel.",
 
   groupDeletedToo: "Les champs de ce groupe seront supprimés aussi.",
 
