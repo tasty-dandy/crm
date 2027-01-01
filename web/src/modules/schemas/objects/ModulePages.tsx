@@ -34,7 +34,7 @@ export function ModulePage(props: Props & { schemas: ExtendedSchema[]; lists: Va
       {what ? (
         <NewObjectGrid module={module} />
       ) : typing ? (
-        <NeedsGrid {...props} module={module} typing={typing} />
+        <NeedsGrid module={module} typing={typing} />
       ) : (
         <ModuleGrid {...props} module={module} />
       )}
@@ -46,7 +46,7 @@ export function NewModulePage(props: Props) {
   if (useParams()["*"]) return <UnknownPage />;
   return (
     <InModule {...props} module={null}>
-      <NewModuleGrid {...props} />
+      <NewModuleGrid />
     </InModule>
   );
 }
