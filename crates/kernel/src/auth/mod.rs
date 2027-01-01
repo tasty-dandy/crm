@@ -8,6 +8,7 @@
 
 mod access;
 mod access_profiles;
+mod agents;
 mod calls;
 mod client_address;
 mod codes;
@@ -45,6 +46,7 @@ pub use access::{Context, Permission};
 pub(crate) use access::{PUBLISHED, authenticate};
 pub(crate) use access_profiles::MANAGE_CONNECTIONS;
 pub(crate) use access_profiles::PERMISSIONS;
+pub(crate) use agents::{discovery, routes as agent_routes, tell_where};
 pub(crate) use calls::Calls;
 pub use client_address::{ClientAddress, with_client_address};
 pub(crate) use connections::{Reading, note_reading, readings};

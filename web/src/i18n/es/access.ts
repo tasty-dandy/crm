@@ -30,7 +30,7 @@ const access: Texts["access"] = {
   connections: "Mis conexiones",
   newKey: "Nueva clave de API",
   noConnection: "Ninguna conexión",
-  noConnectionHelp: "Una clave de API permite que una aplicación trabaje en su lugar, con uno de sus perfiles de acceso.",
+  noConnectionHelp: "Una clave de API permite que una aplicación trabaje en su lugar, con uno de sus perfiles de acceso. Un agente, como Claude, se conecta sin clave.",
   /** Before the link to the contract of the API. */
   forDevelopers: "¿Una aplicación escrita por usted o por un proveedor?",
   documentation: "Documentación de la API",
