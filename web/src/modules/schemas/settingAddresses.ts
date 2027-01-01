@@ -100,6 +100,12 @@ export function settingAddresses({
     norm: ({ key }) => (key ? ofObject(first, { kind: "norm", norm: key }) : undefined),
     personal_field: ({ table_name, key }) =>
       ofTable(structure.tables.find((one) => one.key === table_name), key ?? undefined),
+    // That of an archived object leads nowhere.
+    duplicate_rule: ({ target, id }) => {
+      const table = structure.tables.find((one) => target && one.target === target);
+      if (!table || !id) return undefined;
+      return ofObject(table.object, { kind: "rule", table: table.key, rule: id });
+    },
     object: ({ module, key }) =>
       module && key ? ofObject(ownObjectName({ module, key })) : undefined,
     reference_record: ({ id, object_id }) => {

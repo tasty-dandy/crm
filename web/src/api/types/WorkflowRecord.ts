@@ -12,4 +12,9 @@ labels: Labels,
 /**
  * Name of its table in the schemas: where the screens read what it is called.
  */
-target: string | null, };
+target: string | null, 
+/**
+ * The last one archived with the same values, for a duplicate rule: it could have been
+ * restored instead.
+ */
+archived_duplicate?: string, };

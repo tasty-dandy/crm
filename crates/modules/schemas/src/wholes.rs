@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::business::EVENTS;
+use crate::duplicates::RULES;
 use crate::linked::{LINKED, Linked};
 use crate::lists::{self, LISTS, VALUES};
 use crate::modules::MODULES;
@@ -105,6 +106,7 @@ pub fn take_away(state: &mut SettingsState, whole: &Whole) {
     keep(LINKED, &|row| {
         !table_of_linked(row).is_some_and(|table| whole.has(&table))
     });
+    keep(RULES, &|row| !whole.has(text(row, "target")));
     keep(PERSONAL, &|row| !whole.has(text(row, "table_name")));
     keep(REFERENCE, &|row| !objects.contains(&row["object_id"]));
     keep(SCHEMAS, &|row| !is_gone(row, "id"));

@@ -26,11 +26,12 @@ fn told(actions: &Value) -> Vec<String> {
     actions.as_array().unwrap().iter().map(tell).collect()
 }
 
-const LOCKED: [&str; 5] = [
+const LOCKED: [&str; 6] = [
     "see_records",
     "update: settings_locked",
     "add_field: settings_locked",
     "add_linked_table: settings_locked",
+    "add_duplicate_rule: settings_locked",
     "delete: settings_locked",
 ];
 
@@ -53,6 +54,7 @@ async fn a_menu_tells_what_can_be_done_and_why_not(pool: PgPool) {
         "update",
         "add_field",
         "add_linked_table",
+        "add_duplicate_rule",
         "delete",
     ];
     assert_eq!(told(&sales["tables"]["m_sales.deal"]), whole);
@@ -68,6 +70,7 @@ async fn a_menu_tells_what_can_be_done_and_why_not(pool: PgPool) {
         "see_records",
         "add_field",
         "add_linked_table",
+        "add_duplicate_rule",
         "delete: supplied_by_crm",
     ];
     assert_eq!(told(&base["tables"]["accounts.accounts"]), supplied);
@@ -106,6 +109,7 @@ async fn a_menu_says_the_same_as_the_server(pool: PgPool) {
         "update: missing_permission",
         "add_field: missing_permission",
         "add_linked_table: missing_permission",
+        "add_duplicate_rule: missing_permission",
         "delete: missing_permission",
     ];
     assert_eq!(told(&told_bob["tables"]["m_sales.deal"]), missing);

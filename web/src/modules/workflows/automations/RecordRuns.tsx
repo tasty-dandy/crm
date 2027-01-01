@@ -154,6 +154,9 @@ function Passage({ passage }: { passage: AutomationPassage }) {
       <span className={`run-state ${state}`}>{texts.results[state]}</span>
       <span className="stack tight">
         {made?.target && <Made target={made.target} id={made.id} object={capital(named(made.labels))} />}
+        {made?.target && made.archived_duplicate && (
+          <Made target={made.target} id={made.archived_duplicate} object={t.duplicates.twin} />
+        )}
         {passageDetails(passage).map((detail) => (
           <span key={detail}>{detail}</span>
         ))}

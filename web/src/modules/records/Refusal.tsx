@@ -1,7 +1,10 @@
 import { useEffect, type RefObject } from "react";
-import { ApiError } from "../../api/error.ts";
+import { Link } from "react-router";
+import { ApiError, isRefused } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
+import { useTenant } from "../../core/tenant.ts";
 import { ErrorNote } from "../../ui/controls.tsx";
+import { useTarget } from "../schemas/FieldText.tsx";
 import type { Values } from "../schemas/values.ts";
 import { labelOf, type RecordKind } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
@@ -25,7 +28,19 @@ export function Refusal({
   parts?: Record<string, { target: TableName; fields: Field[] }>;
 }) {
   const field = error instanceof ApiError ? error.field : null;
-  if (!field) return <ErrorNote error={error} />;
+  // Asked in a dialog: see `ArchivedTwins`.
+  if (isRefused(error, "archived_twins")) return null;
+  const same = error instanceof ApiError && error.reason?.reason === "duplicate" && error.reason.record;
+  const opens = same && <OpenRecord target={same.target} id={same.id} />;
+  // It names the fields itself.
+  if (!field || isRefused(error, "duplicate")) {
+    return (
+      <>
+        <ErrorNote error={error} />
+        {opens}
+      </>
+    );
+  }
   // `emails[0].value`: something in a list.
   const [column = field] = /^\w+/.exec(field) ?? [];
   const part = parts[column];
@@ -45,6 +60,21 @@ export function Refusal({
         {messageOf(error)}
       </span>
     </p>
+  );
+}
+
+/** Opens a record beside what is being typed, for whoever can see it. */
+function OpenRecord({ target, id }: { target: string; id: string }) {
+  const { path } = useTenant();
+  const to = useTarget(target).path;
+  return (
+    to !== null && (
+      <div>
+        <Link className="button" target="_blank" to={path(`${to}/${id}`)}>
+          {t.duplicates.open}
+        </Link>
+      </div>
+    )
   );
 }
 

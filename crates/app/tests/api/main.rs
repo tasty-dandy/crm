@@ -31,6 +31,7 @@ mod customers;
 mod databases;
 mod dates;
 mod deletions;
+mod duplicate_rules;
 mod emails;
 mod environments;
 mod events;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Field } from "../../api/types/Field.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
-import { chosen, filledBy, restarted, startWith, typedIn, withGiven } from "./start.ts";
+import { chosen, completed, filledBy, restarted, startWith, typedIn, withGiven } from "./start.ts";
 
 const property = (key: string, multiple = false): Field => ({
   id: key,
@@ -95,5 +95,14 @@ describe("a form that starts with a preset", () => {
     });
     const corrected = { ...first, fields: { ...first.fields, city: "Aix" } };
     expect(chosen(corrected, opened, rue, quai, properties, []).fields.city).toBe("Aix");
+  });
+});
+
+test("what another record has completes what is not typed", () => {
+  const now = { fields: { city: "Vigo", country: "" }, extended: { door: "", tags: ["b"] } };
+  const other = { fields: { city: "Madrid", country: "ES", gone: "x" }, extended: { door: "B", tags: ["a"] } };
+  expect(completed(now, other, properties, [])).toEqual({
+    fields: { city: "Vigo", country: "ES" },
+    extended: { door: "B", tags: ["b"] },
   });
 });

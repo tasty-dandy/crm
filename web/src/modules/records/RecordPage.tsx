@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { ApiError } from "../../api/error.ts";
+import { ApiError, isRefused } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
 import type { ListingColumn } from "../../api/types/ListingColumn.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -171,6 +171,7 @@ export function RecordNotices({
           {t.common.askAccess(t.records.toArchive, tenant.name)}
         </LockNote>
       )}
+      {isRefused(archiving.error, "duplicate") && <strong>{t.duplicates.notRestored}</strong>}
       <Refusal kind={kind} error={error ?? archiving.error} fields={propertiesOf(kind, schemas)} />
     </>
   );

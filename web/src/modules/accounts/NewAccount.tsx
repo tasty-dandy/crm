@@ -22,6 +22,7 @@ import { useSchemas } from "../schemas/queries.ts";
 import { valuesOf } from "../schemas/values.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
+import { ArchivedTwins, askedOf, CopiedNote, type Copied } from "../records/ArchivedTwins.tsx";
 import { labelOf } from "../records/kind.ts";
 import { useOwnerOptions } from "../records/owner.tsx";
 import { type New, WithNew } from "../records/actions.tsx";
@@ -100,12 +101,32 @@ function Form({
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(start.typed, form);
   const adding = useAdding(ACCOUNTS.one, action);
+  const [copied, setCopied] = useState<Copied | null>(null);
+  const parent = (copied?.copy.values["parent_id"] as string | undefined) ?? null;
+  const leave = ({ id }: { id: string }) =>
+    unsaved.leave(adding.back ?? path(`comptes/${id}`), { replace: true });
   const create = useAccountChange(
-    (input: AccountInput) =>
-      adding.create(() => perform<ExtendedAccount>(action, "POST", "/accounts", input)),
-    (account) => unsaved.leave(adding.back ?? path(`comptes/${account.id}`), { replace: true }),
+    ({ input, asked }: { input: AccountInput; asked: string }) =>
+      adding.create(() => perform<ExtendedAccount>(action, "POST", `/accounts${asked}`, input)),
+    leave,
     unsaved.release,
   );
+  const send = (asked: string) =>
+    create.mutate({
+      asked,
+      input: {
+        name: draft.name,
+        status: draft.status as Status,
+        assigned_user_id: owner || null,
+        country: draft.country || null,
+        registration_number: draft.registration_number || null,
+        vat_number: draft.vat_number || null,
+        website: draft.website || null,
+        industry: draft.industry || null,
+        parent_id: parent,
+        extended: valuesOf(start.asked, start.extended, schemas),
+      },
+    });
   useFocusOnRefusal(create.error, form);
   const locked = action.off !== null;
   const { labels } = ACCOUNTS;
@@ -116,22 +137,12 @@ function Form({
       onSubmit={(event) => {
         event.preventDefault();
         if (create.isPending || locked) return;
-        create.mutate({
-          name: draft.name,
-          status: draft.status as Status,
-          assigned_user_id: owner || null,
-          country: draft.country || null,
-          registration_number: draft.registration_number || null,
-          vat_number: draft.vat_number || null,
-          website: draft.website || null,
-          industry: draft.industry || null,
-          parent_id: null,
-          extended: valuesOf(asked, start.extended, schemas),
-        });
+        send(askedOf(copied));
       }}
     >
       {locked && <RecordLockNote what={t.accounts.toCreate} />}
       <AddingNote adding={adding} />
+      <CopiedNote copied={copied} along={parent ? [labels.parent_id] : []} />
       {start.choice}
       <TextInput
         label={labels.name}
@@ -200,6 +211,21 @@ function Form({
         </Button>
         <LinkButton to={adding.back ?? path("comptes")}>{t.common.cancel}</LinkButton>
       </div>
+      <ArchivedTwins
+        kind={ACCOUNTS}
+        error={create.error}
+        onCreate={() => send("")}
+        onCopy={(copied) => {
+          start.complete({ fields: copied.copy.values, extended: copied.copy.extended });
+          setCopied(copied);
+        }}
+        restored={adding.create}
+        onRestored={(account) => {
+          unsaved.release();
+          leave(account);
+        }}
+        onClose={create.reset}
+      />
       {unsaved.dialog}
     </form>
   );

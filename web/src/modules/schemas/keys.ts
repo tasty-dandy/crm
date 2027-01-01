@@ -28,6 +28,9 @@ export const listKeyFor = (label: string, taken: string[]) => free(plain(label) 
 /** The same for a norm. */
 export const normKeyFor = (label: string, taken: string[]) => free(plain(label) || "norm", taken);
 
+/** The same for a duplicate rule, among those of its table. */
+export const ruleKeyFor = (label: string, taken: string[]) => free(plain(label) || "rule", taken);
+
 /** The same for a module. Never made up to be free: the one shown is the one it gets. */
 export function moduleKeyFor(label: string): string {
   const name = plain(label) || "module";

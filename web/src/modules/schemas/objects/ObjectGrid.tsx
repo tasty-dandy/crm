@@ -15,7 +15,7 @@ import type { Property, Value } from "../../../property-grid/index.ts";
 import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor, ownObjectName } from "../keys.ts";
-import { useSchemaChange } from "../queries.ts";
+import { useDuplicateRules, useSchemaChange } from "../queries.ts";
 import { Asked } from "./Asked.tsx";
 import { useArrivals } from "./FieldGrid.tsx";
 import {
@@ -38,7 +38,7 @@ import { AskedRemoval } from "./Removal.tsx";
 import { SeeArchived } from "./SeeArchived.tsx";
 import { type Arrival, useObject } from "./scope.ts";
 import { TableActions } from "./TableActions.tsx";
-import { archivedGroup, linksGroup, shortKey } from "./TableGrid.tsx";
+import { archivedGroup, linksGroup, rulesGroup, shortKey } from "./TableGrid.tsx";
 
 /** What can be typed for an object. */
 type Draft = OwnObjectUpdate;
@@ -98,6 +98,7 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
     },
   );
   const fill = useFillGroup(table);
+  const rules = useDuplicateRules().data;
   const properties: Property[] = [
     ...fill.properties,
     ...form.parameters.map((one) => propertyOf(one, locked)),
@@ -124,6 +125,7 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
           ...groupsIn(form, "general"),
           { key: "fields", label: t.objects.fields },
           ...linksGroup(scope, table, open),
+          ...rulesGroup(rules, table, open),
           ...archivedGroup(scope, table, open),
           ...fill.groups,
           ...groupsIn(form, "translations"),
