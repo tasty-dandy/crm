@@ -141,12 +141,15 @@ export function RemoveRow({
   title,
   confirm,
   remove,
+  warning,
   onClose,
   children,
 }: {
   title: string;
   confirm: string;
   remove: { mutate: () => void; isPending: boolean; error: unknown };
+  /** What else goes with it. */
+  warning?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -155,6 +158,7 @@ export function RemoveRow({
       <p>
         {children}. {t.records.staysInHistory}
       </p>
+      {warning && <p className="banner warm">{warning}</p>}
       <ErrorNote error={remove.error} />
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate()}>

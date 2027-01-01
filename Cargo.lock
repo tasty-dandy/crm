@@ -703,6 +703,7 @@ dependencies = [
  "crm-linked",
  "crm-presets",
  "crm-records",
+ "crm-relations",
  "crm-schemas",
  "crm-scripts",
  "crm-services",
@@ -855,6 +856,22 @@ dependencies = [
 
 [[package]]
 name = "crm-records"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "crm-guards",
+ "crm-kernel",
+ "crm-schemas",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "crm-relations"
 version = "0.1.0"
 dependencies = [
  "axum",

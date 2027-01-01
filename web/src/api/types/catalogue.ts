@@ -10,6 +10,7 @@ export const PERMISSIONS = [
   "guards.write",
   "presets.write",
   "workflows.force",
+  "relations.write",
   "accounts.read",
   "accounts.write",
   "accounts.archive",

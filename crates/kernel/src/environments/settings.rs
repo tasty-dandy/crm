@@ -35,6 +35,8 @@ pub struct SettingsTable {
     pub(super) files: Option<RowFiles>,
     /// Two rows never have the same values in all of these columns.
     pub(super) unique: &'static [&'static str],
+    /// They change in the production too.
+    pub(super) live: bool,
 }
 
 /// A column that holds files: the content of each one, by name.
@@ -57,6 +59,7 @@ impl SettingsTable {
             only_modules: false,
             files: None,
             unique: &[],
+            live: false,
         }
     }
 
@@ -95,6 +98,7 @@ impl SettingsTable {
             only_modules: false,
             files: None,
             unique: &[],
+            live: false,
         }
     }
 
@@ -104,6 +108,15 @@ impl SettingsTable {
     /// lead elsewhere.
     pub const fn with_files(mut self, column: &'static str, folder: &'static str) -> Self {
         self.files = Some(RowFiles { column, folder });
+        self
+    }
+
+    /// They change in the production too, at once and without any version: nothing in the
+    /// database depends on them. What is added there stays when a version comes that does
+    /// not know it. A migration calls `kernel.guard_live_settings` for such a table, and
+    /// [`SettingsLock::live`](super::SettingsLock::live) tells whether they can change now.
+    pub const fn live(mut self) -> Self {
+        self.live = true;
         self
     }
 
@@ -138,6 +151,7 @@ const KERNEL: [SettingsTable; 4] = [
         only_modules: false,
         files: None,
         unique: &[],
+        live: false,
     },
     SettingsTable::new(ROLES),
     SettingsTable::new(TEAMS),

@@ -5,6 +5,7 @@ import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
 import { authorOf, type Line, originOf } from "./changes.ts";
+import { useRelationLine } from "../relations/useRelationLine.ts";
 import type { RecordKind } from "./kind.ts";
 import { Made } from "./Made.tsx";
 import { useHistory } from "./queries.ts";
@@ -21,6 +22,7 @@ interface Props {
 export function History({ kind, id, at, describe }: Props) {
   const history = useHistory(kind, id);
   const events = history.data?.pages.flat();
+  const relationLine = useRelationLine(id, events);
   const title = useBlockTitle(t.records.history);
   return (
     <section className="card stack">
@@ -28,7 +30,7 @@ export function History({ kind, id, at, describe }: Props) {
       {events ? (
         <ol className="timeline">
           {events.map((event, index) => {
-            const line = describe(event);
+            const line = relationLine(event) ?? describe(event);
             const origin = originOf(event);
             return (
               <li key={event.id}>

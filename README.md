@@ -1295,6 +1295,12 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
   - Le code : `crates/modules/schemas/src/specializations.rs`, et `SpecializationCard.tsx` pour sa carte.
 - **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Les comptes et les contacts mènent aussi l'un vers l'autre, ou vers eux-mêmes : un compte et son compte parent. Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. Un groupe de champs ne contient pas de lien. L'objet se choisit dans « Vers », ou d'un clic dans le diagramme. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
 - **Guards d'un lien** : un lien peut avoir deux guards sur l'objet visé, indépendants, qui se choisissent sur la liaison ou sur son champ. « Contrainte » (`guard`) est évalué à chaque enregistrement de la fiche qui porte le lien, même si le lien n'a pas changé : s'il n'est pas rempli, rien ne s'enregistre (`linked_record_off_guard`). « Filtre de recherche » (`search_guard`) ne change que les fiches proposées. Les données de référence d'un module n'y sont pas soumises. `schemas` ne connaît pas `guards` : il passe par `crm_kernel::conditions`.
+- **Liaisons** : « Apporté par », « Partenaire de » relient deux fiches de n'importe quels objets, du même ou non. Ce n'est pas un champ : un type de liaison a un nom dans chaque sens, se voit sur les deux fiches, et s'ajoute aussi **en production**, sans copie ni version. Deux tables fixes : `relations.types` et `relations.relations`.
+  - « Une seule » est garanti par la base, même si deux personnes relient en même temps. « Possible si » (`guard`) et « Fiches proposées » (`search_guard`) sont vérifiés par le serveur ; « Proposée si » (`offer_guard`) ne change que l'écran.
+  - « Objet au milieu » (`middle`) : un objet d'un module, dont la fiche s'enregistre avec la liaison ou pas du tout. Retirer la liaison l'archive.
+  - Un type qui a servi s'archive, et ses objets ne changent plus. Il part et revient avec son module.
+  - Une mise en production garde les types ajoutés en production (`crates/kernel/src/environments/live.rs`). Seul un type du même module, entre les mêmes objets et de même clé, est remplacé. Elle est refusée d'avance si elle retire un objet ou un guard qu'un type utilise.
+  - Le code : `crates/modules/relations` et `web/src/modules/relations`.
 - **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
 
 | Adresse | Rôle |
@@ -1315,6 +1321,9 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 | `GET` et `POST /api/linked/{table}/{fiche}` | Ses lignes dans une fiche, aussi à une date passée (`?at=`), et en ajouter une : `{ "extended": { "number": "C-1" } }` |
 | `PUT` et `DELETE /api/linked/{table}/{fiche}/{id}` | Changer ou retirer une ligne |
 | `GET /api/schemas/links/{objet}?search=` | Les fiches à choisir pour un lien : 10 au plus, non archivées. `&field=<id>` applique le filtre de recherche de ce champ. `?ids=a,b` donne le nom de fiches déjà choisies, archivées comprises |
+| `GET` et `POST /api/relations/types` | Les types de liaison, et en ajouter un. `GET …/form` dit ce qu'il faut remplir. `PUT` et `DELETE …/{id}`, `POST …/{id}/archive` et `…/restore` |
+| `GET` et `POST /api/relations/records/{objet}/{id}` | Les liaisons d'une fiche, aussi à une date passée (`?at=`), et en ajouter une : `{ "type": "<id>", "side": "forward", "record": "<id>", "middle": { "extended": {} } }`. `PUT` et `DELETE …/{liaison}` |
+| `GET …/{id}/offered` et `…/{id}/search?type=&side=&search=` | Les types possibles pour cette fiche, et les fiches à choisir : 10 au plus |
 
 **Retirer et rétablir**
 

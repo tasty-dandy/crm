@@ -7,6 +7,7 @@ import { propertiesOf } from "../records/kind.ts";
 import { OwnerCard, useMemberNames } from "../records/owner.tsx";
 import { RecordProperties } from "../records/RecordPage.tsx";
 import { drawn, type OwnProps, ReadRecord } from "../records/supplied.tsx";
+import { RecordRelations } from "../relations/RecordRelations.tsx";
 import { RecordWorkflows } from "../workflows/RecordWorkflows.tsx";
 import type { OwnDetail, OwnKind } from "./kind.ts";
 import { useKinds } from "./queries.ts";
@@ -44,6 +45,7 @@ const OWN = {
   "records.properties": RecordProperties,
   "records.owner": Owner,
   "records.history": Changes,
+  "records.relations": RecordRelations,
   "records.workflows": RecordWorkflows,
 };
 

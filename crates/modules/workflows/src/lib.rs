@@ -202,32 +202,32 @@ impl Module for Workflows {
             Follower {
                 object: objects::INSTANCE,
                 table: INSTANCES,
-                to: TO,
+                to: &[TO],
             },
             Follower {
                 object: objects::FAILURE,
                 table: FAILURES,
-                to: TO,
+                to: &[TO],
             },
             Follower {
                 object: objects::RECORD,
                 table: RECORDS,
-                to: TO,
+                to: &[TO],
             },
             Follower {
                 object: objects::CALL,
                 table: CALLS,
-                to: TO,
+                to: &[TO],
             },
             Follower {
                 object: objects::RUN,
                 table: RUNS,
-                to: TO,
+                to: &[TO],
             },
             Follower {
                 object: objects::REFUSAL,
                 table: REFUSALS,
-                to: TO,
+                to: &[TO],
             },
         ]
     }

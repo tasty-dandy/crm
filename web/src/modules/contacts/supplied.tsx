@@ -14,6 +14,7 @@ import { OwnerCard, useMemberNames } from "../records/owner.tsx";
 import { recordQuery, useHistory } from "../records/queries.ts";
 import { RecordProperties } from "../records/RecordPage.tsx";
 import { drawn, type OwnProps, suppliedBy } from "../records/supplied.tsx";
+import { RecordRelations } from "../relations/RecordRelations.tsx";
 import { RecordWorkflows } from "../workflows/RecordWorkflows.tsx";
 import { Accounts } from "./Accounts.tsx";
 import { describe, ownWords } from "./changes.ts";
@@ -86,6 +87,8 @@ function useAccountNames(contact: ContactDetail): (id: string) => string {
   return (id) => names.get(id) ?? "…";
 }
 
+const Relations = (props: Props) => <RecordRelations kind={CONTACTS} {...props} />;
+
 const Workflows = (props: Props) => <RecordWorkflows kind={CONTACTS} {...props} />;
 
 const OWN = {
@@ -94,6 +97,7 @@ const OWN = {
   "contacts.properties": Properties,
   "contacts.owner": Owner,
   "contacts.history": Changes,
+  "relations.contact": Relations,
   "workflows.contact": Workflows,
 };
 

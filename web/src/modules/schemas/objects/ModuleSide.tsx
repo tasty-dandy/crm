@@ -10,6 +10,7 @@ import { useGuards } from "../../guards/queries.ts";
 import { usePresets } from "../../presets/queries.ts";
 import { ItsCategories } from "../../services/categories/ItsCategories.tsx";
 import { ItsContracts } from "../../services/contracts/ItsContracts.tsx";
+import { ItsRelations } from "../../relations/ItsRelations.tsx";
 import { ItsServices } from "../../services/ItsServices.tsx";
 import { ItsTransactions } from "../../transactions/ItsTransactions.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
@@ -71,6 +72,7 @@ export function ModuleSide({ structure, modules, module, archived, object, curre
               module={module}
               current={current.object ?? null}
             />
+            {own !== null && <ItsRelations module={own} />}
             {scope && <ItsLists scope={scope} module={own} current={current.list ?? null} />}
           </Group>
           <Group title={t.objects.groups.screens}>

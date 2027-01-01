@@ -44,10 +44,11 @@ pub use check::check_value;
 pub use information::{
     Catalogue, Information, Kind, Link, Place, Property, SentType, Via, find, read, way_back_from,
 };
+pub use model::Guard;
 pub use query::{Filter, Subject};
 pub use reason::Reason;
 pub use store::{
-    Conditions, check, check_all, check_among, filter, is_met, is_met_among, names, object_of,
+    Conditions, all, check, check_all, check_among, filter, is_met, is_met_among, names, object_of,
 };
 
 /// Kind of a guard among the settings that others use.

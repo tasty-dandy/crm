@@ -121,6 +121,8 @@ export default {
   whatChanges: "Ce qui va changer",
   whatHappens: "Ce qui va se passer",
   steps: ["La base est sauvegardée. Toute l'équipe continue à travailler.", "La saisie est bloquée le temps d'appliquer les changements. La consultation reste possible.", "En cas d'erreur, rien n'est modifié.", "La saisie est débloquée."],
+  /** Before why. */
+  notPut: "Cette version ne peut pas être mise en production :",
   put: "Mettre en production",
   usedBy: (count: number) => `Utilisé par ${plural(count, "fiche", "fiches")} : que faire ?`,
   profileOf: (count: number) => `Donné à ${plural(count, "personne", "personnes")} : que faire ?`,

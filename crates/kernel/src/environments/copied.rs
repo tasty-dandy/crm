@@ -17,8 +17,8 @@ pub struct CopiedTable {
     owner: Option<(String, String)>,
     /// The columns that lead to records, each with their table.
     leads: Vec<(String, String)>,
-    /// The columns with the type of the record that a row follows, and its id.
-    follows: Option<(&'static str, &'static str)>,
+    /// The columns with the type of each record that a row follows, and its id.
+    follows: Vec<(&'static str, &'static str)>,
     pub(super) masks: Vec<Mask>,
 }
 
@@ -30,7 +30,7 @@ impl CopiedTable {
             records: None,
             owner: None,
             leads: Vec::new(),
-            follows: None,
+            follows: Vec::new(),
             masks: Vec::new(),
         }
     }
@@ -64,9 +64,10 @@ impl CopiedTable {
     }
 
     /// Each row follows a record of any type, and goes with it: see
-    /// [`crate::Follower`]. These columns tell this type, and its id.
+    /// [`crate::Follower`]. These columns tell this type, and its id. A row that follows
+    /// several is there with all of them, those that are empty aside.
     pub fn following(mut self, object: &'static str, record: &'static str) -> Self {
-        self.follows = Some((object, record));
+        self.follows.push((object, record));
         self
     }
 
@@ -112,22 +113,29 @@ pub(super) fn with_followers(tables: &mut [CopiedTable], objects: &[(&str, &str)
         })
         .collect();
     for table in tables {
-        let Some((object, record)) = table.follows else {
-            continue;
-        };
         let name = &table.name;
-        let taken = taken.iter().map(|(of, records, condition)| {
-            let condition = condition.as_deref().unwrap_or("true");
-            format!(
-                "({name}.{object} = '{of}' AND {name}.{record} IN
-                     (SELECT {records}.id FROM {records} WHERE {condition}))"
-            )
-        });
-        let taken: Vec<_> = taken.collect();
-        table.condition = Some(match taken.is_empty() {
-            true => "false".to_owned(),
-            false => format!("({})", taken.join(" OR ")),
-        });
+        let mut all = Vec::new();
+        all.extend(
+            table
+                .condition
+                .clone()
+                .filter(|_| !table.follows.is_empty()),
+        );
+        for (object, record) in &table.follows {
+            let taken = taken.iter().map(|(of, records, condition)| {
+                let condition = condition.as_deref().unwrap_or("true");
+                format!(
+                    "({name}.{object} = '{of}' AND {name}.{record} IN
+                         (SELECT {records}.id FROM {records} WHERE {condition}))"
+                )
+            });
+            let mut any = vec![format!("{name}.{record} IS NULL")];
+            any.extend(taken);
+            all.push(format!("({})", any.join(" OR ")));
+        }
+        if !all.is_empty() {
+            table.condition = Some(all.join(" AND "));
+        }
     }
 }
 

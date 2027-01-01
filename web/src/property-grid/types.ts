@@ -47,7 +47,12 @@ export type Property =
   /** `code`: every sign counts. */
   | (Entered & { type: "text"; multiline?: boolean; code?: boolean })
   /** A drop-down list, or all the choices side by side when there are few. */
-  | (Entered & { type: "choice" | "segmented"; choices: Choice[] })
+  | (Entered & {
+      type: "choice" | "segmented";
+      choices: Choice[];
+      /** What choosing nothing means. */
+      none?: string;
+    })
   /**
    * A box to tick, on a line of its own. `detail`: what the name stands for. When it is
    * `disabled`, `help` tells why.
