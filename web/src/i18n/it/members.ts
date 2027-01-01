@@ -34,5 +34,19 @@ const members: Texts["members"] = {
   linkHelp: "Serve una sola volta, per 7 giorni. Non sarà più mostrato dopo questa pagina: se lo perde, annulli l'invito e ricominci.",
   copy: "Copia il link",
   copied: "Link copiato.",
+
+  /** When the CRM sends it. */
+  sent: (until) => `Invito inviato, valido fino al ${until}`,
+  sending: "Invio in corso…",
+  notSent: "L'e-mail non è partita.",
+  retrying: "Il CRM riprova da solo per un'ora.",
+  resend: "Inviare di nuovo",
+  resendLabel: (email) => `Inviare di nuovo l'invito a ${email}`,
+  byHand: "Consegnare un link di persona",
+  byHandLabel: (email) => `Consegnare di persona un link a ${email}`,
+  renewHelp: "Inviare di nuovo crea un nuovo link. Quello precedente non serve più.",
+  sentHelp: "Il CRM le invia il link di invito, valido 7 giorni.",
+  send: "Inviare l'invito",
+  emailLanguage: "Lingua dell'e-mail",
 };
 export default members;

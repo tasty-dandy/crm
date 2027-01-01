@@ -24,6 +24,7 @@ mod customers;
 mod databases;
 mod dates;
 mod deletions;
+mod emails;
 mod environments;
 mod events;
 mod formats;

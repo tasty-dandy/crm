@@ -1,8 +1,8 @@
 //! Cultures: a language and the customs of a country. Each tenant opens some
 //! of them, one being its reference; each member picks one of these.
 //!
-//! The server speaks no language: it gives reasons, and the names that tenants
-//! typed in each language. Screens put them into words.
+//! The server gives reasons, and the names that tenants typed in each language:
+//! screens put them into words. It only speaks itself in [e-mails](crate::emails).
 
 use std::collections::BTreeMap;
 
@@ -37,6 +37,13 @@ impl Language {
             Self::De => Names::new("allemand", "German", "alemán", "Deutsch", "tedesco"),
             Self::It => Names::new("italien", "Italian", "italiano", "Italienisch", "italiano"),
         }
+    }
+
+    /// The one of a code that was kept.
+    pub fn coded(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
     }
 
     pub fn code(self) -> &'static str {

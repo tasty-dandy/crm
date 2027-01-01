@@ -10,7 +10,7 @@ export interface Place {
 
 interface PlaceContext extends Place {
   /** After a change of the settings. */
-  update: (host: string | null) => void;
+  update: (change: Partial<Pick<Site, "host" | "sends_emails">>) => void;
 }
 
 export const CurrentPlace = createContext<PlaceContext | null>(null);

@@ -55,7 +55,7 @@ L'administrateur général règle les serveurs de bases et donne des ressources 
 
 Une entreprise se crée depuis un compte client, dans la limite de ses ressources : un serveur, un nombre d'entreprises et un espace, ou « sans limite ». Chacun crée le sien en s'inscrivant, l'administrateur général aussi s'il veut ses propres entreprises. Sa base va sur le serveur attribué.
 
-Plusieurs personnes peuvent administrer un compte client, et une personne peut en administrer plusieurs. On invite quelqu'un avec un lien à lui remettre soi-même : il sert une fois, pendant 7 jours, et n'ouvre un accès existant qu'avec son mot de passe. Un administrateur du compte client voit toutes ses entreprises sans y entrer d'office. Il peut s'en donner l'accès : l'évènement `user.let_in` l'écrit dans l'historique de l'entreprise. Retirer un administrateur annule aussi les invitations qu'il a faites, mais lui laisse ses accès aux entreprises. Le dernier ne peut pas être retiré.
+Plusieurs personnes peuvent administrer un compte client, et une personne peut en administrer plusieurs. On invite quelqu'un avec un lien, envoyé par [e-mail](#e-mails) ou à remettre soi-même : il sert une fois, pendant 7 jours, et n'ouvre un accès existant qu'avec son mot de passe. Un administrateur du compte client voit toutes ses entreprises sans y entrer d'office. Il peut s'en donner l'accès : l'évènement `user.let_in` l'écrit dans l'historique de l'entreprise. Retirer un administrateur annule aussi les invitations qu'il a faites, mais lui laisse ses accès aux entreprises. Le dernier ne peut pas être retiré.
 
 L'espace compte pour toutes les entreprises du compte client. À 85 %, ses administrateurs sont prévenus. À 100 %, il ne peut plus créer d'entreprise. À 110 %, plus rien ne peut être ajouté ni modifié dans ses entreprises : le serveur n'y accepte que `GET` et `DELETE`, pour tous les modules (`entry_blocked`). Une route qui ne change rien doit donc être un `GET`. Donner plus d'espace débloque aussitôt. Les bases sont mesurées toutes les deux minutes ; un serveur qui ne répond pas garde sa dernière mesure. Supprimer des fiches ne libère pas forcément d'espace : PostgreSQL garde la place pour la suite.
 
@@ -117,7 +117,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/auth/customers` | Créer son compte client, un par personne : `name`. La personne en devient l'administrateur. Répond comme `GET /api/auth/me`, où il est dans `customers`, avec ses limites (`limits`, vide tant qu'il attend ses ressources) et ses entreprises (`tenants`), même celles où la personne n'entre pas |
 | `GET /api/auth/customers/{id}/use` | L'espace occupé par les entreprises de son compte client : `used`, le détail par entreprise (`tenants`) et l'alerte en cours (`level` : `soon_full`, `full`, `blocked`, ou rien) |
 | `GET /api/auth/customers/{id}/admins`, `DELETE …/admins/{personne}` | Les administrateurs de son compte client et les invitations en attente, en retirer un |
-| `POST /api/auth/customers/{id}/invitations`, `DELETE …/invitations/{invitation}` | Inviter un administrateur : `email`. Le `token` à remettre n'est affiché qu'une fois. Annuler une invitation |
+| `POST /api/auth/customers/{id}/invitations`, `DELETE …/invitations/{invitation}` | Inviter un administrateur : `email`, et `language` pour l'e-mail. Annuler une invitation. `sending` et `token` : comme pour un membre |
+| `POST …/invitations/{invitation}/renew` | Faire un nouveau lien : `by_email` |
 | `POST /api/auth/customer-invitation`, `POST …/preview` | Accepter une telle invitation, ou la voir avant, comme `/api/auth/invitation` |
 | `POST /api/auth/customers/{id}/tenants/{entreprise}/access` | Devenir administrateur d'une entreprise de son compte client. Répond comme `GET /api/auth/me` |
 | `POST /api/auth/tenants` | Créer une entreprise : `name`, le compte client (`customer_id`) et sa langue de référence (`culture`, `fr-FR` par défaut). Refusé si le compte client n'a pas de ressources, ou a atteint son nombre d'entreprises. La personne en devient l'administrateur. Répond comme `GET /api/auth/me` : l'entreprise est dans `tenants`, ou dans `creations` si elle n'est pas finie |
@@ -127,13 +128,17 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
 | `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
-| `GET /api/auth/site` | Host commun et adresse générale, sans jeton |
+| `POST /api/auth/password/forgotten` | Demander un lien pour un nouveau mot de passe : `email`, `language`, et `slug` si c'est depuis la page d'une entreprise. Répond 204 même si personne n'a cette adresse |
+| `POST /api/auth/password/reset`, `POST …/preview` | Choisir ce mot de passe : `token`, `password`. Ferme toutes les connexions, puis en ouvre une. Ou voir pour qui est le lien |
+| `GET /api/auth/site` | Host commun et adresse générale, et si le CRM envoie des e-mails (`sends_emails`), sans jeton |
 | `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Un host pas encore prêt est rendu dans `waiting_host`, avec ce qui manque dans `obstacle`. Réservé à l'administrateur général |
 | `GET /api/auth/customers`, `GET …/{id}` | Les comptes clients : qui les a créés, leurs ressources (`resources`, vide tant qu'ils attendent) ce qu'ils utilisent et l'alerte en cours (`space_level`). Réservé à l'administrateur général |
 | `PUT /api/auth/customers/{id}/resources` | Attribuer des ressources : `server_id` et `limits`, avec `tenants` (nombre d'entreprises) et `space_gb` (pour toutes ensemble), ou rien pour ne pas limiter. Dépasser la capacité du serveur, ou descendre sous ce qui est utilisé, est accepté : c'est l'écran qui prévient. `copies` dit où peuvent aller ses copies (`servers`), et leurs `limits` : `copies` et `space_gb`. Sans lui, pas de copie |
 | `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Réservé à l'administrateur général |
 | `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
 | `GET`, `PUT`, `DELETE /api/auth/translation` | La clé DeepL qui sert à proposer les noms dans les autres langues : `key`. Elle est essayée avant d'être gardée, et n'est jamais rendue. `usage` donne les caractères utilisés, `failure` ce qui ne va pas. Réservé à l'administrateur général |
+| `GET`, `PUT`, `DELETE /api/auth/mailer` | Le Listmonk qui envoie les e-mails : `address`, `api_user`, `key`, `sender_name`, `sender_email`. Il est essayé avant d'être gardé, et la clé n'est jamais rendue. `unsent` donne les e-mails qui ne sont pas partis. Réservé à l'administrateur général |
+| `POST /api/auth/mailer/trial`, `POST …/unsent/retry` | S'envoyer un e-mail d'essai, réessayer ceux qui ne sont pas partis |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
 | `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `profile_name`, `is_admin`, `permissions`, `has_connections` (la personne a des connexions API, même coupées), ses langues, son pays de référence (`country`), et l'alerte d'espace (`space`) |
 | `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
@@ -146,7 +151,11 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET /api/users/{id}/assigned` | Combien de fiches une personne a en charge, par type |
 | `DELETE /api/users/{id}?successor=…` | Couper un accès. Ses fiches passent à `successor`, ou restent sans responsable |
 | `POST /api/users/{id}/restore` | Rendre un accès, avec le profil d'avant |
-| `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `profile_id`. Le jeton renvoyé est à transmettre à la personne, valable 7 jours |
+| `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `profile_id`, et `language` pour l'e-mail. Le lien est valable 7 jours. `sending` dit ce que devient l'e-mail. Si rien ne l'envoie, `token` est à transmettre à la personne, et n'est donné que dans cette réponse |
+| `POST /api/users/invitations/{id}/renew` | Faire un nouveau lien, envoyé (`by_email`) ou à transmettre. L'ancien ne sert plus |
+| `GET /api/emails`, `PUT`, `DELETE …/{message}/{language}` | Textes des e-mails de l'entreprise (`invitation`, `forgotten_password`) : `subject`, `body`, `button`. Supprimer revient au texte du CRM. Réservé à ses administrateurs |
+| `PUT /api/emails/look` | Leur `color`, et leur logo : `logo` vaut `keep`, `remove` ou `replace`, avec `content` en Base64 (PNG ou JPEG, 200 Ko au plus) |
+| `POST /api/emails/preview`, `…/trial` | Voir un e-mail avant de l'enregistrer, ou se l'envoyer : `message`, `language`, `draft` |
 | `GET`, `POST /api/profiles`, `PUT /api/profiles/{id}` | Profils : `name`, `role_id`, et `team_id` (facultatif) |
 | `DELETE /api/profiles/{id}?successor=` | Supprime un profil. Ses membres et ses invitations passent au profil `successor`, obligatoire s'il y en a |
 | `GET`, `POST /api/teams`, `PUT`, `DELETE /api/teams/{id}` | Équipes : `name`. En supprimer une garde ses profils, qui n'ont plus d'équipe |
@@ -187,6 +196,20 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - Après 10 inscriptions en 15 minutes depuis la même adresse réseau, les suivantes sont refusées jusqu'à la fin de ce délai. Derrière un proxy, `CRM_CLIENT_ADDRESS_HEADER` donne l'en-tête où il écrit l'adresse du visiteur (`CF-Connecting-IP` pour Cloudflare) : sans lui, tous les visiteurs comptent ensemble. Sans proxy, ne pas le régler : chacun pourrait l'écrire.
 - L'adresse e-mail d'une personne qui s'inscrit n'est pas vérifiée. Elle ne donne donc aucun droit : une invitation demande toujours son lien.
 
+### E-mails
+
+Le CRM envoie les invitations et les liens de mot de passe oublié avec un [Listmonk](https://listmonk.app), le même pour toutes les entreprises. L'administrateur général le relie dans **Administration > E-mails**. Sans lui, rien ne change : on remet les liens soi-même.
+
+- **Dans Listmonk** : créer un utilisateur de type API, avec les droits `templates:get`, `templates:manage` et `tx:send`. Le CRM y fait un seul modèle, « CRM (do not edit) », et garde ses textes chez lui. L'adresse de l'expéditeur doit être acceptée par le serveur d'envoi de Listmonk.
+- **Chaque entreprise** change les textes, le logo et la couleur dans **Réglages > E-mails**, dans chacune de ses langues. Elle écrit du texte simple, jamais du HTML. Le bouton avec son lien, sa durée et la phrase du bas restent toujours.
+- **Les liens** commencent par `CRM_PUBLIC_URL`, jamais par l'adresse d'une requête. Celui d'une invitation dure 7 jours, celui d'un mot de passe oublié 1 heure. Chacun sert une fois.
+- **Un e-mail qui ne part pas** est réessayé pendant une heure, de moins en moins souvent, puis attend qu'on le demande. L'écran des membres et celui de l'administration disent pourquoi.
+- **Contenu** : il porte un lien qui ouvre un accès. Il est chiffré avec `CRM_SECRET_KEY` pendant l'attente, effacé dès l'envoi, et jamais écrit dans les journaux. La ligne de l'e-mail, sans son contenu, est gardée 30 jours.
+- **Limites** : 5 invitations en 15 minutes pour la même adresse, 100 par personne ; 3 liens de mot de passe pour la même adresse, 20 depuis le même réseau.
+- **Mot de passe oublié** : l'écran répond la même chose que l'adresse soit connue ou non. Qui n'a pas de mot de passe reçoit un e-mail qui le renvoie vers son service de connexion. Les textes d'une entreprise ne servent que pour ses membres.
+- **Une copie** n'envoie rien.
+- **Un e-mail de plus** : l'ajouter à `Message` et à `standard.rs`, dans `crates/kernel/src/emails/`, puis donner un `Outgoing` à la file dans la transaction de ce qu'il annonce.
+
 ### Connexion avec un service externe (OpenID Connect)
 
 Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak… Elle peut en avoir plusieurs. Tout se fait dans **Réglages > Connexion**. Le serveur a besoin de deux réglages :
@@ -194,7 +217,7 @@ Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak…
 | Réglage | Rôle |
 |---|---|
 | `CRM_PUBLIC_URL` | Adresse du CRM, par exemple `https://crm.exemple.fr` |
-| `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services et les mots de passe des serveurs de bases. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut les ressaisir |
+| `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services, les mots de passe des serveurs de bases et la clé de Listmonk. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut les ressaisir |
 
 Appels réservés aux administrateurs de l'entreprise :
 

@@ -13,6 +13,17 @@ const core: Texts["core"] = {
   password: "Password",
   wrongPassword: "Wrong email or password. After 10 attempts, sign-in is blocked for 15 minutes.",
   lostPassword: "Forgotten password? Contact CRM support.",
+  forgottenPassword: "Forgotten password?",
+  forgottenTitle: "Forgotten password",
+  forgottenIntro: "Receive a link to choose another one.",
+  sendMeLink: "Send me a link",
+  linkMaySent: (email) => `If ${email} has access, an email has just been sent. The link works once, for 1 hour.`,
+  nothingReceived: "Nothing received? Look in your spam folder, or ask for a link again in a few minutes.",
+  newPasswordTitle: "New password",
+  newPasswordFor: (email) => `For ${email}`,
+  closesSessions: "All your open sessions will be closed, on all your devices.",
+  saveAndSignIn: "Save and sign in",
+  sendMeNewLink: "Send me a new link",
   otherServices:
     "Do you use Google, Microsoft or another service? Type your email, or open the address of your company.",
   unknownAddress: "Unknown address",
@@ -50,7 +61,7 @@ const core: Texts["core"] = {
   signUps: "Sign-ups",
   validateEmails: "Validate email addresses",
   validateEmailsLocked:
-    "Not available yet: the CRM does not send emails. Until then, anyone who signs up gets in without their address being checked.",
+    "Not available yet. Until then, anyone who signs up gets in without their address being checked.",
 
   invitation: "Invitation",
   invitationIntro: "Join your team in the CRM.",

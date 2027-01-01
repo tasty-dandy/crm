@@ -20,6 +20,7 @@ import {
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
+import { Mailer } from "./Mailer.tsx";
 import { MainMenu } from "./MainMenu.tsx";
 import { Countries } from "./Countries.tsx";
 import { CustomerPage } from "./CustomerPage.tsx";
@@ -46,6 +47,7 @@ const PAGES = {
   site: <SiteAddress />,
   countries: <Countries />,
   translation: <Translation />,
+  mailer: <Mailer />,
   servers: <Servers />,
   newServer: <NewServer />,
   server: <ServerPage />,
@@ -128,6 +130,10 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
             <IconTile icon="pen" color="blue" />
             {t.translation.title}
           </Link>
+          <Link to="/administration/e-mails" aria-current={here("mailer")}>
+            <IconTile icon="mail" color="purple" />
+            {t.emails.title}
+          </Link>
         </div>
         <Link className="back" to="/?choix">
           <Icon name="left" />
@@ -175,7 +181,7 @@ function SiteAddress() {
   );
 }
 
-/** Nothing to change yet: the CRM sends no e-mail. */
+/** Nothing to change yet: nobody has to prove their address. */
 function SignUps({ validated }: { validated: boolean }) {
   return (
     <section className="card stack form">
@@ -202,7 +208,7 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
   // It may start being used at any time.
   const inUse = site.general ? saved.host : null;
   useEffect(() => {
-    if (site.host !== inUse) update(inUse);
+    if (site.host !== inUse) update({ host: inUse });
   }, [site.host, inUse, update]);
   const save = useAction({
     mutationFn: (body: SiteInput) =>
