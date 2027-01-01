@@ -12,7 +12,7 @@ import type { WidgetStep } from "../../../api/types/WidgetStep.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { capital, languageName } from "../../../i18n/words.ts";
-import type { Choice, Control, Property, Value } from "../../../property-grid/index.ts";
+import type { Choice, Property, Value } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import {
@@ -25,6 +25,7 @@ import {
   sortable,
   withGuard,
 } from "../definition.ts";
+import { Order, Several } from "../Several.tsx";
 import { targetOf } from "../../buttons/effect.ts";
 import { guardProperty } from "../../guards/guardProperty.tsx";
 import { nameValues, renamed } from "../../schemas/objects/Grid.tsx";
@@ -293,9 +294,12 @@ function placeProperties(place: WidgetPlace, filling: Filling): Property[] {
         render: (control) => (
           <Several
             control={control}
-            plugs={plugs}
+            list={plugs}
+            codeOf={codeOf}
             nameOf={(plug) => nameOfPlug(plug, information)}
+            add={t.arrange.addInformation}
             offered={plugs.length < place.most ? offered : []}
+            onAdd={(code) => change(filled(settings, place.key, [...plugs, plugOf(code)]))}
             onChange={(next) => change(filled(settings, place.key, next))}
           />
         ),
@@ -323,104 +327,6 @@ function placeProperties(place: WidgetPlace, filling: Filling): Property[] {
         )
       : []),
   ];
-}
-
-/** Several of them in a place, in an order that people choose. */
-function Several({
-  control,
-  plugs,
-  nameOf,
-  offered,
-  onChange,
-}: {
-  control: Control;
-  plugs: WidgetPlug[];
-  nameOf: (plug: WidgetPlug) => string;
-  offered: Choice[];
-  onChange: (plugs: WidgetPlug[]) => void;
-}) {
-  const { "aria-labelledby": label, ...tied } = control;
-  const codes = plugs.map(codeOf);
-  const left = offered.filter(({ value }) => !codes.includes(value));
-  return (
-    <div className="arrange-several">
-      {plugs.length > 0 && (
-        <ul aria-labelledby={label}>
-          {plugs.map((plug, index) => (
-            <li key={codeOf(plug)}>
-              <span>{nameOf(plug)}</span>
-              <Order
-                name={nameOf(plug)}
-                index={index}
-                list={plugs}
-                onChange={onChange}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {left.length > 0 && (
-        <select
-          {...tied}
-          className="pg-input"
-          value=""
-          onChange={({ target }) => onChange([...plugs, plugOf(target.value)])}
-        >
-          <option value="">{t.arrange.addInformation}</option>
-          {left.map(({ value, label: name }) => (
-            <option key={value} value={value}>
-              {name}
-            </option>
-          ))}
-        </select>
-      )}
-    </div>
-  );
-}
-
-/** Up, down and away, for a line of a list. */
-function Order<T>({
-  name,
-  index,
-  list,
-  onChange,
-}: {
-  name: string;
-  index: number;
-  list: T[];
-  onChange: (list: T[]) => void;
-}) {
-  const swap = (to: number) => {
-    const next = list.toSpliced(index, 1);
-    next.splice(to, 0, list[index]!);
-    onChange(next);
-  };
-  const moves = [
-    { to: index - 1, label: t.arrange.upThis(name), icon: "arrowUp" },
-    { to: index + 1, label: t.arrange.downThis(name), icon: "arrowDown" },
-  ] as const;
-  return (
-    <span className="arrange-order">
-      {moves.map(({ to, label, icon }) => (
-        <button
-          key={icon}
-          type="button"
-          aria-label={label}
-          aria-disabled={to < 0 || to >= list.length || undefined}
-          onClick={() => to >= 0 && to < list.length && swap(to)}
-        >
-          <Icon name={icon} size={16} />
-        </button>
-      ))}
-      <button
-        type="button"
-        aria-label={t.common.removeThis(name)}
-        onClick={() => onChange(list.toSpliced(index, 1))}
-      >
-        ×
-      </button>
-    </span>
-  );
 }
 
 type Sort = NonNullable<WidgetDefinition["sort"]>;
