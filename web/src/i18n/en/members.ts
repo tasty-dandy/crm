@@ -34,5 +34,19 @@ const members: Texts["members"] = {
   linkHelp: "It works once, for 7 days. It will not be shown again after this page: if you lose it, cancel the invitation and start over.",
   copy: "Copy the link",
   copied: "Link copied.",
+
+  /** When the CRM sends it. */
+  sent: (until) => `Invitation sent, valid until ${until}`,
+  sending: "Sending…",
+  notSent: "The email was not sent.",
+  retrying: "The CRM tries again by itself for an hour.",
+  resend: "Send again",
+  resendLabel: (email) => `Send the invitation to ${email} again`,
+  byHand: "Hand over a link myself",
+  byHandLabel: (email) => `Hand over a link to ${email} myself`,
+  renewHelp: "Sending again makes a new link. The former one no longer works.",
+  sentHelp: "The CRM sends them the invitation link, valid for 7 days.",
+  send: "Send the invitation",
+  emailLanguage: "Language of the email",
 };
 export default members;
