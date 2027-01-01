@@ -127,9 +127,10 @@ pub async fn list(
         }
         None => crm_guards::Filter::none(6),
     };
+    let masked = crm_schemas::with_masked(tx, &own.table, "r.id", filter.search.as_deref()).await?;
     let matches = format!(
         "FROM {} r
-         WHERE ($1::text IS NULL OR strpos(lower(r.name), lower($1)) > 0)
+         WHERE ($1::text IS NULL OR strpos(lower(r.name), lower($1)) > 0 OR {masked})
            AND (r.archived_at IS NOT NULL) = $2
            AND ($3::uuid IS NULL OR r.assigned_user_id = $3)
            AND ($4::uuid[] IS NULL OR r.id = ANY ($4))
@@ -177,13 +178,16 @@ pub async fn list(
     Ok((records.collect(), total))
 }
 
-/// The same record, with what its module says of it.
+/// The same record, with what its module says of it. Masked values are only told in part,
+/// even those that were just typed.
 async fn told(
     tx: &mut TenantTx,
     own: &'static Own,
     record: Record,
     extended: Map<String, Value>,
 ) -> Result<Extended> {
+    let definition = own.table.definition(tx).await?;
+    let extended = crm_schemas::told(definition.as_ref(), extended);
     let mut delivered = crm_schemas::delivered(tx, own, &[record.id]).await?;
     let delivered = delivered.remove(&record.id);
     Ok(Extended {
@@ -336,6 +340,8 @@ pub async fn take_back(
     if !Delivered::of(delivered.clone(), &before, &current).changed {
         return told(tx, own, before, current).await;
     }
+    // It has nothing to say of the masked ones, which stay.
+    let current = delivered.open(current);
     let owner = before.assigned_user_id;
     let (had, has) = (
         json!({ "name": before.name }),
@@ -351,6 +357,7 @@ pub async fn take_back(
         .await?;
     crm_schemas::take_back_rows(tx, own, id).await?;
     tell(tx, own, What::Updated, id).await?;
+    let extended = own.table.read(tx, id, definition.as_ref()).await?;
     told(tx, own, record, extended).await
 }
 

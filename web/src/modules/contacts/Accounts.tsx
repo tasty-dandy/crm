@@ -58,7 +58,7 @@ export function Accounts({
                 <span className="lines">
                   <Opener to={path(`comptes/${account.account_id}`)}>{account.name}</Opener>
                   <span className="muted">{account.job_title ?? t.contacts.noJobTitle}</span>
-                  <AddedLines target={LINKS} values={account.extended} schemas={schemas} />
+                  <AddedLines target={LINKS} values={account.extended} schemas={schemas} row={account.link_id} />
                 </span>
               </span>
               <span className="row">

@@ -204,7 +204,7 @@ pub async fn value(
             None => None,
         };
     }
-    Ok(row.and_then(|row| row.value(source.key).cloned()))
+    Ok(row.and_then(|row| row.copied(source.key).cloned()))
 }
 
 #[cfg(test)]

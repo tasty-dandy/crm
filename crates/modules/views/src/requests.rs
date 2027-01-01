@@ -80,7 +80,7 @@ pub async fn already_done(
     .fetch_optional(tx.conn())
     .await?;
     let (object, id) = same.ok_or_else(reason::request_used)?;
-    Ok(Some(Done { object, id }))
+    Ok(Some(Done::new(object, id)))
 }
 
 pub async fn note(tx: &mut TenantTx, id: Uuid, done: &Done) -> Result<()> {

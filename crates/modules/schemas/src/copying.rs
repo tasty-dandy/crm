@@ -88,7 +88,14 @@ async fn fitting(
     let Some(definition) = definition else {
         return Ok(Map::new());
     };
-    let (mut kept, refused) = definition.fitting(values);
+    // Whoever copies a record does not get its masked values: they are typed again.
+    let mut values = values.clone();
+    for field in definition.active_fields().filter(|field| field.masked) {
+        if values.remove(&field.key).is_some() {
+            left.push(field.labels.clone());
+        }
+    }
+    let (mut kept, refused) = definition.fitting(&values);
     left.extend(refused);
     let keys: Vec<_> = kept.keys().cloned().collect();
     for key in keys {

@@ -45,7 +45,7 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 12] = [
+pub static OBJECTS: [ObjectType; 13] = [
     MODULE,
     OBJECT,
     LINKED,
@@ -58,6 +58,7 @@ pub static OBJECTS: [ObjectType; 12] = [
     NORM,
     PERSONAL_FIELD,
     LAYOUT,
+    crate::masked::OBJECT,
 ];
 
 crm_kernel::declare_events! { MODULE_EVENTS:
@@ -593,6 +594,18 @@ const SCHEMA: ObjectType = ObjectType {
             Column {
                 key: "personal",
                 names: personal::NAMES,
+            },
+            Column {
+                key: "masked",
+                names: crate::masked::MASKED,
+            },
+            Column {
+                key: "visible_characters",
+                names: crate::masked::VISIBLE,
+            },
+            Column {
+                key: "seen_by",
+                names: crate::masked::SEEN_BY,
             },
             Column {
                 key: "multiple",

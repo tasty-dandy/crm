@@ -46,8 +46,5 @@ pub async fn act(tx: &mut TenantTx, place: &Place, key: &str) -> Result<Option<D
         return Ok(None);
     };
     store::take_back(tx, own, one.id, one.version).await?;
-    Ok(Some(Done {
-        object: place.object().to_owned(),
-        id: one.id,
-    }))
+    Ok(Some(Done::new(place.object(), one.id)))
 }

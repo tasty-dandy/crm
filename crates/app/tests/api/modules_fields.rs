@@ -68,6 +68,7 @@ async fn a_field_is_added_where_it_is_asked(pool: PgPool) {
         "required",
         "multiple",
         "norm",
+        "masked",
     ];
     assert_eq!(names(&form["parameters"], "name"), all);
     let types = parameter(&form, "type");

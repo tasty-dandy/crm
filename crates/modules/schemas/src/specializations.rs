@@ -179,7 +179,8 @@ pub async fn read_at(
         return Ok(Vec::new());
     }
     let record = record_type(tx, object.name).await?;
-    let then: Option<Value> = history::row_at(tx, object.name, id, at).await?;
+    // Whole: it is only compared.
+    let then = history::whole_row_at(tx, object.name, id, at).await?;
     let then = then.ok_or(Error::NotFound)?;
     let mut found = Vec::new();
     for own in all {

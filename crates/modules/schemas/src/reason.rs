@@ -296,6 +296,14 @@ pub enum Reason {
     RuleMismatch,
     /// The minimum is after the maximum.
     LimitsReversed,
+    /// Only a single text, right in an object or in one of its linked tables, can be masked.
+    NotMaskable,
+    /// What comes with a module is read by whoever arranges it: a masked field is not in it.
+    MaskedInReference,
+    /// Everyone will see the whole values from now on: whoever asks says that they know.
+    Unmasking,
+    /// It looks like what is told of a masked value, and not like a value.
+    MaskTyped,
     UnknownNorm,
     /// Another norm has this name.
     NormExists {

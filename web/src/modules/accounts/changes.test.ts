@@ -37,7 +37,7 @@ const size: Field = {
   multiple: false,
   required: false,
   list: null,
-  nested_schema_id: null, target: null, format: null, personal: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
+  nested_schema_id: null, target: null, format: null, masked: false, visible_characters: 4, seen_by: [], personal: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
   position: 0,
   archived_at: null,
   column_name: "x_size",

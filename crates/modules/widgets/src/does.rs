@@ -351,7 +351,7 @@ pub async fn act(
         values.insert(adds.field, json!(on.id));
         let id = records::create(tx, &adds.object, &crm_schemas::record_values(&values)).await?;
         let object = adds.object;
-        return Ok(Some(Done { object, id }));
+        return Ok(Some(Done::new(object, id)));
     } else if key == CUSTOMIZE {
         ctx.require(WRITE)?;
         let version = layout::get(tx, screen).await?.version;
@@ -370,10 +370,7 @@ pub async fn act(
     } else {
         return Ok(None);
     }
-    Ok(Some(Done {
-        object: place.object().to_owned(),
-        id: on.id,
-    }))
+    Ok(Some(Done::new(place.object(), on.id)))
 }
 
 /// A part of a layout, as its API has it. The error says what is wrong in it.

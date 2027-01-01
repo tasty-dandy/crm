@@ -9,6 +9,7 @@
 use std::cell::{Cell, RefCell};
 
 use crm_kernel::Context;
+use crm_kernel::masks::HIDDEN;
 use crm_kernel::records::Way;
 use serde_json::{Map, Value, json};
 use sqlx::types::Json;
@@ -363,7 +364,13 @@ impl<'a> Query<'a> {
             false => source,
         };
         match &information.place {
-            Place::Column(column) => Operand::One(self.single(source, column, &path, sql)),
+            Place::Column(column) => {
+                let value = self.single(source, column, &path, sql);
+                Operand::One(match information.masked() {
+                    Some(masked) => self.unmasked(source, &masked.table, column, value),
+                    None => value,
+                })
+            }
             Place::Rows {
                 table,
                 owner,
@@ -387,6 +394,20 @@ impl<'a> Query<'a> {
                 }
             },
         }
+    }
+
+    /// Whoever types does not see a masked value: when the mask is still there, it is the one
+    /// that is saved.
+    fn unmasked(&self, source: Source, table: &str, column: &str, value: String) -> String {
+        if !matches!(source, Source::Draft(_) | Source::Item(_)) {
+            return value;
+        }
+        let id = self.column(source, "id");
+        format!(
+            "(CASE WHEN {value} LIKE '{HIDDEN}%' THEN
+                 (SELECT s.\"{column}\" FROM {table} s WHERE s.id = {id})
+              ELSE {value} END)"
+        )
     }
 
     /// Several values being typed, in the JSON of this expression.

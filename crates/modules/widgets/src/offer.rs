@@ -73,7 +73,7 @@ impl Offer {
     /// The value for the record of this row, when there is one at most.
     pub fn single(&self, row: &str) -> Option<String> {
         match &self.source {
-            Source::Column(column) => Some(format!("{row}.\"{column}\"")),
+            Source::Column(column) => Some(self.told(format!("{row}.\"{column}\""))),
             Source::Name(columns) => {
                 let columns: Vec<_> = columns.iter().map(|c| format!("{row}.\"{c}\"")).collect();
                 Some(format!(
@@ -83,6 +83,14 @@ impl Offer {
             }
             Source::Day(column) => Some(format!("({row}.\"{column}\" AT TIME ZONE 'UTC')::date")),
             Source::Rows { .. } => None,
+        }
+    }
+
+    /// What is told of it: only its last characters if it is masked.
+    fn told(&self, value: String) -> String {
+        match self.property.as_ref().and_then(|one| one.masked.as_ref()) {
+            Some(masked) => format!("schemas.masked({value}, {})", masked.shown),
+            None => value,
         }
     }
 
@@ -131,8 +139,9 @@ impl Offer {
             } => {
                 let through = through.iter().map(|links| format!(" AND {links}"));
                 format!(
-                    "{table} i CROSS JOIN LATERAL (SELECT i.\"{column}\" AS v) c
+                    "{table} i CROSS JOIN LATERAL (SELECT {} AS v) c
                      WHERE i.\"{owner}\" = {row}.id AND v IS NOT NULL{}",
+                    self.told(format!("i.\"{column}\"")),
                     through.collect::<String>()
                 )
             }

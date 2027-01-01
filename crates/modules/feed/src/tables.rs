@@ -12,7 +12,7 @@ use crm_kernel::events::{Column as Told, Links, Part};
 use crm_kernel::people::MEMBER;
 use crm_kernel::records::RecordType;
 use crm_kernel::structure::{FieldKind, PartLook, Shown};
-use crm_kernel::{Permission, Result, TenantTx};
+use crm_kernel::{Permission, Result, TenantTx, masks};
 use crm_schemas::{Field, FieldType, Personal, Stored, StoredFields, StoredIn};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -503,6 +503,11 @@ impl Maker<'_> {
             match place {
                 StoredIn::Column(column) => {
                     let sql = format!("#r.\"{column}\"");
+                    // Everywhere: a filter or an order would tell the whole value too.
+                    let sql = match field.shown() {
+                        Some(shown) => masks::mask_sql(&sql, shown),
+                        None => sql,
+                    };
                     columns.push(self.field(field, name, sql, choice, added));
                 }
                 StoredIn::Values(inner) => {

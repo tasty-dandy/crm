@@ -274,5 +274,6 @@ pub async fn act(db: &Db, ctx: &Context, values: &Map<String, Value>) -> Result<
         parts: None,
         note: None,
         archived_duplicates: Vec::new(),
+        shown: None,
     })
 }

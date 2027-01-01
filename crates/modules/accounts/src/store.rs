@@ -105,7 +105,8 @@ pub async fn list(
         "FROM accounts.accounts
          WHERE ($1::text IS NULL OR strpos(lower(name), lower($1)) > 0
                 OR strpos(translate(lower(registration_number), ' .-/', ''),
-                          NULLIF(translate(lower($1), ' .-/', ''), '')) > 0)
+                          NULLIF(translate(lower($1), ' .-/', ''), '')) > 0
+                OR {masked})
            AND ($2::text IS NULL OR status = $2)
            AND (archived_at IS NOT NULL) = $3
            AND ($4::uuid IS NULL OR assigned_user_id = $4)
@@ -127,7 +128,8 @@ pub async fn list(
             .map_err(|error| error.on("guard"))?,
         None => crm_guards::Filter::none(8),
     };
-    let matches = format!("{MATCHES} AND {}", guard.sql);
+    let masked = crm_schemas::with_masked(tx, &TABLE, "id", filter.search.as_deref()).await?;
+    let matches = format!("{} AND {}", MATCHES.replace("{masked}", &masked), guard.sql);
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {matches}")))
         .bind(&filter.search)
         .bind(filter.status)
@@ -227,6 +229,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     specializations.save(tx, id).await?;
     acts::check_new(tx, OBJECT, id).await?;
     events::record(tx, objects::ACCOUNT_CREATED, id).await?;
+    let extended = crm_schemas::told(definition.as_ref(), extended);
     Ok(ExtendedAccount::new(account, extended))
 }
 
@@ -289,6 +292,7 @@ pub async fn update(
         .await?;
     specializations.save(tx, id).await?;
     events::record(tx, objects::ACCOUNT_UPDATED, id).await?;
+    let extended = crm_schemas::told(definition.as_ref(), extended);
     Ok(ExtendedAccount::new(account, extended))
 }
 
@@ -494,6 +498,7 @@ pub async fn add_address(
         .save(tx, address.id, definition.as_ref(), &extended, &Map::new())
         .await?;
     events::record(tx, objects::ADDRESS_ADDED, account_id).await?;
+    let extended = crm_schemas::told(definition.as_ref(), extended);
     Ok(ExtendedAddress::new(address, extended))
 }
 
@@ -557,6 +562,7 @@ pub async fn update_address(
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
     events::record(tx, objects::ADDRESS_UPDATED, account_id).await?;
+    let extended = crm_schemas::told(definition.as_ref(), extended);
     Ok(ExtendedAddress::new(address, extended))
 }
 
