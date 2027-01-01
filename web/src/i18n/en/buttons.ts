@@ -37,6 +37,7 @@ const texts: Texts["buttons"] = {
   sends: (event) => `It triggers the event “${event}”.`,
   changesNothing: "It changes nothing on the record.",
   workflow: (name) => `Workflow “${name}”`,
+  automation: (name) => `Automation “${name}”`,
   starts: "start",
   atStep: (step) => `step “${step}”`,
   unheard: "Nothing listens to this event for now. The button still works: the click shows in the history of the record.",

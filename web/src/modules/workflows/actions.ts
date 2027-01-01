@@ -11,11 +11,15 @@ import { named } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
 import type { Insertable } from "./Composer.tsx";
 import type { DraftAction, DraftStep, WorkflowDraft } from "./draft.ts";
+import { originPlaces } from "./origins.ts";
 import { isBlank, outline } from "./texts.ts";
 
 export const CREATE = "crm:create_record";
 export const FILL = "crm:fill_field";
 export const ASSIGN = "crm:assign_owner";
+export const SEND = "crm:send_event";
+export const WAIT = "crm:wait";
+export const START = "crm:start_automation";
 
 /** The record that follows the workflow, as a source. */
 export const FOLLOWED = "record";
@@ -26,7 +30,11 @@ export const isOutside = (service: string) => service.startsWith("m_");
 /** A new call of a service, on the record that follows the workflow unless it makes one. */
 export function called(service: string, object: string): Pick<DraftAction, "service" | "context" | "values"> {
   // They work on no record.
-  if (service === CREATE || isOutside(service)) return { service, context: {}, values: {} };
+  if (service === WAIT) {
+    const values = { amount: { mode: "constant", value: 1 }, unit: { mode: "constant", value: "hours" } } as const;
+    return { service, context: {}, values };
+  }
+  if (service === CREATE || service === START || isOutside(service)) return { service, context: {}, values: {} };
   return {
     service,
     context: { object },
@@ -55,8 +63,11 @@ export function madeText(action: DraftAction, objects: Objects): string {
   return name ? t.workflows.recordNamed(object, name) : object;
 }
 
-/** « Créer une fiche : Ticket « Livrer la tireuse » ». */
-export function actionText(action: DraftAction, objects: Objects, services: Record<string, Labels> = {}): string {
+/**
+ * « Créer une fiche : Ticket « Livrer la tireuse » ». `names`: those of the services, of the
+ * events and of the automations, by their full names.
+ */
+export function actionText(action: DraftAction, objects: Objects, names: Record<string, Labels> = {}): string {
   const texts = t.workflows.does;
   switch (action.service) {
     case CREATE:
@@ -69,8 +80,18 @@ export function actionText(action: DraftAction, objects: Objects, services: Reco
     }
     case ASSIGN:
       return texts.assign;
+    case SEND: {
+      const { event } = action.context;
+      const labels = event ? names[event] : undefined;
+      return texts.send(labels ? named(labels) : (event ?? t.workflows.toChoose));
+    }
+    case START: {
+      const { automation } = action.context;
+      const labels = automation ? names[automation] : undefined;
+      return texts.start(labels ? named(labels) : (automation ?? t.workflows.toChoose));
+    }
     default: {
-      const labels = services[action.service];
+      const labels = names[action.service];
       return labels ? named(labels) : action.service;
     }
   }
@@ -89,6 +110,8 @@ export interface Place {
   key: string;
   object: string;
   label: string;
+  /** Its own, if no service tells them: those of an event. */
+  fields?: ServiceField[];
 }
 
 /** Whether something leads from the end of a step to another one, maybe itself. */
@@ -162,6 +185,7 @@ export function placesAt(
     const label = texts.eventRecord(objectText(objects, other));
     places.push({ key: `event.${other}`, object: other, label });
   }
+  places.push(...originPlaces(draft.starts, events, objects));
   return places;
 }
 
@@ -194,7 +218,7 @@ export const sourcesOf = (
   fields: Record<string, ServiceField[]>,
 ): Source[] =>
   places.flatMap((place) =>
-    (fields[place.object] ?? [])
+    (place.fields ?? fields[place.object] ?? [])
       .filter((there) => suits(field, there))
       .map((there) => ({
         key: sourceKey(place.key, there.key),
@@ -207,13 +231,14 @@ export const sourcesOf = (
 export function insertablesOf(
   places: Place[],
   fields: Record<string, ServiceField[]>,
-  moment: WorkflowMoment,
+  /** `null` outside of the steps of a workflow. */
+  moment: WorkflowMoment | null,
   objects: Objects,
 ): Insertable[] {
   const texts = t.workflows;
   const those = places.flatMap((place) => {
     const group = place.key === FOLLOWED ? objectText(objects, place.object) : place.label;
-    return (fields[place.object] ?? [])
+    return (place.fields ?? fields[place.object] ?? [])
       .filter(({ type }) => type !== "record" && type !== "group")
       .map(({ key, labels, type }) => ({
         key: sourceKey(place.key, key),
@@ -222,6 +247,7 @@ export function insertablesOf(
         type,
       }));
   });
+  if (moment === null) return those;
   const facts = [
     { key: "step.name", label: texts.texts.step.name, type: "text" as const },
     { key: "step.entered", label: texts.texts.step.entered, type: "date" as const },
@@ -233,11 +259,18 @@ export function insertablesOf(
   return [...those, ...facts.map((fact) => ({ ...fact, group: texts.texts.step.itself }))];
 }
 
-/** `empty`: nothing is given. */
-export type Mode = PresetFill["mode"] | "empty";
+/** `empty`: nothing is given. A date counted from a field is still a date to people. */
+export type Mode = Exclude<PresetFill["mode"], "days_after"> | "empty";
 
 /** Kinds of fields that a fixed value never goes to: another environment may not have it. */
 const NEVER_FIXED = ["record", "member", "group"];
+
+/** The single dates that others can be counted from. */
+export const datesOf = (
+  field: ServiceField,
+  places: Place[],
+  fields: Record<string, ServiceField[]>,
+): Source[] => (field.type === "date" ? sourcesOf({ ...field, multiple: false }, places, fields) : []);
 
 export const linksOf = (field: ServiceField, places: Place[]) =>
   field.type === "record" ? places.filter(({ object }) => object === field.object) : [];

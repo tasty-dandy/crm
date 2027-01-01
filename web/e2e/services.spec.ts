@@ -55,9 +55,14 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   // All of them have the same base: the list tells who proposes each.
   await opened(hugo, "Services");
   await expect(itsServices(hugo).getByRole("listitem")).toHaveText(
-    ["Créer une fiche", "Désigner un responsable", "Remplir un champ"].map(
-      (name) => `${name} Proposé par le CRM`,
-    ),
+    [
+      "Attendre",
+      "Créer une fiche",
+      "Déclencher un évènement",
+      "Désigner un responsable",
+      "Lancer un automatisme",
+      "Remplir un champ",
+    ].map((name) => `${name} Proposé par le CRM`),
     SLOW,
   );
   await expect(itsServices(hugo).getByRole("link", { name: "Nouveau service" })).toHaveCount(0);
@@ -86,7 +91,7 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await attempt.getByLabel("Texte cherché").fill("12 quai");
   await address.fill("http://api.example.com/search");
   await attempt.getByRole("button", { name: "Appeler" }).click();
-  await expect(sent.getByText(/^Cette adresse ne commence pas par « https:\/\/ »/)).toBeVisible();
+  await expect(sent.getByText(/^Cette adresse ne commence pas par «\shttps:\/\/\s»/)).toBeVisible();
   expect(site.state.calls).toEqual([]);
 
   // What it answers is then offered.
@@ -222,7 +227,7 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await page.goto(`${recette}/objets/nos-modules/postal`);
   await opened(page, "Services");
   await itsServices(page).getByRole("link", { name: "Trouver une adresse" }).click(SLOW);
-  await expect(page.getByText(/^Le service refuse la clé d'accès\. Première fois : /)).toBeVisible(SLOW);
+  await expect(page.getByText(/^Le service refuse la clé d'accès\. Première fois\s: /)).toBeVisible(SLOW);
   await button(page, "Changer").click();
   await gridOf(page).getByLabel("Clé d'accès", { exact: true }).fill(site.state.key);
   await button(page, "Enregistrer la clé").click();

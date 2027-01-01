@@ -726,6 +726,7 @@ async fn the_menu_has_one_more_level(pool: PgPool) {
 async fn kept(pool: &PgPool) -> SettingsState {
     let mut state = SettingsState::new();
     for table in [
+        "kernel.settings",
         "schemas.modules",
         "schemas.objects",
         "widgets.pages",
@@ -803,4 +804,54 @@ async fn a_page_that_was_a_list_has_it_now(pool: PgPool) {
     assert_eq!(shown("deals").await, DEAL);
     assert_eq!(shown("quotes").await, Value::Null, "its place waits for it");
     assert_eq!(now["widgets.layouts"].len(), 2);
+}
+
+/// The name of a section had no language. The tables and the versions that were kept
+/// become the same.
+#[sqlx::test(migrations = false)]
+async fn the_name_of_a_section_gets_the_language_of_the_tenant(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    recette.ok("POST", SALES, new("deals", "Affaires")).await;
+    let inside = inside(&pool, "Recette").await;
+    let change = async |sql: &'static str| {
+        let mut tx = inside.begin().await.unwrap();
+        for sql in [
+            "SELECT set_config('app.operation_id', gen_random_uuid()::text, true),
+                    set_config('app.actor', 'migration', true)",
+            sql,
+        ] {
+            sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    };
+    change(
+        r#"INSERT INTO widgets.layouts (id, screen, definition)
+           VALUES (gen_random_uuid(), 'm_sales:page:deals', '[
+               {"key": "outer", "name": "Ventes", "width": "full", "arrangement": "top",
+                "content": [
+                   {"type": "section", "key": "inner", "name": "En cours", "width": "half",
+                    "arrangement": "top",
+                    "content": [{"type": "list", "key": "list", "object": "m_sales:deal"}]}]},
+               {"key": "unnamed", "width": "full", "arrangement": "top"}]')"#,
+    )
+    .await;
+
+    let mut former = kept(&inside).await;
+    for _ in 0..2 {
+        change(include_str!(
+            "../../../modules/widgets/migrations/0006_section_names.sql"
+        ))
+        .await;
+    }
+    for module in crm_app::modules() {
+        module.upgrade_settings(&mut former);
+    }
+    let now = kept(&inside).await;
+    assert_eq!(former["widgets.layouts"], now["widgets.layouts"]);
+    let path = "/widgets/screens/m_sales:page:deals/page";
+    let page = recette.ok("GET", path, Value::Null).await;
+    let outer = &page["sections"][0];
+    assert_eq!(outer["labels"], json!({ "fr": "Ventes" }));
+    assert_eq!(outer["content"][0]["labels"], json!({ "fr": "En cours" }));
 }

@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 
 use crm_kernel::Context;
 use crm_kernel::records::Way;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sqlx::types::Json;
 use uuid::Uuid;
 
@@ -44,6 +44,8 @@ pub enum Subject<'a> {
     /// `extended` for the properties, and its linked rows by name.
     /// It has an `id` if it exists already: what is not typed is as it was saved.
     Draft(&'a Value),
+    /// What an event of the tenant says, by key of field.
+    Sent(&'a Map<String, Value>),
 }
 
 /// A place where the values of a record are read.

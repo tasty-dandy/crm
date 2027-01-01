@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { Language } from "../../../api/types/Language.ts";
@@ -17,11 +17,14 @@ import {
   type PropertyGridProps,
   type Value,
 } from "../../../property-grid/index.ts";
+import { missingIn } from "./missing.ts";
 import { Button, Dialog, ErrorNote, LOCK_NOTE } from "../../../ui/controls.tsx";
 import { englishName, otherLanguages } from "./naming.ts";
 import { isOwn } from "./ownLists.ts";
 
-type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice"> & {
+type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice" | "startsAt"> & {
+  /** Something new: the cursor is in the first thing to type, and all that is missing is told. */
+  making?: boolean;
   /** Why nothing can be changed. */
   lock?: ReactNode;
   /** What it is now, whatever can be done with it. */
@@ -33,7 +36,16 @@ type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice"> & {
 };
 
 /** The property grid, with the words of the CRM. */
-export function Grid({ lock, warning, done, ...props }: Props) {
+export function Grid({ making, lock, warning, done, onSubmit, errors, ...props }: Props) {
+  /** The subject that someone tried to save with something missing. */
+  const [asked, setAsked] = useState<string>();
+  const first =
+    making && props.properties.find((one) => one.type === "text" && !one.readOnly);
+  const missing = making ? missingIn(props.properties, props.values) : [];
+  const told =
+    asked === props.subject
+      ? Object.fromEntries(missing.map((key) => [key, t.reasons.required]))
+      : undefined;
   const notices = [
     done && <span key="done">{done}</span>,
     warning && <span key="warning">{warning}</span>,
@@ -46,6 +58,15 @@ export function Grid({ lock, warning, done, ...props }: Props) {
   return (
     <PropertyGrid
       {...props}
+      {...(first && { startsAt: first.key })}
+      errors={{ ...errors, ...told }}
+      {...(onSubmit && {
+        // All that is missing is told at once: the server tells the first one only.
+        onSubmit: (by) => {
+          setAsked(missing.length > 0 ? props.subject : undefined);
+          if (missing.length === 0) onSubmit(by);
+        },
+      })}
       {...(notices.length > 0 && {
         notice: {
           tone: lock || warning ? "warning" : "success",
@@ -219,7 +240,7 @@ export function Deletion({
       </p>
       <ErrorNote error={error} />
       <div className="row">
-        <Button primary busy={busy} onClick={onConfirm}>
+        <Button danger primary busy={busy} onClick={onConfirm}>
           {what}
         </Button>
         <Button onClick={onClose}>{t.common.cancel}</Button>

@@ -6,8 +6,9 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
 } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { ModuleArchive } from "../../../api/types/ModuleArchive.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
@@ -17,6 +18,7 @@ import { named, ownName } from "../../../i18n/names.ts";
 import { capital } from "../../../i18n/words.ts";
 import { Select } from "../../../ui/controls.tsx";
 import { FoldButton, useFold } from "../../../ui/Fold.tsx";
+import { Icon } from "../../../ui/Icon.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
 import { useArchives } from "../queries.ts";
 import { pathToArchive } from "./archives.ts";
@@ -31,6 +33,7 @@ export function Layout({
   side,
   path,
   grid,
+  wide = false,
   children,
 }: {
   /** What can be opened. Nothing on a page about a single thing. */
@@ -38,9 +41,15 @@ export function Layout({
   /** Of what is in the grid. */
   path: string;
   grid?: PanelProps["children"];
+  /** There is much to set in it. */
+  wide?: boolean;
   children: ReactNode;
 }) {
-  const width = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
+  const width = useWidth(wide ? "crm.objects.grid.wide" : "crm.objects.grid", {
+    usual: wide ? 400 : 300,
+    min: 260,
+    max: 800,
+  });
   return (
     <div
       className={`objects${grid ? "" : " gridless"}${side ? "" : " sideless"}`}
@@ -77,7 +86,10 @@ export function Side({
 }) {
   const { can, path } = useTenant();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const fold = useFold("crm.objects.choices");
+  /** On a phone: whether someone opened it or closed it, and where. */
+  const [revealed, setRevealed] = useState<{ on: string; open: boolean }>();
   const own = modules
     .map(({ key, labels }) => ({ value: pathToModule(key), label: named(labels), key }))
     .toSorted((a, b) => a.label.localeCompare(b.label, culture));
@@ -99,13 +111,34 @@ export function Side({
       ? [{ value: newModulePath, label: `＋ ${t.modules.add}`, key: null }]
       : []),
   ];
+  const chosen = options.find(({ key }) => key === shown);
+  // On a phone all of it is above the rest: only the page of the module shows it at once.
+  const home = shown !== null && chosen !== undefined && path(chosen.value) === pathname;
+  const open = revealed?.on === pathname ? revealed.open : home;
   return (
     <div className="objects-side">
-      <div id={CHOICES} hidden={fold.folded} className="objects-choices stack">
+      <button
+        type="button"
+        className="objects-reveal"
+        aria-expanded={open}
+        aria-controls={CHOICES}
+        onClick={() => setRevealed({ on: pathname, open: !open })}
+      >
+        <Icon name={open ? "down" : "right"} size={16} />
+        <span>
+          {t.objects.title}
+          {chosen && ` · ${chosen.label}`}
+        </span>
+      </button>
+      <div
+        id={CHOICES}
+        hidden={fold.folded}
+        className={`objects-choices stack${open ? "" : " away"}`}
+      >
         <h1>{t.objects.title}</h1>
         <Select
           label={t.objects.module}
-          value={options.find(({ key }) => key === shown)?.value ?? ""}
+          value={chosen?.value ?? ""}
           options={options}
           onChange={(to) => void navigate(path(to))}
         />

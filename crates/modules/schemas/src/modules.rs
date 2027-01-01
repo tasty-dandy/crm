@@ -303,6 +303,7 @@ async fn uses_of(tx: &mut TenantTx, module: &Module, needed: &str) -> Result<Vec
         "widget" => ModuleUse::Widget(other.labels),
         "form" => ModuleUse::Form(other.labels),
         "workflow" => ModuleUse::Workflow(other.labels),
+        "automation" => ModuleUse::Automation(other.labels),
         "date_rule" => ModuleUse::DateRule(other.labels),
         "service_fill" => ModuleUse::Fill(other.labels),
         _ => ModuleUse::Page(other.labels),

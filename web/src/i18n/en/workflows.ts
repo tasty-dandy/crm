@@ -24,7 +24,6 @@ const workflows: Texts["workflows"] = {
   inProgress: "Records in progress",
   onVersion: (version, count) => `${count} on version ${version}`,
   notSeen: "You do not see these records",
-  keyHelp: "In English: lowercase letters without accents, digits and “_”. Never changes afterwards.",
 
   startsWhen: "Starts when",
   start: (when) => `Start: ${when}`,
@@ -122,6 +121,7 @@ const workflows: Texts["workflows"] = {
   multipleHelp: "Otherwise, it only starts again once finished.",
 
   firstStep: "First step",
+  firstStepEnglish: "First step in English",
   firstStepKey: "Its key",
   newStep: "New step",
   addStep: "Add a step",
@@ -181,12 +181,29 @@ const workflows: Texts["workflows"] = {
     "crm:create_record": "Create a record",
     "crm:fill_field": "Fill in a field",
     "crm:assign_owner": "Set an owner",
+    "crm:send_event": "Send an event",
+    "crm:wait": "Wait",
+    "crm:start_automation": "Start an automation",
   },
   recordNamed: (object, name) => `${object} “${name}”`,
   does: {
     create: (what) => `Create a record: ${what}`,
     fill: (field) => `Fill in “${field}”`,
     assign: "Set an owner",
+    send: (event) => `Send “${event}”`,
+    start: (name) => `Start “${name}”`,
+  },
+  automation: "Automation",
+  automationHelp: "It starts, and nothing waits for its end.",
+  noAutomation: "No automation in this module nor in those that it needs.",
+  /** An action that sends an event of the company. */
+  sending: {
+    help: "Those of this module and of the modules that it needs. Choosing one shows its fields.",
+    title: "What the action sends",
+    sends: (event) => `It sends the event “${event}” from the followed record.`,
+    unheard: "Nothing listens to this event for now. The action still succeeds: it shows in the history of the record.",
+    record: "The followed record is always given.",
+    noFields: "The followed record is always given. This event has no other field.",
   },
   fieldsTitle: "What the action fills in",
   missing: (fields) => `To be set before saving: ${enumeration(fields)}.`,
@@ -239,6 +256,11 @@ const workflows: Texts["workflows"] = {
       left: "Date of exit",
     },
     caseNumber: (rank) => `Case ${rank}`,
+    /** Those whose condition is not about this record. */
+    unsure: (ranks) =>
+      ranks.length === 1
+        ? `Case ${ranks[0]} cannot be tried here: its condition is about the event or the record it came from. This is the text if it does not apply.`
+        : `Cases ${enumeration(ranks.map(String))} cannot be tried here: their condition is about the event or the record it came from. This is the text if they do not apply.`,
     if: "If",
     met: "Then",
     otherwise: "Otherwise",
@@ -327,6 +349,30 @@ const workflows: Texts["workflows"] = {
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Correct what is missing, then try again.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "The record that is followed",
+    sentFrom: (object: string) => `Sent from: ${object}`,
+    itsOwn: (object: string) => `Sent from: ${object}. This record is the one that is followed.`,
+    itself: "This record itself",
+    linked: (link: string) => `The record linked by “${link}”`,
+    several: (link: string) => `“${link}” (several records)`,
+    help: "From another type of record, or without any record, nothing starts: the history says why.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object} that sent the event`,
+    click: (event: string) => `Starting event “${event}”`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "The event was sent from no record.",
+    not_foreseen: (object: string) => `The start does not say which record to follow from this type of record: ${object}.`,
+    no_linked: (link: string) => `“${link}” is empty on this record: there is no record to follow.`,
+    archived: "This record is archived.",
+    linkedArchived: (link: string) => `The record linked by “${link}” is archived.`,
+    condition_unmet: "The condition of the start is not met.",
+    already_followed: "The record to follow is already in progress in this workflow.",
+    action_refused: "An action could not be done. The history of the record to follow says which one.",
+  },
   /** The outside services that a workflow calls. */
   calls: {
     waiting: (services) => `Being called: ${enumeration(services)}.`,
@@ -350,6 +396,9 @@ const workflows: Texts["workflows"] = {
     refused: (workflow) => `did not start the workflow “${workflow}” again`,
     already: (step) => `It is already in progress, at the step “${step}”.`,
     event: (event) => `Event: ${event}`,
+    /** Of this event. */
+    sentBy: (workflow, step) => `Sent by the workflow “${workflow}”, on going to “${step}”`,
+    sent: (event) => `Sent “${event}”`,
     button: (button) => `Button “${button}”`,
     forced: (workflow, from, to) => `forced “${workflow}”: ${from} → ${to}`,
     reason: (reason) => `Reason: ${reason}`,

@@ -443,7 +443,7 @@ function Editing({
                     </Button>
                   )}
                   {form ? (
-                    <Button onClick={() => setQuestion({ type: "delete" })}>
+                    <Button danger onClick={() => setQuestion({ type: "delete" })}>
                       {t.common.delete}
                     </Button>
                   ) : (

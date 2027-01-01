@@ -19,7 +19,7 @@ use crm_kernel::culture::Labels;
 use crm_kernel::events::{self, CalledOut};
 use crm_kernel::services::{Caller, ServiceFailure};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
-use crm_services::{Answer, Given, Inputs};
+use crm_services::{Answer, Call, Given, Inputs};
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -32,14 +32,14 @@ use crate::model::{Moment, Step};
 use crate::objects::{CALL_DONE, CALL_FAILED};
 
 /// Longest that a call can be, with all that it reads. A site has less than that.
-const PATIENCE: Duration = Duration::from_secs(30);
+pub const PATIENCE: Duration = Duration::from_secs(30);
 /// Seconds that a claim lasts: enough to make the call, then to save how it went even if
 /// the database rests for a moment.
-const CLAIM: i32 = 120;
+pub const CLAIM: i32 = 120;
 /// Seconds between the attempts to save it.
-const PAUSES: [u64; 5] = [0, 1, 4, 15, 40];
+pub const PAUSES: [u64; 5] = [0, 1, 4, 15, 40];
 /// Seconds before calling when there were too many calls. This is no failure.
-const CROWDED: i32 = 60;
+pub const CROWDED: i32 = 60;
 
 /// The turn of a call came: none before it, about the same record, waits for its first
 /// attempt.
@@ -161,13 +161,20 @@ async fn next(tx: &mut TenantTx) -> Result<CalledOut> {
 /// Calls the service as it is now, under the same rules as any other call. No transaction
 /// is open while it answers.
 async fn make(db: &Db, caller: &Caller, ctx: &Context, claimed: &Claimed) -> Result<Answer> {
-    let mut tx = db.begin(ctx, Permission::Member).await?;
-    let service = crm_services::find(&mut tx, &claimed.service).await?;
-    let call = service
-        .prepare(&mut tx, &claimed.context, &claimed.values)
-        .await?;
-    drop(tx);
+    let given = (&*claimed.service, &claimed.context, &claimed.values);
+    let call = prepared(db, ctx, given).await?;
     call.send_once(db, caller, ctx, claimed.call_id).await
+}
+
+/// A call of the service as it is now, if it still accepts what it is given.
+pub async fn prepared(
+    db: &Db,
+    ctx: &Context,
+    (service, context, values): (&str, &Given, &Inputs),
+) -> Result<Call> {
+    let mut tx = db.begin(ctx, Permission::Member).await?;
+    let service = crm_services::find(&mut tx, service).await?;
+    service.prepare(&mut tx, context, values).await
 }
 
 /// Saves how a call went, unless another program took over.
@@ -260,7 +267,7 @@ async fn later(
     Ok(())
 }
 
-fn is_crowded(error: &Error) -> bool {
+pub fn is_crowded(error: &Error) -> bool {
     let reason = error.reason().and_then(|reason| reason.get("reason"));
     reason.is_some_and(|reason| reason == "service_too_many_calls")
 }

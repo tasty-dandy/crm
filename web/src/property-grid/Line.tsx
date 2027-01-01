@@ -26,7 +26,7 @@ export function Line({ property, value, onChange, error, texts, locale }: Props)
     "aria-invalid": error ? true : undefined,
   };
   return (
-    <div className="pg-line">
+    <div className="pg-line" data-property={property.key}>
       {entered && type !== "segmented" ? (
         <label id={`${id}-label`} htmlFor={id} className="pg-label">
           {label}

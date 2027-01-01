@@ -40,6 +40,10 @@
   border-right: 1px solid var(--line);
   overflow-y: auto;
 }
+/* On a phone only: what opens the list. */
+.objects-reveal {
+  display: none;
+}
 .objects-choices h1 {
   font-size: 24px;
 }
@@ -247,6 +251,12 @@
   .objects-grid[hidden] {
     display: none;
   }
+  /* Always there: on a low screen they must leave room for the properties. */
+  .objects-grid .pg-footer .button {
+    min-height: 38px;
+    padding: 6px 14px;
+    font-size: 14px;
+  }
 }
 @media (min-width: 1151px) {
   .objects-choices[hidden] {
@@ -291,12 +301,46 @@
   .objects {
     display: block;
   }
+  .objects-side {
+    flex-direction: column;
+  }
+  .objects-reveal {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+  }
+  .objects-choices.away {
+    display: none;
+  }
+  /* The button above shows the same. */
+  .objects-choices h1 {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
   .objects-choices {
     max-height: none;
     padding: 14px;
   }
   .objects-diagram {
     height: 380px;
+  }
+  /* Nothing is drawn there: what comes next is not pushed away. */
+  .objects-diagram.objects-empty {
+    height: auto;
   }
   .objects-panel > .fold,
   .objects-grid > .splitter {

@@ -87,7 +87,6 @@ export default {
   arrange: {
     leavingLoses: "Vos changements sur la page seront perdus.",
     changedBy: (name: string | null) => `${name ?? "Quelqu'un"} vient de changer cette page`,
-    nameHelp: "Le nom ne se voit pas sur la page.",
     directly: "Directement sur la page",
     emptySection: "Section vide : elle ne se voit pas sur la page.",
     emptyTab: "Onglet vide : il ne se voit pas sur la page.",

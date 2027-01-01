@@ -1,5 +1,6 @@
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import type { AutomationRuns } from "../../api/types/AutomationRuns.ts";
 import type { FollowedWorkflows } from "../../api/types/FollowedWorkflows.ts";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
@@ -58,18 +59,24 @@ export function useRelations(object: string, enabled: boolean) {
 }
 
 /** What a service has to be given, in each of these contexts. */
-export function useServiceFields(service: string, contexts: Record<string, string>[], enabled = true) {
+export function useServiceFields(
+  service: string,
+  contexts: Record<string, string>[],
+  enabled = true,
+  /** Where the services are read. */
+  offers = `${SERVICES}/offers`,
+) {
   const { tenant, api } = useTenant();
   return useQueries({
     queries: contexts.map((context) => {
       const query = new URLSearchParams(context).toString();
       return {
         // With the objects: they are read again when a field changes.
-        queryKey: [tenant.id, "schemas", "service fields", service, query],
+        queryKey: [tenant.id, "schemas", "service fields", offers, service, query],
         queryFn: () =>
           api<ServiceField[]>(
             "GET",
-            `${SERVICES}/offers/${encodeURIComponent(service)}/fields?${query}`,
+            `${offers}/${encodeURIComponent(service)}/fields?${query}`,
           ),
         enabled,
       };
@@ -161,6 +168,53 @@ export function useFollowed(kind: RecordKind<string>, id: string) {
     called.current = calls;
   }, [calls, queryClient, tenant.id, kind.name, id]);
   return followed;
+}
+
+/** Whether something goes on by itself there soon. A wait may last for days. */
+const goesOn = ({ waiting, runs }: AutomationRuns) =>
+  waiting ||
+  runs.some(({ passages }) => passages.some(({ outcome, due_at }) => outcome === null && !due_at));
+
+/**
+ * What the automations do and did on a record, read again as long as one goes on. `ended`: how
+ * many of those that are over, a few of them if it is 0.
+ */
+export function useRuns(kind: RecordKind<string>, id: string, ended: number) {
+  const { tenant, api } = useTenant();
+  const queryClient = useQueryClient();
+  const runs = useQuery({
+    // Read again after each change of the record.
+    queryKey: [tenant.id, kind.name, id, KEY, "runs", ended],
+    queryFn: () =>
+      api<AutomationRuns>(
+        "GET",
+        `${WORKFLOWS}/automation-runs/${encodeURIComponent(kind.one)}/${id}?ended=${ended}`,
+      ),
+    placeholderData: keepPreviousData,
+    refetchInterval: ({ state: { data } }) => {
+      if (!data) return false;
+      if (goesOn(data)) return SOON;
+      return data.runs.some(({ outcome }) => outcome === null) ? LATER : false;
+    },
+  });
+  const done = runs.data?.runs
+    .slice(0, ended || undefined)
+    .map(({ id: run, outcome, passages }) => {
+      const over = passages.filter((passage) => passage.outcome !== null);
+      return `${run} ${outcome} ${over.length}`;
+    })
+    .join();
+  const before = useRef({ done, ended });
+  useEffect(() => {
+    const { done: known, ended: asked } = before.current;
+    if (done === undefined) return;
+    if (known !== undefined && known !== done && asked === ended) {
+      // A box may have changed the record, and its history tells how it ended.
+      void queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name, id] });
+    }
+    before.current = { done, ended };
+  }, [done, ended, queryClient, tenant.id, kind.name, id]);
+  return runs;
 }
 
 /** What an event could not have a record do, once it is corrected. */

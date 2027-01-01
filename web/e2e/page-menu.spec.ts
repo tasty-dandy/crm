@@ -156,7 +156,6 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   await page.getByRole("link", { name: "Toutes les affaires" }).click(SLOW);
   await expect(page.getByRole("heading", { name: "Opportunités", level: 1 })).toBeVisible(SLOW);
   await expect(page.getByText("Saisie en pause.")).toBeVisible(SLOW);
-  await expect(page.getByText("ne partent pas en production.")).toBeVisible();
   await expect(columns(page)).toHaveText(["Nom", "Créée le", "Responsable", "Étape"]);
   await page.getByRole("link", { name: "Retour", exact: true }).click();
   await expect(page).toHaveURL(/follow_up$/);

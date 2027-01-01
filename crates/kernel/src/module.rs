@@ -19,6 +19,7 @@ use crate::{
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
+    processes::Process,
     records::{self, RecordType, Relation, Values},
     screens::{self, Screen, ScreenType, Supplied},
     services::Caller,
@@ -182,8 +183,9 @@ pub trait Module: Send + Sync {
 
     /// Its tables that only keep what it works out from the settings and the records, by
     /// their full names: [`Module::work`] would make them again. The same goes for what
-    /// waits to be called by [`Module::call_out`], that no copy may call too. Neither
-    /// tracked, nor locked, nor copied, and no event tells their changes.
+    /// waits to be called by [`Module::call_out`], that no copy may call too, and for the
+    /// detail of what it does by itself, that only a page tells. They are never emptied by
+    /// the kernel. Neither tracked, nor locked, nor copied, and no event tells their changes.
     fn derived(&self) -> &'static [&'static str] {
         &[]
     }
@@ -215,8 +217,8 @@ pub trait Module: Send + Sync {
     }
 
     /// An event that one of its rules planned is due: it sends it with
-    /// [`events::depart`], or says that it leaves another time, or never. Returns
-    /// whether the rule is one of its own.
+    /// [`events::depart`], or says that it leaves another time, or never. The same for
+    /// what waits since [`events::pause`]. Returns whether it is one of its own.
     fn depart<'a>(
         &'a self,
         tx: &'a mut TenantTx,
@@ -224,6 +226,16 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<bool>> {
         let _ = (tx, due);
         Box::pin(async { Ok(false) })
+    }
+
+    /// What it can start under this full name: see [`crate::processes`].
+    fn process<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        name: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Option<Process>>> {
+        let _ = (tx, name);
+        Box::pin(async { Ok(None) })
     }
 
     /// The types of record that are somewhere, with where to read it.

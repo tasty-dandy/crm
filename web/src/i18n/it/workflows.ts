@@ -24,7 +24,6 @@ const workflows: Texts["workflows"] = {
   inProgress: "Schede in corso",
   onVersion: (version, count) => `${count} sulla versione ${version}`,
   notSeen: "Lei non vede queste schede",
-  keyHelp: "In inglese: minuscole senza accento, cifre e «_». Poi non cambia più.",
 
   startsWhen: "Parte quando",
   start: (when) => `Avvio: ${when}`,
@@ -122,6 +121,7 @@ const workflows: Texts["workflows"] = {
   multipleHelp: "Altrimenti riparte solo una volta finito.",
 
   firstStep: "Prima fase",
+  firstStepEnglish: "Prima fase in inglese",
   firstStepKey: "La sua chiave",
   newStep: "Nuova fase",
   addStep: "Aggiungi una fase",
@@ -181,12 +181,29 @@ const workflows: Texts["workflows"] = {
     "crm:create_record": "Creare una scheda",
     "crm:fill_field": "Compilare un campo",
     "crm:assign_owner": "Assegnare un responsabile",
+    "crm:send_event": "Attivare un evento",
+    "crm:wait": "Attendere",
+    "crm:start_automation": "Lanciare un automatismo",
   },
   recordNamed: (object, name) => `${object} «${name}»`,
   does: {
     create: (what) => `Creare una scheda: ${what}`,
     fill: (field) => `Compilare «${field}»`,
     assign: "Assegnare un responsabile",
+    send: (event) => `Attivare «${event}»`,
+    start: (name) => `Lanciare «${name}»`,
+  },
+  automation: "Automatismo",
+  automationHelp: "Parte senza che se ne attenda la fine.",
+  noAutomation: "Nessun automatismo in questo modulo né in quelli di cui ha bisogno.",
+  /** An action that sends an event of the company. */
+  sending: {
+    help: "Quelli di questo modulo e dei moduli di cui ha bisogno. Sceglierlo mostra i suoi campi.",
+    title: "Che cosa attiva l'azione",
+    sends: (event) => `Attiva l'evento «${event}» dalla scheda seguita.`,
+    unheard: "Per ora nulla ascolta questo evento. L'azione riesce lo stesso: si vede nella cronologia della scheda.",
+    record: "La scheda seguita viene sempre trasmessa.",
+    noFields: "La scheda seguita viene sempre trasmessa. Questo evento non ha altri campi.",
   },
   fieldsTitle: "Che cosa compila l'azione",
   missing: (fields) => `Da impostare prima di salvare: ${enumeration(fields)}.`,
@@ -239,6 +256,11 @@ const workflows: Texts["workflows"] = {
       left: "Data di uscita",
     },
     caseNumber: (rank) => `Caso ${rank}`,
+    /** Those whose condition is not about this record. */
+    unsure: (ranks) =>
+      ranks.length === 1
+        ? `Il caso ${ranks[0]} non si può provare qui: la sua condizione riguarda l'evento o la scheda di origine. Questo è il testo se non si applica.`
+        : `I casi ${enumeration(ranks.map(String))} non si possono provare qui: la loro condizione riguarda l'evento o la scheda di origine. Questo è il testo se non si applicano.`,
     if: "Se",
     met: "Allora",
     otherwise: "Altrimenti",
@@ -327,6 +349,30 @@ const workflows: Texts["workflows"] = {
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Corregga ciò che manca, poi riprovi.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "La scheda seguita",
+    sentFrom: (object: string) => `Inviato da: ${object}`,
+    itsOwn: (object: string) => `Inviato da: ${object}. È questa scheda a essere seguita.`,
+    itself: "Questa stessa scheda",
+    linked: (link: string) => `La scheda collegata da «${link}»`,
+    several: (link: string) => `«${link}» (più schede)`,
+    help: "Da un altro tipo di scheda, o senza scheda, non si avvia nulla: la cronologia dice perché.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object} che ha inviato l'evento`,
+    click: (event: string) => `Evento di avvio «${event}»`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "L'evento non è stato inviato da nessuna scheda.",
+    not_foreseen: (object: string) => `L'avvio non dice quale scheda seguire da questo tipo di scheda: ${object}.`,
+    no_linked: (link: string) => `«${link}» è vuoto su questa scheda: non c'è nessuna scheda da seguire.`,
+    archived: "Questa scheda è archiviata.",
+    linkedArchived: (link: string) => `La scheda collegata da «${link}» è archiviata.`,
+    condition_unmet: "La condizione dell'avvio non è soddisfatta.",
+    already_followed: "La scheda da seguire è già in corso in questo workflow.",
+    action_refused: "Un'azione non è stata possibile. La cronologia della scheda da seguire dice quale.",
+  },
   /** The outside services that a workflow calls. */
   calls: {
     waiting: (services) => `Chiamata in corso: ${enumeration(services)}.`,
@@ -350,6 +396,9 @@ const workflows: Texts["workflows"] = {
     refused: (workflow) => `non ha riavviato il workflow «${workflow}»`,
     already: (step) => `È già in corso, alla fase «${step}».`,
     event: (event) => `Evento: ${event}`,
+    /** Of this event. */
+    sentBy: (workflow, step) => `Attivato dal workflow «${workflow}», passando a «${step}»`,
+    sent: (event) => `Ha attivato «${event}»`,
     button: (button) => `Pulsante «${button}»`,
     forced: (workflow, from, to) => `ha forzato «${workflow}»: ${from} → ${to}`,
     reason: (reason) => `Motivo: ${reason}`,

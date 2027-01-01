@@ -5,14 +5,16 @@
 //! What leaves the CRM comes last, and is only asked for here: see [`calling`].
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
-use crm_guards::{Catalogue, Subject};
+use chrono::{DateTime, Days, NaiveDate, TimeDelta, Utc};
+use crm_guards::Catalogue;
 use crm_kernel::culture::Labels;
-use crm_kernel::records::RecordType;
-use crm_kernel::{Error, Reason as Common, Result, TenantTx, events};
+use crm_kernel::events::{self, Sent};
+use crm_kernel::records::{EXTENDED, RecordType};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx};
 use crm_presets::{Composed, Fill, Part, Row, Since};
-use crm_services::{Field, Inputs, Offer};
+use crm_services::{Asks, Field, Inputs, Offer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::types::Json;
@@ -20,16 +22,18 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::Reason;
+use crate::automations::{self, Launched};
 use crate::calling::{self, Asked};
 use crate::composing::{self, Origin, Piece, StepFact, Writer};
 use crate::counting;
 use crate::engine::Move;
-use crate::following::ADVANCING;
+use crate::following::{ADVANCING, By, is_archived};
 use crate::model::{Action, Definition, Moment, Step, copied};
 use crate::objects::RECORDS_MADE;
+use crate::origin::Known;
 use crate::reason::Failed;
-use crate::sources::{At, place};
-use crate::store::changing;
+use crate::sending::{self, EventSent, Sender};
+use crate::sources::{At, Place, information, place};
 
 /// A record, by its type and its id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,7 +72,12 @@ pub type AllMade = BTreeMap<String, Uuid>;
 /// A record that goes to another step, or starts.
 pub struct Going<'a> {
     pub catalogue: &'a Catalogue,
+    /// Where it is noted: the record in the workflow, or the run of an automation.
     pub instance: Uuid,
+    /// Key of the module of the workflow or of the automation.
+    pub module: &'a str,
+    /// Which one it is, for what it starts.
+    pub sender: Sender,
     pub object: &'a str,
     pub record: Uuid,
     pub definition: &'a Definition,
@@ -78,6 +87,8 @@ pub struct Going<'a> {
     pub at: DateTime<Utc>,
     /// What the event was about. Nothing for a button.
     pub about: &'a [Named],
+    /// The event of the tenant that the record started with.
+    pub sent: Option<&'a Sent>,
 }
 
 /// Does all that the engine asks, in order. The record is at its new step already, and
@@ -111,16 +122,12 @@ impl Going<'_> {
         }
         // In the same order otherwise: outside services are given what the others did.
         actions.sort_by_key(|(.., action)| action.leaves_to().is_some());
-        let (mut added, mut calls) = (Vec::new(), Vec::new());
+        let (mut added, mut sent_events, mut calls) = (Vec::new(), Vec::new(), Vec::new());
         for (step, moment, rank, action) in actions {
-            if let Some(key) = &action.guard {
-                let ctx = tx.context().clone();
-                let subject = Subject::Saved(self.record);
-                if !crm_guards::is_met(tx, &ctx, key, self.object, subject, None).await? {
-                    // What it made another time is not from now.
-                    made.remove(&action.key);
-                    continue;
-                }
+            if !self.meets(tx, action.guard.as_deref()).await? {
+                // What it made another time is not from now.
+                made.remove(&action.key);
+                continue;
             }
             let mut context = Doing {
                 step,
@@ -133,6 +140,14 @@ impl Going<'_> {
             let done = self.one(tx, &mut context, made).await;
             let id = match done {
                 Ok(Done::Here(id)) => id,
+                Ok(Done::Launched(_)) => continue,
+                Ok(Done::Wait(_)) => {
+                    return Err(Error::Internal("a step does not wait".to_owned()));
+                }
+                Ok(Done::Sent(event)) => {
+                    sent_events.push(event);
+                    continue;
+                }
                 Ok(Done::Asked(values)) => {
                     calls.push(Asked {
                         step,
@@ -153,6 +168,16 @@ impl Going<'_> {
             }
         }
         calling::ask(tx, self, calls).await?;
+        if !sent_events.is_empty() {
+            sqlx::query(
+                "UPDATE workflows.instances
+                 SET last = last || jsonb_build_object('sent_events', $2::jsonb) WHERE id = $1",
+            )
+            .bind(self.instance)
+            .bind(Json(&sent_events))
+            .execute(tx.conn())
+            .await?;
+        }
         if added.is_empty() {
             return Ok(());
         }
@@ -173,9 +198,24 @@ impl Going<'_> {
         events::record_about(tx, RECORDS_MADE, self.instance, &about).await
     }
 
+    async fn meets(&self, tx: &mut TenantTx, guard: Option<&str>) -> Result<bool> {
+        let ctx = tx.context().clone();
+        let known = Known {
+            object: self.object,
+            record: self.record,
+            sent: self.sent,
+        };
+        known.meets(tx, &ctx, self.catalogue, guard).await
+    }
+
     /// Calls the service, unless it leaves the CRM: then only what it is given is known,
     /// and right.
-    async fn one(&self, tx: &mut TenantTx, doing: &mut Doing<'_>, made: &AllMade) -> Result<Done> {
+    pub async fn one(
+        &self,
+        tx: &mut TenantTx,
+        doing: &mut Doing<'_>,
+        made: &AllMade,
+    ) -> Result<Done> {
         let action = doing.action;
         let service = crm_services::find(tx, &action.service).await?;
         let service = doing.service.insert(service);
@@ -205,12 +245,29 @@ impl Going<'_> {
             };
             values.entry(key.clone()).or_insert(value);
         }
-        let call = service.prepare(tx, &action.context, &values).await?;
+        let mut call = service.prepare(tx, &action.context, &values).await?;
+        if action.sends().is_some() {
+            call = call.by(self.module);
+        }
+        match call.asks() {
+            Some(Asks::Wait(time)) => return Ok(Done::Wait(*time)),
+            Some(Asks::Start { automation, record }) => {
+                let by = By::Launch(self.sender.clone());
+                let started =
+                    automations::launch(tx, self.catalogue, automation, *record, by).await?;
+                return Ok(Done::Launched(started));
+            }
+            None => {}
+        }
         if !call.undoable() {
             return Ok(Done::Asked(values));
         }
         let found = call.run(tx).await?;
-        let id = found.first().and_then(|found| found.get("record"));
+        let found = found.into_iter().next().unwrap_or_default();
+        if let Some(event) = sending::sent(tx, action, &found).await? {
+            return Ok(Done::Sent(event));
+        }
+        let id = found.get("record");
         Ok(Done::Here(id.and_then(|id| id.parse().ok())))
     }
 
@@ -232,30 +289,29 @@ impl Going<'_> {
                 let day = from.checked_add_signed(TimeDelta::days((*days).into()));
                 day.map(|day| day.date_naive().to_string().into())
             }
+            Fill::DaysAfter { days, source } => {
+                let from = self.copy(tx, source, made).await?;
+                // A moment starts with its day.
+                let from = from.as_ref().and_then(|from| from.as_str()?.get(..10));
+                let from: Option<NaiveDate> = from.and_then(|from| from.parse().ok());
+                let day = from.and_then(|day| day.checked_add_days(Days::new((*days).into())));
+                day.map(|day| day.to_string().into())
+            }
             Fill::Link { source } => {
-                let there = self.there(tx, source, made).await?;
+                let there = match self.there(tx, source, made).await? {
+                    // Nothing can lead to an archived record, and whoever set this could
+                    // not know that the one of the click would be.
+                    Some((object, id)) if self.is_gone(tx, source, &object, id).await? => None,
+                    there => there,
+                };
                 there.map(|(_, id)| id.to_string().into())
             }
-            Fill::Copy { source } => {
-                let Some((place, key)) = copied(source) else {
-                    return Ok(None);
-                };
-                match self.there(tx, place, made).await? {
-                    Some((object, id)) => {
-                        let row = self.read(tx, &object, id).await?;
-                        row.and_then(|row| row.value(key).cloned())
-                    }
-                    None => None,
-                }
-            }
+            Fill::Copy { source } => self.copy(tx, source, made).await?,
             Fill::Text { text } => self.text(tx, (step, moment), text, made).await?,
             Fill::Cases { cases, otherwise } => {
-                let ctx = tx.context().clone();
                 let mut chosen = otherwise;
                 for case in cases {
-                    let subject = Subject::Saved(self.record);
-                    let met = crm_guards::is_met(tx, &ctx, &case.guard, self.object, subject, None);
-                    if met.await? {
+                    if self.meets(tx, Some(&case.guard)).await? {
                         chosen = &case.text;
                         break;
                     }
@@ -263,6 +319,47 @@ impl Going<'_> {
                 self.text(tx, (step, moment), chosen, made).await?
             }
         })
+    }
+
+    /// What a source has now.
+    async fn copy(&self, tx: &mut TenantTx, source: &str, made: &AllMade) -> Result<Option<Value>> {
+        match copied(source) {
+            Some((place, key)) => Ok(self
+                .told(tx, place, key, made)
+                .await?
+                .map(|(value, _)| value)),
+            None => Ok(None),
+        }
+    }
+
+    /// What a place says in one of its fields, with the place.
+    async fn told<'a>(
+        &'a self,
+        tx: &mut TenantTx,
+        place: &'a str,
+        key: &str,
+        made: &AllMade,
+    ) -> Result<Option<(Value, Place<'a>)>> {
+        let Some(found) = self.place(place) else {
+            return Ok(None);
+        };
+        if let At::Started(event) = found.at {
+            let sent = self.sent.filter(|sent| sent.key == event);
+            let value = key.strip_prefix(EXTENDED).and_then(|key| {
+                let key = key.strip_prefix('.')?;
+                sent?.values.get(key).cloned()
+            });
+            return Ok(value.map(|value| (value, found)));
+        }
+        let Some((object, id)) = self.there(tx, place, made).await? else {
+            return Ok(None);
+        };
+        let row = self.read(tx, &object, id).await?;
+        Ok(row.and_then(|row| Some((row.value(key)?.clone(), found))))
+    }
+
+    fn place<'a>(&'a self, key: &'a str) -> Option<Place<'a>> {
+        place(self.catalogue, self.object, self.definition, key)
     }
 
     /// When the record entered the step of an action.
@@ -301,16 +398,16 @@ impl Going<'_> {
                     };
                     Some(writer.day(when.date_naive(), hole.look))
                 }
-                Some(Origin::Field(place, key)) => match self.there(tx, place, made).await? {
-                    Some((object, id)) => {
-                        let row = self.read(tx, &object, id).await?;
-                        match row.zip(changing(self.catalogue, &object, key)) {
-                            Some((row, field)) => writer.field(tx, &row, field, hole.look).await?,
-                            None => None,
-                        }
+                Some(Origin::Field(place, key)) => {
+                    let told = self.told(tx, place, key, made).await?;
+                    let told = told.and_then(|(value, place)| {
+                        Some((value, information(self.catalogue, &place, key)?))
+                    });
+                    match told {
+                        Some((value, field)) => writer.value(tx, &value, field, hole.look).await?,
+                        None => None,
                     }
-                    None => None,
-                },
+                }
             };
             pieces.push(Writer::piece(hole, value));
         }
@@ -324,7 +421,7 @@ impl Going<'_> {
         key: &str,
         made: &AllMade,
     ) -> Result<Option<(String, Uuid)>> {
-        let Some(found) = place(self.catalogue, self.object, self.definition, key) else {
+        let Some(found) = self.place(key) else {
             return Ok(None);
         };
         let id = match found.at {
@@ -340,8 +437,24 @@ impl Going<'_> {
                     .find(|one| one.object == found.object)
                     .map(|one| one.id)
             }
+            At::Origin(object) => {
+                let from = self.sent.and_then(|sent| sent.record.as_ref());
+                from.filter(|(from, _)| from == object).map(|(_, id)| *id)
+            }
+            At::Started(_) => None,
         };
         Ok(id.map(|id| (found.object.to_owned(), id)))
+    }
+
+    /// Whether it is the record that sent the event, archived since.
+    async fn is_gone(&self, tx: &mut TenantTx, key: &str, object: &str, id: Uuid) -> Result<bool> {
+        let origin = self
+            .place(key)
+            .is_some_and(|place| matches!(place.at, At::Origin(_)));
+        let Some(record) = self.catalogue.record(object).ok().filter(|_| origin) else {
+            return Ok(false);
+        };
+        Ok(is_archived(tx, self.catalogue, record, id).await? != Some(false))
     }
 
     async fn read(&self, tx: &mut TenantTx, object: &str, id: Uuid) -> Result<Option<Row>> {
@@ -355,43 +468,17 @@ impl Going<'_> {
     /// Why an action could not be done, for people. What is not a refusal stays as it
     /// is, and so does what will go through in a moment.
     fn explained(&self, error: Error, doing: Doing<'_>) -> Error {
-        let cause = match error.reason() {
-            Some(reason) => Some(Value::Object(reason.clone())),
-            None if matches!(error, Error::NotFound) => None,
-            None => return error,
-        };
-        let passing = [
-            Common::RecordsLocked,
-            Common::RecordsPaused,
-            Common::SettingsLocked,
-        ];
-        let mut passing = passing
-            .iter()
-            .filter_map(|reason| serde_json::to_value(reason).ok());
-        let is = |reason: Value| {
-            cause
-                .as_ref()
-                .is_some_and(|one| one["reason"] == reason["reason"])
-        };
-        if passing.any(is) {
+        let Some(Refused { cause, on }) = refused(&error, &doing.fields) else {
             return error;
-        }
+        };
         let Doing {
             step,
             moment,
             rank,
             action,
             service,
-            fields,
+            ..
         } = doing;
-        let field = error.field().and_then(|at| {
-            let at = at.strip_prefix("inputs.")?;
-            let of = |field: &&Field| {
-                let rest = at.strip_prefix(field.key.as_str());
-                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
-            };
-            fields.iter().find(of).map(|field| field.labels.clone())
-        });
         let record = action
             .object()
             .and_then(|name| self.catalogue.record(name).ok());
@@ -413,26 +500,72 @@ impl Going<'_> {
             creates: action.makes().is_some(),
             object: record.map(|record| record.object.names.into()),
             name: (!name.is_empty()).then(|| name.join(" ")),
-            on: field,
+            on,
             cause,
         })))
     }
 }
 
 /// What came of an action.
-enum Done {
+pub enum Done {
     /// With the id of the record that it worked on.
     Here(Option<Uuid>),
+    Sent(EventSent),
+    Launched(Launched),
+    /// Nothing more until this time is over.
+    Wait(Duration),
     /// It calls an outside service with these values, once the passage is saved.
     Asked(Inputs),
 }
 
 /// An action being done.
-struct Doing<'a> {
-    step: &'a Step,
-    moment: Moment,
-    rank: usize,
-    action: &'a Action,
-    service: Option<Offer>,
-    fields: Vec<Field>,
+pub struct Doing<'a> {
+    pub step: &'a Step,
+    pub moment: Moment,
+    pub rank: usize,
+    pub action: &'a Action,
+    pub service: Option<Offer>,
+    pub fields: Vec<Field>,
+}
+
+/// Why something could not be done, for people.
+pub struct Refused {
+    /// As the service tells it. None if it only says that something is not there.
+    pub cause: Option<Value>,
+    /// The field that is refused.
+    pub on: Option<Labels>,
+}
+
+/// None for what is not a refusal, and for what will go through in a moment.
+pub fn refused(error: &Error, fields: &[Field]) -> Option<Refused> {
+    let cause = match error.reason() {
+        Some(reason) => Some(Value::Object(reason.clone())),
+        None if matches!(error, Error::NotFound) => None,
+        None => return None,
+    };
+    let passing = [
+        Common::RecordsLocked,
+        Common::RecordsPaused,
+        Common::SettingsLocked,
+    ];
+    let mut passing = passing
+        .iter()
+        .filter_map(|reason| serde_json::to_value(reason).ok());
+    let is = |reason: Value| {
+        cause
+            .as_ref()
+            .is_some_and(|one| one["reason"] == reason["reason"])
+    };
+    if passing.any(is) {
+        return None;
+    }
+    let on = error.field().and_then(|at| {
+        let at = at.strip_prefix("inputs.")?;
+        let of = |field: &&Field| {
+            let rest = at.strip_prefix(field.key.as_str());
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+        };
+        fields.iter().find(of).map(|field| field.labels.clone())
+    });
+    Some(Refused { cause, on })
 }

@@ -18,6 +18,10 @@ export function textOf(reason: Reason): string | null {
     const why = reason.cause && textOf(reason.cause as unknown as Reason);
     return t.reasons.action_failed({ ...reason, why: why || t.failures.invalid });
   }
+  if (reason.reason === "box_failed") {
+    const why = reason.cause && textOf(reason.cause as unknown as Reason);
+    return t.reasons.box_failed({ ...reason, why: why || t.failures.invalid });
+  }
   if (typeof text === "function") return (text as (details: Reason) => string)(reason);
   return typeof text === "string" ? text : null;
 }

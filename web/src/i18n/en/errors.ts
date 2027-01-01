@@ -75,6 +75,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `the form “${named(use.form)}”`;
   if ("fill" in use) return `the filling of “${named(use.fill)}”`;
   if ("workflow" in use) return `the workflow “${named(use.workflow)}”`;
+  if ("automation" in use) return `the automation “${named(use.automation)}”`;
   if ("date_rule" in use) return `the date “${named(use.date_rule)}” of an event`;
   return `the widget “${named(use.widget)}”`;
 }
@@ -93,7 +94,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Between ${number(min)} and ${number(max)}.`,
   record_changed: "Someone else edited this record in the meantime.",
   list_changed: "The list changed in the meantime. Start again.",
-  chain_too_long: ({ max }) => `Too many reactions in a row: ${number(max)} at most.`,
+  chain_too_long: ({ max }) =>
+    `Too many reactions in a row: ${number(max)} at most. Check that no workflows keep starting one another.`,
   missing_permission: ({ permission }) =>
     // Those about the objects of a company have no name here.
     permission in permissions
@@ -491,6 +493,18 @@ export const reasons: ReasonTexts = {
   service_unreadable: "The service sends an answer that these settings cannot read.",
   service_too_many_calls: "Too many calls to services in a short time. Wait a minute.",
 
+  automation_key_taken: ({ key, name }) =>
+    `The key “${key}” is already that of the automation “${named(name)}” of this module.`,
+  automation_exists: ({ name }) => `This module already has an automation “${name}”.`,
+  automation_changed: ({ by }) => `${by ?? "Someone"} has just changed this automation`,
+  box_missing: "Add at least one box.",
+  box_key_taken: ({ key }) => `The key “${key}” is already that of another box.`,
+  no_such_box: "Choose the box to go to.",
+  box_out_of_reach: "No arrow leads to this box. Link it to another one, or delete it.",
+  return_without_limit: "This arrow goes back. Choose how many times at most, and what comes next.",
+  exit_returns: "This leads back again without end. Choose a box that does not come back.",
+  box_done_after: ({ rank }) => `This value comes from box ${rank}, which is always done after this one.`,
+
   workflow_key_taken: ({ key, name }) =>
     `The key “${key}” is already that of the workflow “${named(name)}” of this module.`,
   workflow_exists: ({ name }) => `This module already has a workflow “${name}”.`,
@@ -534,6 +548,12 @@ export const reasons: ReasonTexts = {
   unknown_source: "This value comes from something that does not exist here. Choose another one.",
   unsuited_source: "This source does not suit this field.",
   unsuited_look: "This format does not go with this information.",
+  follows_several: ({ link, instead }) =>
+    `“${named(link)}” can lead to several records: nothing would tell which one to follow. ` +
+    (instead.length > 0
+      ? `Choose ${enumeration(instead.map((one) => `“${named(one)}”`))} instead, which leads to a single one.`
+      : "Add a “Link” field to a single record to this type of record, then choose it."),
+  follows_another: "This link leads to another type of record than the one to follow.",
   no_fixed_record: "A setting never names a given record or person. Choose where it comes from.",
   too_many_days: ({ max }) => `${number(max)} days at most.`,
   action_failed: (details) =>
@@ -545,8 +565,25 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Field “${field}”: ${why}`,
       nothingKept: "Nothing was saved.",
     }),
-  workflow_loop: ({ to }) =>
-    `The workflow keeps starting itself again: it was stopped before going back to the step “${named(to)}”. Add a condition to its start or to its actions.`,
+  only_in_automations: "Only an automation can wait. In a workflow, use the delay of an arrow.",
+  unknown_automation: "This automation no longer exists. Choose another one.",
+  automation_loop: ({ automation, with: others }) =>
+    others.length > 0
+      ? `The automation “${named(automation)}” and ${enumeration(others.map((one) => `“${named(one)}”`))} keep starting one another: it was stopped before starting again. Add a condition to the start of one of them.`
+      : `The automation “${named(automation)}” keeps starting itself again: it was stopped before starting again. Add a condition to its start.`,
+  box_failed: ({ service, on, why }) =>
+    [
+      `“${named(service)}” failed.`,
+      on ? `Field “${named(on)}”: ${why}` : why,
+      "Nothing is planned for that: the automation stopped there.",
+    ].join(" "),
+  service_result_unknown: "The CRM stopped or got no answer during the call: nobody knows whether the service acted. Check with the service.",
+  run_ended: "This automation is no longer in progress.",
+  run_archived: "The record is archived: the automation stopped.",
+  workflow_loop: ({ to, with: others = [] }) =>
+    others.length > 0
+      ? `This workflow and ${enumeration(others.map((one) => `“${named(one)}”`))} keep starting one another: it was stopped before going back to the step “${named(to)}”. Add a condition to the start or to the actions of one of them.`
+      : `The workflow keeps starting itself again: it was stopped before going back to the step “${named(to)}”. Add a condition to its start or to its actions.`,
 
   preset_exists: ({ name }) => `The preset “${name}” already exists for this object.`,
   unknown_preset_object: "This object cannot have presets.",

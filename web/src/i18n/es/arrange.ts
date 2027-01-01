@@ -54,7 +54,7 @@ const arrange: Texts["arrange"] = {
   section: "Sección",
   unnamed: "Sección sin nombre",
   name: "Nombre",
-  nameHelp: "El nombre no se ve en la ficha.",
+  nameHelp: "Se ve encima de la sección. Sin nombre, no se ve nada.",
   arrangement: "Disposición",
   content: "Contenido",
   arrangements: { left: "Desde la izquierda", top: "Desde arriba", tabs: "En pestañas" },

@@ -110,7 +110,7 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   await typed(page, "Remplissent").selectOption("Est clôturé");
   await expect(
     steps(page).getByRole("button", {
-      name: /une fois les fiches prêtes \(Ticket : toutes « Est clôturé »\)/,
+      name: /une fois les fiches prêtes \(Ticket\s: toutes «\sEst clôturé\s»\)/,
     }),
   ).toBeVisible();
 

@@ -86,6 +86,14 @@ pub enum Reason {
     UnsuitedSource,
     /// The information cannot be written this way: a name has no long date.
     UnsuitedLook,
+    /// The link can lead to several records: none of them could be chosen.
+    FollowsSeveral {
+        link: Labels,
+        /// Those that lead to a single one of the right type.
+        instead: Vec<Labels>,
+    },
+    /// The link leads to another type of record than the one that follows the workflow.
+    FollowsAnother,
     /// Settings never name one record, nor one person: another environment may not have
     /// it.
     NoFixedRecord,
@@ -98,6 +106,68 @@ pub enum Reason {
     WorkflowLoop {
         /// The step that it goes to each time.
         to: Labels,
+        /// The other workflows that have it start again, in order. None if it does so
+        /// alone.
+        with: Vec<Labels>,
+    },
+    /// The automation to start is not there.
+    UnknownAutomation,
+    /// Only an automation can wait: a step has its own delays.
+    OnlyInAutomations,
+    /// The automation has itself start again without end.
+    AutomationLoop {
+        /// Its name: a box that starts it tells this too.
+        automation: Labels,
+        /// What else has it start again, workflows and automations, in order. None if it
+        /// does so alone.
+        with: Vec<Labels>,
+    },
+    /// A box failed, and the automation says nothing of what comes next.
+    BoxFailed {
+        service: Labels,
+        /// The field that is refused.
+        on: Option<Labels>,
+        /// Why, as the service tells it. None if nothing can be told of it.
+        cause: Option<Value>,
+    },
+    /// The program stopped while the service was called: nobody knows whether it went
+    /// through.
+    ServiceResultUnknown,
+    /// The automation is no longer in progress.
+    RunEnded,
+    /// The record was archived meanwhile.
+    RunArchived,
+    /// Another automation of the module has this key.
+    AutomationKeyTaken {
+        key: String,
+        name: Labels,
+    },
+    /// Another automation of the module has this name.
+    AutomationExists {
+        name: String,
+    },
+    /// Someone saved the automation since it was read.
+    AutomationChanged {
+        by: Option<String>,
+    },
+    /// The automation does nothing.
+    BoxMissing,
+    BoxKeyTaken {
+        key: String,
+    },
+    /// Leads to a box that is not there.
+    NoSuchBox,
+    /// Nothing leads to this box.
+    BoxOutOfReach,
+    /// Goes back to a box already done, without a number of times and what comes next.
+    ReturnWithoutLimit,
+    /// What comes after the last return goes back too, without end.
+    ExitReturns,
+    /// Uses the record that a box makes, but this one is never done after it.
+    BoxDoneAfter {
+        /// Rank of the box that makes it, from 1.
+        #[ts(type = "number")]
+        rank: usize,
     },
 }
 

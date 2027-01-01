@@ -35,14 +35,14 @@ struct Checker<'a> {
     count: usize,
 }
 
-/// `object` and `other` are types of record.
+/// `object` is a type of record or an event, and `other` a type of record.
 pub fn check(
     catalogue: &Catalogue,
     object: &str,
     other: Option<&str>,
     definition: &mut Group,
 ) -> Checked<()> {
-    if let Err(reason) = catalogue.record(object) {
+    if let Err(reason) = catalogue.knows(object) {
         return refuse("object", reason);
     }
     if let Some(Err(reason)) = other.map(|other| catalogue.record(other)) {

@@ -3,4 +3,4 @@
 /**
  * Something that a service has to know before it can tell its fields.
  */
-export type ServiceContext = "object" | "field";
+export type ServiceContext = "object" | "field" | "event" | "automation";

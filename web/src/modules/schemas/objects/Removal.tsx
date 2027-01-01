@@ -49,7 +49,7 @@ export function RemoveButton({ label = t.common.delete, ...props }: Props & { la
   const [asked, setAsked] = useState(false);
   return (
     <>
-      <Button onClick={() => setAsked(true)}>{label}</Button>
+      <Button danger onClick={() => setAsked(true)}>{label}</Button>
       {asked && <Removal {...props} onClose={() => setAsked(false)} />}
     </>
   );
@@ -102,7 +102,7 @@ function Removal({ what, name, to, onClose }: Props & { onClose: () => void }) {
       )}
       <ErrorNote error={remove.error} />
       <div className="row">
-        <Button primary idle={!data} busy={remove.isPending} onClick={() => remove.mutate()}>
+        <Button danger primary idle={!data} busy={remove.isPending} onClick={() => remove.mutate()}>
           {archived ? texts.erase : t.common.delete}
         </Button>
         <Button onClick={onClose}>{t.common.cancel}</Button>
@@ -113,11 +113,11 @@ function Removal({ what, name, to, onClose }: Props & { onClose: () => void }) {
 
 /** What goes with it, then what is no longer the same elsewhere, each kind on its line. */
 function Going({ changes }: { changes: SettingChange[] }) {
-  // The fields always go with their table.
-  const told = changes.filter(({ object, title }) => title && object !== "schema");
+  const told = changes.filter(({ title }) => title);
   const [removed, others] = [
     told.filter(({ action }) => action === "removed").slice(1),
-    told.filter(({ action }) => action !== "removed"),
+    // A field that stays is told with what it is about.
+    told.filter(({ action, object }) => action !== "removed" && object !== "schema"),
   ];
   return (
     <>

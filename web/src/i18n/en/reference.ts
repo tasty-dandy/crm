@@ -17,7 +17,6 @@ const reference: Texts["reference"] = {
   elsewhere: "Reference data is added and changed in a test environment, then applied in production with its module.",
 
   /** In the list of the records. */
-  stays: "records created or changed here do not go to production.",
   origin: "Origin",
   module: "Module",
   changedInTest: "Changed in test",

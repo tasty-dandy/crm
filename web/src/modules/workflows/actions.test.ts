@@ -64,7 +64,7 @@ const step = (id: number, more: Partial<DraftStep>): DraftStep => ({
 const draft: WorkflowDraft = {
   labels: { fr: "Installation" },
   multiple: false,
-  starts: [{ id: 0, event: "contact.account_added", change: null, guard: null }],
+  starts: [{ id: 0, event: "contact.account_added", change: null, guard: null, follows: {} }],
   steps: [
     step(0, { ways: [newWay([], { by: "button", to: 1 })] }),
     step(1, {
@@ -228,4 +228,15 @@ it("calls an outside service on no record", () => {
   const sms = "m_postal:send_sms";
   expect(called(sms, "account")).toEqual({ service: sms, context: {}, values: {} });
   expect([sms, CREATE, "crm:fill_field"].map(isOutside)).toEqual([true, false, false]);
+});
+
+it("sends an event from the record that follows the workflow", () => {
+  const target = "m_follow_up.event:installation_done";
+  const send = { ...create(0, "account"), ...called("crm:send_event", "account") };
+  expect(send.context).toEqual({ object: "account" });
+  expect(send.values).toEqual({ record: { mode: "link", source: "record" } });
+  expect(actionText(send, objects)).toBe("Déclencher « À choisir »");
+  const chosen = { ...send, context: { object: "account", event: target } };
+  const names = { [target]: { fr: "Installation terminée" } };
+  expect(actionText(chosen, objects, names)).toBe("Déclencher « Installation terminée »");
 });

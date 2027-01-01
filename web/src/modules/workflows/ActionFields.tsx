@@ -19,6 +19,7 @@ import { useLists } from "../schemas/queries.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import {
   CREATE,
+  datesOf,
   firstFill,
   FOLLOWED,
   isMissing,
@@ -29,6 +30,8 @@ import {
   modesOf,
   type Place,
   type Source,
+  SEND,
+  START,
   sourcesOf,
 } from "./actions.ts";
 import { Cases, type Guards } from "./Cases.tsx";
@@ -72,7 +75,9 @@ export function ActionFields({
   const texts = t.workflows;
   const title = useId();
   const [own] = useServiceFields(action.service, [action.context]);
-  const objects = [...new Set(places.map(({ object }) => object))];
+  const objects = [
+    ...new Set(places.filter(({ fields }) => !fields).map(({ object }) => object)),
+  ];
   const there = useServiceFields(CREATE, objects.map((object) => ({ object })));
   if (!own!.data || there.some(({ isPending }) => isPending)) {
     // Something it works on may be gone: the grid says it.
@@ -89,20 +94,26 @@ export function ActionFields({
     const { [key]: _, ...others } = action.values;
     onChange(fill ? { ...others, [key]: fill } : others);
   };
-  // Nobody chooses the record that follows the workflow.
+  // Nobody chooses the record that follows the workflow, but for an automation to start.
   const shown = own!.data.filter(({ key }) => {
     const fill = action.values[key];
     return !(
-      action.service !== CREATE &&
+      ![CREATE, START].includes(action.service) &&
       key === "record" &&
       fill?.mode === "link" &&
       fill.source === FOLLOWED
     );
   });
+  const sends = service === SEND;
+  const empty = () => {
+    if (sends) return t.buttons.leftEmpty;
+    return isOutside(service) ? texts.leftOut : texts.leftEmpty;
+  };
   const missing = shown.filter((field) => isMissing(field, action.values[field.key]));
   return (
     <section className="card stack" aria-labelledby={title}>
-      <h2 id={title}>{texts.fieldsTitle}</h2>
+      <h2 id={title}>{sends ? t.buttons.values : texts.fieldsTitle}</h2>
+      {sends && <p className="muted">{shown.length > 0 ? texts.sending.record : texts.sending.noFields}</p>}
       {missing.length > 0 && !readOnly && (
         <p className="error">{texts.missing(missing.map(({ labels }) => named(labels)))}</p>
       )}
@@ -115,12 +126,13 @@ export function ActionFields({
             moment={moment}
             places={places}
             sources={sourcesOf(field, places, known)}
+            dates={datesOf(field, places, known)}
             problem={problem(field.key)}
             partProblem={(part) => problem(field.key + part)}
             insertables={insertables}
             guards={guards}
             readOnly={readOnly}
-            empty={isOutside(service) ? texts.leftOut : texts.leftEmpty}
+            empty={empty()}
             trying={example && { example, step, into: { service, context, field: field.key } }}
             onChange={(fill) => set(field.key, fill)}
             onLeave={(path, rank) => onLeave(path, field.key, rank)}
@@ -135,9 +147,12 @@ export function ActionFields({
 interface FillProps {
   field: ServiceField;
   fill: PresetFill | undefined;
-  moment: WorkflowMoment;
+  /** `null` outside of the steps of a workflow. */
+  moment: WorkflowMoment | null;
   places: Place[];
   sources: Source[];
+  /** Those that a date can be counted from. */
+  dates: Source[];
   problem: string | null;
   /** Of a part of a text: « .text[1] ». */
   partProblem: (part: string) => string | null;
@@ -152,9 +167,9 @@ interface FillProps {
 }
 
 /** A field: where its value comes from, then this value. */
-function FieldFill({ field, fill, moment, places, sources, problem, onChange, ...others }: FillProps) {
+export function FieldFill({ field, fill, moment, places, sources, dates, problem, onChange, ...others }: FillProps) {
   const texts = t.workflows;
-  const mode: Mode = fill?.mode ?? "empty";
+  const mode: Mode = !fill ? "empty" : fill.mode === "days_after" ? "date" : fill.mode;
   const links = linksOf(field, places);
   const name = named(field.labels);
   const missing = isMissing(field, fill) ? t.reasons.required : null;
@@ -244,7 +259,7 @@ function FieldFill({ field, fill, moment, places, sources, problem, onChange, ..
             onChange={(source) => onChange({ mode: "copy", source })}
           />
         )}
-        {fill?.mode === "date" && (
+        {(fill?.mode === "date" || fill?.mode === "days_after") && (
           <div className="workflow-days">
             <TextInput
               label={texts.days}
@@ -256,13 +271,23 @@ function FieldFill({ field, fill, moment, places, sources, problem, onChange, ..
             />
             <Select
               label={texts.daysAfter}
-              value={fill.since}
-              options={[
-                { value: "entered", label: texts.daysSince.entered },
-                // It has not left it yet.
-                ...(moment === "exit" ? [{ value: "left", label: texts.daysSince.left }] : []),
-              ]}
-              onChange={(since) => onChange({ ...fill, since: since as typeof fill.since })}
+              value={fill.mode === "date" ? fill.since : fill.source}
+              options={withCurrent(
+                [
+                  { value: "entered", label: moment ? texts.daysSince.entered : t.automations.sinceDone },
+                  // It has not left it yet.
+                  ...(moment === "exit" ? [{ value: "left", label: texts.daysSince.left }] : []),
+                  ...dates.map(({ key, label, group }) => ({ value: key, label, group })),
+                ],
+                fill.mode === "date" ? fill.since : fill.source,
+              )}
+              onChange={(from) =>
+                onChange(
+                  from === "entered" || from === "left"
+                    ? { mode: "date", days: fill.days, since: from }
+                    : { mode: "days_after", days: fill.days, source: from },
+                )
+              }
             />
           </div>
         )}

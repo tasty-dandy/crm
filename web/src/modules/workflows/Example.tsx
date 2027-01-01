@@ -112,7 +112,7 @@ function Result({
   if (tried.error) return <span className="error">{messageOf(tried.error)}</span>;
   // It is told as the result will be.
   if (!tried.data) return <span className="muted">{t.common.loading}</span>;
-  const { case: rank, parts, refused } = tried.data;
+  const { case: rank, unsure, parts, refused } = tried.data;
   const unknown = parts.flatMap((part) => ("unknown" in part ? [part.unknown] : []));
   return (
     <span className={`lines ${tried.isPlaceholderData ? "stale" : ""}`}>
@@ -121,6 +121,7 @@ function Result({
           {rank === null ? texts.otherwise : texts.caseNumber(rank + 1)}
         </span>
       )}
+      {unsure.length > 0 && <span>{texts.unsure(unsure.map((one) => one + 1))}</span>}
       {parts.length === 0 ? (
         <span className="muted">{texts.empty}</span>
       ) : (

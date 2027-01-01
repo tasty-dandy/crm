@@ -95,6 +95,10 @@ impl Module for Widgets {
                 version: 5,
                 sql: include_str!("../migrations/0005_lists_on_pages.sql"),
             },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_section_names.sql"),
+            },
         ]
     }
 
@@ -128,6 +132,7 @@ impl Module for Widgets {
 
     fn upgrade_settings(&self, state: &mut SettingsState) {
         pages::upgrade(state);
+        layout::upgrade(state);
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {

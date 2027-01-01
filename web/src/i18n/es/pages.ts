@@ -85,7 +85,6 @@ const pages: Texts["pages"] = {
   arrange: {
     leavingLoses: "Se perderán sus cambios en la página.",
     changedBy: (name) => `${name ?? "Alguien"} acaba de cambiar esta página`,
-    nameHelp: "El nombre no se ve en la página.",
     directly: "Directamente en la página",
     emptySection: "Sección vacía: no se ve en la página.",
     emptyTab: "Pestaña vacía: no se ve en la página.",

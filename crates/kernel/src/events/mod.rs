@@ -24,9 +24,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::db::SystemTx;
-use crate::{Context, Result, TenantTx};
+use crate::{Context, Error, Reason, Result, TenantTx};
 
-pub use business::{BUSINESS, ModuleTold, SentEvent, SentField, is_sent, send};
+pub use business::{BUSINESS, ModuleTold, Sent, SentEvent, SentField, is_sent, send, sent};
 pub use catalogue::{
     BoxFuture, Catalogue, Column, EventType, ListKey, ObjectType, Part, Properties,
     PropertyColumns, names,
@@ -35,12 +35,12 @@ pub(crate) use catalogue::{Links, link_of};
 pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
-pub use history::{Change, Event, changes, history};
+pub use history::{Change, Event, Origin, changes, history, origins};
 pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};
 pub(crate) use looks::Looks;
 pub use occurrence::{Occurrence, Related};
-pub use reminders::{Due, Planned, cancel_reminder, depart, plan, remind, unplan};
+pub use reminders::{Due, Planned, cancel_reminder, depart, pause, plan, remind, unplan};
 
 /// Who does what no person asked for directly.
 pub(crate) const SYSTEM: &str = "system";
@@ -190,6 +190,21 @@ pub async fn follow(tx: &mut TenantTx, cause: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// This transaction goes on with what a listener began in another one, saved since: it is
+/// a reaction to the same event, with every right of the system. Without any, a chain
+/// starts here.
+pub async fn resume(tx: &mut TenantTx, listener: &str, cause: Option<Uuid>) -> Result<()> {
+    let actor = format!("{SYSTEM}:{listener}");
+    sqlx::query("SELECT set_config('app.actor', $1, true), set_config('app.cause_id', $2, true)")
+        .bind(&actor)
+        .bind(cause.map(|cause| cause.to_string()).unwrap_or_default())
+        .execute(tx.conn())
+        .await?;
+    let system = Context::unrestricted(tx.tenant_id(), actor);
+    tx.asked_by(system);
+    Ok(())
+}
+
 /// Whoever asks, while the system reads for them: see [`look`].
 #[must_use = "whoever asked would keep the rights of the system"]
 pub struct Looking(Context);
@@ -207,6 +222,29 @@ impl Looking {
     pub fn over(self, tx: &mut TenantTx) {
         tx.asked_by(self.0);
     }
+}
+
+/// Refuses to record one more event when the chain that leads here is as long as it can
+/// be: nothing would react to it. Whoever asks can say why at once.
+pub async fn check_chain(tx: &mut TenantTx) -> Result<()> {
+    let depth: Option<i32> =
+        sqlx::query_scalar("SELECT depth FROM kernel.events WHERE uid = kernel.current_cause()")
+            .fetch_optional(tx.conn())
+            .await?;
+    if depth.is_some_and(|depth| depth >= MAX_CHAIN) {
+        return Err(Error::conflict(Reason::ChainTooLong { max: MAX_CHAIN }));
+    }
+    Ok(())
+}
+
+/// Whether the settings are locked or being replaced: nothing begins meanwhile, and what
+/// began goes on later.
+pub async fn is_paused(tx: &mut TenantTx) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT batch IS NOT NULL OR update_id IS NOT NULL FROM kernel.settings_lock",
+    )
+    .fetch_one(tx.conn())
+    .await?)
 }
 
 /// What the events that led one to another to this transaction are about, the latest

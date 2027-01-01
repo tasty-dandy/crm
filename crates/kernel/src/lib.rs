@@ -18,6 +18,7 @@ mod migrate;
 mod module;
 mod outside;
 mod own;
+pub mod processes;
 mod reason;
 pub mod records;
 pub mod screens;

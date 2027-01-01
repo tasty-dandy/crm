@@ -2,13 +2,18 @@
 import type { Labels } from "./Labels";
 import type { WorkflowForced } from "./WorkflowForced";
 import type { WorkflowMoved } from "./WorkflowMoved";
+import type { WorkflowSender } from "./WorkflowSender";
 
 export type WorkflowTrigger = { "kind": "event", name: string, 
 /**
  * Of its type of object, then its own.
  */
-object: Labels, labels: Labels, } | { "kind": "button", labels: Labels, } | { "kind": "records", 
+object: Labels, labels: Labels, 
+/**
+ * The passage that sent it, if a workflow did.
+ */
+from?: WorkflowSender, } | { "kind": "button", labels: Labels, } | { "kind": "records", 
 /**
  * Of their type.
  */
-object: Labels, } | { "kind": "force" } & WorkflowForced | { "kind": "move" } & WorkflowMoved;
+object: Labels, } | { "kind": "force" } & WorkflowForced | { "kind": "move" } & WorkflowMoved | { "kind": "launch" } & WorkflowSender;
