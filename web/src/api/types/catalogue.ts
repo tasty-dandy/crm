@@ -18,6 +18,9 @@ export const PERMISSIONS = [
   "contacts.archive"
 ] as const;
 
+/** What the CRM adds to each message received. */
+export const MESSAGE_FIELDS: string[] = ["_event_id","_external_id","_external_id_full","_integrated_at","_sender","_contract_id","_contract_version","_method","_source"];
+
 export const TABLES = {
   "accounts": {
     "columns": {

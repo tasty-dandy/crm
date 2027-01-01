@@ -19,7 +19,8 @@
 //! `reading` for the files that it leads to.
 //!
 //! What uses a service tells it in [`Module::uses`], for a setting of the kind
-//! [`SERVICE`] whose key is its id: it is not deleted meanwhile.
+//! [`SERVICE`] whose key is its id: it is not deleted meanwhile. The same for a method, of
+//! the kind [`METHOD`]: it stays exposed.
 
 mod contract;
 mod document;
@@ -43,10 +44,14 @@ use uuid::Uuid;
 pub use contract::{Contract, Field, Kind, Method, Model, Shape, Wrap};
 pub use proof::Proof;
 pub use reason::{Reason, Refusal};
-pub use store::{Exposed, Marks, exposed};
+pub use store::{
+    Exposed, Marks, Methods, VERSION, exposed, in_every_language, methods, methods_in,
+};
 
 /// Kind of a service among the settings that others use.
 pub const SERVICE: &str = "webhook_service";
+/// The same for one of its exposed methods, within the id of its service.
+pub const METHOD: &str = "webhook_method";
 /// The same for a contract.
 pub const CONTRACT: &str = "webhook_contract";
 

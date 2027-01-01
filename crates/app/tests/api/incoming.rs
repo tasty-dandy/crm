@@ -191,7 +191,9 @@ async fn a_message_becomes_an_event(pool: PgPool) {
     let told = json!({ "service_id": made["id"], "sender": "boutique-paris",
         "contract_id": "boutique-paris", "contract_version": "v1",
         "method": "commande.creee", "error": null,
-        "identifying": false, "identifier_personal": false });
+        "identifying": false, "identifier_personal": false,
+        // No transaction does anything with it.
+        "processing": false, "processed": false });
     assert_eq!(shown["incoming"], told);
 
     // All that came, and what the CRM adds instead of what the sender wrote there.

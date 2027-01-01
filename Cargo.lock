@@ -636,6 +636,7 @@ dependencies = [
  "crm-schemas",
  "crm-scripts",
  "crm-services",
+ "crm-transactions",
  "crm-webhooks",
  "crm-widgets",
  "crm-workflows",
@@ -827,6 +828,25 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "sqlx",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "crm-transactions"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "crm-kernel",
+ "crm-linked",
+ "crm-records",
+ "crm-schemas",
+ "crm-scripts",
+ "crm-webhooks",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
  "ts-rs",
  "uuid",
 ]

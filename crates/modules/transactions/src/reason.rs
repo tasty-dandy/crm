@@ -1,0 +1,44 @@
+use crm_kernel::culture::Labels;
+use serde::Serialize;
+use ts_rs::TS;
+
+/// Why this module refuses something, besides [`crm_kernel::Reason`].
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[ts(export, rename = "TransactionReason")]
+pub enum Reason {
+    /// This method already has one, in this module or in another one.
+    TransactionExists {
+        /// Names of the module. None if it is no longer there.
+        module: Option<Labels>,
+    },
+    /// Someone saved it since it was read.
+    TransactionChanged {
+        by: Option<String>,
+    },
+    /// No service exposes this method.
+    TransactionMethod,
+    TransactionWithoutStep,
+    TransactionTooLong {
+        max: usize,
+    },
+    /// A step only writes in the tables of its module.
+    TransactionTable,
+    /// The rows of this table need a record: a step before has to make or find it.
+    TransactionParent {
+        object: Labels,
+    },
+    /// A key is made of fields of the table that have a single value.
+    TransactionKey,
+    /// The script of a step is badly written. `detail`: in the words of the engine, in
+    /// French.
+    TransactionScript {
+        line: Option<usize>,
+        column: Option<usize>,
+        detail: Option<String>,
+    },
+    /// The script reads something that it is not given, such as a step that comes later.
+    TransactionReads {
+        name: String,
+    },
+}

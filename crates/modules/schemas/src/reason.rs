@@ -27,6 +27,8 @@ pub enum ModuleUse {
     Workflow(Labels),
     Automation(Labels),
     DateRule(Labels),
+    /// Writes in one of its tables.
+    Transaction(Labels),
     Screen(Labels),
 }
 

@@ -22,6 +22,7 @@ mod incoming;
 mod journal;
 mod looks;
 mod occurrence;
+mod processing;
 mod reminders;
 
 use serde_json::{Value, json};
@@ -46,13 +47,14 @@ pub use identifiers::{
     methods_received,
 };
 pub use incoming::{
-    FIELDS, Fault, INCOMING, Identifying, IncomingError, Known, Message, Wrong, is_unreadable,
-    receive,
+    FIELDS, FIELDS as MESSAGE_FIELDS, Fault, INCOMING, Identifying, IncomingError, Known, Message,
+    StepFailure, Wrong, is_unreadable, receive,
 };
 pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};
 pub(crate) use looks::Looks;
 pub use occurrence::{Occurrence, Related};
+pub use processing::{Processing, Received};
 pub use reminders::{Due, Planned, cancel_reminder, depart, pause, plan, remind, unplan};
 
 /// Who does what no person asked for directly.

@@ -162,6 +162,36 @@ pub fn objects_in(state: &SettingsState) -> Vec<(String, String)> {
     named.collect()
 }
 
+/// A table that a module of the tenant has among some settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableIn {
+    /// Its full name: `m_sales.order`.
+    pub name: String,
+    /// Key of the module.
+    pub module: String,
+    /// Name in the schemas of the object that it is linked to, if it is.
+    pub object: Option<String>,
+}
+
+/// Its objects and its linked tables, even put aside.
+pub fn tables_in(state: &SettingsState) -> Vec<TableIn> {
+    let objects = rows(state, OBJECTS).iter().filter_map(|row| {
+        Some(TableIn {
+            name: table_of_object(row)?,
+            module: text(row, "module").to_owned(),
+            object: None,
+        })
+    });
+    let linked = rows(state, LINKED).iter().filter_map(|row| {
+        Some(TableIn {
+            name: table_of_linked(row)?,
+            module: text(row, "module").to_owned(),
+            object: Some(text(row, "object").to_owned()),
+        })
+    });
+    objects.chain(linked).collect()
+}
+
 /// The settings `before` without the objects and the tables that others with the
 /// same keys replace in `after`: they are not the same, and neither are their
 /// records. `None` if there are none.

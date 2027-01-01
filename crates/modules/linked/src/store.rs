@@ -18,7 +18,7 @@ pub struct Row {
 
 /// A linked table, with what its object says of its records.
 pub struct Place {
-    table: &'static Table,
+    pub table: &'static Table,
     /// Who may see and change the records, and what tells that one changed.
     pub assignment: &'static Assignment,
 }
@@ -102,8 +102,9 @@ pub async fn all(
     Ok(rows.collect())
 }
 
-/// What happens to a row is told of its record.
-async fn tell(tx: &mut TenantTx, place: &Place, record: Uuid) -> Result<()> {
+/// What happens to a row is told of its record. Once is enough for all that a transaction
+/// does to its rows.
+pub async fn tell(tx: &mut TenantTx, place: &Place, record: Uuid) -> Result<()> {
     events::record(tx, place.assignment.changed, record).await
 }
 
@@ -113,10 +114,22 @@ pub async fn add(
     record: Uuid,
     extended: &Map<String, Value>,
 ) -> Result<Row> {
+    let id = Uuid::now_v7();
+    let extended = put(tx, place, (record, id), extended).await?;
+    tell(tx, place, record).await?;
+    Ok(Row { id, extended })
+}
+
+/// Adds a row with this id, made by [`Uuid::now_v7`], without telling it: see [`tell`].
+pub async fn put(
+    tx: &mut TenantTx,
+    place: &Place,
+    (record, id): (Uuid, Uuid),
+    extended: &Map<String, Value>,
+) -> Result<Map<String, Value>> {
     let table = place.table;
     let definition = table.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), extended, &Map::new())?;
-    let id = Uuid::now_v7();
     sqlx::query(AssertSqlSafe(format!(
         "INSERT INTO {} (id, {OWNER}) VALUES ($1, $2)",
         table.name
@@ -128,16 +141,45 @@ pub async fn add(
     table
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
-    tell(tx, place, record).await?;
-    Ok(Row { id, extended })
+    Ok(extended)
 }
 
 pub async fn update(
     tx: &mut TenantTx,
     place: &Place,
-    (record, id): (Uuid, Uuid),
+    row: (Uuid, Uuid),
     extended: &Map<String, Value>,
 ) -> Result<Row> {
+    let (extended, changed) = replace(tx, place, row, |_| extended.clone()).await?;
+    let (record, id) = row;
+    if changed {
+        tell(tx, place, record).await?;
+    }
+    Ok(Row { id, extended })
+}
+
+/// Changes these fields of a row, without telling it: see [`tell`]. Returns whether
+/// anything did.
+pub async fn change(
+    tx: &mut TenantTx,
+    place: &Place,
+    row: (Uuid, Uuid),
+    values: &Map<String, Value>,
+) -> Result<bool> {
+    let over = |mut current: Map<String, Value>| {
+        current.extend(values.clone());
+        current
+    };
+    Ok(replace(tx, place, row, over).await?.1)
+}
+
+/// `input` gives all its values, from those that it has.
+async fn replace(
+    tx: &mut TenantTx,
+    place: &Place,
+    (record, id): (Uuid, Uuid),
+    input: impl FnOnce(Map<String, Value>) -> Map<String, Value>,
+) -> Result<(Map<String, Value>, bool)> {
     let table = place.table;
     let known = sqlx::query(AssertSqlSafe(format!(
         "SELECT FROM {} WHERE id = $1 AND {OWNER} = $2 FOR UPDATE",
@@ -150,15 +192,15 @@ pub async fn update(
     known.ok_or(Error::NotFound)?;
     let definition = table.definition(tx).await?;
     let current = table.read(tx, id, definition.as_ref()).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), extended, &current)?;
+    let input = input(current.clone());
+    let extended = crm_schemas::validate(definition.as_ref(), &input, &current)?;
     if extended == current {
-        return Ok(Row { id, extended });
+        return Ok((extended, false));
     }
     table
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
-    tell(tx, place, record).await?;
-    Ok(Row { id, extended })
+    Ok((extended, true))
 }
 
 pub async fn remove(tx: &mut TenantTx, place: &Place, (record, id): (Uuid, Uuid)) -> Result<()> {

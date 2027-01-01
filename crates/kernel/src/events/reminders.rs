@@ -180,6 +180,15 @@ pub(super) async fn is_paused(tx: &mut TenantTx) -> Result<bool> {
     )
 }
 
+/// The same, or someone is changing the settings of this copy: its records are locked.
+pub(super) async fn is_changing(tx: &mut TenantTx) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT batch IS NOT NULL OR update_id IS NOT NULL FROM kernel.settings_lock",
+    )
+    .fetch_one(tx.conn())
+    .await?)
+}
+
 /// Records the event of the oldest reminder due. Returns whether there was one.
 pub(super) async fn fire_next(tx: &mut TenantTx) -> Result<bool> {
     // One at a time, or two programs could swap those of a same object.

@@ -63,4 +63,8 @@ handling: Handling | null,
 /**
  * For a message that another program sent.
  */
-incoming: IncomingTold | null, };
+incoming: IncomingTold | null, 
+/**
+ * Name of the record that the error of this message is about.
+ */
+stuck_on: Title | null, };

@@ -13,6 +13,8 @@ use axum::Router;
 use crm_kernel::{Db, Migration, Module};
 use crm_schemas::Table;
 
+pub use store::{Place, change, check_open, find, put, tell};
+
 pub struct Linked {
     /// Those of the program that tenants can extend.
     pub tables: &'static [Table],
