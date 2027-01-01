@@ -374,6 +374,7 @@ impl Automation {
             fields: Vec::new(),
             actions: vec![one.action()],
             exit_actions: Vec::new(),
+            timed_actions: Vec::new(),
             transitions: one
                 .next()
                 .map(|to| Transition {
@@ -406,6 +407,7 @@ impl Box {
             service: self.service.clone(),
             context: self.context.clone(),
             guard: None,
+            after: None,
             values: self.values.clone(),
         }
     }

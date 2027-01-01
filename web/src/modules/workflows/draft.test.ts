@@ -10,6 +10,7 @@ import {
   type DraftRecords,
   draftOf,
   eventLike,
+  inTime,
   movedAction,
   movedCase,
   newAction,
@@ -59,6 +60,32 @@ const draft = draftOf({ labels: { fr: "Installation" }, definition });
 describe("a workflow that is being set", () => {
   it("is sent as it was read", () => {
     expect(definitionOf(draft)).toEqual(definition);
+  });
+
+  it("does what comes later in the order of time, and sends it as it was added", () => {
+    const set = structuredClone(definition);
+    const action = set.steps[0]!.exit_actions![0]!;
+    const later = (key: string, amount: number, unit: "hour" | "day") => ({
+      ...action,
+      key,
+      after: { amount, unit },
+    });
+    set.steps[0]!.timed_actions = [later("a", 2, "day"), later("b", 3, "hour"), later("c", 48, "hour")];
+    const draft = draftOf({ labels: {}, definition: set });
+    expect(definitionOf(draft)).toEqual(set);
+    const actions = draft.steps[0]!.actions.during;
+    expect(inTime(actions).map(({ key }) => key)).toEqual(["b", "a", "c"]);
+    // Only those of a same time change places.
+    expect(movedAction(actions, 0, -1)).toBe(actions);
+    expect(movedAction(actions, 0, 1).map(({ key }) => key)).toEqual(["c", "b", "a"]);
+    expect(subjectOf("definition.steps[0].timed_actions[1].after.amount", draft)).toEqual({
+      type: "action",
+      step: 0,
+      moment: "during",
+      action: 1,
+    });
+    actions[0]!.after = { amount: 1.5, unit: "day" };
+    expect(definitionOf(draft).steps[0]!.timed_actions![0]!.after).toEqual({ amount: null, unit: "day" });
   });
 
   it("keeps what a button asks and who it is for, the question only while it asks", () => {

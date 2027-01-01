@@ -48,6 +48,10 @@ const coming: Texts["coming"] = {
     because: (amount, unit, step) => `La ficha lleva ${time(amount, unit)} en la etapa «${step}»`,
     goesTo: (step) => `Paso a «${step}»`,
   },
+  timed: {
+    any: "Acción programada de una etapa",
+    title: (workflow) => `Acción programada del workflow «${workflow}»`,
+  },
   waits: {
     started: (amount, unit, service) => `${time(amount, unit)} después del inicio de «${service}»`,
     succeeded: (amount, unit, service) => `${time(amount, unit)} después de «${service}»`,

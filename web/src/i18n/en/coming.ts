@@ -48,6 +48,10 @@ const coming: Texts["coming"] = {
     because: (amount, unit, step) => `The record stayed ${time(amount, unit)} at the step “${step}”`,
     goesTo: (step) => `On to “${step}”`,
   },
+  timed: {
+    any: "Scheduled action of a step",
+    title: (workflow) => `Scheduled action of the workflow “${workflow}”`,
+  },
   waits: {
     started: (amount, unit, service) => `${time(amount, unit)} after “${service}” started`,
     succeeded: (amount, unit, service) => `${time(amount, unit)} after “${service}”`,

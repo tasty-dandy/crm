@@ -32,4 +32,8 @@ made?: Array<WorkflowRecord>,
 /**
  * The events of the tenant that its actions sent then, in order.
  */
-sent_events?: Array<WorkflowSentEvent>, };
+sent_events?: Array<WorkflowSentEvent>, 
+/**
+ * How many actions of the step that it left were still to come, and never will.
+ */
+dropped?: number, };

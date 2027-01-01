@@ -44,10 +44,10 @@ pub const CROWDED: i32 = 60;
 
 /// The turn of a call came: none before it, about the same record, waits for its first
 /// attempt.
-const READY: &str = "w.set_aside_at IS NULL AND NOT EXISTS (
+const READY: &str = "w.set_aside_at IS NULL AND NOT w.last AND NOT EXISTS (
     SELECT FROM workflows.waiting_calls p
     WHERE p.record_id = w.record_id AND p.rank < w.rank
-        AND p.attempts = 0 AND p.set_aside_at IS NULL)";
+        AND p.attempts = 0 AND p.set_aside_at IS NULL AND NOT p.last)";
 
 /// A call that an action asks for, ready to be made.
 pub struct Asked<'a> {
@@ -181,27 +181,30 @@ pub async fn prepared(
 /// Saves how a call went, unless another program took over.
 async fn save(db: &Db, ctx: &Context, claimed: &Claimed, made: &Result<Answer>) -> Result<()> {
     let mut tx = db.begin(ctx, Permission::Admin).await?;
-    let mine = "SELECT EXISTS (SELECT FROM workflows.waiting_calls
-                               WHERE call_id = $1 AND claim = $2 FOR UPDATE)";
-    let mine: bool = sqlx::query_scalar(mine)
+    let mine = "SELECT last FROM workflows.waiting_calls
+                WHERE call_id = $1 AND claim = $2 FOR UPDATE";
+    let mine: Option<bool> = sqlx::query_scalar(mine)
         .bind(claimed.call_id)
         .bind(claimed.claim)
-        .fetch_one(tx.conn())
+        .fetch_optional(tx.conn())
         .await?;
-    if !mine {
+    let Some(last) = mine else {
         return Ok(());
-    }
+    };
     if let Some(cause) = claimed.cause_id {
         events::follow(&mut tx, cause).await?;
     }
     let (changed, event) = match made {
         Ok(answer) => (done(&mut tx, claimed, answer).await?, CALL_DONE),
-        Err(error) if is_crowded(error) => {
+        Err(error) if is_crowded(error) && !last => {
             later(&mut tx, claimed, claimed.attempts, Some(CROWDED)).await?;
             (None, CALL_FAILED)
         }
         Err(error) => (failed(&mut tx, claimed, error).await?, CALL_FAILED),
     };
+    if last {
+        over(&mut tx, claimed.call_id).await?;
+    }
     if let Some((object, record)) = changed {
         events::record_about(&mut tx, event, claimed.call_id, &[(&object, record)]).await?;
     }
@@ -211,11 +214,17 @@ async fn save(db: &Db, ctx: &Context, claimed: &Claimed, made: &Result<Answer>) 
 /// The record of a call that changed.
 type Changed = Option<(String, Uuid)>;
 
-async fn done(tx: &mut TenantTx, claimed: &Claimed, answer: &Answer) -> Result<Changed> {
+/// A call is never made again.
+async fn over(tx: &mut TenantTx, call: Uuid) -> Result<()> {
     sqlx::query("DELETE FROM workflows.waiting_calls WHERE call_id = $1")
-        .bind(claimed.call_id)
+        .bind(call)
         .execute(tx.conn())
         .await?;
+    Ok(())
+}
+
+async fn done(tx: &mut TenantTx, claimed: &Claimed, answer: &Answer) -> Result<Changed> {
+    over(tx, claimed.call_id).await?;
     Ok(sqlx::query_as(
         "UPDATE workflows.calls
          SET done_at = now(), example = $2, reason = NULL, failed_at = NULL
@@ -266,6 +275,33 @@ async fn later(
     .execute(tx.conn())
     .await?;
     Ok(())
+}
+
+/// A record leaves a step: what was asked during it and did not go through is not made any
+/// more. One that is being made ends, whatever comes of it. Gives how many were dropped.
+pub async fn leave(tx: &mut TenantTx, instance: Uuid) -> Result<u32> {
+    // Nobody claims them from now on.
+    let calls: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT w.call_id FROM workflows.waiting_calls w JOIN workflows.calls c ON c.id = w.call_id
+         WHERE c.instance_id = $1 AND c.moment = $2 FOR UPDATE OF w",
+    )
+    .bind(instance)
+    .bind(Moment::During.name())
+    .fetch_all(tx.conn())
+    .await?;
+    if calls.is_empty() {
+        return Ok(0);
+    }
+    sqlx::query(
+        "UPDATE workflows.waiting_calls SET last = true
+         WHERE call_id = ANY ($1) AND claimed_until > now()",
+    )
+    .bind(&calls)
+    .execute(tx.conn())
+    .await?;
+    let sql = "DELETE FROM workflows.waiting_calls WHERE call_id = ANY ($1) AND NOT last";
+    let dropped = sqlx::query(sql).bind(&calls).execute(tx.conn()).await?;
+    Ok(u32::try_from(dropped.rows_affected()).unwrap_or_default())
 }
 
 /// Someone is anonymised: the calls that wait, from their record or with one of their e-mails
@@ -324,7 +360,7 @@ pub async fn waiting(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Ve
                 w.set_aside_at IS NULL AND (w.next_attempt_at <= now()
                     OR COALESCE(w.claimed_until > now(), false)) AS soon
          FROM workflows.calls c JOIN workflows.waiting_calls w ON w.call_id = c.id
-         WHERE c.object = $1 AND c.record_id = $2 ORDER BY w.rank",
+         WHERE c.object = $1 AND c.record_id = $2 AND NOT w.last ORDER BY w.rank",
     )
     .bind(object)
     .bind(record)
@@ -345,7 +381,7 @@ pub async fn retry(tx: &mut TenantTx, call: Uuid) -> Result<()> {
     sqlx::query(
         "UPDATE workflows.waiting_calls
          SET set_aside_at = NULL, attempts = 0, next_attempt_at = now()
-         WHERE call_id = $1 AND (claimed_until IS NULL OR claimed_until <= now())",
+         WHERE call_id = $1 AND NOT last AND (claimed_until IS NULL OR claimed_until <= now())",
     )
     .bind(call)
     .execute(tx.conn())

@@ -3,6 +3,7 @@ import type { Labels } from "../../api/types/Labels.ts";
 import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
+import type { WorkflowActionName } from "../../api/types/WorkflowActionName.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import type { WorkflowRelation } from "../../api/types/WorkflowRelation.ts";
@@ -10,7 +11,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
 import type { Insertable } from "./Composer.tsx";
-import { type DraftAction, type DraftStep, nextOf, type WorkflowDraft } from "./draft.ts";
+import { type DraftAction, type DraftStep, inTime, MOMENTS, nextOf, type WorkflowDraft } from "./draft.ts";
 import { originPlaces } from "./origins.ts";
 import { isBlank, outline } from "./texts.ts";
 
@@ -97,10 +98,30 @@ export function actionText(action: DraftAction, objects: Objects, names: Record<
   }
 }
 
+/** The same, of one that the server names: on a record, and in its history. */
+export function toldAction({ service, labels, target, name }: WorkflowActionName): string {
+  const texts = t.workflows.does;
+  const what = target && named(target);
+  if (what) {
+    switch (service) {
+      case CREATE:
+        return texts.create(name ? t.workflows.recordNamed(capital(what), name) : capital(what));
+      case FILL:
+        return texts.fill(what);
+      case SEND:
+        return texts.send(what);
+      case START:
+        return texts.start(what);
+    }
+  }
+  return named(labels) || service;
+}
+
 /** Where an action is. */
 export interface Spot {
   step: DraftStep;
   moment: WorkflowMoment;
+  /** Among those of this moment, as they are done. */
   rank: number;
 }
 
@@ -151,10 +172,13 @@ export function placesAt(
   for (const step of draft.steps) {
     const here = step.id === spot.step.id;
     if (!here && !leads(draft.steps, step, spot.step)) continue;
-    for (const moment of ["enter", "exit"] as const) {
-      step.actions[moment].forEach((action, rank) => {
+    for (const moment of MOMENTS) {
+      inTime(step.actions[moment]).forEach((action, rank) => {
         const before =
-          !here || (moment === spot.moment ? rank < spot.rank : moment === "enter");
+          !here ||
+          (moment === spot.moment
+            ? rank < spot.rank
+            : MOMENTS.indexOf(moment) < MOMENTS.indexOf(spot.moment));
         if (!before || action.service !== CREATE || !action.context.object) return;
         const what = texts.actionNumber(rank + 1, madeText(action, objects));
         places.push({
@@ -177,6 +201,8 @@ export function placesAt(
         .filter(
           ({ by, cases }) =>
             by === "event" &&
+            // Nothing but time has it done.
+            spot.moment !== "during" &&
             (spot.moment === "enter"
               ? cases.some(({ to }) => to === spot.step.id)
               : step.id === spot.step.id),

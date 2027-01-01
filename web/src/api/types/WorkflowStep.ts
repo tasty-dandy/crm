@@ -24,6 +24,11 @@ actions: Array<WorkflowAction>,
  */
 exit_actions?: Array<WorkflowAction>, 
 /**
+ * What is done while it is there, each one some time after it entered. Done in the
+ * order of time, then in this one. Not kept when there is none, for the same reason.
+ */
+timed_actions?: Array<WorkflowAction>, 
+/**
  * What leads out of it. Without any, nor an expiration, it is an end.
  */
 transitions: Array<WorkflowTransition>, 

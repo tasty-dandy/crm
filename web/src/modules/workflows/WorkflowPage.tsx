@@ -82,10 +82,13 @@ import {
   definitionOf,
   type DraftAction,
   type DraftEvent,
-  type DraftStep,
   draftOf,
+  type DraftStep,
   eventLike,
+  inTime,
+  LISTS,
   movedAction,
+  neighbourOf,
   newAction,
   newCase,
   newEvent,
@@ -95,8 +98,8 @@ import {
   rankOf,
   type Subject,
   subjectOf,
-  type WorkflowDraft,
   withoutStep,
+  type WorkflowDraft,
 } from "./draft.ts";
 import { actionPart, type CaseGuard, eventPart, guardOfCase, type Part, stepPart, textProperties } from "./grids.tsx";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
@@ -466,7 +469,9 @@ function Editing({
   const rank =
     subject.type === "action" ? actions.findIndex(({ id }) => id === subject.action) : -1;
   const action = actions[rank];
-  const actionAt = `${at}.${moment === "enter" ? "actions" : "exit_actions"}[${rank}]`;
+  const actionAt = `${at}.${LISTS[moment]}[${rank}]`;
+  /** As they are done: the server keeps them as they were added. */
+  const turn = action ? inTime(actions).indexOf(action) : -1;
   // Only whoever can set services reads what they are given.
   const singles = useSingles(object, happening?.matches !== undefined && happening.matches !== null);
   const reads = can("schemas.write");
@@ -581,7 +586,10 @@ function Editing({
                 })),
                 empty: offers.error ? messageOf(offers.error) : t.common.loading,
                 onOpen: (service) => {
-                  const added = newAction(draft, actions, called(service, object));
+                  const added = newAction(draft, actions, {
+                    ...called(service, object),
+                    ...(moment === "during" && { after: { amount: 1, unit: "day" } }),
+                  });
                   change(changedActions(draft, step, moment, [...actions, added]));
                   setSubject({ type: "action", step: step.id, moment, action: added.id });
                 },
@@ -632,7 +640,7 @@ function Editing({
           part={{ ...part, properties }}
           // Its rank changes, not what is shown.
           subject={`${at} ${moment} ${action.key}`}
-          kind={texts.actionIn(rank + 1, texts.momentOf[moment](nameOf(step.id)))}
+          kind={texts.actionIn(turn + 1, texts.momentOf[moment](nameOf(step.id)))}
           title={textOf(action)}
           onChange={set}
           footer={(others) =>
@@ -644,10 +652,10 @@ function Editing({
                 </Button>
                 {actions.length > 1 && (
                   <>
-                    <Button idle={rank === 0} onClick={() => move(-1)}>
+                    <Button idle={!neighbourOf(actions, action.id, -1)} onClick={() => move(-1)}>
                       {texts.earlier}
                     </Button>
-                    <Button idle={rank === actions.length - 1} onClick={() => move(1)}>
+                    <Button idle={!neighbourOf(actions, action.id, 1)} onClick={() => move(1)}>
                       {texts.later}
                     </Button>
                   </>
@@ -1032,7 +1040,7 @@ function Editing({
                   moment={moment}
                   places={placesAt(
                     draft,
-                    { step, moment, rank },
+                    { step, moment, rank: turn },
                     object,
                     relations.data,
                     allEvents,

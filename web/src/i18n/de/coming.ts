@@ -48,6 +48,10 @@ const coming: Texts["coming"] = {
     because: (amount, unit, step) => `Der Eintrag ist seit ${after(amount, unit)} beim Schritt „${step}“`,
     goesTo: (step) => `Weiter zu „${step}“`,
   },
+  timed: {
+    any: "Geplante Aktion eines Schritts",
+    title: (workflow) => `Geplante Aktion des Workflows „${workflow}“`,
+  },
   waits: {
     started: (amount, unit, service) => `${time(amount, unit)} nach dem Start von „${service}“`,
     succeeded: (amount, unit, service) => `${time(amount, unit)} nach „${service}“`,
