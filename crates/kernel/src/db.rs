@@ -752,6 +752,11 @@ impl TenantTx {
         self.db.blocks()
     }
 
+    /// As [`Db::is_reserved`].
+    pub fn is_reserved(&self, name: &str) -> bool {
+        self.db.is_reserved(name)
+    }
+
     /// The types of record that are somewhere, in all the modules.
     pub fn located(&self) -> Vec<&'static Located> {
         let settings = self.db.settings();

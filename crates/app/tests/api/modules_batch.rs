@@ -16,6 +16,11 @@ async fn described(client: &Client) -> Value {
     read(client, "/modules").await
 }
 
+fn can_start(view: &Value) -> bool {
+    let mut actions = view["actions"].as_array().unwrap().iter();
+    actions.any(|one| one["name"] == "change_settings")
+}
+
 async fn start(client: &Client) -> Value {
     client.ok("POST", ACTION, json!({ "values": {} })).await
 }
@@ -78,7 +83,7 @@ async fn a_program_starts_to_change_a_copy(pool: PgPool) {
         (&json!(true), &json!("Claire"))
     );
     assert_eq!(batch["opened_through"], "Site web");
-    assert_eq!(view["actions"], json!([]));
+    assert!(!can_start(&view));
     let change = &batch["changes"]["lines"][0]["values"];
     assert_eq!(batch["changes"]["total"], 1);
     assert_eq!(
@@ -163,10 +168,8 @@ async fn a_program_is_told_why_it_cannot_start(pool: PgPool) {
     // In production, the action does not exist, and the reason says where to go.
     let in_production = program_in(&norelia.client).await;
     let view = described(&in_production).await;
-    assert_eq!(
-        (&view["actions"], &view["batch"]["open"]),
-        (&json!([]), &json!(false))
-    );
+    assert_eq!(view["batch"]["open"], false);
+    assert!(!can_start(&view));
     assert!(
         view["batch"]["note"]
             .as_str()

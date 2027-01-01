@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_kernel::building::Site;
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::elements::{self, Element, GROUPS, Group, KINDS, Kind as Of, fixed_id};
 use crm_kernel::structure::MODULE;
@@ -18,7 +19,7 @@ use uuid::Uuid;
 use crate::contract::{FieldValue, Record, Records, Section, View, ViewSummary};
 use crate::sheet::{Named, Wanted};
 use crate::teller::Teller;
-use crate::{batch, listing, reason};
+use crate::{batch, building, listing, reason};
 
 /// Its name among the views. Those of the menu are named after a type of record.
 pub const VIEW: &str = "modules";
@@ -158,9 +159,12 @@ pub async fn describe(
     batch: Option<Batch>,
 ) -> Result<View> {
     let view = listing::tell(tx, teller, &summary, CREATE_MODULES, &told()).await?;
+    let told = batch::tell(tx, teller, batch.as_ref()).await?;
+    let mut actions = batch::actions(teller, batch);
+    actions.extend(building::actions(tx, teller, &Site::Modules).await?);
     Ok(View {
-        batch: Some(batch::tell(tx, teller, batch.as_ref()).await?),
-        actions: batch::actions(teller, batch),
+        batch: Some(told),
+        actions,
         ..view
     })
 }
@@ -239,12 +243,48 @@ pub async fn open(
     teller.know(MODULE, VIEW, names.collect());
     let mut all = elements::all(tx).await?;
     all.retain(|one| is_shown(ctx, one));
+    let site = site_of(&modules, &all, id)?;
+    let record = match &site {
+        Site::Element(element) => of_element(tx, teller, &modules, element, wanted).await?,
+        _ => {
+            let module = modules.iter().find(|one| one.id == id);
+            let module = module.ok_or(Error::NotFound)?;
+            of_module(tx, teller, &modules, module, all, wanted).await?
+        }
+    };
+    Ok(Record {
+        actions: building::actions(tx, teller, &site).await?,
+        ..record
+    })
+}
+
+/// Where something is done. `id`: none for the view itself.
+pub async fn site(tx: &mut TenantTx, ctx: &Context, id: Option<Uuid>) -> Result<Site> {
+    let Some(id) = id else {
+        return Ok(Site::Modules);
+    };
+    let modules = every(tx).await?;
+    let mut all = elements::all(tx).await?;
+    all.retain(|one| is_shown(ctx, one));
+    site_of(&modules, &all, id)
+}
+
+fn site_of(modules: &[Module], all: &[Element], id: Uuid) -> Result<Site> {
     if let Some(module) = modules.iter().find(|one| one.id == id) {
-        return of_module(tx, teller, &modules, module, all, wanted).await;
+        let key = module.key.clone();
+        return Ok(Site::Module { id, key });
     }
-    let element = all.into_iter().find(|one| one.id == id);
-    let element = element.ok_or(Error::NotFound)?;
-    of_element(tx, teller, &modules, &element, wanted).await
+    let element = all.iter().find(|one| one.id == id).cloned();
+    Ok(Site::Element(element.ok_or(Error::NotFound)?))
+}
+
+/// What it is called in the settings, which never changes.
+pub async fn name_of(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Option<String>> {
+    Ok(match site(tx, ctx, Some(id)).await? {
+        Site::Modules => None,
+        Site::Module { key, .. } => Some(key),
+        Site::Element(element) => element.key,
+    })
 }
 
 /// The services have a right of their own on the screen. The others are for every member.

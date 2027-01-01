@@ -1,0 +1,75 @@
+//! What a program does in « Modules », for whoever builds them: the same as the grids of the
+//! screen, with what they ask ([`crate::parameters`]), and the same refusals. Whatever is not
+//! given stays as it is.
+
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::deeds::Deed;
+use crate::elements::Element;
+use crate::parameters::{Parameter, ParameterGroup};
+use crate::{Result, TenantTx};
+
+/// What something is done to.
+#[derive(Debug)]
+pub enum Site {
+    /// « Modules » itself: what makes a new one.
+    Modules,
+    /// A module of the tenant, or one of the program.
+    Module { id: Uuid, key: String },
+    /// Something that a module is made of.
+    Element(Element),
+}
+
+/// What is asked for.
+#[derive(Debug, Default)]
+pub struct Form {
+    pub parameters: Vec<Parameter>,
+    /// Those of the parameters, in the order shown.
+    pub groups: Vec<ParameterGroup>,
+    /// What each parameter has until the program says something else, by key. One that is not
+    /// there is empty.
+    pub start: Map<String, Value>,
+    /// What was told is only true for this version of what it changes.
+    pub version: Option<String>,
+}
+
+pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
+    let mut all = Vec::new();
+    for module in tx.settings().modules() {
+        all.extend(module.build_deeds(tx, site).await?);
+    }
+    Ok(all)
+}
+
+/// `given`: what the program has said so far, which the rest can depend on. Empty for what
+/// nobody knows.
+pub async fn form(
+    tx: &mut TenantTx,
+    site: &Site,
+    key: &str,
+    given: &Map<String, Value>,
+) -> Result<Form> {
+    for module in tx.settings().modules() {
+        if let Some(form) = module.build_form(tx, site, key, given).await? {
+            return Ok(form);
+        }
+    }
+    Ok(Form::default())
+}
+
+/// Does it, and returns the id of what was made or changed. `values`: one for each parameter
+/// that can be given, of its kind. Whoever calls this undoes the transaction if it fails.
+pub async fn build(
+    tx: &mut TenantTx,
+    site: &Site,
+    key: &str,
+    values: &Map<String, Value>,
+) -> Result<Option<Uuid>> {
+    for module in tx.settings().modules() {
+        if let Some(id) = module.build(tx, site, key, values).await? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}

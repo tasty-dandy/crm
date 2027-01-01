@@ -214,6 +214,18 @@ pub struct Wrong {
     pub error: Error,
 }
 
+impl Wrong {
+    /// For a program: each error with its field.
+    pub fn told(all: Vec<Self>) -> Vec<Value> {
+        let all = all.into_iter().map(|Self { field, error }| {
+            let mut told = error.told();
+            told.insert("field".to_owned(), field.into());
+            Value::Object(told)
+        });
+        all.collect()
+    }
+}
+
 pub enum Outcome {
     Done(Done),
     /// Nothing is kept: whoever calls undoes the transaction.
@@ -276,7 +288,7 @@ fn norms_of(fields: &[Field]) -> Vec<String> {
 
 /// The values that suit the fields, and what is wrong with the others. What was not given
 /// stays as it starts.
-fn checked(asks: &Asks, norms: &[Norm], given: &Given) -> (Given, Vec<Wrong>) {
+pub fn checked(asks: &Asks, norms: &[Norm], given: &Given) -> (Given, Vec<Wrong>) {
     let mut wrong = Vec::new();
     let mut values = asks.start.clone();
     for field in &asks.fields {
