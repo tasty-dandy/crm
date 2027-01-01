@@ -542,7 +542,7 @@ impl<'a> Checks<'a> {
                 Kind::Record | Kind::Member => {
                     return Err(on(Reason::NoFixedRecord, &field.key));
                 }
-                Kind::Group => return Err(on(Reason::UnsuitedSource, &field.key)),
+                Kind::Group | Kind::Any => return Err(on(Reason::UnsuitedSource, &field.key)),
                 _ => {}
             }
         }

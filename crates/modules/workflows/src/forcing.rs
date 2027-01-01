@@ -5,6 +5,7 @@
 use chrono::{DateTime, Utc};
 use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::Labels;
+use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::records::RecordType;
 use crm_kernel::{Context, Permission, Result, TenantTx, text};
 use crm_kernel::{Error, Reason as Common};
@@ -12,11 +13,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::Reason;
 use crate::counting::{self, Counted, Expected};
 use crate::following::{By, Cause, Has, Instance, advance, now, standing};
 use crate::model::{Bound, Records, Transition};
 use crate::origin;
+use crate::{Reason, does};
 
 /// To have a record go on although the condition is not met. Not the right to change the
 /// record: neither gives the other.
@@ -76,15 +77,18 @@ struct UnmetTotal {
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "ForcedWay")]
 pub struct WayView {
+    /// The same for all those that go together.
+    #[ts(as = "ScreenAction")]
+    pub action: Deed,
     /// Its rank at this step, to give back.
     #[ts(type = "number")]
-    transition: usize,
+    pub transition: usize,
     /// The same for the first case of what happens: those of a button go together.
     #[ts(type = "number")]
-    lead: usize,
-    button: Option<Labels>,
+    pub lead: usize,
+    pub button: Option<Labels>,
     /// The step that it leads to.
-    to: Labels,
+    pub to: Labels,
     otherwise: Option<Labels>,
     unmet: Unmet,
 }
@@ -206,7 +210,7 @@ pub async fn ways(
     ctx: &Context,
     (catalogue, kind): (&Catalogue, &RecordType),
     one: &Instance,
-    counted: &[Counted],
+    (counted, pause): (&[Counted], Option<&Common>),
 ) -> Result<Vec<WayView>> {
     let mut found = Vec::new();
     if !ctx.allows(FORCE) {
@@ -220,9 +224,11 @@ pub async fn ways(
         let counted = counted.iter().find(|one| one.transition == transition);
         if let Some(unmet) = unmet(tx, ctx, catalogue, one, (transition, way), counted).await? {
             let to = one.definition.step(&way.to);
+            let lead = step.lead(transition);
             found.push(WayView {
+                action: does::force((one.id, &one.step, lead), pause),
                 transition,
-                lead: step.lead(transition),
+                lead,
                 button: way.button.as_ref().map(|button| button.labels.clone()),
                 to: to.map(|step| step.labels.clone()).unwrap_or_default(),
                 otherwise: way.otherwise.clone(),
@@ -230,6 +236,7 @@ pub async fn ways(
             });
         }
     }
+    does::name_forced(&mut found);
     Ok(found)
 }
 
@@ -239,12 +246,12 @@ pub async fn ways(
 #[ts(export, rename = "WorkflowForce")]
 pub struct Force {
     /// As for a button: nothing happens if the record left this step.
-    step: String,
-    entered_at: DateTime<Utc>,
+    pub step: String,
+    pub entered_at: DateTime<Utc>,
     #[ts(type = "number")]
-    transition: usize,
+    pub transition: usize,
     #[serde(default)]
-    reason: String,
+    pub reason: String,
 }
 
 /// Someone has a record go on without the condition. Refused if it is met: the usual way

@@ -5,7 +5,9 @@
 //! What works with any type of record is told by whoever knows all of them. A module only
 //! tells what is its own: see [`crate::Module::deeds`].
 
+use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::culture::Labels;
@@ -45,6 +47,34 @@ pub struct Deed {
     pub off: Option<Error>,
 }
 
+/// A button of a screen. It is there for everyone: without the right, it says so.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct ScreenAction {
+    key: String,
+    names: Labels,
+    /// Why it cannot be done now, as in a refusal. `None` if it can.
+    #[ts(type = "{ reason: string } | null")]
+    off: Option<Map<String, Value>>,
+}
+
+impl From<&Deed> for ScreenAction {
+    fn from(deed: &Deed) -> Self {
+        Self {
+            key: deed.key.clone(),
+            names: deed.names.clone(),
+            off: deed.off.as_ref().map(Error::told),
+        }
+    }
+}
+
+/// As the screens read it: `#[ts(as = "ScreenAction")]` where it is told.
+impl Serialize for Deed {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        ScreenAction::from(self).serialize(serializer)
+    }
+}
+
 /// What a deed needs, once it is chosen.
 #[derive(Debug, Default)]
 pub struct Asks {
@@ -58,9 +88,9 @@ pub struct Asks {
     pub target: Option<&'static str>,
     /// What the screen asks before doing it.
     pub confirmation: Option<Labels>,
-    /// What was told is only true for this version of the record: nothing is done once it
-    /// has another.
-    pub version: Option<i32>,
+    /// What was told is only true for this version of what it changes, the record most
+    /// often: nothing is done once it has another.
+    pub version: Option<String>,
 }
 
 /// The record that a deed leads to.
@@ -68,6 +98,18 @@ pub struct Asks {
 pub struct Done {
     pub object: String,
     pub id: Uuid,
+}
+
+impl Deed {
+    /// One that the person may do, which waits as long as nobody changes any record.
+    pub fn new(key: impl Into<String>, names: impl Into<Labels>, pause: Option<&Reason>) -> Self {
+        Self {
+            key: key.into(),
+            names: names.into(),
+            is_allowed: true,
+            off: pause.cloned().map(Error::conflict),
+        }
+    }
 }
 
 impl Place {
@@ -119,13 +161,18 @@ impl Place {
         needs: Permission,
     ) -> Deed {
         let refused = tx.context().require(needs).err();
+        let deed = Deed::new(key, names, self.pause.as_ref());
         Deed {
-            key: key.into(),
-            names: names.into(),
             is_allowed: refused.is_none(),
-            off: self.pause.clone().map(Error::conflict).or(refused),
+            off: deed.off.or(refused),
+            ..deed
         }
     }
+}
+
+/// Why nobody can change a record for now. `None` the rest of the time.
+pub async fn pause(tx: &mut TenantTx) -> Result<Option<Reason>> {
+    environments::pause(tx).await
 }
 
 /// Those that the modules add to what any record has.
@@ -135,6 +182,25 @@ pub async fn of_modules(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
         all.extend(module.deeds(tx, place).await?);
     }
     Ok(all)
+}
+
+/// Nobody else changes what the modules have on this record until the end of the
+/// transaction. Before holding the record itself, as they do.
+pub async fn hold(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    for module in tx.settings().modules() {
+        module.hold(tx, id).await?;
+    }
+    Ok(())
+}
+
+/// Why one that is not there any more is gone, if a module can tell.
+pub async fn gone(tx: &mut TenantTx, place: &Place, key: &str) -> Result<Option<Error>> {
+    for module in tx.settings().modules() {
+        if let Some(error) = module.deed_gone(tx, place, key).await? {
+            return Ok(Some(error));
+        }
+    }
+    Ok(None)
 }
 
 /// What one of them needs, if a module knows it. `given`: what the person has said so far,

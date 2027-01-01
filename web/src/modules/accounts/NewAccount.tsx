@@ -99,7 +99,7 @@ function Form({
   const owners = useOwnerOptions(ACCOUNTS, user.id);
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(start.typed, form);
-  const adding = useAdding(ACCOUNTS.one);
+  const adding = useAdding(ACCOUNTS.one, action);
   const create = useAccountChange(
     (input: AccountInput) =>
       adding.create(() => perform<ExtendedAccount>(action, "POST", "/accounts", input)),

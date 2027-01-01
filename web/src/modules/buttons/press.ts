@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { WidgetPress } from "../../api/types/WidgetPress.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -8,7 +9,7 @@ import type { Shown } from "../widgets/queries.ts";
 
 /** Presses the button of a widget, then reads again what may follow. */
 export function usePressWidget({ screen, record }: Shown, widget: string, onDone: () => void) {
-  const { tenant, api } = useTenant();
+  const { tenant, perform } = useTenant();
   const queryClient = useQueryClient();
   const refresh = () =>
     queryClient.invalidateQueries({
@@ -17,9 +18,9 @@ export function usePressWidget({ screen, record }: Shown, widget: string, onDone
         of === tenant.id && (name === WIDGETS || (record !== null && id === record)),
     });
   const press = useAction({
-    mutationFn: (press: WidgetPress) => {
+    mutationFn: ({ action, press }: { action: ScreenAction; press: WidgetPress }) => {
       const query = record === null ? "" : `?${new URLSearchParams({ record })}`;
-      return api<void>("POST", `/widgets/screens/${screen}/press/${widget}${query}`, press);
+      return perform<void>(action, "POST", `/widgets/screens/${screen}/press/${widget}${query}`, press);
     },
     onSuccess: refresh,
     onDone,

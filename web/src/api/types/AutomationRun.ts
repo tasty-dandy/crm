@@ -2,6 +2,7 @@
 import type { AutomationPassage } from "./AutomationPassage";
 import type { EventOrigin } from "./EventOrigin";
 import type { Labels } from "./Labels";
+import type { ScreenAction } from "./ScreenAction";
 import type { WorkflowTrigger } from "./WorkflowTrigger";
 import type { JsonValue } from "./serde_json/JsonValue";
 
@@ -18,6 +19,10 @@ origin: EventOrigin | null, started_at: string, ended_at: string | null,
  * None as long as it is in progress.
  */
 outcome: "done" | "failed" | "stopped" | null, 
+/**
+ * To stop it. None for whoever cannot, or once it is over.
+ */
+stop: ScreenAction | null, 
 /**
  * As an error tells it. None if it is done, or if someone stopped it.
  */

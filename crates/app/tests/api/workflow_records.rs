@@ -236,9 +236,10 @@ async fn a_record_added_by_hand_counts_like_the_others(pool: PgPool) {
         finish(&recette, &ticket).await;
     }
     assert_eq!(counted(&recette, &acme).await, (3, 3, true));
-    assert_eq!(expected(&recette, &acme).await["can_add"], true);
-    assert_eq!(expected(&hugo, &acme).await["can_add"], false);
-    assert_eq!(expected(&lea, &acme).await["can_add"], false);
+    assert!(expected(&recette, &acme).await["add"]["off"].is_null());
+    assert!(expected(&recette, &acme).await["add"].is_object());
+    assert_eq!(expected(&hugo, &acme).await["add"], Value::Null);
+    assert_eq!(expected(&lea, &acme).await["add"], Value::Null);
 
     let fourth = new_ticket(&recette, "Rappeler").await;
     let status = |answer: (axum::http::StatusCode, Value)| answer.0.as_u16();

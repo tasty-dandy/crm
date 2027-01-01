@@ -2,8 +2,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::routing::{any, get};
-use crm_kernel::culture::Labels;
-use crm_kernel::deeds::Place;
+use crm_kernel::deeds::{Place, ScreenAction};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Permission, Result};
 use serde::{Deserialize, Serialize};
@@ -25,17 +24,6 @@ pub fn for_screens() -> Router<Db> {
         .route("/{object}/records/{id}/actions", get(actions_of_record))
 }
 
-/// A button of a screen. It is there for everyone: without the right, it says so.
-#[derive(Serialize, TS)]
-#[ts(export)]
-struct ScreenAction {
-    key: String,
-    names: Labels,
-    /// Why it cannot be done now, as in a refusal. `None` if it can.
-    #[ts(type = "{ reason: string } | null")]
-    off: Option<Map<String, Value>>,
-}
-
 async fn actions(
     db: &Db,
     ctx: &Context,
@@ -45,12 +33,7 @@ async fn actions(
     let mut tx = db.begin(ctx, Permission::Member).await?;
     let place = Place::of(&mut tx, object, id).await?;
     let deeds = deeds::at(&mut tx, &place).await?;
-    let told = deeds.into_iter().map(|deed| ScreenAction {
-        off: deed.off.map(|error| error.told()),
-        key: deed.key,
-        names: deed.names,
-    });
-    Ok(told.collect())
+    Ok(deeds.iter().map(ScreenAction::from).collect())
 }
 
 async fn actions_of_list(
