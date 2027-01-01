@@ -37,7 +37,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{ListInput, ListUpdate, is_key};
-use crate::{Reason, WRITE, objects, reference, store};
+use crate::{Reason, WRITE, modules, objects, reference, store};
 
 /// Full name of the table of the values.
 pub const VALUES: &str = "schemas.list_values";
@@ -531,7 +531,7 @@ fn routes() -> Router<Db> {
 /// For all the lists, and to change those of the tenant.
 pub fn own_routes() -> Router<Db> {
     Router::new()
-        .route("/", get(all))
+        .route("/", get(all).post(make))
         .route("/{list}", put(rename).delete(remove))
         .nest("/{list}/values", routes())
 }
@@ -829,15 +829,48 @@ async fn check_list_labels(
     }
 }
 
-/// Makes a list for a property, in the module of the tenant that has it if there
-/// is one. Returns its key.
+/// A list, and where it goes.
+#[derive(Deserialize, TS)]
+#[ts(export, rename = "NewValueList")]
+struct NewList {
+    /// Key of the module of the tenant that has it. Without any, it goes with the
+    /// objects of the program.
+    #[ts(optional)]
+    module: Option<String>,
+    list: ListInput,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, rename = "MadeList")]
+struct Made {
+    key: String,
+}
+
+/// Makes a list that no property has yet.
+async fn make(
+    State(db): State<Db>,
+    ctx: Context,
+    Json(NewList { module, list }): Json<NewList>,
+) -> Result<(StatusCode, Json<Made>)> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    store::lock_structure(&mut tx).await?;
+    if let Some(module) = &module {
+        modules::check_exists(&mut tx, module).await?;
+    }
+    let key = create(&mut tx, list, module.as_deref()).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(Made { key })))
+}
+
+/// Makes a list, in this module of the tenant if it is given. Returns its key.
+/// What is refused is told at the names that a list has for the caller.
 pub async fn create(tx: &mut TenantTx, input: ListInput, module: Option<&str>) -> Result<String> {
     let language = culture::reference(tx).await?.language();
-    let labels = input.labels.validated("new_list.labels", language)?;
-    check_list_labels(tx, &labels, None, "new_list.labels").await?;
+    let labels = input.labels.validated("labels", language)?;
+    check_list_labels(tx, &labels, None, "labels").await?;
     if let Some(key) = &input.key {
         if !is_key(key) {
-            return Err(Error::invalid(Reason::ValueKeyFormat).on("new_list.key"));
+            return Err(Error::invalid(Reason::ValueKeyFormat).on("key"));
         }
         let taken: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.lists WHERE key = $1)")
@@ -846,7 +879,7 @@ pub async fn create(tx: &mut TenantTx, input: ListInput, module: Option<&str>) -
                 .await?;
         if taken {
             let key = key.clone();
-            return Err(Error::conflict(Reason::KeyTaken { key }).on("new_list.key"));
+            return Err(Error::conflict(Reason::KeyTaken { key }).on("key"));
         }
     }
     let id = Uuid::now_v7();

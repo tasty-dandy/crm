@@ -667,3 +667,51 @@ async fn a_list_deleted_in_a_copy_is_asked_about(pool: PgPool) {
 fn schema_id(field: &Value) -> &str {
     field["schema_id"].as_str().unwrap()
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_list_is_made_before_any_property(pool: PgPool) {
+    const LISTS: &str = "/schemas/lists";
+    let db = db(&pool).await;
+    let (_, _, recette) = crate::objects::ready(&db).await;
+    let actions = json!({ "module": "sales", "list": {
+        "key": "action_types", "labels": { "fr": "Types d'action" } } });
+    let made = recette.ok("POST", LISTS, actions.clone()).await;
+    assert_eq!(made, json!({ "key": "action_types" }));
+    let made = list(&recette, "action_types").await;
+    assert_eq!(
+        (&made["own"], &made["module"]),
+        (&json!(true), &json!("sales"))
+    );
+    let value = json!({ "labels": { "fr": "Appel" } });
+    let values = format!("{LISTS}/action_types/values");
+    recette.ok("POST", &values, value).await;
+
+    // A property takes it afterwards.
+    let fields = crate::objects::schema_of(&recette, "m_sales.deal").await;
+    let field = json!({ "key": "action", "labels": { "fr": "Action" }, "type": "list",
+                        "multiple": false, "list": "action_types" });
+    recette.ok("POST", &fields, field).await;
+
+    let answer = recette.send("POST", LISTS, actions).await;
+    assert_eq!(why(&answer), (409, "labels.fr", "list_exists"));
+    let input = |module: Value, key: &str| json!({ "module": module, "list": { "key": key, "labels": { "fr": "Motifs" } } });
+    let answer = recette
+        .send("POST", LISTS, input(json!("sales"), "action_types"))
+        .await;
+    assert_eq!(why(&answer), (409, "key", "key_taken"));
+    let answer = recette
+        .send("POST", LISTS, input(json!("nowhere"), "reasons"))
+        .await;
+    assert_eq!(answer.0, StatusCode::NOT_FOUND);
+    // With the objects of the CRM.
+    recette
+        .ok("POST", LISTS, input(Value::Null, "reasons"))
+        .await;
+    assert_eq!(list(&recette, "reasons").await["module"], Value::Null);
+
+    let role = json!({ "name": "Lecture", "permissions": ["accounts.read"] });
+    let role = recette.ok("POST", "/roles", role).await;
+    let paul = crate::backups::join_as(&recette, "paul", &role["id"]).await;
+    let answer = paul.send("POST", LISTS, input(Value::Null, "others")).await;
+    assert_eq!(why(&answer), (403, "-", "missing_permission"));
+}
