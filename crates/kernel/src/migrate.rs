@@ -177,6 +177,10 @@ const SYSTEM: &[Migration] = &[
         version: 41,
         sql: include_str!("../migrations/system/0041_retention.sql"),
     },
+    Migration {
+        version: 42,
+        sql: include_str!("../migrations/system/0042_batch_connections.sql"),
+    },
 ];
 
 /// Longest wait for a table that someone else is using, so that nobody waits

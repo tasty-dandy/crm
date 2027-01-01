@@ -24,7 +24,7 @@ pub struct Wanted {
 }
 
 impl Wanted {
-    fn page(&self) -> Result<Page> {
+    pub fn page(&self) -> Result<Page> {
         self.page.map_or_else(|| listing::page(None, None), Ok)
     }
 }
@@ -256,9 +256,9 @@ impl Reader<'_> {
 }
 
 /// What a section is called.
-struct Named {
-    name: String,
-    label: String,
+pub struct Named {
+    pub name: String,
+    pub label: String,
 }
 
 impl Named {
@@ -284,7 +284,7 @@ impl Named {
         }
     }
 
-    async fn lines(
+    pub async fn lines(
         self,
         tx: &mut TenantTx,
         teller: &mut Teller,

@@ -3,12 +3,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use serde::Serialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use ts_rs::TS;
 
 use super::settings::{Settings, SettingsState, SettingsTable};
-use crate::culture::Names;
+use crate::culture::{Labels, Names};
 use crate::events::{
     Column, FieldChange, Linked, Links, Named, ObjectType, Part, Title, block_titles, title,
 };
@@ -48,22 +48,55 @@ pub struct Change {
     /// property.
     pub object: &'static str,
     /// What it is.
-    names: Names,
+    pub(crate) names: Names,
     /// Its name, as it is now if it still exists.
     pub(super) title: Option<Title>,
     /// Its name before, if it is not the same.
-    old_title: Option<Title>,
+    pub(crate) old_title: Option<Title>,
     /// What it belongs to, with all its columns.
     #[ts(as = "Option<Value>")]
-    owner: Option<Value>,
+    pub(crate) owner: Option<Value>,
     /// What leads to it: its id, and the columns that name what has it. None
     /// once it is removed, or for an order.
     place: Option<BTreeMap<&'static str, String>>,
     /// Those that differ, or that say something for a new or a former setting.
-    fields: Vec<FieldChange>,
+    pub(crate) fields: Vec<FieldChange>,
     /// Id of its row. `Null` for an order, or for a table that has one row.
     #[serde(skip)]
     pub row: Value,
+}
+
+/// What a program is told of a [`Change`], with its names in every language.
+pub struct Told {
+    pub names: Names,
+    pub title: Option<Labels>,
+    pub old_title: Option<Labels>,
+    /// What it belongs to.
+    pub owner: Option<Labels>,
+    /// Each field that differs, by its column: what it was, and what it is.
+    pub fields: Value,
+}
+
+impl Change {
+    pub fn told(&self) -> Told {
+        let fields = self.fields.iter().map(|one| {
+            let values = json!({ "before": one.before, "after": one.after });
+            (one.key.clone(), values)
+        });
+        let owner = self.owner.as_ref().and_then(|owner| {
+            let labels = Labels::deserialize(&owner["labels"]).ok();
+            let named = ["name", "key", "target"];
+            let named = named.iter().find_map(|column| owner[*column].as_str());
+            labels.or_else(|| named.map(Labels::in_every_language))
+        });
+        Told {
+            names: self.names,
+            title: self.title.as_ref().map(Title::labels),
+            old_title: self.old_title.as_ref().map(Title::labels),
+            owner,
+            fields: fields.collect::<serde_json::Map<_, _>>().into(),
+        }
+    }
 }
 
 /// What the rows of a table are.
