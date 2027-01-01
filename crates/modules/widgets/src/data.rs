@@ -2,8 +2,8 @@
 //! totals that it works out by itself.
 
 use crm_guards::{Catalogue, Conditions, Kind};
-use crm_kernel::culture::Labels;
-use crm_kernel::{Context, Error, Result, TenantTx};
+use crm_kernel::culture::{self, Labels};
+use crm_kernel::{Context, Error, Result, TenantTx, countries};
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -257,8 +257,17 @@ pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
     }
     let plugged = plugged(asked.component, definition, &offers).map_err(Error::conflict)?;
     let columns = plugged.iter().map(Plugged::column).collect();
+    let mut ranks = None;
     let sql = match asked.component.reading {
-        Reading::Many => many(asked.component.sorted, definition, &plugged, &offers, &from)?,
+        Reading::Many => {
+            let (offer, descending) =
+                sorting(asked.component.sorted, definition, &plugged, &offers)?;
+            let order = match offer {
+                Some(offer) => order(tx, offer, &mut ranks).await?,
+                None => None,
+            };
+            many(order, descending, definition, &plugged, &from)
+        }
         Reading::Groups => groups(&plugged, &from)?,
         _ => one(&plugged, &from.all()),
     };
@@ -268,10 +277,11 @@ pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
         row: Row,
         total: i64,
     }
-    let found: Vec<Found> = sqlx::query_as(AssertSqlSafe(sql))
-        .bind(input)
-        .fetch_all(tx.conn())
-        .await?;
+    let mut query = sqlx::query_as(AssertSqlSafe(sql)).bind(input);
+    if let Some(ranks) = ranks {
+        query = query.bind(ranks);
+    }
+    let found: Vec<Found> = query.fetch_all(tx.conn()).await?;
     Ok(Data::Rows {
         columns,
         total: found.first().map_or(0, |found| found.total),
@@ -283,49 +293,86 @@ fn joined(parts: impl Iterator<Item = String>) -> String {
     parts.collect::<Vec<_>>().join(", ")
 }
 
-/// Several records, in order. The other values are only read for those shown.
-fn many(
+/// What puts the records in order, and whether it is backwards.
+fn sorting<'a>(
     sorted: Option<Sorted>,
     definition: &Definition,
-    plugged: &[Plugged],
-    offers: &[Offer],
-    records: &Records,
-) -> Result<String> {
+    plugged: &[Plugged<'a>],
+    offers: &'a [Offer],
+) -> Result<(Option<&'a Offer>, bool)> {
+    if let Some(sort) = &definition.sort {
+        let offer = offer::find(offers, &sort.information).map_err(Error::conflict)?;
+        return Ok((Some(offer), sort.descending));
+    }
     let by_default = || {
         let sorted = sorted?;
         let one = plugged.iter().find(|one| one.place == sorted.place)?;
-        Some((one.offer?, sorted.descending))
+        Some((Some(one.offer?), sorted.descending))
     };
-    let (offer, descending) = match &definition.sort {
-        Some(sort) => {
-            let offer = offer::find(offers, &sort.information).map_err(Error::conflict)?;
-            (Some(offer), sort.descending)
+    // By its name: the first information of a type of record tells it.
+    Ok(by_default().unwrap_or((offers.first(), false)))
+}
+
+/// What a value of the record `t` is sorted by: what people read, not the key that is kept.
+/// `ranks`: the keys in order, for the parameter `$2`, when this is what it needs.
+async fn order(
+    tx: &mut TenantTx,
+    offer: &Offer,
+    ranks: &mut Option<Vec<String>>,
+) -> Result<Option<String>> {
+    let Some(value) = offer.single("t") else {
+        return Ok(None);
+    };
+    let keys = match offer.kind {
+        Kind::Text => return Ok(Some(format!("lower({value})"))),
+        Kind::Person => {
+            return Ok(Some(format!(
+                "(SELECT lower(m.name) FROM kernel.members m WHERE m.user_id = {value})"
+            )));
         }
-        None => match by_default() {
-            Some((offer, descending)) => (Some(offer), descending),
-            // By its name: the first information of a type of record tells it.
-            None => (offers.first(), false),
-        },
+        Kind::Number | Kind::Date | Kind::Boolean | Kind::Rows => return Ok(Some(value)),
+        Kind::Choice => (offer.choices.iter())
+            .map(|choice| choice.key.to_owned())
+            .collect(),
+        Kind::Country => {
+            let language = culture::reference(tx).await?.language();
+            countries::by_name(tx, language).await?
+        }
+        Kind::List | Kind::Tree => {
+            let list = offer.list.as_deref().unwrap_or_default();
+            let mut listed = crm_schemas::listed(tx, list).await?;
+            // The place of a value is among those of the same branch: it says nothing here.
+            if offer.kind == Kind::Tree {
+                let language = culture::reference(tx).await?.language();
+                listed.sort_by_cached_key(|one| one.labels.get(language).map(str::to_lowercase));
+            }
+            listed.into_iter().map(|one| one.key).collect()
+        }
     };
-    let order = offer.and_then(|offer| {
-        let value = offer.single("t")?;
-        Some(match offer.kind {
-            Kind::Text => format!("lower({value})"),
-            _ => value,
-        })
-    });
+    *ranks = Some(keys);
+    Ok(Some(format!("array_position($2::text[], ({value})::text)")))
+}
+
+/// Several records, in order. The other values are only read for those shown.
+fn many(
+    order: Option<String>,
+    descending: bool,
+    definition: &Definition,
+    plugged: &[Plugged],
+    records: &Records,
+) -> String {
     let order = order.unwrap_or("NULL::text".to_owned());
     let descending = if descending { "DESC" } else { "ASC" };
     let limit = definition.limit.unwrap_or(SHOWN);
     let values = joined(plugged.iter().map(Plugged::json));
     let (table, from) = (records.table, records.all());
-    Ok(format!(
+    format!(
         "SELECT t.id, jsonb_build_array({values}) AS values, p.total
          FROM (SELECT t.id, {order} AS place, count(*) OVER () AS total FROM {from}
                ORDER BY place {descending} NULLS LAST, t.id LIMIT {limit}) p
          JOIN {table} t ON t.id = p.id
          ORDER BY p.place {descending} NULLS LAST, t.id"
-    ))
+    )
 }
 
 /// One record, or totals of several.

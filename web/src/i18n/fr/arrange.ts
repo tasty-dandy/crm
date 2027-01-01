@@ -152,17 +152,16 @@ export default {
   met: (count: number, total: number) => `${number(count)} sur ${number(total)}.`,
   sort: "Tri",
   usualOrder: "Ordre habituel",
+  usualOrderHelp: (name: string) => `Par « ${name} ». Choisissez une colonne pour changer.`,
+  direction: "Sens",
   /** By kind of information: in one direction, then in the other. */
   orders: {
-    text: [(name: string) => `${name}, de A à Z`, (name: string) => `${name}, de Z à A`],
-    number: [
-      (name: string) => `${name}, du plus petit au plus grand`,
-      (name: string) => `${name}, du plus grand au plus petit`,
-    ],
-    date: [
-      (name: string) => `${name}, du plus ancien au plus récent`,
-      (name: string) => `${name}, du plus récent au plus ancien`,
-    ],
+    text: ["de A à Z", "de Z à A"],
+    number: ["du plus petit au plus grand", "du plus grand au plus petit"],
+    date: ["du plus ancien au plus récent", "du plus récent au plus ancien"],
+    boolean: ["d'abord non", "d'abord oui"],
+    /** As its values are listed. */
+    listed: ["dans l'ordre de la liste", "dans l'ordre inverse de la liste"],
   },
   limit: "Au plus",
   limitHelp: "10 si rien n'est dit, 50 au maximum.",

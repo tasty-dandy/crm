@@ -20,6 +20,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
 import { outline } from "../workflows/texts.ts";
+import { ordersOf } from "./definition.ts";
 
 /** What gives their names to the keys. A key tells itself when its name is not known. */
 export interface Names {
@@ -177,8 +178,7 @@ export function tellWidget(
   );
   const order = (key: string, descending: boolean) => {
     const kind = information.find((one) => one.key === key)?.kind;
-    const orders = t.arrange.orders[kind === "number" || kind === "date" ? kind : "text"];
-    return orders[descending ? 1 : 0]!(nameIn(information, key));
+    return `${nameIn(information, key)}, ${ordersOf(kind)[descending ? 1 : 0]}`;
   };
   return [
     ...inOrder.map(([key, plugs]) => {
