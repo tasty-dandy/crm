@@ -463,13 +463,13 @@ async fn a_contract_that_changes_tells_its_services(pool: PgPool) {
     let uses = &methods.next().unwrap()["used_by"];
     assert_eq!(uses[0]["id"], service["id"], "{used}");
 
-    // One more thing is asked for: the services that are touched are named.
+    // One more thing is asked for: that is said of the method that this service calls.
     let again = format!("{}/read", at(&made));
     let more = MESSAGING.replace("required: [to, body]", "required: [to, body, subject]");
     site.has("/api.yaml", &more);
     let told = recette.ok("POST", &again, json!({ "text": null })).await;
-    let touched = &told["changes"];
-    assert!(touched.to_string().contains("Prévenir"), "{told}");
+    let changed = json!({ "method": "POST /messages", "what": "changed" });
+    assert_eq!(told["changes"][0], changed, "{told}");
 
     // Its method goes: the service says so, and sends nothing.
     site.has(
