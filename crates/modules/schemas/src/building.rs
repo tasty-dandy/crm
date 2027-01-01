@@ -19,13 +19,15 @@ use crate::own::OBJECTS;
 use crate::reach::{BASE, block_of};
 use crate::wholes::Root;
 use crate::{
-    Reason, Table, asked, elements, keys, list_building, lists, own, store, wholes_routes,
+    Reason, Table, asked, elements, field_building, keys, list_building, lists, own, store,
+    wholes_routes,
 };
 
 const ADD_MODULE: &str = "add_module";
 const UPDATE_MODULE: &str = "update_module";
 const SEE_RECORDS: &str = "see_records";
 const ARCHIVE: &str = "archive";
+const RESTORE: &str = "restore";
 const DELETE: &str = "delete";
 
 pub const LABELS: &str = "labels";
@@ -83,13 +85,19 @@ async fn of_element(
         element.kind,
         Kind::Object | Kind::LinkedTable | Kind::List | Kind::Field
     );
-    if !of_data || element.archived_at.is_some() {
+    // A field is put aside alone: it can be had back.
+    let is_field = element.kind == Kind::Field;
+    if !of_data || (element.archived_at.is_some() && !is_field) {
         return Ok(Vec::new());
     }
     let Some(table) = elements::table_of(tx, known, element).await? else {
         return Ok(Vec::new());
     };
     let object = object_with(tx, &table).await?;
+    if is_field && object.is_none() {
+        // What it is in is archived.
+        return Ok(Vec::new());
+    }
     let module = object
         .map_or(BASE, |object| block_of(object.name))
         .to_owned();
@@ -126,14 +134,12 @@ async fn object_with(tx: &mut TenantTx, table: &str) -> Result<Option<&'static O
 
 /// What a program can do so far. The rest is told all the same, as it is on the screen.
 fn is_built(action: ModuleAction, site: &Site) -> bool {
-    use ModuleAction::{
-        AddDuplicateRule, AddField, AddLinkedTable, AddSpecialization, AddTable, Update,
-    };
+    use ModuleAction::{AddDuplicateRule, AddLinkedTable, AddSpecialization, AddTable, Update};
     match action {
         Update => {
-            matches!(site, Site::Element(one) if matches!(one.kind, Kind::List | Kind::Value))
+            matches!(site, Site::Element(one) if matches!(one.kind, Kind::List | Kind::Value | Kind::Field))
         }
-        AddTable | AddLinkedTable | AddSpecialization | AddDuplicateRule | AddField => false,
+        AddTable | AddLinkedTable | AddSpecialization | AddDuplicateRule => false,
         _ => true,
     }
 }
@@ -169,7 +175,7 @@ pub async fn form(
                 ..Form::default()
             }))
         }
-        (ARCHIVE | DELETE, Site::Element(_)) => Ok(Some(Form::default())),
+        (ARCHIVE | RESTORE | DELETE, Site::Element(_)) => Ok(Some(Form::default())),
         (ADD_MODULE, Site::Modules) => {
             let parameters = asked::for_module(tx, None).await?;
             let english = given.get("labels.en").and_then(Value::as_str);
@@ -204,7 +210,10 @@ pub async fn form(
                 records: None,
             }))
         }
-        _ => list_building::form(tx, site, key, given).await,
+        _ => match field_building::form(tx, known, site, key, given).await? {
+            Some(form) => Ok(Some(form)),
+            None => list_building::form(tx, site, key, given).await,
+        },
     }
 }
 
@@ -241,11 +250,14 @@ pub async fn build(
     if let Some(built) = list_building::build(tx, site, key, values).await? {
         return Ok(Some(built));
     }
+    if let Some(built) = field_building::build(tx, known, site, key, values).await? {
+        return Ok(Some(built));
+    }
     if let Site::Element(element) = site {
         match key {
-            ARCHIVE if element.kind == Kind::Field => {
+            ARCHIVE | RESTORE if element.kind == Kind::Field => {
                 let (schema, _) = field_at(tx, element).await?;
-                store::set_field_archived(tx, schema, element.id, true).await?;
+                store::set_field_archived(tx, schema, element.id, key == ARCHIVE).await?;
             }
             DELETE => {
                 delete(tx, known, element).await?;

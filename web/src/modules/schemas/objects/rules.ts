@@ -3,9 +3,8 @@ import { ApiError } from "../../../api/error.ts";
 import type { Field } from "../../../api/types/Field.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
 import type { Norm } from "../../../api/types/Norm.ts";
-import { culture, t } from "../../../i18n/index.ts";
-import { named } from "../../../i18n/names.ts";
-import type { Choice, Property, Value } from "../../../property-grid/index.ts";
+import { t } from "../../../i18n/index.ts";
+import type { Property, Value } from "../../../property-grid/index.ts";
 
 export type Rules = Pick<Field, "norm" | "minimum" | "maximum">;
 type Limit = "minimum" | "maximum";
@@ -21,6 +20,8 @@ export const hasRules = ({ norm, minimum, maximum }: Rules) =>
 export const NEW_NORM = "+";
 /** In a list where something is always chosen. */
 const NONE = "";
+/** The same for a limit, in the words of the server. */
+const NO_LIMIT = "none";
 
 /** The day when a value is typed, in the words of the server. */
 const TODAY = "today";
@@ -29,92 +30,41 @@ const NO_DAY = "";
 const FIXED = "fixed";
 const kindKey = (limit: Limit) => `${limit}.kind`;
 
-interface Shown {
-  type: FieldType;
-  rules: Rules;
-  readOnly: boolean;
+interface NormOptions {
   norms: Norm[];
+  norm: string | null;
   /** Of the company. */
   name: string;
   /** Opens the norm of a field that cannot be changed. */
   onOpen: (norm: string) => void;
 }
 
-export function ruleProperties({ type, rules, readOnly, norms, name, onOpen }: Shown): Property[] {
-  const common = { group: "entry", readOnly } as const;
-  if (type === "text") {
-    const norm = norms.find(({ key }) => key === rules.norm);
-    return [
-      {
-        ...common,
-        key: "norm",
-        label: t.norms.norm,
-        type: "choice",
-        // « Aucune » is one of the choices.
-        required: true,
-        choices: normChoices(norms, name),
-        ...(norm && { help: t.norms.exampleIs(norm.example) }),
-        ...(norm && !norm.module && { onOpen: () => onOpen(norm.key) }),
-      },
-    ];
-  }
-  if (type === "number") {
-    return [
-      { ...common, key: "minimum", label: t.norms.minimum, type: "number" },
-      {
-        ...common,
-        key: "maximum",
-        label: t.norms.maximum,
-        type: "number",
-        ...(!readOnly && { help: t.norms.emptyLimit }),
-      },
-    ];
-  }
-  if (type !== "date") return [];
-  const limit = (key: Limit, label: string, day: string): Property[] => [
-    {
-      ...common,
-      key: kindKey(key),
-      label,
-      type: "choice",
-      required: true,
-      choices: [
-        { value: NONE, label: t.norms.noLimit },
-        { value: TODAY, label: t.norms.entryDay },
-        { value: FIXED, label: t.norms.fixedDate },
-      ],
-    },
-    ...(kindOf(rules[key]) === FIXED
-      ? [{ ...common, key, label: day, type: "date", required: true } as const]
-      : []),
-  ];
-  return [
-    ...limit("minimum", t.norms.notBefore, t.norms.firstDay),
-    ...limit("maximum", t.norms.notAfter, t.norms.lastDay),
-  ];
-}
-
-function normChoices(norms: Norm[], name: string): Choice[] {
-  const choices = (all: Norm[], group: string) =>
-    all
-      .map(({ key, labels }) => ({ value: key, label: named(labels), group }))
-      .toSorted((a, b) => a.label.localeCompare(b.label, culture));
-  return [
-    { value: NONE, label: t.norms.none },
-    ...choices(
-      norms.filter(({ module }) => module),
-      t.norms.ofCrm,
-    ),
-    ...choices(
-      norms.filter(({ module }) => !module),
-      t.norms.ofTenant(name),
-    ),
-    { value: NEW_NORM, label: `＋ ${t.norms.add}` },
-  ];
+/** The norm, as the server tells it, with what can be made on the way. */
+export function normProperty(
+  asked: Property,
+  { norms, norm: key, name, onOpen }: NormOptions,
+): Property {
+  if (asked.type !== "choice") return asked;
+  const norm = norms.find((one) => one.key === key);
+  const own = norms.filter(({ module }) => !module).map((one) => one.key);
+  return {
+    ...asked,
+    // « Aucune » is one of the choices.
+    required: true,
+    choices: [
+      { value: NONE, label: t.norms.none },
+      ...asked.choices.map((one) =>
+        own.includes(one.value) ? { ...one, group: t.norms.ofTenant(name) } : one,
+      ),
+      { value: NEW_NORM, label: `＋ ${t.norms.add}` },
+    ],
+    ...(norm && { help: t.norms.exampleIs(norm.example) }),
+    ...(norm && !norm.module && { onOpen: () => onOpen(norm.key) }),
+  };
 }
 
 const kindOf = (limit: Rules[Limit]) =>
-  limit === null ? NONE : limit === TODAY ? TODAY : FIXED;
+  limit === null ? NO_LIMIT : limit === TODAY ? TODAY : FIXED;
 
 export function ruleValues({ norm, minimum, maximum }: Rules): Record<string, Value> {
   const shown = (limit: Rules[Limit]) =>

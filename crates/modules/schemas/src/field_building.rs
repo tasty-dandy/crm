@@ -1,0 +1,1050 @@
+//! What a field added to a table is asked, by type: its grid on the screen, and the
+//! parameters of a program that adds or changes one.
+
+use std::collections::BTreeSet;
+
+use axum::extract::State;
+use axum::{Extension, Router, routing::get};
+use crm_kernel::building::{Built, Form, Site};
+use crm_kernel::culture::{self, Labels, Language, Names};
+use crm_kernel::elements::{self, Element, Kind};
+use crm_kernel::http::{Json, Path, Query};
+use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterKind};
+use crm_kernel::structure::TableKind;
+use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sqlx::types::Json as Jsonb;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::asked::{self, ActionForm, ENTRY, GENERAL};
+use crate::building::{LABELS, labels_told, texts};
+use crate::menus::{AddedField, Locks, ModuleAction, Told};
+use crate::model::{Field, FieldFormat, FieldInput, FieldType, FieldUpdate};
+use crate::personal::{self, Personal};
+use crate::reach::block_of;
+use crate::routes::Tables;
+use crate::rules::Norm;
+use crate::structure::FIELDS;
+use crate::{Reason, Table, business, elements as own_elements, keys, modules, own, reach, store};
+
+const ADD_FIELD: &str = "add_field";
+const UPDATE: &str = "update";
+
+const TYPE: &str = "type";
+const FORMAT: &str = "format";
+const LIST: &str = "list";
+const TARGET: &str = "target";
+const MULTIPLE: &str = "multiple";
+const NORM: &str = "norm";
+const GUARD: &str = "guard";
+const SEARCH_GUARD: &str = "search_guard";
+const REQUIRED: &str = "required";
+const PERSONAL: &str = "personal";
+const AFTER: &str = "after";
+/// Before all the others. Not the key of a field.
+const FIRST: &str = "-first";
+
+const NO_LIMIT: &str = "none";
+const TODAY: &str = "today";
+const FIXED: &str = "fixed";
+/// What limits a date, then the parameter with the day.
+const LIMITS: [(&str, &str); 2] = [("minimum.kind", "minimum"), ("maximum.kind", "maximum")];
+
+type Given = Map<String, Value>;
+
+pub fn routes() -> Router<Db> {
+    Router::new()
+        .route("/tables/{target}/new-field/form", get(new_field))
+        .route("/fields/{id}/form", get(field))
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct FieldForm {
+    #[serde(flatten)]
+    form: ActionForm,
+    /// All that can be done with it, this one included.
+    actions: Vec<Told>,
+}
+
+#[derive(Deserialize)]
+struct Within {
+    /// The group that will have it.
+    group: Option<Uuid>,
+}
+
+async fn new_field(
+    State(db): State<Db>,
+    Extension(known): Tables,
+    ctx: Context,
+    Path(target): Path<String>,
+    Query(Within { group }): Query<Within>,
+) -> Result<Json<FieldForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let place = Place::at(&mut tx, known, &target, group).await?;
+    let locks = Locks::of(&mut tx).await?;
+    let action = ModuleAction::AddField.told(place.lock(&locks));
+    let parameters = parameters(&mut tx, &place, None, &Given::new()).await?;
+    let form = ActionForm::of(action, parameters);
+    Ok(Json(FieldForm {
+        form,
+        actions: Vec::new(),
+    }))
+}
+
+async fn field(
+    State(db): State<Db>,
+    Extension(known): Tables,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<FieldForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let (place, of) = Place::of(&mut tx, known, id).await?;
+    let locks = Locks::of(&mut tx).await?;
+    let added = AddedField {
+        elsewhere: false,
+        used: of.used,
+        archived: of.field.archived_at.is_some(),
+        group: of.field.nested_schema_id.is_some(),
+    };
+    let lock = place.lock(&locks);
+    let parameters = parameters(&mut tx, &place, Some(&of), &Given::new()).await?;
+    let mut actions = added.actions(lock);
+    // Proposed to whoever deletes it, even if nothing has a value.
+    if of.field.archived_at.is_none() && !of.used && !place.is_event {
+        actions.push(ModuleAction::Archive.told(lock));
+    }
+    Ok(Json(FieldForm {
+        form: ActionForm::of(ModuleAction::Update.told(lock), parameters),
+        actions,
+    }))
+}
+
+/// Where a field is, or will be.
+struct Place {
+    /// None until the table has its first field.
+    schema: Option<Uuid>,
+    /// The table, unless it is in a group.
+    table: Option<&'static Table>,
+    is_event: bool,
+    /// The modules of the records that have it.
+    modules: BTreeSet<String>,
+    /// The fields of the same schema, in order.
+    beside: Vec<Field>,
+}
+
+/// One that is there already.
+struct Known {
+    field: Field,
+    /// Some records have a value.
+    used: bool,
+    /// The group that it is in is.
+    personal_group: bool,
+}
+
+impl Place {
+    /// For a new field. `target`: what the schemas call the table.
+    async fn at(
+        tx: &mut TenantTx,
+        known: &'static [Table],
+        target: &str,
+        group: Option<Uuid>,
+    ) -> Result<Self> {
+        if let Some(group) = group {
+            let fields = store::all_fields(tx).await?;
+            let group = fields.iter().find(|field| field.id == group);
+            let nested = group.and_then(|group| group.nested_schema_id);
+            return Self::in_schema(tx, known, nested.ok_or(Error::NotFound)?).await;
+        }
+        if let Some(schema) = store::id_for_target(tx, target).await? {
+            return Self::in_schema(tx, known, schema).await;
+        }
+        let tables = own::tables(tx, known).await?;
+        let table = tables.into_iter().find(|table| table.target == target);
+        Ok(Self {
+            schema: None,
+            table: Some(table.ok_or(Error::NotFound)?),
+            is_event: false,
+            modules: BTreeSet::from([block_of(target).to_owned()]),
+            beside: Vec::new(),
+        })
+    }
+
+    async fn in_schema(tx: &mut TenantTx, known: &'static [Table], schema: Uuid) -> Result<Self> {
+        let properties = store::properties(tx).await?;
+        let modules = reach::modules(&properties).remove(&schema);
+        let modules = modules.into_iter().flatten().map(str::to_owned).collect();
+        let target = store::target_of(tx, schema).await?;
+        let tables = own::tables(tx, known).await?;
+        let mut tables = tables.into_iter();
+        Ok(Self {
+            schema: Some(schema),
+            table: tables.find(|table| Some(table.target) == target.as_deref()),
+            is_event: business::is_event(target.as_deref()),
+            modules,
+            beside: store::fields(tx, schema).await?,
+        })
+    }
+
+    async fn of(tx: &mut TenantTx, known: &'static [Table], id: Uuid) -> Result<(Self, Known)> {
+        let fields = store::all_fields(tx).await?;
+        let field = fields.iter().find(|field| field.id == id);
+        let field = field.ok_or(Error::NotFound)?.clone();
+        let place = Self::in_schema(tx, known, field.schema_id).await?;
+        let tables = own::tables(tx, known).await?;
+        let used = !store::used_fields(tx, &tables, Some(id)).await?.is_empty();
+        let personal = Personal::read(tx).await?;
+        let known = Known {
+            used,
+            personal_group: !field.personal && personal.has_added(id),
+            field,
+        };
+        Ok((place, known))
+    }
+
+    fn lock<'a>(&self, locks: &'a Locks) -> Option<&'a Error> {
+        if self.is_event {
+            locks.modules.as_ref()
+        } else {
+            locks.fields.as_ref()
+        }
+    }
+
+    /// Those that are not archived, but this one.
+    fn others(&self, except: Option<Uuid>) -> Vec<&Field> {
+        let fields = self.beside.iter();
+        fields
+            .filter(|one| one.archived_at.is_none() && Some(one.id) != except)
+            .collect()
+    }
+
+    /// What comes before a field, or before a new one.
+    fn before(&self, id: Option<Uuid>) -> &str {
+        let active = self.others(None);
+        let at = active.iter().position(|one| Some(one.id) == id);
+        let at = at.unwrap_or(active.len());
+        let before = at.checked_sub(1).and_then(|at| active.get(at));
+        before.map_or(FIRST, |one| &one.key)
+    }
+
+    /// The modules whose lists and objects it can have: those that it needs come first.
+    fn reach(&self, all: &[modules::Module]) -> Vec<String> {
+        let mut reach: Option<Vec<String>> = None;
+        for module in &self.modules {
+            let needs = all.iter().find(|one| one.key == *module);
+            let needs = needs.map(|one| one.needs.clone()).unwrap_or_default();
+            let here: Vec<_> = needs.into_iter().chain([module.clone()]).collect();
+            reach = Some(match reach {
+                None => here,
+                Some(reach) => reach.into_iter().filter(|one| here.contains(one)).collect(),
+            });
+        }
+        reach.unwrap_or_default()
+    }
+}
+
+fn text<'a>(given: &'a Given, name: &str) -> Option<&'a str> {
+    given.get(name)?.as_str().filter(|text| !text.is_empty())
+}
+
+fn read<T: serde::de::DeserializeOwned>(value: Option<&Value>) -> Option<T> {
+    T::deserialize(value?).ok()
+}
+
+const ALL_TYPES: [FieldType; 7] = [
+    FieldType::Text,
+    FieldType::Number,
+    FieldType::Date,
+    FieldType::Boolean,
+    FieldType::List,
+    FieldType::Link,
+    FieldType::Object,
+];
+
+fn type_names(field_type: FieldType) -> Names {
+    match field_type {
+        FieldType::Text => Names::new("Texte", "Text", "Texto", "Text", "Testo"),
+        FieldType::Number => Names::new("Nombre", "Number", "Número", "Zahl", "Numero"),
+        FieldType::Date => Names::new("Date", "Date", "Fecha", "Datum", "Data"),
+        FieldType::Boolean => Names::new(
+            "Oui ou non",
+            "Yes or no",
+            "Sí o no",
+            "Ja oder Nein",
+            "Sì o no",
+        ),
+        FieldType::List => Names::new(
+            "Liste de valeurs",
+            "List of values",
+            "Lista de valores",
+            "Werteliste",
+            "Elenco di valori",
+        ),
+        FieldType::Link => Names::new(
+            "Lien vers un objet",
+            "Link to an object",
+            "Enlace a un objeto",
+            "Verknüpfung mit einem Objekt",
+            "Collegamento a un oggetto",
+        ),
+        FieldType::Object => Names::new(
+            "Groupe de champs",
+            "Group of fields",
+            "Grupo de campos",
+            "Feldgruppe",
+            "Gruppo di campi",
+        ),
+    }
+}
+
+fn format_choice(format: FieldFormat) -> ParameterChoice {
+    let (names, help) = match format {
+        FieldFormat::SingleLine => (
+            Names::new(
+                "Ligne simple",
+                "Single line",
+                "Una línea",
+                "Eine Zeile",
+                "Una riga",
+            ),
+            Names::new(
+                "Une zone de saisie sur une ligne.",
+                "A box on one line.",
+                "Un campo de una sola línea.",
+                "Ein Feld mit einer Zeile.",
+                "Un campo su una sola riga.",
+            ),
+        ),
+        FieldFormat::Multiline => (
+            Names::new(
+                "Plusieurs lignes",
+                "Several lines",
+                "Varias líneas",
+                "Mehrere Zeilen",
+                "Più righe",
+            ),
+            Names::new(
+                "Une grande zone, sur toute la largeur.",
+                "A large box, over the whole width.",
+                "Un campo grande, a todo el ancho.",
+                "Ein großes Feld über die ganze Breite.",
+                "Un campo grande, su tutta la larghezza.",
+            ),
+        ),
+        FieldFormat::Mermaid => (
+            Names::new(
+                "Schéma Mermaid",
+                "Mermaid diagram",
+                "Diagrama Mermaid",
+                "Mermaid-Diagramm",
+                "Diagramma Mermaid",
+            ),
+            Names::new(
+                "Le texte du schéma se tape, le schéma s'affiche en dessous, sur toute la largeur.",
+                "The text of the diagram is typed, and the diagram shows below, over the whole width.",
+                "Se escribe el texto del diagrama y el diagrama aparece debajo, a todo el ancho.",
+                "Der Text des Diagramms wird eingegeben, das Diagramm erscheint darunter über die ganze Breite.",
+                "Si scrive il testo del diagramma e il diagramma appare sotto, su tutta la larghezza.",
+            ),
+        ),
+    };
+    let key = json!(format).as_str().unwrap_or_default().to_owned();
+    ParameterChoice::new(key, names).help(help)
+}
+
+const FORMAT_NAMES: Names = Names::new("Format", "Format", "Formato", "Format", "Formato");
+const TYPE_NAMES: Names = Names::new("Type", "Type", "Tipo", "Typ", "Tipo");
+const TYPE_HELP: Names = Names::new(
+    "Le type peut changer tant qu'aucune fiche n'a de valeur dans ce champ.",
+    "The type can change as long as no record has a value for this field.",
+    "El tipo puede cambiar mientras ninguna ficha tenga un valor en este campo.",
+    "Der Typ kann geändert werden, solange kein Eintrag einen Wert in diesem Feld hat.",
+    "Il tipo può cambiare finché nessuna scheda ha un valore in questo campo.",
+);
+const GROUP_EXAMPLE: Names = Names::new(
+    "Exemple : des sites, avec une ville et une surface. Vous choisirez ses champs juste après.",
+    "Example: sites, with a city and a floor area. You will choose its fields next.",
+    "Ejemplo: sedes, con una ciudad y una superficie. Elegirá sus campos a continuación.",
+    "Beispiel: Standorte mit Ort und Fläche. Die Felder wählen Sie direkt im Anschluss.",
+    "Esempio: delle sedi, con una città e una superficie. Sceglierà i campi subito dopo.",
+);
+const EXAMPLE: Names = Names::new(
+    "Exemple : Chiffre d'affaires",
+    "Example: Revenue",
+    "Ejemplo: Facturación",
+    "Beispiel: Umsatz",
+    "Esempio: Fatturato",
+);
+const LIST_NAMES: Names = Names::new("Liste", "List", "Lista", "Liste", "Elenco");
+const TO: Names = Names::new("Vers", "To", "Hacia", "Zielobjekt", "Verso");
+const PLACE: Names = Names::new("Place", "Place", "Posición", "Position", "Posizione");
+const AT_FIRST: Names = Names::new(
+    "En premier",
+    "First",
+    "En primer lugar",
+    "An erster Stelle",
+    "Per primo",
+);
+const AT_END: Names = Names::new("À la fin", "At the end", "Al final", "Am Ende", "Alla fine");
+const REQUIRED_NAMES: Names = Names::new(
+    "Obligatoire",
+    "Required",
+    "Obligatorio",
+    "Pflichtfeld",
+    "Obbligatorio",
+);
+const CONSTRAINT: Names = Names::new(
+    "Contrainte",
+    "Constraint",
+    "Restricción",
+    "Bedingung",
+    "Vincolo",
+);
+const CONSTRAINT_HELP: Names = Names::new(
+    "La fiche choisie doit remplir ce guard. Sinon, rien ne s'enregistre.",
+    "The record chosen has to meet this guard. Otherwise, nothing is saved.",
+    "La ficha elegida debe cumplir este guard. Si no, no se guarda nada.",
+    "Der gewählte Eintrag muss diesen Guard erfüllen. Sonst wird nichts gespeichert.",
+    "La scheda scelta deve soddisfare questo guard. Altrimenti non si salva nulla.",
+);
+const SEARCH_FILTER: Names = Names::new(
+    "Filtre de recherche",
+    "Search filter",
+    "Filtro de búsqueda",
+    "Suchfilter",
+    "Filtro di ricerca",
+);
+const SEARCH_FILTER_HELP: Names = Names::new(
+    "La recherche ne propose que les fiches qui remplissent ce guard. Rien n'est refusé.",
+    "The search only offers the records that meet this guard. Nothing is refused.",
+    "La búsqueda solo propone las fichas que cumplen este guard. No se rechaza nada.",
+    "Die Suche schlägt nur Einträge vor, die diesen Guard erfüllen. Nichts wird abgelehnt.",
+    "La ricerca propone solo le schede che soddisfano questo guard. Non viene rifiutato nulla.",
+);
+const SEVERAL: Names = Names::new(
+    "Plusieurs valeurs possibles",
+    "Several values possible",
+    "Varios valores posibles",
+    "Mehrere Werte möglich",
+    "Più valori possibili",
+);
+const ANSWERS: Names = Names::new("Plusieurs", "Several", "Varios", "Mehrere", "Più valori");
+const REPEATABLE: Names = Names::new(
+    "Répétable dans une fiche",
+    "Repeatable in a record",
+    "Repetible en una ficha",
+    "In einem Eintrag wiederholbar",
+    "Ripetibile in una scheda",
+);
+const PERSONAL_HELP: Names = Names::new(
+    "Permet de reconnaître quelqu'un. Dans la fiche d'un contact, la valeur est vidée quand la personne est anonymisée.",
+    "It can tell who someone is. In the record of a contact, the value is emptied when the person is anonymised.",
+    "Permite reconocer a alguien. En la ficha de un contacto, el valor se vacía cuando se anonimiza a la persona.",
+    "Daran lässt sich jemand erkennen. Im Eintrag eines Kontakts wird der Wert geleert, wenn die Person anonymisiert wird.",
+    "Permette di riconoscere qualcuno. Nella scheda di un contatto, il valore viene svuotato quando la persona viene anonimizzata.",
+);
+const PERSONAL_GROUP: Names = Names::new(
+    "Oui, comme le groupe qui contient ce champ.",
+    "Yes, like the group that has this field.",
+    "Sí, como el grupo que contiene este campo.",
+    "Ja, wie die Gruppe, die dieses Feld enthält.",
+    "Sì, come il gruppo che contiene questo campo.",
+);
+const NORM_NAMES: Names = Names::new("Norme", "Format", "Norma", "Norm", "Norma");
+const OF_COMPANY: Names = Names::new(
+    "De l'entreprise",
+    "Of the company",
+    "De la empresa",
+    "Des Unternehmens",
+    "Dell'azienda",
+);
+const OF_CRM: Names = Names::new("Du CRM", "Of the CRM", "Del CRM", "Des CRM", "Del CRM");
+const MINIMUM: Names = Names::new("Minimum", "Minimum", "Mínimo", "Minimum", "Minimo");
+const MAXIMUM: Names = Names::new("Maximum", "Maximum", "Máximo", "Maximum", "Massimo");
+const EMPTY_LIMIT: Names = Names::new(
+    "Vide : pas de limite.",
+    "Empty: no limit.",
+    "Vacío: sin límite.",
+    "Leer: keine Grenze.",
+    "Vuoto: nessun limite.",
+);
+const LIMIT_NAMES: [(Names, Names); 2] = [
+    (
+        Names::new(
+            "Pas avant",
+            "Not before",
+            "No antes de",
+            "Nicht vor",
+            "Non prima di",
+        ),
+        Names::new(
+            "Premier jour",
+            "First day",
+            "Primer día",
+            "Erster Tag",
+            "Primo giorno",
+        ),
+    ),
+    (
+        Names::new(
+            "Pas après",
+            "Not after",
+            "No después de",
+            "Nicht nach",
+            "Non dopo",
+        ),
+        Names::new(
+            "Dernier jour",
+            "Last day",
+            "Último día",
+            "Letzter Tag",
+            "Ultimo giorno",
+        ),
+    ),
+];
+const NOTHING: Names = Names::new(
+    "Aucune limite",
+    "No limit",
+    "Sin límite",
+    "Keine Grenze",
+    "Nessun limite",
+);
+const DAY_OF_ENTRY: Names = Names::new(
+    "Le jour de la saisie",
+    "The day of entry",
+    "El día en que se escribe",
+    "Tag der Eingabe",
+    "Il giorno dell'inserimento",
+);
+const FIXED_DAY: Names = Names::new(
+    "Une date fixe",
+    "A fixed date",
+    "Una fecha fija",
+    "Festes Datum",
+    "Una data fissa",
+);
+
+/// Only for programs: on the screen, all of it is in sight.
+const HOW_TO: Names = Names::new(
+    "Décrivez l'action avec un type pour avoir ses réglages. Pour relier à un objet qui existe : « link ». Pour des lignes propres à cet objet, comme des activités : l'action « Ajouter une table liée » de l'objet.",
+    "Describe the action with a type to have its settings. To link to an object that exists: “link”. For lines of this object's own, such as activities: the action “Add a linked table” of the object.",
+    "Describa la acción con un tipo para tener sus ajustes. Para enlazar con un objeto que existe: «link». Para líneas propias de este objeto, como actividades: la acción «Añadir una tabla vinculada» del objeto.",
+    "Beschreiben Sie die Aktion mit einem Typ, um seine Einstellungen zu erhalten. Für eine Verknüpfung mit einem vorhandenen Objekt: „link“. Für eigene Zeilen dieses Objekts, etwa Aktivitäten: die Aktion „Verknüpfte Tabelle hinzufügen“ des Objekts.",
+    "Descriva l'azione con un tipo per avere le sue impostazioni. Per collegare a un oggetto che esiste: «link». Per righe proprie di questo oggetto, come le attività: l'azione «Aggiungi una tabella collegata» dell'oggetto.",
+);
+const WITHIN_REACH: Names = Names::new(
+    "Seulement de ce module et de ceux dont il a besoin. Pour un autre, faites d'abord « Modifier le module », dans « A besoin de ».",
+    "Only of this module and of those that it needs. For another one, first use “Change the module”, in “Needs”.",
+    "Solo de este módulo y de los que necesita. Para otro, use primero «Modificar el módulo», en «Necesita».",
+    "Nur aus diesem Modul und aus denen, die es benötigt. Für ein anderes zuerst „Modul ändern“ verwenden, unter „Benötigt“.",
+    "Solo di questo modulo e di quelli di cui ha bisogno. Per un altro, usi prima «Modifica il modulo», in «Ha bisogno di».",
+);
+
+fn after(names: &Labels) -> Labels {
+    let first = || names.iter().next().map(|(_, name)| name);
+    Labels::in_each(|read| {
+        let name = names.get(read).or_else(first).unwrap_or_default();
+        match read {
+            Language::Fr => format!("Après {name}"),
+            Language::En => format!("After {name}"),
+            Language::Es => format!("Después de {name}"),
+            Language::De => format!("Nach {name}"),
+            Language::It => format!("Dopo {name}"),
+        }
+    })
+}
+
+/// Every parameter, whatever the type: each tells when it is asked. `given`: what a program
+/// said so far.
+async fn parameters(
+    tx: &mut TenantTx,
+    place: &Place,
+    known: Option<&Known>,
+    given: &Given,
+) -> Result<Vec<Parameter>> {
+    use ParameterKind::{Choice, Date, Number, YesNo};
+    let languages = culture::languages(tx).await?;
+    let new = known.is_none();
+    let now = known.map(|known| &known.field);
+    let mut all = asked::names(&languages, new);
+    if new && let Some(name) = all.first_mut() {
+        // In a company that works in English, it already tells what the key comes from.
+        name.help.get_or_insert_with(|| EXAMPLE.into());
+    }
+    all.push(asked::key(new));
+
+    let is_group = now.is_some_and(|field| field.field_type == FieldType::Object);
+    let types = ALL_TYPES.into_iter().filter(|one| match one {
+        FieldType::Link => place.table.is_some() && !place.is_event,
+        FieldType::Object => !place.is_event && (new || is_group),
+        _ => true,
+    });
+    let types = types.map(|one| {
+        let choice = ParameterChoice::new(one.name(), type_names(one));
+        match one {
+            _ if place.is_event || is_group => choice,
+            FieldType::Object => choice.help(GROUP_EXAMPLE),
+            _ => choice.help(TYPE_HELP),
+        }
+    });
+    let stuck = known.and_then(|known| match known.used {
+        _ if is_group => Some(Error::conflict(Reason::GroupStays)),
+        true => Some(Error::conflict(Reason::TypeInUse)),
+        false => None,
+    });
+    all.push(
+        Parameter::new(TYPE, TYPE_NAMES, GENERAL, Choice)
+            .required()
+            .choices(types.collect())
+            .off(stuck.as_ref()),
+    );
+    let formats = FieldType::Text.formats().iter().copied();
+    all.push(
+        Parameter::new(FORMAT, FORMAT_NAMES, GENERAL, Choice)
+            .required()
+            .choices(formats.map(format_choice).collect())
+            .when(TYPE, &["text"]),
+    );
+    let reached = reachable(tx, place, given, now).await?;
+    all.push(
+        Parameter::new(LIST, LIST_NAMES, GENERAL, Choice)
+            .required()
+            .choices(reached.lists)
+            .when(TYPE, &["list"]),
+    );
+    if place.table.is_some() && !place.is_event {
+        all.push(
+            Parameter::new(TARGET, TO, GENERAL, Choice)
+                .required()
+                .choices(reached.objects)
+                .when(TYPE, &["link"]),
+        );
+    }
+    if now.is_none_or(|field| field.archived_at.is_none()) {
+        let others = place.others(now.map(|field| field.id));
+        let last = others.len().checked_sub(1);
+        let places = others.iter().enumerate().map(|(at, one)| {
+            // What is not there yet goes last.
+            let names = match new && Some(at) == last {
+                true => AT_END.into(),
+                false => after(&one.labels),
+            };
+            ParameterChoice::new(one.key.clone(), names)
+        });
+        let first = ParameterChoice::new(FIRST, AT_FIRST);
+        all.push(
+            Parameter::new(AFTER, PLACE, GENERAL, Choice)
+                .required()
+                .choices([first].into_iter().chain(places).collect()),
+        );
+    }
+
+    all.push(Parameter::new(REQUIRED, REQUIRED_NAMES, ENTRY, YesNo).required());
+    if place.table.is_some() && !place.is_event {
+        let target = match text(given, TARGET) {
+            Some(target) => Some(target.to_owned()),
+            None => now.and_then(|field| field.target.clone()),
+        };
+        // One that nobody knows is refused on its own.
+        let guards = match &target {
+            Some(target) => match asked::guards(tx, target).await {
+                Err(Error::NotFound) => Vec::new(),
+                guards => guards?,
+            },
+            None => Vec::new(),
+        };
+        let guards: Vec<_> = (guards.into_iter())
+            .map(|(key, names)| ParameterChoice::new(key, names))
+            .collect();
+        for (key, names, help) in [
+            (GUARD, CONSTRAINT, CONSTRAINT_HELP),
+            (SEARCH_GUARD, SEARCH_FILTER, SEARCH_FILTER_HELP),
+        ] {
+            let guard = Parameter::new(key, names, ENTRY, Choice).help(help);
+            all.push(guard.choices(guards.clone()).when(TYPE, &["link"]));
+        }
+    }
+    let several = Parameter::new(MULTIPLE, ANSWERS, ENTRY, YesNo)
+        .required()
+        .help(SEVERAL);
+    all.push(several.when(TYPE, &["text", "number", "date", "boolean", "list"]));
+    if !place.is_event {
+        let repeatable = Parameter::new(MULTIPLE, ANSWERS, ENTRY, YesNo)
+            .required()
+            .help(REPEATABLE);
+        all.push(repeatable.when(TYPE, &["object"]));
+    }
+    if let Some(known) = known {
+        let personal = Parameter::new(PERSONAL, personal::NAMES, ENTRY, YesNo).required();
+        all.push(match known.personal_group {
+            true => personal.read_only().help(PERSONAL_GROUP),
+            false => personal.help(PERSONAL_HELP),
+        });
+    }
+    all.push(
+        Parameter::new(NORM, NORM_NAMES, ENTRY, Choice)
+            .choices(norms(tx, &languages).await?)
+            .when(TYPE, &["text"])
+            .when(FORMAT, &["single_line", "multiline"]),
+    );
+    let number = |key, names| Parameter::new(key, names, ENTRY, Number).when(TYPE, &["number"]);
+    all.push(number("minimum", MINIMUM));
+    all.push(number("maximum", MAXIMUM).help(EMPTY_LIMIT));
+    for ((kind, day), (names, day_names)) in LIMITS.into_iter().zip(LIMIT_NAMES) {
+        let choices = vec![
+            ParameterChoice::new(NO_LIMIT, NOTHING),
+            ParameterChoice::new(TODAY, DAY_OF_ENTRY),
+            ParameterChoice::new(FIXED, FIXED_DAY),
+        ];
+        let limit = Parameter::new(kind, names, ENTRY, Choice).required();
+        all.push(limit.choices(choices).when(TYPE, &["date"]));
+        let day = Parameter::new(day, day_names, ENTRY, Date).required();
+        all.push(day.when(TYPE, &["date"]).when(kind, &[FIXED]));
+    }
+    Ok(all)
+}
+
+/// The lists and the objects to choose from.
+struct Reached {
+    lists: Vec<ParameterChoice>,
+    objects: Vec<ParameterChoice>,
+}
+
+/// One that is given is there even out of reach: its refusal tells which module it takes. So
+/// is the one that the field has.
+async fn reachable(
+    tx: &mut TenantTx,
+    place: &Place,
+    given: &Given,
+    now: Option<&Field>,
+) -> Result<Reached> {
+    let all = modules::find_all(tx).await?;
+    let blocks = tx.blocks();
+    let reach = place.reach(&all);
+    let name_of = |key: &str| {
+        let own = all.iter().find(|one| one.key == key);
+        let block = blocks.iter().find(|block| block.key == key);
+        own.map(|one| one.labels.clone())
+            .or_else(|| block.map(|block| block.names.into()))
+            .unwrap_or_default()
+    };
+    let is_known = |name: &str, key: &str| {
+        let has = now.and_then(|field| match name {
+            LIST => field.list.as_deref(),
+            _ => field.target.as_deref(),
+        });
+        text(given, name) == Some(key) || has == Some(key)
+    };
+    let lists: Vec<(String, Jsonb<Labels>, String)> = sqlx::query_as(
+        "SELECT key, labels, coalesce(own_module, 'base') FROM schemas.lists
+         WHERE own_module IS NULL OR NOT schemas.is_archived('m_' || own_module || '.')
+         ORDER BY module, key",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let lists = lists.into_iter();
+    let lists = lists.filter(|(key, _, module)| reach.contains(module) || is_known(LIST, key));
+    let lists = lists.map(|(key, labels, _)| ParameterChoice::new(key, labels.0));
+    let lists = lists.collect();
+    let structure = tx.structure().await?;
+    let objects: Vec<_> = (structure.tables.iter())
+        .filter(|table| table.kind == TableKind::Object)
+        .filter_map(|table| Some((table.target?, table.one)))
+        .collect();
+    let mut from = reach.clone();
+    let others = objects
+        .iter()
+        .filter(|(target, _)| is_known(TARGET, target));
+    for (target, _) in others {
+        let module = block_of(target).to_owned();
+        if !from.contains(&module) {
+            from.push(module);
+        }
+    }
+    let mut choices = Vec::new();
+    for module in &from {
+        let group = name_of(module);
+        for (target, names) in &objects {
+            let here = reach.contains(module) || is_known(TARGET, target);
+            if here && block_of(target) == module {
+                choices.push(ParameterChoice::new(*target, *names).group(group.clone()));
+            }
+        }
+    }
+    Ok(Reached {
+        objects: choices,
+        lists,
+    })
+}
+
+/// Those of the CRM, then those of the tenant, by name.
+async fn norms(tx: &mut TenantTx, languages: &[Language]) -> Result<Vec<ParameterChoice>> {
+    let all: Vec<Norm> = sqlx::query_as("SELECT * FROM schemas.norms ORDER BY key")
+        .fetch_all(tx.conn())
+        .await?;
+    let own = languages.first().copied().unwrap_or(Language::En);
+    let mut all: Vec<_> = (all.into_iter())
+        .map(|norm| {
+            let name = norm.labels.get(own).unwrap_or(&norm.key).to_lowercase();
+            (norm.module.is_none(), name, norm)
+        })
+        .collect();
+    all.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let choices = all.into_iter().map(|(is_own, _, norm)| {
+        let group = match is_own {
+            true => OF_COMPANY,
+            false => OF_CRM,
+        };
+        ParameterChoice::new(norm.key, norm.labels).group(group)
+    });
+    Ok(choices.collect())
+}
+
+/// What it has until something else is said. Another type starts from nothing.
+fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
+    let now = known.map(|known| &known.field);
+    let was = now.map_or(FieldType::Text, |field| field.field_type);
+    let field_type = read(given.get(TYPE)).unwrap_or(was);
+    let mut all = Given::new();
+    if let Some(known) = known {
+        all.extend(labels_told(&known.field.labels));
+        all.insert("key".to_owned(), json!(known.field.key));
+        let personal = known.field.personal || known.personal_group;
+        all.insert(PERSONAL.to_owned(), json!(personal));
+    }
+    all.insert(TYPE.to_owned(), json!(was));
+    let before = place.before(now.map(|field| field.id));
+    all.insert(AFTER.to_owned(), json!(before));
+    let required = now.is_some_and(|field| field.required);
+    all.insert(REQUIRED.to_owned(), json!(required));
+    let same = now.filter(|field| field.field_type == field_type);
+    let multiple = same.is_some_and(|field| field.multiple);
+    all.insert(MULTIPLE.to_owned(), json!(multiple));
+    let usual = field_type.formats().first().copied();
+    let format = same.and_then(|field| field.format).or(usual);
+    let mut more = vec![(FORMAT, json!(format))];
+    for (kind, _) in LIMITS {
+        more.push((kind, json!(NO_LIMIT)));
+    }
+    if let Some(field) = same {
+        more.extend([
+            (LIST, json!(field.list)),
+            (TARGET, json!(field.target)),
+            (NORM, json!(field.norm)),
+        ]);
+        // The guards are about the object that it leads to.
+        if text(given, TARGET).is_none_or(|target| Some(target) == field.target.as_deref()) {
+            more.push((GUARD, json!(field.guard)));
+            more.push((SEARCH_GUARD, json!(field.search_guard)));
+        }
+        for ((kind, key), limit) in LIMITS.into_iter().zip([&field.minimum, &field.maximum]) {
+            match limit {
+                Some(limit) if *limit == json!(TODAY) => more.push((kind, json!(TODAY))),
+                Some(limit) => {
+                    more.push((kind, json!(FIXED)));
+                    more.push((key, limit.clone()));
+                }
+                None => {}
+            }
+        }
+    }
+    for (key, value) in more {
+        if !value.is_null() {
+            all.insert(key.to_owned(), value);
+        }
+    }
+    all
+}
+
+pub async fn form(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    site: &Site,
+    key: &str,
+    given: &Given,
+) -> Result<Option<Form>> {
+    let Some((place, of)) = at(tx, known, site, key).await? else {
+        return Ok(None);
+    };
+    let mut start = start(&place, of.as_ref(), given);
+    if of.is_none() {
+        let key = text(given, "labels.en").map(|name| key_for(&place, name));
+        start.insert("key".to_owned(), json!(key));
+    }
+    let mut now = start.clone();
+    now.extend(given.clone());
+    let mut parameters = parameters(tx, &place, of.as_ref(), given).await?;
+    parameters.retain(|one| one.applies(&now));
+    start.retain(|key, _| parameters.iter().any(|one| one.key == *key));
+    for one in &mut parameters {
+        one.help = match one.key.as_str() {
+            TYPE => Some(HOW_TO.into()),
+            LIST | TARGET => Some(WITHIN_REACH.into()),
+            _ => one.help.take(),
+        };
+    }
+    let version = match &of {
+        Some(of) => {
+            let dates = elements::dates(tx, &[(FIELDS, of.field.id)]).await?;
+            Some(dates.version.to_string())
+        }
+        None => None,
+    };
+    Ok(Some(Form {
+        groups: asked::groups(&parameters),
+        parameters,
+        start,
+        version,
+        records: None,
+    }))
+}
+
+fn key_for(place: &Place, name: &str) -> String {
+    let taken: Vec<_> = place.beside.iter().map(|one| one.key.clone()).collect();
+    keys::of_field(name, &taken)
+}
+
+/// Where the action is done. None if it is another one.
+async fn at(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    site: &Site,
+    key: &str,
+) -> Result<Option<(Place, Option<Known>)>> {
+    let Site::Element(element) = site else {
+        return Ok(None);
+    };
+    Ok(match (key, element.kind) {
+        (UPDATE, Kind::Field) => {
+            let (place, field) = Place::of(tx, known, element.id).await?;
+            Some((place, Some(field)))
+        }
+        (ADD_FIELD, Kind::Field) => Some((Place::at(tx, known, "", Some(element.id)).await?, None)),
+        (ADD_FIELD, Kind::Object | Kind::LinkedTable) => {
+            let target = target_of(tx, known, element).await?;
+            Some((Place::at(tx, known, &target, None).await?, None))
+        }
+        _ => None,
+    })
+}
+
+/// What the schemas call a table.
+async fn target_of(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    element: &Element,
+) -> Result<String> {
+    let table = own_elements::table_of(tx, known, element).await?;
+    let tables = own::tables(tx, known).await?;
+    let mut tables = tables.iter();
+    let found = tables.find(|one| Some(one.name) == table.as_deref());
+    Ok(found.ok_or(Error::NotFound)?.target.to_owned())
+}
+
+/// The limit of a number, or of a date.
+fn limit(values: &Given, kind: &str, key: &str) -> Result<Option<Value>> {
+    let given = || values.get(key).filter(|value| !value.is_null()).cloned();
+    match text(values, kind) {
+        // It has one only for a date.
+        None => Ok(given()),
+        Some(TODAY) => Ok(Some(json!(TODAY))),
+        Some(FIXED) => match given() {
+            Some(day) => Ok(Some(day)),
+            None => Err(Error::invalid(Common::Required).on(key.to_owned())),
+        },
+        Some(_) => Ok(None),
+    }
+}
+
+pub async fn build(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    site: &Site,
+    key: &str,
+    values: &Given,
+) -> Result<Option<Built>> {
+    let Some((place, of)) = at(tx, known, site, key).await? else {
+        return Ok(None);
+    };
+    let tables = own::tables(tx, known).await?;
+    let languages = culture::languages(tx).await?;
+    let is = |name: &str| values.get(name) == Some(&json!(true));
+    let said = |name: &str| text(values, name).map(str::to_owned);
+    let [minimum, maximum] = LIMITS.map(|(kind, key)| limit(values, kind, key));
+    let (minimum, maximum) = (minimum?, maximum?);
+    let field_type = read(values.get(TYPE)).unwrap_or(FieldType::Text);
+    let format = read(values.get(FORMAT));
+    let (schema, id) = match &of {
+        Some(Known { field, .. }) => {
+            let input = FieldUpdate {
+                labels: texts(values, LABELS, &Language::ALL),
+                field_type: Some(field_type),
+                format,
+                personal: Some(match values.get(PERSONAL) {
+                    Some(personal) if !personal_by_group(&of) => *personal == json!(true),
+                    _ => field.personal,
+                }),
+                list: said(LIST),
+                new_list: None,
+                target: said(TARGET),
+                multiple: is(MULTIPLE),
+                required: is(REQUIRED),
+                norm: said(NORM),
+                minimum,
+                maximum,
+                guard: said(GUARD),
+                search_guard: said(SEARCH_GUARD),
+                position: field.position,
+                confirmed: false,
+            };
+            store::update_field(tx, &tables, field.schema_id, field.id, input).await?;
+            (field.schema_id, field.id)
+        }
+        None => {
+            let schema = match (place.schema, place.table) {
+                (Some(schema), _) => schema,
+                (None, Some(table)) => store::ensure(tx, table).await?.id,
+                (None, None) => return Err(Error::NotFound),
+            };
+            let input = FieldInput {
+                key: key_for(&place, text(values, "labels.en").unwrap_or_default()),
+                labels: texts(values, LABELS, &languages),
+                field_type,
+                format,
+                personal: None,
+                multiple: is(MULTIPLE),
+                required: is(REQUIRED),
+                list: said(LIST),
+                new_list: None,
+                target: said(TARGET),
+                norm: said(NORM),
+                minimum,
+                maximum,
+                guard: said(GUARD),
+                search_guard: said(SEARCH_GUARD),
+                nested_schema_id: None,
+                position: None,
+                confirmed: false,
+            };
+            let field = store::add_field(tx, &tables, schema, input).await?;
+            (schema, field.id)
+        }
+    };
+    let now = of.as_ref().map(|of| of.field.id);
+    if let Some(after) = text(values, AFTER)
+        && after != place.before(now)
+    {
+        let mut order: Vec<Uuid> = place.others(now).iter().map(|one| one.id).collect();
+        let others = place.others(now);
+        let at = others.iter().position(|one| one.key == after);
+        order.insert(at.map_or(0, |at| at + 1), id);
+        store::reorder_fields(tx, schema, &order).await?;
+    }
+    Ok(Some(id.into()))
+}
+
+fn personal_by_group(known: &Option<Known>) -> bool {
+    known.as_ref().is_some_and(|known| known.personal_group)
+}

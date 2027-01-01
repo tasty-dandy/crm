@@ -6,15 +6,20 @@ import { culture, languageOf } from "../../../i18n/index.ts";
 import { textOf } from "../../../i18n/messages.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Reason } from "../../../i18n/words.ts";
-import type { Group, Property } from "../../../property-grid/index.ts";
+import type { Group, Property, Value } from "../../../property-grid/index.ts";
 
-/** `locked`: nothing can be changed, and nothing tells how to. */
-export function propertyOf(one: Parameter, locked = false): Property {
+/** Whether it is asked, with these values for the others. */
+export const isAsked = ({ when }: Parameter, values: Record<string, Value>) =>
+  when.every((one) => one.values.includes(String(values[one.key])));
+
+/** `locked`: nothing can be changed, and nothing tells how to. `value`: the one shown. */
+export function propertyOf(one: Parameter, locked = false, value?: Value): Property {
   const { key, group } = one;
   const described = { key, group, label: named(one.names) };
   const refused = one.off && textOf(one.off as Reason);
   // Not told in every language.
-  const help = refused ?? one.help?.[languageOf(culture)];
+  const chosen = one.choices.find((choice) => choice.value === value)?.help;
+  const help = refused ?? (chosen ?? one.help)?.[languageOf(culture)];
   if (one.kind === "check") {
     return {
       ...described,
@@ -26,14 +31,19 @@ export function propertyOf(one: Parameter, locked = false): Property {
   }
   const entered = {
     ...described,
-    readOnly: one.read_only || locked,
+    readOnly: one.read_only || one.off !== null || locked,
     ...(one.required && { required: true }),
     ...(help && !locked && { help }),
   };
   if (one.kind === "choice") {
-    const choices = one.choices.map(({ value, names }) => ({ value, label: named(names) }));
+    const choices = one.choices.map(({ value, names, group: under }) => ({
+      value,
+      label: named(names),
+      ...(under && { group: named(under) }),
+    }));
     return { ...entered, type: "choice", choices };
   }
+  if (one.kind === "number" || one.kind === "date") return { ...entered, type: one.kind };
   if (one.kind === "yes_no") return { ...entered, type: "boolean" };
   return { ...entered, type: "text", ...(one.kind === "long_text" && { multiline: true }) };
 }

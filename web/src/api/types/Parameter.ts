@@ -2,6 +2,7 @@
 import type { Labels } from "./Labels";
 import type { ParameterChoice } from "./ParameterChoice";
 import type { ParameterKind } from "./ParameterKind";
+import type { When } from "./When";
 
 export type Parameter = { 
 /**
@@ -24,6 +25,10 @@ help: Labels | null,
  * What it stands for, e.g. the objects of a module.
  */
 detail: Array<Labels>, choices: Array<ParameterChoice>, 
+/**
+ * It is only asked when all of this is so.
+ */
+when: Array<When>, 
 /**
  * Why it cannot be chosen now, as in a refusal. `None` if it can.
  */

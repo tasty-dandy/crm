@@ -57,7 +57,7 @@ async fn an_object_has_the_menu_of_the_screen(pool: PgPool) {
     let all = [
         "see_records",
         "update: only_on_screen",
-        "add_field: only_on_screen",
+        "add_field",
         "add_linked_table: only_on_screen",
         "add_specialization: only_on_screen",
         "add_duplicate_rule: only_on_screen",
@@ -170,7 +170,7 @@ async fn a_program_deletes_as_the_screen_does(pool: PgPool) {
         (&field["name"], field["key"].as_str()),
         (&json!("Étape"), Some(id(&stage)))
     );
-    assert_eq!(menu(&field), ["delete"]);
+    assert_eq!(menu(&field), ["update", "delete"]);
     let asked_first = asked(&claude, Some(&field["key"]), "delete").await;
     let text = asked_first["confirmation"].as_str().unwrap();
     assert!(text.starts_with("Aucune fiche ne l'utilise."), "{text}");
@@ -195,13 +195,17 @@ async fn a_program_deletes_as_the_screen_does(pool: PgPool) {
     recette.ok("POST", DEALS, record).await;
     start(&claude).await;
     let field = opened(&claude, line(section(&deal, "fields"), "Montant")).await;
-    assert_eq!(menu(&field), ["archive", "delete: field_has_values"]);
+    let used = ["update", "archive", "delete: field_has_values"];
+    assert_eq!(menu(&field), used);
     let answer = act(&claude, &field, "delete").await;
     assert_eq!(why(&answer), refusal(409, "-", "field_has_values"));
     assert_eq!(act(&claude, &field, "archive").await.0, 200);
     let field = opened(&claude, &field).await;
     assert_ne!(field["archived_at"], Value::Null);
-    assert_eq!(menu(&field), Vec::<String>::new());
+    assert_eq!(menu(&field), ["restore", "delete: field_has_values"]);
+    assert_eq!(act(&claude, &field, "restore").await.0, 200);
+    let field = opened(&claude, &field).await;
+    assert_eq!(menu(&field), used);
     assert_eq!(field["key"].as_str(), Some(id(&amount)));
 
     // What goes with it is told, then it goes, of the copy only.

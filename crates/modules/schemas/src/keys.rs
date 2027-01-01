@@ -49,6 +49,15 @@ fn or(key: String, default: &str) -> String {
     }
 }
 
+pub fn of_field(name: &str, taken: &[String]) -> String {
+    let key = plain(name);
+    let key = match key.chars().next() {
+        Some('a'..='z') => key,
+        _ => format!("p_{key}").trim_end_matches('_').to_owned(),
+    };
+    free(key, taken)
+}
+
 pub fn of_list(name: &str, taken: &[String]) -> String {
     free(or(plain(name), "list"), taken)
 }
@@ -79,5 +88,7 @@ mod tests {
         assert_eq!(of_value("High!", &taken), "high_3");
         assert_eq!(of_value("€", &taken), "value");
         assert_eq!(of_list("2027", &taken), "2027");
+        assert_eq!(of_field("2027", &taken), "p_2027");
+        assert_eq!(of_field("€", &taken), "p");
     }
 }

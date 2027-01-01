@@ -44,12 +44,12 @@ export function usePersonalFields() {
 }
 
 /** What is asked to make something, or to change it, as the server tells it. */
-export function useActionForm(path: string) {
+export function useActionForm<Form extends ActionForm>(path: string, query = "") {
   const { tenant, api } = useTenant();
   const { culture, cultures, settings_locked } = tenant;
   return useQuery({
-    queryKey: [tenant.id, "schemas", "form", path, culture, cultures, settings_locked],
-    queryFn: () => api<ActionForm>("GET", `/schemas/${path}/form`),
+    queryKey: [tenant.id, "schemas", "form", path, query, culture, cultures, settings_locked],
+    queryFn: () => api<Form>("GET", `/schemas/${path}/form${query}`),
     placeholderData: keepPreviousData,
   });
 }

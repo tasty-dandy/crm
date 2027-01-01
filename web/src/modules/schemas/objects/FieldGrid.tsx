@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Field } from "../../../api/types/Field.ts";
+import type { FieldForm } from "../../../api/types/FieldForm.ts";
 import type { FieldFormat } from "../../../api/types/FieldFormat.ts";
 import type { FieldInput } from "../../../api/types/FieldInput.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
@@ -8,6 +9,7 @@ import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
 import type { Usage } from "../../../api/types/Usage.ts";
 import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { NativeField } from "../../../api/types/NativeField.ts";
 import type { PersonalInput } from "../../../api/types/PersonalInput.ts";
 import type { Schema } from "../../../api/types/Schema.ts";
@@ -23,20 +25,17 @@ import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, Dialog, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { keyFor } from "../keys.ts";
 import { useNorms, useSchemaChange } from "../queries.ts";
-import { firstFormat, typeOptions } from "../types.ts";
+import { firstFormat } from "../types.ts";
 import { activeOnly, listOf, nestedFields } from "../values.ts";
+import { Asked } from "./Asked.tsx";
 import {
   Deletion,
   errorsOf,
   Grid,
   LABELS,
-  nameProperties,
   nameValues,
-  newNameProperties,
-  newTranslations,
   OtherError,
   renamed,
-  translations,
   useNamedElsewhere,
 } from "./Grid.tsx";
 import {
@@ -51,10 +50,11 @@ import {
   tableOf,
   type Scope,
 } from "./model.ts";
-import { answersProperty, formatProperties, type KindDraft, kindOf, useKind } from "./kind.ts";
+import { answersProperty, type KindDraft, kindOf, useKind } from "./kind.ts";
 import { NO_GUARDS, useLinkGuards, useResumed } from "./linkGuards.ts";
 import { keyOf, namesToSend } from "./naming.ts";
-import { placeAmong, placeOptions, reordered } from "./order.ts";
+import { placeAmong, reordered } from "./order.ts";
+import { groupOf as groupAsked, isAsked, propertyOf } from "./parameters.ts";
 import { pathTo, pathToModule, type Place } from "./place.ts";
 import { useTableLock } from "./TableGrid.tsx";
 import { useFieldCounts, usePersonalFields } from "./queries.ts";
@@ -63,7 +63,7 @@ import {
   changedRules,
   NEW_NORM,
   NO_RULES,
-  ruleProperties,
+  normProperty,
   type Rules,
   rulesOf,
   rulesToSend,
@@ -184,6 +184,30 @@ export function NativeFieldGrid({
   );
 }
 
+/** What is asked of a field, in the order of the server, with what the screen adds to some. */
+function propertiesOf(
+  { parameters }: FieldForm,
+  values: Record<string, Value>,
+  locked: boolean,
+  more: Record<string, (asked: Property) => Property[]>,
+): Property[] {
+  return parameters
+    .filter((one) => isAsked(one, values))
+    .flatMap((one) => {
+      const asked = propertyOf(one, locked, values[one.key]);
+      return more[one.key]?.(asked) ?? [asked];
+    });
+}
+
+/** The fields of a table, or of a group, each known by its key. */
+const byKey = (fields: Field[]) => fields.map(({ key, labels }) => ({ id: key, labels }));
+
+/** Their ids, with this one after another. */
+function movedAfter(fields: Field[], { id, key }: Field, after: string): string[] {
+  const ids = new Map(fields.map((one) => [one.key, one.id]));
+  return reordered(byKey(fields), key, after).map((one) => ids.get(one) ?? id);
+}
+
 /** What can be changed in a field that exists. */
 interface Draft extends Rules, KindDraft {
   labels: Labels;
@@ -202,18 +226,22 @@ const formatted = (value: Value) => {
   return { format, ...(format === "mermaid" && NO_RULES) };
 };
 
-/** A field added by the tenant. */
-export function AddedFieldGrid({
-  table,
-  field,
-  used,
-}: {
+interface AddedProps {
   table: StructureTable;
   field: Field;
   /** At least one record has a value for it. */
   used: boolean;
-}) {
-  const { tenant, production, api, can } = useTenant();
+}
+
+/** A field added by the tenant. */
+export const AddedFieldGrid = (props: AddedProps) => (
+  <Asked<FieldForm> key={props.field.id} path={`fields/${props.field.id}`}>
+    {(form) => <AddedField {...props} form={form} />}
+  </Asked>
+);
+
+function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm }) {
+  const { tenant, production, perform, can } = useTenant();
   const { scope, arrival, open, event } = useObject();
   const { schemas } = scope;
   const lock = useTableLock(table);
@@ -237,7 +265,7 @@ export function AddedFieldGrid({
     required: field.required,
     personal: field.personal,
     ...kindOf(field),
-    after: placeAmong(siblings, field.id),
+    after: placeAmong(byKey(siblings), field.key),
     ...rulesOf(field),
   };
   const place: Place = { kind: "field", table: table.key, field: field.id };
@@ -318,11 +346,11 @@ export function AddedFieldGrid({
         rules.minimum !== saved.minimum ||
         rules.maximum !== saved.maximum
       ) {
-        await api("PUT", url, input);
+        await perform(form.action, "PUT", url, input);
       }
       if (after !== saved.after) {
-        const fields = reordered(siblings, field.id, after);
-        await api("PUT", `/schemas/${field.schema_id}/order`, { fields });
+        const fields = movedAfter(siblings, field, after);
+        await perform(form.action, "PUT", `/schemas/${field.schema_id}/order`, { fields });
       }
     },
     () => {
@@ -330,8 +358,13 @@ export function AddedFieldGrid({
       setDone(t.objects.saved);
     },
   );
+  /** As the server told it. */
+  const actionOf = (key: ModuleAction) => form.actions.find((one) => one.key === key);
   const setArchived = useSchemaChange(
-    (to: "archive" | "restore") => api("POST", `${url}/${to}`),
+    (to: "archive" | "restore") => {
+      const action = actionOf(to)!;
+      return perform(action, "POST", `${url}/${to}`);
+    },
     () => {
       setTyped(null);
       setDone(null);
@@ -343,7 +376,8 @@ export function AddedFieldGrid({
   const { object } = scope.main;
   const goTo = useArrivals(leaving.leave);
   const remove = useSchemaChange(async () => {
-    await api("DELETE", url);
+    const action = actionOf("delete")!;
+    await perform(action, "DELETE", url);
     // Before the fields are read again: this one is not there any more.
     leaving.release();
     const left = listsLeftBy(scope, field).map(({ labels }) =>
@@ -355,113 +389,81 @@ export function AddedFieldGrid({
   });
 
   const unfilled = unfilledBy(save.error);
+  const values: Record<string, Value> = {
+    ...nameValues(draft.labels),
+    key: field.key,
+    type: draft.type,
+    format: draft.format,
+    ...kind.values,
+    ...guards.values,
+    home: group ? named(group.labels) : ownName(table.names),
+    after: draft.after,
+    required: draft.required,
+    personal: draft.personal || byGroup,
+    ...ruleValues(draft),
+    ...tried.values,
+    ...(list && draft.type === "list" && { list: named(list.labels) }),
+    ...(target && !canTurn && { target: ownName(target.one) }),
+    count:
+      count !== undefined
+        ? countOf(count, table)
+        : used
+          ? t.objects.somewhere
+          : t.objects.nowhere,
+  };
+  const homeProperty: Property = {
+    key: "home",
+    label: group ? t.objects.group : event ? t.events.event : t.objects.table,
+    group: "general",
+    type: "text",
+    readOnly: true,
+    onOpen: () => open(home),
+  };
+  /** What it has already opens from here, and is not chosen again. */
+  const opened = ({ key, label }: Property, place: Place | false): Property => ({
+    key,
+    label,
+    group: "general",
+    type: "text",
+    readOnly: true,
+    ...(place && { onOpen: () => open(place) }),
+  });
   const properties: Property[] = [
-    ...nameProperties(tenant, frozen),
-    { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
-    {
-      key: "type",
-      label: t.common.type,
-      group: "general",
-      type: "choice",
-      choices: typeOptions({ links: !group && !event, groups: !canTurn && !event }),
-      required: true,
-      readOnly: !canTurn,
-      ...(field.type !== "object" &&
-        !frozen && !event && { help: used ? t.schemas.typeInUse : t.schemas.typeHelp }),
-    },
-    ...formatProperties(draft, frozen),
-    // Once chosen, a list opens from here.
-    ...(draft.type !== field.type || (draft.type === "link" && canTurn) ? kind.properties : []),
-    ...(list && draft.type === "list"
-      ? [
-          {
-            key: "list",
-            label: t.objects.kinds.value,
-            group: "general",
-            type: "text",
-            readOnly: true,
-            // Not everybody can read those of the CRM.
-            ...((list.own || tableOf(scope, list.key)) && {
-              onOpen: () => open({ kind: "table", table: list.key }),
-            }),
-          } as const,
-          answersProperty(frozen),
-        ]
-      : []),
-    ...(target && !canTurn
-      ? [
-          {
-            key: "target",
-            label: t.links.to,
-            group: "general",
-            type: "text",
-            readOnly: true,
-            onOpen: () => open({ kind: "table", table: target.key }),
-          } as const,
-        ]
-      : []),
-    {
-      key: "home",
-      label: group ? t.objects.group : event ? t.events.event : t.objects.table,
-      group: "general",
-      type: "text",
-      readOnly: true,
-      onOpen: () => open(home),
-    },
-    ...(archived
-      ? []
-      : [
-          {
-            key: "after",
-            label: t.objects.place,
-            group: "general",
-            type: "choice",
-            choices: placeOptions(siblings, field.id),
-            required: true,
-            readOnly: frozen,
-          } as const,
-        ]),
-    {
-      key: "required",
-      label: t.common.required,
-      group: "entry",
-      type: "boolean",
-      required: true,
-      readOnly: frozen,
-    },
-    ...guards.properties,
-    ...(draft.type === "list" || draft.type === "link"
-      ? []
-      : [
-          {
-            key: "multiple",
-            label: t.objects.several,
-            group: "entry",
-            type: "boolean",
-            required: true,
-            readOnly: frozen,
-            help: field.type === "object" ? t.schemas.repeatable : t.schemas.several,
-          } as const,
-        ]),
-    {
-      key: "personal",
-      label: t.schemas.personal,
-      group: "entry",
-      type: "boolean",
-      required: true,
-      readOnly: frozen || byGroup,
-      help: byGroup ? t.schemas.personalGroup : t.schemas.personalHelp,
-    },
-    ...(draft.format === "mermaid"
-      ? []
-      : ruleProperties({
-          type: draft.type,
-          rules: draft,
-          readOnly: frozen,
+    ...propertiesOf(form, values, frozen, {
+      list: (asked) =>
+        list && draft.type === field.type
+          ? [
+              // Not everybody can read those of the CRM.
+              opened(
+                asked,
+                (list.own || tableOf(scope, list.key) !== undefined) && {
+                  kind: "table",
+                  table: list.key,
+                },
+              ),
+              answersProperty(frozen),
+            ]
+          : kind.asked.list(asked),
+      target: (asked) =>
+        target && !canTurn
+          ? [opened(asked, { kind: "table", table: target.key })]
+          : kind.asked.target(asked),
+      after: (asked) => [homeProperty, asked],
+      // With the list, for one of its values.
+      multiple: (asked) => (draft.type === "list" ? [] : [asked]),
+      guard: () => guards.properties.filter(({ key }) => key === "guard"),
+      search_guard: () => guards.properties.filter(({ key }) => key === "search_guard"),
+      norm: (asked) => [
+        normProperty(asked, {
           norms,
+          norm: draft.norm,
           name: (production ?? tenant).name,
           onOpen: (norm) => open({ kind: "norm", norm }),
-        })),
+        }),
+      ],
+    }),
+    // It has no place any more.
+    ...(archived ? [homeProperty] : []),
     ...tried.properties,
     ...(event
       ? []
@@ -487,13 +489,13 @@ export function AddedFieldGrid({
   });
   const own = activeOnly(nested);
   const old = nested.filter((one) => one.archived_at);
+  const [general, ...others] = form.groups.map(groupAsked);
   const groups: Group[] = [
-    { key: "general", label: t.objects.general },
+    general!,
     ...(field.type === "object"
       ? [{ key: "own", label: t.objects.itsFields(String(own.length)), rows: rowsFor(own) }]
       : []),
-    ...translations(tenant),
-    { key: "entry", label: t.objects.entry },
+    ...others,
     ...tried.groups,
     ...(old.length > 0
       ? [{ key: "old", label: t.objects.archivedFields, rows: rowsFor(old) }]
@@ -544,28 +546,7 @@ export function AddedFieldGrid({
         done={done}
         groups={groups}
         properties={properties}
-        values={{
-          ...nameValues(draft.labels),
-          key: field.key,
-          type: draft.type,
-          format: draft.format,
-          ...kind.values,
-          ...guards.values,
-          home: group ? named(group.labels) : ownName(table.names),
-          after: draft.after,
-          required: draft.required,
-          personal: draft.personal || byGroup,
-          ...ruleValues(draft),
-          ...tried.values,
-          ...(list && draft.type === "list" && { list: named(list.labels) }),
-          ...(target && !canTurn && { target: ownName(target.one) }),
-          count:
-            count !== undefined
-              ? countOf(count, table)
-              : used
-                ? t.objects.somewhere
-                : t.objects.nowhere,
-        }}
+        values={values}
         onChange={onChange}
         errors={unfilled ? {} : errorsOf(save.error, properties)}
         {...(!frozen && {
@@ -675,28 +656,36 @@ const draftAfter = (after: string, labels: Labels = {}): NewDraft => ({
 
 /** One that is named already, last in its table. */
 export const newDraft = (scope: Scope, table: StructureTable, labels: Labels): NewDraft =>
-  draftAfter(placeAmong(activeOnly(schemaOf(scope, table)?.fields ?? [])), labels);
+  draftAfter(placeAmong(byKey(activeOnly(schemaOf(scope, table)?.fields ?? []))), labels);
 
 /** Value of the button that stays here, to make the next one. */
 const ANOTHER = "another";
 
-/** A field to add to a table, or to a group of fields. */
-export function NewFieldGrid({
-  table,
-  group,
-}: {
+interface NewProps {
   table: StructureTable;
   group: Field | undefined;
-}) {
-  const { tenant, production, api } = useTenant();
-  const { scope, arrival, event } = useObject();
+}
+
+/** A field to add to a table, or to a group of fields. */
+export const NewFieldGrid = (props: NewProps) => (
+  <Asked<FieldForm>
+    path={`tables/${encodeURIComponent(props.table.target!)}/new-field`}
+    query={props.group && `?group=${props.group.id}`}
+  >
+    {(form) => <NewField {...props} form={form} />}
+  </Asked>
+);
+
+function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
+  const { tenant, production, perform } = useTenant();
+  const { scope, arrival } = useObject();
   const lock = useTableLock(table);
   const locked = Boolean(lock);
   const schema = group
     ? scope.schemas.find(({ id }) => id === group.nested_schema_id)
     : schemaOf(scope, table);
   const siblings = activeOnly(schema?.fields ?? []);
-  const last = placeAmong(siblings);
+  const last = placeAmong(byKey(siblings));
   /** Those just made from here, one after the other. */
   const [made, setMade] = useState<string[]>([]);
   const place: Place = { kind: "newField", table: table.key, group: group?.id ?? null };
@@ -754,11 +743,12 @@ export function NewFieldGrid({
         position: null,
       };
       const id =
-        schema?.id ?? (await api<Schema>("PUT", `/schemas/tables/${table.target}`)).id;
-      const field = await api<Field>("POST", `/schemas/${id}/fields`, input);
+        schema?.id ??
+        (await perform<Schema>(form.action, "PUT", `/schemas/tables/${table.target}`)).id;
+      const field = await perform<Field>(form.action, "POST", `/schemas/${id}/fields`, input);
       if (draft.after !== last) {
-        const fields = reordered(siblings, field.id, draft.after);
-        await api("PUT", `/schemas/${id}/order`, { fields });
+        const fields = movedAfter(siblings, field, draft.after);
+        await perform(form.action, "PUT", `/schemas/${id}/order`, { fields });
       }
       return { field, another };
     },
@@ -781,64 +771,34 @@ export function NewFieldGrid({
     },
   );
   const unfilled = unfilledBy(add.error);
+  const values: Record<string, Value> = {
+    ...nameValues(draft.labels),
+    key,
+    type: draft.type,
+    format: draft.format,
+    after: draft.after,
+    required: draft.required,
+    ...ruleValues(draft),
+    ...tried.values,
+    ...kind.values,
+    ...guards.values,
+  };
   const properties: Property[] = [
-    ...newNameProperties(tenant, locked, t.schemas.example),
-    { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
-    {
-      key: "type",
-      label: t.common.type,
-      group: "general",
-      type: "choice",
-      choices: typeOptions({ links: !group && !event, groups: !event }),
-      required: true,
-      readOnly: locked,
-      ...(!event && {
-        help: draft.type === "object" ? t.schemas.groupExample : t.schemas.typeHelp,
-      }),
-    },
-    ...formatProperties(draft, locked),
-    ...kind.properties,
-    {
-      key: "after",
-      label: t.objects.place,
-      group: "general",
-      type: "choice",
-      choices: placeOptions(siblings),
-      required: true,
-      readOnly: locked,
-    },
-    {
-      key: "required",
-      label: t.common.required,
-      group: "entry",
-      type: "boolean",
-      required: true,
-      readOnly: locked,
-    },
-    ...guards.properties,
-    ...(draft.type === "list" || draft.type === "link"
-      ? []
-      : [
-          {
-            key: "multiple",
-            label: t.objects.several,
-            group: "entry",
-            type: "boolean",
-            required: true,
-            readOnly: locked,
-            help: draft.type === "object" ? t.schemas.repeatable : t.schemas.several,
-          } as const,
-        ]),
-    ...(draft.format === "mermaid"
-      ? []
-      : ruleProperties({
-          type: draft.type,
-          rules: draft,
-          readOnly: locked,
+    ...propertiesOf(form, values, locked, {
+      ...kind.asked,
+      // With the list, for one of its values.
+      multiple: (asked) => (draft.type === "list" ? [] : [asked]),
+      guard: () => guards.properties.filter((one) => one.key === "guard"),
+      search_guard: () => guards.properties.filter((one) => one.key === "search_guard"),
+      norm: (asked) => [
+        normProperty(asked, {
           norms,
+          norm: draft.norm,
           name: (production ?? tenant).name,
           onOpen: () => {},
-        })),
+        }),
+      ],
+    }),
     ...tried.properties,
   ];
   return (
@@ -851,25 +811,9 @@ export function NewFieldGrid({
         title={t.objects.newField}
         lock={lock}
         done={made.length > 0 ? t.objects.fieldCreated(made.at(-1)!) : arrival.notice}
-        groups={[
-          { key: "general", label: t.objects.general },
-          ...newTranslations(tenant),
-          { key: "entry", label: t.objects.entry },
-          ...tried.groups,
-        ]}
+        groups={[...form.groups.map(groupAsked), ...tried.groups]}
         properties={properties}
-        values={{
-          ...nameValues(draft.labels),
-          key,
-          type: draft.type,
-          format: draft.format,
-          after: draft.after,
-          required: draft.required,
-          ...ruleValues(draft),
-          ...tried.values,
-          ...kind.values,
-          ...guards.values,
-        }}
+        values={values}
         onChange={(property, value) => {
           if (tried.onChange(property, value)) return;
           if (property === "norm" && value === NEW_NORM) {
