@@ -4,7 +4,7 @@ import type { ServiceChoice } from "./ServiceChoice";
 import type { ServiceFieldType } from "./ServiceFieldType";
 
 /**
- * Something to give a service.
+ * Something to give.
  */
 export type ServiceField = { 
 /**

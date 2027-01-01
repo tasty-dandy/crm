@@ -71,6 +71,7 @@ pub async fn open(
         archived_at: sheet.archived_at,
         fields,
         sections,
+        actions: Vec::new(),
     })
 }
 

@@ -13,8 +13,9 @@ import {
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { GuardFilter } from "../guards/GuardFilter.tsx";
+import { actionOf, useListActions } from "./actions.tsx";
 import { type RecordKind, titleOf } from "./kind.ts";
-import { RecordLockNote, useRecordLock } from "./lock.tsx";
+import { RecordLockNote } from "./lock.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { OFF_RULE } from "../schemas/offRule.ts";
 import { useListing } from "./listing.ts";
@@ -68,7 +69,6 @@ interface Props<Item> {
   within?: Within;
   texts: {
     search: string;
-    create: string;
     archived: string;
     noneArchived: string;
     seeArchived: string;
@@ -127,7 +127,9 @@ export function RecordList<Item extends { id: string }>({
     if (sort.key.startsWith("-")) query.set("descending", "true");
   }
   const records = useRecords<{ items: Item[]; total: number }>(kind, query.toString());
-  const locked = useRecordLock(kind);
+  const actions = useListActions(kind);
+  const create = actionOf(actions.data, "create");
+  const locked = Boolean(create?.off);
 
   function set(name: string, value: string, replace = false) {
     setParams(
@@ -165,11 +167,11 @@ export function RecordList<Item extends { id: string }>({
           <h2 className={heading === within.page ? "visually-hidden" : undefined}>{heading}</h2>
         </div>
       )}
-      {!archived && (
+      {!archived && create && (
         <div className="row">
           <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
             <Icon name="plus" />
-            {texts.create}
+            {named(create.names)}
           </LinkButton>
         </div>
       )}
@@ -199,9 +201,11 @@ export function RecordList<Item extends { id: string }>({
           {!archived && (
             <>
               <p className="muted">{texts.welcomeHelp}</p>
-              <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
-                {texts.create}
-              </LinkButton>
+              {create && (
+                <LinkButton writes primary to={path(`${kind.path}/nouveau`)} locked={locked}>
+                  {named(create.names)}
+                </LinkButton>
+              )}
             </>
           )}
         </div>
@@ -246,13 +250,14 @@ export function RecordList<Item extends { id: string }>({
           <GuardFilter guard={value("guard")} onClear={() => set("guard", "")} />
         )}
       </search>
-      {!records.data || !listing.data ? (
-        records.error || listing.error ? (
+      {!records.data || !listing.data || !actions.data ? (
+        records.error || listing.error || actions.error ? (
           <LoadFailure
-            error={records.error ?? listing.error}
+            error={records.error ?? listing.error ?? actions.error}
             retry={() => {
               void records.refetch();
               void listing.refetch();
+              void actions.refetch();
             }}
           />
         ) : (

@@ -40,8 +40,6 @@ export default {
   restLater: "Le reste se complète ensuite, depuis la fiche.",
 
   progress: "Avancement",
-  makeCustomer: "Passer en client",
-  makeCustomerAgain: "Repasser en client",
   bravo: "Bravo !",
   nowCustomer: (name: string) => `${name} est maintenant votre client.`,
   customerAgain: (name: string) => `${name} est de nouveau votre client.`,

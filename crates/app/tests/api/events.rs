@@ -56,6 +56,7 @@ const STRUCTURE: Structure = Structure {
     tables: &[ObjectTable {
         object: "note",
         names: NAMES,
+        adds: None,
         read: Permission::Admin,
         fields: &[],
         values: None,

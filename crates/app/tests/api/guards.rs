@@ -218,6 +218,7 @@ impl Module for Sites {
                 &[ObjectTable {
                     object: "site",
                     names: NAMES,
+                    adds: None,
                     read: READ,
                     fields: &[
                         Shown::text("name").required(),

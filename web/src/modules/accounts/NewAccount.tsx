@@ -24,7 +24,8 @@ import { keyOptions } from "../schemas/valueTree.ts";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { labelOf } from "../records/kind.ts";
 import { useOwnerOptions } from "../records/owner.tsx";
-import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
+import { type New, WithNew } from "../records/actions.tsx";
+import { RecordLockNote } from "../records/lock.tsx";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
 import { AddingNote } from "../workflows/AddingNote.tsx";
 import { useAdding } from "../workflows/adding.ts";
@@ -50,7 +51,11 @@ export function NewAccount() {
       </div>
       {schemas.data ? (
         <WithPresets target={ACCOUNTS.name}>
-          {(presets) => <Form schemas={schemas.data} presets={presets} />}
+          {(presets) => (
+            <WithNew kind={ACCOUNTS}>
+              {(made) => <Form schemas={schemas.data} presets={presets} made={made} />}
+            </WithNew>
+          )}
         </WithPresets>
       ) : schemas.error ? (
         <LoadFailure error={schemas.error} retry={() => void schemas.refetch()} />
@@ -64,24 +69,32 @@ export function NewAccount() {
 /** Not asked for, unless a preset fills them. */
 const OTHERS = ["website", "registration_number", "vat_number"] as const;
 
-function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: AvailablePreset[] }) {
-  const { tenant, user, api, path } = useTenant();
+function Form({
+  schemas,
+  presets,
+  made: { create: action, usual },
+}: {
+  schemas: ExtendedSchema[];
+  presets: AvailablePreset[];
+  made: New;
+}) {
+  const { tenant, user, perform, path } = useTenant();
   const start = useStart({
     target: ACCOUNTS.name,
     schemas,
     presets,
     usual: {
-      name: "",
-      status: "prospect",
-      industry: "",
-      website: "",
-      country: tenant.country,
-      registration_number: "",
-      vat_number: "",
+      name: usual("name"),
+      status: usual("status"),
+      industry: usual("industry"),
+      website: usual("website"),
+      country: usual("country"),
+      registration_number: usual("registration_number"),
+      vat_number: usual("vat_number"),
     },
   });
   const { draft, set, asked } = start;
-  const [owner, setOwner] = useState(user.id);
+  const [owner, setOwner] = useState(usual("assigned_user_id"));
   const industries = useIndustries().data ?? [];
   const owners = useOwnerOptions(ACCOUNTS, user.id);
   const form = useRef<HTMLFormElement>(null);
@@ -89,12 +102,12 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
   const adding = useAdding(ACCOUNTS.one);
   const create = useAccountChange(
     (input: AccountInput) =>
-      adding.create(() => api<ExtendedAccount>("POST", "/accounts", input)),
+      adding.create(() => perform<ExtendedAccount>(action, "POST", "/accounts", input)),
     (account) => unsaved.leave(adding.back ?? path(`comptes/${account.id}`), { replace: true }),
     unsaved.release,
   );
   useFocusOnRefusal(create.error, form);
-  const locked = useRecordLock(ACCOUNTS);
+  const locked = action.off !== null;
   const { labels } = ACCOUNTS;
   return (
     <form

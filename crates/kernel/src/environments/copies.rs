@@ -61,6 +61,16 @@ pub(crate) async fn locks(tx: &mut TenantTx) -> Result<Locks> {
     Ok(sqlx::query_as(query).fetch_one(tx.conn()).await?)
 }
 
+/// Why nobody can change a record for now. `None` the rest of the time.
+pub(crate) async fn pause(tx: &mut TenantTx) -> Result<Option<Reason>> {
+    let locks = locks(tx).await?;
+    Ok(match locks {
+        Locks { updating: true, .. } => Some(Reason::RecordsPaused),
+        Locks { records: true, .. } => Some(Reason::RecordsLocked),
+        _ => None,
+    })
+}
+
 #[derive(Serialize, TS)]
 #[ts(export)]
 pub(super) struct Environments {
