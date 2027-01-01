@@ -21,7 +21,7 @@ use crate::deeds::{Wrong, checked};
 use crate::modules::{self, VIEW};
 use crate::requests::{self, Request};
 use crate::teller::{self, Teller, Words};
-use crate::{batch, reason, telling};
+use crate::{batch, menu, reason, telling};
 
 const SETTINGS_LOCKED: &str = "settings_locked";
 const ONLY_IN_COPY: &str = "only_in_copy";
@@ -107,7 +107,15 @@ pub async fn describe(
     let site = site_of(&mut tx, ctx, chosen).await?;
     let deed = deed_of(&mut tx, db, &site, chosen).await?;
     let form = building::form(&mut tx, &site, &deed.key, given).await?;
-    Ok(told(&teller.words, &deed, &form))
+    // Tried in this transaction, which ends here.
+    let confirmation = match deed.off {
+        Some(_) => None,
+        None => building::confirmation(&mut tx, &site, &deed.key).await?,
+    };
+    Ok(Action {
+        confirmation: confirmation.map(|asked| teller.words.text(&asked)),
+        ..told(&teller.words, &deed, &form)
+    })
 }
 
 /// As the person would from the grid of the screen.
@@ -134,6 +142,16 @@ pub async fn act(
         return Err(refusal(off));
     }
     let form = building::form(&mut tx, &site, &deed.key, values).await?;
+    if let (Some(object), Some(key)) = (&form.records, chosen.key) {
+        if let Some(name) = values.keys().next() {
+            return Err(reason::unknown_parameter(&[]).on(name.clone()));
+        }
+        let view = menu::view_of(&mut tx, &teller, object).await?;
+        return Ok(Done {
+            view: Some(view),
+            ..done_at(&mut tx, ctx, teller::id(key)?).await?
+        });
+    }
     if form.version.is_some() {
         let seen = request.as_ref().and_then(|request| request.version.clone());
         let seen = seen.ok_or_else(reason::describe_first)?;

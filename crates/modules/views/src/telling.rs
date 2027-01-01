@@ -65,6 +65,34 @@ fn text_of(reason: &str) -> Option<Names> {
             "Dieses Modul benötigt Ihres bereits, direkt oder über ein anderes. Zwei Module können einander nicht gegenseitig benötigen.",
             "Questo modulo ha già bisogno del suo, direttamente o tramite un altro. Due moduli non possono aver bisogno l'uno dell'altro.",
         ),
+        "supplied_by_crm" => Names::new(
+            "Fourni par le CRM : il ne se supprime pas.",
+            "Supplied by the CRM: it cannot be deleted.",
+            "Incluido en el CRM: no se puede eliminar.",
+            "Vom CRM vorgegeben: Es lässt sich nicht löschen.",
+            "Fornito dal CRM: non si può eliminare.",
+        ),
+        "field_has_values" => Names::new(
+            "Des fiches ont déjà une valeur : ce champ s'archive, il ne se supprime pas.",
+            "Some records already have a value: this field is archived, not deleted.",
+            "Hay fichas que ya tienen un valor: este campo se archiva, no se elimina.",
+            "Einige Einträge haben schon einen Wert: Dieses Feld wird archiviert, nicht gelöscht.",
+            "Alcune schede hanno già un valore: questo campo si archivia, non si elimina.",
+        ),
+        "list_has_fields" => Names::new(
+            "La liste reste tant que des champs l'utilisent, même archivés. Champs : {count}.",
+            "The list stays as long as fields use it, even archived. Fields: {count}.",
+            "La lista se conserva mientras la usen campos, aunque estén archivados. Campos: {count}.",
+            "Die Liste bleibt, solange Felder sie verwenden, auch archivierte. Felder: {count}.",
+            "L'elenco resta finché dei campi lo usano, anche archiviati. Campi: {count}.",
+        ),
+        "only_on_screen" => Names::new(
+            "Pour l'instant, seule une personne peut le faire, à l'écran.",
+            "For now, only a person can do this, on the screen.",
+            "Por ahora, solo una persona puede hacerlo, en la pantalla.",
+            "Das kann vorerst nur eine Person am Bildschirm tun.",
+            "Per ora può farlo solo una persona, sullo schermo.",
+        ),
         _ => return None,
     })
 }

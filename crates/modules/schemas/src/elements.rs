@@ -10,6 +10,7 @@ use crm_kernel::elements::{
 use crm_kernel::structure::{Choice, FieldKind, LinkKind, TableKind, TableView, View};
 use crm_kernel::views::{Column, Kind, Line, Lines, Table as Told};
 use crm_kernel::{Error, Result, TenantTx, culture};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -103,6 +104,11 @@ fn id_in_program(table: &TableView) -> Uuid {
     fixed_id(kind_of(table).told().key, table.key)
 }
 
+/// A field of the program has no row.
+fn id_of_field(table: &TableView, field: &str) -> Uuid {
+    fixed_id(Of::Field.told().key, &format!("{}.{field}", table.key))
+}
+
 /// What the settings call it, such as the target of a link.
 fn name_of(table: &TableView) -> &'static str {
     table.target.unwrap_or(table.key)
@@ -111,6 +117,13 @@ fn name_of(table: &TableView) -> &'static str {
 const NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
 const KEY: Names = Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave");
 const TYPE: Names = Names::new("Type", "Type", "Tipo", "Typ", "Tipo");
+const TYPE_OF_FIELD: Names = Names::new(
+    "Type du champ",
+    "Type of the field",
+    "Tipo del campo",
+    "Typ des Feldes",
+    "Tipo del campo",
+);
 const TRANSLATIONS: Names = Names::new(
     "Traductions",
     "Translations",
@@ -267,8 +280,121 @@ pub async fn detail(
     Ok(match element.kind {
         Of::Object | Of::LinkedTable => Some(of_table(tx, known, element).await?),
         Of::List => Some(of_list(tx, element).await?),
+        Of::Field => inner_field(tx, known, element.id)
+            .await?
+            .map(|(_, _, values)| Detail {
+                columns: field_details(),
+                values,
+                ..Detail::default()
+            }),
         _ => None,
     })
+}
+
+/// A field of a table, of the program or added, archived or not.
+pub async fn inner(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    id: Uuid,
+) -> Result<Option<Element>> {
+    let found = inner_field(tx, known, id).await?;
+    Ok(found.map(|(element, ..)| element))
+}
+
+/// Something of the data, with the key of its table in the structure.
+pub async fn table_of(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    element: &Element,
+) -> Result<Option<String>> {
+    match element.kind {
+        Of::List => Ok(element.key.clone()),
+        Of::Field => {
+            let found = inner_field(tx, known, element.id).await?;
+            Ok(found.map(|(_, table, _)| table))
+        }
+        _ => {
+            let tables = Tables::read(tx, known, false).await?;
+            Ok(tables.of(element.id).map(|table| table.key.to_owned()))
+        }
+    }
+}
+
+/// The field, the key of its table, and what is told of it.
+async fn inner_field(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    id: Uuid,
+) -> Result<Option<(Element, String, Map<String, Value>)>> {
+    let tables = Tables::read(tx, known, true).await?;
+    let personal = Personal::read(tx).await?;
+    let properties = store::properties(tx).await?;
+    let fields = store::all_fields(tx).await?;
+    let archived: HashMap<Uuid, _> = fields.iter().map(|one| (one.id, one.archived_at)).collect();
+    for table in &tables.structure.tables {
+        let supplied = table
+            .fields
+            .iter()
+            .find(|one| id_of_field(table, one.key) == id);
+        let line = match supplied {
+            Some(field) => Some(native(&tables, &personal, table, field)),
+            None => {
+                let mut schemas = properties.schemas.iter();
+                let schema = schemas
+                    .find(|one| table.target.is_some() && one.target.as_deref() == table.target);
+                let mut added = Added::default();
+                if let Some(schema) = schema {
+                    added.read(&fields, &personal, schema.id, "", false);
+                }
+                let mut lines = added.active.into_iter().chain(added.archived);
+                lines.find(|line| line.id == Some(id))
+            }
+        };
+        let (Some(line), Some(within)) = (line, tables.ids.get(table.key)) else {
+            continue;
+        };
+        let Some(within) = all(tx).await?.into_iter().find(|one| one.id == *within) else {
+            continue;
+        };
+        let mut values = line.values;
+        values.insert("field_type".to_owned(), values["type"].clone());
+        values.insert("table".to_owned(), json!(name_of(table)));
+        let element = Element {
+            id,
+            table: supplied.is_none().then_some(FIELDS),
+            kind: Of::Field,
+            key: values["key"].as_str().map(str::to_owned),
+            labels: Labels::deserialize(&values["name"]).unwrap_or_default(),
+            module: within.module,
+            supplied: supplied.is_some(),
+            archived_at: archived.get(&id).copied().flatten().or(within.archived_at),
+        };
+        return Ok(Some((element, table.key.to_owned(), values)));
+    }
+    Ok(None)
+}
+
+/// What is not told of every element.
+fn field_details() -> Vec<Column> {
+    let mut columns = vec![Column::new(
+        "table",
+        Names::new("Table", "Table", "Tabla", "Tabelle", "Tabella"),
+        Kind::Text,
+    )];
+    columns.extend(
+        field_columns()
+            .into_iter()
+            .filter_map(|column| match column.key.as_str() {
+                "name" | "key" | "origin" | "names" => None,
+                "type" => Some(Column::new(
+                    "field_type",
+                    TYPE_OF_FIELD,
+                    Kind::Choice(&TYPES),
+                )),
+                _ => Some(column),
+            }),
+    );
+    columns
 }
 
 /// All the tables, and the element that each of them is.
@@ -518,7 +644,7 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
         columns,
         values: line(None, values).values,
         sections: vec![
-            section("fields", names, field_columns(), fields),
+            section("fields", names, field_columns(), fields).opening(),
             section(
                 "links",
                 Names::new(
@@ -533,7 +659,9 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
             )
             .opening(),
             rules_section(&rules),
-            section("archived_fields", archived, field_columns(), added.archived).on_request(),
+            section("archived_fields", archived, field_columns(), added.archived)
+                .opening()
+                .on_request(),
         ],
         rows,
     })
@@ -650,7 +778,7 @@ fn native(
     let to = to.map(name_of);
     let names: Labels = field.names.into();
     line(
-        None,
+        Some(id_of_field(table, field.key)),
         json!({
             "name": names, "key": field.key, "type": kind, "origin": "crm",
             "required": field.required, "several": false,

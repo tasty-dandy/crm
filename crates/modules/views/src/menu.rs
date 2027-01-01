@@ -4,12 +4,12 @@ use std::collections::HashSet;
 
 use crm_kernel::culture::Labels;
 use crm_kernel::records::RecordType;
-use crm_kernel::{Context, Result, TenantTx, views};
+use crm_kernel::{Context, Error, Result, TenantTx, views};
 use crm_widgets::{REPORTS, reading};
 
 use crate::contract::ViewSummary;
-use crate::reason;
-use crate::teller::Words;
+use crate::teller::{Teller, Words};
+use crate::{modules, reason};
 
 /// A list of the menu, for someone who sees it.
 pub struct Listed {
@@ -161,10 +161,48 @@ pub fn label_of(page: &str, records: Option<&str>) -> String {
     }
 }
 
-pub fn find(views: Vec<Listed>, name: &str) -> Result<Listed> {
+/// One of the menu, or the list of an object that no entry leads to: those who make modules
+/// see it on the screen too, from the diagram.
+pub async fn find(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    words: &Words,
+    views: Vec<Listed>,
+    name: &str,
+) -> Result<Listed> {
     let mut views = views.into_iter();
-    let view = views.find(|view| view.summary.name == name);
-    view.ok_or_else(|| reason::unknown_view(name))
+    if let Some(view) = views.find(|view| view.summary.name == name) {
+        return Ok(view);
+    }
+    let records = tx.records().await?;
+    let mut records = records.iter().filter(|_| modules::is_seen(ctx));
+    let record = records.find(|one| name_in_settings(one) == name && ctx.allows(one.table.read));
+    let record = record.ok_or_else(|| reason::unknown_view(name))?;
+    Ok(Listed {
+        summary: ViewSummary {
+            name: name.to_owned(),
+            label: record.table.names.get(words.language).to_owned(),
+            group: None,
+            position: 0,
+        },
+        record: record.clone(),
+        shows: Shows::List { columns: None },
+    })
+}
+
+fn name_in_settings(record: &RecordType) -> &str {
+    let target = record.object.properties.as_ref().map(|one| one.target);
+    target.unwrap_or(record.object.name)
+}
+
+/// Name of the view that has the records of this type, for [`find`].
+pub async fn view_of(tx: &mut TenantTx, teller: &Teller, object: &str) -> Result<String> {
+    if let Some(view) = teller.view_of(object) {
+        return Ok(view);
+    }
+    let records = tx.records().await?;
+    let record = records.iter().find(|one| one.object.name == object);
+    Ok(name_in_settings(record.ok_or(Error::NotFound)?).to_owned())
 }
 
 /// Each entry that names another one comes just after it. The screens do the same: see

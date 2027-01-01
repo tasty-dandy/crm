@@ -43,6 +43,8 @@ pub enum Kind {
     Preset,
     Norm,
     ServiceCategory,
+    /// Inside a table, and never in the list of what a module has: see [`inner`].
+    Field,
 }
 
 /// In the order of the screen.
@@ -77,8 +79,8 @@ pub static GROUPS: [Choice; 4] = [
     },
 ];
 
-/// The same order as [`Kind::ALL`].
-pub static KINDS: [Choice; 16] = [
+/// The same order as [`Kind::ALL`], then those that are inside others.
+pub static KINDS: [Choice; 17] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -185,6 +187,10 @@ pub static KINDS: [Choice; 16] = [
             "Categoria di servizi",
         ),
     },
+    Choice {
+        key: "field",
+        names: Names::new("Champ", "Field", "Campo", "Feld", "Campo"),
+    },
 ];
 
 impl Group {
@@ -197,6 +203,7 @@ impl Group {
 }
 
 impl Kind {
+    /// What a module lists.
     pub const ALL: [Self; 16] = [
         Self::Object,
         Self::LinkedTable,
@@ -292,12 +299,13 @@ impl Kind {
                 "Dienstkategorien",
                 "Categorie di servizi",
             ),
+            Self::Field => Names::new("Champs", "Fields", "Campos", "Felder", "Campi"),
         }
     }
 
     pub fn group(self) -> Group {
         match self {
-            Self::Object | Self::LinkedTable | Self::List => Group::Data,
+            Self::Object | Self::LinkedTable | Self::List | Self::Field => Group::Data,
             Self::Page | Self::Widget | Self::Form => Group::Screens,
             Self::Transaction
             | Self::Contract
@@ -449,6 +457,16 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
         all.extend(module.elements(tx).await?);
     }
     Ok(all)
+}
+
+/// One that is inside another, such as a field of an object: [`all`] does not have it.
+pub async fn inner(tx: &mut TenantTx, id: Uuid) -> Result<Option<Element>> {
+    for module in tx.settings().modules() {
+        if let Some(element) = module.inner_element(tx, id).await? {
+            return Ok(Some(element));
+        }
+    }
+    Ok(None)
 }
 
 /// What one of them has. Empty for a kind that nobody tells more of.

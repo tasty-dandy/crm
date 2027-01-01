@@ -26,7 +26,8 @@ pub struct ViewSummary {
     pub label: String,
     /// The entry of the menu that it is under, as people read it.
     pub group: Option<String>,
-    /// Rank in the menu, from 1.
+    /// Rank in the menu, from 1. 0 for the records of an object that is not there, which the
+    /// view `modules` leads to.
     pub position: usize,
 }
 
