@@ -230,9 +230,13 @@ async fn the_people_of_an_account(pool: PgPool) {
     assert_eq!(zoe["view"], "contacts");
     let contact = format!("/contacts/{}", zoe["key"].as_str().unwrap());
     let link = async || ada.ok("GET", &contact, Value::Null).await["accounts"].clone();
-    let expected = json!([{ "account_id": key, "name": "Durand", "job_title": "DG",
-        "extended": { "level": 2 } }]);
-    assert_eq!(link().await, expected);
+    let made = link().await;
+    // The masked fields of a link are asked for by its identifier.
+    let link_id = made[0]["link_id"].as_str().unwrap();
+    assert!(link_id.parse::<uuid::Uuid>().is_ok(), "{link_id}");
+    let expected = json!([{ "link_id": link_id, "account_id": key, "name": "Durand",
+        "job_title": "DG", "extended": { "level": 2 } }]);
+    assert_eq!(made, expected);
 
     // Then the link, from the account.
     let change = json!({ "contact_id": zoe["key"], "link.level": 3 });
