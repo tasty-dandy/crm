@@ -46,6 +46,7 @@ mod linked_fields;
 mod linked_tables;
 mod links;
 mod lists;
+mod mcp;
 mod menus;
 mod module_widgets;
 mod modules;
