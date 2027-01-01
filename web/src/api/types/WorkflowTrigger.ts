@@ -2,6 +2,7 @@
 import type { Labels } from "./Labels";
 import type { WorkflowForced } from "./WorkflowForced";
 import type { WorkflowMoved } from "./WorkflowMoved";
+import type { WorkflowRecord } from "./WorkflowRecord";
 import type { WorkflowSender } from "./WorkflowSender";
 
 export type WorkflowTrigger = { "kind": "event", name: string, 
@@ -12,7 +13,11 @@ object: Labels, labels: Labels,
 /**
  * The passage that sent it, if a workflow did.
  */
-from?: WorkflowSender, } | { "kind": "button", labels: Labels, } | { "kind": "records", 
+from?: WorkflowSender, 
+/**
+ * The record that it comes from, when it led to the one that advanced.
+ */
+record?: WorkflowRecord, } | { "kind": "button", labels: Labels, } | { "kind": "records", 
 /**
  * Of their type.
  */

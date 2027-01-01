@@ -123,6 +123,8 @@ enum Command {
     },
     /// Donne un nouveau mot de passe à une personne et ferme ses sessions
     ResetPassword { email: String },
+    /// Retire le code de connexion d'une personne qui a perdu son téléphone, et ferme ses sessions
+    RemoveCode { email: String },
 }
 
 fn main() -> anyhow::Result<ExitCode> {
@@ -282,6 +284,10 @@ async fn start() -> anyhow::Result<()> {
         }
         Command::AllowAdministration { email, revoke } => {
             auth::set_crm_administrator(&db, &email, !revoke).await?;
+        }
+        Command::RemoveCode { email } => {
+            auth::remove_code(&db, &email).await?;
+            println!("code retiré");
         }
         Command::ResetPassword { email } => {
             println!("mot de passe  {}", auth::reset_password(&db, &email).await?);

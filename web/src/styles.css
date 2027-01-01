@@ -459,6 +459,25 @@ select.to-change:not([aria-invalid]) {
   min-width: 0;
 }
 /* An input beside its type or its button. */
+/* The code asked besides the password. */
+.to-scan {
+  width: 168px;
+  height: 168px;
+  border-radius: 8px;
+}
+.to-copy {
+  max-width: 220px;
+  font-family: ui-monospace, monospace;
+  overflow-wrap: break-word;
+  user-select: all;
+}
+.backup-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
 .reach-row {
   display: flex;
   flex-wrap: wrap;
@@ -674,7 +693,7 @@ legend {
   inset: 0;
 }
 /* The chevron stays at the end of the line, even when the buttons wrap. */
-.opens > :is(.actions, .row):last-child {
+.opens > :is(.actions, .row:not(.apart)):last-child {
   align-items: center;
   justify-content: flex-end;
   margin-left: auto;

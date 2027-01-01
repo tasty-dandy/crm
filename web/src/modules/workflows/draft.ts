@@ -4,6 +4,7 @@ import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { TextPart } from "../../api/types/TextPart.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowAction } from "../../api/types/WorkflowAction.ts";
+import type { WorkflowMatch } from "../../api/types/WorkflowMatch.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
 import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
 import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
@@ -67,6 +68,10 @@ export interface DraftEvent {
   /** Their ids. Without any, those who can change the record. */
   roles: string[];
   event: string;
+  /** By type of the record that it comes from: where the one that advances is. */
+  follows: Record<string, string>;
+  /** Instead: the field of the event, and the one that has the same value. */
+  matches: WorkflowMatch | null;
   /** What people read when no case is met. */
   otherwise: Labels;
   /** In the order that they are tried. None at all when the steps that they led to are gone. */
@@ -158,6 +163,8 @@ export const newEvent = (events: DraftEvent[], more: Partial<DraftEvent> = {}): 
   question: [],
   roles: [],
   event: "",
+  follows: {},
+  matches: null,
   otherwise: {},
   cases: [newCase([])],
   ...more,
@@ -238,7 +245,7 @@ function eventsOf(
 ): DraftEvent[] {
   const events: DraftEvent[] = [];
   const sentences = new Map<DraftCase, Labels>();
-  for (const { event, change, button, guard, records, otherwise, to } of transitions) {
+  for (const { event, follows, matches, change, button, guard, records, otherwise, to } of transitions) {
     const by = button ? "button" : event ? "event" : "records";
     const key = button?.key ?? "";
     let its = events.find(
@@ -253,6 +260,8 @@ function eventsOf(
         question: button?.question ?? [],
         roles: button?.roles ?? [],
         event: event ?? "",
+        follows: follows ?? {},
+        matches: matches ?? null,
         cases: [],
       });
       events.push(its);
@@ -335,7 +344,8 @@ function transitionsOf({ events }: DraftStep, steps: DraftStep[]): WorkflowTrans
     return `button_${rank}`;
   };
   return events.flatMap((its) => {
-    const { by, event, otherwise, cases } = its;
+    const { by, event, follows, matches, otherwise, cases } = its;
+    const leads = Object.keys(follows).length > 0;
     // Its cases are only known to be together by its key.
     const key = by === "button" && cases.length > 1 ? its.key || nextButton() : "";
     const waits = canDoNothing(its);
@@ -345,6 +355,8 @@ function transitionsOf({ events }: DraftStep, steps: DraftStep[]): WorkflowTrans
       const tells = waits && hasText(sentence) && (by === "button" || expects(one));
       return {
         event: by === "event" && event ? event : null,
+        ...(by === "event" && leads && { follows }),
+        ...(by === "event" && matches && { matches }),
         ...(by === "event" && one.change && { change: changeOf(one.change) }),
         button: by === "button" ? buttonOf(its, key) : null,
         guard: one.guard,

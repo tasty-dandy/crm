@@ -25,10 +25,10 @@ use crate::calling::{self, CallView};
 use crate::counting::{self, Counted};
 use crate::engine::{self, Trigger};
 use crate::forcing::{self, Forced, WayView};
-use crate::model::{Change, Definition, Step};
+use crate::model::{Change, Definition, Step, Transition};
 use crate::moving::{self, Moved};
 use crate::objects::{ADVANCED, FAILED, FORCED, RECORD_ADDED, RUN_STARTED, START_REFUSED, STARTED};
-use crate::origin::{self, Aimed, Known, Unstarted, Why};
+use crate::origin::{self, Aimed, Arrival, Known, Left, Reach, Unstarted, Why};
 use crate::sending::{self, EventSent, Sender};
 use crate::store::{self, Held, Workflow, objects};
 use crate::{AUTOMATIONS, Reason, WORKFLOW, automations, sources};
@@ -140,6 +140,10 @@ pub enum By {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         from: Option<Sender>,
+        /// The record that it comes from, when it led to the one that advanced.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        record: Option<Made>,
     },
     Button {
         labels: Labels,
@@ -201,6 +205,7 @@ impl Instance {
             object: &self.object,
             record: self.record_id,
             sent,
+            arrived: None,
         }
     }
 }
@@ -417,12 +422,24 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
         Some(sent) => origin::aimed(tx, &catalogue, sent).await?,
         None => Vec::new(),
     };
+    // The record that it comes from can lead to others, that advance with it.
+    let arrival = Arrival {
+        from: event.object_id.map(|id| (event.object_type.as_str(), id)),
+        sent,
+    };
+    let reached = match &cause {
+        Some(_) => origin::reached(tx, &catalogue, &event.name, arrival).await?,
+        None => Vec::new(),
+    };
+    let arrived = Arrived::new(&catalogue, arrival, &changes);
     // Always in the same order: two events never wait for one another.
     let mut places = waiting.clone();
     if cause.is_some() {
         places.extend(about.iter().cloned());
     }
     places.extend(aimed.iter().flat_map(Aimed::places));
+    let led: BTreeSet<_> = reached.iter().filter_map(Reach::place).collect();
+    places.extend(led.iter().cloned());
     let mut reacted = HashSet::new();
     for (object, id) in places {
         let Ok(record) = catalogue.record(&object) else {
@@ -435,18 +452,65 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
         }
         let place = (object, id);
         let mut moved = HashSet::new();
-        if let Some(cause) = cause.as_ref().filter(|_| about.contains(&place)) {
-            moved = answered(tx, &ctx, &catalogue, &place, (&event.name, &changes), cause).await?;
+        let is_about = about.contains(&place);
+        if let Some(cause) = cause.as_ref().filter(|_| is_about || led.contains(&place)) {
+            let news = News {
+                event: &event.name,
+                fields: fields_of(&catalogue, &place.0, id, &changes),
+                is_about,
+                arrived: &arrived,
+                reached: Some(&reached),
+            };
+            moved = answered(tx, &ctx, &catalogue, &place, &news, cause).await?;
             reacted.extend(moved.iter().copied());
         }
         if waiting.contains(&place) {
             settled(tx, &ctx, &catalogue, &place, event, &moved).await?;
         }
     }
-    match &cause {
-        Some(cause) => sent_from(tx, &ctx, &catalogue, aimed, &reacted, cause).await,
-        None => Ok(()),
+    let Some(cause) = &cause else {
+        return Ok(());
+    };
+    let starting: HashSet<_> = aimed.iter().map(|one| one.workflow.id).collect();
+    stayed(tx, &reached, &starting, &arrived, cause).await?;
+    sent_from(tx, &ctx, &catalogue, aimed, &reacted, cause).await
+}
+
+/// Says why an event led to no record of a workflow that waits for it, where it comes from:
+/// its link is empty, for instance. `starting`: those that say it for their start.
+async fn stayed(
+    tx: &mut TenantTx,
+    reached: &[Reach],
+    starting: &HashSet<Uuid>,
+    arrived: &Arrived<'_>,
+    cause: &Cause,
+) -> Result<()> {
+    let mut known = HashSet::new();
+    for one in reached {
+        if starting.contains(&one.workflow) || !known.insert(one.workflow) {
+            continue;
+        }
+        let of_it = reached
+            .iter()
+            .filter(|other| other.workflow == one.workflow);
+        if of_it.clone().any(|other| other.to.is_ok()) {
+            continue;
+        }
+        let awaited = of_it.filter(|one| one.is_awaited(|change| tells(&arrived.fields, change)));
+        let whys = awaited.filter_map(|one| one.to.clone().err());
+        // What the settings leave out is no surprise.
+        let why = Why::first(whys.filter(|why| !why.is_chosen()).collect());
+        if let Some(why) = why {
+            let unstarted = Unstarted {
+                left: Left::Step,
+                id: one.workflow,
+                labels: one.labels.clone(),
+            };
+            let told = (&cause.by, &why, cause.at);
+            origin::refuse(tx, arrived.arrival.from, &unstarted, told).await?;
+        }
     }
+    Ok(())
 }
 
 /// What an event of the tenant starts: each workflow has the record that its start names
@@ -476,7 +540,10 @@ async fn sent_from(
             continue;
         }
         let unstarted = Unstarted {
-            is_automation: automation.is_some(),
+            left: match automation {
+                Some(_) => Left::Automation,
+                None => Left::Workflow,
+            },
             id: workflow.id,
             labels: workflow.labels.clone(),
         };
@@ -494,6 +561,7 @@ async fn sent_from(
                 object: &workflow.object,
                 record,
                 sent: Some(sent),
+                arrived: None,
             };
             let guard = workflow.definition.starts[rank].guard.as_deref();
             if known.meets(tx, ctx, catalogue, guard).await? {
@@ -532,7 +600,9 @@ async fn sent_from(
         // What a workflow leaves out on purpose only matters when nothing came of the event.
         if !reacted || !why.is_chosen() {
             let told = (&cause.by, &why, cause.at);
-            origin::refuse(tx, sent, &unstarted, told).await?;
+            let from = sent.record.as_ref();
+            let from = from.map(|(object, id)| (object.as_str(), *id));
+            origin::refuse(tx, from, &unstarted, told).await?;
         }
     }
     Ok(())
@@ -616,28 +686,24 @@ async fn settled(
     Ok(())
 }
 
-/// A record starts or advances with an event that is about it. Gives the workflows where
-/// this had an effect. It is locked.
+/// A record starts or advances with an event that is about it, or that leads to it. Gives
+/// the workflows where this had an effect. It is locked.
 async fn answered(
     tx: &mut TenantTx,
     ctx: &Context,
     catalogue: &Catalogue,
     (object, id): &(String, Uuid),
-    (event, changes): (&str, &[events::Change]),
+    news: &News<'_>,
     cause: &Cause,
 ) -> Result<HashSet<Uuid>> {
-    let id = *id;
-    let news = News {
-        event,
-        fields: fields_of(catalogue, object, id, changes),
-    };
+    let (id, event) = (*id, news.event);
     let mut moved = HashSet::new();
     for instance in open(tx, object, id).await? {
         // Someone pressed a button since: this step had not begun yet.
         if cause.at < instance.entered_at {
             continue;
         }
-        let has = Has::Happened(&news);
+        let has = Has::Happened(news);
         let refused = Failure::of(&instance);
         point(tx, "SAVEPOINT advancing").await?;
         let done = advance(tx, ctx, catalogue, instance, has, cause).await;
@@ -646,13 +712,12 @@ async fn answered(
         }
     }
     // One that the tenant made starts what it names: see [`sent_from`].
-    if cause.sent.is_some() {
+    if cause.sent.is_some() || !news.is_about {
         return Ok(moved);
     }
     for workflow in store::started_by(tx, event, Some(object)).await? {
         // One event has it either advance or start.
-        if moved.contains(&workflow.id) || !starts(tx, ctx, catalogue, &workflow, &news, id).await?
-        {
+        if moved.contains(&workflow.id) || !starts(tx, ctx, catalogue, &workflow, news, id).await? {
             continue;
         }
         let refused = Failure::to_start(&workflow, id);
@@ -662,7 +727,7 @@ async fn answered(
     }
     for automation in automations::started_by(tx, event, Some(object)).await? {
         let workflow = automation.as_workflow();
-        if starts(tx, ctx, catalogue, &workflow, &news, id).await? {
+        if starts(tx, ctx, catalogue, &workflow, news, id).await? {
             automations::begin(tx, &automation, id, cause).await?;
         }
     }
@@ -856,6 +921,7 @@ fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
             object: sent.module.labels,
             labels: sent.labels,
             from: None,
+            record: None,
         });
     }
     let mut objects = catalogue.records().iter().map(|record| record.object);
@@ -866,6 +932,7 @@ fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
             object: object.names.into(),
             labels: event.names().into(),
             from: None,
+            record: None,
         })
     })
 }
@@ -884,7 +951,37 @@ async fn open(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Vec<Insta
 pub struct News<'a> {
     event: &'a str,
     /// The information of the record that changed, with their values before and after.
-    fields: HashMap<String, [Vec<String>; 2]>,
+    fields: Fields,
+    /// It names the record itself.
+    is_about: bool,
+    arrived: &'a Arrived<'a>,
+    /// Where it leads. None if it is known to lead to this record.
+    reached: Option<&'a [Reach]>,
+}
+
+/// Values before and after, by key of information.
+type Fields = HashMap<String, [Vec<String>; 2]>;
+
+/// What an event comes from.
+struct Arrived<'a> {
+    arrival: Arrival<'a>,
+    /// That record, as the history tells it.
+    record: Option<Made>,
+    /// What changed in it.
+    fields: Fields,
+}
+
+impl<'a> Arrived<'a> {
+    fn new(catalogue: &Catalogue, arrival: Arrival<'a>, changes: &[events::Change]) -> Self {
+        let from = arrival.from;
+        let kind = from.and_then(|(object, id)| Some((catalogue.record(object).ok()?, id)));
+        let fields = from.map(|(object, id)| fields_of(catalogue, object, id, changes));
+        Self {
+            arrival,
+            record: kind.map(|(kind, id)| Made::new(kind, id)),
+            fields: fields.unwrap_or_default(),
+        }
+    }
 }
 
 /// What has a record advance.
@@ -900,20 +997,34 @@ pub enum Has<'a> {
 }
 
 impl News<'_> {
-    /// Whether this is what changed. Without anything to wait for, it is.
-    fn tells(&self, change: Option<&Change>) -> bool {
-        let Some(change) = change else {
-            return true;
+    /// Whether it has this record take this way: it is about it, or leads to it, and tells
+    /// the change that is waited for.
+    fn has_take(&self, way: &Transition, record: (&str, Uuid)) -> bool {
+        let is_there = match (way.aims(), self.reached) {
+            (false, _) => self.is_about,
+            (true, Some(reached)) => reached.iter().any(|one| one.leads(way, record)),
+            (true, None) => true,
         };
-        let Some([before, after]) = self.fields.get(&change.field) else {
-            return false;
+        let fields = match way.source() {
+            Some(_) => &self.arrived.fields,
+            None => &self.fields,
         };
-        // One of several values goes away, or comes.
-        let left = |value: &String| before.contains(value) && !after.contains(value);
-        let came = |value: &String| after.contains(value) && !before.contains(value);
-        change.from.as_ref().is_none_or(|one| left(&plain(one)))
-            && change.to.as_ref().is_none_or(|one| came(&plain(one)))
+        way.event.as_deref() == Some(self.event)
+            && is_there
+            && way.change.as_ref().is_none_or(|one| tells(fields, one))
     }
+}
+
+/// Whether this is what changed.
+fn tells(fields: &Fields, change: &Change) -> bool {
+    let Some([before, after]) = fields.get(&change.field) else {
+        return false;
+    };
+    // One of several values goes away, or comes.
+    let left = |value: &String| before.contains(value) && !after.contains(value);
+    let came = |value: &String| after.contains(value) && !before.contains(value);
+    change.from.as_ref().is_none_or(|one| left(&plain(one)))
+        && change.to.as_ref().is_none_or(|one| came(&plain(one)))
 }
 
 /// A value, to compare it whatever the way it is written.
@@ -926,13 +1037,8 @@ fn plain(value: &Value) -> String {
 }
 
 /// What an operation changed in a record, by key of information.
-fn fields_of(
-    catalogue: &Catalogue,
-    object: &str,
-    id: Uuid,
-    changes: &[events::Change],
-) -> HashMap<String, [Vec<String>; 2]> {
-    let mut found = HashMap::new();
+fn fields_of(catalogue: &Catalogue, object: &str, id: Uuid, changes: &[events::Change]) -> Fields {
+    let mut found = Fields::new();
     let Ok(record) = catalogue.record(object) else {
         return found;
     };
@@ -978,9 +1084,13 @@ pub async fn starts(
         object: &workflow.object,
         record,
         sent: None,
+        arrived: None,
     };
     let starts = workflow.definition.starts.iter();
-    for start in starts.filter(|one| one.event == news.event && news.tells(one.change.as_ref())) {
+    for start in starts.filter(|one| {
+        let change = one.change.as_ref();
+        one.event == news.event && change.is_none_or(|one| tells(&news.fields, one))
+    }) {
         if known
             .meets(tx, ctx, catalogue, start.guard.as_deref())
             .await?
@@ -1182,8 +1292,7 @@ pub async fn advance(
     for (rank, transition) in from.transitions.iter().enumerate() {
         let concerned = match has {
             Has::Happened(news) => {
-                transition.event.as_deref() == Some(news.event)
-                    && news.tells(transition.change.as_ref())
+                news.has_take(transition, (&instance.object, instance.record_id))
             }
             Has::Pressed(_) => cases.contains(&rank),
             // This was looked at.
@@ -1193,6 +1302,11 @@ pub async fn advance(
             }
         };
         let guard = transition.guard.as_deref();
+        let arrived = match has {
+            Has::Happened(news) => Some((transition, news.arrived.arrival)),
+            _ => None,
+        };
+        let known = Known { arrived, ..known };
         if !concerned || !known.meets(tx, ctx, catalogue, guard).await? {
             continue;
         }
@@ -1249,7 +1363,7 @@ pub async fn advance(
         workflow: instance.labels.clone(),
         from: Some(from.labels.clone()),
         to: to.labels.clone(),
-        by: cause.by.clone(),
+        by: through(&cause.by, has, taken, instance.record_id),
         guard,
         at,
         made: None,
@@ -1294,6 +1408,16 @@ pub async fn advance(
     };
     acting::act(tx, &going, &moved, &mut made).await?;
     Ok(true)
+}
+
+/// What had a record advance, with the one that the event comes from if it is another one.
+fn through(by: &By, has: Has<'_>, way: &Transition, itself: Uuid) -> By {
+    let mut by = by.clone();
+    if let (By::Event { record, .. }, Has::Happened(news)) = (&mut by, has) {
+        let from = news.arrived.record.as_ref();
+        *record = from.filter(|one| way.aims() && one.id != itself).cloned();
+    }
+    by
 }
 
 /// Where a record is in the workflows that it follows.
@@ -1474,7 +1598,8 @@ async fn view(
         });
         if let Some((catalogue, _)) = shown {
             let guard = by.guard.as_deref();
-            let met = ready && known.meets(tx, ctx, catalogue, guard).await?;
+            let to_come = origin::is_to_come(tx, catalogue, &one.object, by).await?;
+            let met = ready && (to_come || known.meets(tx, ctx, catalogue, guard).await?);
             let otherwise = by.otherwise.clone().filter(|_| !met);
             let lead = step.lead(transition);
             match &by.button {
@@ -1500,8 +1625,8 @@ async fn view(
                 }
                 None => {
                     let told = told.entry(lead).or_insert_with(|| Some(Vec::new()));
-                    // Nobody knows yet what will change.
-                    if met && by.change.is_none() {
+                    // Nobody knows yet what will change, nor what the event will say.
+                    if met && by.change.is_none() && !to_come {
                         *told = None;
                     } else if let Some(told) = told {
                         told.extend(otherwise);
@@ -1737,16 +1862,32 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     };
     // What the event changed that day: the workflow may wait for it.
     let changes = events::changes(tx, operation).await?;
+    // The first one is where an event of the CRM comes from, if it is of this type.
+    let from = match &sent {
+        Some(sent) => sent.record.clone(),
+        None => about
+            .iter()
+            .find(|one| name.rsplit_once('.').map(|(of, _)| of) == Some(&one.object))
+            .map(|one| (one.object.clone(), one.id)),
+    };
+    let arrival = Arrival {
+        from: from.as_ref().map(|(object, id)| (object.as_str(), *id)),
+        sent: sent.as_ref(),
+    };
+    let arrived = Arrived::new(&catalogue, arrival, &changes);
     let news = News {
         event: &name,
         fields: fields_of(&catalogue, &object, record, &changes),
+        is_about: true,
+        arrived: &arrived,
+        reached: None,
     };
     let cause = Cause {
         by,
         at,
         about,
         operation: Some(operation),
-        sent,
+        sent: sent.clone(),
         event: None,
     };
     if instance.is_some() {

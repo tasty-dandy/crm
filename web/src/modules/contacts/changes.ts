@@ -37,7 +37,7 @@ export function describe(
     const { before, after } = rowOf<Reach>(event, channel.table);
     const what = event.kind.slice(channel.event.length + 1) as "added" | "updated" | "removed";
     const told = [before, after].flatMap((row) =>
-      row ? [`${row.value}, ${names[name](row.kind)}`] : [],
+      row ? [[row.value, names[name](row.kind)].filter(Boolean).join(", ")] : [],
     );
     // The same twice when only its properties changed.
     const details = told.length > 0 ? [[...new Set(told)].join(" → ")] : [];
@@ -56,6 +56,8 @@ export function describe(
   const account = row ? names.account(row.account_id) : "";
   const linked = [row?.job_title ? `${account}, ${row.job_title}` : account];
   switch (event.kind) {
+    case "contact.anonymised":
+      return { icon: "lock", color: "orange", verb: t.contacts.anonymising.told, details: [] };
     case "contact.account_added":
       return line(t.contacts.accountAdded, linked);
     case "contact.account_removed":

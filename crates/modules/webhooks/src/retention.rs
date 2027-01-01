@@ -10,6 +10,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
@@ -123,9 +124,13 @@ pub fn own_fields(
         .collect()
 }
 
+pub fn own_of(service: &Service) -> Vec<String> {
+    let version = service.version_source.zip(service.version_name.as_deref());
+    own_fields((service.method_source, &service.method_name), version)
+}
+
 impl Judging {
     pub fn of(id: Uuid, service: &Service) -> Self {
-        let version = service.version_source.zip(service.version_name.as_deref());
         let versions = service.taken().map(|version| JudgingVersion {
             name: version.name.clone(),
             contract: version.contract_id,
@@ -135,7 +140,7 @@ impl Judging {
             service: id,
             key: service.contract_key.clone(),
             keeping: service.keeping(),
-            own: own_fields((service.method_source, &service.method_name), version),
+            own: own_of(service),
             versions: versions.collect(),
         }
     }
@@ -194,6 +199,27 @@ pub fn found(
     personal(contract, method, marks, message, &known)
 }
 
+/// The same in a message that was kept, from its text.
+pub async fn look(
+    contract: Arc<Contract>,
+    method: String,
+    marks: Marks,
+    own: Vec<String>,
+    text: Option<String>,
+) -> Result<Option<Personal>> {
+    // Too big to be read again.
+    let Some(text) = text else {
+        return Ok(Some(Personal::whole()));
+    };
+    // Apart: everyone else would wait.
+    let walk = move || match document::message(&text) {
+        Some(message) => found(&contract, &method, &marks, &own, &message),
+        None => Some(Personal::whole()),
+    };
+    let walked = tokio::task::spawn_blocking(walk).await;
+    walked.map_err(|error| Error::Internal(error.to_string()))
+}
+
 /// Does a part of what there is to do with the messages received, and says whether there
 /// was any.
 pub async fn keep_messages(tx: &mut TenantTx) -> Result<bool> {
@@ -244,27 +270,18 @@ async fn judge_these(
     let start = Instant::now();
     let files = store::contract(tx, version.contract).await?.files.0;
     let (_, contract) = reading::again::<Contract>(files).await?;
-    let contract = std::sync::Arc::new(contract);
+    let contract = Arc::new(contract);
     let identifiers = store::identifiers(tx, service.service, &version.name).await?;
     for message in messages {
         let personal = match &message.method {
             _ if message.erased => None,
             None => Some(Personal::whole()),
-            Some(method) => match events::message_sent(tx, message.event).await? {
-                // Too big to be read again.
-                None => Some(Personal::whole()),
-                Some(text) => {
-                    let (contract, method) = (contract.clone(), method.clone());
-                    let (marks, own) = (version.marks.clone(), service.own.clone());
-                    // Apart: everyone else would wait.
-                    let walk = move || match document::message(&text) {
-                        Some(message) => found(&contract, &method, &marks, &own, &message),
-                        None => Some(Personal::whole()),
-                    };
-                    let walked = tokio::task::spawn_blocking(walk).await;
-                    walked.map_err(|error| Error::Internal(error.to_string()))?
-                }
-            },
+            Some(method) => {
+                let text = events::message_sent(tx, message.event).await?;
+                let (contract, method) = (contract.clone(), method.clone());
+                let (marks, own) = (version.marks.clone(), service.own.clone());
+                look(contract, method, marks, own, text).await?
+            }
         };
         // What was worked out with another script than now may come from anything.
         let identifying = message.identifying.as_ref().map(|then| {

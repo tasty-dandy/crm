@@ -39,6 +39,9 @@ const schemas: Texts["schemas"] = {
     "Beispiel: Standorte mit Ort und Fläche. Die Felder wählen Sie direkt im Anschluss.",
   repeatable: "In einem Eintrag wiederholbar",
   several: "Mehrere Werte möglich",
+  personal: "Personenbezogene Angabe",
+  personalHelp:
+    "Wird geleert, wenn die Person anonymisiert wird. Immer personenbezogen: Nachname, Vorname, E-Mails und Telefonnummern. Eine neue Eigenschaft eines Kontakts ist es zunächst: Sie können Nein wählen.",
 
   addTo: (name) => `Hinzufügen: ${name}`,
   addRow: "Zeile hinzufügen",

@@ -63,6 +63,8 @@ const SETTINGS_LOCKED: &str = "CRM01";
 const RECORDS_LOCKED: &str = "CRM02";
 /// Then only for a moment: a version of the settings is being applied.
 const RECORDS_PAUSED: &str = "CRM03";
+/// By those of `kernel.refuse_anonymised`.
+const ANONYMISED: &str = "CRM04";
 /// Of PostgreSQL: a statement took too long, or someone stopped it.
 const STOPPED: &str = "57014";
 
@@ -73,6 +75,7 @@ impl From<sqlx::Error> for Error {
             Some(SETTINGS_LOCKED) => Self::conflict(Reason::SettingsLocked),
             Some(RECORDS_LOCKED) => Self::conflict(Reason::RecordsLocked),
             Some(RECORDS_PAUSED) => Self::conflict(Reason::RecordsPaused),
+            Some(ANONYMISED) => Self::conflict(Reason::Anonymised),
             Some(STOPPED) => Self::TooSlow,
             _ => Self::Database(error),
         }
@@ -275,17 +278,25 @@ impl Error {
     }
 }
 
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
+impl Error {
+    /// What the answer says, for a protocol that has its own way to fail. What a client may
+    /// not know goes to the logs.
+    pub fn answer(self) -> (StatusCode, Value) {
         // The reason of an unavailable database is logged where it is known.
         let logged = matches!(self, Self::Unavailable);
         if !logged && self.status_and_code().0.is_server_error() {
-            // Details go to the logs only, never to the client.
             tracing::error!(error = ?self, "request failed");
         }
-        let wait = self.retry_after();
         let (status, error) = self.describe();
-        let mut response = (status, Json(serde_json::json!({ "error": error }))).into_response();
+        (status, serde_json::json!({ "error": error }))
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let wait = self.retry_after();
+        let (status, body) = self.answer();
+        let mut response = (status, Json(body)).into_response();
         if let Some(wait) = wait {
             let headers = response.headers_mut();
             headers.insert(RETRY_AFTER, HeaderValue::from(wait));

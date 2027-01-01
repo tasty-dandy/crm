@@ -2,6 +2,7 @@
 import type { Labels } from "./Labels";
 import type { WorkflowButton } from "./WorkflowButton";
 import type { WorkflowChange } from "./WorkflowChange";
+import type { WorkflowMatch } from "./WorkflowMatch";
 import type { WorkflowRecords } from "./WorkflowRecords";
 
 /**
@@ -21,6 +22,18 @@ guard: string | null,
  * The same as for a start. None with a button.
  */
 change?: WorkflowChange, 
+/**
+ * Where the event finds the record that it has advance, as for a start: by type of the
+ * record that it comes from, `record` or `record.<relation>`. Here it can also be an
+ * event of the CRM, that only comes from one type. Without any, nor [`Self::matches`],
+ * the event is about the record itself. The same for all the cases of an event, and
+ * like the next one not kept when there is none: older versions stay the same.
+ */
+follows?: { [key in string]: string }, 
+/**
+ * The same by a value, for an event that the tenant made: it can come from no record.
+ */
+matches?: WorkflowMatch, 
 /**
  * What the records of the workflow must be. Not kept when there is none: the
  * versions made before it existed stay the same.

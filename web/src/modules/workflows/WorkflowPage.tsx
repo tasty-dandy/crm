@@ -12,6 +12,7 @@ import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import type { WorkflowUpdate } from "../../api/types/WorkflowUpdate.ts";
 import { ApiError } from "../../api/error.ts";
 import { languagesOf } from "../../core/languages.ts";
+import { plain } from "../../core/eventSearch.ts";
 import { ORIGIN } from "../../core/addresses.ts";
 import { useOrigin } from "../../core/origin.ts";
 import { addressWith, forget, keep, kept, RESUMED } from "../../core/stash.ts";
@@ -37,6 +38,8 @@ import { insertablesOn } from "../buttons/sources.ts";
 import type { Known as Values } from "../guards/definition.ts";
 import { useKnown } from "../guards/queries.ts";
 import type { Returned } from "../guards/roundTrip.ts";
+import { useApplicationEvents } from "../events/queries.ts";
+import { type MadeEvent, newEventPath } from "../events/roundTrip.ts";
 import type { Choice } from "../records/Picker.tsx";
 import { objectKeyFor, placeKeyFor } from "../schemas/keys.ts";
 import {
@@ -99,17 +102,19 @@ import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import {
   addressOf,
   useRelations,
+  useSingles,
   useWorkflowChange,
   useWorkflowEvents,
   useWorkflows,
   WORKFLOWS,
 } from "./queries.ts";
-import { sendablesOf } from "./sending.ts";
+import { isLike } from "./search.ts";
+import { sendablesOf, sendsIt } from "./sending.ts";
 import { SentEvent } from "./SentEvent.tsx";
-import { guardSubjects } from "./origins.ts";
+import { findingOf, firstAim, guardSubjects } from "./origins.ts";
 import { Starts } from "./Starts.tsx";
 import { Versions } from "./Versions.tsx";
-import { eventChoices, happensText, type Known, recordsText } from "./words.ts";
+import { happensText, type Known, recordsText } from "./words.ts";
 import "../widgets/build/build.css";
 import "./workflows.css";
 
@@ -186,11 +191,13 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
 type GuardPlace =
   | { start: number }
   | { step: number; event: number; case: number; which: CaseGuard }
+  /** An event of the company is being made instead: what arrives at this step. */
+  | { arrival: number }
   | { step: number; moment: WorkflowMoment; action: number }
   /** A case of the text of a field. */
   | { step: number; moment: WorkflowMoment; action: number; field: string; rank: number };
 
-/** What is kept while someone makes a guard. */
+/** What is kept while someone makes a guard, or an event. */
 interface Kept {
   first: WorkflowDraft;
   draft: WorkflowDraft;
@@ -200,6 +207,8 @@ interface Kept {
   target: GuardPlace;
 }
 
+interface Back extends Returned, MadeEvent {}
+
 const stashOf = (id: string | null) => `workflow.${id ?? "new"}`;
 
 function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): WorkflowDraft {
@@ -207,6 +216,7 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
     const starts = draft.starts.map((one) => (one.id === target.start ? { ...one, guard } : one));
     return { ...draft, starts };
   }
+  if ("arrival" in target) return draft;
   const step = draft.steps.find(({ id }) => id === target.step);
   if (!step) return draft;
   if ("event" in target) {
@@ -225,6 +235,20 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
   return changedAction(draft, step, moment, id, {
     values: { ...values, [target.field]: { ...fill, cases } },
   });
+}
+
+/** The step with one more thing that can arrive, and which one it is. */
+function withEvent(draft: WorkflowDraft, id: number, more: Partial<DraftEvent>) {
+  const step = draft.steps.find((one) => one.id === id);
+  if (!step) return null;
+  const added = newEvent(step.events, more);
+  // Two at a step are never about the same thing.
+  const there = eventLike(step, added);
+  const subject: Subject = { type: "event", step: id, event: (there ?? added).id };
+  return {
+    subject,
+    draft: there ? draft : changedStep(draft, id, { events: [...step.events, added] }),
+  };
 }
 
 /** Where the server has the first step, and its names. */
@@ -271,9 +295,16 @@ function Editing({
   const [first, setFirst] = useState(
     () => resumed?.first ?? (workflow ? draftOf(workflow) : EMPTY),
   );
+  const [arrived] = useState(() => {
+    const event = (state as Back | null)?.event;
+    return resumed && event && "arrival" in resumed.target
+      ? withEvent(resumed.draft, resumed.target.arrival, { event })
+      : null;
+  });
   const [draft, setDraft] = useState(() => {
     if (!resumed) return first;
-    const guard = (state as Returned | null)?.guard;
+    if (arrived) return arrived.draft;
+    const guard = (state as Back | null)?.guard;
     return guard ? withGuard(resumed.draft, resumed.target, guard) : resumed.draft;
   });
   const [version, setVersion] = useState(resumed?.version ?? workflow?.version ?? 0);
@@ -283,9 +314,12 @@ function Editing({
       "",
   );
   const [subject, setSubject] = useState<Subject>(
-    resumed?.subject ??
+    arrived?.subject ??
+      resumed?.subject ??
       (workflow ? { type: "step", step: first.steps[0]!.id } : { type: "workflow" }),
   );
+  /** What is looked for among the events. */
+  const [search, setSearch] = useState("");
   /** The record that texts are tried on. */
   const [example, setExample] = useState<Choice | null>(null);
   const [question, setQuestion] = useState<"conflict" | "delete" | null>(null);
@@ -315,6 +349,22 @@ function Editing({
           reach.includes(by)
         : about.includes(object) &&
           reach.includes(objects.find((one) => one.object === of)?.block ?? ""),
+  );
+  /** At a step, those of what leads to the record too. */
+  const arrivals = allEvents.filter(
+    (one) =>
+      events.includes(one) ||
+      (one.module === null &&
+        reach.includes(objects.find(({ object }) => object === one.of)?.block ?? "") &&
+        findingOf(one, data.objects, object) !== null),
+  );
+  const own = useApplicationEvents(workflow !== null).data?.own;
+  /** Those of the company that nobody sends yet, this workflow included. */
+  const unsent = new Set(
+    (own ?? [])
+      .filter(({ sent_by }) => sent_by.length === 0)
+      .map(({ key }) => `event.${key}`)
+      .filter((name) => !sendsIt(draft, name)),
   );
   const nameOf = (id: number | null) => {
     const step = draft.steps.find((one) => one.id === id);
@@ -383,7 +433,7 @@ function Editing({
   );
   query.set(RESUMED, "1");
   const back = addressWith(workflow ? workflowPath(workflow.id) : `${WORKFLOWS_PATH}/nouveau`, query);
-  const toGuard = (to: string, target: GuardPlace) => {
+  const toMake = (to: string, target: GuardPlace) => {
     const stash: Kept = { first, draft, version, object, subject, target };
     keep(tenant.id, stashOf(workflow?.id ?? null), stash);
     // For whoever comes back with the button of the browser.
@@ -414,6 +464,7 @@ function Editing({
   const action = actions[rank];
   const actionAt = `${at}.${moment === "enter" ? "actions" : "exit_actions"}[${rank}]`;
   // Only whoever can set services reads what they are given.
+  const singles = useSingles(object, happening?.matches !== undefined && happening.matches !== null);
   const reads = can("schemas.write");
   const offers = useOffers(module.key, reads && workflow !== null);
   const relations = useRelations(object, action !== undefined);
@@ -451,7 +502,7 @@ function Editing({
       trip={{ object, back, from: name }}
       problem={problem}
       onChange={(starts) => change({ ...draft, starts })}
-      onLeave={(to, start) => toGuard(to, { start })}
+      onLeave={(to, start) => toMake(to, { start })}
     />
   );
 
@@ -488,6 +539,7 @@ function Editing({
         ...properties,
         ...(refusal?.field?.startsWith("definition.starts") ? [hidden("definition.starts")] : []),
         ...(happening ? ["question", "roles"].map((key) => hidden(`${caseAt(0)}.button.${key}`)) : []),
+        ...Object.keys(happening?.follows ?? {}).map((from) => hidden(`${caseAt(0)}.follows.${from}`)),
         ...(action && isReady && reads ? [hidden(`${actionAt}.values`)] : []),
       ],
     );
@@ -554,7 +606,7 @@ function Editing({
           guards: data.guards,
           back,
           from: name,
-          onLeave: (to) => toGuard(to, { step: step.id, moment, action: action.id }),
+          onLeave: (to) => toMake(to, { step: step.id, moment, action: action.id }),
         },
         object,
         service: services[action.service]
@@ -612,21 +664,62 @@ function Editing({
     }
     if (step && subject.type === "new event") {
       const open = (more: Partial<DraftEvent> & Pick<DraftEvent, "by">) => {
-        const added = newEvent(step.events, more);
-        // Two at a step are never about the same thing.
-        const there = eventLike(step, added);
-        if (!there) change(changedStep(draft, step.id, { events: [...step.events, added] }));
-        setSubject({ type: "event", step: step.id, event: (there ?? added).id });
+        const next = withEvent(draft, step.id, more);
+        if (!next) return;
+        if (next.draft !== draft) change(next.draft);
+        setSubject(next.subject);
+        setSearch("");
       };
-      const rowsOf = (those: WorkflowEvent[]) => ({
-        items: eventChoices(those, "").map(({ value, label, group }) => ({
-          key: value,
-          label: group ? t.workflows.eventOf(group, label) : label,
-          ...(eventLike(step, { by: "event", event: value }) && { detail: texts.alreadyThere }),
-        })),
-        empty: texts.noEvent,
-        onOpen: (event: string) => open({ by: "event", event }),
-      });
+      const there = { detail: texts.alreadyThere };
+      const items: { key: string; label: string; detail?: string }[] = [
+        { key: "button", label: texts.aButton },
+        {
+          key: "records",
+          label: texts.recordsReady,
+          ...(eventLike(step, { by: "records", event: "" }) && there),
+        },
+      ];
+      const rowsOf = (those: WorkflowEvent[]) =>
+        those.map(({ name, object, labels }) => ({
+          key: name,
+          label: t.workflows.eventOf(named(object), named(labels)),
+          ...(eventLike(step, { by: "event", event: name }) && there),
+        }));
+      const crm = arrivals.filter((one) => one.module === null);
+      const sections = [
+        {
+          key: "record",
+          label: texts.onRecord,
+          items: [...items, ...rowsOf(crm.filter((one) => one.about.includes(object)))],
+        },
+        {
+          key: "linked",
+          label: texts.arriving.onLinked,
+          items: rowsOf(crm.filter((one) => !one.about.includes(object))),
+        },
+        {
+          key: "company",
+          label: texts.ofCompany,
+          items: rowsOf(arrivals.filter((one) => one.module !== null)),
+        },
+      ].map((section) => ({
+        ...section,
+        items: section.items.filter(({ label }) => isLike(label, search)),
+      }));
+      const wanted = search.trim();
+      const isMissing = wanted !== "" && !allEvents.some(
+        ({ module, labels }) => module !== null && plain(named(labels)) === plain(wanted),
+      );
+      const choose = (by: string) => {
+        if (by === "button") return open({ by });
+        if (by === "records") {
+          const records = newRecords(possible[0]?.object ?? "");
+          return open({ by, cases: [newCase([], { records })] });
+        }
+        const event = arrivals.find(({ name }) => name === by);
+        return open({ by: "event", event: by, ...firstAim(event, data.objects, object) });
+      };
+      const trip = { module: module.key, name: wanted, back, from: name };
       return (
         <Grid
           {...common}
@@ -634,31 +727,33 @@ function Editing({
           kind={texts.canHappenAt(nameOf(step.id))}
           title={texts.addEvent}
           groups={[
-            {
-              key: "record",
-              label: texts.onRecord,
-              rows: {
-                items: [
-                  { key: "button", label: texts.aButton },
+            { key: "search", label: texts.arriving.choose },
+            ...sections
+              .filter(({ items }) => items.length > 0)
+              .map(({ key, label, items }) => ({
+                key,
+                label,
+                rows: { items, empty: "", onOpen: choose },
+              })),
+            ...(isMissing && !readOnly
+              ? [
                   {
-                    key: "records",
-                    label: texts.recordsReady,
-                    ...(eventLike(step, { by: "records", event: "" }) && { detail: texts.alreadyThere }),
+                    key: "missing",
+                    label: texts.arriving.missing,
+                    rows: {
+                      items: [{ key: "create", label: `+ ${texts.arriving.create(wanted)}` }],
+                      empty: "",
+                      onOpen: () => toMake(newEventPath(trip), { arrival: step.id }),
+                    },
                   },
-                ],
-                empty: "",
-                onOpen: (by) => {
-                  if (by === "button") return open({ by });
-                  const records = newRecords(possible[0]?.object ?? "");
-                  return open({ by: "records", cases: [newCase([], { records })] });
-                },
-              },
-            },
-            { key: "crm", label: texts.ofCrm, rows: rowsOf(events.filter((one) => one.module === null)) },
-            { key: "company", label: texts.ofCompany, rows: rowsOf(events.filter((one) => one.module !== null)) },
+                ]
+              : []),
           ]}
-          properties={[]}
-          values={{}}
+          properties={[
+            { key: "search", label: texts.arriving.search, group: "search", type: "text" },
+          ]}
+          values={{ search }}
+          onChange={(_, value) => setSearch(String(value ?? ""))}
           footer={
             <Button onClick={() => setSubject({ type: "step", step: step.id })}>
               {t.common.cancel}
@@ -678,16 +773,19 @@ function Editing({
         steps: draft.steps
           .filter(({ id }) => id !== step.id)
           .map(({ id }) => ({ id, name: nameOf(id) })),
-        events,
+        events: arrivals,
         object,
         objects: data.objects,
         possible: possible.map((one) => one.object),
         values,
-        guards: { guards: data.guards, back, from: name },
+        singles: singles.data ?? [],
+        unsent: unsent.has(happening.event),
+        guards: { guards: data.guards, back, from: name, also },
         readOnly,
+        problem,
         onChange: set,
         onLeave: (to, one, which) =>
-          toGuard(to, { step: step.id, event: happening.id, case: one, which }),
+          toMake(to, { step: step.id, event: happening.id, case: one, which }),
       });
       const records = happening.by === "records" ? newRecords(possible[0]?.object ?? "") : null;
       return (
@@ -948,7 +1046,7 @@ function Editing({
                   readOnly={readOnly}
                   problem={(field) => problem(`${actionAt}.values.${field}`)}
                   onLeave={(to, field, rank) =>
-                    toGuard(to, { step: step.id, moment, action: action.id, field, rank })
+                    toMake(to, { step: step.id, moment, action: action.id, field, rank })
                   }
                   onChange={(values) =>
                     change(changedAction(draft, step, moment, action.id, { values }))
@@ -969,6 +1067,7 @@ function Editing({
                 draft={draft}
                 known={known}
                 subject={subject}
+                unsent={unsent}
                 textOf={textOf}
                 onOpen={setSubject}
               />

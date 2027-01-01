@@ -273,6 +273,7 @@ mod tests {
                         ("lines", object("Line", &[Wrap::List])),
                         ("contacts", object("Person", &[Wrap::Map])),
                         ("tags", shape(&[], &[Kind::Text], &[Wrap::List])),
+                        ("codes", shape(&[], &[Kind::Text], &[Wrap::Map])),
                         ("extra", shape(&[], &[Kind::Object], &[])),
                     ],
                 ),
@@ -311,7 +312,7 @@ mod tests {
     fn a_message_without_any_mark_nor_unknown_field_is_about_nobody() {
         let none = marks(&[]);
         let order = r#"{ "_type": "order", "number": "1", "client": { "name": "Ada" },
-            "extra": {}, "tags": ["a"] }"#;
+            "extra": {}, "tags": ["a"], "codes": { "summer": "S1" } }"#;
         assert_eq!(found("order", &none, order), None);
         // Marked, and never in this method.
         let person = marks(&[("Person", &["email"])]);

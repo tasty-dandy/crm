@@ -5,9 +5,11 @@
 //! and what their page is made of ([`crm_kernel::views`]), and the screens read the same.
 
 mod broken;
+mod calls;
 mod changes;
 mod contract;
 mod listing;
+mod mcp;
 mod menu;
 mod openapi;
 mod reason;

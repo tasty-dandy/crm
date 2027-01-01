@@ -24,6 +24,7 @@ use crate::{
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
+    people::{Anonymised, Person},
     processes::Process,
     records::{self, RecordType, Relation, Values},
     screens::{self, Screen, ScreenType, Supplied},
@@ -553,6 +554,28 @@ pub trait Module: Send + Sync {
         Vec::new()
     }
 
+    /// Someone is being anonymised: empties what this module keeps that speaks of them,
+    /// in the same transaction. Their own record is for the module that has it.
+    fn forget<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        person: &'a Person,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, person);
+        Box::pin(async { Ok(()) })
+    }
+
+    /// A backup from before someone was anonymised is being put back: does it again, as it
+    /// was done that day, if one of its records is this one. Nothing if it is not there.
+    fn anonymise_again<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        done: &'a Anonymised,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, done);
+        Box::pin(async { Ok(()) })
+    }
+
     /// Its parts that react to events, its own or those of others.
     fn listeners(&self) -> Vec<Arc<dyn Listener>> {
         Vec::new()
@@ -907,7 +930,8 @@ impl Registry {
     }
 
     /// The whole HTTP API. Everything under `/api` requires authentication, except
-    /// signing in and installing under `/api/auth`, and what other programs send under
+    /// signing in and installing under `/api/auth`, what agents do to be let in under
+    /// `/api/oauth`, and what other programs send under
     /// `/api/incoming`.
     pub fn router(&self, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
         let names = self.names();
@@ -960,12 +984,18 @@ impl Registry {
             db.clone(),
             auth::authenticate,
         ));
+        let api = api.layer(middleware::from_fn_with_state(
+            oidc.clone(),
+            auth::tell_where,
+        ));
         Router::new()
             .route("/health", get(health))
             .nest("/api", api)
             .nest("/api/incoming", incoming)
             .merge(contract)
             .with_state(db.clone())
+            .merge(auth::discovery(oidc.clone()))
+            .nest("/api/oauth", auth::agent_routes(db.clone(), oidc.clone()))
             .nest("/api/reference", countries::routes(db.clone()))
             .nest(
                 "/api/auth",

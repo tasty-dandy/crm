@@ -81,7 +81,7 @@ const journal: Texts["journal"] = {
     unchecked: "Der Vertrag ist zu komplex, um diese Nachricht zu prüfen.",
     not_exposed: (method) => `Der Dienst stellt die Methode „${method}“ nicht mehr bereit.`,
     service_gone: "Den Webhook-Dienst dieser Nachricht gibt es nicht mehr.",
-    expired: "Diese Nachricht war am Tag ihrer Anonymisierung oder Löschung noch nicht verarbeitet.",
+    expired: "Diese Nachricht wurde anonymisiert oder gelöscht, bevor sie verarbeitet wurde.",
     identifier_empty: "Die berechnete Kennung ist leer.",
     identifier_not_simple: "Die berechnete Kennung ist weder ein Text, noch eine Zahl, noch eine Liste einfacher Werte.",
     identifier_too_long: (max) => `Die berechnete Kennung ist länger als ${number(max)} Zeichen.`,

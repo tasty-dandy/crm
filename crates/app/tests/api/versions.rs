@@ -547,6 +547,49 @@ async fn a_message_says_its_version_or_the_policy_does(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn someone_goes_from_a_message_as_its_own_version_says(pool: PgPool) {
+    let this = Versions::both(&pool).await;
+    let claire = &this.sales.norelia.client;
+    apply(
+        &this.sales.norelia,
+        &this.sales.copy,
+        this.recette(),
+        "erase",
+    )
+    .await;
+    give(claire, &this.sales.made, SECRET).await;
+    let shop = Shop::of(claire, &this.sales.made, SECRET).await;
+    let julie = json!({ "contact": { "last_name": "Lambert" },
+        "emails": [{ "kind": "work", "value": "one@example.com" }] });
+    let julie = claire.ok("POST", "/contacts", julie).await;
+
+    // The amount tells the version. Only the second one has a currency.
+    let paid = |amount: Value| {
+        let more = json!({ "numero": "C-1", "montant": amount, "devise": "EUR",
+                           "memo": "one@example.com" });
+        message(PAID, more).to_string()
+    };
+    let first = shop.kept(&paid(json!(12))).await;
+    let other = shop.kept(&paid(json!("12"))).await;
+    this.sales.work.run_pending().await.unwrap();
+    let path = format!("/contacts/{}/anonymise", julie["id"].as_str().unwrap());
+    claire.ok("POST", &path, Value::Null).await;
+
+    for (id, version, amount, currency) in [
+        (&first, "v1", json!(12), Value::Null),
+        (&other, "v2", json!("12"), json!("EUR")),
+    ] {
+        let shown = event(claire, id).await;
+        assert_eq!(shown["incoming"]["contract_version"], version, "{shown}");
+        let received = &shown["received"];
+        assert_eq!(received["numero"], "C-1", "{version}");
+        assert_eq!(received["montant"], amount, "{version}");
+        assert_eq!(received["devise"], currency, "{version}");
+        assert_eq!(received["memo"], Value::Null, "{version}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_first_version_goes_away(pool: PgPool) {
     let this = Versions::both(&pool).await;
     let recette = this.recette();

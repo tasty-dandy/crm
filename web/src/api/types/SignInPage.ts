@@ -14,4 +14,8 @@ production: Production | null, providers: Array<SignInProvider>,
 /**
  * An e-mail address may be enough to tell which one someone uses.
  */
-by_email: boolean, };
+by_email: boolean, 
+/**
+ * The only way in, except for administrators when it is down.
+ */
+only_provider: string | null, };

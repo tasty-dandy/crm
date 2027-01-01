@@ -1,5 +1,6 @@
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import { useSupplied } from "../../core/module.ts";
+import { t } from "../../i18n/index.ts";
 import { usePageTitle } from "../../ui/controls.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../records/RecordPage.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
+import { Anonymised, AnonymiseMenu } from "./Anonymising.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
 import { ownWidgets } from "./supplied.tsx";
 
@@ -31,16 +33,26 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
   const supplied = useSupplied({ object: CONTACTS.one, id, name, frozen, at });
   return (
     <>
-      <RecordNotices kind={CONTACTS} record={contact} at={at} schemas={schemas} state={state} />
+      {contact.anonymised ? (
+        <Anonymised {...contact.anonymised} />
+      ) : (
+        <RecordNotices kind={CONTACTS} record={contact} at={at} schemas={schemas} state={state} />
+      )}
       <section className="card stack">
         <div className="row apart">
           <div className="page-title">
             <Avatar name={name} size="large" />
-            <h1>{name}</h1>
+            <div className="row">
+              <h1>{name}</h1>
+              {contact.anonymised && (
+                <span className="chip inactive">{t.contacts.anonymising.inactive}</span>
+              )}
+            </div>
           </div>
           <div className="row">
             {at === null && <CustomizeButton screen={CONTACTS.one} record={id} />}
             <RecordActions kind={CONTACTS} id={id} state={state} />
+            <AnonymiseMenu id={id} name={name} actions={contact.actions} />
           </div>
         </div>
       </section>

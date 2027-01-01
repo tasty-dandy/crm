@@ -14,7 +14,9 @@ use sqlx::{AssertSqlSafe, PgConnection};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::access::{bearer, begin_reading, check_access, grant, has_access, no_access};
+use super::access::{bearer, begin_reading, grant, has_access, no_access};
+use super::codes::{self, Proof};
+use super::entrance::{Opening, check_entrance};
 use super::external::SignInPage;
 use super::members::lock_invitations;
 use super::new_tenant::{UnfinishedTenant, unfinished};
@@ -25,8 +27,8 @@ use super::sign_up::Customer;
 use super::space::{self, TenantSpace};
 use super::tenant::{Identity, identity};
 use super::{
-    Context, Permission, connections, customer_admins, customers, external, forgotten, handoff,
-    hash_secret, new_secret, new_tenant, objects, password, servers, sign_up, site,
+    Context, Permission, agents, connections, customer_admins, customers, external, forgotten,
+    handoff, hash_secret, new_secret, new_tenant, objects, password, servers, sign_up, site,
 };
 use crate::culture::Culture;
 use crate::db::SystemTx;
@@ -77,8 +79,10 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .merge(sign_up::routes())
         .merge(translation::routes())
         .merge(forgotten::routes())
+        .merge(codes::routes())
         .merge(emails::routes())
         .merge(backups::routes())
+        .merge(agents::screen_routes())
         .with_state(Services { db, oidc })
 }
 
@@ -113,20 +117,26 @@ pub struct SignedIn {
     /// only vouches for its tenant.
     pub administers_crm: bool,
     pub session_id: Uuid,
-    /// Sessions of the same browser at the other addresses of the CRM.
-    group_id: Uuid,
-    /// The only tenant reachable, if a provider opened the session.
-    tenant_id: Option<Uuid>,
+    opening: Opening,
 }
 
 impl SignedIn {
     pub async fn check_tenant(&self, db: &Db, tenant_id: Uuid) -> Result<()> {
-        check_session_tenant(db, self.tenant_id, tenant_id).await
+        check_session_tenant(db, self.opening.tenant_id, tenant_id).await
+    }
+
+    /// The only one reachable, with the copies of it, if a provider opened the session.
+    pub fn only_tenant(&self) -> Option<Uuid> {
+        self.opening.tenant_id
+    }
+
+    pub fn group_id(&self) -> Uuid {
+        self.opening.group_id
     }
 
     /// Refuses a session opened by a provider: it only vouches for its tenant.
     pub fn check_whole(&self) -> Result<()> {
-        match self.tenant_id {
+        match self.opening.tenant_id {
             Some(_) => Err(Error::forbidden(Reason::SingleTenantSession)),
             None => Ok(()),
         }
@@ -151,8 +161,18 @@ impl FromRequestParts<Services> for SignedIn {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, services: &Services) -> Result<Self> {
-        let (session_id, group_id, tenant_id, administers_crm, id, email, name) = sqlx::query_as(
-            "SELECT s.id, s.group_id, s.tenant_id, u.administers_crm AND s.tenant_id IS NULL,
+        #[derive(sqlx::FromRow)]
+        struct Row {
+            session_id: Uuid,
+            administers_crm: bool,
+            #[sqlx(flatten)]
+            user: User,
+            #[sqlx(flatten)]
+            opening: Opening,
+        }
+        let row: Row = sqlx::query_as(
+            "SELECT s.id AS session_id, s.group_id, s.tenant_id, s.provider_id, s.code_given,
+                    u.administers_crm AND s.tenant_id IS NULL AS administers_crm,
                     u.id, u.email, u.name
              FROM system.sessions s JOIN system.users u ON u.id = s.user_id
              WHERE s.token_hash = $1 AND s.expires_at > now()",
@@ -162,11 +182,10 @@ impl FromRequestParts<Services> for SignedIn {
         .await?
         .ok_or(Error::Unauthorized)?;
         Ok(Self {
-            user: User { id, email, name },
-            administers_crm,
-            session_id,
-            group_id,
-            tenant_id,
+            user: row.user,
+            administers_crm: row.administers_crm,
+            session_id: row.session_id,
+            opening: row.opening,
         })
     }
 }
@@ -177,7 +196,7 @@ impl FromRequestParts<Services> for SignedIn {
 #[ts(export)]
 pub struct Profile {
     user: User,
-    tenants: Vec<Tenant>,
+    pub tenants: Vec<Tenant>,
     /// Those that the person is creating.
     creations: Vec<UnfinishedTenant>,
     /// Those that the person administers. Nothing in a session opened by a
@@ -190,8 +209,8 @@ pub struct Profile {
 /// A tenant that someone may enter.
 #[derive(Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
-struct Tenant {
-    id: Uuid,
+pub struct Tenant {
+    pub id: Uuid,
     name: String,
     slug: String,
     /// The one that it is a copy of, if it is one.
@@ -313,8 +332,7 @@ async fn enter(
     signed_in: SignedIn,
     Path(tenant_id): Path<Uuid>,
 ) -> Result<Json<TenantAccess>> {
-    signed_in.check_tenant(&db, tenant_id).await?;
-    check_access(&db, tenant_id, signed_in.user.id).await?;
+    check_entrance(&db, &signed_in.opening, tenant_id, signed_in.user.id).await?;
     Ok(Json(tenant_access(&db, tenant_id, &signed_in).await?))
 }
 
@@ -380,36 +398,59 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
 pub struct NewSession {
     token: String,
     expires_at: DateTime<Utc>,
+    /// How many backup codes are left, if one was just used.
+    codes_left: Option<i64>,
     #[serde(flatten)]
     profile: Profile,
 }
 
-/// `opened_by` is the tenant and provider, unless a password was used.
-pub async fn open_session(
-    db: &Db,
-    user: User,
-    opened_by: Option<(Uuid, Uuid)>,
-) -> Result<NewSession> {
+/// How someone proved who they are.
+pub enum Way {
+    /// With a code besides, for those who have one.
+    Password(Proof),
+    Provider {
+        tenant_id: Uuid,
+        provider_id: Uuid,
+    },
+}
+
+impl Way {
+    /// A new account, which has no code yet.
+    pub fn new_password() -> Self {
+        Self::Password(Proof::default())
+    }
+}
+
+pub async fn open_session(db: &Db, user: User, way: Way) -> Result<NewSession> {
     let token = new_secret("ses");
-    let (tenant_id, provider_id) = opened_by.unzip();
+    let (proof, tenant_id, provider_id) = match way {
+        Way::Password(proof) => (proof, None, None),
+        Way::Provider {
+            tenant_id,
+            provider_id,
+        } => (Proof::default(), Some(tenant_id), Some(provider_id)),
+    };
     sqlx::query("DELETE FROM system.sessions WHERE user_id = $1 AND expires_at <= now()")
         .bind(user.id)
         .execute(db.system())
         .await?;
     let expires_at = sqlx::query_scalar(
-        "INSERT INTO system.sessions (id, user_id, token_hash, tenant_id, provider_id, expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + interval '7 days') RETURNING expires_at",
+        "INSERT INTO system.sessions 
+             (id, user_id, token_hash, tenant_id, provider_id, code_given, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now() + interval '7 days') RETURNING expires_at",
     )
     .bind(Uuid::now_v7())
     .bind(user.id)
     .bind(hash_secret(&token))
     .bind(tenant_id)
     .bind(provider_id)
+    .bind(proof.given)
     .fetch_one(db.system())
     .await?;
     Ok(NewSession {
         token,
         expires_at,
+        codes_left: proof.codes_left,
         profile: profile(db, user, tenant_id).await?,
     })
 }
@@ -419,8 +460,8 @@ pub async fn copy_session(db: &Db, user: User, source: Uuid) -> Result<NewSessio
     let token = new_secret("ses");
     let (expires_at, tenant_id) = sqlx::query_as(
         "INSERT INTO system.sessions
-             (id, user_id, token_hash, tenant_id, provider_id, expires_at, group_id)
-         SELECT $1, user_id, $2, tenant_id, provider_id, expires_at, group_id
+             (id, user_id, token_hash, tenant_id, provider_id, code_given, expires_at, group_id)
+         SELECT $1, user_id, $2, tenant_id, provider_id, code_given, expires_at, group_id
          FROM system.sessions WHERE id = $3 RETURNING expires_at, tenant_id",
     )
     .bind(Uuid::now_v7())
@@ -432,6 +473,7 @@ pub async fn copy_session(db: &Db, user: User, source: Uuid) -> Result<NewSessio
     Ok(NewSession {
         token,
         expires_at,
+        codes_left: None,
         profile: profile(db, user, tenant_id).await?,
     })
 }
@@ -441,24 +483,38 @@ pub async fn copy_session(db: &Db, user: User, source: Uuid) -> Result<NewSessio
 struct Login {
     email: String,
     password: String,
+    /// From the phone, or one of those kept for when it is lost. Asked by the answer.
+    code: Option<String>,
 }
 
 async fn login(State(db): State<Db>, Json(input): Json<Login>) -> Result<Json<NewSession>> {
-    let user = sign_in_with_password(&db, &input.email, &input.password).await?;
-    Ok(Json(open_session(&db, user, None).await?))
+    let Login {
+        email,
+        password,
+        code,
+    } = input;
+    let (user, proof) = sign_in_with_password(&db, &email, &password, code.as_deref()).await?;
+    Ok(Json(open_session(&db, user, Way::Password(proof)).await?))
 }
 
-pub async fn sign_in_with_password(db: &Db, email: &str, password: &str) -> Result<User> {
+pub async fn sign_in_with_password(
+    db: &Db,
+    email: &str,
+    password: &str,
+    code: Option<&str>,
+) -> Result<(User, Proof)> {
     let email = normalized_email(email)?;
     let found = find_by_email(db, &email).await?;
     let stored = found.as_ref().and_then(|c| c.password_hash.clone());
     password::verify(db.system(), &email, password, stored).await?;
-    Ok(found.ok_or(Error::Unauthorized)?.user)
+    let user = found.ok_or(Error::Unauthorized)?.user;
+    let proof = codes::check(db, user.id, code).await?;
+    Ok((user, proof))
 }
 
 async fn logout(State(db): State<Db>, signed_in: SignedIn) -> Result<StatusCode> {
     sqlx::query("DELETE FROM system.sessions WHERE group_id = $1")
-        .bind(signed_in.group_id)
+        .bind(signed_in.group_id())
         .execute(db.system())
         .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -466,7 +522,7 @@ async fn logout(State(db): State<Db>, signed_in: SignedIn) -> Result<StatusCode>
 
 async fn me(State(db): State<Db>, signed_in: SignedIn) -> Result<Json<Profile>> {
     Ok(Json(
-        profile(&db, signed_in.user, signed_in.tenant_id).await?,
+        profile(&db, signed_in.user, signed_in.opening.tenant_id).await?,
     ))
 }
 
@@ -484,9 +540,8 @@ async fn choose_culture(
     signed_in: SignedIn,
     Json(input): Json<CultureChoice>,
 ) -> Result<Json<TenantAccess>> {
-    signed_in.check_tenant(&db, input.tenant_id).await?;
     let user = &signed_in.user;
-    check_access(&db, input.tenant_id, user.id).await?;
+    check_entrance(&db, &signed_in.opening, input.tenant_id, user.id).await?;
     let context = Context::unrestricted(input.tenant_id, format!("user:{}", user.id));
     let mut tx = db.begin(&context, Permission::Member).await?;
     let open: Vec<Culture> = sqlx::query_scalar("SELECT cultures FROM kernel.settings FOR SHARE")
@@ -521,6 +576,7 @@ async fn change_password(
     Json(input): Json<PasswordChange>,
 ) -> Result<StatusCode> {
     password::check_strength(&input.new)?;
+    let group_id = signed_in.group_id();
     let user = signed_in.user;
     let stored = find_by_email(&db, &user.email)
         .await?
@@ -535,7 +591,7 @@ async fn change_password(
         .await?;
     sqlx::query("DELETE FROM system.sessions WHERE user_id = $1 AND group_id <> $2")
         .bind(user.id)
-        .bind(signed_in.group_id)
+        .bind(group_id)
         .execute(&mut *tx)
         .await?;
     for query in [
@@ -764,6 +820,8 @@ pub struct Acceptance {
     password: String,
     /// Only used for a new account.
     name: Option<String>,
+    /// Only asked to those who have one.
+    code: Option<String>,
 }
 
 /// Who accepts an invitation sent to this address: whoever knows the password of
@@ -773,10 +831,11 @@ pub async fn identify(
     email: String,
     new_id: Uuid,
     input: Acceptance,
-) -> Result<(User, Account)> {
+) -> Result<(User, Account, Proof)> {
     if let Some(found) = find_by_email(db, &email).await? {
         password::verify(db.system(), &email, &input.password, found.password_hash).await?;
-        return Ok((found.user, Account::Existing));
+        let proof = codes::check(db, found.user.id, input.code.as_deref()).await?;
+        return Ok((found.user, Account::Existing, proof));
     }
     let name = required("name", input.name.unwrap_or_default())?;
     password::check_strength(&input.password)?;
@@ -786,7 +845,7 @@ pub async fn identify(
         name,
     };
     let password_hash = Some(password::hash(&input.password).await?);
-    Ok((user, Account::New { password_hash }))
+    Ok((user, Account::New { password_hash }, Proof::default()))
 }
 
 async fn accept_invitation(
@@ -795,12 +854,12 @@ async fn accept_invitation(
 ) -> Result<Json<NewSession>> {
     let invitation = find_invitation(&db, &hash_secret(&input.token)).await?;
     let email = invitation.email.clone();
-    let (user, account) = identify(&db, email, invitation.new_user_id(), input).await?;
+    let (user, account, proof) = identify(&db, email, invitation.new_user_id(), input).await?;
     let joining = Joining {
         user,
         account,
         identity: None,
     };
     let user = join(&db, invitation, joining).await?;
-    Ok(Json(open_session(&db, user, None).await?))
+    Ok(Json(open_session(&db, user, Way::Password(proof)).await?))
 }

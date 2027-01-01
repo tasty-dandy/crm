@@ -130,6 +130,13 @@ crate::declare_events! { TENANT_EVENTS:
         "Wechsel des Landes",
         "Cambio di paese",
     );
+    TENANT_ENTRANCE_CHANGED = "tenant.entrance_changed", Names::new(
+        "Changement des règles de connexion",
+        "Change of the sign-in rules",
+        "Cambio de las reglas de conexión",
+        "Änderung der Anmelderegeln",
+        "Cambio delle regole di accesso",
+    );
 }
 
 crate::declare_events! { ACCESS_EVENTS:
@@ -153,6 +160,13 @@ crate::declare_events! { ACCESS_EVENTS:
         "Servicio de conexión añadido",
         "Anmeldedienst hinzugefügt",
         "Servizio di accesso aggiunto",
+    );
+    ACCESS_RESCUED = "access.rescued", Names::new(
+        "Entrée de secours, avec mot de passe et code",
+        "Emergency entry, with password and code",
+        "Entrada de emergencia, con contraseña y código",
+        "Notzugang mit Passwort und Code",
+        "Accesso di emergenza, con password e codice",
     );
 }
 
@@ -264,6 +278,26 @@ const SLUG: Column = Column {
 const COUNTRY: Column = Column {
     key: "country",
     names: Names::new("Pays", "Country", "País", "Land", "Paese"),
+};
+const REQUIRES_CODE: Column = Column {
+    key: "requires_code",
+    names: Names::new(
+        "Code exigé",
+        "Code required",
+        "Código obligatorio",
+        "Code erforderlich",
+        "Codice obbligatorio",
+    ),
+};
+const ONLY_PROVIDER: Column = Column {
+    key: "only_provider_id",
+    names: Names::new(
+        "Seul service de connexion",
+        "Only sign-in service",
+        "Único servicio de conexión",
+        "Einziger Anmeldedienst",
+        "Unico servizio di accesso",
+    ),
 };
 const ACTIVE: Column = Column {
     key: "active",
@@ -566,8 +600,8 @@ pub(crate) static OBJECTS: [ObjectType; 15] = [
         list: None,
         id: "id",
         title: &["name"],
-        links: &[],
-        fields: &[NAME, SLUG, COUNTRY],
+        links: &[("only_provider_id", "oidc_provider")],
+        fields: &[NAME, SLUG, COUNTRY, REQUIRES_CODE, ONLY_PROVIDER],
         archivable: false,
         parts: &[],
         properties: None,

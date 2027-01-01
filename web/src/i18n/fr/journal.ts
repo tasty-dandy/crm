@@ -82,7 +82,7 @@ export default {
     unchecked: "Le contrat est trop complexe pour vérifier ce message.",
     not_exposed: (method: string) => `Le service n'expose plus la méthode « ${method} ».`,
     service_gone: "Le service webhook de ce message n'existe plus.",
-    expired: "Ce message n'avait pas encore été traité à sa date d'anonymisation ou d'effacement.",
+    expired: "Ce message a été anonymisé ou effacé avant d'être traité.",
     identifier_empty: "L'identifiant calculé est vide.",
     identifier_not_simple: "L'identifiant calculé n'est ni un texte, ni un nombre, ni une liste de valeurs simples.",
     identifier_too_long: (max: number) =>

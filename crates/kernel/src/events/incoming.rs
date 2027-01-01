@@ -100,7 +100,7 @@ pub enum IncomingError {
         row: Option<usize>,
         failure: Box<StepFailure>,
     },
-    /// Nothing was done with it before the date when it was anonymised or erased.
+    /// Nothing was done with it before it was anonymised or erased.
     Expired,
 }
 

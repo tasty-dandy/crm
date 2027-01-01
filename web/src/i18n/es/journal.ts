@@ -81,7 +81,7 @@ const journal: Texts["journal"] = {
     unchecked: "El contrato es demasiado complejo para comprobar este mensaje.",
     not_exposed: (method) => `El servicio ya no expone el método «${method}».`,
     service_gone: "El servicio webhook de este mensaje ya no existe.",
-    expired: "Este mensaje aún no se había procesado en la fecha de su anonimización o borrado.",
+    expired: "Este mensaje se anonimizó o se borró antes de procesarse.",
     identifier_empty: "El identificador calculado está vacío.",
     identifier_not_simple: "El identificador calculado no es ni un texto, ni un número, ni una lista de valores simples.",
     identifier_too_long: (max) => `El identificador calculado supera los ${number(max)} caracteres.`,

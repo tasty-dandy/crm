@@ -23,6 +23,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::{FIELDS, IncomingError, SYSTEM, identifiers};
+use crate::people::Person;
 use crate::{Context, Db, Error, Reason, Result, TenantTx};
 
 /// Messages done in the same transaction.
@@ -102,10 +103,6 @@ impl Personal {
             marked: Vec::new(),
             undescribed: vec![Vec::new()],
         }
-    }
-
-    fn is_whole(&self) -> bool {
-        self.undescribed.iter().any(Vec::is_empty)
     }
 
     /// All of the message, if there is too much to keep.
@@ -485,50 +482,61 @@ pub async fn handle_due(tx: &mut TenantTx) -> Result<bool> {
 /// more with one that still had something to be done: those that wait for it go on. Returns
 /// whether anything of what it held changed.
 async fn empty(tx: &mut TenantTx, event: Uuid, personal: &Personal, erases: bool) -> Result<bool> {
-    let changed: Option<bool> = sqlx::query_scalar(
-        "WITH before AS (SELECT content FROM kernel.incoming WHERE event_id = $1), told AS (
-             SELECT CASE
-                 WHEN $2::boolean OR content IS NULL THEN NULL
-                 WHEN $3::boolean THEN (SELECT COALESCE(jsonb_object_agg(key, value), '{}')
-                                        FROM jsonb_each(content) WHERE key = ANY ($4::text[]))
-                 -- The CRM wrote these, whatever a mark says.
-                 ELSE kernel.emptied(content - $4::text[], $5)
-                     || (SELECT COALESCE(jsonb_object_agg(key, value), '{}')
-                         FROM jsonb_each(content) WHERE key = ANY ($4::text[]))
-             END AS content FROM before
-         )
-         UPDATE kernel.incoming i
-         SET content = told.content - CASE
-                 WHEN $3 OR COALESCE((i.identifying ->> 'personal')::boolean, false)
-                 THEN ARRAY['_external_id', '_external_id_full'] ELSE '{}' END,
-             warnings = NULL,
-             identify_at = NULL, process_at = NULL, taken_by = NULL, taken_until = NULL,
-             replay_at = NULL,
-             -- The words of a refusal can be those of the message: only its kind stays.
-             error = COALESCE(CASE
-                 WHEN i.error #>> '{failure,why}' = 'refused'
-                     AND (i.error #> '{failure,refusal}') - 'reason' <> '{}'
-                 THEN jsonb_set(i.error, '{failure}',
-                                jsonb_build_object('why', 'forgotten'))
-                 ELSE i.error #- '{failure,message}' END,
-                              CASE WHEN i.process_at IS NOT NULL THEN $6::jsonb END),
-             abandoned_at = COALESCE(i.abandoned_at, CASE
-                 WHEN i.error IS NOT NULL OR i.process_at IS NOT NULL THEN now() END),
-             abandoned_by = COALESCE(i.abandoned_by, CASE
-                 WHEN i.error IS NOT NULL OR i.process_at IS NOT NULL THEN $7 END)
-         FROM told, before WHERE i.event_id = $1
-         RETURNING i.content IS DISTINCT FROM before.content",
+    let places = (!erases).then(|| Json(personal.told()));
+    Ok(
+        sqlx::query_scalar("SELECT kernel.empty_message($1, $2, $3, $4, $5)")
+            .bind(event)
+            .bind(places)
+            .bind(own())
+            .bind(Json(IncomingError::Expired))
+            .bind(SYSTEM)
+            .fetch_one(tx.conn())
+            .await?,
+    )
+}
+
+/// What the CRM wrote in a message, whatever a mark says.
+fn own() -> Vec<String> {
+    FIELDS.map(str::to_owned).to_vec()
+}
+
+/// Someone is anonymised, and this message speaks of them: what is about people goes at once
+/// instead of at its date, with all that says who they are.
+pub(crate) async fn forget(
+    tx: &mut TenantTx,
+    person: &Person,
+    event: Uuid,
+    personal: Personal,
+) -> Result<()> {
+    let personal = personal.bounded();
+    let by = tx.context().actor.clone();
+    sqlx::query("SELECT kernel.empty_message($1, $2, $3, $4, $5, $6, $7, $8)")
+        .bind(event)
+        .bind(Json(personal.told()))
+        .bind(own())
+        .bind(Json(IncomingError::Expired))
+        .bind(by)
+        .bind(&person.emails)
+        .bind(&person.phones)
+        .bind(&person.names)
+        .execute(tx.conn())
+        .await?;
+    sqlx::query(
+        "INSERT INTO kernel.incoming_retention AS r
+             (event_id, due_at, action, marked, undescribed, done, done_at)
+         VALUES ($1, now(), $2, $3, '[]', $4, now())
+         ON CONFLICT (event_id) DO UPDATE SET undescribed = '[]',
+             marked = (SELECT COALESCE(jsonb_agg(DISTINCT place), '[]')
+                       FROM jsonb_array_elements(r.marked || excluded.marked) place),
+             done = excluded.done, done_at = excluded.done_at",
     )
     .bind(event)
-    .bind(erases)
-    .bind(personal.is_whole())
-    .bind(FIELDS.map(str::to_owned).to_vec())
-    .bind(personal.told())
-    .bind(Json(IncomingError::Expired))
-    .bind(SYSTEM)
-    .fetch_optional(tx.conn())
+    .bind(RetentionAction::Anonymise)
+    .bind(Json(&personal.marked))
+    .bind(RetentionDone::Anonymised)
+    .execute(tx.conn())
     .await?;
-    Ok(changed.unwrap_or_default())
+    Ok(())
 }
 
 /// Some of the messages that a change of the settings concerns.
@@ -728,17 +736,18 @@ mod tests {
 
     #[test]
     fn too_many_places_are_the_whole_message() {
+        let is_whole = |personal: &Personal| *personal == Personal::whole();
         let personal = |count: usize| Personal {
             marked: Vec::new(),
             undescribed: (0..count).map(|rank| place(&format!("n{rank}"))).collect(),
         };
-        assert!(!personal(MAX_PLACES).bounded().is_whole());
-        assert!(personal(MAX_PLACES + 1).bounded().is_whole());
+        assert!(!is_whole(&personal(MAX_PLACES).bounded()));
+        assert!(is_whole(&personal(MAX_PLACES + 1).bounded()));
         let long = Personal {
             undescribed: vec![place(&"a".repeat(MAX_NAMES + 1))],
             ..Personal::default()
         };
-        assert!(long.bounded().is_whole());
-        assert!(!Personal::default().is_whole());
+        assert!(is_whole(&long.bounded()));
+        assert!(!is_whole(&Personal::default()));
     }
 }

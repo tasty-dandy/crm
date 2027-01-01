@@ -9,7 +9,11 @@ export type FieldInput = { key: string, labels: Labels, type: FieldType,
 /**
  * One of those of its type: the first one by default.
  */
-format?: FieldFormat | null, multiple: boolean, required: boolean, 
+format?: FieldFormat | null, 
+/**
+ * See [`Field`]. It is by default, where it can be.
+ */
+personal?: boolean | null, multiple: boolean, required: boolean, 
 /**
  * Key of an existing list, for a list.
  */

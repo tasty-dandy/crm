@@ -75,6 +75,8 @@ pub enum Reason {
     UnknownAccessProfile,
     /// A key that would already be over.
     LastDayOver,
+    /// An agent that did not introduce itself, or that sends people elsewhere than it said.
+    InvalidAgentRequest,
     /// An address ends up in logs: a key only goes in the header.
     KeyInAddress,
     /// What the screens call is not for programs, which have their own API. Most of
@@ -107,6 +109,25 @@ pub enum Reason {
         max: usize,
     },
     WrongCredentials,
+    /// The password is right: the code of the person goes with it.
+    CodeExpected,
+    /// Or one that was already used.
+    WrongCode,
+    /// The key was shown too long ago, or another one was since.
+    CodeKeyExpired,
+    /// The tenant only opens with one, and the person has none.
+    CodeRequired,
+    /// The tenant only opens to those who come from it.
+    ProviderRequired {
+        provider: String,
+    },
+    /// Whoever imposes a provider must have entered with it, and have a code.
+    OwnEntranceFirst,
+    /// The tenant opens with no other.
+    ProviderImposed,
+    UnknownPerson,
+    /// The person has none.
+    NoCode,
     InvalidChallenge,
     InvalidInvitation,
     /// Of a link to choose a new password.
@@ -250,6 +271,8 @@ pub enum Reason {
     RecordsLocked,
     /// A version of the settings is being applied: the records wait a moment.
     RecordsPaused,
+    /// This person was anonymised: nothing of their record changes any more.
+    Anonymised,
     /// The settings are not being changed in this copy.
     NoOpenBatch,
     /// This copy does not have the last version: changing its settings would

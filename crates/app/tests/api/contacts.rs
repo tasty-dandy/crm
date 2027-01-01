@@ -327,7 +327,10 @@ async fn a_person_has_several_emails_and_phones(pool: PgPool) {
     let past = client
         .ok("GET", &format!("{path}?at={created}"), Value::Null)
         .await;
-    assert_eq!(past, detail);
+    // Nothing is done with what it was.
+    let mut then = detail.clone();
+    then["actions"] = json!([]);
+    assert_eq!(past, then);
 
     // Nobody reaches them through another contact, or from another tenant.
     let other = client.contact("Zed", None).await;

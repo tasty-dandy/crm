@@ -98,7 +98,7 @@ Ce sont deux choses différentes :
 | **Historique complet** | Oui | Oui |
 | **Retrouver une fiche à une date** | Oui | Oui |
 | **Complexité** | Forte, sur chaque bloc | Faible |
-| **Effacer une personne (RGPD)** | Difficile | Possible avec une procédure dédiée |
+| **Effacer une personne (RGPD)** | Difficile | Possible avec une procédure dédiée, qui anonymise |
 
 La structure demandée, une table `Tracking` et des tables d'historique, correspond à la deuxième colonne. **C'est celle que nous retenons** : elle donne les mêmes réponses, avec beaucoup moins de complexité. Un module précis pourra passer à l'event sourcing strict si un besoin réel apparaît.
 
@@ -119,7 +119,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **C'est la base qui écrit la trace**, pas le programme : on ne peut donc pas l'oublier.
 - **Tout ou rien** : le changement et sa trace sont enregistrés ensemble.
 - **Rien sans auteur** : une écriture sans opération connue est refusée.
-- **L'historique ne se modifie pas.** L'effacement RGPD demandera une procédure dédiée, à venir.
+- **L'historique ne se modifie pas.** Seule exception : anonymiser une personne, avec une procédure dédiée.
 - **Aucune table oubliée** : une base d'entreprise ne s'ouvre pas si une table de module n'est pas suivie.
 - **Contenu en JSON** : ajouter une colonne à une table n'oblige pas à modifier son historique.
 
@@ -204,4 +204,8 @@ Trois niveaux, reliés par un même numéro d'opération :
 
 **Sauvegardes** : chaque nuit, sans arrêter le travail, gardées 30 jours, avec une copie dans un second emplacement au format S3. Un administrateur règle l'heure et la durée. Prévenir quand le CRM est en panne viendra plus tard.
 
-**Pas encore étudié** : la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique et l'hébergement.
+**Connexion renforcée** : chacun peut ajouter un code donné par son téléphone, avec 8 codes de secours. Une entreprise peut l'exiger, ou n'ouvrir qu'avec son service de connexion. Qui a tout perdu s'adresse à l'administrateur du CRM.
+
+**Anonymiser une personne (RGPD)** : on n'efface pas une personne, on l'anonymise et on la désactive. Sa fiche reste avec ses comptes, sans rien qui dise qui c'était, ni dans l'historique, ni dans les messages reçus. C'est définitif et réservé aux administrateurs. Les membres, dont le nom signe l'historique, ne sont pas concernés.
+
+**Pas encore étudié** : la durée de conservation de l'historique et l'hébergement.

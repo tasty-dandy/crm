@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { request } from "../api/client.ts";
 import { isRefused } from "../api/error.ts";
 import type { ForgottenPassword as Asked } from "../api/types/ForgottenPassword.ts";
+import type { Login } from "../api/types/Login.ts";
 import type { NewSession } from "../api/types/NewSession.ts";
 import type { PasswordLinkPreview } from "../api/types/PasswordLinkPreview.ts";
 import type { PasswordReset } from "../api/types/PasswordReset.ts";
@@ -19,6 +20,7 @@ import {
   TextInput,
   usePageTitle,
 } from "../ui/controls.tsx";
+import { CodeStep } from "./CodeStep.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { useOpenSession } from "./SignIn.tsx";
 import { usePlace } from "./site.ts";
@@ -125,13 +127,21 @@ function Choose({ token }: { token: string }) {
       request<PasswordLinkPreview>("POST", "/auth/password/reset/preview", { body: { token } }),
     refetchOnWindowFocus: false,
   });
+  const enter = async (session: NewSession) => {
+    open(session);
+    await navigate("/", { replace: true });
+  };
   const reset = useAction({
     mutationFn: (body: PasswordReset) =>
-      request<NewSession>("POST", "/auth/password/reset", { body }),
+      request<NewSession | null>("POST", "/auth/password/reset", { body }),
     onSuccess: async (session) => {
-      open(session);
-      await navigate("/", { replace: true });
+      if (session) await enter(session);
     },
+  });
+  // The link proves their address, not that they have their phone.
+  const login = useAction({
+    mutationFn: (body: Login) => request<NewSession>("POST", "/auth/login", { body }),
+    onSuccess: enter,
   });
   const over = [preview.error, reset.error].some((error) =>
     isRefused(error, "invalid_password_link"),
@@ -159,6 +169,18 @@ function Choose({ token }: { token: string }) {
     );
   }
   const { email } = preview.data;
+  if (reset.data === null) {
+    return (
+      <Frame intro={t.core.newPasswordFor(email)}>
+        <CodeStep
+          error={login.error}
+          busy={login.isPending}
+          onCode={(code) => login.mutate({ email, password, code })}
+          onBack={() => void navigate("/", { replace: true })}
+        />
+      </Frame>
+    );
+  }
   const problem = problemOf(reset.error, "password");
   return (
     <Frame intro={t.core.newPasswordFor(email)}>

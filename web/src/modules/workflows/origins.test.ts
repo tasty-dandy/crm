@@ -3,7 +3,19 @@ import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import { textOf } from "../../i18n/messages.ts";
 import { definitionOf, draftOf, newStart } from "./draft.ts";
-import { guardSubjects, linksTo, originPlaces, originsLeft, refusalOf } from "./origins.ts";
+import {
+  arrivingSubjects,
+  findingOf,
+  firstAim,
+  guardSubjects,
+  linksTo,
+  originPlaces,
+  originsLeft,
+  refusalOf,
+  sourceOf,
+} from "./origins.ts";
+import { isLike } from "./search.ts";
+import { sendsIt } from "./sending.ts";
 
 const relation = (key: string, to: string, many: boolean, fr: string, archived = false) => ({
   key,
@@ -84,5 +96,65 @@ describe("what stays known of the event", () => {
     const own = [{ ...start, follows: { account: "record.parent" } }];
     const subjects = guardSubjects(own, [requested], objects, "account");
     expect(subjects.map(({ object }) => object)).toEqual(["m_x.event:requested"]);
+  });
+});
+
+describe("the record that an event has advance", () => {
+  const ofCrm = (of: string, about = [of]): WorkflowEvent => ({
+    ...requested,
+    name: `${of}.updated`,
+    of,
+    module: null,
+    about,
+  });
+
+  it("is the one that the event is about, or the one that this one leads to", () => {
+    expect(findingOf(ofCrm("account"), objects, "account")).toEqual({ by: "itself" });
+    expect(findingOf(ofCrm("address", ["account"]), objects, "account")).toEqual({ by: "itself" });
+    const contact = ofCrm("contact");
+    expect(findingOf(contact, objects, "account")).toEqual({ by: "link", from: "contact" });
+    expect(firstAim(contact, objects, "account").follows).toEqual({ contact: "record.extended.main" });
+    // It leads nowhere.
+    expect(findingOf(ofCrm("m_x:deal"), objects, "account")).toBeNull();
+    expect(findingOf(requested, objects, "account")).toEqual({ by: "sender" });
+    expect(firstAim(requested, objects, "account")).toEqual({ follows: {}, matches: null });
+  });
+
+  it("is kept in the settings, the same for all the cases", () => {
+    const follows = { contact: "record.extended.main" };
+    const way = { button: null, guard: null, otherwise: null, to: "done" };
+    const matches = { field: "extended.number", to: "extended.number" };
+    const transitions = [
+      { ...way, event: "contact.updated", follows, guard: "vip" },
+      { ...way, event: "contact.updated", follows },
+      { ...way, event: requested.name, matches },
+      { ...way, event: "account.updated" },
+    ];
+    const step = { key: "waiting", labels: { fr: "En attente" }, fields: [], actions: [], transitions };
+    const done = { ...step, key: "done", transitions: [] };
+    const definition = { multiple: false, starts: [], steps: [step, done] };
+    const draft = draftOf({ labels: {}, definition });
+    const events = draft.steps[0]!.events;
+    expect(events.map(({ cases }) => cases.length)).toEqual([2, 1, 1]);
+    expect(events.map(sourceOf)).toEqual(["contact", undefined, undefined]);
+    expect(definitionOf(draft)).toEqual(definition);
+    expect(sendsIt(draft, requested.name)).toBe(false);
+  });
+
+  it("can be looked at by a guard with what arrives, rather than with what started it", () => {
+    const starts = [
+      { object: "contact", label: "Celui du départ" },
+      { object: "m_x:deal", label: "Autre" },
+    ];
+    const arriving = { by: "event" as const, event: requested.name, follows: { contact: "record.x" } };
+    const subjects = arrivingSubjects(arriving, starts, [requested], objects, "account");
+    expect(subjects.map(({ object }) => object)).toEqual(["contact", "m_x.event:requested", "m_x:deal"]);
+    expect(subjects[0]!.label).toBe("Contact d'où vient l'évènement");
+  });
+
+  it("is looked for without accents, word by word", () => {
+    expect(isLike("Ventes · Pièce reçue", "recue pie")).toBe(true);
+    expect(isLike("Ventes · Pièce reçue", "")).toBe(true);
+    expect(isLike("Ventes · Pièce reçue", "facture")).toBe(false);
   });
 });

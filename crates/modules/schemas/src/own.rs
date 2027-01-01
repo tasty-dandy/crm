@@ -211,6 +211,7 @@ fn own(object: &Object, known: &Known) -> Own {
         object: table_name,
         read,
         owner: None,
+        people: false,
     };
     let supplied = |key, names, aside, shows| Supplied {
         key,

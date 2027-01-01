@@ -71,3 +71,67 @@ BEGIN
     RETURN result;
 END
 $$;
+
+-- The only way to empty a message received, whoever asks for it. `places` is what
+-- `kernel.emptied` takes, {"end": "gone"} for all that was sent, or NULL to erase it with
+-- what the CRM added. What repeats it goes too: its warnings, the words of its error, its
+-- identifier. Nothing more is done with one that was in error or that waited: `expired` is
+-- then its error, and `by` whoever gives it up. `own` are the fields of the CRM, that are
+-- not touched. With someone to forget, all that speaks of them goes as well, and the names
+-- are those of kernel.names_someone. Returns whether anything of what it held changed.
+DROP FUNCTION kernel.empty_message(uuid, jsonb, text[], text[], text[], text[]);
+CREATE FUNCTION kernel.empty_message(event uuid, places jsonb, own text[], expired jsonb,
+                                     by text, emails text[] DEFAULT '{}',
+                                     phones text[] DEFAULT '{}',
+                                     names text[] DEFAULT '{}') RETURNS boolean
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    message kernel.incoming;
+    held jsonb;
+    kept jsonb;
+    waited boolean;
+BEGIN
+    SELECT * INTO message FROM kernel.incoming WHERE event_id = event FOR UPDATE;
+    IF message.content IS NULL THEN
+        RETURN false;
+    END IF;
+    IF places IS NOT NULL THEN
+        SELECT COALESCE(jsonb_object_agg(key, value), '{}') INTO kept
+        FROM jsonb_each(message.content) WHERE key = ANY (own);
+        held := '{}';
+        IF places ->> 'end' IS DISTINCT FROM 'gone' THEN
+            held := kernel.emptied(message.content - own, places);
+            -- It reads each value: only when there is someone.
+            IF cardinality(emails || phones || names) > 0 THEN
+                held := kernel.without_someone(held, emails, phones, names);
+            END IF;
+        END IF;
+        IF places ->> 'end' = 'gone'
+           OR COALESCE((message.identifying ->> 'personal')::boolean, false)
+           OR kernel.names_someone(kept ->> '_external_id', emails, phones, names) THEN
+            kept := kept - ARRAY['_external_id', '_external_id_full'];
+        END IF;
+        held := held || kept;
+    END IF;
+    waited := message.error IS NOT NULL OR message.process_at IS NOT NULL;
+    UPDATE kernel.incoming SET
+        content = held,
+        warnings = NULL,
+        error = CASE
+            WHEN kernel.names_someone(error ->> 'method', emails, phones, names)
+            THEN jsonb_set(error, '{method}', '""')
+            -- The words of a refusal can be those of the message: only its kind stays.
+            WHEN error #>> '{failure,why}' = 'refused'
+                AND (error #> '{failure,refusal}') - 'reason' <> '{}'
+            THEN jsonb_set(error, '{failure}', jsonb_build_object('why', 'forgotten'))
+            WHEN error IS NULL AND process_at IS NOT NULL THEN expired
+            ELSE error #- '{failure,message}' END,
+        identify_at = NULL, process_at = NULL, replay_at = NULL,
+        taken_by = NULL, taken_until = NULL,
+        abandoned_at = COALESCE(abandoned_at, CASE WHEN waited THEN now() END),
+        abandoned_by = COALESCE(abandoned_by, CASE WHEN waited THEN by END)
+    WHERE event_id = event;
+    RETURN held IS DISTINCT FROM message.content;
+END
+$$;
