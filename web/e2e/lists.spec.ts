@@ -95,7 +95,7 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await grid.getByRole("button", { name: "Salon" }).click();
   await expect(grid.getByText("trade_fair", { exact: true })).toBeVisible();
   await label.fill("Salon professionnel");
-  await grid.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   await expect(grid.getByRole("button", { name: "Supprimer" })).toHaveCount(0);
   await grid.getByRole("button", { name: "Retirer" }).click();
@@ -110,13 +110,13 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await page.goto(`/${company.slug}/objets`);
   await diagram.getByRole("button", { name: "Origine du contact Liste" }).click();
   await grid.getByRole("radio", { name: "Une seule" }).check();
-  await grid.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("1 fiche a plusieurs valeurs : corrigez-les d'abord.")).toBeVisible();
   await admin.api("PUT", `/accounts/${id}`, {
     version: 2,
     account: { name: "Brasserie", status: "prospect", extended: { contact_source: ["web"] } },
   });
-  await grid.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   expect((await saved()).extended).toEqual({ contact_source: "web" });
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
@@ -212,7 +212,7 @@ test("the lists of the company are found, renamed and deleted", async ({ page, c
   const title = (name: string) => page.getByRole("heading", { name, exact: true });
   const label = page.getByLabel("Nom", { exact: true });
   const lists = page.getByRole("navigation", { name: "Listes de valeurs", exact: true });
-  const save = grid.getByRole("button", { name: "Enregistrer" });
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
   const remove = grid.getByRole("button", { name: "Supprimer" });
 
   // Used, even by an archived field: it stays.
@@ -231,7 +231,7 @@ test("the lists of the company are found, renamed and deleted", async ({ page, c
   await grid.getByRole("button", { name: "Comptes, Motif de perte (archivé)" }).click();
   await expect(title("Motif de perte")).toBeVisible();
 
-  // Its last field goes: the list is still on the left, alone in the diagram.
+  // Its last field goes: the list is still on the left, and beside the object.
   await remove.click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer le champ" }).click();
   await expect(title("Comptes")).toBeVisible();
@@ -240,9 +240,9 @@ test("the lists of the company are found, renamed and deleted", async ({ page, c
   ).toBeVisible();
   await lists.getByRole("link", { name: "Motifs de perte Aucun champ" }).click();
   await expect(title("Motifs de perte")).toBeVisible();
-  const alone = page.getByRole("region", { name: "Diagramme de la liste Motifs de perte" });
-  await expect(alone.getByRole("button", { name: "Motifs de perte, Liste de valeurs" })).toBeVisible();
-  await expect(alone.getByRole("button", { name: "Comptes, Objet" })).toHaveCount(0);
+  const diagram = page.getByRole("region", { name: /^Diagramme/ });
+  await expect(diagram.getByRole("button", { name: "Motifs de perte, Liste de valeurs" })).toBeVisible();
+  await expect(diagram.getByRole("button", { name: "Comptes, Objet" })).toBeVisible();
   await expect(grid.getByText("Aucun champ", { exact: true })).toBeVisible();
 
   // Another name, in both languages.
@@ -325,6 +325,6 @@ test("settings locked: a list of the company is only read", async ({ page, compa
     grid.getByText("Changez la liste dans un environnement de test, puis appliquez-la en production."),
   ).toBeVisible();
   await expect(grid.getByRole("textbox")).toHaveCount(0);
-  await expect(grid.getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Enregistrer", exact: true })).toHaveCount(0);
   await expect(grid.getByRole("link", { name: "Voir les environnements" })).toBeVisible();
 });

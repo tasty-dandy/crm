@@ -67,7 +67,7 @@ export function Trial({ settings, trial, busy, error, problem, onTry, live }: Pr
             <TextInput key={id} {...common} {...(type === "number" && { inputMode: "decimal" })} />
           );
         })}
-        <Button type="submit" primary busy={busy}>
+        <Button type="submit" primary data-continues busy={busy}>
           {texts.call}
         </Button>
       </form>

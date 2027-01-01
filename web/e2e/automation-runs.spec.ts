@@ -151,7 +151,7 @@ test("a box waits, and another one starts an automation", async ({ browser }) =>
   await typed(page, "Réussi").selectOption("4. Lancer un automatisme");
   await page.locator(".chart-box", { hasText: "Attendre" }).click();
   await typed(page, "En erreur").selectOption({ index: 0 });
-  await gridOf(page).getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
 
   // For the next ones: two that start each other, on a prospect.

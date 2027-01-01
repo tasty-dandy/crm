@@ -32,7 +32,7 @@ const labels = (fr: string) => ({ fr });
 
 const gridOf = (page: Page) => page.locator(".pg");
 const save = (page: Page) =>
-  gridOf(page).getByRole("button", { name: "Enregistrer", exact: true }).click();
+  page.getByRole("button", { name: "Enregistrer", exact: true }).click();
 const saved = (page: Page) => gridOf(page).getByText("Modifications enregistrées.");
 const nameOf = (page: Page) =>
   page

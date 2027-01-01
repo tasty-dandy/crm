@@ -71,7 +71,7 @@ test("a record brings its lines with it", async ({ browser }) => {
   await shows(page, "Audit");
   await expect(page.locator("tbody tr", { hasText: "Audit" })).toContainText("2 lignes");
   await button(page, "Retirer la ligne « Visite »").click();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await expect(page.locator("tbody tr", { hasText: "Audit" })).toContainText("1 ligne");
   await page.close();

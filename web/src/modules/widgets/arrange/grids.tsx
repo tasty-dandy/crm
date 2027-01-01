@@ -11,6 +11,7 @@ import { named } from "../../../i18n/names.ts";
 import type { Choice, Property, Row } from "../../../property-grid/index.ts";
 import { Button, Dialog } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
+import { useReveal } from "../../../ui/Saving.tsx";
 import {
   Grid,
   nameProperties,
@@ -418,12 +419,16 @@ export function LinkGrid({ link, found }: { link: Linking; found: Found }) {
 }
 
 /** What is wrong and has no property here. */
-export const Others = ({ texts }: { texts: string[] }): ReactNode =>
-  texts.length > 0 && (
-    <p role="alert" className="error arrange-others">
-      {[...new Set(texts)].join(" ")}
-    </p>
+export function Others({ texts }: { texts: string[] }): ReactNode {
+  useReveal(texts.length > 0);
+  return (
+    texts.length > 0 && (
+      <p role="alert" className="error arrange-others">
+        {[...new Set(texts)].join(" ")}
+      </p>
+    )
   );
+}
 
 /** The names of what is in an element, for a question. */
 export function namesInside(editor: Pick<Editor, "data" | "draft">, key: string): string[] {

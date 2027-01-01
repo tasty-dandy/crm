@@ -98,7 +98,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   await its(page).getByRole("link", { name: "Opportunité", exact: true }).click();
   await shows(page, "Opportunités");
   await typed(page, "Au pluriel").fill("Affaires");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await expect(gridOf(page).getByText("deal", { exact: true })).toBeVisible();
 

@@ -59,7 +59,7 @@ test("a section is set on the page itself, and a mistake is undone", async ({ br
   await button(page, "Créer la page").click();
   await expect(page.getByText(EMPTY)).toBeVisible(SLOW);
   const frame = page.locator(".arrange-frame");
-  const save = page.locator(".arrange-bar").getByRole("button", { name: "Enregistrer" });
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
   const slot = page.locator(".arrange-slot");
   const width = page.locator(".arrange-tool select");
 
@@ -88,7 +88,7 @@ test("a section is set on the page itself, and a mistake is undone", async ({ br
   await expect(frame.getByRole("button", { name: "Régler « Section sans nom »" })).toBeVisible();
   await page.keyboard.press("Control+z");
   await expect(page.getByText(EMPTY)).toBeVisible();
-  await expect(page.locator(".arrange-bar").getByRole("button", { name: "Enregistré" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enregistré", exact: true })).toBeVisible();
   for (let n = 0; n < 4; n++) await page.keyboard.press("Control+r");
   await expect(slot).toHaveClass(/width-half/);
   await expect(frame.getByRole("button", { name: "Régler « Chiffres »" })).toBeVisible();

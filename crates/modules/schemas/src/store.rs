@@ -376,7 +376,8 @@ async fn choose_list(
             [module] if module != reach::BASE => Some(module),
             _ => None,
         };
-        return Ok(Some(lists::create(tx, new_list, module).await?));
+        let made = lists::create(tx, new_list, module).await;
+        return Ok(Some(made.map_err(|error| error.within("new_list"))?));
     }
     if let Some(list) = &list {
         check_list(tx, list).await?;

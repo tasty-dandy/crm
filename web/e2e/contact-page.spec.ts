@@ -309,7 +309,7 @@ test("la fiche d'un contact se compose au téléphone et au clavier", async ({ c
   await grip(page, "Historique").focus();
   await page.keyboard.press("ArrowUp");
   await expect(grip(page, "Historique")).toBeFocused();
-  await page.locator(".arrange-bar").getByRole("button", { name: "Enregistrer" }).focus();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   const layout = await claire.api<{ version: string | null }>("GET", LAYOUT);

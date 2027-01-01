@@ -116,7 +116,7 @@ test("an event is made with its fields, and all of them are in one list", async 
 
   // The name changes, the key does not.
   await event.getByLabel("Nom", { exact: true }).fill("Installation voulue");
-  await event.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const renamed = grid(page, "Installation voulue");
   await expect(renamed).toContainText("Modifications enregistrées.");
   await expect(renamed.getByText("installation_requested", { exact: true })).toBeVisible();
@@ -149,8 +149,11 @@ test("an event is made with its fields, and all of them are in one list", async 
   await hugo.getByRole("link", { name: "Date souhaitée" }).click();
   await expect(grid(hugo, "Date souhaitée")).toBeVisible();
   await expect(grid(hugo, "Installation voulue").getByRole("button", { name: "Supprimer" })).toHaveCount(0);
-  for (const name of ["Enregistrer", "Supprimer"]) {
-    const one = grid(hugo, "Date souhaitée").getByRole("button", { name });
+  const inGrid = grid(hugo, "Date souhaitée");
+  for (const one of [
+    hugo.getByRole("button", { name: "Enregistrer" }),
+    inGrid.getByRole("button", { name: "Supprimer" }),
+  ]) {
     await expect(one).toHaveAttribute("aria-disabled", "true");
   }
   await expect(hugo.getByRole("link", { name: "Ajouter un champ" })).toHaveCount(0);

@@ -129,9 +129,36 @@ test("the right button deletes, adds and opens from the diagram", async ({ brows
   await page.mouse.up(RIGHT);
   await expect(menu).toHaveCount(0);
   await page.mouse.click(x, y, RIGHT);
-  await expect(menu.getByRole("menuitem")).toHaveText(["Ajouter une table", "Ajouter une table liée"]);
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "Ajouter une table",
+    "Ajouter une table liée",
+    "Ajouter un référentiel (liste de valeurs)",
+  ]);
   await item("Ajouter une table").click();
   await shows(page, "Nouvel objet");
+
+  // A list that no field has yet, beside the object, then its values.
+  await page.goto(`${HOME}/${copy.slug}/objets/m_tickets:ticket`);
+  await expect(title).toBeVisible(SLOW);
+  await page.mouse.click(x, y, RIGHT);
+  await item("Ajouter un référentiel (liste de valeurs)").click();
+  await shows(page, "Nouvelle liste");
+  const grid = page.locator(".pg");
+  await grid.getByLabel("Nom", { exact: true }).fill("Types d'action");
+  await grid.getByLabel("Nom en anglais").fill("Action types");
+  await grid.getByRole("button", { name: "Créer la liste" }).click();
+  await shows(page, "Types d'action");
+  await expect(page).toHaveURL(/m_tickets(:|%3A)ticket\/tables\/action_types$/);
+  const actions = diagram.getByRole("button", { name: "Types d'action, Liste de valeurs" });
+  await expect(title).toBeVisible();
+  await actions.click(RIGHT);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Ajouter des valeurs", "Supprimer"]);
+  await item("Ajouter des valeurs").click();
+  await shows(page, "Nouvelle valeur");
+  await grid.getByLabel("Nom", { exact: true }).fill("Appel");
+  await grid.getByLabel("Nom en anglais").fill("Call");
+  await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(grid.getByRole("button", { name: /^Appel/ })).toBeVisible();
 
   // The object itself, with all that goes with it.
   await page.goto(`${HOME}/${copy.slug}/objets/m_tickets:ticket`);

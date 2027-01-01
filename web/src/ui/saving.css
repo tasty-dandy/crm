@@ -1,0 +1,25 @@
+.save-place:empty:not(.save-bar) {
+  display: none;
+}
+/* Without the band of a copy. Always there: what is below never moves. */
+.save-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 60px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+.banner > span.save-place:not(.spinner) {
+  flex: none;
+}
+/* Stands out from the colour of the band. */
+.banner .save-place .button.primary:not(.saved) {
+  box-shadow: 0 0 0 2px #fff;
+}
+/* Nothing is left at the bottom of the grid. */
+.pg-footer:not(:has(> :not([hidden]))) {
+  display: none;
+}

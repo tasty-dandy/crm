@@ -120,7 +120,7 @@ test("entering a step makes a delivery, then a ticket linked to it", async ({ br
   await expect(filled(page)).toContainText(
     "À régler avant d'enregistrer : Nom et Numéro de dossier.",
   );
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(filled(page).getByRole("group", { name: "Nom", exact: true })).toContainText(
     "À remplir.",
   );
@@ -151,12 +151,12 @@ test("entering a step makes a delivery, then a ticket linked to it", async ({ br
     "Action 1 · Livraison « Livraison de la tireuse »",
   );
   await button(page, "Plus tôt").click();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(filled(page)).toContainText(
     "Cette valeur vient de l'action 2 en entrant dans « En cours », qui se fait après celle-ci. Placez-la avant.",
   );
   await button(page, "Plus tard").click();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await page.reload();
   await expect(running).toContainText("2. Créer une fiche : Ticket « Livrer la tireuse »", SLOW);

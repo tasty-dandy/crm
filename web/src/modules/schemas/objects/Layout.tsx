@@ -19,6 +19,7 @@ import { capital } from "../../../i18n/words.ts";
 import { Select } from "../../../ui/controls.tsx";
 import { FoldButton, useFold } from "../../../ui/Fold.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
+import { RevealProvider, SavesOnTop } from "../../../ui/Saving.tsx";
 import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
 import { useArchives } from "../queries.ts";
 import { pathToArchive } from "./archives.ts";
@@ -50,19 +51,23 @@ export function Layout({
     min: 260,
     max: 800,
   });
+  const { tenant, production } = useTenant();
   return (
-    <div
-      className={`objects${grid ? "" : " gridless"}${side ? "" : " sideless"}`}
-      style={{ "--grid-width": `${width.width}px` } as CSSProperties}
-    >
-      {side}
-      {children}
-      {grid && (
-        <Panel path={path} edge={<Splitter label={t.objects.gridWidth} {...width} />}>
-          {grid}
-        </Panel>
-      )}
-    </div>
+    // A copy has its band, and where everything is locked there is nothing to save.
+    <SavesOnTop bar={!production && !tenant.settings_locked}>
+      <div
+        className={`objects${grid ? "" : " gridless"}${side ? "" : " sideless"}`}
+        style={{ "--grid-width": `${width.width}px` } as CSSProperties}
+      >
+        {side}
+        {children}
+        {grid && (
+          <Panel path={path} edge={<Splitter label={t.objects.gridWidth} {...width} />}>
+            {grid}
+          </Panel>
+        )}
+      </div>
+    </SavesOnTop>
   );
 }
 
@@ -238,6 +243,7 @@ function Panel({ path, edge, children }: PanelProps) {
   const inside = useRef(false);
   const shown = useRef(path);
   const fold = useFold("crm.objects.gridHidden");
+  const reveal = () => fold.folded && fold.toggle();
   // The button pressed is gone with the previous grid: the focus is not lost.
   const takeFocus = useCallback(() => {
     if (inside.current && document.activeElement === document.body) {
@@ -274,7 +280,9 @@ function Panel({ path, edge, children }: PanelProps) {
       >
         {edge}
         {/* Nothing typed for something is kept for something else. */}
-        <Content key={path} grid={children} onShown={takeFocus} />
+        <RevealProvider value={reveal}>
+          <Content key={path} grid={children} onShown={takeFocus} />
+        </RevealProvider>
       </div>
     </div>
   );
