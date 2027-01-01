@@ -18,6 +18,15 @@ const records: Texts["records"] = {
 
   sort: "Ordenar",
   clearFilters: "Borrar los filtros",
+  export: {
+    title: (name) => `Exportar «${name}»`,
+    personal: (count) =>
+      `${plural(count, "columna está marcada «RGPD»", "columnas están marcadas «RGPD»")}. Una vez exportado, el archivo ya no sigue sus derechos.`,
+    keep: (name) => `Conservar «${name}»`,
+    download: "Descargar",
+    making: "Preparando…",
+    tooManyHelp: "Añada un filtro, o pida una clave de API para leer los datos.",
+  },
   pages: "Páginas",
   page: (page, pages) => `Página ${page} de ${pages}`,
   previous: "Anterior",

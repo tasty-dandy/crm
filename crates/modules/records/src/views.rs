@@ -119,8 +119,8 @@ pub async fn lines(tx: &mut TenantTx, own: &'static Own, asked: &Asked) -> Resul
     let filter = Filter {
         search: asked.search.clone(),
         assigned_user_id: asked.id(IN_CHARGE.key)?,
-        off_rule: None,
-        guard: None,
+        off_rule: asked.off_rule,
+        guard: asked.guard.clone(),
         archived: asked.archived,
         sort,
         descending,

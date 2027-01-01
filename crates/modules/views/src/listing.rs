@@ -291,9 +291,9 @@ async fn check_value(
     match &filter.kind {
         Kind::Record(object) => {
             let id = value.parse::<Uuid>();
-            let record = views::record(tx, object).await?;
+            let linked = views::record(tx, object).await?;
             let names = match id {
-                Ok(id) => record_names(tx, &record, &[id]).await?,
+                Ok(id) => record_names(tx, &linked, &[id]).await?,
                 Err(_) => return refused(&[]),
             };
             if names.is_empty() {

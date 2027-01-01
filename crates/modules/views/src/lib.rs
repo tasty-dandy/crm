@@ -10,6 +10,7 @@ mod calls;
 mod changes;
 mod contract;
 mod deeds;
+mod exports;
 mod listing;
 mod mcp;
 mod menu;
@@ -19,11 +20,12 @@ mod reason;
 mod requests;
 mod routes;
 mod sheet;
+mod sheets;
 mod teller;
 mod telling;
 
 use axum::Router;
-use crm_kernel::events::BoxFuture;
+use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::{BrokenView, Db, Migration, Module, Permission, Result, SettingsState, TenantTx};
 use crm_schemas::Table;
 use crm_widgets::Component;
@@ -61,10 +63,16 @@ impl Module for Views {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_requests.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_requests.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_exports.sql"),
+            },
+        ]
     }
 
     /// What was asked in an environment says nothing in another.
@@ -72,8 +80,18 @@ impl Module for Views {
         &["views.requests"]
     }
 
+    /// Nobody's work depends on what was taken away: it is told even while the settings
+    /// change.
+    fn unlocked(&self) -> &'static [&'static str] {
+        &[exports::EXPORTS]
+    }
+
     fn permissions(&self) -> &'static [Permission] {
-        &[]
+        &[exports::EXPORT]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &exports::OBJECTS
     }
 
     fn broken_views<'a>(
@@ -86,7 +104,7 @@ impl Module for Views {
     }
 
     fn routes(&self) -> Router<Db> {
-        routes::for_screens()
+        routes::for_screens(self.program())
     }
 
     fn published(&self) -> Option<Router<Db>> {

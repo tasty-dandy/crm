@@ -18,6 +18,15 @@ const records: Texts["records"] = {
 
   sort: "Sort",
   clearFilters: "Clear the filters",
+  export: {
+    title: (name) => `Export “${name}”`,
+    personal: (count) =>
+      `${plural(count, "column is marked “GDPR”", "columns are marked “GDPR”")}. Once exported, the file no longer follows your rights.`,
+    keep: (name) => `Keep “${name}”`,
+    download: "Download",
+    making: "Being prepared…",
+    tooManyHelp: "Add a filter, or ask for an API key to read the data.",
+  },
   pages: "Pages",
   page: (page, pages) => `Page ${page} of ${pages}`,
   previous: "Previous",

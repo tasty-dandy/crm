@@ -38,7 +38,21 @@ impl Client {
         body
     }
 
-    async fn finish(&self, mut request: Builder, body: Value) -> (StatusCode, Value) {
+    /// Asks for a file.
+    pub async fn file(&self, path: &str, body: Value) -> (StatusCode, Vec<u8>) {
+        let request = Request::builder().method("POST").uri(format!("/api{path}"));
+        self.bytes(request, body).await
+    }
+
+    async fn finish(&self, request: Builder, body: Value) -> (StatusCode, Value) {
+        let (status, bytes) = self.bytes(request, body).await;
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn bytes(&self, mut request: Builder, body: Value) -> (StatusCode, Vec<u8>) {
         if let Some(tenant) = &self.tenant {
             request = request.header("x-tenant", tenant);
         }
@@ -50,10 +64,7 @@ impl Client {
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        (status, bytes.to_vec())
     }
 
     /// Sends a request that must succeed.

@@ -35,6 +35,7 @@ mod duplicate_rules;
 mod emails;
 mod environments;
 mod events;
+mod exports;
 mod external_contracts;
 mod formats;
 mod forms;

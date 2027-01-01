@@ -1,9 +1,10 @@
-//! Why a program does not get what it asked for. The screens never do: these texts are
-//! only for whoever writes the program, in the language of the contract.
+//! Why a program does not get what it asked for. Those of a file are for the
+//! screens, that have their own texts. The others are only for whoever writes the program, in the language of the contract.
 
 use crm_kernel::Error;
 use serde::Serialize;
 use serde_json::Value;
+use ts_rs::TS;
 
 use crate::contract::Action;
 
@@ -60,6 +61,34 @@ enum Reason<'a> {
     RequestUsed {
         message: String,
     },
+}
+
+/// Why the screens do not get a file.
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[ts(export, rename = "ExportReason")]
+enum Refused {
+    NothingToExport,
+    TooManyLines {
+        #[ts(type = "number")]
+        count: i64,
+        #[ts(type = "number")]
+        most: i64,
+    },
+    /// The same person has another one being made.
+    ExportRunning,
+}
+
+pub fn nothing_to_export() -> Error {
+    Error::conflict(Refused::NothingToExport)
+}
+
+pub fn too_many_lines(count: i64, most: i64) -> Error {
+    Error::conflict(Refused::TooManyLines { count, most })
+}
+
+pub fn export_running() -> Error {
+    Error::conflict(Refused::ExportRunning)
 }
 
 pub fn unknown_action(name: &str, known: &[String]) -> Error {

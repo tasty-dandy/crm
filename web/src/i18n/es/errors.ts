@@ -34,6 +34,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "personalizar las propiedades de las fichas",
   "schemas.create_modules": "crear módulos",
   "guards.write": "crear y modificar los guards",
+  "views.export": "exportar a una hoja de cálculo",
   "workflows.force": "forzar una etapa de un workflow",
   "presets.write": "crear y modificar los presets",
   "accounts.read": "ver las cuentas",
@@ -54,6 +55,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "También puede abrir y cerrar un lote en un entorno de prueba. Aplicar en producción sigue siendo cosa del administrador.",
+  "views.export":
+    "Puede llevarse en un archivo Excel lo que le muestran las listas y las tablas. Un archivo ya no sigue ningún derecho.",
   "workflows.force":
     "Hace pasar una ficha a la etapa siguiente sin que se cumpla la condición, indicando un motivo. Si el botón está reservado a ciertos roles, necesita uno de ellos.",
   "api.connect_agent":
@@ -430,6 +433,9 @@ export const reasons: ReasonTexts = {
   already_linked: "Este contacto ya está vinculado a esta cuenta.",
   already_there: "Este contacto ya lo tiene.",
 
+  nothing_to_export: "No hay nada que exportar.",
+  too_many_lines: ({ count, most }) => `${number(count)} líneas: la exportación se detiene en ${number(most)}.`,
+  export_running: "Hay otra exportación en curso. Espere a su archivo.",
   views_read: () => "Hay conexiones que leen lo que está cambiando: no se ha guardado nada.",
   setting_used: ({ used_by }) =>
     `Hay ajustes que lo usan: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Archívelo, o cámbielos antes.`,
