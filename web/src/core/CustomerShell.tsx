@@ -7,6 +7,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
 import { MainMenu } from "./MainMenu.tsx";
 import { adminsPath, customerPath } from "./customers.ts";
+import { BackupCodeUsed, MySignInLink } from "./MySignIn.tsx";
 import { SignOutButton } from "./SignOutButton.tsx";
 
 const Initial = ({ name }: { name: string }) => (
@@ -85,12 +86,16 @@ export function CustomerShell({
           <Avatar name={user.name} size="medium" />
           <span className="lines">
             <strong>{user.name}</strong>
+            <MySignInLink />
             <SignOutButton />
           </span>
         </div>
       </MainMenu>
       <main>
-        <div className="stack edit">{children}</div>
+        <div className="stack edit">
+          <BackupCodeUsed />
+          {children}
+        </div>
       </main>
     </div>
   );

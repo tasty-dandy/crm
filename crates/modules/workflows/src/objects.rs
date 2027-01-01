@@ -170,6 +170,13 @@ crm_kernel::declare_events! { REFUSAL_EVENTS:
         "Workflow nicht gestartet",
         "Workflow non avviato",
     );
+    STAYED = "workflow_refusal.stayed", Names::new(
+        "Workflow non avancé",
+        "Workflow not advanced",
+        "Workflow no avanzado",
+        "Workflow nicht weitergegangen",
+        "Workflow non avanzato",
+    );
 }
 
 const OBJECT: Names = Names::new("Porte sur", "About", "Trata de", "Betrifft", "Riguarda");

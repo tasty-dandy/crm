@@ -24,6 +24,8 @@ import {
   usePageTitle,
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { opened, useCodeStep } from "./codes.ts";
+import { CodeStep } from "./CodeStep.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { forgetRedirection, outcomeOf, PROVIDERS_PAGE, type TestOutcome } from "./providers.ts";
 import { profileQuery } from "./queries.ts";
@@ -94,12 +96,19 @@ export function ProviderButtons({ page, verb, invitation }: Props) {
         invitation && `${basePath(place, page.slug)}/`,
       ),
   });
-  if (page.providers.length === 0) return null;
+  const only = page.only_provider;
+  const offered = page.providers.filter(({ id }) => !only || id === only);
+  if (offered.length === 0) return null;
   return (
     <div className="stack tight">
-      <span className="or">{t.core.or}</span>
-      {page.providers.map((provider) => (
-        <Button key={provider.id} busy={start.isPending} onClick={() => start.mutate(provider.id)}>
+      {!only && <span className="or">{t.core.or}</span>}
+      {offered.map((provider) => (
+        <Button
+          key={provider.id}
+          primary={Boolean(only)}
+          busy={start.isPending}
+          onClick={() => start.mutate(provider.id)}
+        >
           <Icon name="key" />
           {verb(provider.name)}
         </Button>
@@ -168,9 +177,8 @@ export function ProviderReturn() {
     }
     if ("token" in finish.data) {
       forgetRedirection();
-      const { token, expires_at: _, ...profile } = finish.data;
-      openSession(token);
-      queryClient.setQueryData(profileQuery.queryKey, profile);
+      openSession(finish.data.token);
+      queryClient.setQueryData(profileQuery.queryKey, opened(finish.data));
     }
     void navigate(from, { replace: true });
     // Only the answer matters here.
@@ -204,23 +212,39 @@ function FirstTime({ unclaimed, from }: { unclaimed: Unclaimed; from: string }) 
   const queryClient = useQueryClient();
   const [email, setEmail] = useState(unclaimed.email ?? "");
   const [password, setPassword] = useState("");
+  const step = useCodeStep();
   const claim = useAction({
     mutationFn: (body: Claim) => request<NewSession>("POST", "/auth/oidc/claim", { body }),
     onSuccess: (session) => {
-      const { token, expires_at: _, ...profile } = session;
       forgetRedirection();
-      openSession(token);
-      queryClient.setQueryData(profileQuery.queryKey, profile);
+      openSession(session.token);
+      queryClient.setQueryData(profileQuery.queryKey, opened(session));
     },
+    onError: step.onError,
     onDone: () => void navigate(from, { replace: true }),
   });
+  if (step.asked) {
+    return (
+      <Entrance title={texts.first(provider)} intro={texts.firstIntro}>
+        <CodeStep
+          error={claim.error}
+          busy={claim.isPending}
+          onCode={(code) => claim.mutate({ token, email, password, code })}
+          onBack={() => {
+            step.leave();
+            claim.reset();
+          }}
+        />
+      </Entrance>
+    );
+  }
   return (
     <Entrance title={texts.first(provider)} intro={texts.firstIntro}>
       <form
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
-          claim.mutate({ token, email, password });
+          claim.mutate({ token, email, password, code: null });
         }}
       >
         <p>

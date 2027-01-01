@@ -71,6 +71,7 @@ export default {
     forgotten_password: { name: "Mot de passe oublié", help: "À un membre qui demande un nouveau mot de passe." },
     customer_invitation: { name: "Invitation à un compte client", help: "" },
     no_password: { name: "Pas de mot de passe", help: "" },
+    code_removed: { name: "Code retiré", help: "" },
     trial: { name: "Essai", help: "" },
   },
   /** Written between braces in the texts: no brace in them. */

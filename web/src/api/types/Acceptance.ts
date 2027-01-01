@@ -8,4 +8,8 @@ password: string,
 /**
  * Only used for a new account.
  */
-name: string | null, };
+name: string | null, 
+/**
+ * Only asked to those who have one.
+ */
+code: string | null, };

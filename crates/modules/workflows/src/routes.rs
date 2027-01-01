@@ -16,7 +16,7 @@ use crate::composing::{self, ComposeInput, ComposedText};
 use crate::following::{self, Added, Followed, InProgress, Press, WithGuard};
 use crate::forcing::{self, Force};
 use crate::moving::{self, Choices, Move};
-use crate::sources::{self, Relation};
+use crate::sources::{self, Relation, Single};
 use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate};
 use crate::versions::{self, Followers, Version};
 
@@ -26,6 +26,7 @@ pub fn routes() -> Router<Db> {
         .route("/events", get(all_events))
         .route("/with_guard/{key}", get(with_guard))
         .route("/relations/{object}", get(relations))
+        .route("/single/{object}", get(single))
         .route("/records/{object}/{id}", get(followed))
         .route("/compose/{object}/{id}", post(compose))
         .route("/failures/{id}/retry", post(retry))
@@ -313,4 +314,16 @@ async fn relations(
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let catalogue = Catalogue::load(&mut tx).await?;
     Ok(Json(sources::relations(&catalogue, &object)))
+}
+
+/// The fields that an event can find a record of this type by, with their value.
+async fn single(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(object): Path<String>,
+) -> Result<Json<Vec<Single>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let catalogue = Catalogue::load(&mut tx).await?;
+    let all = sources::single(&mut tx, &catalogue, &object).await?;
+    Ok(Json(all.into_iter().map(Single::from).collect()))
 }

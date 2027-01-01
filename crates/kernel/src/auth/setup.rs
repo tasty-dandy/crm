@@ -10,7 +10,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::password;
-use super::sign_in::{NewSession, User, insert_user, open_session};
+use super::sign_in::{NewSession, User, Way, insert_user, open_session};
 use crate::http::Json;
 use crate::text::normalized_email;
 use crate::text::required;
@@ -92,5 +92,5 @@ async fn install(State(db): State<Db>, Json(input): Json<NewAccount>) -> Result<
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Json(open_session(&db, user, None).await?))
+    Ok(Json(open_session(&db, user, Way::new_password()).await?))
 }

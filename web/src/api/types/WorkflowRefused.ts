@@ -2,6 +2,6 @@
 import type { Labels } from "./Labels";
 
 /**
- * Why an event had nothing start.
+ * Why an event had nothing start, or advance.
  */
-export type WorkflowRefused = { "reason": "no_record" } | { "reason": "not_foreseen", object: Labels, } | { "reason": "no_linked", link: Labels, } | { "reason": "archived", link: Labels | null, } | { "reason": "condition_unmet" } | { "reason": "already_followed" } | { "reason": "action_refused" };
+export type WorkflowRefused = { "reason": "no_record" } | { "reason": "not_foreseen", object: Labels, } | { "reason": "no_linked", link: Labels, } | { "reason": "archived", link: Labels | null, } | { "reason": "no_match", field: Labels, } | { "reason": "condition_unmet" } | { "reason": "already_followed" } | { "reason": "action_refused" };

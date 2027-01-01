@@ -6,6 +6,7 @@ type Calls = Record<string, string[]>;
 
 /** They change neither data nor settings: to propose, to try, or to arrange what is looked at. */
 export const SCREEN_ONLY: Calls = {
+  "core/AuthorizeAgent.tsx": ['POST "/auth/agents/preview"'],
   "core/Emails.tsx": ['POST "/emails/preview"'],
   "modules/schemas/objects/EditableDiagram.tsx": ['POST "/schemas/translation"'],
   "modules/schemas/objects/proposals.ts": ['POST "/schemas/translation"'],
@@ -41,9 +42,11 @@ export const PEOPLE_ONLY: Calls = {
   ],
   // A key must not raise its own limit.
   "core/ApiLimitForm.tsx": ['PUT "/connections/limit"'],
+  "core/AuthorizeAgent.tsx": ['POST "/access-profiles"', 'POST "/agents/authorize"'],
   "core/Backups.tsx": ["POST path"],
   "core/Batch.tsx": ["DELETE BATCH", "DELETE BATCH", "POST `${BATCH}/close`"],
   "core/Connections.tsx": ["DELETE `/connections/${connection.id}`", 'POST "/connections"'],
+  "core/CreateCode.tsx": ['POST "/auth/code/prepare"', 'POST "/auth/code/activate"'],
   "core/CustomerAdmins.tsx": [
     "DELETE `/auth/customers/${customer.id}/invitations/${invitation.id}`",
     "POST `/auth/customers/${customer.id}/invitations/${invitation.id}/renew`",
@@ -58,6 +61,7 @@ export const PEOPLE_ONLY: Calls = {
     'POST "/emails/trial"',
     'PUT "/emails/look"',
   ],
+  "core/EntranceRules.tsx": ['PUT "/entrance"'],
   "core/EnvironmentPage.tsx": ["DELETE `/environments/${copy.id}`", 'POST "/environments"'],
   "core/Environments.tsx": [
     "POST `/environments/${copy.id}/retry`",
@@ -70,9 +74,11 @@ export const PEOPLE_ONLY: Calls = {
     'POST "/auth/password/forgotten"',
     'POST "/auth/password/reset/preview"',
     'POST "/auth/password/reset"',
+    'POST "/auth/login"',
   ],
   "core/Invitation.tsx": ["POST `${path}/preview`", "POST path"],
   "core/LanguageChoice.tsx": ['PUT "/auth/culture"'],
+  "core/LostCodes.tsx": ['POST "/auth/codes/remove"'],
   "core/Mailer.tsx": [
     "PUT PATH",
     "POST `${PATH}/trial`",
@@ -87,6 +93,7 @@ export const PEOPLE_ONLY: Calls = {
     "PUT `/users/${member.id}`",
     "DELETE `/users/${member.id}${query}`",
   ],
+  "core/MySignIn.tsx": ['POST "/auth/code/withdraw"'],
   "core/NewCustomer.tsx": ['POST "/auth/customers"'],
   "core/NewTenant.tsx": ['POST "/auth/tenants"'],
   "core/NightlyBackups.tsx": ["PUT PATH", "PUT STORAGE", "DELETE STORAGE"],

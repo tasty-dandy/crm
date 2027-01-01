@@ -33,7 +33,7 @@ enum Reason<'a> {
 
 pub fn unknown_view(name: &str) -> Error {
     let message = format!(
-        "There is no view called « {name} » for this key. GET /api/v1/views tells those that it can read."
+        "There is no view called « {name} » for this key. The list of the views tells those that it can read."
     );
     Error::missing(Reason::UnknownView { message }).on("view")
 }

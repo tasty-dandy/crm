@@ -204,4 +204,6 @@ Trois niveaux, reliés par un même numéro d'opération :
 
 **Sauvegardes** : chaque nuit, sans arrêter le travail, gardées 30 jours, avec une copie dans un second emplacement au format S3. Un administrateur règle l'heure et la durée. Prévenir quand le CRM est en panne viendra plus tard.
 
-**Pas encore étudié** : la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique et l'hébergement.
+**Connexion renforcée** : chacun peut ajouter un code donné par son téléphone, avec 8 codes de secours. Une entreprise peut l'exiger, ou n'ouvrir qu'avec son service de connexion. Qui a tout perdu s'adresse à l'administrateur du CRM.
+
+**Pas encore étudié** : l'effacement d'une personne (RGPD), la durée de conservation de l'historique et l'hébergement.

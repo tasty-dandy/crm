@@ -12,6 +12,7 @@ import type { WorkflowMove } from "../../api/types/WorkflowMove.ts";
 import type { WorkflowMoveChoices } from "../../api/types/WorkflowMoveChoices.ts";
 import type { WorkflowPress } from "../../api/types/WorkflowPress.ts";
 import type { WorkflowRelation } from "../../api/types/WorkflowRelation.ts";
+import type { WorkflowSingle } from "../../api/types/WorkflowSingle.ts";
 import type { WorkflowVersion } from "../../api/types/WorkflowVersion.ts";
 import type { WorkflowWithGuard } from "../../api/types/WorkflowWithGuard.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -54,6 +55,17 @@ export function useRelations(object: string, enabled: boolean) {
     queryKey: [tenant.id, "schemas", "workflow relations", object],
     queryFn: () =>
       api<WorkflowRelation[]>("GET", `${WORKFLOWS}/relations/${encodeURIComponent(object)}`),
+    enabled,
+  });
+}
+
+/** What no two records of a type can have the same of. */
+export function useSingles(object: string, enabled: boolean) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "workflow singles", object],
+    queryFn: () =>
+      api<WorkflowSingle[]>("GET", `${WORKFLOWS}/single/${encodeURIComponent(object)}`),
     enabled,
   });
 }

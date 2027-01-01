@@ -2,6 +2,8 @@
 //! given a workflow and where the record is, and says where the record goes. It
 //! stores nothing: whoever calls it saves that in its own transaction, or not.
 
+use std::collections::BTreeMap;
+
 use crm_kernel::{Error, Result};
 use serde_json::json;
 use urban_workflow::dsl::surface::{
@@ -309,6 +311,8 @@ pub fn force(definition: &Definition, step: &str, rank: usize) -> Result<Option<
         guard: None,
         change: None,
         records: None,
+        follows: BTreeMap::new(),
+        matches: None,
         otherwise: None,
         to,
     }];

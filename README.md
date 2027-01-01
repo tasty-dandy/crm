@@ -81,7 +81,7 @@ L'administrateur général peut régler un host commun, par exemple `yoops.org`,
 - **En secours** : `set-host <host>` règle le host sans vérification, `set-host ""` le retire.
 - **Session** : le navigateur garde une session par adresse. Le CRM la transmet de l'une à l'autre avec un code à usage unique, et se déconnecter ferme toutes ces sessions. Aucun cookie n'est partagé avec les autres sites du host.
 
-Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entreprise> <jeton>` pour relier un autre logiciel, `reset-password <e-mail>` pour quelqu'un qui a perdu son mot de passe.
+Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entreprise> <jeton>` pour relier un autre logiciel, `reset-password <e-mail>` pour quelqu'un qui a perdu son mot de passe, `remove-code <e-mail>` pour le dernier administrateur général qui a perdu son téléphone et ses codes de secours.
 
 ## Une base par entreprise
 
@@ -126,12 +126,12 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/auth/tenants` | Créer une entreprise : `name`, le compte client (`customer_id`) et sa langue de référence (`culture`, `fr-FR` par défaut). Refusé si le compte client n'a pas de ressources, ou a atteint son nombre d'entreprises. La personne en devient l'administrateur. Répond comme `GET /api/auth/me` : l'entreprise est dans `tenants`, ou dans `creations` si elle n'est pas finie |
 | `POST /api/auth/creations/{entreprise}/retry` | Réessayer une création échouée (`failure` : `unreachable` ou `unexpected`). Réservé à la personne qui l'a demandée |
 | `DELETE /api/auth/creations/{entreprise}` | Abandonner une création échouée : sa base est supprimée et son nom court libéré |
-| `POST /api/auth/login` | Se connecter : `email`, `password`. Donne le jeton (7 jours) et la liste des entreprises |
-| `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel |
+| `POST /api/auth/login` | Se connecter : `email`, `password`, et `code` pour qui en a un (la réponse `code_expected` le demande). Donne le jeton (7 jours) et la liste des entreprises |
+| `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel, et son `code` |
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
 | `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
 | `POST /api/auth/password/forgotten` | Demander un lien pour un nouveau mot de passe : `email`, `language`, et `slug` si c'est depuis la page d'une entreprise. Répond 204 même si personne n'a cette adresse |
-| `POST /api/auth/password/reset`, `POST …/preview` | Choisir ce mot de passe : `token`, `password`. Ferme toutes les connexions, puis en ouvre une. Ou voir pour qui est le lien |
+| `POST /api/auth/password/reset`, `POST …/preview` | Choisir ce mot de passe : `token`, `password`. Ferme toutes les connexions, puis en ouvre une, sauf pour qui a un code : il se connecte avec. Ou voir pour qui est le lien |
 | `GET /api/auth/site` | Host commun et adresse générale, et si le CRM envoie des e-mails (`sends_emails`), sans jeton |
 | `GET`, `PUT /api/auth/site/settings` | Régler `host` et `reserved_names`. Un host pas encore prêt est rendu dans `waiting_host`, avec ce qui manque dans `obstacle`. Réservé à l'administrateur général |
 | `GET /api/auth/customers`, `GET …/{id}` | Les comptes clients : qui les a créés, leurs ressources (`resources`, vide tant qu'ils attendent) ce qu'ils utilisent et l'alerte en cours (`space_level`). Réservé à l'administrateur général |
@@ -150,6 +150,11 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `PUT /api/tenant/timezone` | Changer le fuseau horaire de l'entreprise (`timezone`, nom IANA comme `Europe/Paris`, qui est celui de départ). Sert partout où rien d'autre n'est choisi, et fait partie des réglages versionnés. Réservé à ses administrateurs |
 | `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
 | `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
+| `GET /api/auth/code` | Son code de connexion : depuis quand (`since`), et combien de codes de secours restent (`codes_left`) |
+| `POST /api/auth/code/prepare`, `…/activate` | Créer son code : reçoit une clé pour son téléphone, puis prouve qu'il l'a avec `code`. Rend 8 codes de secours, une seule fois. Pour en changer, `password` est demandé |
+| `POST /api/auth/code/withdraw` | Retirer son code, avec `password` |
+| `POST /api/auth/codes/remove` | Retirer le code de quelqu'un qui a tout perdu : `email`, `language`. Ferme ses connexions et le prévient par e-mail. Réservé à l'administrateur général |
+| `GET`, `PUT /api/entrance` | Comment on entre dans l'entreprise : `requires_code`, et `only_provider` pour n'entrer qu'avec ce service. Dit aussi qui serait gêné. Réservé à ses administrateurs |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
 | `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un profil : `profile_id` |
 | `GET /api/users/{id}/assigned` | Combien de fiches une personne a en charge, par type |
@@ -187,6 +192,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - Trois droits ouvrent l'API : connecter un agent (`api.connect_agent`), créer une clé (`api.create_key`) et gérer les connexions de tous (`api.manage_connections`). Aucun rôle ne les a au départ, sauf l'administrateur.
 - Un **profil d'accès** dit ce qu'une personne laisse une application ou un agent faire à sa place. À ne pas confondre avec le profil d'un membre. Un des deux premiers droits suffit pour en créer, dans « Accès API », sous son nom dans le menu. Il ne contient que des droits que la personne a, et jamais les trois droits de l'API. Un droit qu'elle perd y reste sans effet, et reprend s'il lui est rendu. Un droit qu'elle reçoit n'y entre pas tout seul. Personne d'autre ne le modifie, même un administrateur ; qui gère les connexions voit ce que permet celui d'une connexion. Ce n'est pas un réglage : il change en production, n'est ni dans git ni dans les copies, et revenir à une sauvegarde garde ceux du moment.
 - Une **clé d'API** (`crmkey_…`) laisse une application travailler à la place d'une personne. Elle s'envoie comme un jeton (`Authorization: Bearer`), sans `X-Tenant`. Elle peut ce que permettent à la fois son profil d'accès et les droits de la personne, relus à chaque appel, et ne voit que les fiches que la personne voit. Celle d'un administrateur n'administre rien, et aucune n'atteint les connexions ni les profils d'accès. Elle n'ouvre que [l'API des programmes](#api-des-programmes) : les adresses des écrans la refusent (403, `for_screens`).
+- Un **agent** (type `agent`) se connecte sans clé : la personne l'autorise à l'écran. Il suit les mêmes règles que les clés, avec le droit « Connecter un agent » ([détail](#connecter-un-agent-sans-copier-de-clé)).
 - Une clé n'est montrée qu'une fois. Seule son empreinte est gardée, dans la base système (`system.connection_keys`) ; le reste est dans la base de l'entreprise (`kernel.connections`). Une clé écrite dans une adresse est refusée (`key_in_address`) : les adresses finissent dans les journaux des serveurs.
 - Une clé inconnue, coupée, finie ou suspendue reçoit la même réponse (401) : seul l'écran de la personne dit pourquoi. Elle est suspendue tant que la personne n'a plus le droit d'en créer. Couper l'accès de la personne coupe ses clés pour de bon ; changer de mot de passe ne les coupe pas.
 - « Réglages › Connexions API » montre les connexions de toute l'entreprise à qui a le droit « Gérer les connexions API ». On y voit et on y coupe, sans modifier le profil d'accès de quelqu'un d'autre. Pour qui n'est pas administrateur, « Réglages » n'ouvre que cette page. Le propriétaire voit qui a coupé la sienne.
@@ -210,6 +216,9 @@ Le CRM envoie les invitations et les liens de mot de passe oublié avec un [List
 - **Un e-mail qui ne part pas** est réessayé pendant une heure, de moins en moins souvent, puis attend qu'on le demande. L'écran des membres et celui de l'administration disent pourquoi.
 - **Contenu** : il porte un lien qui ouvre un accès. Il est chiffré avec `CRM_SECRET_KEY` pendant l'attente, effacé dès l'envoi, et jamais écrit dans les journaux. La ligne de l'e-mail, sans son contenu, est gardée 30 jours.
 - **Limites** : 5 invitations en 15 minutes pour la même adresse, 100 par personne ; 3 liens de mot de passe pour la même adresse, 20 depuis le même réseau.
+- **Code en plus du mot de passe** : il appartient à la personne, pas à une entreprise. Il est demandé à chaque fois qu'elle donne son mot de passe, où que ce soit. Chaque code ne sert qu'une fois, et 5 essais sont permis par quart d'heure. La clé est chiffrée ; des codes de secours, on ne garde que l'empreinte.
+- **Règles d'entrée** : `check_entrance` les vérifie à chaque requête, donc aussi pour les connexions déjà ouvertes. Une copie suit les règles de sa production. Les clés d'API n'y sont pas soumises.
+- **Service imposé** : le mot de passe n'ouvre plus l'entreprise, mais ouvre toujours les autres. Si le service est en panne, les administrateurs entrent avec leur mot de passe et leur code, et le journal le dit. Pour l'imposer, il faut être déjà entré avec et avoir un code.
 - **Mot de passe oublié** : l'écran répond la même chose que l'adresse soit connue ou non. Qui n'a pas de mot de passe reçoit un e-mail qui le renvoie vers son service de connexion. Les textes d'une entreprise ne servent que pour ses membres.
 - **Une copie** n'envoie rien.
 - **Un e-mail de plus** : l'ajouter à `Message` et à `standard.rs`, dans `crates/kernel/src/emails/`, puis donner un `Outgoing` à la file dans la transaction de ce qu'il annonce.
@@ -245,7 +254,7 @@ Appels pour se connecter :
 | `POST /api/auth/oidc/link` | Lier un service à son compte, une fois connecté : `tenant_id`, `provider_id` |
 | `POST /api/auth/oidc/return` | Savoir à quelle adresse la connexion a commencé : `state` |
 | `POST /api/auth/oidc/finish` | Terminer, au retour sur `/connexion/<provider_id>` : `provider_id`, `state`, `code`, `flow_token` |
-| `POST /api/auth/oidc/claim` | Relier une identité encore inconnue à son compte, avec son mot de passe : `token` (donné par `finish`, valable 10 minutes), `email`, `password` |
+| `POST /api/auth/oidc/claim` | Relier une identité encore inconnue à son compte, avec son mot de passe : `token` (donné par `finish`, valable 10 minutes), `email`, `password`, et son `code` |
 
 **Le service trouvé par l'e-mail.** Un service peut avoir des domaines (`norelia.fr`) : qui saisit `claire@norelia.fr` part aussitôt chez lui. Une seule fois par onglet : au retour, le mot de passe reste possible. Sur la page générale, seules comptent les entreprises où la personne a déjà un accès. Sinon, n'importe quelle entreprise pourrait déclarer le domaine d'une autre et attirer ses collègues.
 
@@ -373,6 +382,45 @@ Pour vérifier qu'un outil du commerce le lit :
 ```bash
 npx @redocly/cli lint crates/modules/views/contract/v1.json
 ```
+
+#### Pour un agent, par MCP
+
+Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une personne (ci-dessous) ou avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve quatre outils, les mêmes appels que ci-dessus :
+
+| Outil | Effet |
+|---|---|
+| `list_views` | Les vues. C'est par là qu'il commence |
+| `describe_view` | Les colonnes, les filtres et les tris d'une vue (`view`) |
+| `read_view` | Ses fiches : `view`, `filters` (`{"status": "customer"}`), `sort`, `limit`, `offset` |
+| `open_record` | Une fiche : `view`, `key`, et `section`, `limit`, `offset` pour la suite d'une section |
+
+- **Aucune règle propre au MCP** : les deux passent par `crates/modules/views/src/calls.rs`, avec les mêmes droits. La vue est un paramètre : rien n'est à écrire pour un objet de plus. La bibliothèque est `rmcp`, celle du protocole.
+- **Un refus** est un résultat (`isError`), avec ce qui existe : l'agent se corrige seul. Une clé absente, coupée ou finie reçoit 401.
+- **Chaque demande est indépendante** : pas de session, et les droits sont relus à chaque fois.
+- **Entreprise pleine** : le MCP envoie tout en `POST`, même pour lire. Le contrôle d'espace laisse donc passer cette adresse. Un outil qui change quelque chose doit le faire lui-même (`check_entry`).
+- **Le contenu des fiches** ne va jamais dans la description des outils, où l'agent lit ce qu'il doit faire.
+
+Pour l'essayer avec un client du commerce :
+
+```bash
+npx @modelcontextprotocol/inspector --cli http://127.0.0.1:3000/api/v1/mcp --transport http --header "Authorization: Bearer crmkey_…" --method tools/list
+```
+
+##### Connecter un agent sans copier de clé
+
+On donne à l'agent l'adresse `{CRM_PUBLIC_URL}/api/v1/mcp`, la même pour toutes les entreprises : « Accès API » la montre à qui a le droit « Connecter un agent ». L'agent ouvre alors la page « Autoriser un agent » (`/autoriser`). La personne s'y connecte, choisit l'entreprise et un profil d'accès, et revient chez l'agent. C'est le standard OAuth 2.1, dans `auth/agents.rs` :
+
+| Appel | Effet |
+|---|---|
+| `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-authorization-server` | Où et comment se connecter. Un refus 401 du MCP mène à la première. Absentes (404) sans `CRM_PUBLIC_URL` |
+| `POST /api/oauth/register` | Un agent se présente : son nom et ses adresses de retour. Cela n'ouvre rien |
+| `POST /api/oauth/token` | Il échange son code contre ses jetons, puis les renouvelle |
+
+- **La connexion naît quand l'agent échange son code** : une demande refusée ou abandonnée ne laisse rien. Autoriser deux fois fait deux connexions. Elles se voient et se coupent comme les clés.
+- **Un code** sert une fois, pendant 1 minute, avec le secret que seul l'agent connaît (PKCE, `S256`).
+- **Deux jetons** : `crmagent_…` ouvre le MCP, et lui seul, pendant 1 heure. `crmrenew_…` en obtient de nouveaux, et change à chaque fois. Un ancien présenté plus d'une minute après son remplacement coupe la connexion : quelqu'un d'autre l'a. Seules les empreintes sont gardées, dans la base système (`system.agent_tokens`).
+- **Droit retiré** : l'agent reçoit 403 (`missing_permission`), et reprend sans se reconnecter quand le droit revient. Connexion coupée : 401, et plus rien ne se renouvelle.
+- **Une demande incorrecte** (agent ou adresse de retour inconnus) ne renvoie personne nulle part : le message s'affiche dans le CRM.
 
 ### API des écrans
 
@@ -774,6 +822,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `GET /api/workflows/versions/of/{id}` | Les versions d'un workflow que des fiches suivent, et combien : le même nombre pour tous, avec celles que la personne ne voit pas (`hidden`) |
 | `GET /api/workflows/versions/{id}/records` | Ces fiches, 50 à la fois (`after`) : seulement celles que la personne voit |
 | `GET /api/workflows/relations/{object}` | Les fiches reliées à celle qui suit un workflow, dont une action peut se servir |
+| `GET /api/workflows/single/{object}` | Les champs qui ne peuvent pas être identiques sur deux fiches, pour en trouver une par une valeur |
 | `POST /api/workflows/failures/{id}/retry` | Réessayer ce qu'un évènement n'a pas pu faire. Demande le droit de modifier la fiche |
 | `POST /api/workflows/calls/{id}/retry` | Appeler tout de suite un service extérieur qui n'a pas répondu. Demande le droit de modifier la fiche |
 | `POST /api/workflows/compose/{object}/{id}` | Essayer un texte sur une fiche : `fill`, `step` (nom de l'étape), `into` (le champ à remplir). Ne change rien. Répond avec les droits de la personne : ce qu'elle ne peut pas lire est signalé (`hidden`), jamais montré. `unsure` donne les cas dont le guard porte sur l'évènement ou la fiche d'origine : une fiche d'exemple n'en dit rien, et le texte rendu est celui qui vaut s'ils ne s'appliquent pas |
@@ -790,6 +839,8 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **L'historique de la fiche** dit quel service a été appelé, pas ce qui lui a été envoyé. Ce qui attend (`workflows.waiting_calls`) est effacé après l'appel, et ne se copie pas dans un autre environnement. Rien n'est appelé pendant qu'on change les réglages d'une copie ou qu'on met en production.
 - **Les actions ne dépendent pas des droits de la personne.** L'historique d'une fiche créée dit de quel workflow elle vient.
 - **Une étape se règle par ce qui peut y arriver** : un évènement, ses guards, puis l'étape d'arrivée. Dans `transitions`, les passages d'une étape sur le même `event` sont les cas de cet évènement ; ceux d'un bouton partagent la même `button.key`. Ils sont essayés dans l'ordre, et le premier rempli donne l'étape. Un cas sans condition vaut « sinon » : il doit être le dernier (`condition_missing` sinon). Aucun cas rempli : la fiche reste à son étape (`condition_unmet` pour un bouton). Le guard est regardé au moment du clic.
+- **Un évènement venu d'ailleurs** fait avancer la fiche à laquelle il mène. Par un lien : `follows`, par type de fiche d'où il vient, comme pour un départ (`{"contact": "record.extended.main_account"}`). Par une valeur, pour un évènement de la société : `matches`, un champ de l'évènement (`field`) égal à un champ de la fiche (`to`), qui ne peut pas être le même sur deux fiches (`not_single` sinon). Aujourd'hui, seul un index unique de la base le garantit. Un évènement qui nomme directement la fiche n'a rien à régler. Le guard d'un cas peut porter sur la fiche suivie, sur celle d'où vient l'évènement, ou sur ce qu'il dit : on ne sait alors qu'à son arrivée s'il est rempli.
+- **S'il ne mène à aucune fiche** (lien vide, aucune fiche avec cette valeur, fiche archivée), rien n'avance, et l'historique de la fiche d'où il vient dit pourquoi, ou celui du workflow s'il ne vient d'aucune. Une fiche qui est à une étape sans passage pour cet évènement y reste, sans rien dire.
 - **Attendre des fiches.** Un passage peut attendre des fiches du workflow (`records`) : celles que ses actions ont créées et celles ajoutées depuis la fiche suivie. On règle leur objet, lesquelles compter (`filter`, un guard), combien doivent remplir un guard (`count` : `all`, `none` ou `at_least`) et le total d'un champ nombre (`total`). « Toutes » n'est pas rempli tant qu'il n'y en a aucune. Une fiche archivée ne compte plus.
 - **Sans évènement ni bouton**, un passage qui attend des fiches se fait tout seul dès qu'elles sont prêtes. Le workflow les regarde de nouveau quand l'une d'elles change, ou quand la fiche suivie change ; pas quand change une autre fiche que leur guard lit par un lien.
 - **Le compte est le même pour tout le monde.** Une fiche que la personne ne voit pas est comptée sans être nommée, et le total n'est alors pas montré.

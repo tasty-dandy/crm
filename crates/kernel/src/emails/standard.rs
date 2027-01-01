@@ -10,6 +10,7 @@ pub(super) fn draft(message: Message, language: Language) -> Draft {
         Message::ForgottenPassword => forgotten_password(language),
         Message::CustomerInvitation => customer_invitation(language),
         Message::NoPassword => no_password(language),
+        Message::CodeRemoved => code_removed(language),
         Message::Trial => trial(language),
     };
     Draft {
@@ -165,6 +166,46 @@ fn no_password(language: Language) -> Text {
     }
 }
 
+fn code_removed(language: Language) -> Text {
+    match language {
+        Language::Fr => (
+            "Votre code de connexion a été retiré",
+            "Bonjour,\n\nL'administrateur du CRM a retiré le code demandé après votre mot de \
+             passe. Toutes vos connexions ouvertes ont été fermées.\n\nEntrez avec votre mot de \
+             passe, puis créez un nouveau code.",
+            "Aller au CRM",
+        ),
+        Language::En => (
+            "Your sign-in code was removed",
+            "Hello,\n\nThe administrator of the CRM removed the code asked after your password. \
+             You were signed out everywhere.\n\nSign in with your password, then create a new \
+             code.",
+            "Go to the CRM",
+        ),
+        Language::Es => (
+            "Se ha retirado su código de conexión",
+            "Hola:\n\nEl administrador del CRM ha retirado el código que se pide después de su \
+             contraseña. Se han cerrado todas sus sesiones.\n\nEntre con su contraseña y cree un \
+             código nuevo.",
+            "Ir al CRM",
+        ),
+        Language::De => (
+            "Ihr Anmeldecode wurde entfernt",
+            "Guten Tag,\n\nder Administrator des CRM hat den Code entfernt, der nach Ihrem \
+             Passwort abgefragt wird. Sie wurden überall abgemeldet.\n\nMelden Sie sich mit Ihrem \
+             Passwort an und erstellen Sie einen neuen Code.",
+            "Zum CRM",
+        ),
+        Language::It => (
+            "Il Suo codice di accesso è stato rimosso",
+            "Buongiorno,\n\nL'amministratore del CRM ha rimosso il codice richiesto dopo la Sua \
+             password. Tutte le Sue sessioni sono state chiuse.\n\nEntri con la Sua password, poi \
+             crei un nuovo codice.",
+            "Andare al CRM",
+        ),
+    }
+}
+
 fn trial(language: Language) -> Text {
     match language {
         Language::Fr => (
@@ -213,7 +254,7 @@ pub(super) fn note(message: Message, language: Language, end: &str) -> Option<St
             Language::It => "Questo link serve una volta, per 1 ora.",
         }
         .to_owned(),
-        Message::NoPassword | Message::Trial => return None,
+        Message::NoPassword | Message::CodeRemoved | Message::Trial => return None,
     })
 }
 
@@ -249,6 +290,16 @@ pub(super) fn footer(message: Message, language: Language, company: Option<&str>
                              wie es ist."
             }
             Language::It => "Non ha chiesto nulla? Non faccia nulla: nulla cambia.",
+        }
+        .to_owned(),
+        Message::CodeRemoved => match language {
+            Language::Fr => "Vous n'avez rien demandé ? Prévenez l'administrateur du CRM.",
+            Language::En => "You did not ask for anything? Tell the administrator of the CRM.",
+            Language::Es => "¿No ha pedido nada? Avise al administrador del CRM.",
+            Language::De => {
+                "Sie haben nichts angefordert? Informieren Sie den Administrator des CRM."
+            }
+            Language::It => "Non ha chiesto nulla? Avvisi l'amministratore del CRM.",
         }
         .to_owned(),
         Message::Trial => return sent,
