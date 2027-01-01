@@ -123,6 +123,11 @@ const FOLDER: &str = r#"{ "a:": record("account", $.account), "folder": a:$.fold
 #[sqlx::test(migrations = false)]
 async fn a_script_reads_a_record_by_its_id(pool: PgPool) {
     let (_db, norelia, recette) = support(&pool).await;
+    let blind = json!({ "name": "Stock", "permissions": [] });
+    let blind = recette.ok("POST", "/roles", blind).await;
+    let own = json!({ "name": "Ventes", "permissions": ["accounts.read"],
+                      "scopes": { "accounts.read": "own" } });
+    let own = recette.ok("POST", "/roles", own).await;
     close(&recette).await;
     let parent = crate::workflow_actions::account(&recette, "Groupe ACME", Some("D-1")).await;
     let acme = json!({ "name": "ACME", "status": "customer", "parent_id": parent,
@@ -168,14 +173,9 @@ async fn a_script_reads_a_record_by_its_id(pool: PgPool) {
     nothing(&recette, items, item["id"].clone()).await;
 
     // Of someone who does not see it, or only sees their own.
-    let role = json!({ "name": "Stock", "permissions": [] });
-    let role = recette.ok("POST", "/roles", role).await;
-    let eve = join_as(&recette, "eve", &role["id"]).await;
+    let eve = join_as(&recette, "eve", &blind["id"]).await;
     nothing(&eve, all, acme["id"].clone()).await;
-    let role = json!({ "name": "Ventes", "permissions": ["accounts.read"],
-                       "scopes": { "accounts.read": "own" } });
-    let role = recette.ok("POST", "/roles", role).await;
-    let hugo = join_as(&recette, "hugo", &role["id"]).await;
+    let hugo = join_as(&recette, "hugo", &own["id"]).await;
     nothing(&hugo, all, acme["id"].clone()).await;
 
     // Neither its version nor anything that the CRM does not tell is there.
