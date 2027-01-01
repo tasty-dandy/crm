@@ -20,6 +20,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise règle dans ses modules d'après un contrat OpenAPI, avec les tables qu'ils remplissent |
 | `crates/modules/webhooks` | Les services webhook : ce que d'autres logiciels envoient à l'entreprise, d'après leur contrat OpenAPI, et ce qui y est personnel |
+| `crates/modules/imports` | Les imports : un fichier Excel ou CSV remplit un objet, sans script |
 | `crates/modules/transactions` | Les transactions : ce que les modules font des messages reçus, rangés dans leurs tables en tout ou rien |
 | `crates/modules/agenda` | Les dates des fiches qui déclenchent un évènement, réglées par chaque entreprise, et leurs prochains départs |
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
@@ -704,6 +705,25 @@ Le bouton « Exporter », à droite du titre d'une liste ou d'un widget « Liste
 | `GET /views/{objet}/export` | L'action `export` (grisée si la liste est vide), les colonnes RGPD, et s'il y a trop de lignes. Mêmes paramètres que la liste |
 | `POST /views/{objet}/export` | Le fichier. `keep` : les colonnes RGPD à garder |
 | `GET`, `POST /views/screens/{écran}/widgets/{clé}/export?record=` | Les mêmes, pour un widget |
+
+### Importer un fichier Excel ou CSV
+
+`crates/modules/imports`. Un **import** dit une fois où va chaque colonne, puis se relance avec chaque nouveau fichier. Il remplit les objets créés dans « Modules », pas encore les comptes et les contacts.
+
+- **Un droit à part**, « Importer un fichier Excel ou CSV » (`imports.run`), seul aux administrateurs au départ. Il n'ajoute rien aux autres : sans le droit de modifier l'objet, la personne ne voit pas ses imports. Un profil d'accès peut le donner à une connexion API.
+- **Ni réglage, ni version, ni copie** : un import se règle directement en production, et chaque environnement a les siens.
+- **Pas un second moteur** : une ligne est écrite par `crm_transactions::put`, comme un message reçu. Normes, listes, liens, évènements et historique sont donc ceux des écrans. Une transaction de base par ligne : elle entre en entier, ou pas du tout.
+- **Les doublons** sont ceux des règles de l'objet. L'import choisit seulement entre mettre à jour la fiche trouvée et ne pas y toucher.
+- **Le fichier** (`file.rs`) est lu hors de toute transaction : 50 Mio, 100 000 lignes, et une taille décompressée bornée. Une formule n'est jamais calculée, sa dernière valeur est lue.
+- **Le travail** (`work.rs`) se fait par petites parts, dans une file à lui (`Module::go_on`) : ni les autres entreprises ni les messages reçus ne l'attendent. Chaque ligne faite est marquée dans sa propre transaction : après un arrêt, il reprend sans rien doubler.
+- **Annuler** (`Module::bringing`, l'origine écrite sur chaque évènement) archive ce que le dernier passage a créé et remet les anciennes valeurs, sauf si quelqu'un a modifié la fiche depuis.
+- **Conservation** : le contenu d'une ligne acceptée est effacé aussitôt, celui d'un essai après 7 jours, celui d'une ligne refusée après 90 jours (`keep_until`). Le numéro et la raison restent.
+
+| Adresse | Rôle |
+|---|---|
+| `POST /api/v1/imports/{clé}?trial=true&file=nom` | Envoie le fichier, tel quel dans le corps. Rend son numéro de suivi. `trial=true` : rien n'est enregistré. Les écrans envoient leurs fichiers ici aussi |
+| `GET /api/v1/imports/{clé}/runs/{numéro}` | Où il en est, puis le compte |
+| `GET …/refusals`, `GET …/refusals/file` | Les lignes refusées, par pages ou en fichier, avec leur raison |
 
 ### Widgets et rangement des écrans
 
