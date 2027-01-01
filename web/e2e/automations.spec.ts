@@ -109,7 +109,7 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   const its = await opened(page, "Automatismes");
   await its.getByRole("link", { name: /Nouvel automatisme/ }).click(SLOW);
   await typed(page, "Nom").fill("Accueillir un nouveau client");
-  await typed(page, "Clé").fill("welcome");
+  await typed(page, "Nom en anglais").fill("Welcome");
   await typed(page, "Porte sur").selectOption("Compte");
   await page.getByRole("button", { name: "Retirer Départ 1" }).click();
   await expect(page.getByText("Sans départ, il ne partira que si un workflow ou un autre automatisme le lance.")).toBeVisible();
@@ -310,7 +310,7 @@ test("it starts from the button of a contact, for its account", async ({ browser
   page.on("pageerror", (error) => failures.push(error.message));
   await page.goto(`${recette}/objets/automatismes/nouveau?module=support`);
   await typed(page, "Nom").fill("Rappeler");
-  await typed(page, "Clé").fill("call_back");
+  await typed(page, "Nom en anglais").fill("Call back");
   await typed(page, "Porte sur").selectOption("Compte");
   const starts = page.getByRole("region", { name: "Démarre quand" });
   await starts.getByLabel("Évènement", { exact: true }).selectOption("event.call_asked");
