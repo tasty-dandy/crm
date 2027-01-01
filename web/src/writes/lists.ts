@@ -14,6 +14,7 @@ export const SCREEN_ONLY: Calls = {
   ],
   "modules/schemas/objects/useTry.ts": ['POST "/schemas/norms/try"'],
   "modules/services/queries.ts": ["POST `${fillAddress(target)}/search`"],
+  "modules/transactions/TransactionPage.tsx": ["POST `${TRANSACTIONS}/${module.key}/trial`"],
   "modules/webhooks/Identifier.tsx": ["POST `/webhooks/services/${service}/identifier`"],
   "modules/webhooks/ServicePage.tsx": ['POST "/webhooks/read"'],
   "modules/widgets/forms/queries.ts": ["POST `${FORMS}/preview`"],
