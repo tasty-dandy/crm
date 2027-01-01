@@ -16,7 +16,7 @@ import type { Norm } from "../../../api/types/Norm.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import { isAllowed, useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
-import { Diagram, type Selection } from "../../../diagram/index.ts";
+import type { Selection } from "../../../diagram/index.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { ownName } from "../../../i18n/names.ts";
 import {
@@ -31,6 +31,7 @@ import { ownObjectName, ownTableName } from "../keys.ts";
 import { useLinkedTables, useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { ArchivePage } from "./Archives.tsx";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
+import { EditableDiagram } from "./EditableDiagram.tsx";
 import { LinkedGrid, NewLinkedGrid } from "./LinkedGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
 import { Layout } from "./Layout.tsx";
@@ -43,6 +44,7 @@ import {
   addedField,
   isElsewhere,
   diagramOf,
+  diagramTexts,
   linkOf,
   nativeFields,
   objectOf,
@@ -176,21 +178,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
       },
     [scope, picking],
   );
-  const texts = useMemo(
-    () => ({
-      title: scope ? titleOf(scope) : "",
-      tableHelp: t.objects.tableHelp,
-      linkHelp: t.objects.linkHelp,
-      link: t.objects.link,
-      zoomIn: t.objects.zoomIn,
-      zoomOut: t.objects.zoomOut,
-      zoom: t.objects.zoom,
-      fit: t.objects.fit,
-      focus: t.objects.focus,
-      tidy: t.objects.tidy,
-    }),
-    [scope],
-  );
+  const texts = useMemo(() => diagramTexts(scope ? titleOf(scope) : ""), [scope]);
   const open = useCallback(
     (place: Place | Selection) => void navigate(path(pathTo(object, place))),
     // oxlint-disable-next-line react/exhaustive-deps -- the paths of a tenant do not change
@@ -267,7 +255,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
                   </span>
                 </output>
               )}
-              <Diagram
+              <EditableDiagram
                 {...diagram}
                 selected={selectionOf(scope, place)}
                 onSelect={open}

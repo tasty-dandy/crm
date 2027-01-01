@@ -9,7 +9,8 @@ import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
 import { named, ownName } from "../../i18n/names.ts";
 import type { Reason } from "../../i18n/words.ts";
-import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Loading } from "../../ui/controls.tsx";
+import { missingScreen } from "../../ui/outdated.tsx";
 import { objectsOf } from "../schemas/objects/model.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
@@ -23,24 +24,20 @@ import { eventText } from "./words.ts";
 
 /** They only come when someone sets a workflow. */
 const load = () => import("./WorkflowPage.tsx");
-/** The program may have changed since this page was opened. */
-const failed = (error: unknown) => ({
-  default: () => <LoadFailure error={error} retry={() => location.reload()} />,
-});
 const List = lazy(() =>
-  import("./WorkflowsPage.tsx").then((page) => ({ default: page.WorkflowList }), failed),
+  import("./WorkflowsPage.tsx").then((page) => ({ default: page.WorkflowList }), missingScreen),
 );
-const New = lazy(() => load().then((page) => ({ default: page.NewWorkflow }), failed));
-const Edit = lazy(() => load().then((page) => ({ default: page.EditWorkflow }), failed));
+const New = lazy(() => load().then((page) => ({ default: page.NewWorkflow }), missingScreen));
+const Edit = lazy(() => load().then((page) => ({ default: page.EditWorkflow }), missingScreen));
 const Automations = lazy(() =>
-  import("./automations/AutomationsPage.tsx").then((page) => ({ default: page.AutomationList }), failed),
+  import("./automations/AutomationsPage.tsx").then((page) => ({ default: page.AutomationList }), missingScreen),
 );
 const loadAutomation = () => import("./automations/AutomationPage.tsx");
 const NewAutomation = lazy(() =>
-  loadAutomation().then((page) => ({ default: page.NewAutomation }), failed),
+  loadAutomation().then((page) => ({ default: page.NewAutomation }), missingScreen),
 );
 const EditAutomation = lazy(() =>
-  loadAutomation().then((page) => ({ default: page.EditAutomation }), failed),
+  loadAutomation().then((page) => ({ default: page.EditAutomation }), missingScreen),
 );
 
 const shown = (Page: ComponentType) => (

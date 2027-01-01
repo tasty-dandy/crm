@@ -28,6 +28,7 @@ import {
   OtherError,
   renamed,
   translations,
+  useNamedElsewhere,
 } from "./Grid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { addedFields, inText, nativeFields, ownerOf } from "./model.ts";
@@ -62,6 +63,7 @@ export function LinkedGrid({
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const labels = typed ?? linked.labels;
+  useNamedElsewhere(linked.labels, (labels) => setTyped((now) => now && { ...now, ...labels }));
   const owner = ownerOf(scope, table) ?? scope.main;
   const save = useSchemaChange(
     (input: LinkedTableUpdate) =>

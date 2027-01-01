@@ -566,7 +566,7 @@ async fn a_norm_goes_to_production(pool: PgPool) {
     let fields = "settings/schemas.fields.json";
     let mut rows: Value = serde_json::from_str(files[fields].as_str().unwrap()).unwrap();
     for row in rows.as_array_mut().unwrap() {
-        for column in ["norm", "minimum", "maximum"] {
+        for column in ["norm", "minimum", "maximum", "format"] {
             row.as_object_mut().unwrap().remove(column).unwrap();
         }
     }
@@ -692,4 +692,39 @@ async fn without_the_right_nobody_makes_a_norm(pool: PgPool) {
     let answer = ines.send("POST", "/schemas/norms", norm.clone()).await;
     assert_eq!(reason(&answer), (403, "missing_permission"));
     claire.ok("POST", "/schemas/norms", norm).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_text_has_a_format(pool: PgPool) {
+    let db = db(&pool).await;
+    let norelia = norelia(&db).await;
+    let claire = &norelia.client;
+    let (_, plain) = add(claire, "accounts", "motto", "text", json!({})).await;
+    assert_eq!(plain["format"], "single_line");
+    let (_, number) = add(claire, "accounts", "staff", "number", json!({})).await;
+    assert_eq!(number["format"], Value::Null);
+
+    let diagram = json!({ "format": "mermaid" });
+    let (path, made) = add(claire, "accounts", "process", "text", diagram).await;
+    assert_eq!(made["format"], "mermaid");
+    let text = "flowchart LR\n  A --> B";
+    let account = create(claire, "Morel", json!({ "process": text })).await;
+    assert_eq!(account["extended"]["process"], text);
+
+    // As it is for who says nothing, and it changes even once there are values.
+    let kept = claire.ok("PUT", &path, again(&made, json!({}))).await;
+    assert_eq!(kept["format"], "mermaid");
+    let ruled = json!({ "norm": "schemas.siren" });
+    let answer = claire.send("PUT", &path, again(&made, ruled)).await;
+    assert_eq!(why(&answer), (422, "norm", "rule_mismatch"));
+    let lines = again(&made, json!({ "format": "multiline" }));
+    assert_eq!(claire.ok("PUT", &path, lines).await["format"], "multiline");
+
+    // Each type has its own.
+    let (path, other) = add(claire, "accounts", "since", "date", json!({})).await;
+    let wrong = again(&other, json!({ "format": "multiline" }));
+    let answer = claire.send("PUT", &path, wrong).await;
+    assert_eq!(why(&answer), (422, "format", "rule_mismatch"));
+    let text = again(&other, json!({ "type": "text" }));
+    assert_eq!(claire.ok("PUT", &path, text).await["format"], "single_line");
 }

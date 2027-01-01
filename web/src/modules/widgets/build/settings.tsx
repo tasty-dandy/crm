@@ -21,6 +21,7 @@ import {
   MAX_STEPS,
   plugOf,
   plugsFor,
+  ordersOf,
   type Settings,
   sortable,
   withGuard,
@@ -105,7 +106,7 @@ export function definitionProperties(filling: Filling): Property[] {
             status: filling.met,
           }),
         ]),
-    ...(component.reading === "many" ? listProperties(filling.information, definition) : []),
+    ...(component.reading === "many" ? listProperties(filling) : []),
     ...component.places.flatMap((place) => placeProperties(place, filling)),
     ...(component.opens
       ? [
@@ -169,7 +170,8 @@ export function definitionValues(filling: Filling): Record<string, Value> {
   const values: Record<string, Value> = {
     "definition.guard": guard ? nameOfGuard(guards, guard) : t.arrange.all,
     "definition.opens": opens ? "opens" : "nothing",
-    "definition.sort": sort ? codeOfSort(sort) : "",
+    [SORT]: sort?.information ?? "",
+    [DIRECTION]: sort?.descending ? "descending" : "ascending",
     "definition.limit": limit ?? null,
   };
   for (const { key, least, most } of component.places) {
@@ -202,7 +204,7 @@ export function definitionValues(filling: Filling): Record<string, Value> {
 
 /** The settings once a property is changed. */
 export function redefined(settings: Settings, name: string, value: Value): Settings {
-  const { places, steps, button } = settings.definition;
+  const { places, sort, steps, button } = settings.definition;
   const text = String(value ?? "");
   if (button && name === `${BUTTON}event`) {
     // Nothing of what the other one was given means anything.
@@ -214,8 +216,15 @@ export function redefined(settings: Settings, name: string, value: Value): Setti
   switch (name) {
     case "definition.opens":
       return defined(settings, { opens: value === "opens" || undefined });
-    case "definition.sort":
-      return defined(settings, { sort: sortOf(text) });
+    case SORT:
+      // Another column starts in its first direction.
+      return defined(settings, {
+        sort: text ? { information: text, descending: false } : undefined,
+      });
+    case DIRECTION:
+      return sort
+        ? defined(settings, { sort: { ...sort, descending: text === "descending" } })
+        : settings;
     case "definition.limit":
       return defined(settings, { limit: value ?? undefined });
     case STEPS:
@@ -329,31 +338,50 @@ function placeProperties(place: WidgetPlace, filling: Filling): Property[] {
   ];
 }
 
-type Sort = NonNullable<WidgetDefinition["sort"]>;
+const SORT = "definition.sort";
+/** On the server it is a part of the order. */
+const DIRECTION = "definition.sort.descending";
 
-const codeOfSort = ({ information, descending }: Sort) => `${descending ? "-" : "+"}${information}`;
-const sortOf = (code: string): Sort | undefined =>
-  code ? { information: code.slice(1), descending: code.startsWith("-") } : undefined;
+/** What a list follows when nothing is chosen. The same on the server. */
+function usualOrder(component: WidgetComponent, all: WidgetInformation[], definition: WidgetDefinition) {
+  const plug = component.sorted && definition.places?.[component.sorted.place]?.[0];
+  const key = plug?.type === "information" ? plug.key : undefined;
+  return all.find((one) => one.key === key) ?? all[0];
+}
 
-function listProperties(information: WidgetInformation[], definition: WidgetDefinition): Property[] {
-  const orders = information
-    .filter((one) => sortable(one) || one.key === definition.sort?.information)
-    .flatMap(({ key, labels, kind }) => {
-      const texts = t.arrange.orders[kind as keyof typeof t.arrange.orders] ?? t.arrange.orders.text;
-      return texts.map((text, index) => ({
-        value: codeOfSort({ information: key, descending: index === 1 }),
-        label: text!(named(labels)),
-      }));
-    });
+function listProperties({ information, component, settings }: Filling): Property[] {
+  const { sort } = settings.definition;
+  const columns = information.filter((one) => sortable(one) || one.key === sort?.information);
+  const chosen = columns.find(({ key }) => key === sort?.information);
+  const usual = usualOrder(component, information, settings.definition);
   return [
     {
-      key: "definition.sort",
+      key: SORT,
       label: t.arrange.sort,
       group: "data",
       type: "choice",
       required: true,
-      choices: [{ value: "", label: t.arrange.usualOrder }, ...orders],
+      choices: [
+        { value: "", label: t.arrange.usualOrder },
+        ...columns.map(({ key, labels }) => ({ value: key, label: named(labels) })),
+      ],
+      ...(!sort && usual && { help: t.arrange.usualOrderHelp(named(usual.labels)) }),
     },
+    ...(sort
+      ? [
+          {
+            key: DIRECTION,
+            label: t.arrange.direction,
+            group: "data",
+            type: "choice",
+            required: true,
+            choices: ordersOf(chosen?.kind).map((text, index) => ({
+              value: index === 0 ? "ascending" : "descending",
+              label: capital(text),
+            })),
+          } satisfies Property,
+        ]
+      : []),
     {
       key: "definition.limit",
       label: t.arrange.limit,

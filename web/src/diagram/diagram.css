@@ -111,6 +111,41 @@
   padding: 0 10px;
   border-top: 1px solid var(--line);
 }
+/* Its last line: adds a field. */
+.dg .dg-add {
+  justify-content: center;
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: 600;
+}
+.dg-table span.dg-title,
+.dg-table span.dg-field {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 3px;
+}
+.dg .dg-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 22px;
+  min-height: 0;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+.dg .dg-input:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+.dg .dg-input[aria-busy="true"] {
+  color: var(--muted);
+}
 .dg-line:last-child > .dg-field {
   border-radius: 0 0 9px 9px;
 }

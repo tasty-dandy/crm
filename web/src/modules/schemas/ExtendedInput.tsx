@@ -2,6 +2,7 @@ import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { DiagramPreview } from "./diagrams/Diagram.tsx";
 import { expected } from "./expected.ts";
 import { LinkInput } from "./LinkInput.tsx";
 import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, withdrawnIn } from "./values.ts";
@@ -210,7 +211,7 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
   }
   const labeled = {
     label,
-    help: [help, expected(field, schemas)].filter(Boolean).join(" ") || undefined,
+    help: [help, field.format === "mermaid" && t.schemas.diagramExample, expected(field, schemas)].filter(Boolean).join(" ") || undefined,
     optional: !field.required && !field.multiple,
     error: problemOf(error, path),
   };
@@ -247,16 +248,22 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
       );
     }
     default:
+      // One that was typed on several lines keeps them.
+      if (field.format === "single_line" && !value.includes("\n")) return <TextInput {...common} />;
       return (
         <Labeled {...labeled}>
           {(attributes) => (
-            <textarea
-              {...attributes}
-              rows={value.includes("\n") || value.length > 80 ? 4 : 1}
-              required={common.required}
-              value={value}
-              onChange={(event) => onChange(event.target.value)}
-            />
+            <>
+              <textarea
+                {...attributes}
+                rows={field.format === "mermaid" ? 10 : 5}
+                {...(field.format === "mermaid" && { className: "diagram-code", spellCheck: false })}
+                required={common.required}
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+              />
+              {field.format === "mermaid" && <DiagramPreview text={value} name={label} />}
+            </>
           )}
         </Labeled>
       );

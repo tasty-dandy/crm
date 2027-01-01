@@ -18,7 +18,7 @@ const objects: Texts["objects"] = {
   /** Those that the tenant made. */
   diagramOf: (object) => `Diagrama del objeto ${object}`,
   diagramOfList: (list) => `Diagrama de la lista ${list}`,
-  tableHelp: "Flechas arriba y abajo para recorrer sus campos.",
+  tableHelp: "Flechas arriba y abajo para recorrer sus campos. F2 para cambiar el nombre.",
   linkHelp: "Intro para ver el vínculo.",
   zoomIn: "Ampliar",
   zoomOut: "Reducir",
@@ -113,6 +113,11 @@ const objects: Texts["objects"] = {
   keptThere: "Se queda, con «Por cambiar»",
   open: (name) => `Abrir ${name}`,
 
+  newFieldName: "Nombre del nuevo campo",
+  rename: "Doble clic para cambiar el nombre",
+  addFieldTo: (table) => `Nuevo campo en «${table}»`,
+  singularName: "Nombre en singular",
+  englishMissing: "Añada el nombre en inglés: sirve para crear la clave.",
   addField: "Añadir un campo",
   newField: "Nuevo campo",
   createField: "Crear el campo",

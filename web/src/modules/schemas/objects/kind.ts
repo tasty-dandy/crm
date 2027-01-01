@@ -10,6 +10,7 @@ import { named, ownName } from "../../../i18n/names.ts";
 import type { Property, Value } from "../../../property-grid/index.ts";
 import { listKeyFor } from "../keys.ts";
 import { useLists, useOwnModules } from "../queries.ts";
+import { formatOptions } from "../types.ts";
 import { nameValues, renamed } from "./Grid.tsx";
 import { type LinkGuards, NO_GUARDS } from "./linkGuards.ts";
 import { objectsOf, type Scope } from "./model.ts";
@@ -18,7 +19,7 @@ import { listsFor, reachOf } from "./needs.ts";
 import { useObject } from "./scope.ts";
 
 /** What a field holds, while it is chosen: its type, with its list or its object. */
-export interface KindDraft extends Pick<Field, "type" | "multiple">, LinkGuards {
+export interface KindDraft extends Pick<Field, "type" | "format" | "multiple">, LinkGuards {
   /** Key of a list, or `NEW_LIST`. Empty until someone chooses. */
   list: string;
   listLabels: Labels;
@@ -27,8 +28,9 @@ export interface KindDraft extends Pick<Field, "type" | "multiple">, LinkGuards 
   target: string;
 }
 
-export const kindOf = ({ type, multiple, list, target, guard, search_guard }: Field): KindDraft => ({
+export const kindOf = ({ type, format, multiple, list, target, guard, search_guard }: Field): KindDraft => ({
   type,
+  format,
   multiple,
   list: list ?? "",
   listLabels: {},
@@ -37,6 +39,24 @@ export const kindOf = ({ type, multiple, list, target, guard, search_guard }: Fi
   guard,
   search_guard,
 });
+
+/** How the values are typed and shown, when the type leaves a choice. */
+export function formatProperties({ type, format }: KindDraft, readOnly: boolean): Property[] {
+  const choices = formatOptions(type);
+  if (choices.length === 0) return [];
+  return [
+    {
+      key: "format",
+      label: t.schemas.format,
+      group: "general",
+      type: "choice",
+      choices,
+      required: true,
+      readOnly,
+      ...(format && { help: t.schemas.formatHelp[format] }),
+    },
+  ];
+}
 
 /** Not the key of a list. */
 const NEW_LIST = "+";

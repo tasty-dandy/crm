@@ -11,6 +11,24 @@ const schemas: Texts["schemas"] = {
     link: "Link to an object",
     object: "Group of fields",
   },
+  format: "Format",
+  formats: {
+    single_line: "Single line",
+    multiline: "Several lines",
+    mermaid: "Mermaid diagram",
+  },
+  formatHelp: {
+    single_line: "A box on one line.",
+    multiline: "A large box, over the whole width.",
+    mermaid: "The text of the diagram is typed, and the diagram shows below, over the whole width.",
+  },
+  diagram: "Diagram",
+  diagramOf: (name: string) => `Diagram: ${name}`,
+  diagramExample: "Example: flowchart LR, then on a new line A[Quote] --> B[Order]",
+  /** `line`: where to look, if it is known. */
+  notDrawn: (line: number | null): string =>
+    line === null ? "This diagram cannot be drawn." : `This diagram cannot be drawn: check line ${line}.`,
+  keptAnyway: "The text will be kept as it is.",
 
   groupDeletedToo: "The fields of this group will be deleted too.",
 

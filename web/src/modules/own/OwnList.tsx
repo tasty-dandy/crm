@@ -45,9 +45,14 @@ export function OwnList({
       const value = record.extended[key];
       return (
         <td key={key} data-label={label}>
-          {value !== undefined && value !== null && (
-            <FieldText {...{ field, value }} schemas={schemas.data} />
-          )}
+          {value !== undefined &&
+            value !== null &&
+            // Too big for a line: it is drawn on the record.
+            (field.format === "mermaid" ? (
+              <span className="muted">{t.schemas.diagram}</span>
+            ) : (
+              <FieldText {...{ field, value }} schemas={schemas.data} />
+            ))}
         </td>
       );
     }

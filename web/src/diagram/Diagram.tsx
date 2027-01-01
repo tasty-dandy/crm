@@ -38,8 +38,16 @@ import {
   WIDTH,
   anchored,
   GRID,
+  ROW,
 } from "./layout.ts";
-import type { DiagramLink, DiagramProps, DiagramTable, DiagramTexts, Selection } from "./types.ts";
+import type {
+  DiagramLink,
+  DiagramProps,
+  DiagramTable,
+  DiagramTexts,
+  Renaming,
+  Selection,
+} from "./types.ts";
 import "@xyflow/react/dist/base.css";
 import "./diagram.css";
 
@@ -78,6 +86,17 @@ interface SharedProps extends Pick<DiagramProps, "selected"> {
   onChoose: (selection: Selection, event: MouseEvent) => void;
   /** The only tables that can be chosen now, if one is to be pointed at. */
   pickable: string[] | undefined;
+  /** The name that is being typed. */
+  editing: Editing | null;
+  onEdit: (editing: Editing) => void;
+  /** `null`: gives up. Tells whether it is done. */
+  onNamed: (name: string | null) => Promise<boolean>;
+  texts: Pick<DiagramTexts, "fieldName" | "rename">;
+}
+/** `field`: none for the table itself, `null` for a new one. */
+interface Editing {
+  table: string;
+  field?: string | null;
 }
 const Shared = createContext<SharedProps | null>(null);
 
@@ -102,6 +121,8 @@ function Canvas({
   places,
   onMove,
   onTidy,
+  onRename,
+  onAdd,
   opening,
   legend,
   texts,
@@ -119,6 +140,10 @@ function Canvas({
     setKept(places);
     setMoved(new Map());
   }
+  const [typing, setTyping] = useState<Editing | null>(null);
+  // Nothing is named while a table is to be pointed at.
+  const editing = picking ? null : typing;
+  const growing = editing?.field === null ? editing.table : null;
   const isKept = tables.some(({ key }) => places?.[key]);
   const arranged = isKept || moved.size > 0;
   /** Where the tables are before anyone moves them here. */
@@ -127,10 +152,11 @@ function Canvas({
     return new Map(
       tables.map((table) => {
         const { key } = table;
-        return [key, { ...(moved.get(key) ?? start.get(key)!), height: heightOf(table) }];
+        const height = heightOf(table) + (key === growing ? ROW : 0);
+        return [key, { ...(moved.get(key) ?? start.get(key)!), height }];
       }),
     );
-  }, [tables, start, moved]);
+  }, [tables, start, moved, growing]);
 
   const selectedLink = selected?.kind === "link" ? selected.link : null;
   const selectedTable = selected && selected.kind !== "link" ? selected.table : null;
@@ -254,8 +280,25 @@ function Canvas({
         setGroup(new Set([selection.table]));
         onSelect(selection);
       },
+      editing,
+      onEdit: (next: Editing) => {
+        if (!picking) setTyping(next);
+      },
+      async onNamed(name: string | null) {
+        if (!editing) return true;
+        const { table, field } = editing;
+        const done =
+          name === null ||
+          (field === null
+            ? await onAdd?.(table, name)
+            : await onRename?.(field ? { kind: "field", table, field } : { kind: "table", table }, name));
+        // Another one may be typed since.
+        if (done) setTyping((now) => (now === editing ? null : now));
+        return Boolean(done);
+      },
+      texts,
     }),
-    [selected, link, onSelect, picking],
+    [selected, link, onSelect, picking, editing, onAdd, onRename, texts],
   );
   const focused = link ? [link.from.table, link.to] : [...together];
   return (
@@ -443,8 +486,75 @@ function onArrow(event: KeyboardEvent<HTMLElement>) {
   next?.focus();
 }
 
+/** The name of something, typed in its place. Enter or going elsewhere keeps it, Escape does not. */
+function NameInput({ label, name, back }: { label: string; name: string; back: () => void }) {
+  const { onNamed } = useContext(Shared)!;
+  const [text, setText] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  /** Said at once: the next event comes before the screen changes. */
+  const over = useRef(false);
+  useEffect(() => {
+    input.current!.focus({ preventScroll: true });
+    input.current!.select();
+  }, []);
+  async function end(typed: string | null, byKey: boolean) {
+    if (over.current) return;
+    over.current = true;
+    const wanted = typed?.trim();
+    setBusy(true);
+    const done = await onNamed(wanted && wanted !== name ? wanted : null);
+    if (done) {
+      if (byKey) back();
+      return;
+    }
+    over.current = false;
+    setBusy(false);
+  }
+  return (
+    <input
+      ref={input}
+      // Typing neither moves the table nor the diagram.
+      className="dg-input nodrag nopan"
+      aria-label={label}
+      value={text}
+      readOnly={busy}
+      aria-busy={busy}
+      onChange={({ target }) => setText(target.value)}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter") void end(text, true);
+        if (event.key === "Escape") void end(null, true);
+      }}
+      onBlur={({ target }) => {
+        // Only another window came in front.
+        if (document.activeElement !== target) void end(text, false);
+      }}
+    />
+  );
+}
+
 function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>) {
-  const { selected, linked, onChoose, pickable } = useContext(Shared)!;
+  const { selected, linked, onChoose, pickable, editing, onEdit, texts } = useContext(Shared)!;
+  const frame = useRef<HTMLDivElement>(null);
+  /** To the line that was typed, or to the last one, to add another field. */
+  const back = (line: string) => () =>
+    requestAnimationFrame(() => {
+      const lines = frame.current?.querySelectorAll<HTMLElement>("[data-line]") ?? [];
+      [...lines].find(({ dataset }) => dataset["line"] === line)?.focus({ preventScroll: true });
+    });
+  const isEdited = (field?: string | null) =>
+    editing?.table === table.key && editing.field === field;
+  /** With the mouse, or with the key that does it in lists of files. */
+  const named = (renaming: Renaming | undefined, field?: string) =>
+    renaming && {
+      title: texts.rename,
+      onDoubleClick: () => onEdit({ table: table.key, ...(field && { field }) }),
+      onKeyDown: ({ key }: KeyboardEvent) => {
+        if (key === "F2") onEdit({ table: table.key, ...(field && { field }) });
+      },
+    };
   const isOut = pickable !== undefined && !pickable.includes(table.key);
   const isSelected = (selection: Selection) =>
     JSON.stringify(selected) === JSON.stringify(selection);
@@ -467,6 +577,7 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
     // Its lines are the buttons: only the arrows are heard here.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
+      ref={frame}
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- only the name of the table
       role="group"
       aria-label={table.label}
@@ -474,38 +585,77 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
       onKeyDown={onArrow}
     >
       <div className="dg-line">
-        <button
-          type="button"
-          className={`dg-title${isLinked()}`}
-          aria-label={table.label}
-          aria-describedby={HELP}
-          aria-pressed={isSelected(own)}
-          aria-disabled={isOut || undefined}
-          onClick={(event) => onChoose(own, event)}
-        >
-          {table.title}
-        </button>
+        {table.renaming && isEdited() ? (
+          <span className="dg-title">
+            <NameInput {...table.renaming} back={back("title")} />
+          </span>
+        ) : (
+          <button
+            type="button"
+            data-line="title"
+            className={`dg-title${isLinked()}`}
+            aria-label={table.label}
+            aria-describedby={HELP}
+            aria-pressed={isSelected(own)}
+            aria-disabled={isOut || undefined}
+            onClick={(event) => onChoose(own, event)}
+            {...named(table.renaming)}
+          >
+            {table.title}
+          </button>
+        )}
         {ties("", ["left", "right"])}
       </div>
-      {table.fields.map(({ key, label, detail, added }) => {
+      {table.fields.map(({ key, label, detail, added, renaming }) => {
         const selection: Selection = { kind: "field", table: table.key, field: key };
         return (
           <div key={key} className="dg-line">
-            <button
-              type="button"
-              className={`dg-field${added ? " dg-added" : ""}${isLinked(key)}`}
-              tabIndex={-1}
-              title={label}
-              aria-pressed={isSelected(selection)}
-              aria-disabled={isOut || undefined}
-              onClick={(event) => onChoose(selection, event)}
-            >
-              <span className="dg-name">{label}</span> <span className="dg-detail">{detail}</span>
-            </button>
+            {renaming && isEdited(key) ? (
+              <span className="dg-field">
+                <NameInput {...renaming} back={back(`field ${key}`)} />
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-line={`field ${key}`}
+                className={`dg-field${added ? " dg-added" : ""}${isLinked(key)}`}
+                tabIndex={-1}
+                aria-pressed={isSelected(selection)}
+                aria-disabled={isOut || undefined}
+                onClick={(event) => onChoose(selection, event)}
+                {...named(renaming, key)}
+                title={renaming ? `${label} – ${texts.rename}` : label}
+              >
+                <span className="dg-name">{label}</span> <span className="dg-detail">{detail}</span>
+              </button>
+            )}
             {ties(key, ["left", "right"])}
           </div>
         );
       })}
+      {table.adding && isEdited(null) && (
+        <div className="dg-line">
+          <span className="dg-field">
+            <NameInput label={texts.fieldName} name="" back={back("add")} />
+          </span>
+        </div>
+      )}
+      {table.adding && (
+        <div className="dg-line">
+          <button
+            type="button"
+            data-line="add"
+            className="dg-field dg-add"
+            tabIndex={-1}
+            aria-label={table.adding}
+            title={table.adding}
+            aria-disabled={pickable !== undefined || undefined}
+            onClick={() => onEdit({ table: table.key, field: null })}
+          >
+            +
+          </button>
+        </div>
+      )}
       {ties("", ["top", "bottom"])}
     </div>
   );

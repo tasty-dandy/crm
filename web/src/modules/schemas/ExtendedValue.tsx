@@ -1,6 +1,8 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "./schema.ts";
+import { FieldText } from "./FieldText.tsx";
+import { isWide } from "./types.ts";
 import { isObject, nestedFields, type Values, valueText, withdrawnIn } from "./values.ts";
 import { MarkedText, ToChoose, WithMark } from "./Withdrawn.tsx";
 import { t } from "../../i18n/index.ts";
@@ -21,7 +23,7 @@ export function ExtendedValues({ fields, values, schemas, onChoose }: Props) {
       {fields
         .filter((field) => !field.archived_at || values[field.key] !== undefined)
         .map((field) => (
-          <div key={field.id} className={field.type === "object" ? "full" : undefined}>
+          <div key={field.id} className={isWide(field) ? "full" : undefined}>
             <dt>{named(field.labels)}</dt>
             <dd>
               <Value field={field} value={values[field.key]} schemas={schemas} />
@@ -83,7 +85,11 @@ function Value({
                       "–"
                     ) : (
                       <WithMark field={column} value={cell} schemas={schemas}>
-                        {valueText(column, cell, schemas)}
+                        {column.format === "mermaid" ? (
+                          <FieldText field={column} value={cell} schemas={schemas} />
+                        ) : (
+                          valueText(column, cell, schemas)
+                        )}
                       </WithMark>
                     )}
                   </td>

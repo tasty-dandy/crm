@@ -419,3 +419,21 @@ test("un bloc qui ne montre rien se choisit quand même d'un clic", async ({ com
   await page.mouse.click(box.x + 5, box.y + 5);
   await expect(subject(page)).toHaveText("Workflows");
 });
+
+test("le crayon d'un composant n'apparaît qu'au survol", async ({ company, page }) => {
+  const claire = await company.admin();
+  const quai = await claire.account("Brasserie du Quai", { status: "customer" });
+  await claire.open(page, `comptes/${quai.id}`);
+  await customize(page);
+  const block = page.locator(".arrange-widget").filter({ hasText: "Adresses" }).first();
+  const handle = block.locator("> .arrange-handle");
+  await page.mouse.move(0, 0);
+  await expect(handle).toHaveCSS("opacity", "0");
+  await block.hover();
+  await expect(handle).toHaveCSS("opacity", "1");
+  // Chosen, it stays.
+  await block.click();
+  await page.mouse.move(0, 0);
+  await expect(block).toHaveClass(/selected/);
+  await expect(handle).toHaveCSS("opacity", "1");
+});
