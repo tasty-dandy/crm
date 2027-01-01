@@ -4,6 +4,7 @@
 //! an account but its id. The accounts of a contact are only shown to people
 //! who may see accounts.
 
+mod anonymising;
 mod model;
 mod objects;
 mod reach;
@@ -16,6 +17,7 @@ mod views;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{BoxFuture, Column, ObjectType};
+use crm_kernel::people::Anonymised;
 use crm_kernel::records::{Relation, Values};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
@@ -113,6 +115,7 @@ pub const TABLE: Table = Table {
     object: "contacts.contacts",
     read: READ,
     owner: None,
+    people: true,
 };
 
 const CONTACT: Names = Names::new("Contact", "Contact", "Contacto", "Kontakt", "Contatto");
@@ -145,6 +148,7 @@ pub const EMAIL_TABLE: Table = Table {
         key: "contact_id",
         names: CONTACT,
     }),
+    people: true,
 };
 
 /// Their phones.
@@ -175,6 +179,7 @@ pub const PHONE_TABLE: Table = Table {
         key: "contact_id",
         names: CONTACT,
     }),
+    people: true,
 };
 
 /// The accounts they work with. Only shown to people who may see accounts too.
@@ -211,6 +216,7 @@ pub const LINKS: Table = Table {
         key: "contact_id",
         names: CONTACT,
     }),
+    people: true,
 };
 
 pub struct Contacts;
@@ -249,6 +255,10 @@ impl Module for Contacts {
             Migration {
                 version: 6,
                 sql: include_str!("../migrations/0006_linked_properties.sql"),
+            },
+            Migration {
+                version: 7,
+                sql: include_str!("../migrations/0007_anonymised.sql"),
             },
         ]
     }
@@ -298,6 +308,14 @@ impl Module for Contacts {
             store::set_archived(tx, id, archived).await?;
             Ok(true)
         })
+    }
+
+    fn anonymise_again<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        done: &'a Anonymised,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(anonymising::again(tx, done))
     }
 
     fn in_menu(&self) -> &'static [&'static str] {

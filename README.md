@@ -474,6 +474,22 @@ On donne à l'agent l'adresse `{CRM_PUBLIC_URL}/api/v1/mcp`, la même pour toute
 
 Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droit de voir les comptes.
 
+#### Anonymiser une personne
+
+| Appel | Effet |
+|---|---|
+| `GET /api/contacts/{id}/anonymise` | Ce que ça viderait ailleurs, sans rien faire : `messages` (combien de messages reçus parlent d'elle) et `shared` (ceux qui parlent aussi d'un autre contact) |
+| `POST /api/contacts/{id}/anonymise` | Anonymiser, pour toujours. Réservé aux administrateurs. Relancé, ne change rien |
+
+On n'efface pas une personne : sa fiche reste, archivée, avec ses comptes, mais plus rien ne dit qui c'était. Tout se fait d'un coup ou pas du tout.
+
+- **Ce qui est vidé** : le nom, les e-mails, les téléphones, les fonctions et les propriétés marquées « Donnée personnelle », dans la fiche et dans tout son historique. Une nouvelle propriété d'un contact est personnelle au départ (`personal` dans son schéma).
+- **Les évènements** gardent leur date et leur fiche, sans les valeurs qui parlent d'elle.
+- **Les messages reçus** sont trouvés par ce qu'ils ont créé ou modifié, et par ses e-mails et téléphones, même anciens. Jamais par son nom seul : d'autres portent le même. Dans ceux-là, partent les champs marqués RGPD, ceux que le contrat ne décrit pas, et toute valeur qui cite son e-mail, son téléphone, son nom ou son prénom. Ces messages ne sont plus traités ensuite.
+- **L'historique ne se modifie pas**, sauf par les fonctions `kernel.empty_past` et `kernel.empty_event`, faites pour cela et qui ne savent que vider.
+- **Les sauvegardes** contiennent encore la personne. La base système garde donc quelles fiches ont été anonymisées (`system.anonymised`, sans aucun nom), et l'anonymisation est refaite dès qu'une sauvegarde est remise.
+- **Un module qui garde quelque chose d'une personne** le vide dans `Module::forget`. Celui qui a la fiche refait l'anonymisation dans `Module::anonymise_again`.
+
 ### Propriétés personnalisées
 
 Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Modules ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les listes créées par l'entreprise sont à gauche, avec leur module, même celles qu'aucun champ n'utilise. Les champs du CRM se consultent seulement. Dans la base de cette entreprise seulement, chaque propriété à une seule valeur devient une vraie colonne. Celle qui peut en avoir plusieurs, et chaque groupe de champs, a une vraie sous-table :
@@ -831,6 +847,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `GET /api/workflows/versions/of/{id}` | Les versions d'un workflow que des fiches suivent, et combien : le même nombre pour tous, avec celles que la personne ne voit pas (`hidden`) |
 | `GET /api/workflows/versions/{id}/records` | Ces fiches, 50 à la fois (`after`) : seulement celles que la personne voit |
 | `GET /api/workflows/relations/{object}` | Les fiches reliées à celle qui suit un workflow, dont une action peut se servir |
+| `GET /api/workflows/single/{object}` | Les champs qui ne peuvent pas être identiques sur deux fiches, pour en trouver une par une valeur |
 | `POST /api/workflows/failures/{id}/retry` | Réessayer ce qu'un évènement n'a pas pu faire. Demande le droit de modifier la fiche |
 | `POST /api/workflows/calls/{id}/retry` | Appeler tout de suite un service extérieur qui n'a pas répondu. Demande le droit de modifier la fiche |
 | `POST /api/workflows/compose/{object}/{id}` | Essayer un texte sur une fiche : `fill`, `step` (nom de l'étape), `into` (le champ à remplir). Ne change rien. Répond avec les droits de la personne : ce qu'elle ne peut pas lire est signalé (`hidden`), jamais montré. `unsure` donne les cas dont le guard porte sur l'évènement ou la fiche d'origine : une fiche d'exemple n'en dit rien, et le texte rendu est celui qui vaut s'ils ne s'appliquent pas |
@@ -847,6 +864,8 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **L'historique de la fiche** dit quel service a été appelé, pas ce qui lui a été envoyé. Ce qui attend (`workflows.waiting_calls`) est effacé après l'appel, et ne se copie pas dans un autre environnement. Rien n'est appelé pendant qu'on change les réglages d'une copie ou qu'on met en production.
 - **Les actions ne dépendent pas des droits de la personne.** L'historique d'une fiche créée dit de quel workflow elle vient.
 - **Une étape se règle par ce qui peut y arriver** : un évènement, ses guards, puis l'étape d'arrivée. Dans `transitions`, les passages d'une étape sur le même `event` sont les cas de cet évènement ; ceux d'un bouton partagent la même `button.key`. Ils sont essayés dans l'ordre, et le premier rempli donne l'étape. Un cas sans condition vaut « sinon » : il doit être le dernier (`condition_missing` sinon). Aucun cas rempli : la fiche reste à son étape (`condition_unmet` pour un bouton). Le guard est regardé au moment du clic.
+- **Un évènement venu d'ailleurs** fait avancer la fiche à laquelle il mène. Par un lien : `follows`, par type de fiche d'où il vient, comme pour un départ (`{"contact": "record.extended.main_account"}`). Par une valeur, pour un évènement de la société : `matches`, un champ de l'évènement (`field`) égal à un champ de la fiche (`to`), qui ne peut pas être le même sur deux fiches (`not_single` sinon). Aujourd'hui, seul un index unique de la base le garantit. Un évènement qui nomme directement la fiche n'a rien à régler. Le guard d'un cas peut porter sur la fiche suivie, sur celle d'où vient l'évènement, ou sur ce qu'il dit : on ne sait alors qu'à son arrivée s'il est rempli.
+- **S'il ne mène à aucune fiche** (lien vide, aucune fiche avec cette valeur, fiche archivée), rien n'avance, et l'historique de la fiche d'où il vient dit pourquoi, ou celui du workflow s'il ne vient d'aucune. Une fiche qui est à une étape sans passage pour cet évènement y reste, sans rien dire.
 - **Attendre des fiches.** Un passage peut attendre des fiches du workflow (`records`) : celles que ses actions ont créées et celles ajoutées depuis la fiche suivie. On règle leur objet, lesquelles compter (`filter`, un guard), combien doivent remplir un guard (`count` : `all`, `none` ou `at_least`) et le total d'un champ nombre (`total`). « Toutes » n'est pas rempli tant qu'il n'y en a aucune. Une fiche archivée ne compte plus.
 - **Sans évènement ni bouton**, un passage qui attend des fiches se fait tout seul dès qu'elles sont prêtes. Le workflow les regarde de nouveau quand l'une d'elles change, ou quand la fiche suivie change ; pas quand change une autre fiche que leur guard lit par un lien.
 - **Le compte est le même pour tout le monde.** Une fiche que la personne ne voit pas est comptée sans être nommée, et le total n'est alors pas montré.
@@ -1317,7 +1336,7 @@ Il faut l'adresse du second emplacement, sa clé, et la même `CRM_SECRET_KEY` q
    docker compose up -d
    ```
 
-Chacun se reconnecte comme avant et retrouve les données de la dernière nuit. Les copies d'environnement sont perdues, mais leurs versions restent.
+Chacun se reconnecte comme avant et retrouve les données de la dernière nuit. Les copies d'environnement sont perdues, mais leurs versions restent. **Une personne anonymisée depuis cette nuit-là est à anonymiser de nouveau** : la base système vient de la même nuit et ne le sait pas.
 
 ## Tests
 

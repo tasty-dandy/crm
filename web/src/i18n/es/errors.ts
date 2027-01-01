@@ -243,6 +243,7 @@ export const reasons: ReasonTexts = {
   repository_key_needed: "La dirección ha cambiado: introduzca la clave de acceso de este repositorio.",
   settings_locked: "Los ajustes están bloqueados aquí. Se modifican en una copia.",
   only_in_copy: "Esto se cambia en un entorno de prueba y después se aplica en producción.",
+  anonymised: "Esta persona está anonimizada: su ficha ya no se puede modificar.",
   records_locked: "Los ajustes de esta copia se están modificando. Las fichas esperan.",
   records_paused: "Se están actualizando los ajustes. La introducción de datos vuelve en un momento: lo que ha escrito sigue aquí.",
   no_open_batch: "Los ajustes de esta copia ya no se están modificando.",
@@ -622,6 +623,8 @@ export const reasons: ReasonTexts = {
       ? `Elija mejor ${enumeration(instead.map((one) => `«${named(one)}»`))}, que lleva a una sola.`
       : "Añada a este tipo de ficha un campo «Vínculo» hacia una sola ficha y elíjalo."),
   follows_another: "Este vínculo lleva a otro tipo de ficha que el que se debe seguir.",
+  not_single: ({ name }) => `Dos fichas pueden tener el mismo valor en «${named(name)}»: no se sabría cuál hacer avanzar.`,
+  unlike_fields: "Estos dos campos no son del mismo tipo.",
   no_fixed_record: "Un ajuste nunca designa una ficha ni una persona concreta. Elija de dónde viene.",
   too_many_days: ({ max }) => `${number(max)} días como máximo.`,
   action_failed: (details) =>

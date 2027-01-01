@@ -204,6 +204,7 @@ impl Going<'_> {
             object: self.object,
             record: self.record,
             sent: self.sent,
+            arrived: None,
         };
         known.meets(tx, &ctx, self.catalogue, guard).await
     }

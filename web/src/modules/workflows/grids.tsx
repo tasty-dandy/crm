@@ -3,13 +3,14 @@ import type { TenantAccess } from "../../api/types/TenantAccess.ts";
 import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
+import type { WorkflowSingle } from "../../api/types/WorkflowSingle.ts";
 import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import { languagesOf } from "../../core/languages.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { capital, languageName } from "../../i18n/words.ts";
 import type { Group, Property, Value } from "../../property-grid/index.ts";
-import type { Known as Values } from "../guards/definition.ts";
+import { type Known as Values, typeOf } from "../guards/definition.ts";
 import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
 import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
 import { Button } from "../../ui/controls.tsx";
@@ -33,6 +34,8 @@ import {
   movedCase,
   newRecords,
 } from "./draft.ts";
+import { arrivingSubjects, firstAim, isOwn, sourceOf, targetOf } from "./origins.ts";
+import { Origins } from "./Origins.tsx";
 import type { Sendable } from "./sending.ts";
 import { caseText, eventChoices, happensText, type Known } from "./words.ts";
 
@@ -407,8 +410,14 @@ interface EventOptions {
   /** Types of records that it can wait for. */
   possible: string[];
   values: Values;
+  /** What no two of the records that advance can have the same of. */
+  singles: WorkflowSingle[];
+  /** Nobody can have this event happen yet. */
+  unsent: boolean;
   guards: Omit<GuardSource, "onChange" | "onLeave">;
   readOnly: boolean;
+  /** Why the server refuses what is there. */
+  problem: (place: string) => string | null;
   onChange: (more: Partial<DraftEvent>) => void;
   /** Goes to the page of a guard, that is chosen there for one of the cases. */
   onLeave: (path: string, one: number, which: CaseGuard) => void;
@@ -416,7 +425,8 @@ interface EventOptions {
 
 /** One of the steps that an event can lead to, and when. */
 function casePart(options: EventOptions, one: DraftCase, rank: number): Part<DraftCase> {
-  const { event, steps, object, values, guards, readOnly, onChange, onLeave } = options;
+  const { event, steps, values, guards, readOnly, onChange, onLeave } = options;
+  const object = sourceOf(event) ?? options.object;
   const texts = t.workflows;
   const at = options.at(rank);
   const group = `case ${one.id}`;
@@ -480,7 +490,7 @@ function casePart(options: EventOptions, one: DraftCase, rank: number): Part<Dra
               property: `${at}.guard`,
               group,
               label: texts.cases.condition,
-              object,
+              object: options.object,
               value: one.guard ?? undefined,
               none,
             },
@@ -550,8 +560,122 @@ function casePart(options: EventOptions, one: DraftCase, rank: number): Part<Dra
   };
 }
 
+/** Instead of a link: what the event says. */
+const VALUE = "value";
+const LINK = "link";
+
+/** Which record advances, when the event is not simply about it. */
+function aimPart(options: EventOptions): Part<DraftEvent> {
+  const { event, events, object, objects, values, singles, unsent, readOnly, problem, onChange } =
+    options;
+  const texts = t.workflows.arriving;
+  const at = options.at(0);
+  const found = events.find(({ name }) => name === event.event);
+  const from = sourceOf(event);
+  const none: Part<DraftEvent> = { groups: [], properties: [], values: {}, changed: () => null };
+  if (event.by !== "event" || !(from || isOwn(event.event))) return none;
+  const title = texts.which(objectText(objects, object));
+  const line = { group: "aim", readOnly } as const;
+  const sender: Property = {
+    key: `${at}.follows`,
+    label: t.workflows.origins.title,
+    group: "aim",
+    type: "custom",
+    render: (control) => (
+      <fieldset id={control.id} disabled={readOnly} aria-labelledby={control["aria-labelledby"]}>
+        <Origins
+          follows={event.follows}
+          object={from ?? object}
+          followed={object}
+          objects={objects}
+          labelledBy={control["aria-labelledby"]}
+          help={texts.otherwise}
+          problem={(one) => problem(`${at}.follows.${one}`)}
+          onChange={(follows) => onChange({ follows })}
+        />
+      </fieldset>
+    ),
+  };
+  const { matches } = event;
+  const said = found ? (typeOf(values, targetOf(found))?.information ?? []) : [];
+  const to = singles.find(({ key }) => key === matches?.to);
+  const choice = ({ key, labels }: Pick<WorkflowSingle, "key" | "labels">) => ({
+    value: key,
+    label: named(labels),
+  });
+  /** One that is gone keeps its key. */
+  const withChosen = (choices: { value: string; label: string }[], chosen: string | undefined) =>
+    !chosen || choices.some(({ value }) => value === chosen)
+      ? choices
+      : [...choices, { value: chosen, label: chosen }];
+  return {
+    groups: [{ key: "aim", label: title, help: unsent ? texts.unsent : texts.alone }],
+    properties: [
+      ...(from
+        ? []
+        : [
+            {
+              ...line,
+              key: "aim way",
+              label: texts.how,
+              type: "segmented",
+              required: true,
+              choices: [
+                { value: LINK, label: texts.byLink },
+                { value: VALUE, label: texts.byValue },
+              ],
+            } satisfies Property,
+          ]),
+      ...(matches
+        ? ([
+            {
+              ...line,
+              key: `${at}.matches.to`,
+              label: texts.itsField(objectText(objects, object)),
+              type: "choice",
+              required: true,
+              help: singles.length > 0 ? texts.singleHelp : texts.noSingle,
+              choices: withChosen(singles.map(choice), matches.to),
+            },
+            {
+              ...line,
+              key: `${at}.matches.field`,
+              label: texts.eventField,
+              type: "choice",
+              required: true,
+              help: texts.eventFieldHelp,
+              choices: withChosen(
+                said.filter(({ kind, archived }) => !archived && (!to || to.kind === kind)).map(choice),
+                matches.field,
+              ),
+            },
+          ] satisfies Property[])
+        : [sender]),
+    ],
+    values: {
+      "aim way": matches ? VALUE : LINK,
+      [`${at}.matches.to`]: matches?.to || null,
+      [`${at}.matches.field`]: matches?.field || null,
+    },
+    changed: (key, value) => {
+      if (key === "aim way") {
+        return value === VALUE
+          ? { follows: {}, matches: { field: "", to: singles.length === 1 ? singles[0]!.key : "" } }
+          : { matches: null };
+      }
+      if (!matches) return null;
+      const chosen = String(value ?? "");
+      if (key === `${at}.matches.to`) return { matches: { ...matches, to: chosen } };
+      return key === `${at}.matches.field` ? { matches: { ...matches, field: chosen } } : null;
+    },
+  };
+}
+
 /** What happens, then where it leads. */
-export function eventPart(options: EventOptions): Part<DraftEvent> {
+export function eventPart(asked: EventOptions): Part<DraftEvent> {
+  const { guards: source, objects } = asked;
+  const also = arrivingSubjects(asked.event, source.also ?? [], asked.events, objects, asked.object);
+  const options = { ...asked, guards: { ...source, also } };
   const { tenant, step, event, events, object, possible, readOnly } = options;
   const texts = t.workflows;
   const at = options.at(0);
@@ -560,6 +684,7 @@ export function eventPart(options: EventOptions): Part<DraftEvent> {
   const isButton = event.by === "button";
   const tells = canDoNothing(event);
   const required = isButton && event.cases.some(({ guard }) => guard !== null);
+  const aim = aimPart(options);
   const cases = event.cases.map((one, rank) => ({ id: one.id, part: casePart(options, one, rank) }));
   // Two at a step are never about the same thing.
   const isFree = (by: DraftEvent["by"], name = "") => {
@@ -569,6 +694,7 @@ export function eventPart(options: EventOptions): Part<DraftEvent> {
   return {
     groups: [
       { key: "general", label: texts.event },
+      ...aim.groups,
       ...(isButton || tells ? translations(tenant) : []),
       ...cases.flatMap(({ part }) => part.groups),
     ],
@@ -589,6 +715,7 @@ export function eventPart(options: EventOptions): Part<DraftEvent> {
           ).map((one) => ({ ...one, group: one.group ?? texts.event })),
         ],
       },
+      ...aim.properties,
       ...(isButton ? textProperties(tenant, readOnly, names, texts.buttonName) : []),
       ...(tells
         ? textProperties(
@@ -607,6 +734,7 @@ export function eventPart(options: EventOptions): Part<DraftEvent> {
     ],
     values: {
       [`${at}.event`]: event.by === "event" ? event.event || null : event.by,
+      ...aim.values,
       ...nameValues(event.button, names),
       ...nameValues(event.otherwise, sentence),
       ...Object.assign({}, ...cases.map(({ part }) => part.values)),
@@ -621,16 +749,20 @@ export function eventPart(options: EventOptions): Part<DraftEvent> {
       if (key === `${at}.event`) {
         const by = value === RECORDS || value === BUTTON ? value : "event";
         const name = by === "event" ? String(value ?? "") : "";
+        const chosen = events.find((one) => one.name === name);
+        const next = { event: name, ...firstAim(chosen, objects, object) };
         return {
           by,
-          event: name,
+          ...next,
           cases: event.cases.map((one) => ({
             ...one,
-            change: by === "event" && canChange(name, object) ? one.change : null,
+            change: by === "event" && canChange(name, sourceOf(next) ?? object) ? one.change : null,
             ...(by === "records" && { records: one.records ?? newRecords(possible[0] ?? "") }),
           })),
         };
       }
+      const aimed = aim.changed(key, value);
+      if (aimed) return aimed;
       for (const { id, part } of cases) {
         const more = part.changed(key, value);
         if (more) return changedCase(event, id, more);

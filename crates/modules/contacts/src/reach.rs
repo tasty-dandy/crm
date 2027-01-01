@@ -181,6 +181,8 @@ impl Channel {
         let mut reaches: Vec<_> = rows
             .into_iter()
             .map(|(reach, extended)| ExtendedReach { reach, extended })
+            // Emptied since: the contact was anonymised.
+            .filter(|one| !one.reach.value.is_empty())
             .collect();
         let positions = self.types.positions(tx).await?;
         sort(&mut reaches, &positions, |extended| &extended.reach);

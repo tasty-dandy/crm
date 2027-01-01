@@ -25,6 +25,7 @@ use crate::{
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
+    people::{Anonymised, Person},
     processes::Process,
     records::{self, RecordType, Relation, Values},
     screens::{self, Screen, ScreenType, Supplied},
@@ -567,6 +568,28 @@ pub trait Module: Send + Sync {
     fn copied_links(&self, settings: &SettingsState) -> Vec<CopiedTable> {
         let _ = settings;
         Vec::new()
+    }
+
+    /// Someone is being anonymised: empties what this module keeps that speaks of them,
+    /// in the same transaction. Their own record is for the module that has it.
+    fn forget<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        person: &'a Person,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, person);
+        Box::pin(async { Ok(()) })
+    }
+
+    /// A backup from before someone was anonymised is being put back: does it again, as it
+    /// was done that day, if one of its records is this one. Nothing if it is not there.
+    fn anonymise_again<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        done: &'a Anonymised,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, done);
+        Box::pin(async { Ok(()) })
     }
 
     /// Its parts that react to events, its own or those of others.

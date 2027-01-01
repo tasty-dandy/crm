@@ -25,6 +25,11 @@ labels: Labels, type: FieldType,
  */
 format: FieldFormat | null, 
 /**
+ * It tells who someone is: it is emptied once this person is anonymised. `None`
+ * where nobody can be, and inside a group, which is emptied as a whole.
+ */
+personal: boolean | null, 
+/**
  * The value is a list.
  */
 multiple: boolean, required: boolean, 

@@ -24,6 +24,7 @@ mod module;
 mod outside;
 mod own;
 pub mod parameters;
+pub mod people;
 pub mod processes;
 mod reason;
 pub mod receivers;

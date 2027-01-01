@@ -43,6 +43,12 @@ pub enum Reason {
     },
     /// Not an event about this type of record.
     UnknownEvent,
+    /// Two records can have the same value there: an event could not tell which one advances.
+    NotSingle {
+        name: Labels,
+    },
+    /// The two fields do not hold the same kind of value.
+    UnlikeFields,
     /// Only the change of a record tells what changed in it.
     ChangeOfNothing,
     /// From a value to the same one.

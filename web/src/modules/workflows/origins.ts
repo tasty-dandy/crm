@@ -7,7 +7,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import type { GuardSubject } from "../guards/GuardChoice.tsx";
 import { FOLLOWED, objectText, type Place } from "./actions.ts";
-import type { DraftStart } from "./draft.ts";
+import type { DraftEvent, DraftStart } from "./draft.ts";
 
 const OWN = "event.";
 
@@ -50,6 +50,42 @@ export function refusalOf(links: Link[], chosen: string): WorkflowsReason | null
   return { reason: "follows_several", link: link.labels, instead };
 }
 
+/** How an event finds the record that advances. */
+export type Finding =
+  /** It is about it. */
+  | { by: "itself" }
+  /** The record that it is about leads to it. */
+  | { by: "link"; from: string }
+  /** The company made it: the record that sends it leads to it, or what it says does. */
+  | { by: "sender" };
+
+/** `null` when nothing leads from this event to such a record. */
+export function findingOf(
+  event: Pick<WorkflowEvent, "of" | "about" | "module">,
+  objects: Related,
+  object: string,
+): Finding | null {
+  if (event.module !== null) return { by: "sender" };
+  if (event.about.includes(object)) return { by: "itself" };
+  const links = linksTo(objects, event.of, object);
+  return links.some(({ many }) => !many) ? { by: "link", from: event.of } : null;
+}
+
+/** What is set first for an event that was just chosen: the best of its links. */
+export function firstAim(
+  event: WorkflowEvent | undefined,
+  objects: Related,
+  object: string,
+): Pick<DraftEvent, "follows" | "matches"> {
+  const found = event && findingOf(event, objects, object);
+  const best = found?.by === "link" && linksTo(objects, found.from, object)[0];
+  return { follows: best && found.by === "link" ? { [found.from]: best.key } : {}, matches: null };
+}
+
+/** The type of the record that an event of the CRM comes from, if it is not the one that advances. */
+export const sourceOf = ({ event, follows }: Pick<DraftEvent, "event" | "follows">) =>
+  isOwn(event) ? undefined : Object.keys(follows)[0];
+
 const ownStarts = (starts: DraftStart[], events: WorkflowEvent[]) =>
   starts.flatMap(({ event, follows }) => {
     const found = isOwn(event) && events.find(({ name }) => name === event);
@@ -90,3 +126,23 @@ export const guardSubjects = (
   originPlaces(starts, events, objects)
     .filter(({ object }) => object !== followed)
     .map(({ object, label }) => ({ object, label }));
+
+/** The same at a step: what arrives there is known too, rather than what started it. */
+export function arrivingSubjects(
+  happening: Pick<DraftEvent, "by" | "event" | "follows">,
+  starts: GuardSubject[],
+  events: WorkflowEvent[],
+  objects: Parameters<typeof objectText>[0],
+  followed: string,
+): GuardSubject[] {
+  if (happening.by !== "event") return starts;
+  const texts = t.workflows.arriving;
+  const event = isOwn(happening.event) && events.find(({ name }) => name === happening.event);
+  const senders = Object.keys(happening.follows).filter((object) => object !== followed);
+  const arriving = [
+    ...senders.map((object) => ({ object, label: texts.source(objectText(objects, object)) })),
+    ...(event ? [{ object: targetOf(event), label: texts.event(named(event.labels)) }] : []),
+  ];
+  const known = new Set(arriving.map(({ object }) => object));
+  return [...arriving, ...starts.filter(({ object }) => !known.has(object))];
+}

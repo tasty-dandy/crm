@@ -382,6 +382,8 @@ impl Automation {
                     guard: None,
                     change: None,
                     records: None,
+                    follows: BTreeMap::new(),
+                    matches: None,
                     otherwise: None,
                     to: to.to_owned(),
                 })

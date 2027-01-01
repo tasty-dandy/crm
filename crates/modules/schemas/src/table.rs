@@ -31,6 +31,8 @@ pub struct Table {
     /// For a linked table: its column that leads to the object that has the
     /// row, with the name of this object.
     pub owner: Option<Column>,
+    /// Each record is someone, or a part of what is known of someone.
+    pub people: bool,
 }
 
 /// A table for the values of a property, that belong to the records.

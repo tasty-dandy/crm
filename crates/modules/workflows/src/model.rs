@@ -336,6 +336,18 @@ pub struct Transition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub change: Option<Change>,
+    /// Where the event finds the record that it has advance, as for a start: by type of the
+    /// record that it comes from, `record` or `record.<relation>`. Here it can also be an
+    /// event of the CRM, that only comes from one type. Without any, nor [`Self::matches`],
+    /// the event is about the record itself. The same for all the cases of an event, and
+    /// like the next one not kept when there is none: older versions stay the same.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<BTreeMap<String, String>>")]
+    pub follows: BTreeMap<String, String>,
+    /// The same by a value, for an event that the tenant made: it can come from no record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub matches: Option<Match>,
     /// What the records of the workflow must be. Not kept when there is none: the
     /// versions made before it existed stay the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -345,6 +357,18 @@ pub struct Transition {
     #[serde(default)]
     pub otherwise: Option<Labels>,
     /// Key of the step that it leads to.
+    pub to: String,
+}
+
+/// A field of an event, and the one of the record with the same value. No two records can
+/// have the same one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WorkflowMatch")]
+pub struct Match {
+    /// Key of an information of the event, as in the guards.
+    pub field: String,
+    /// The same of the record.
     pub to: String,
 }
 
@@ -460,7 +484,7 @@ impl Count {
 }
 
 /// A guard that a workflow relies on.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Relied<'a> {
     /// Where it is.
     pub path: String,
@@ -468,7 +492,32 @@ pub struct Relied<'a> {
     pub object: Option<&'a str>,
     /// Rank of the start that it is the condition of.
     pub start: Option<usize>,
+    /// The way out that it is the condition of: it also knows the event that arrives.
+    pub way: Option<&'a Transition>,
     pub key: &'a str,
+}
+
+/// An event that something waits for.
+pub struct Awaited<'a> {
+    /// Where the start or the way out is.
+    pub path: String,
+    pub event: &'a str,
+    pub change: Option<&'a Change>,
+    pub follows: &'a BTreeMap<String, String>,
+    pub matches: Option<&'a Match>,
+}
+
+impl<'a> Awaited<'a> {
+    /// The type of the record that an event of the CRM comes from, when it is not the one
+    /// that follows the workflow.
+    pub fn source(&self) -> Option<&'a str> {
+        source(self.event, self.follows)
+    }
+}
+
+fn source<'a>(event: &str, follows: &'a BTreeMap<String, String>) -> Option<&'a str> {
+    let from = follows.keys().next().map(String::as_str);
+    from.filter(|_| crm_schemas::key_of(event).is_none())
 }
 
 impl Definition {
@@ -565,24 +614,29 @@ impl Definition {
         let starts = self.starts.iter().enumerate();
         let starts = starts.filter_map(|(place, start)| {
             Some((
-                Some(place),
+                (Some(place), None),
                 format!("starts[{place}].guard"),
                 start.guard.as_deref()?,
             ))
         });
         let transitions = self.transitions().filter_map(|(path, transition)| {
-            Some((None, format!("{path}.guard"), transition.guard.as_deref()?))
+            Some((
+                (None, Some(transition)),
+                format!("{path}.guard"),
+                transition.guard.as_deref()?,
+            ))
         });
         let actions = self.actions().flat_map(|(path, _, action)| {
             let own = action.guard.as_deref().map(|key| ("guard".to_owned(), key));
             let all = own.into_iter().chain(action.guards());
-            all.map(move |(place, key)| (None, format!("{path}.{place}"), key))
+            all.map(move |(place, key)| ((None, None), format!("{path}.{place}"), key))
         });
         let own = starts.chain(transitions).chain(actions);
-        let own = own.map(|(start, path, key)| Relied {
+        let own = own.map(|((start, way), path, key)| Relied {
             path,
             object: None,
             start,
+            way,
             key,
         });
         own.chain(self.records().flat_map(|(path, records)| {
@@ -596,6 +650,7 @@ impl Definition {
                     path: format!("{path}.{place}"),
                     object: Some(&records.object),
                     start: None,
+                    way: None,
                     key,
                 })
         }))
@@ -674,38 +729,47 @@ impl Definition {
         })
     }
 
+    /// Everything that something waits for.
+    pub fn awaited(&self) -> impl Iterator<Item = Awaited<'_>> {
+        let starts = self.starts.iter().enumerate();
+        let starts = starts.map(|(place, start)| Awaited {
+            path: format!("starts[{place}]"),
+            event: &start.event,
+            change: start.change.as_ref(),
+            follows: &start.follows,
+            matches: None,
+        });
+        starts.chain(self.transitions().filter_map(|(path, way)| {
+            Some(Awaited {
+                path,
+                event: way.event.as_deref()?,
+                change: way.change.as_ref(),
+                follows: &way.follows,
+                matches: way.matches.as_ref(),
+            })
+        }))
+    }
+
     /// Every event, with where it is.
     pub fn events(&self) -> impl Iterator<Item = (String, &str)> {
-        let starts = self.starts.iter().enumerate();
-        let starts =
-            starts.map(|(place, start)| (format!("starts[{place}].event"), start.event.as_str()));
-        starts.chain(self.transitions().filter_map(|(path, transition)| {
-            Some((format!("{path}.event"), transition.event.as_deref()?))
-        }))
+        let all = self.awaited();
+        all.map(|one| (format!("{}.event", one.path), one.event))
     }
 
-    /// Every change that something waits for, with where it is and the event.
-    pub fn changes(&self) -> impl Iterator<Item = (String, &str, &Change)> {
-        let starts = self.starts.iter().enumerate();
-        let starts = starts.filter_map(|(place, start)| {
-            let change = start.change.as_ref()?;
-            Some((
-                format!("starts[{place}].change"),
-                start.event.as_str(),
-                change,
-            ))
-        });
-        starts.chain(self.transitions().filter_map(|(path, transition)| {
-            let event = transition.event.as_deref()?;
-            Some((format!("{path}.change"), event, transition.change.as_ref()?))
-        }))
+    /// Every change that something waits for.
+    pub fn changes(&self) -> impl Iterator<Item = (Awaited<'_>, &Change)> {
+        self.awaited().filter_map(|one| {
+            let change = one.change?;
+            Some((one, change))
+        })
     }
 
-    /// Every field that it relies on: those of its steps, then those whose change it
-    /// waits for.
+    /// Every field that it relies on, of the record that follows it: those of its steps,
+    /// then those whose change it waits for.
     pub fn information(&self) -> impl Iterator<Item = &str> {
         let steps = self.fields().map(|(_, field)| field);
-        steps.chain(self.changes().map(|(.., change)| change.field.as_str()))
+        let changes = self.changes().filter(|(one, _)| one.source().is_none());
+        steps.chain(changes.map(|(_, change)| change.field.as_str()))
     }
 
     /// Every field of a step, with where it is.
@@ -716,7 +780,8 @@ impl Definition {
         })
     }
 
-    fn transitions(&self) -> impl Iterator<Item = (String, &Transition)> {
+    /// Every way out, with where it is.
+    pub fn transitions(&self) -> impl Iterator<Item = (String, &Transition)> {
         self.steps.iter().enumerate().flat_map(|(place, step)| {
             let transitions = step.transitions.iter().enumerate();
             transitions.map(move |(rank, one)| (format!("steps[{place}].transitions[{rank}]"), one))
@@ -749,6 +814,14 @@ impl Step {
             let cases = self.cases(rank);
             if cases[0] != rank {
                 continue;
+            }
+            // An event finds the record once, whatever its cases.
+            let first = &self.transitions[rank];
+            let (follows, matches) = (first.follows.clone(), first.matches.clone());
+            for other in &cases[1..] {
+                let other = &mut self.transitions[*other];
+                other.follows.clone_from(&follows);
+                other.matches.clone_from(&matches);
             }
             let always = |rank: &usize| self.transitions[*rank].is_plain();
             let place = cases.iter().position(always);
@@ -881,6 +954,16 @@ impl Transition {
         self.guard.is_none() && self.change.is_none() && self.records.is_none()
     }
 
+    /// Whether the event says where the record that advances is, rather than being about it.
+    pub fn aims(&self) -> bool {
+        !self.follows.is_empty() || self.matches.is_some()
+    }
+
+    /// See [`Awaited::source`].
+    pub fn source(&self) -> Option<&str> {
+        source(self.event.as_deref()?, &self.follows)
+    }
+
     /// Whether the same thing happens in both.
     fn is_with(&self, other: &Self) -> bool {
         match (&self.button, &other.button) {
@@ -920,6 +1003,7 @@ impl Transition {
             Some(change) => change.validate(&format!("{path}.change"))?,
             None => {}
         }
+        self.find(path)?;
         if let Some(records) = &mut self.records {
             records.validate(&format!("{path}.records"))?;
         }
@@ -933,6 +1017,32 @@ impl Transition {
         self.otherwise = otherwise
             .map(|labels| labels.validated(&format!("{path}.otherwise"), reference))
             .transpose()?;
+        Ok(())
+    }
+
+    /// Only keeps what this event can be found by.
+    fn find(&mut self, path: &str) -> Result<()> {
+        let Some(event) = &self.event else {
+            self.follows.clear();
+            self.matches = None;
+            return Ok(());
+        };
+        if crm_schemas::key_of(event).is_none() {
+            self.matches = None;
+            let from = event.rsplit_once('.').map(|(from, _)| from);
+            self.follows.retain(|one, _| Some(one.as_str()) == from);
+            return Ok(());
+        }
+        let Some(one) = &self.matches else {
+            return Ok(());
+        };
+        self.follows.clear();
+        for (place, key) in [("field", &one.field), ("to", &one.to)] {
+            if key.is_empty() {
+                let refused = Error::invalid(Common::Required);
+                return Err(refused.on(format!("{path}.matches.{place}")));
+            }
+        }
         Ok(())
     }
 }
@@ -1083,6 +1193,7 @@ mod tests {
             path: place,
             object: Some("contact"),
             start: None,
+            way: None,
             key: "done",
         };
         assert_eq!(definition.guards().collect::<Vec<_>>(), [expected]);

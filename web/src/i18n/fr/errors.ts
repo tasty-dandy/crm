@@ -246,6 +246,7 @@ export const reasons: ReasonTexts = {
   repository_key_needed: "L'adresse a changé : entrez la clé d'accès de ce dépôt.",
   settings_locked: "Les réglages sont verrouillés ici. Ils se modifient dans une copie.",
   only_in_copy: "Cela se change dans un environnement de test, puis s'applique en production.",
+  anonymised: "Cette personne est anonymisée : sa fiche ne se modifie plus.",
   records_locked: "Les réglages de cette copie sont en cours de modification. Les fiches attendent.",
   records_paused: "Un changement de réglages est en cours. La saisie revient dans un instant : ce que vous avez tapé reste ici.",
   no_open_batch: "Les réglages de cette copie ne sont plus en cours de modification.",
@@ -625,6 +626,8 @@ export const reasons: ReasonTexts = {
       ? `Choisissez plutôt ${enumeration(instead.map((one) => `« ${named(one)} »`))}, qui mène à une seule.`
       : "Ajoutez à ce type de fiche un champ « Lien » vers une seule fiche, puis choisissez-le."),
   follows_another: "Ce lien mène à un autre type de fiche que celui à suivre.",
+  not_single: ({ name }) => `Deux fiches peuvent avoir la même valeur dans « ${named(name)} » : on ne saurait pas laquelle faire avancer.`,
+  unlike_fields: "Ces deux champs ne sont pas du même type.",
   no_fixed_record: "Un réglage ne désigne jamais une fiche ni une personne précise. Choisissez d'où elle vient.",
   too_many_days: ({ max }) => `Au plus ${number(max)} jours.`,
   action_failed: (details) =>

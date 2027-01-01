@@ -66,6 +66,29 @@ export default {
   jobTitleChanged: "a changé la fonction",
   linkChanged: "a modifié le lien avec un compte",
 
+  /** Nobody can tell who it was any more. */
+  anonymising: {
+    title: (name: string) => `Anonymiser ${name} ?`,
+    gone: "Son nom, ses e-mails, ses téléphones et ses autres données personnelles disparaissent de sa fiche, de l'historique et des messages reçus.",
+    shared: (count: number) =>
+      count === 1
+        ? "1 message reçu parle aussi d'une autre personne."
+        : `${count} messages reçus parlent aussi d'autres personnes.`,
+    /** About the data of the others there. */
+    sharedHelp: (count: number): string =>
+      count === 1
+        ? "Ses données y seront vidées aussi."
+        : "Leurs données y seront vidées aussi.",
+    see: "Le voir",
+    final: "C'est définitif.",
+    finalHelp: "Personne ne pourra revenir en arrière.",
+    inactive: "Désactivée",
+    by: (when: string, person: string | null) =>
+      person ? `Anonymisée le ${when} par ${person}.` : `Anonymisée le ${when}.`,
+    closed: "Cette fiche ne se modifie plus.",
+    told: "a anonymisé la personne",
+  },
+
   reach: "Coordonnées",
   noReach: "Aucun e-mail ni téléphone",
   emails: {

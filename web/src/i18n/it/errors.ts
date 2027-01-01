@@ -241,6 +241,7 @@ export const reasons: ReasonTexts = {
   repository_key_needed: "L'indirizzo è cambiato: inserisca la chiave di accesso di questo repository.",
   settings_locked: "Qui le impostazioni sono bloccate. Si modificano in una copia.",
   only_in_copy: "Si modifica in un ambiente di prova, poi si applica in produzione.",
+  anonymised: "Questa persona è anonimizzata: la sua scheda non si può più modificare.",
   records_locked: "Le impostazioni di questa copia sono in corso di modifica. Le schede restano in attesa.",
   records_paused: "Le impostazioni sono in corso di aggiornamento. L'inserimento torna tra un istante: ciò che ha scritto resta qui.",
   no_open_batch: "Le impostazioni di questa copia non sono più in corso di modifica.",
@@ -619,6 +620,8 @@ export const reasons: ReasonTexts = {
       ? `Scelga piuttosto ${enumeration(instead.map((one) => `«${named(one)}»`))}, che porta a una sola.`
       : "Aggiunga a questo tipo di scheda un campo «Collegamento» verso una sola scheda, poi lo scelga."),
   follows_another: "Questo collegamento porta a un altro tipo di scheda rispetto a quello da seguire.",
+  not_single: ({ name }) => `Due schede possono avere lo stesso valore in «${named(name)}»: non si saprebbe quale far avanzare.`,
+  unlike_fields: "Questi due campi non sono dello stesso tipo.",
   no_fixed_record: "Un'impostazione non indica mai una scheda o una persona precisa. Scelga da dove viene.",
   too_many_days: ({ max }) => `Al massimo ${number(max)} giorni.`,
   action_failed: (details) =>

@@ -18,7 +18,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Change, Definition, Records, check_key};
+use crate::model::{Awaited, Change, Definition, Records, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
 use crate::sources::{self, Checks};
 use crate::{
@@ -244,12 +244,16 @@ pub async fn check_links(
     }
     let own = crm_schemas::business_events(tx).await?;
     let modules = modules(&own);
-    for (path, event) in definition.events() {
-        if !is_known(&catalogue, &modules, event, object) {
-            return Err(Error::invalid(Reason::UnknownEvent).on(format!("definition.{path}")));
+    for one in definition.awaited() {
+        if !is_known(&catalogue, &modules, &one, object) {
+            let path = format!("definition.{}.event", one.path);
+            return Err(Error::invalid(Reason::UnknownEvent).on(path));
         }
     }
-    origin::check(&catalogue, object, definition).map_err(|error| error.within("definition"))?;
+    let found = origin::check(&catalogue, object, definition);
+    found.map_err(|error| error.within("definition"))?;
+    let single = origin::check_single(tx, &catalogue, object, definition).await;
+    single.map_err(|error| error.within("definition"))?;
     for (path, key) in definition.fields() {
         if !has_field(&catalogue, object, key) {
             return Err(Error::invalid(Reason::UnknownField).on(format!("definition.{path}")));
@@ -262,9 +266,10 @@ pub async fn check_links(
         let roles = auth::check_roles(tx, &button.roles).await;
         roles.map_err(|error| error.within(&path))?;
     }
-    for (path, event, change) in definition.changes() {
-        check_change(&catalogue, object, event, change)
-            .map_err(|error| error.within(&format!("definition.{path}")))?;
+    for (one, change) in definition.changes() {
+        let of = one.source().unwrap_or(object);
+        check_change(&catalogue, of, one.event, change)
+            .map_err(|error| error.within(&format!("definition.{}.change", one.path)))?;
     }
     let needs = crm_schemas::needs_of(tx, module).await?;
     if let Some(used) = out_of_reach(module, &needs, object, definition, &modules) {
@@ -290,18 +295,17 @@ pub async fn check_links(
         let mut records = definition.records();
         let records = records.find(|(_, one)| crm_schemas::block_of(&one.object) == used);
         let records = records.map(|(path, _)| format!("{path}.object"));
-        let mut starts = definition.starts.iter().enumerate();
-        let start = starts.find_map(|(rank, start)| {
-            let mut from = start.follows.keys();
+        let follows = definition.awaited().find_map(|one| {
+            let mut from = one.follows.keys();
             let from = from.find(|name| crm_schemas::block_of(name) == used)?;
-            Some(format!("starts[{rank}].follows.{from}"))
+            Some(format!("{}.follows.{from}", one.path))
         });
         let path = action
             .or(event)
             .or(automation)
             .or(service)
             .or(records)
-            .or(start)
+            .or(follows)
             .map_or("object".to_owned(), |path| format!("definition.{path}"));
         return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on(path));
     }
@@ -315,7 +319,7 @@ pub async fn check_links(
     let guards = definition.guards().map(|one| {
         let among = match one.object {
             Some(object) => vec![object],
-            None => origin::among(&catalogue, object, definition, one.start),
+            None => origin::among(&catalogue, object, definition, &one),
         };
         (format!("definition.{}", one.path), one.key, among)
     });
@@ -346,11 +350,12 @@ pub fn summed<'a>(catalogue: &'a Catalogue, object: &str, key: &str) -> Option<&
 }
 
 /// Whether an event can have records of this type start or advance. One that the tenant
-/// made can be sent from any record: it is this one that it is about.
-fn is_known(catalogue: &Catalogue, modules: &Modules<'_>, event: &str, object: &str) -> bool {
-    match crm_schemas::key_of(event) {
+/// made can be sent from any record. Another one is about such a record, or comes from one
+/// that leads there.
+fn is_known(catalogue: &Catalogue, modules: &Modules<'_>, one: &Awaited<'_>, object: &str) -> bool {
+    match crm_schemas::key_of(one.event) {
         Some(key) => modules.contains_key(key),
-        None => is_about(catalogue, event, object),
+        None => is_about(catalogue, one.event, one.source().unwrap_or(object)),
     }
 }
 
@@ -625,9 +630,7 @@ async fn unsound_among(
                 let about = guards.get(one.key).map(String::as_str);
                 about.is_some_and(|about| match one.object {
                     Some(object) => about == object,
-                    None => {
-                        origin::among(&catalogue, object, definition, one.start).contains(&about)
-                    }
+                    None => origin::among(&catalogue, object, definition, &one).contains(&about),
                 })
             })
             && origin::check(&catalogue, object, definition).is_ok()
@@ -635,8 +638,8 @@ async fn unsound_among(
                 .records()
                 .all(|(_, records)| check_records(&catalogue, records).is_ok())
             && definition
-                .events()
-                .all(|(_, event)| is_known(&catalogue, &modules, event, object))
+                .awaited()
+                .all(|one| is_known(&catalogue, &modules, &one, object))
             && definition
                 .fields()
                 .all(|(_, key)| has_field(&catalogue, object, key))
@@ -646,9 +649,10 @@ async fn unsound_among(
                 let is_known = action.starts().is_none_or(|name| started.contains(name));
                 is_offered && is_known && sending::is_there(&own, action)
             })
-            && definition
-                .changes()
-                .all(|(_, event, change)| check_change(&catalogue, object, event, change).is_ok())
+            && definition.changes().all(|(one, change)| {
+                let of = one.source().unwrap_or(object);
+                check_change(&catalogue, of, one.event, change).is_ok()
+            })
     };
     let lost = all.into_iter().filter(|one| !is_sound(one));
     Ok(usages(lost.map(|one| Held::new(kind, one))))

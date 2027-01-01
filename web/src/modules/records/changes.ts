@@ -356,7 +356,12 @@ function runLine(event: Event): Line | null {
   }
 }
 
-/** Why an event that was sent from a record had nothing start. */
+function refusedVerb(kind: string, name: string): string {
+  if (kind === "workflow_refusal.stayed") return t.workflows.told.stayed(name);
+  return (kind === "workflow_refusal.automation" ? t.automations : t.workflows).told.notStarted(name);
+}
+
+/** Why an event that was sent from a record had nothing start, or advance. */
 function refusalLine(event: Event): Line | null {
   type Refusal = { labels: Labels; by: WorkflowTrigger; why: WorkflowRefused };
   const refusal = rowOf<Refusal>(event, "workflows.refusals").after;
@@ -365,9 +370,7 @@ function refusalLine(event: Event): Line | null {
   return {
     icon: "tree",
     color: "orange",
-    verb: (event.kind === "workflow_refusal.automation" ? t.automations : t.workflows).told.notStarted(
-      named(refusal.labels),
-    ),
+    verb: refusedVerb(event.kind, named(refusal.labels)),
     details: [
       whyText(refusal.why),
       ...(by.kind === "event"
@@ -394,7 +397,9 @@ function passageLine(event: Event): Line | null {
       : by.kind === "records"
         ? told.records(named(by.object))
         : by.kind === "event"
-          ? told.event(t.workflows.eventOf(named(by.object), named(by.labels)))
+          ? (by.record ? told.because : told.event)(
+              t.workflows.eventOf(named(by.object), named(by.labels)),
+            )
           : by.kind === "launch"
             ? byText(by)
             : told.reason(by.reason);
@@ -406,7 +411,11 @@ function passageLine(event: Event): Line | null {
   const look = {
     icon: "tree",
     color: "blue",
-    ...(passage.made && { records: madeRecords(passage.made) }),
+    records: madeRecords([
+      // The one that the event comes from, when it led to this one.
+      ...(by.kind === "event" && by.record ? [by.record] : []),
+      ...(passage.made ?? []),
+    ]),
   } as const;
   switch (event.kind) {
     case "workflow_instance.started":

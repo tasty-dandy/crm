@@ -244,6 +244,7 @@ export const reasons: ReasonTexts = {
   repository_key_needed: "Die Adresse hat sich geändert: Geben Sie den Zugriffsschlüssel dieses Repositorys ein.",
   settings_locked: "Die Einstellungen sind hier gesperrt. Sie werden in einer Kopie geändert.",
   only_in_copy: "Dies wird in einer Testumgebung geändert und dann in die Produktion übernommen.",
+  anonymised: "Diese Person ist anonymisiert: Ihr Eintrag lässt sich nicht mehr ändern.",
   records_locked: "Die Einstellungen dieser Kopie werden gerade geändert. Die Einträge warten so lange.",
   records_paused: "Die Einstellungen werden gerade aktualisiert. Die Eingabe ist gleich wieder möglich: Was Sie eingegeben haben, bleibt hier.",
   no_open_batch: "Die Einstellungen dieser Kopie werden nicht mehr geändert.",
@@ -625,6 +626,8 @@ export const reasons: ReasonTexts = {
       ? `Wählen Sie stattdessen ${enumeration(instead.map((one) => `„${named(one)}“`))}, das zu einem einzigen führt.`
       : "Fügen Sie dieser Art von Eintrag ein Feld „Verknüpfung“ zu einem einzigen Eintrag hinzu und wählen Sie es dann."),
   follows_another: "Diese Verknüpfung führt zu einer anderen Art von Eintrag als der, dem gefolgt werden soll.",
+  not_single: ({ name }) => `Zwei Einträge können denselben Wert in „${named(name)}“ haben: Es wäre unklar, welcher weitergehen soll.`,
+  unlike_fields: "Diese beiden Felder sind nicht vom selben Typ.",
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>

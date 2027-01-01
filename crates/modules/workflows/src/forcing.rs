@@ -123,8 +123,9 @@ async fn first(
     let known = one.known(sent.as_ref());
     for other in step.cases(rank).into_iter().take_while(|one| *one < rank) {
         let way = &step.transitions[other];
-        // Nobody knows yet what will change.
+        // Nobody knows yet what will change, nor what the event will say.
         if way.change.is_some()
+            || origin::is_to_come(tx, catalogue, &one.object, way).await?
             || !known
                 .meets(tx, ctx, catalogue, way.guard.as_deref())
                 .await?
@@ -158,7 +159,10 @@ async fn unmet(
     // that the guard about it is not met: it says nothing of this record.
     let sent = origin::of(tx, one.event_id).await?;
     let known = one.known(sent.as_ref());
-    let guard = match known.meets(tx, ctx, catalogue, key).await? {
+    // What the event would say is not met either as long as it does not come.
+    let met = !origin::is_to_come(tx, catalogue, &one.object, way).await?
+        && known.meets(tx, ctx, catalogue, key).await?;
+    let guard = match met {
         true => None,
         false => {
             let keys: Vec<_> = key.into_iter().map(str::to_owned).collect();

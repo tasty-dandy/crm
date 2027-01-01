@@ -5,6 +5,8 @@ import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import { hearersOf } from "../buttons/effect.ts";
+import { SEND } from "./actions.ts";
+import type { WorkflowDraft } from "./draft.ts";
 
 /** An event of the company, as an action names it. */
 export interface Sendable {
@@ -52,3 +54,12 @@ export function hearersWith(
     { id, definition },
   ]);
 }
+
+/** Whether one of the actions of a workflow sends this event. */
+export const sendsIt = ({ steps }: Pick<WorkflowDraft, "steps">, name: string) =>
+  steps.some(({ actions }) =>
+    [...actions.enter, ...actions.exit].some(
+      ({ service, context }) =>
+        service === SEND && context["event"]?.endsWith(`.${name.replace(".", ":")}`),
+    ),
+  );

@@ -10,6 +10,8 @@ export function whyText(why: WorkflowRefused): string {
       return texts.not_foreseen(named(why.object));
     case "no_linked":
       return texts.no_linked(named(why.link));
+    case "no_match":
+      return texts.no_match(named(why.field));
     case "archived":
       return why.link ? texts.linkedArchived(named(why.link)) : texts.archived;
     default:

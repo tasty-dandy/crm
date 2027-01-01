@@ -138,6 +138,62 @@ pub fn followed<'a>(
     Some((object, Some(column)))
 }
 
+/// The fields of a type of record that no two of them can have the same of, and that an
+/// event can hold: the database itself refuses it, whatever made it do so.
+pub async fn single<'a>(
+    tx: &mut TenantTx,
+    catalogue: &'a Catalogue,
+    object: &str,
+) -> Result<Vec<&'a crm_guards::Information>> {
+    let record = catalogue.record(object).map_err(Error::invalid)?;
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT a.attname::text FROM pg_index i
+             JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+         WHERE i.indrelid = to_regclass($1) AND i.indisunique AND i.indisvalid
+             AND i.indnkeyatts = 1 AND i.indpred IS NULL",
+    )
+    .bind(record.object.table)
+    .fetch_all(tx.conn())
+    .await?;
+    let all = catalogue.all_of(object).iter();
+    let single = all.filter(|one| {
+        let told = column_of(one).is_some_and(|column| columns.iter().any(|one| one == column));
+        told && !one.archived
+    });
+    Ok(single.collect())
+}
+
+/// The column of a field that an event can find a record by.
+pub fn column_of(field: &crm_guards::Information) -> Option<&str> {
+    match &field.place {
+        crm_guards::Place::Column(column)
+            if matches!(field.kind, Information::Text | Information::Number) && !field.of_link =>
+        {
+            Some(column)
+        }
+        _ => None,
+    }
+}
+
+/// One of them, for the screens.
+#[derive(Serialize, TS)]
+#[ts(export, rename = "WorkflowSingle")]
+pub struct Single {
+    key: String,
+    labels: Labels,
+    kind: Information,
+}
+
+impl From<&crm_guards::Information> for Single {
+    fn from(one: &crm_guards::Information) -> Self {
+        Self {
+            key: one.key.clone(),
+            labels: one.labels.clone(),
+            kind: one.kind,
+        }
+    }
+}
+
 /// The information that a place has with this key, of a record or of an event.
 pub fn information<'a>(
     catalogue: &'a Catalogue,
@@ -231,10 +287,21 @@ pub fn properties<'a>(
             }));
         }
     }
-    for (from, place) in definition.starts.iter().flat_map(|start| &start.follows) {
-        let way = place.strip_prefix(RECORD);
-        let way = way.and_then(|key| key.strip_prefix('.'));
-        used.extend(way.and_then(|key| of(from, key)));
+    for one in definition.awaited() {
+        for (from, place) in one.follows {
+            let way = place.strip_prefix(RECORD);
+            let way = way.and_then(|key| key.strip_prefix('.'));
+            used.extend(way.and_then(|key| of(from, key)));
+        }
+        let change = one.source().zip(one.change);
+        used.extend(change.and_then(|(from, change)| of(from, &change.field)));
+        if let Some(both) = one.matches {
+            used.extend(of(object, &both.to));
+            let event = crm_schemas::key_of(one.event).and_then(|key| catalogue.event(key));
+            let field = both.field.strip_prefix(EXTENDED);
+            let field = field.and_then(|key| key.strip_prefix('.'));
+            used.extend(event.map(|event| event.target).zip(field));
+        }
     }
     used
 }
@@ -248,10 +315,7 @@ pub fn objects(definition: &Definition) -> impl Iterator<Item = &str> {
         let events = events.filter_map(|(place, _)| place.strip_prefix("event."));
         action.object().into_iter().chain(events)
     });
-    let origins = definition
-        .starts
-        .iter()
-        .flat_map(|start| start.follows.keys());
+    let origins = definition.awaited().flat_map(|one| one.follows.keys());
     of_actions
         .chain(expected)
         .chain(origins.map(String::as_str))

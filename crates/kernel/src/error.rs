@@ -63,6 +63,8 @@ const SETTINGS_LOCKED: &str = "CRM01";
 const RECORDS_LOCKED: &str = "CRM02";
 /// Then only for a moment: a version of the settings is being applied.
 const RECORDS_PAUSED: &str = "CRM03";
+/// By those of `kernel.refuse_anonymised`.
+const ANONYMISED: &str = "CRM04";
 /// Of PostgreSQL: a statement took too long, or someone stopped it.
 const STOPPED: &str = "57014";
 
@@ -73,6 +75,7 @@ impl From<sqlx::Error> for Error {
             Some(SETTINGS_LOCKED) => Self::conflict(Reason::SettingsLocked),
             Some(RECORDS_LOCKED) => Self::conflict(Reason::RecordsLocked),
             Some(RECORDS_PAUSED) => Self::conflict(Reason::RecordsPaused),
+            Some(ANONYMISED) => Self::conflict(Reason::Anonymised),
             Some(STOPPED) => Self::TooSlow,
             _ => Self::Database(error),
         }
