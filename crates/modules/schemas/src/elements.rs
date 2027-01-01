@@ -19,6 +19,7 @@ use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType};
 use crate::norms::NORMS;
 use crate::own::{self, OBJECTS, Object};
+use crate::personal::{self, Personal};
 use crate::structure::{FIELDS, SCHEMAS};
 use crate::{Table, store};
 
@@ -357,14 +358,15 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
     };
     let schema = schema.map(|definition| definition.schema.id);
     let all = store::all_fields(tx).await?;
+    let personal = Personal::read(tx).await?;
     let mut added = Added::default();
     if let Some(schema) = schema {
-        added.read(&all, schema, "", false);
+        added.read(&all, &personal, schema, "", false);
     }
     let mut fields: Vec<Line> = table
         .fields
         .iter()
-        .map(|f| native(&tables, table, f))
+        .map(|f| native(&tables, &personal, table, f))
         .collect();
     fields.extend(added.active);
 
@@ -510,7 +512,14 @@ struct Added {
 
 impl Added {
     /// A field of a group comes after it, with its key at the start: `hours.monday`.
-    fn read(&mut self, all: &[Field], schema: Uuid, path: &str, is_archived: bool) {
+    fn read(
+        &mut self,
+        all: &[Field],
+        personal: &Personal,
+        schema: Uuid,
+        path: &str,
+        is_archived: bool,
+    ) {
         // A group is never inside itself.
         self.schemas.insert(schema);
         for field in all.iter().filter(|field| field.schema_id == schema) {
@@ -522,7 +531,7 @@ impl Added {
                 "format": field.format, "list": field.list, "target": field.target,
                 "norm": field.norm, "minimum": field.minimum, "maximum": field.maximum,
                 "guard": field.guard, "search_guard": field.search_guard,
-                "personal": field.personal, "names": field.labels,
+                "personal": personal.has_added(field.id), "names": field.labels,
             });
             let lines = if is_archived {
                 &mut self.archived
@@ -532,14 +541,19 @@ impl Added {
             lines.push(line(Some(field.id), values));
             let inside = field.nested_schema_id;
             if let (FieldType::Object, Some(inside)) = (field.field_type, inside) {
-                self.read(all, inside, &format!("{key}."), is_archived);
+                self.read(all, personal, inside, &format!("{key}."), is_archived);
             }
         }
     }
 }
 
 /// A field that the program gives to the table.
-fn native(tables: &Tables, table: &TableView, field: &crm_kernel::structure::FieldView) -> Line {
+fn native(
+    tables: &Tables,
+    personal: &Personal,
+    table: &TableView,
+    field: &crm_kernel::structure::FieldView,
+) -> Line {
     let mut links = tables.structure.links.iter();
     let link = links.find(|link| link.from == table.key && link.field == Some(field.key));
     let to = link.and_then(|link| tables.with_key(link.to));
@@ -563,7 +577,7 @@ fn native(tables: &Tables, table: &TableView, field: &crm_kernel::structure::Fie
         json!({
             "name": names, "key": field.key, "type": kind, "origin": "crm",
             "required": field.required, "several": false,
-            "list": to.filter(|_| kind == "list"), "target": to.filter(|_| kind == "link"),
+            "personal": personal.has(table.key, field.key), "list": to.filter(|_| kind == "list"), "target": to.filter(|_| kind == "link"),
             "names": names,
         }),
     )
@@ -628,16 +642,7 @@ fn field_columns() -> Vec<Column> {
                 "Guard della ricerca",
             ),
         ),
-        yes(
-            "personal",
-            Names::new(
-                "Dit qui est quelqu'un",
-                "Tells who someone is",
-                "Dice quién es alguien",
-                "Sagt, wer jemand ist",
-                "Dice chi è qualcuno",
-            ),
-        ),
+        yes("personal", personal::NAMES),
         raw("names", TRANSLATIONS),
     ]
 }

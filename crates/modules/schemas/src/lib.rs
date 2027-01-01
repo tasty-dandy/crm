@@ -34,6 +34,7 @@ mod objects;
 mod own;
 mod own_routes;
 mod people;
+mod personal;
 mod reach;
 mod reason;
 mod reference;
@@ -83,6 +84,7 @@ pub use own::{
     MAX_LENGTH as MAX_OBJECT_KEY, Own, all as own_objects, in_all_languages, lasting, module_of,
     rows_in_modules, tables,
 };
+pub use personal::Personal;
 pub use reach::{BASE, block_of, link, told as rows_told};
 pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
@@ -111,7 +113,7 @@ pub struct Schemas {
 
 /// What makes a module of the tenant is told apart: see `reach`. The
 /// norms are for all of them.
-const SETTINGS: [SettingsTable; 10] = [
+const SETTINGS: [SettingsTable; 11] = [
     SettingsTable::new(modules::MODULES)
         .named_by(&["key"])
         .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
@@ -134,6 +136,11 @@ const SETTINGS: [SettingsTable; 10] = [
     SettingsTable::new(norms::NORMS).only_rows("module IS NULL"),
     SettingsTable::new("schemas.fields").also_in_modules(reach::fields_in),
     SettingsTable::of_lists(VALUES).also_in_modules(reach::values_in),
+    SettingsTable::new(personal::PERSONAL)
+        .named_by(&["table_name", "key"])
+        .also_in_modules(|settings| {
+            own::rows_in_modules(settings, personal::PERSONAL, "table_name")
+        }),
     SettingsTable::new(reference::REFERENCE).in_modules(reach::references_in),
 ];
 
@@ -226,7 +233,11 @@ impl Module for Schemas {
             },
             Migration {
                 version: 21,
-                sql: include_str!("../migrations/0021_archived_at.sql"),
+                sql: include_str!("../migrations/0021_personal_fields.sql"),
+            },
+            Migration {
+                version: 22,
+                sql: include_str!("../migrations/0022_archived_at.sql"),
             },
         ]
     }

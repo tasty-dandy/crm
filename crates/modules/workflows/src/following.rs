@@ -1313,6 +1313,8 @@ pub async fn version_of(tx: &mut TenantTx, workflow: &Workflow) -> Result<Uuid> 
         object,
         version,
         definition,
+        // Where its steps are drawn changes nothing for a record.
+        places: _,
     } = workflow;
     // Two copies of a tenant can have made different ones with the same number.
     let known: Option<Uuid> = sqlx::query_scalar(

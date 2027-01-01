@@ -12,6 +12,7 @@ use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
 use crate::modules::MODULES;
 use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
+use crate::personal::{self, PERSONAL};
 use crate::{business, linked, reference};
 
 crm_kernel::declare_events! { EVENTS:
@@ -44,7 +45,7 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 10] = [
+pub static OBJECTS: [ObjectType; 11] = [
     MODULE,
     OBJECT,
     LINKED,
@@ -54,6 +55,7 @@ pub static OBJECTS: [ObjectType; 10] = [
     LIST,
     VALUE,
     NORM,
+    PERSONAL_FIELD,
     LAYOUT,
 ];
 
@@ -372,6 +374,36 @@ const NORM: ObjectType = ObjectType {
     events: NORM_EVENTS,
 };
 
+crm_kernel::declare_events! { PERSONAL_EVENTS:
+    PERSONAL_MARKED = "personal_field.marked", Names::new("Marqué comme donnée personnelle", "Marked as personal data", "Marcado como dato personal", "Als personenbezogen gekennzeichnet", "Contrassegnato come dato personale");
+    PERSONAL_UNMARKED = "personal_field.unmarked", Names::new("N'est plus une donnée personnelle", "No longer personal data", "Ya no es un dato personal", "Nicht mehr personenbezogen", "Non è più un dato personale");
+}
+
+/// A field supplied by the CRM that the tenant says to be personal.
+const PERSONAL_FIELD: ObjectType = ObjectType {
+    name: "personal_field",
+    names: personal::NAMES,
+    table: PERSONAL,
+    list: None,
+    id: "id",
+    title: &["key"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "table_name",
+            names: Names::new("Table", "Table", "Tabla", "Tabelle", "Tabella"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Champ", "Field", "Campo", "Feld", "Campo"),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: PERSONAL_EVENTS,
+};
+
 const LIST: ObjectType = ObjectType {
     name: "list",
     names: Names::new(
@@ -502,13 +534,7 @@ const SCHEMA: ObjectType = ObjectType {
             },
             Column {
                 key: "personal",
-                names: Names::new(
-                    "Donnée personnelle",
-                    "Personal data",
-                    "Dato personal",
-                    "Personenbezogene Daten",
-                    "Dato personale",
-                ),
+                names: personal::NAMES,
             },
             Column {
                 key: "multiple",

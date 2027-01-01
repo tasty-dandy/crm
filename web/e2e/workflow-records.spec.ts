@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
-import { opened } from "./families.ts";
+import { listed, opened } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -99,6 +99,7 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   await page.goto(`${recette}/objets/nos-modules/support`);
   const its = await opened(page, "Workflows");
   await its.getByRole("link", { name: "Installation", exact: true }).click(SLOW);
+  await listed(page);
 
   // The button waits for all of the tickets. What lacks is told where it is.
   await steps(page).getByRole("button", { name: /^Bouton « Clôturer »/ }).click(SLOW);
@@ -122,6 +123,7 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await page.reload();
+  await listed(page);
   await expect(
     steps(page).getByRole("button", { name: /total de « Coût » au moins 1/ }),
   ).toBeVisible(SLOW);

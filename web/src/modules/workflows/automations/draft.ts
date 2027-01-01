@@ -4,8 +4,8 @@ import type { AutomationBox } from "../../../api/types/AutomationBox.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import { changeDraft, changeOf } from "../change.ts";
 import { type DraftStart, newStart } from "../draft.ts";
+import type { Places } from "../drawing.ts";
 import { changedBox, type Outcome, OUTCOMES } from "./graph.ts";
-import type { Places } from "./layout.ts";
 
 export interface Draft {
   labels: Labels;

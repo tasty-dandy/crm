@@ -13,7 +13,7 @@ use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, TABLE};
 /// E-mails and phones are alike.
 const REACH: &[Shown] = &[
     Shown::link("kind").required(),
-    Shown::text("value").required(),
+    Shown::text("value").required().personal(),
 ];
 
 /// The values of a list of types.
@@ -150,8 +150,8 @@ pub const STRUCTURE: Structure = Structure {
             )),
             read: READ,
             fields: &[
-                Shown::text("first_name").asked(),
-                Shown::text("last_name").required().asked(),
+                Shown::text("first_name").asked().personal(),
+                Shown::text("last_name").required().asked().personal(),
                 Shown::link("assigned_user_id").asked(),
             ],
             values: None,

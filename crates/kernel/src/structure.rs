@@ -9,7 +9,8 @@ use ts_rs::TS;
 
 use crate::culture::Names;
 use crate::events::{Catalogue, Column, Links, ListKey, ObjectType, Part, link_of};
-use crate::{OwnObject, OwnPart, Permission, RegistryError};
+use crate::records::RecordType;
+use crate::{OWN_PREFIX, OwnObject, OwnPart, Permission, RegistryError};
 
 /// A module as people know it. Several modules of the program can make one.
 #[derive(Clone, Copy, Debug, Serialize, TS)]
@@ -86,6 +87,8 @@ pub struct Shown {
     asked: bool,
     /// What it has then, until the person says something else.
     usual: Option<&'static str>,
+    /// It tells who someone is. Tenants can say it of others, and never take this away.
+    personal: bool,
     /// For a [`FieldKind::Choice`]: what the column can have.
     pub choices: &'static [Choice],
 }
@@ -105,6 +108,7 @@ impl Shown {
             required: false,
             asked: false,
             usual: None,
+            personal: false,
             choices: &[],
         }
     }
@@ -141,6 +145,15 @@ impl Shown {
 
     pub const fn is_asked(&self) -> bool {
         self.asked
+    }
+
+    pub const fn personal(mut self) -> Self {
+        self.personal = true;
+        self
+    }
+
+    pub const fn is_personal(&self) -> bool {
+        self.personal
     }
 
     pub const fn usually(mut self, value: &'static str) -> Self {
@@ -310,6 +323,48 @@ const DATES: [Column; 2] = [
         ),
     },
 ];
+
+/// A field that the CRM supplies, as [`View`] shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Supplied {
+    /// Full name of its table.
+    pub table: &'static str,
+    pub key: &'static str,
+    /// The code says that it tells who someone is.
+    pub personal: bool,
+}
+
+/// All those of a type of record and of the tables linked to it, as they are shown.
+pub fn supplied(record: &RecordType) -> Vec<Supplied> {
+    let of = |table, shown: &'static [Shown]| {
+        let each = move |one: &Shown| Supplied {
+            table,
+            key: one.key,
+            personal: one.personal,
+        };
+        shown.iter().map(each)
+    };
+    let plain = |table, key| Supplied {
+        table,
+        key,
+        personal: false,
+    };
+    let (object, table) = (record.object, record.table);
+    let mut all: Vec<_> = of(object.table, table.fields).collect();
+    if object.name.starts_with(OWN_PREFIX) {
+        all.extend(DATES.map(|date| plain(object.table, date.key)));
+    }
+    for described in table.parts {
+        let mut parts = object.parts.iter();
+        if let Some(part) = parts.find(|part| part.field == described.field) {
+            if matches!(described.look, PartLook::Table(_)) {
+                all.push(plain(part.table, part.owner));
+            }
+            all.extend(of(part.table, described.fields));
+        }
+    }
+    all
+}
 
 impl View {
     /// With the objects that a tenant made, which its own modules arrange, and

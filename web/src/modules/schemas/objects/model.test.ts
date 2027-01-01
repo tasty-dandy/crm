@@ -91,7 +91,7 @@ const field = (id: string, schema_id: string, nested: string | null = null): Fie
   list: null,
   nested_schema_id: nested, target: null,
   format: null,
-  personal: null,
+  personal: false,
   norm: null,
   minimum: null,
   maximum: null, guard: null, search_guard: null,
@@ -118,6 +118,18 @@ const SCHEMAS = [
 ];
 const scope = (object: string, can: (permission: string) => boolean = () => true) =>
   scopeOf(STRUCTURE, SCHEMAS, [], object, can);
+
+test("the fields that tell who someone is are marked", () => {
+  const change = { key: "change_personal", names: names(""), off: null } as const;
+  const personal = { supplied: { jobs: { job_title: { personal: true, change } } }, added: ["sites"] };
+  const marked = (object: string) =>
+    diagramOf(scope(object)!, personal).tables.flatMap(({ fields }) =>
+      fields.flatMap(({ key, mark }) => (mark ? [`${key} ${mark}`] : [])),
+    );
+  // What a link holds is drawn in the table that it starts from.
+  expect(marked("contact")).toEqual(["job_title RGPD", "sites RGPD"]);
+  expect(marked("account")).toEqual(["sites RGPD", "job_title RGPD"]);
+});
 
 test("an object comes with what is linked to it", () => {
   const { tables, links } = diagramOf(scope("account")!);

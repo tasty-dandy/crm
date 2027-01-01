@@ -15,6 +15,7 @@ use crate::linked::{LINKED, Linked};
 use crate::lists::{self, LISTS, VALUES};
 use crate::modules::MODULES;
 use crate::own::{OBJECTS, Object};
+use crate::personal::PERSONAL;
 use crate::reference::REFERENCE;
 use crate::structure::{FIELDS, Properties, SCHEMAS};
 use crate::{norms, own, reach};
@@ -104,6 +105,7 @@ pub fn take_away(state: &mut SettingsState, whole: &Whole) {
     keep(LINKED, &|row| {
         !table_of_linked(row).is_some_and(|table| whole.has(&table))
     });
+    keep(PERSONAL, &|row| !whole.has(text(row, "table_name")));
     keep(REFERENCE, &|row| !objects.contains(&row["object_id"]));
     keep(SCHEMAS, &|row| !is_gone(row, "id"));
     keep(FIELDS, &|row| !is_gone(row, "schema_id"));

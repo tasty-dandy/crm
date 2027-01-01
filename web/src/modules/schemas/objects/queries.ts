@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
 import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { ModuleActions } from "../../../api/types/ModuleActions.ts";
+import type { PersonalFields } from "../../../api/types/PersonalFields.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
@@ -28,6 +29,16 @@ export function useModuleActions(module: string) {
     // Another answer once the settings are locked or not any more.
     queryKey: [tenant.id, "schemas", "actions", module, tenant.settings_locked],
     queryFn: () => api<ModuleActions>("GET", `/schemas/modules/${module}/actions`),
+  });
+}
+
+/** Which fields tell who someone is, and whether it can be changed, as the server tells it. */
+export function usePersonalFields() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "personal", tenant.settings_locked],
+    queryFn: () => api<PersonalFields>("GET", "/schemas/personal"),
+    placeholderData: keepPreviousData,
   });
 }
 

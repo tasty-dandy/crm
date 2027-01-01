@@ -118,6 +118,19 @@ test.describe("someone is anonymised", () => {
     await page.reload();
     await expect(personal).toHaveValue("false");
     await shot(page, "1-property");
+    // The CRM says it of the name, for good. Of the other fields, whoever arranges them does.
+    await page.getByRole("button", { name: "Nom Texte RGPD", exact: true }).click();
+    await expect(page.getByText("Posé par le module : cette marque ne se retire pas.")).toBeVisible();
+    await expect(personal).toBeHidden();
+    await shot(page, "1-by-module");
+    await page.getByRole("button", { name: "Fonction Texte", exact: true }).click();
+    await expect(personal).toHaveValue("false");
+    await personal.selectOption("Oui");
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Fonction Texte RGPD", exact: true })).toBeVisible();
+    await page.reload();
+    await expect(personal).toHaveValue("true");
+    await shot(page, "1-supplied");
     const awa = await member(company, "Awa", ["contacts.read"]);
     await claire("POST", "/environments/batch/close", { name: "Boutique" });
 

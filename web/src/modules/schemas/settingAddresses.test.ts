@@ -62,6 +62,13 @@ test("the other settings of « Modules » lead to their page", () => {
   );
   expect(at("reference_record", { id: "r", object_id: "1" })).toBe(`${DEAL}/donnees/r`);
   expect(at("norm", { key: "siret" })).toBe("objets/account/normes/siret");
+  expect(at("personal_field", { table_name: "accounts.accounts", key: "industry" })).toBe(
+    "objets/account/tables/accounts.accounts/champs/industry",
+  );
+  // Of what a link holds: drawn in the table that it starts from.
+  expect(at("personal_field", { table_name: "contacts.account_links", key: "job_title" })).toBe(
+    "objets/contact/tables/contacts.contacts/champs/job_title",
+  );
   expect(at("list", { key: "origins" })).toBe("objets/account/tables/origins");
   expect(at("list_value", { list: "origins", id: "v" })).toBe(
     "objets/account/tables/origins/valeurs/v",

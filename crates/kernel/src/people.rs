@@ -16,6 +16,10 @@ use uuid::Uuid;
 use crate::events::FIELDS;
 use crate::{Context, Db, Permission, Result, TenantTx};
 
+/// What tells who a member is: the table, and the field. Their e-mail is in the system
+/// database, and is known here with the rest.
+pub const MEMBER: [(&str, &str); 2] = [("kernel.members", "name"), ("kernel.members", "email")];
+
 /// Someone who is being anonymised, as all that speaks of them is found.
 #[derive(Clone, Debug)]
 pub struct Person {

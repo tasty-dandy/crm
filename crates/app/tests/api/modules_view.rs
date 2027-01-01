@@ -180,6 +180,8 @@ async fn a_program_reads_the_fields_and_the_links_of_an_object(pool: PgPool) {
         (&json!("link"), &json!("accounts"))
     );
 
+    assert_eq!(account["personal"], false);
+
     // A link opens what it leads to.
     let link = line(section(&record, "links"), "Livraison");
     assert_eq!(link["values"]["several"], false);

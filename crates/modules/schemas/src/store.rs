@@ -31,7 +31,7 @@ pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Defini
     }
 }
 
-async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> {
+pub async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> {
     Ok(
         sqlx::query_scalar("SELECT id FROM schemas.schemas WHERE target = $1")
             .bind(target)
@@ -306,7 +306,6 @@ pub async fn add_field(
     business::check_kind(own.as_deref(), input.field_type)?;
     let about_people =
         table.is_some_and(|table| table.people) || business::is_event(own.as_deref());
-    let personal = personal(input.personal, about_people.then_some(true))?;
     check_labels(tx, table, schema_id, &input.labels, None).await?;
     if let Some(own) = own.filter(|_| input.required && !input.confirmed) {
         business::check_filled(tx, &own, None).await?;
@@ -356,7 +355,7 @@ pub async fn add_field(
     .bind(&input.guard)
     .bind(&input.search_guard)
     .bind(input.format)
-    .bind(personal)
+    .bind(input.personal.unwrap_or(about_people))
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -364,14 +363,6 @@ pub async fn add_field(
     modules::check_reach(tx).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
-}
-
-/// What was asked for a field, `or` what it is without that. Refused where nobody can be.
-fn personal(asked: Option<bool>, or: Option<bool>) -> Result<Option<bool>> {
-    match (asked, or) {
-        (Some(_), None) => Err(Error::invalid(Reason::RuleMismatch).on("personal")),
-        (asked, or) => Ok(asked.or(or)),
-    }
 }
 
 /// The key of the list that a field is to have, made now if it is a new one.
@@ -951,7 +942,7 @@ pub async fn update_field(
     .bind(&input.guard)
     .bind(&input.search_guard)
     .bind(format)
-    .bind(personal(input.personal, before.personal)?)
+    .bind(input.personal.unwrap_or(before.personal))
     .fetch_one(tx.conn())
     .await?;
     if !input.multiple {

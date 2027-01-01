@@ -840,7 +840,8 @@ fn values_gone(
     removals
 }
 
-/// Ids of the schemas whose fields may tell who someone is: see [`Field::personal`].
+/// Ids of the schemas whose fields tell who someone is until someone says otherwise: see
+/// [`Field::personal`].
 fn about_people(tables: &'static [Table], state: &SettingsState) -> HashSet<String> {
     let objects = own::objects(tables, state);
     let linked = linked::told(state, &objects).into_iter();
@@ -860,7 +861,7 @@ fn about_people(tables: &'static [Table], state: &SettingsState) -> HashSet<Stri
 }
 
 /// Gives the settings of a former version the form that the migrations 0005,
-/// 0008, 0011, 0013, 0014, 0015, 0016, 0019 and 0020 gave to the tables.
+/// 0008, 0011, 0013, 0014, 0015, 0016, 0019, 0020 and 0021 gave to the tables.
 pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
     wholes::upgrade(state);
     let about_people = about_people(tables, state);
@@ -890,11 +891,12 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
         };
         field.entry("format").or_insert(usual);
         let schema = field["schema_id"].as_str();
-        let personal = match schema.is_some_and(|schema| about_people.contains(schema)) {
-            true => Value::Bool(true),
-            false => Value::Null,
-        };
-        field.entry("personal").or_insert(personal);
+        let usual = schema.is_some_and(|schema| about_people.contains(schema));
+        let personal = field.entry("personal").or_insert(usual.into());
+        // For a while, there was no answer where nobody can be.
+        if personal.is_null() {
+            *personal = false.into();
+        }
     }
     for row in state.get_mut(REFERENCE).into_iter().flatten() {
         if let Some(reference) = row.as_object_mut() {

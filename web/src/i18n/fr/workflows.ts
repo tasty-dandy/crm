@@ -176,6 +176,33 @@ export default {
     last: "Dans tous les autres cas",
   },
 
+  /** Boxes and arrows. */
+  schema: {
+    of: (name: string) => `Schéma du workflow « ${name} »`,
+    help: "Entrée pour régler. Alt et les flèches pour déplacer la case. Les flèches du schéma s'ajoutent depuis le panneau de l'étape.",
+    drag: "Tirez un rond du bord d'une case vers une autre case pour ajouter une flèche.",
+    tidy: "Ranger les cases",
+    does: {
+      enter: (count: number) => `${plural(count, "action", "actions")} en entrant`,
+      during: (count: number) => `${plural(count, "action", "actions")} pendant l'étape`,
+      exit: (count: number) => `${plural(count, "action", "actions")} en sortant`,
+    },
+    alone: "Rien n'y mène",
+    missing: "À corriger",
+    arrow: (from: string, what: string, to: string) => `${from}, ${what}, vers ${to}`,
+    link: (from: string, to: string) => `De « ${from} » à « ${to} »`,
+    cause: "Qu'est-ce qui le provoque ?",
+    there: (what: string) => `Un évènement déjà là : ${what}`,
+    newButton: "Un nouveau bouton",
+    otherEvent: "Un autre évènement",
+    choose: "Choisir l'évènement",
+    submit: "Ajouter la flèche",
+    itself: (step: string) => `${step} (la même étape)`,
+    towards: (step: string) => `Ajouter ce qui peut arriver, vers « ${step} »`,
+  },
+  deleteStepSure: (step: string) => `Supprimer « ${step} » ?`,
+  deleteStepHelp: "Ses réglages sont perdus, et toutes ses flèches disparaissent : celles qui en partent et celles qui y mènent.",
+
   /** A record that stays too long at a step leaves it by itself. */
   expiration: {
     title: "Expiration",

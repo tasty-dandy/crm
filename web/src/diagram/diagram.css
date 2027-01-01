@@ -183,6 +183,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.dg-mark {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+}
+.dg .dg-tied > .dg-mark {
+  color: inherit;
+}
 .dg .react-flow__edge-path {
   stroke: #7f89a3;
   stroke-width: 1.5;
@@ -234,6 +247,7 @@
   padding: 6px 10px;
   font-size: 12px;
 }
+.dg-legend > .dg-sign,
 .dg-legend > .dg-key {
   display: flex;
   align-items: center;

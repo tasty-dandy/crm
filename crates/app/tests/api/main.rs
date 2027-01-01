@@ -61,6 +61,7 @@ mod objects;
 mod oidc;
 mod pages;
 mod people;
+mod personal_fields;
 mod presets;
 mod primary_address;
 mod reference;

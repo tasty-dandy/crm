@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
-import { opened } from "./families.ts";
+import { listed, opened } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -126,6 +126,7 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
   await page.goto(`${recette}/objets/nos-modules/support`);
   const its = await opened(page, "Workflows");
   await its.getByRole("link", { name: "Installation", exact: true }).click(SLOW);
+  await listed(page);
   const closed = page
     .getByRole("list", { name: "Étapes" })
     .getByRole("button", { name: /^Terminée/ });
@@ -173,6 +174,7 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
     definition: { matching: "all", conditions: [known] },
   });
   await page.reload();
+  await listed(page);
   await expect(closed).toContainText("1. Déclencher « Installation terminée »", SLOW);
   await closed.click();
   await gridOf(page).getByRole("button", { name: /Déclencher « Installation terminée »/ }).click();
@@ -246,6 +248,7 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
   await (await opened(page, "Workflows"))
     .getByRole("link", { name: "Remerciement", exact: true })
     .click(SLOW);
+  await listed(page);
   await page
     .getByRole("list", { name: "Étapes" })
     .getByRole("button", { name: /^À remercier/ })

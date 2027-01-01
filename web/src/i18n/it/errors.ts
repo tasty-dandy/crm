@@ -316,6 +316,7 @@ export const reasons: ReasonTexts = {
   list_used: "Un campo usa questo elenco: non si può eliminare.",
   list_has_fields: ({ count }) => objects.listStays(count),
   supplied_by_crm: "Fornito dal CRM: non si può eliminare.",
+  personal_by_module: "Impostato dal modulo: questo contrassegno non si può togliere.",
   of_another_module: links.elsewhere,
   field_has_values: "Alcune schede hanno già un valore: questo campo si archivia, non si elimina.",
   duplicate_value: "Questo valore è già scelto.",
