@@ -402,3 +402,20 @@ test("chaque étape ouvre un onglet de la fiche", async ({ company, page }) => {
   await rail.getByRole("button", { name: "Contact principal" }).click();
   await expect(tabs(page).getByRole("link", { name: "Historique" })).toBeFocused();
 });
+
+test("un bloc qui ne montre rien se choisit quand même d'un clic", async ({ company, page }) => {
+  const claire = await company.admin();
+  const quai = await claire.account("Brasserie du Quai", { status: "customer" });
+  await claire.open(page, `comptes/${quai.id}`);
+  await customize(page);
+  // No workflow is about this record: the block is not on its page.
+  const empty = page
+    .getByText("Vide pour l'instant : ce bloc ne se voit pas sur cette fiche.")
+    .filter({ visible: true });
+  await expect(empty).toHaveCount(1, SLOW);
+  await empty.scrollIntoViewIfNeeded();
+  // Nothing inside answers to a click: the block around does.
+  const box = (await empty.boundingBox())!;
+  await page.mouse.click(box.x + 5, box.y + 5);
+  await expect(subject(page)).toHaveText("Workflows");
+});

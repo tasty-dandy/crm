@@ -43,6 +43,23 @@ export function englishName(
   ];
 }
 
+/**
+ * Where the name of each name in English that is asked for something new is. A translation is never
+ * required: that tells them apart.
+ */
+export const namesAskedIn = (tenant: Languages, properties: Property[]) =>
+  properties.flatMap((property) => {
+    if (property.type !== "text" || !property.required || property.readOnly) return [];
+    const [own] = languagesOf(tenant);
+    if (own === ENGLISH || !property.key.endsWith(`.${ENGLISH}`)) return [];
+    const name = property.key.slice(0, -ENGLISH.length) + own;
+    return properties.some(({ key }) => key === name) ? [{ name, english: property.key }] : [];
+  });
+
+/** Whether a proposal can go there: what someone typed by hand is never replaced. */
+export const canPropose = (english: string, proposed: string | null) =>
+  english.trim() === "" || english === proposed;
+
 /** The key, empty until there is a name in English. */
 export const keyOf = (
   labels: Labels,

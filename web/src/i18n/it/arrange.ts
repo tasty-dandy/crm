@@ -67,6 +67,7 @@ const arrange: Texts["arrange"] = {
   directly: "Direttamente sulla scheda",
   emptySection: "Sezione vuota: non si vede sulla scheda.",
   emptyTab: "Linguetta vuota: non si vede sulla scheda.",
+  nothingToShow: "Vuoto per ora: questo blocco non si vede in questa scheda.",
   nothingHere: "Niente per ora.",
   addSection: "Aggiungere una sezione",
   addWidget: "Aggiungere un widget",

@@ -174,6 +174,7 @@ export default {
   /** Asked when something is created, when the company has another language. */
   englishName: "Nom en anglais",
   englishHelp: "Sert à créer la clé.",
+  englishProposed: "Traduit automatiquement : corrigez-le si besoin. Sert à créer la clé.",
   englishListName: "Nom de la liste en anglais",
   listKey: "Clé de la liste",
   keyHelp: "Créée à partir du nom en anglais. Elle ne changera plus.",

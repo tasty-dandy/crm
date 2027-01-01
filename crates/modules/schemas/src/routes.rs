@@ -4,8 +4,10 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Router};
+use crm_kernel::culture::Language;
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
+use crm_kernel::services::Caller;
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, translation};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -25,6 +27,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/tables/{target}/counts", get(counts))
         .route("/tables/{target}/off_rule/{field}", get(off_rule))
         .route("/used", get(used_fields))
+        .route("/english", post(english))
         .nest("/lists", lists::own_routes())
         .nest("/norms", norms::routes())
         .nest("/modules", modules::routes())
@@ -54,6 +57,34 @@ async fn find(tx: &mut TenantTx, tables: &'static [Table], target: &str) -> Resu
     let tables = own::tables(tx, tables).await?;
     let table = tables.into_iter().find(|table| table.target == target);
     table.ok_or(Error::NotFound)
+}
+
+/// A name that someone is giving to a part of a module.
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+struct NameToTranslate {
+    name: String,
+    language: Language,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct ProposedName {
+    /// In English. `None` if the CRM has no service for that.
+    name: Option<String>,
+}
+
+/// Proposes the name in English of something new, from the one in another language.
+async fn english(
+    State(db): State<Db>,
+    Extension(caller): Extension<Caller>,
+    ctx: Context,
+    Json(NameToTranslate { name, language }): Json<NameToTranslate>,
+) -> Result<Json<ProposedName>> {
+    ctx.require(WRITE)?;
+    let name = translation::to_english(&db, &ctx, &caller, language, name).await?;
+    Ok(Json(ProposedName { name }))
 }
 
 /// Returns the schema of a table, creating it the first time.

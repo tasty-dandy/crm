@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { Language } from "../../../api/types/Language.ts";
@@ -19,7 +19,8 @@ import {
 } from "../../../property-grid/index.ts";
 import { missingIn } from "./missing.ts";
 import { Button, Dialog, ErrorNote, LOCK_NOTE } from "../../../ui/controls.tsx";
-import { englishName, otherLanguages } from "./naming.ts";
+import { useEnglishName } from "./english.ts";
+import { englishName, namesAskedIn, otherLanguages } from "./naming.ts";
 import { isOwn } from "./ownLists.ts";
 
 type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice" | "startsAt"> & {
@@ -39,6 +40,16 @@ type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice" | "startsAt">
 export function Grid({ making, lock, warning, done, onSubmit, errors, ...props }: Props) {
   /** The subject that someone tried to save with something missing. */
   const [asked, setAsked] = useState<string>();
+  /** The names in English that were proposed, by key. */
+  const [proposed, setProposed] = useState<Record<string, boolean>>({});
+  const { tenant } = useTenant();
+  const { subject, values, onChange } = props;
+  const names = onChange ? namesAskedIn(tenant, props.properties) : [];
+  const properties = props.properties.map((one) =>
+    proposed[one.key] && names.some(({ english }) => english === one.key)
+      ? { ...one, help: t.objects.englishProposed }
+      : one,
+  );
   const first =
     making && props.properties.find((one) => one.type === "text" && !one.readOnly);
   const missing = making ? missingIn(props.properties, props.values) : [];
@@ -55,9 +66,10 @@ export function Grid({ making, lock, warning, done, onSubmit, errors, ...props }
       </span>
     ),
   ].filter(Boolean);
-  return (
+  const grid = (
     <PropertyGrid
       {...props}
+      properties={properties}
       {...(first && { startsAt: first.key })}
       errors={{ ...errors, ...told }}
       {...(onSubmit && {
@@ -77,6 +89,40 @@ export function Grid({ making, lock, warning, done, onSubmit, errors, ...props }
       locale={culture}
     />
   );
+  return (
+    <>
+      {names.map(({ name, english }) => (
+        <Proposal
+          key={`${subject} ${english}`}
+          language={languagesOf(tenant)[0]}
+          name={String(values[name] ?? "")}
+          english={String(values[english] ?? "")}
+          onPropose={(value) => onChange?.(english, value)}
+          onProposed={(is) => setProposed((before) => ({ ...before, [english]: is }))}
+        />
+      ))}
+      {grid}
+    </>
+  );
+}
+
+/** Fills in a name in English while the other one is typed. Shows nothing itself. */
+function Proposal({
+  onPropose,
+  onProposed,
+  ...names
+}: {
+  language: Language;
+  name: string;
+  english: string;
+  onPropose: (english: string) => void;
+  /** Whether the one there was proposed, each time that it changes. */
+  onProposed: (is: boolean) => void;
+}) {
+  const is = useEnglishName(names, true, onPropose);
+  const tell = useEffectEvent(onProposed);
+  useEffect(() => tell(is), [is]);
+  return null;
 }
 
 /** Why the fields cannot be changed, if they cannot. */

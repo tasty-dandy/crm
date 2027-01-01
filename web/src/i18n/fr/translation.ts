@@ -1,0 +1,20 @@
+/** The names proposed in English, for the whole CRM. */
+export default {
+  title: "Traduction",
+  intro: "Quand quelqu'un crée un module, un objet, un champ ou une page, le CRM propose son nom en anglais. DeepL le traduit.",
+  sent: "Seuls ces noms partent chez DeepL, jamais le contenu des fiches.",
+  off: "Aucune clé : les noms en anglais se tapent à la main.",
+  on: "La traduction est active.",
+  since: (when: string) => `Clé donnée : ${when}`,
+  used: (used: string, limit: string) => `${used} caractères utilisés sur ${limit} pour cette période.`,
+  full: "Le quota de DeepL est épuisé : d'ici la prochaine période, les noms se tapent à la main.",
+  failing: "La traduction ne marche pas en ce moment.",
+  key: "Clé DeepL",
+  newKey: "Nouvelle clé DeepL",
+  keyHelp: "Dans votre compte DeepL, page « Clés API ». Le CRM l'essaie, la chiffre, puis ne la montre plus.",
+  save: "Enregistrer la clé",
+  saved: "Clé enregistrée.",
+  remove: "Retirer la clé",
+  removeTitle: "Retirer la clé DeepL ?",
+  removeHelp: "Les noms en anglais se taperont à la main, dans toutes les entreprises.",
+};

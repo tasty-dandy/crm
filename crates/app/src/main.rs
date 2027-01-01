@@ -7,6 +7,7 @@ use axum::http::HeaderName;
 use clap::{Parser, Subcommand};
 use crm_kernel::auth::{self, Oidc, OidcConfig};
 use crm_kernel::culture::Culture;
+use crm_kernel::services::Url;
 use crm_kernel::{Db, SecretKey};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -37,6 +38,9 @@ enum Command {
         /// Autorise les services de connexion situés sur le réseau interne
         #[arg(long, env = "CRM_OIDC_ALLOW_PRIVATE_NETWORK")]
         oidc_allow_private_network: bool,
+        /// Adresse qui remplace celle de DeepL, pour les essais
+        #[arg(long, env = "CRM_TRANSLATION_URL")]
+        translation_url: Option<Url>,
         /// En-tête où le proxy placé devant le CRM écrit l'adresse du visiteur,
         /// par exemple CF-Connecting-IP. À ne régler que derrière un proxy
         #[arg(long, env = "CRM_CLIENT_ADDRESS_HEADER")]
@@ -122,6 +126,7 @@ async fn main() -> anyhow::Result<()> {
             listen,
             public_url,
             oidc_allow_private_network,
+            translation_url,
             client_address_header,
             backups: _,
             connections: _,
@@ -134,6 +139,10 @@ async fn main() -> anyhow::Result<()> {
                 })
                 .context("configuration OpenID Connect invalide")?,
                 None => Oidc::disabled(),
+            };
+            let oidc = match translation_url {
+                Some(url) => oidc.translating_at(url),
+                None => oidc,
             };
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
