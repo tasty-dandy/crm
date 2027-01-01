@@ -116,7 +116,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 const byName = (items: FamilyItem[]) =>
   items.toSorted((a, b) => a.label.localeCompare(b.label, culture));
 
-/** The lists of values that the tenant made. They come from its fields: nothing makes one here. */
+/** The lists of values that the tenant made. A field makes its own, and so does the diagram. */
 function ItsLists({
   scope,
   module,

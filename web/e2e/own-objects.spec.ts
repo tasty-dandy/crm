@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, act, adding } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { customize, saved } from "./screens.ts";
@@ -78,13 +78,13 @@ test("an object made in a module is used at once like an account", async ({ brow
   // Nothing goes in the menu by itself: its records are opened from here.
   await expect(menu(page).getByRole("link", { name: "Comptes", exact: true })).toBeVisible();
   await expect(menu(page).getByRole("link", { name: "Opportunités", exact: true })).toHaveCount(0);
-  await expect(gridOf(page).getByRole("link", { name: "Voir les fiches", exact: true })).toHaveAttribute(
-    "href",
-    /\/fiches\/sales\/deal$/,
-  );
+  await act(page, "Voir les fiches");
+  await expect(page).toHaveURL(/\/fiches\/sales\/deal$/, SLOW);
+  await page.goBack();
+  await shows(page, "Opportunités");
 
   // Its fields: only the lists of its module, until it needs another one.
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await shows(page, "Nouveau champ");
   await typed(page, "Type").selectOption("Liste de valeurs");
   const lists = typed(page, "Liste").getByRole("option");
@@ -98,7 +98,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   await its(page).getByRole("link", { name: "Opportunité", exact: true }).click();
   await shows(page, "Opportunités");
   await typed(page, "Au pluriel").fill("Affaires");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await expect(gridOf(page).getByText("deal", { exact: true })).toBeVisible();
 
@@ -171,10 +171,9 @@ test("an object made in a module is used at once like an account", async ({ brow
   await page.goto(list);
   await page.getByRole("link", { name: "Refonte du site", exact: true }).click();
   await customize(page);
-  await page.getByRole("button", { name: "Régler « Section sans nom »" }).first().click();
-  await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("list", { name: "Ventes" })).toContainText("Budget");
-  await gridOf(page).getByRole("button", { name: /^Budget/ }).click();
+  const offered = await adding(page);
+  await expect(offered).toContainText("Ventes");
+  await offered.getByRole("menuitem", { name: /^Budget/ }).click();
   await saved(page);
   const budget = page.locator(".widget", { hasText: "Budget" });
   await expect(budget).toContainText("12 000", SLOW);

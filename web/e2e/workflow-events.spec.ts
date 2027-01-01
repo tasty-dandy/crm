@@ -137,7 +137,7 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
   await expect(filled).toContainText("À régler avant d'enregistrer : Client.");
   // The record that it leaves from is not a choice.
   await expect(filled.getByRole("group", { name: "Compte", exact: true })).toHaveCount(0);
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const client = filled.getByRole("group", { name: "Client", exact: true });
   await expect(client).toContainText("À remplir.");
   await client.getByLabel("D'où vient sa valeur").selectOption("Copiée d'une fiche");
@@ -151,7 +151,7 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
   // Nobody hears it: this is said, and refuses nothing.
   const effect = region(page, "Ce que l'action déclenche");
   await expect(effect).toContainText(UNHEARD);
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await shot(page, "1-nobody-hears");
 

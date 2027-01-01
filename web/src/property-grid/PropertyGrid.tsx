@@ -18,6 +18,7 @@ export function PropertyGrid({
   onSubmit,
   startsAt,
   form,
+  actions,
   footer,
   texts,
   locale,
@@ -60,10 +61,13 @@ export function PropertyGrid({
   const content = (
     <>
       <header className="pg-header">
-        {kind && <p className="pg-kind">{kind}</p>}
-        <h2 id={id} className="pg-title" ref={heading} tabIndex={-1}>
-          {title}
-        </h2>
+        <div className="pg-heading">
+          {kind && <p className="pg-kind">{kind}</p>}
+          <h2 id={id} className="pg-title" ref={heading} tabIndex={-1}>
+            {title}
+          </h2>
+        </div>
+        {actions}
       </header>
       {about && <div className="pg-notice pg-state">{about}</div>}
       {/* Always there: a screen reader only tells what changes inside. */}

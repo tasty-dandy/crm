@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, adding } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -58,13 +58,9 @@ test("the first widget of a module is made from its page", async ({ browser }) =
 
   // Nobody made one yet: only the list of the records is there.
   await page.locator(".arrange-add").click();
-  await button(page, "Widget").click();
-  await shows(page, "Ajouter un widget");
-  await expect(gridOf(page).locator(".arrange-cards button")).toHaveCount(1);
-  await expect(
-    gridOf(page).getByRole("button", { name: /^La liste « Opportunités »/ }),
-  ).toBeVisible();
-  await button(page, "Nouveau widget").click();
+  const offered = (await adding(page)).getByRole("menuitem");
+  await expect(offered).toHaveText(["Section", /^La liste «\sOpportunités\s»/, "Nouveau widget"]);
+  await offered.last().click();
   await expect(page.getByRole("radio", { name: "Chiffre", exact: true })).toBeVisible(SLOW);
   // Whoever builds it stays in the module of the page.
   const module = page.getByLabel("Module", { exact: true });

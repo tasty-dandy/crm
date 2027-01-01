@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Grant } from "../api/types/Grant.ts";
 import type { ScreenModule } from "./module.ts";
-import { rightsOf, summaryOf, usefulScopes, withPermission, withScope } from "./roles.ts";
+import { labelsOf, rightsAmong, rightsOf, summaryOf, usefulScopes, withPermission, withScope } from "./roles.ts";
 
 const grants: Grant[] = [
   { name: "schemas.write", needs: null, scoped: false },
@@ -54,4 +54,16 @@ test("a role can limit which records are seen", () => {
   expect(withScope(scopes, "accounts.read", null)).toEqual({});
   expect(usefulScopes(scopes, permissions)).toEqual(scopes);
   expect(usefulScopes(scopes, ["cases.read"])).toEqual({});
+});
+
+test("an access profile only shows what the person may do", () => {
+  const mine = rightsAmong(rights, ["accounts.read", "accounts.write"]);
+  expect(mine.records.map(({ name }) => name)).toEqual(["Comptes"]);
+  expect(mine.others).toEqual([]);
+  // The cell of what they may not do is still known, to say why it is empty.
+  expect(mine.records[0]!.grants.archive).toBe("accounts.archive");
+  expect(labelsOf(["schemas.write", "accounts.archive"], rights)).toEqual([
+    "Comptes : archiver",
+    "Personnaliser les propriétés des fiches",
+  ]);
 });

@@ -16,7 +16,7 @@ import { nameOf } from "./Canvas.tsx";
 import { sorted, useEditor } from "./editor.ts";
 import {
   choices,
-  Moves,
+  Actions,
   moveInto,
   Others,
   resize,
@@ -137,12 +137,8 @@ export function SuppliedGrid({ supplied, found }: { supplied: Supplied; found: F
       }}
       errors={placed}
       onChange={onChange}
-      footer={
-        <>
-          <Others texts={others} />
-          <Moves of={key} />
-        </>
-      }
+      actions={<Actions of={key} />}
+      footer={others.length > 0 && <Others texts={others} />}
     />
   );
 }

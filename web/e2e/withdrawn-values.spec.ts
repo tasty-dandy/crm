@@ -56,7 +56,7 @@ test("a value is withdrawn, then put back", async ({ page, company }) => {
   );
   // Nothing is done until then.
   await button(dialog, "Annuler").click();
-  await expect(button(grid, "Enregistré")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enregistré", exact: true })).toBeVisible();
   await button(grid, "Retirer").click();
   await button(dialog, "Retirer").click();
   await expect(grid.getByText("« Annuaire » est retirée.")).toBeVisible();
@@ -203,6 +203,7 @@ test("a withdrawn value is put back rather than made again", async ({ page, comp
   await expect(
     grid.getByText("« Annuaire » est de nouveau proposée dans les fiches."),
   ).toBeVisible();
+  await button(grid, "Fermer").click();
   await expect(grid.getByRole("listitem")).toHaveCount(3);
   expect(await valueOf(admin, "annuaire")).toMatchObject({ id, archived_at: null });
 });

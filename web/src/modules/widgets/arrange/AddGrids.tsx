@@ -6,9 +6,8 @@ import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
-import { Icon } from "../../../ui/Icon.tsx";
+import type { MenuItem } from "../../../ui/Menu.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
-import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { blockOf } from "../blocks.ts";
 import { showsOne } from "../definition.ts";
 import { DataTree } from "../tree/DataTree.tsx";
@@ -17,6 +16,7 @@ import {
   byName,
   type Choice,
   componentOf,
+  type Editor,
   homeOf,
   listedOn,
   objectOf,
@@ -28,104 +28,17 @@ import {
   textsOf,
   useEditor,
 } from "./editor.ts";
-import { nameOf } from "./Canvas.tsx";
+import { type Adding, nameOf } from "./Canvas.tsx";
 import type { Draft } from "./draft.ts";
 import { type Arrangement, useRecordCount } from "./queries.ts";
-import { edit, find, freeKey, insert } from "./sections.ts";
+import { canAddSection, edit, find, freeKey, insert } from "./sections.ts";
 import { type Refusal, refusedOn, waysTo } from "./ways.ts";
 
-type FormPanel = Extract<Panel, { type: "form" }>;
+type RefusedPanel = Extract<Panel, { type: "refused" }>;
 
-/** The widgets that can go on this screen, by module. */
-export function FormGrid({ panel }: { panel: FormPanel }) {
-  const editor = useEditor();
+/** What the « + » of a section offers: another section, then the widgets by module, and the rest. */
+export function addingTo(editor: Editor, container: string): Adding {
   const { data, draft } = editor;
-  const { container } = panel;
-  const section = nameOf(find(draft.sections, container)!.element, editor);
-  const card = (value: Choice, name: string, detail?: string) => (
-    <li key={JSON.stringify(value)}>
-      <button type="button" onClick={() => add(value)}>
-        <span>
-          <strong>{name}</strong> {detail && <small>{detail}</small>}
-        </span>
-      </button>
-    </li>
-  );
-  const known = data.widgets
-    .filter((widget) => waysTo(data, widget).length > 0)
-    .toSorted((a, b) => byName(named(a.labels), named(b.labels)));
-  const listed = listedOn(data);
-  const supplied = data.screen.supplied.filter(({ key }) => draft.removed.includes(key));
-  const blocks = [
-    ...[
-      ...data.structure.blocks.map(({ key, names }) => ({ key, label: ownName(names) })),
-      ...data.modules
-        .map(({ key, labels }) => ({ key, label: named(labels) }))
-        .toSorted((a, b) => byName(a.label, b.label)),
-    ].map(({ key, label }) => ({
-      key,
-      label,
-      cards: [
-        // There from the start: nobody has to make them.
-        ...listed
-          .filter(({ object }) => blockOf(data.structure, object) === key)
-          .map(({ object, names }) =>
-            card({ list: object }, t.pages.listOf(named(names)), t.pages.listDetail),
-          ),
-        ...known
-          .filter(({ object }) => blockOf(data.structure, object) === key)
-          .map(({ key: widget, labels, component }) =>
-            card({ widget }, named(labels), named(componentOf(data, component).names)),
-          ),
-      ],
-    })),
-    {
-      key: "supplied",
-      label: t.arrange.supplied,
-      cards: supplied.map(({ key, names }) => card({ supplied: key }, named(names))),
-    },
-  ].filter(({ cards }) => cards.length > 0);
-  const none = blocks.length === 0;
-  const refused = refusedOn(data).toSorted((a, b) =>
-    byName(named(a.widget.labels), named(b.widget.labels)),
-  );
-  const REFUSED = { key: "refused", label: textsOf(data).refused };
-  /** Whose records it shows is only told of a widget. */
-  const own = data.screen.module !== null && !none;
-  const WHICH = { key: "which", label: t.arrange.data };
-  const properties = blocks.map(
-    ({ key, label, cards }): Property => ({
-      key,
-      label,
-      group: key,
-      type: "custom",
-      render: ({ "aria-labelledby": labelled }) => (
-        <ul className="wide arrange-cards known" aria-labelledby={labelled}>
-          {cards}
-        </ul>
-      ),
-    }),
-  );
-  if (own) {
-    properties.push({ ...READ_ONLY, ...WHICH, label: t.pages.which, group: WHICH.key });
-  }
-  if (refused.length > 0) {
-    properties.push({
-      ...REFUSED,
-      group: REFUSED.key,
-      type: "custom",
-      render: ({ "aria-labelledby": labelled }) => (
-        <ul className="wide arrange-refused" aria-labelledby={labelled}>
-          {refused.map(({ widget, refusal }) => (
-            <li key={widget.key}>
-              <strong>{named(widget.labels)}</strong>
-              <small>{reasonOf(data, widget, refusal)}</small>
-            </li>
-          ))}
-        </ul>
-      ),
-    });
-  }
   const add = (choice: Choice) => {
     const placed =
       "supplied" in choice
@@ -138,28 +51,120 @@ export function FormGrid({ panel }: { panel: FormPanel }) {
     editor.setDraft(placed.draft);
     editor.select(placed.key);
   };
+  const item = (value: Choice, group: string, label: string, detail?: string): MenuItem => ({
+    key: JSON.stringify(value),
+    group,
+    label,
+    ...(detail && { detail }),
+    onSelect: () => add(value),
+  });
+  const known = data.widgets
+    .filter((widget) => waysTo(data, widget).length > 0)
+    .toSorted((a, b) => byName(named(a.labels), named(b.labels)));
+  const listed = listedOn(data);
+  const widgets = [
+    ...data.structure.blocks.map(({ key, names }) => ({ key, label: ownName(names) })),
+    ...data.modules
+      .map(({ key, labels }) => ({ key, label: named(labels) }))
+      .toSorted((a, b) => byName(a.label, b.label)),
+  ].flatMap(({ key, label }) => [
+    // There from the start: nobody has to make them.
+    ...listed
+      .filter(({ object }) => blockOf(data.structure, object) === key)
+      .map(({ object, names }) =>
+        item({ list: object }, label, t.pages.listOf(named(names)), t.pages.listDetail),
+      ),
+    ...known
+      .filter(({ object }) => blockOf(data.structure, object) === key)
+      .map(({ key: widget, labels, component }) =>
+        item({ widget }, label, named(labels), named(componentOf(data, component).names)),
+      ),
+  ]);
+  const supplied = data.screen.supplied
+    .filter(({ key }) => draft.removed.includes(key))
+    .map(({ key, names }) => item({ supplied: key }, t.arrange.supplied, named(names)));
+  const offered = [...widgets, ...supplied];
+  const refused = refusedOn(data).length;
+  return {
+    title: t.arrange.addTo(nameIn(editor, container)),
+    items: [
+      ...(canAddSection(draft.sections, container)
+        ? [
+            {
+              key: "section",
+              label: t.arrange.section,
+              onSelect: () => editor.addSection(container),
+            },
+          ]
+        : []),
+      ...offered,
+      {
+        key: "new",
+        label: t.building.create,
+        apart: true,
+        onSelect: () => editor.toNewWidget(container, nameIn(editor, container)),
+      },
+      ...(pagesFrom(data).length > 0
+        ? [
+            {
+              key: "link",
+              label: t.pages.linkTo,
+              onSelect: () => editor.setPanel({ type: "link", container, page: null }),
+            },
+          ]
+        : []),
+      ...(refused > 0
+        ? [
+            {
+              key: "refused",
+              label: textsOf(data).refused,
+              detail: `(${refused})`,
+              onSelect: () => editor.setPanel({ type: "refused", container }),
+            },
+          ]
+        : []),
+    ],
+    note: offered.length === 0 ? textsOf(data).noneSet : undefined,
+  };
+}
+
+const nameIn = (editor: Editor, key: string) =>
+  nameOf(find(editor.draft.sections, key)!.element, editor);
+
+/** The widgets that cannot go on this screen, each with what keeps it away. */
+export function RefusedGrid({ panel }: { panel: RefusedPanel }) {
+  const editor = useEditor();
+  const { data } = editor;
+  const label = textsOf(data).refused;
+  const refused = refusedOn(data).toSorted((a, b) =>
+    byName(named(a.widget.labels), named(b.widget.labels)),
+  );
   return (
     <Grid
-      subject="form"
-      kind={t.arrange.addTo(section)}
+      subject="refused"
+      kind={t.arrange.addTo(nameIn(editor, panel.container))}
       title={t.arrange.addWidget}
-      groups={[
-        ...(none
-          ? [{ key: "none", label: t.building.itsWidgets, help: textsOf(data).noneSet }]
-          : blocks),
-        ...(own ? [WHICH] : []),
-        ...(refused.length > 0 ? [REFUSED] : []),
+      groups={[{ key: "refused", label }]}
+      properties={[
+        {
+          key: "refused",
+          label,
+          group: "refused",
+          type: "custom",
+          render: ({ "aria-labelledby": labelled }) => (
+            <ul className="wide arrange-refused" aria-labelledby={labelled}>
+              {refused.map(({ widget, refusal }) => (
+                <li key={widget.key}>
+                  <strong>{named(widget.labels)}</strong>
+                  <small>{reasonOf(data, widget, refusal)}</small>
+                </li>
+              ))}
+            </ul>
+          ),
+        },
       ]}
-      properties={properties}
-      values={{ which: t.pages.everyRecord }}
-      footer={
-        <>
-          <Button onClick={() => editor.toNewWidget(container, section)}>
-            <Icon name="plus" size={18} /> {t.building.create}
-          </Button>
-          <Button onClick={() => editor.select(container)}>{t.common.cancel}</Button>
-        </>
-      }
+      values={{}}
+      footer={<Button onClick={() => editor.select(panel.container)}>{t.common.close}</Button>}
     />
   );
 }

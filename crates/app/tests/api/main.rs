@@ -1,5 +1,6 @@
 //! End-to-end tests of the HTTP API, each on its own temporary database.
 
+mod access_profiles;
 mod accounts;
 mod address_types;
 mod automation_runs;

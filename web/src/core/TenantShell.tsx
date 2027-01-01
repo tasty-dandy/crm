@@ -7,6 +7,7 @@ import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { EntryBlocked, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
+import { API_ACCESS_PAGE, opensApiAccess } from "./apiAccess.ts";
 import { Entrance } from "./Entrance.tsx";
 import { MainMenu } from "./MainMenu.tsx";
 import { type Branch, branches, inOrder } from "./menu.ts";
@@ -23,6 +24,7 @@ import { t } from "../i18n/index.ts";
 import { browserCulture, cultureIn } from "./culture.ts";
 import { LanguageChoice } from "./LanguageChoice.tsx";
 import { WithCulture } from "./WithCulture.tsx";
+import { WithSavePlace } from "../ui/Saving.tsx";
 
 /** Between two looks at the rights, and at the space left. */
 const LOOK = 60_000;
@@ -115,7 +117,7 @@ function Shell({ modules }: { modules: ScreenModule[] }) {
 }
 
 function Frame({ modules }: { modules: ScreenModule[] }) {
-  const { tenant, user, production } = useTenant();
+  const { tenant, user, production, can, path } = useTenant();
   const known = useModules(modules);
   return (
     <div className="shell">
@@ -159,19 +161,26 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           <Avatar name={user.name} size="medium" />
           <span className="lines">
             <strong>{user.name}</strong>
+            {opensApiAccess(can) && (
+              <NavLink className="link" to={path(API_ACCESS_PAGE)}>
+                {t.access.title}
+              </NavLink>
+            )}
             <SignOutButton />
           </span>
         </div>
       </MainMenu>
       <main>
-        <CopyBand />
-        <AfterUpdate />
-        <TenantSpaceNote />
-        <EntryBlocked value={tenant.space?.level === "blocked"}>
-          <Modules value={known}>
-            <Outlet />
-          </Modules>
-        </EntryBlocked>
+        <WithSavePlace>
+          <CopyBand />
+          <AfterUpdate />
+          <TenantSpaceNote />
+          <EntryBlocked value={tenant.space?.level === "blocked"}>
+            <Modules value={known}>
+              <Outlet />
+            </Modules>
+          </EntryBlocked>
+        </WithSavePlace>
       </main>
     </div>
   );

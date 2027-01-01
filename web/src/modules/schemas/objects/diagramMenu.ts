@@ -9,7 +9,7 @@ import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import { ownObjectName, ownTableName } from "../keys.ts";
 import { useLinkedTables, useOwnModules, useOwnObjects, useSchemaChange } from "../queries.ts";
-import { useFieldLock } from "./Grid.tsx";
+import { useFieldLock, useListLocks } from "./Grid.tsx";
 import { useElsewhere } from "./ListGrid.tsx";
 import { addedField, isElsewhere, listUsers, nativeFields, tableOf } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
@@ -26,7 +26,11 @@ export function useDiagramMenu(used: string[]) {
   const objects = useOwnObjects().data;
   const linked = useLinkedTables().data;
   const fieldLock = useFieldLock();
-  const listLock = useElsewhere() ? t.objects.changeInCopy : fieldLock;
+  const elsewhere = useElsewhere();
+  const listLocks = useListLocks();
+  /** Whether it is one of the tenant, or of the CRM. */
+  const listLockOf = (own: boolean) =>
+    elsewhere ? t.objects.changeInCopy : own ? listLocks.own : listLocks.native;
   const moduleLock = useModuleLock();
   const { main } = scope;
 
@@ -49,23 +53,31 @@ export function useDiagramMenu(used: string[]) {
 
   function ofBackground(): DiagramMenu {
     const title = t.objects.menu.background;
-    if (moduleLock) return { title, items: [], note: moduleLock.why };
     const items: MenuItem[] = [];
-    if (modules?.some(({ key }) => key === main.block)) {
+    if (!moduleLock && modules?.some(({ key }) => key === main.block)) {
       items.push({
         key: "table",
         label: t.objects.menu.addTable,
         onSelect: () => void navigate(path(pathToNewObject(main.block))),
       });
     }
-    if (main.kind === "object" && main.target) {
+    if (!moduleLock && main.kind === "object" && main.target) {
       items.push({
         key: "linked",
         label: t.linked.addTable,
         onSelect: () => open({ kind: "newTable" }),
       });
     }
-    return { title, items, ...(items.length === 0 && { note: t.objects.menu.supplied }) };
+    // Whoever changes the fields makes their lists.
+    const listLock = listLockOf(true);
+    if (!listLock) {
+      items.push({
+        key: "list",
+        label: t.objects.menu.addList,
+        onSelect: () => open({ kind: "newList" }),
+      });
+    }
+    return { title, items, ...(items.length === 0 && { note: moduleLock?.why ?? listLock }) };
   }
 
   function ofTable(key: string): DiagramMenu {
@@ -89,6 +101,28 @@ export function useDiagramMenu(used: string[]) {
       const { list: address } = lookOf(table.object, screens);
       if (address) records.push(see(address));
     }
+    const adds: MenuItem[] = [];
+    if (table.target && !isElsewhere(scope, table) && !fieldLock) {
+      adds.push({
+        key: "field",
+        label: t.objects.addField,
+        onSelect: () => open({ kind: "newField", table: key, group: null }),
+      });
+    }
+    if (key === main.key && main.kind === "object" && main.target && !moduleLock) {
+      adds.push({
+        key: "linked",
+        label: t.linked.addTable,
+        onSelect: () => open({ kind: "newTable" }),
+      });
+    }
+    if (table.kind === "list" && !listLockOf(Boolean(list))) {
+      adds.push({
+        key: "values",
+        label: t.objects.menu.addValues,
+        onSelect: () => open({ kind: "newValue", table: key, parent: null }),
+      });
+    }
     const rest: { items?: MenuItem[]; note?: ReactNode } = isElsewhere(scope, table)
       ? { note: t.links.elsewhere }
       : object || link
@@ -96,9 +130,9 @@ export function useDiagramMenu(used: string[]) {
         : list
           ? listUsers(scope, key).length > 0
             ? { note: t.objects.listStays(listUsers(scope, key).length) }
-            : removable(place, listLock)
+            : removable(place, listLockOf(true))
           : { note: t.objects.menu.supplied };
-    return { title, ...rest, items: [...records, ...(rest.items ?? [])] };
+    return { title, ...rest, items: [...records, ...adds, ...(rest.items ?? [])] };
   }
 
   function ofField(key: string, id: string): DiagramMenu {

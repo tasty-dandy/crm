@@ -15,7 +15,10 @@ export const PERMISSIONS = [
   "accounts.archive",
   "contacts.read",
   "contacts.write",
-  "contacts.archive"
+  "contacts.archive",
+  "api.connect_agent",
+  "api.create_key",
+  "api.manage_connections"
 ] as const;
 
 /** What the CRM adds to each message received. */

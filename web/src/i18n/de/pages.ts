@@ -65,8 +65,6 @@ const pages: Texts["pages"] = {
   seenByHelp: "Jeder sieht dort nur die Einträge, auf die er Zugriff hat.",
   administrator: "Er sieht alle Seiten.",
   member: "Diese Rolle ändert sich nie.",
-  which: "Welche",
-  everyRecord: "Alle: Diese Seite geht nicht von einem Eintrag aus.",
   empty: "Diese Seite ist leer.",
   nothingForYou: "Sie haben auf keine der Daten dieser Seite Zugriff.",
   elsewhere:

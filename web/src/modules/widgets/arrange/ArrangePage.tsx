@@ -24,6 +24,7 @@ import {
   SaveButton,
   usePageTitle,
   useUnsavedChanges,
+  SavingButton,
 } from "../../../ui/controls.tsx";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { Layout } from "../../schemas/objects/Layout.tsx";
@@ -39,7 +40,7 @@ import { type Made, newWidgetPath, widgetPath } from "../roundTrip.ts";
 import { openedFrom } from "../../../core/addresses.ts";
 import { useOrigin } from "../../../core/origin.ts";
 import { addressWith, forget, keep, kept, RESUMED } from "../../../core/stash.ts";
-import { AddLinkGrid, FormGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
+import { AddLinkGrid, addingTo, RefusedGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
 import { Canvas, nameOf } from "./Canvas.tsx";
 import {
   type Draft,
@@ -659,9 +660,9 @@ export function Arranging({
               {stays ? (
                 <SaveButton changed={changed} busy={save.isPending} onClick={send} />
               ) : (
-                <Button primary writes busy={save.isPending} onClick={send}>
+                <SavingButton busy={save.isPending} onClick={send}>
                   {t.common.save}
-                </Button>
+                </SavingButton>
               )}
             </div>
           </div>
@@ -689,7 +690,7 @@ export function Arranging({
                   {...editor}
                   supplied={supplied}
                   selected={selected}
-                  addWidget={(container) => setPanel({ type: "form", container })}
+                  addingTo={(container) => addingTo(editor, container)}
                   tabs={tabs}
                   openTab={(section, tab) => setTabs({ ...tabs, [section]: tab })}
                 />
@@ -760,7 +761,7 @@ function Panels({
 }) {
   const editor = useContext(EditorContext)!;
   const { panel, draft } = editor;
-  if (panel.type === "form") return <FormGrid panel={panel} />;
+  if (panel.type === "refused") return <RefusedGrid panel={panel} />;
   if (panel.type === "link") return <AddLinkGrid panel={panel} />;
   if (panel.type === "path") return <PathGrid key={panel.key} panel={panel} />;
   const found = find(draft.sections, panel.key);

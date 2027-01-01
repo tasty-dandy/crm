@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, act } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -56,7 +56,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   // Someone forgot what the module needs: only its own object is offered.
   await page.goto(`${recette}/objets/m_sales%3Aopportunity`);
   await shows(page, "Opportunités");
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await shows(page, "Nouveau champ");
   await nameIt(page, "Compte", "Account");
   await typed(page, "Type").selectOption("Lien vers un objet");
@@ -72,7 +72,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   await expect(typed(page, "Type")).toHaveValue("link");
   await button(page, "Choisir les modules nécessaires").click();
   await gridOf(page).getByRole("checkbox", { name: "Module de base", exact: true }).check();
-  await button(page, "Enregistrer et revenir au champ").click();
+  await page.getByRole("button", { name: "Enregistrer et revenir au champ", exact: true }).click();
   await shows(page, "Nouveau champ");
   await expect(gridOf(page).getByText("Les modules nécessaires sont enregistrés.")).toBeVisible();
   await expect(typed(page, "Nom en anglais")).toHaveValue("Account");
@@ -104,14 +104,14 @@ test("a field of an object leads to the records of another one", async ({ browse
   await expect(gridOf(page).getByText("Cet objet vient d'un autre module")).toBeVisible();
   await expect(button(page, "Ajouter un champ")).toHaveCount(0);
   await gridOf(page).getByRole("link", { name: "Ouvrir Comptes" }).click();
-  await expect(button(page, "Ajouter un champ")).toBeVisible(SLOW);
+  await expect(button(page, "Actions")).toBeVisible(SLOW);
   // There is something to save only once it is changed, and until it is saved.
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Parrain", "Sponsor");
   await button(page, "Créer le champ").click();
   await expect(gridOf(page).getByText("Le champ « Parrain » est créé.")).toBeVisible(SLOW);
-  const save = button(page, "Enregistrer");
-  const saved = button(page, "Enregistré");
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
+  const saved = page.getByRole("button", { name: "Enregistré", exact: true });
   await expect(saved).toBeDisabled();
   await typed(page, "Type").selectOption("Lien vers un objet");
   // Chosen in the list after all: nothing waits for the diagram any more.
@@ -127,7 +127,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   await page.getByRole("button", { name: "Supprimer le champ" }).click();
   await expect(gridOf(page).getByText("Le champ « Parrain » est supprimé.")).toBeVisible(SLOW);
   // The objects of the base module only lead to each other.
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await shows(page, "Nouveau champ");
   await typed(page, "Type").selectOption("Lien vers un objet");
   await expect(typed(page, "Vers").locator("option")).toHaveText(["Choisir", "Compte", "Contact"]);
@@ -139,7 +139,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   await expect(button(page, "Comptes Champ « Compte » (Opportunité)")).toBeVisible();
   await expect(button(page, "Contacts Rien")).toBeVisible();
   await gridOf(page).getByRole("checkbox", { name: "Module de base", exact: true }).uncheck();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("le champ « Compte »")).toBeVisible();
   await page.goto("about:blank");
   await inCopy("POST", "/environments/batch/close", { name: "Ventes" });
@@ -218,7 +218,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   const wide = await pageOf(browser, all.token);
   await wide.goto(`${recette}/objets/m_sales%3Aopportunity/liaisons/${link.id}`);
   await shows(wide, "Opportunités → Comptes");
-  await expect(button(wide, "Enregistré")).toBeDisabled();
+  await expect(wide.getByRole("button", { name: "Enregistré", exact: true })).toBeDisabled();
   await gridOf(wide).getByRole("button", { name: "Nouveau guard" }).first().click();
   await nameIt(wide, "Prospect");
   await wide.getByRole("button", { name: "Condition sur : compte" }).click();
@@ -249,7 +249,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   await shows(wide, "Compte");
   await typed(wide, "Contrainte").selectOption("Aucune", SLOW);
   await typed(wide, "Filtre de recherche").selectOption("Prospect");
-  await button(wide, "Enregistrer").click();
+  await wide.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(wide).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await inCopy("POST", "/environments/batch/close", { name: "Recherche" });
 

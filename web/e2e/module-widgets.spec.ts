@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, addIn, adding } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -39,8 +39,6 @@ const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exac
 const radio = (page: Page, name: string | RegExp) =>
   gridOf(page).getByRole("radio", { name, ...(typeof name === "string" && { exact: true }) });
 const its = (page: Page) => page.getByRole("navigation", { name: "Widgets", exact: true });
-const bar = (page: Page, name: string) =>
-  page.locator(".arrange-bar").getByRole("button", { name, exact: true });
 const SECTION = "Régler « Section sans nom »";
 
 test("a module brings its widgets, which leave the screens and come back with it", async ({
@@ -142,12 +140,10 @@ test("a module brings its widgets, which leave the screens and come back with it
   // From the screen of an account, it is asked where the new one goes.
   await page.goto(`${recette}/comptes/${quai.id}`);
   await page.getByRole("link", { name: "Personnaliser la fiche" }).click(SLOW);
-  await page.getByRole("button", { name: "Section", exact: true }).first().click(SLOW);
-  await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("list", { name: "Opportunités" })).toContainText(
-    "Montant en cours",
-  );
-  await button(page, "Nouveau widget").click();
+  await page.getByRole("button", { name: "Ajouter une section" }).first().click(SLOW);
+  const offered = await adding(page);
+  await expect(offered).toContainText("Montant en cours");
+  await offered.getByRole("menuitem", { name: "Nouveau widget" }).click();
   await radio(page, "Chiffre").check(SLOW);
   await button(page, "Continuer").click();
   await expect(gridOf(page).getByRole("radiogroup", { name: "Module" }).getByRole("radio")).toHaveCount(3);
@@ -162,7 +158,7 @@ test("a module brings its widgets, which leave the screens and come back with it
   await expect(
     page.locator(".widget", { hasText: "Opportunités en cours" }).first(),
   ).toContainText("2", SLOW);
-  await bar(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.locator(".arrange-bar")).toHaveCount(0, SLOW);
 
   // It tells where it is, and does not go while it is there.
@@ -182,9 +178,8 @@ test("a module brings its widgets, which leave the screens and come back with it
   await expect(
     gridOf(page).getByText("Sa disposition est livrée avec le module."),
   ).toBeVisible(SLOW);
-  await page.getByRole("button", { name: "Section", exact: true }).first().click();
-  await button(page, "Widget").click();
-  await button(page, "Nouveau widget").click();
+  await page.getByRole("button", { name: "Ajouter une section" }).first().click();
+  await addIn(page, "Nouveau widget");
   await radio(page, "Chiffre").check(SLOW);
   await button(page, "Continuer").click();
   await expect(radio(page, "Réclamations")).toHaveCount(0);
@@ -228,7 +223,7 @@ test("a module brings its widgets, which leave the screens and come back with it
   await shows(page, "Montant en cours");
   await expect(page.getByText("Vous avez changé ce widget.")).toHaveCount(0);
   await typed(page, "Nom").fill("Le mien");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const changed = page.locator(".banner", { hasText: "Vous avez changé ce widget." });
   await expect(changed).toContainText("Nom : Montant en cours", SLOW);
   await changed.getByRole("button", { name: "Reprendre la version du module" }).click();
@@ -244,7 +239,7 @@ test("a module brings its widgets, which leave the screens and come back with it
   await its(reader).getByRole("link", { name: "Montant en cours" }).click(SLOW);
   await shows(reader, "Montant en cours");
   await expect(gridOf(reader).getByText("Lecture seule.")).toBeVisible();
-  await expect(button(reader, "Enregistrer")).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: "Enregistrer", exact: true })).toHaveCount(0);
   await expect(its(reader).getByRole("link", { name: "Nouveau widget" })).toHaveCount(0);
 
   // The module goes: what leaves the screen is told.
@@ -274,9 +269,8 @@ test("a module brings its widgets, which leave the screens and come back with it
   await page.goto(`${recette}/comptes/${quai.id}`);
   await page.getByRole("link", { name: "Personnaliser la fiche" }).click(SLOW);
   await page.getByRole("button", { name: SECTION }).first().click(SLOW);
-  await button(page, "Widget").click();
-  await gridOf(page).getByRole("button", { name: /^Réclamations ouvertes/ }).click();
-  await bar(page, "Enregistrer").click();
+  await addIn(page, /^Réclamations ouvertes/);
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.locator(".arrange-bar")).toHaveCount(0, SLOW);
   await page.goto(`${recette}/objets/archives/sales`);
   await shows(page, "Opportunités");

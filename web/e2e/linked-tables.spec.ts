@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, act } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -56,7 +56,7 @@ test("tables are linked to an object of a module and to the accounts, then fille
   // No module at all: the screen says so, and offers to make one.
   await page.goto(`${recette}/objets/account`);
   await shows(page, "Comptes");
-  await button(page, "Ajouter une table liée").click();
+  await act(page, "Ajouter une table liée");
   await shows(page, "Nouvelle table liée");
   await expect(gridOf(page).getByText("aucun n'a coché « Module de base »")).toBeVisible();
   await expect(gridOf(page).getByRole("link", { name: "Nouveau module" })).toBeVisible();
@@ -70,7 +70,7 @@ test("tables are linked to an object of a module and to the accounts, then fille
   await shows(page, "Ventes");
   await expect(gridOf(page).getByText("Ce qu'il en utilise")).toHaveCount(0);
   await gridOf(page).getByRole("checkbox", { name: "Module de base", exact: true }).check();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await expect(gridOf(page).getByText("Ce qu'il en utilise")).toBeVisible();
   await expect(button(page, "Comptes Rien")).toBeVisible();
@@ -92,7 +92,7 @@ test("tables are linked to an object of a module and to the accounts, then fille
   await expect(gridOf(page).getByText("Ventes", { exact: true })).toBeVisible();
 
   // Its fields, like those of the addresses.
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await shows(page, "Nouveau champ");
   await nameIt(page, "Numéro", "Number");
   await typed(page, "Obligatoire").selectOption("Oui");
@@ -107,7 +107,7 @@ test("tables are linked to an object of a module and to the accounts, then fille
   });
   await page.goto(`${recette}/objets/m_sales%3Aopportunity`);
   await shows(page, "Opportunités");
-  await button(page, "Ajouter une table liée").click();
+  await act(page, "Ajouter une table liée");
   await shows(page, "Nouvelle table liée");
   await expect(typed(page, "Module")).toHaveCount(0);
   await nameIt(page, "Lignes", "Lines");
@@ -121,7 +121,7 @@ test("tables are linked to an object of a module and to the accounts, then fille
   await expect(button(page, "Comptes Table liée « Contrats »")).toBeVisible();
   await expect(button(page, "Contacts Rien")).toBeVisible();
   await gridOf(page).getByRole("checkbox", { name: "Module de base", exact: true }).uncheck();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("la table « Contrats »")).toBeVisible();
   await page.goto("about:blank");
 
@@ -236,7 +236,8 @@ test("tables are linked to an object of a module and to the accounts, then fille
   await expect(sectionOf(ines, "Contrats").getByRole("button", { name: /^Ajouter/ })).toBeDisabled();
   await ines.goto(`${recette}/objets/account`);
   await shows(ines, "Comptes");
-  await expect(button(ines, "Ajouter une table liée")).toHaveCount(0);
+  await button(ines, "Actions").click();
+  await expect(ines.getByRole("menuitem")).toHaveText(["Voir les fiches"]);
   await ines.close();
 
   // In production with the batch.

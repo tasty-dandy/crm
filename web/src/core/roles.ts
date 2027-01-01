@@ -51,7 +51,10 @@ export function useRights(grants: Grant[]): Rights {
 }
 
 /** « Comptes : voir, créer et modifier. Contacts : tout (fiches de son équipe). » */
-export function summaryOf({ permissions, scopes }: Role, { records, others }: Rights): string {
+export function summaryOf(
+  { permissions, scopes }: Pick<Role, "permissions" | "scopes">,
+  { records, others }: Rights,
+): string {
   const parts = records.flatMap(({ name, grants }) => {
     const known = ACTIONS.filter((action) => grants[action]);
     const given = known.filter((action) => permissions.includes(grants[action]!));
@@ -65,6 +68,25 @@ export function summaryOf({ permissions, scopes }: Role, { records, others }: Ri
   for (const { name, label } of others) if (permissions.includes(name)) parts.push(label);
   return parts.length ? parts.map((part) => `${part}.`).join(" ") : t.roles.nothing;
 }
+
+/** « Comptes : archiver », for each of these permissions. */
+export function labelsOf(permissions: string[], { records, others }: Rights): string[] {
+  const ofRecords = records.flatMap(({ name, grants }) =>
+    ACTIONS.filter((action) => permissions.includes(grants[action] ?? "")).map(
+      (action) => name + t.common.colon + t.roles[action],
+    ),
+  );
+  const rest = others.filter(({ name }) => permissions.includes(name)).map(({ label }) => label);
+  return [...ofRecords, ...rest];
+}
+
+/** Without what these permissions, and no other, could not fill: no empty line is left. */
+export const rightsAmong = ({ records, others }: Rights, permissions: string[]): Rights => ({
+  records: records.filter(({ grants }) =>
+    Object.values(grants).some((name) => permissions.includes(name)),
+  ),
+  others: others.filter(({ name }) => permissions.includes(name)),
+});
 
 /** Gives or takes a permission, with those that go with it. */
 export function withPermission(

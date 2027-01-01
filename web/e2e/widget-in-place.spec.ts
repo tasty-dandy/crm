@@ -72,7 +72,7 @@ test("le clic droit renomme et supprime, le double-clic renomme sur place", asyn
   await input.fill("Collègues");
   await subject(page).click();
   await expect(title(page, "Collègues")).toBeVisible();
-  await press(grid(page), "Enregistrer");
+  await press(page, "Enregistrer");
   await expect(grid(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
 
   await title(page, "Collègues").click(RIGHT);
@@ -118,7 +118,7 @@ test("« + » coche les colonnes, et glisser change leur ordre", async ({ compan
   await lines.last().scrollIntoViewIfNeeded();
   await drop(lines.nth(0), lines.nth(2), "end");
   await expect(columns(page)).toHaveText(["Prénom", "Nom complet", "Fonction"]);
-  await press(grid(page), "Enregistrer");
+  await press(page, "Enregistrer");
   await expect(grid(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await page.reload();
   await expect(columns(page)).toHaveText(["Prénom", "Nom complet", "Fonction"], SLOW);

@@ -37,6 +37,7 @@ import { LinkGrid } from "./LinkGrid.tsx";
 import { Layout } from "./Layout.tsx";
 import { lastModule, placeOfModule } from "./lastModule.ts";
 import { ModuleSide } from "./ModuleSide.tsx";
+import { NewListGrid } from "./NewListGrid.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
 import { ModulePage, NewModulePage } from "./ModulePages.tsx";
 import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
@@ -210,6 +211,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
       case "norm":
         return norms.some(({ key }) => key === place.norm);
       case "newNorm":
+      case "newList":
         return true;
       case "newTable":
         return whole!.main.target !== null && can("schemas.create_modules");
@@ -378,6 +380,7 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
   }
   if (place.kind === "newNorm") return <NewNormGrid />;
   if (place.kind === "newTable") return <NewLinkedGrid modules={modules} />;
+  if (place.kind === "newList") return <NewListGrid />;
   if (place.kind === "references") return null;
   if (place.kind === "reference") return <ReferenceOf id={place.reference} />;
   if (place.kind === "newReference") return <ReferenceOf id={null} />;

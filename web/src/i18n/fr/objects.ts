@@ -131,6 +131,8 @@ export default {
   menu: {
     background: "Fond du diagramme",
     addTable: "Ajouter une table",
+    addList: "Ajouter un référentiel (liste de valeurs)",
+    addValues: "Ajouter des valeurs",
     supplied: "Fourni par le CRM : il ne se supprime pas.",
     fieldUsed: "Des fiches ont déjà une valeur : ce champ s'archive, il ne se supprime pas.",
   },
@@ -176,6 +178,8 @@ export default {
   /** One of a list. */
   oneValue: "valeur",
   newList: "Nouvelle liste",
+  createList: "Créer la liste",
+  listMade: "La liste est créée. Ajoutez maintenant ses valeurs.",
   listName: "Nom de la liste",
   listExample: "Exemple : Origines du contact",
   treeHelp: "Une valeur peut faire partie d'une autre.",

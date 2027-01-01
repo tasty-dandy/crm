@@ -4,6 +4,7 @@ import type { NewVersion } from "../api/types/NewVersion.ts";
 import { t } from "../i18n/index.ts";
 import { messageOf } from "../i18n/messages.ts";
 import { Button, LockNote } from "../ui/controls.tsx";
+import { SavePlace } from "../ui/Saving.tsx";
 import { EndBatch, useOpenBatch } from "./Batch.tsx";
 import { CHANGES_PAGE, ENVIRONMENTS_PAGE, pageOf } from "./environments.ts";
 import { useTenant } from "./tenant.ts";
@@ -127,6 +128,7 @@ export function CopyBand() {
           </>
         )}
         {told && number !== null && <Link to={path(changes!)}>{texts.ofCopy}</Link>}
+        <SavePlace />
       </div>
       {ending && changing && acts && (
         <EndBatch

@@ -451,7 +451,9 @@ pub(crate) fn is_reserved(name: &str) -> bool {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 16] = [
+const RESERVED: [&str; 18] = [
+    "access-profiles",
+    "api",
     "auth",
     "environments",
     "events",
@@ -710,7 +712,7 @@ impl Registry {
     /// Permissions that roles can grant.
     pub fn permissions(&self) -> Vec<Permission> {
         let permissions = self.modules.iter().flat_map(|m| m.permissions());
-        permissions.copied().collect()
+        permissions.chain(&auth::PERMISSIONS).copied().collect()
     }
 
     fn assignments(&self) -> Vec<&'static Assignment> {

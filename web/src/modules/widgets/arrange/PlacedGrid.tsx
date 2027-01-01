@@ -10,7 +10,7 @@ import { nodesOf, told } from "../tree/paths.ts";
 import { nameOf } from "./Canvas.tsx";
 import { componentOf, type Editor, objectOf, sorted, useEditor, wayOf } from "./editor.ts";
 import {
-  Moves,
+  Actions,
   moveInto,
   Others,
   resize,
@@ -136,23 +136,30 @@ function Placing({
       }}
       errors={errors}
       onChange={onChange}
+      actions={
+        <Actions
+          of={key}
+          more={
+            widget
+              ? [
+                  {
+                    key: "widget",
+                    label: t.building.change,
+                    // What is changed here would be read there without it.
+                    disabled: Boolean(draft.widgets?.[widget.key]),
+                    onSelect: () => editor.toWidget(widget.id),
+                  },
+                ]
+              : []
+          }
+        />
+      }
       footer={
-        <>
+        others.length > 0 ? (
           <Others texts={others} />
-          <Moves of={key} />
-          {widget &&
-            (draft.widgets?.[widget.key] ? (
-              <p className="muted arrange-elsewhere">{t.arrange.saveFirst}</p>
-            ) : (
-              <button
-                type="button"
-                className="link arrange-elsewhere"
-                onClick={() => editor.toWidget(widget.id)}
-              >
-                {t.building.change}
-              </button>
-            ))}
-        </>
+        ) : (
+          widget && draft.widgets?.[widget.key] && <p className="muted">{t.arrange.saveFirst}</p>
+        )
       }
     />
   );

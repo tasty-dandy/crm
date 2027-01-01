@@ -1,6 +1,6 @@
 /** Building widgets in « Modules », then placing them on a page. */
 import type { Page } from "@playwright/test";
-import { expect, nameIt, type Person, test } from "./company.ts";
+import { expect, nameIt, type Person, test, act, addIn } from "./company.ts";
 import {
   arrange,
   brewery,
@@ -160,7 +160,7 @@ test("un widget se règle, et le journal le raconte", async ({ company, page }) 
   await people(claire, port.id, [["Lina", "Roche", "Cuisine"]]);
   await openWidget(claire, page, "Équipe");
   // The button itself tells whether something is left to save.
-  const saved = grid(page).getByRole("button", { name: "Enregistré", exact: true });
+  const saved = page.getByRole("button", { name: "Enregistré", exact: true });
   await expect(saved).toBeDisabled();
   await line(page, "Au plus").fill("1");
   await expect(saved).toHaveCount(0);
@@ -173,7 +173,7 @@ test("un widget se règle, et le journal le raconte", async ({ company, page }) 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
-  await press(grid(page), "Enregistrer");
+  await press(page, "Enregistrer");
   await expect(grid(page).getByText("Modifications enregistrées.")).toBeVisible();
   await expect(saved).toBeDisabled();
   await expect(saved).toBeFocused();
@@ -227,8 +227,7 @@ test("depuis la fiche, le widget se crée dans « Modules » puis se place où j
   await customize(page);
   await set(page, "Principale");
   await line(page, "Nom").fill("Les gens");
-  await press(grid(page), "Widget");
-  await press(grid(page), "Nouveau widget");
+  await addIn(page, "Nouveau widget", "Les gens");
 
   await expect(page.getByText("ce widget sera ajouté dans « Les gens »")).toBeVisible(SLOW);
   await pick(page, "Barres");
@@ -253,8 +252,7 @@ test("depuis la fiche, le widget se crée dans « Modules » puis se place où j
 
   // Given up: nothing of what was changed is lost.
   await set(page, "Les gens");
-  await press(grid(page), "Widget");
-  await press(grid(page), "Nouveau widget");
+  await addIn(page, "Nouveau widget", "Les gens");
   await expect(page.getByText("ce widget sera ajouté dans « Les gens »")).toBeVisible(SLOW);
   await grid(page).getByRole("link", { name: "Annuler" }).click();
   await expect(frame.locator(".widget h2")).toHaveText(["Équipe", "Contacts par fonction"], SLOW);
@@ -268,20 +266,20 @@ test("un widget placé mène à ses réglages, puis revient à la fiche", async 
   await set(page, "Principale");
   await line(page, "Nom").fill("Les gens");
   await set(page, "Équipe");
-  await press(grid(page), "Changer ce qu'il montre, dans « Modules »");
+  await act(page, "Changer ce qu'il montre, dans « Modules »");
   // The same settings are also where it is placed.
-  await expect(grid(page).getByText("Enregistrer et revenir à la fiche")).toBeVisible(SLOW);
+  await expect(page.getByRole("button", { name: "Enregistrer et revenir à la fiche" })).toBeVisible(SLOW);
   await line(page, "Sous-titre").selectOption("Fonction", SLOW);
-  await press(grid(page), "Enregistrer et revenir à la fiche");
+  await press(page, "Enregistrer et revenir à la fiche");
   await expect(card(page, "Équipe")).toContainText("Comptable", SLOW);
   await expect(subject(page)).toHaveText("Équipe");
   await expect(
     page.locator(".arrange").getByRole("button", { name: "Régler « Les gens »" }),
   ).toBeVisible();
 
-  await press(grid(page), "Changer ce qu'il montre, dans « Modules »");
+  await act(page, "Changer ce qu'il montre, dans « Modules »");
   // The same settings are also where it is placed.
-  await expect(grid(page).getByText("Enregistrer et revenir à la fiche")).toBeVisible(SLOW);
+  await expect(page.getByRole("button", { name: "Enregistrer et revenir à la fiche" })).toBeVisible(SLOW);
   await line(page, "Sous-titre").selectOption("Rien", SLOW);
   await grid(page).getByRole("link", { name: "Annuler" }).click();
   await press(page.getByRole("dialog"), "Quitter sans enregistrer");
@@ -308,7 +306,7 @@ test("un guard se crée en chemin, et le widget suit", async ({ company, page })
   await expect(only).toContainText("1 sur 2.");
   await expect(line(page, "Sous-titre").locator("option:checked")).toHaveText("Fonction");
   await expect(preview(page).getByRole("listitem")).toHaveText([/Nora Petit.*Gérante/]);
-  await press(grid(page), "Enregistrer");
+  await press(page, "Enregistrer");
   await expect(grid(page).getByText("Modifications enregistrées.")).toBeVisible();
   const [guard] = await claire.api<{ used_by: { object: string }[] }[]>("GET", "/guards");
   expect(guard?.used_by).toMatchObject([{ object: "widget" }]);
@@ -323,7 +321,7 @@ test("les étapes d'un widget se règlent", async ({ company, page }) => {
   await line(page, "Étape 6").fill("Adresse du site");
   await line(page, "Faite si").last().selectOption("Premier devis");
   await expect(preview(page)).toContainText("Adresse du site");
-  await press(grid(page), "Enregistrer");
+  await press(page, "Enregistrer");
   await expect(grid(page).getByText("Modifications enregistrées.")).toBeVisible();
 });
 
@@ -339,8 +337,8 @@ test("un widget placé ne se supprime pas, et dit où il est", async ({ company,
   await dialog.getByRole("link", { name: "Fiche d'un compte" }).click();
   await expect(page.locator(".arrange-bar")).toBeVisible(SLOW);
   await set(page, "Équipe");
-  await press(grid(page), "Retirer");
-  await press(page.locator(".arrange-bar"), "Enregistrer");
+  await act(page, "Supprimer");
+  await press(page, "Enregistrer");
   // Without a record to go back to, the page stays.
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
 
@@ -363,13 +361,13 @@ test("changer un widget placé sur plusieurs fiches demande confirmation", async
   await claire.api("PUT", "/widgets/screens/contact/layout", layoutOf(colleagues));
   await openWidget(claire, page, "Équipe");
   await line(page, "Nom").fill("Les gens");
-  await press(grid(page), "Enregistrer");
+  await press(page, "Enregistrer");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Changer « Les gens » partout ?");
   await expect(dialog.getByRole("listitem")).toHaveText(["Fiche d'un compte", "Fiche d'un contact"]);
   await press(dialog, "Annuler");
   await expect(line(page, "Nom")).toHaveValue("Les gens");
-  await press(grid(page), "Enregistrer");
+  await press(page, "Enregistrer");
   await press(dialog, "Changer les deux fiches");
   await expect(grid(page).getByText("Modifications enregistrées.")).toBeVisible();
   await expect(its(page).getByRole("link", { name: "Les gens" })).toBeVisible();
@@ -389,12 +387,12 @@ test("deux administrateurs ne s'écrasent pas sur un widget", async ({ company, 
   };
   await paul.api("PUT", `/widgets/${known!.id}`, theirs);
   await line(page, "Nom").fill("À moi");
-  await press(grid(page), "Enregistrer");
+  await press(page, "Enregistrer");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Paul Renaud vient de changer ce widget");
   await press(dialog, "Rester ici");
   await expect(line(page, "Nom")).toHaveValue("À moi");
-  await press(grid(page), "Enregistrer");
+  await press(page, "Enregistrer");
   await press(dialog, "Voir sa version");
   await expect(line(page, "Nom")).toHaveValue("De Paul", SLOW);
 });

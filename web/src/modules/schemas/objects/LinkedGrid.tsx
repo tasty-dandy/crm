@@ -12,7 +12,7 @@ import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
-import { Button, LinkButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, LinkButton, useUnsavedChanges, SaveButton } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
@@ -36,9 +36,10 @@ import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy } from "./needs.ts";
 import { newModulePath, pathTo, pathToModule } from "./place.ts";
-import { RemoveButton } from "./Removal.tsx";
+import { AskedRemoval } from "./Removal.tsx";
 import { type Arrival, useObject } from "./scope.ts";
-import { AddFieldButton, archivedGroup, linksGroup } from "./TableGrid.tsx";
+import { TableActions } from "./TableActions.tsx";
+import { archivedGroup, linksGroup } from "./TableGrid.tsx";
 
 const GENERAL = () => ({ key: "general", label: t.objects.general });
 
@@ -134,48 +135,33 @@ export function LinkedGrid({
         }}
         errors={errorsOf(save.error, properties)}
         {...(!locked && { onSubmit: () => !save.isPending && save.mutate({ labels }) })}
+        actions={<TableActions table={table.key} />}
         footer={
-          <>
-            {lock ? (
-              lock.action
-            ) : (
-              <>
-                <OtherError error={save.error} properties={properties} />
-                {/* Only once there is something to save: the fields come first. */}
-                {typed && (
-                  <Button type="submit" primary busy={save.isPending}>
-                    {t.common.save}
-                  </Button>
-                )}
-              </>
-            )}
-            <AddFieldButton table={table} />
-            {!lock && (
-              <RemoveButton
-                what={{
-                  kind: "table",
-                  module: module.key,
-                  object: linked.object,
-                  key: linked.key,
-                }}
-                name={named(linked.labels)}
-                to={pathTo(scope.main.object)}
-              />
-            )}
-          </>
+          lock ? (
+            lock.action
+          ) : (
+            <>
+              <OtherError error={save.error} properties={properties} />
+              <SaveButton changed={typed !== null} busy={save.isPending} />
+            </>
+          )
         }
       />
+      {!lock && (
+        <AskedRemoval
+          what={{
+            kind: "table",
+            module: module.key,
+            object: linked.object,
+            key: linked.key,
+          }}
+          name={named(linked.labels)}
+          to={pathTo(scope.main.object)}
+        />
+      )}
       {leaving.dialog}
     </>
   );
-}
-
-/** On an object, for those who may. */
-export function AddTableButton({ table }: { table: StructureTable }) {
-  const { can } = useTenant();
-  const { open } = useObject();
-  if (table.kind !== "object" || !table.target || !can("schemas.create_modules")) return null;
-  return <Button onClick={() => open({ kind: "newTable" })}>{t.linked.addTable}</Button>;
 }
 
 /** Another one, for the object on the screen. */

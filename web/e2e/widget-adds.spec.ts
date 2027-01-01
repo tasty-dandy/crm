@@ -92,7 +92,7 @@ test("a ticket is made from the page of its account", async ({ browser }) => {
   await expect(gridOf(page).getByRole("heading", { name: "Tickets du compte" })).toBeVisible(SLOW);
   await expect(typed(page, "Texte du bouton")).toHaveCount(0);
   await gridOf(page).getByLabel("Bouton d'ajout").selectOption("Oui");
-  const save = gridOf(page).getByRole("button", { name: "Enregistrer", exact: true });
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
   await save.click();
   await expect(gridOf(page).getByText("Écrivez ce texte.")).toBeVisible();
   await typed(page, "Texte du bouton").fill("Nouveau ticket");

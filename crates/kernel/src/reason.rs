@@ -56,6 +56,9 @@ pub enum Reason {
     RoleNameTaken,
     ProfileNameTaken,
     TeamNameTaken,
+    AccessProfileNameTaken,
+    /// An access profile that would allow nothing.
+    NothingAllowed,
     AlreadyMember,
     AlreadyAdministrator,
     /// Another link for the same person still works.

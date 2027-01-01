@@ -19,7 +19,7 @@ const arrange: Texts["arrange"] = {
   reset: "Zurück zur ursprünglichen Seite",
   resetTitle: "Zur ursprünglichen Seite zurückkehren?",
   resetHelp:
-    "Die Seite bekommt sofort ihre ursprüngliche Anordnung zurück, für das ganze Unternehmen. Kein Widget wird gelöscht: Sie bleiben unter „Widget hinzufügen“.",
+    "Die Seite bekommt sofort ihre ursprüngliche Anordnung zurück, für das ganze Unternehmen. Kein Widget wird gelöscht: Sie bleiben im Menü „+“.",
   resetDone: "Die Seite hat wieder ihre ursprüngliche Anordnung.",
 
   leavingLoses: "Ihre Änderungen an der Seite gehen verloren.",
@@ -84,7 +84,8 @@ const arrange: Texts["arrange"] = {
   down: "Nach unten",
   before: "Davor",
   after: "Danach",
-  remove: "Entfernen",
+  /** Of a widget that leaves the page. */
+  staysOffered: "Es bleibt im Menü „+“ verfügbar.",
   moveThis: (name) => `„${name}“ verschieben`,
   setThis: (name) => `„${name}“ einstellen`,
   moveHelp: "Pfeiltasten zum Verschieben, oder ziehen.",
@@ -97,17 +98,17 @@ const arrange: Texts["arrange"] = {
   dragHelp: "Zum Verschieben ziehen",
   renameHelp: "Doppelklick zum Umbenennen",
   widthOf: (name) => `Breite von „${name}“`,
-  addWidgetTo: (name) => `Widget in „${name}“ hinzufügen`,
+  addInside: (name) => `Zu „${name}“ hinzufügen`,
   undone: "Letzte Änderung rückgängig gemacht.",
   redone: "Änderung wiederhergestellt.",
   nothingToUndo: "Nichts rückgängig zu machen.",
   nothingToRedo: "Nichts wiederherzustellen.",
-  removing: (name) => `„${name}“ entfernen?`,
+  removing: (name) => `„${name}“ löschen?`,
   removingHelp: (names, count) =>
     count > 1
-      ? `${names} verschwinden von dieser Seite. Sie bleiben unter „Widget hinzufügen“.`
-      : `${names} verschwindet von dieser Seite. Es bleibt unter „Widget hinzufügen“.`,
-  removeSection: "Abschnitt entfernen",
+      ? `${names} verschwinden von dieser Seite. Sie bleiben im Menü „+“.`
+      : `${names} verschwindet von dieser Seite. Es bleibt im Menü „+“.`,
+  removeSection: "Abschnitt löschen",
   removeTab: "Reiter löschen",
 
   addTo: (section) => `In „${section}“`,

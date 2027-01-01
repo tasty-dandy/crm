@@ -174,6 +174,12 @@ crate::declare_events! { TEAM_EVENTS:
     TEAM_DELETED = "team.deleted", DELETED;
 }
 
+crate::declare_events! { ACCESS_PROFILE_EVENTS:
+    ACCESS_PROFILE_CREATED = "access_profile.created", CREATED;
+    ACCESS_PROFILE_UPDATED = "access_profile.updated", UPDATED;
+    ACCESS_PROFILE_DELETED = "access_profile.deleted", DELETED;
+}
+
 crate::declare_events! { INVITATION_EVENTS:
     INVITATION_CREATED = "invitation.created", CREATED;
     INVITATION_UPDATED = "invitation.updated", UPDATED;
@@ -243,6 +249,16 @@ const TEAM: Column = Column {
     key: "team_id",
     names: Names::new("Équipe", "Team", "Equipo", "Team", "Team"),
 };
+const OWNER: Column = Column {
+    key: "user_id",
+    names: Names::new(
+        "Propriétaire",
+        "Owner",
+        "Propietario",
+        "Eigentümer",
+        "Proprietario",
+    ),
+};
 const PERMISSIONS: Column = Column {
     key: "permissions",
     names: Names::new("Droits", "Permissions", "Permisos", "Rechte", "Permessi"),
@@ -308,7 +324,7 @@ const REVOKED_AT: Column = Column {
 
 /// The first ones are in the database of each tenant, the others in the system
 /// one.
-pub(crate) static OBJECTS: [ObjectType; 10] = [
+pub(crate) static OBJECTS: [ObjectType; 11] = [
     ObjectType {
         name: "user",
         names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
@@ -385,6 +401,27 @@ pub(crate) static OBJECTS: [ObjectType; 10] = [
         parts: &[],
         properties: None,
         events: TEAM_EVENTS,
+    },
+    // What an application may do for a person, not what a member gets: not a profile.
+    ObjectType {
+        name: "access_profile",
+        names: Names::new(
+            "Profil d'accès",
+            "Access profile",
+            "Perfil de acceso",
+            "Zugriffsprofil",
+            "Profilo di accesso",
+        ),
+        table: "kernel.access_profiles",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[("user_id", "user")],
+        fields: &[NAME, OWNER, PERMISSIONS],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: ACCESS_PROFILE_EVENTS,
     },
     ObjectType {
         name: "tenant",

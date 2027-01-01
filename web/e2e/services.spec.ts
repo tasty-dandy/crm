@@ -136,14 +136,14 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await opened(page, "Services");
   await itsServices(page).getByRole("link", { name: "Trouver une adresse" }).click(SLOW);
   await kept.getByLabel("Nom", { exact: true }).last().fill("Commune", SLOW);
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(page.getByRole("dialog", { name: "Ce service est utilisé" })).toContainText("Adresse");
   await dialog.getByRole("button", { name: "Enregistrer quand même" }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   // Nor is what the addresses receive taken away.
   await kept.getByRole("button", { name: "Retirer « Commune »" }).click();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Ce changement est impossible pour l'instant" })).toBeVisible();
   await dialog.getByRole("button", { name: "Fermer" }).last().click();
   await button(page, "Supprimer").click();

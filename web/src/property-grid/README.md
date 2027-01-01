@@ -38,6 +38,7 @@ import { PropertyGrid } from "../property-grid/index.ts";
   rangent sous des titres (`group`).
 - Un groupe peut contenir des lignes à ouvrir (`rows`), comme les valeurs d'une liste, et dire
   à quoi il sert (`help`).
+- `actions` se place à droite du titre, `footer` en bas, toujours en vue.
 - Couleurs et polices : variables `--pg-…`, en haut de `property-grid.css`, à poser sur un
   élément qui contient la grille.
 

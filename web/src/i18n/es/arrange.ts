@@ -19,7 +19,7 @@ const arrange: Texts["arrange"] = {
   reset: "Volver a la ficha inicial",
   resetTitle: "¿Volver a la ficha inicial?",
   resetHelp:
-    "La ficha recupera de inmediato su disposición original, para toda la empresa. No se elimina ningún widget: quedan en «Añadir un widget».",
+    "La ficha recupera de inmediato su disposición original, para toda la empresa. No se elimina ningún widget: quedan en el menú «+».",
   resetDone: "La ficha ha recuperado su disposición original.",
 
   leavingLoses: "Se perderán sus cambios en la ficha.",
@@ -83,7 +83,8 @@ const arrange: Texts["arrange"] = {
   down: "Bajar",
   before: "Antes",
   after: "Después",
-  remove: "Quitar",
+  /** Of a widget that leaves the page. */
+  staysOffered: "Sigue disponible en el menú «+».",
   moveThis: (name) => `Mover «${name}»`,
   setThis: (name) => `Configurar «${name}»`,
   moveHelp: "Flechas para mover, o arrastrar.",
@@ -96,17 +97,17 @@ const arrange: Texts["arrange"] = {
   dragHelp: "Arrastrar para mover",
   renameHelp: "Doble clic para cambiar el nombre",
   widthOf: (name) => `Ancho de «${name}»`,
-  addWidgetTo: (name) => `Añadir un widget en «${name}»`,
+  addInside: (name) => `Añadir en «${name}»`,
   undone: "Último cambio deshecho.",
   redone: "Cambio rehecho.",
   nothingToUndo: "Nada que deshacer.",
   nothingToRedo: "Nada que rehacer.",
-  removing: (name) => `¿Quitar «${name}»?`,
+  removing: (name) => `¿Eliminar «${name}»?`,
   removingHelp: (names, count) =>
     count > 1
-      ? `${names} salen de esta ficha. Quedan en «Añadir un widget».`
-      : `${names} sale de esta ficha. Queda en «Añadir un widget».`,
-  removeSection: "Quitar la sección",
+      ? `${names} salen de esta ficha. Quedan en el menú «+».`
+      : `${names} sale de esta ficha. Queda en el menú «+».`,
+  removeSection: "Eliminar la sección",
   removeTab: "Eliminar la pestaña",
 
   addTo: (section) => `En «${section}»`,
