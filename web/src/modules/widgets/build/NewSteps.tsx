@@ -193,7 +193,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
             onSubmit={next}
             footer={
               <>
-                <Button type="submit" primary>
+                <Button type="submit" primary data-continues>
                   {t.arrange.next}
                 </Button>
                 {cancel}
@@ -276,7 +276,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
             onSubmit={next}
             footer={
               <>
-                <Button type="submit" primary>
+                <Button type="submit" primary data-continues>
                   {t.arrange.next}
                 </Button>
                 <Button

@@ -70,7 +70,7 @@ test("tables are linked to an object of a module and to the accounts, then fille
   await shows(page, "Ventes");
   await expect(gridOf(page).getByText("Ce qu'il en utilise")).toHaveCount(0);
   await gridOf(page).getByRole("checkbox", { name: "Module de base", exact: true }).check();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await expect(gridOf(page).getByText("Ce qu'il en utilise")).toBeVisible();
   await expect(button(page, "Comptes Rien")).toBeVisible();
@@ -121,7 +121,7 @@ test("tables are linked to an object of a module and to the accounts, then fille
   await expect(button(page, "Comptes Table liée « Contrats »")).toBeVisible();
   await expect(button(page, "Contacts Rien")).toBeVisible();
   await gridOf(page).getByRole("checkbox", { name: "Module de base", exact: true }).uncheck();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("la table « Contrats »")).toBeVisible();
   await page.goto("about:blank");
 

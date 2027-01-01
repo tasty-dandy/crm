@@ -23,6 +23,7 @@ import { t } from "../i18n/index.ts";
 import { browserCulture, cultureIn } from "./culture.ts";
 import { LanguageChoice } from "./LanguageChoice.tsx";
 import { WithCulture } from "./WithCulture.tsx";
+import { WithSavePlace } from "../ui/Saving.tsx";
 
 /** Between two looks at the rights, and at the space left. */
 const LOOK = 60_000;
@@ -164,14 +165,16 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
         </div>
       </MainMenu>
       <main>
-        <CopyBand />
-        <AfterUpdate />
-        <TenantSpaceNote />
-        <EntryBlocked value={tenant.space?.level === "blocked"}>
-          <Modules value={known}>
-            <Outlet />
-          </Modules>
-        </EntryBlocked>
+        <WithSavePlace>
+          <CopyBand />
+          <AfterUpdate />
+          <TenantSpaceNote />
+          <EntryBlocked value={tenant.space?.level === "blocked"}>
+            <Modules value={known}>
+              <Outlet />
+            </Modules>
+          </EntryBlocked>
+        </WithSavePlace>
       </main>
     </div>
   );

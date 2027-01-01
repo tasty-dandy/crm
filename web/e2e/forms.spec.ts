@@ -105,7 +105,7 @@ test("a form is written, tried, used, then accepted for the production", async (
     `import { twice } from "./scale";\n${FUNNEL.replace("row.value as number", "twice(row.value as number)")}`,
   );
   await expect(frameOf(page).getByText("624")).toBeVisible(SLOW);
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
 
   // In the list of the forms, under its module.
@@ -142,7 +142,7 @@ test("a form is written, tried, used, then accepted for the production", async (
   await expect(page.getByRole("radio", { name: /^Entonnoir/ })).toHaveCount(0);
   await page.goto(`${recette}/objets/nos-modules/claims`);
   await gridOf(page).getByRole("checkbox", { name: /^Opportunités/ }).check(SLOW);
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await widgets.getByRole("link", { name: "Nouveau widget" }).click();
   await expect(page.getByRole("radio", { name: /^Entonnoir/ })).toBeVisible(SLOW);
@@ -156,7 +156,7 @@ test("a form is written, tried, used, then accepted for the production", async (
   await expect(page.getByRole("dialog").getByRole("link", { name: "Effectifs" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Fermer" }).last().click();
   await gridOf(page).getByLabel("Reçoit", { exact: true }).last().selectOption("Date");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Des widgets sont concernés" })).toContainText("Effectifs");
   await page.getByRole("dialog").getByRole("button", { name: "Annuler" }).click();
   await gridOf(page).getByLabel("Reçoit", { exact: true }).last().selectOption("Nombre");

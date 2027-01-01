@@ -232,7 +232,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await dialog.getByRole("button", { name: "Rétablir" }).click();
   await shows(page, "Opportunités");
   await expect(gridOf(page).getByText("Le module est rétabli.")).toBeVisible();
-  await expect(button(page, "Enregistré")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enregistré", exact: true })).toBeVisible();
   await expect(page.locator("optgroup")).toHaveCount(0);
   await closed("Les opportunités reviennent");
   await page.goto(`${norelie}/reglages/environnements/${copy.id}/production`);

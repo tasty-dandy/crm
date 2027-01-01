@@ -88,7 +88,7 @@ test("leaving a new norm gives the field back", async ({ page, company }) => {
   await button(page, "Annuler").click();
   await expect(name).toHaveValue("Référence du contrat");
   await expect(page.getByLabel("Norme", { exact: true })).toHaveValue("");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   // What was typed is given back only once.
   await page.reload();
@@ -150,7 +150,7 @@ test("the records that do not respect a new norm are counted, then listed", asyn
   await openGrid(admin, page, fieldPath(id));
   const grid = gridOf(page);
   await page.getByLabel("Norme", { exact: true }).selectOption("Numéro de contrat");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("2 comptes ne respectent pas cette norme.")).toBeVisible();
   await grid.getByRole("link", { name: "Voir ces comptes", exact: true }).click();
 
@@ -232,10 +232,10 @@ test("the limits of a number", async ({ page, company }) => {
   const maximum = page.getByLabel("Maximum", { exact: true });
   await page.getByLabel("Minimum", { exact: true }).fill("10");
   await maximum.fill("5");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Le maximum est plus petit que le minimum")).toBeVisible();
   await maximum.fill("50");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
 
   await page.goto(`/${company.slug}/comptes/nouveau`);
@@ -255,11 +255,11 @@ test("the limits of a date", async ({ page, company }) => {
   const grid = gridOf(page);
   await page.getByLabel("Pas avant", { exact: true }).selectOption("Le jour de la saisie");
   await page.getByLabel("Pas après", { exact: true }).selectOption("Une date fixe");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const last = page.getByLabel("Dernier jour", { exact: true });
   await expect(last).toHaveAttribute("aria-invalid", "true");
   await last.fill("2090-01-31");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
 
   await page.goto(`/${company.slug}/comptes/nouveau`);

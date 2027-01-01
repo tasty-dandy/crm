@@ -16,6 +16,7 @@ import { Link, type Location, type NavigateOptions, useBlocker, useLocation, use
 import { t } from "../i18n/index.ts";
 import { messageOf } from "../i18n/messages.ts";
 import { Icon } from "./Icon.tsx";
+import { Saving, SAVES } from "./Saving.tsx";
 
 /** Id of the text explaining why some buttons are greyed. */
 export const LOCK_NOTE = "droits";
@@ -112,19 +113,55 @@ export function SaveButton({
 }) {
   const saved = !changed && !busy && !locked;
   return (
-    <Button
-      type={locked || onClick ? "button" : "submit"}
-      primary
-      writes
-      locked={locked}
+    <SavingButton
       busy={busy}
+      locked={locked}
       idle={!changed || idle}
       onClick={onClick}
       className={saved ? "saved" : undefined}
     >
       {saved && <Icon name="check" size={18} />}
       {saved ? t.common.isSaved : t.common.save}
-    </Button>
+    </SavingButton>
+  );
+}
+
+/** The same when saving leaves the page: there is always something to do. */
+export function SavingButton({
+  busy,
+  locked = false,
+  idle = false,
+  onClick,
+  className,
+  children,
+}: {
+  busy: boolean;
+  locked?: boolean;
+  idle?: boolean;
+  /** Out of a form. */
+  onClick?: (() => void) | undefined;
+  className?: string | undefined;
+  children: ReactNode;
+}) {
+  const submits = !locked && !onClick;
+  return (
+    <Saving submits={submits} inactive={busy || idle}>
+      {(submit) => (
+        <Button
+          type={submits && !submit ? "submit" : "button"}
+          primary
+          writes
+          locked={locked}
+          busy={busy}
+          idle={idle}
+          onClick={submit ?? onClick}
+          className={className}
+          {...SAVES}
+        >
+          {children}
+        </Button>
+      )}
+    </Saving>
   );
 }
 

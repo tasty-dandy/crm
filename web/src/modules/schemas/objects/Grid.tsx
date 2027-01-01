@@ -19,6 +19,7 @@ import {
 } from "../../../property-grid/index.ts";
 import { missingIn } from "./missing.ts";
 import { Button, Dialog, ErrorNote, LOCK_NOTE } from "../../../ui/controls.tsx";
+import { useReveal } from "../../../ui/Saving.tsx";
 import { englishName, otherLanguages, proposable } from "./naming.ts";
 import { isOwn } from "./ownLists.ts";
 import { useProposedName } from "./proposals.ts";
@@ -44,6 +45,7 @@ export function Grid({ making, lock, warning, done, onSubmit, errors, ...props }
   const [proposed, setProposed] = useState<Record<string, boolean>>({});
   const { tenant } = useTenant();
   const { subject, values, onChange } = props;
+  useReveal(Object.keys(errors ?? {}).length > 0);
   const names = onChange ? proposable(tenant, props.properties, making === true) : [];
   const properties = props.properties.map((one) =>
     proposed[one.key] && names.some(({ other }) => other === one.key)
@@ -258,6 +260,7 @@ export function errorsOf(error: unknown, properties: Property[]): Record<string,
 export function OtherError({ error, properties }: { error: unknown; properties: Property[] }) {
   const field = error instanceof ApiError ? error.field : null;
   const told = field && properties.some(({ key }) => key === field);
+  useReveal(Boolean(error) && !told);
   return told ? null : <ErrorNote error={error} />;
 }
 

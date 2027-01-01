@@ -126,7 +126,7 @@ test("records are typed with a module, delivered, then corrected without undoing
   await typed(page, "Prix").fill("31");
   await lineOf(page, "Formation").click();
   await page.getByRole("dialog").getByRole("button", { name: "Continuer la saisie" }).click();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await expect(lineOf(page, "Abonnement Essentiel")).toContainText("31");
 

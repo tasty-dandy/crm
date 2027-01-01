@@ -36,8 +36,6 @@ const TICKET = "m_support:ticket";
 const TICKETS = "/records/support/ticket";
 
 const gridOf = (page: Page) => page.locator(".pg");
-const button = (page: Page, name: string) =>
-  gridOf(page).getByRole("button", { name, exact: true });
 const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
 const steps = (page: Page) => page.getByRole("list", { name: "Étapes" });
 
@@ -105,7 +103,7 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   // The button waits for all of the tickets. What lacks is told where it is.
   await steps(page).getByRole("button", { name: /^On clique sur « Clôturer »/ }).click(SLOW);
   await typed(page, "Fiches du workflow à attendre").selectOption("Ticket");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(typed(page, "Remplissent")).toHaveAccessibleDescription(/À remplir\./);
   await typed(page, "Remplissent").selectOption("Est clôturé");
   await expect(
@@ -121,7 +119,7 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   await typed(page, "Combien").selectOption("Peu importe : seul le total compte");
   await typed(page, "Total du champ (facultatif)").selectOption("Coût");
   await typed(page, "Valeur à comparer").fill("1000");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await page.reload();
   await expect(

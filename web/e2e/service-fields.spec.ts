@@ -144,7 +144,7 @@ test("what a service is given has a type and a norm, and each one says who propo
   await expect(its.first()).toHaveText("Prévenir Proposé par le module « Adresses postales »", SLOW);
   // Said on the page, the list follows at once.
   await gridOf(page).getByRole("checkbox", { name: /^Adresses postales/ }).uncheck(SLOW);
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await opened(page, "Services");
   await expect(its).toHaveCount(6, SLOW);
   await expect(itsServices(page).getByText("Prévenir")).toHaveCount(0);

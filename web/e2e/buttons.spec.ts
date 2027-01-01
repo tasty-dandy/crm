@@ -154,7 +154,7 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   await rules.getByLabel("Information", { exact: true }).selectOption("record.fields.name");
   await rules.getByRole("button", { name: "Insérer", exact: true }).click();
   await rules.getByRole("checkbox", { name: LEADS }).check();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await shot(page, "roles-d-un-bouton-d-etape");
 
@@ -164,8 +164,7 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   await addIn(page, new RegExp(`^${REQUEST}`));
   await expect(page.locator(".arranged").getByText(REQUEST).first()).toBeVisible(SLOW);
   await shot(page, "bouton-dans-la-disposition");
-  const bar = page.locator(".arrange-bar");
-  await bar.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
 
   // A role that a button names stays.

@@ -9,7 +9,7 @@ test("choosing the tree of industries of the company", async ({ page, company })
   const values = grid.getByRole("listitem");
   const label = page.getByLabel("Nom", { exact: true });
   const parent = page.getByLabel("Fait partie de");
-  const save = grid.getByRole("button", { name: "Enregistrer" });
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
   await expect(grid.getByText("Aucune valeur pour le moment.")).toBeVisible();
   const add = async (name: string, inside?: string) => {
     if (inside) {
