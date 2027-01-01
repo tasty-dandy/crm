@@ -29,6 +29,7 @@ use crate::following::{
 use crate::model::Definition;
 use crate::objects::MOVED;
 use crate::store::{self, Workflow};
+use crate::timing;
 use crate::versions::name_of;
 
 /// From a version to another, in the words of that day.
@@ -79,6 +80,8 @@ struct Arrival {
     /// The records of the workflow are ready already: it leaves this step by itself, a
     /// moment later.
     goes_on: bool,
+    /// When it would leave it by itself, if it goes there now.
+    expires_at: Option<DateTime<Utc>>,
 }
 
 pub async fn choices(tx: &mut TenantTx, id: Uuid) -> Result<Choices> {
@@ -89,14 +92,16 @@ pub async fn choices(tx: &mut TenantTx, id: Uuid) -> Result<Choices> {
         return Err(Error::conflict(Reason::LatestVersion));
     }
     let ctx = tx.context().clone();
+    let at = now(tx).await?;
     let mut steps = Vec::with_capacity(workflow.definition.steps.len());
     for step in &workflow.definition.steps {
         let goes_on = ready(tx, &ctx, &catalogue, &one, step).await?.is_some();
         steps.push(Arrival {
             key: step.key.clone(),
             labels: step.labels.clone(),
-            is_end: step.transitions.is_empty(),
+            is_end: step.is_end(),
             goes_on,
+            expires_at: timing::expiry(tx, step, at).await?,
         });
     }
     let (name, table) = (name_of(&kind), kind.object.table);
@@ -177,12 +182,18 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
     .bind(&to.key)
     .bind(Json(passed))
     .bind(at)
-    .bind(to.transitions.is_empty().then_some(at))
+    .bind(to.is_end().then_some(at))
     .bind(Json(passage))
     .execute(tx.conn())
     .await?;
     // What the former version could not do is not to be tried again.
     Failure::of(&one).clear(tx).await?;
+    let followed = timing::Followed {
+        instance: one.id,
+        object: &one.object,
+        record: one.record_id,
+    };
+    timing::enter(tx, followed, to, at).await?;
     let about: &[(&str, Uuid)] = &[(&one.object, one.record_id)];
     events::record_about(tx, MOVED, one.id, about).await
 }

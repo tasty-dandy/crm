@@ -1,6 +1,13 @@
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { aloneIn, type DraftAction, type DraftStep, type Subject, type WorkflowDraft } from "./draft.ts";
+import {
+  aloneIn,
+  type DraftAction,
+  type DraftStep,
+  expires,
+  type Subject,
+  type WorkflowDraft,
+} from "./draft.ts";
 import { caseText, happensText, type Known, startText } from "./words.ts";
 
 /** The steps from top to bottom, each with what can happen there and where it leads. */
@@ -49,6 +56,13 @@ export function Diagram({
             onClick={() => onOpen({ type: "step", step: step.id })}
           >
             <strong>{nameOf(step.id)}</strong>
+            {expires(step) && (
+              <span>
+                <span className="chip to-change">
+                  {t.workflows.expiration.badge(step.expiration.amount!, step.expiration.unit)}
+                </span>
+              </span>
+            )}
             {step.fields.length > 0 && (
               <span className="muted">{t.workflows.fieldCount(step.fields.length)}</span>
             )}
@@ -97,7 +111,7 @@ function Events({
   onOpen: (subject: Subject) => void;
 }) {
   const texts = t.workflows;
-  if (step.events.length === 0) return <p className="workflow-end muted">{texts.isEnd}</p>;
+  if (step.events.length === 0 && !expires(step)) return <p className="workflow-end muted">{texts.isEnd}</p>;
   return (
     <ul className="workflow-events" aria-label={texts.canHappenAt(nameOf(step.id))}>
       {step.events.map((event) => (
@@ -132,6 +146,20 @@ function Events({
           )}
         </li>
       ))}
+      {expires(step) && (
+        <li>
+          <button type="button" onClick={() => onOpen({ type: "step", step: step.id })}>
+            <span className="workflow-happens">{texts.expiration.line}</span>{" "}
+            <span className="workflow-leads">
+              <span className="workflow-lead">
+                <span className="muted">{texts.cases.always}</span>{" "}
+                <strong>{texts.cases.leadsTo(nameOf(step.expiration.to))}</strong>
+              </span>
+            </span>
+          </button>
+          {step.expiration.to === null && <p className="workflow-missing">{texts.nowhere}</p>}
+        </li>
+      )}
     </ul>
   );
 }

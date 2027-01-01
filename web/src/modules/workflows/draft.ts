@@ -5,8 +5,10 @@ import type { TextPart } from "../../api/types/TextPart.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowAction } from "../../api/types/WorkflowAction.ts";
 import type { WorkflowMatch } from "../../api/types/WorkflowMatch.ts";
+import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
 import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
+import type { WorkflowExpiration } from "../../api/types/WorkflowExpiration.ts";
 import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
 import type { WorkflowRecords } from "../../api/types/WorkflowRecords.ts";
@@ -101,6 +103,16 @@ export interface DraftStep {
   events: DraftEvent[];
   /** On entering it, and on leaving it. */
   actions: Record<WorkflowMoment, DraftAction[]>;
+  expiration: DraftExpiration;
+}
+
+/** When a record leaves a step by itself, and where it goes then. */
+export interface DraftExpiration {
+  /** `null`: never. */
+  amount: number | null;
+  unit: WorkflowDelayUnit;
+  /** `id` of a step. `null` until it is chosen. */
+  to: number | null;
 }
 
 export interface WorkflowDraft {
@@ -122,6 +134,11 @@ export const newStart = (starts: DraftStart[]): DraftStart => ({
   follows: {},
 });
 
+const NEVER: DraftExpiration = { amount: null, unit: "day", to: null };
+
+/** Whether a record leaves a step by itself. */
+export const expires = ({ expiration }: DraftStep) => expiration.amount !== null;
+
 export const newStep = (steps: DraftStep[]): DraftStep => ({
   id: nextId(steps),
   key: "",
@@ -130,6 +147,7 @@ export const newStep = (steps: DraftStep[]): DraftStep => ({
   fields: [],
   events: [],
   actions: { enter: [], exit: [] },
+  expiration: NEVER,
 });
 
 export const newRecords = (object: string): DraftRecords => ({
@@ -313,7 +331,7 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
       guard,
       follows: follows ?? {},
     })),
-    steps: steps.map(({ key, labels, fields, transitions, actions, exit_actions }, id) => ({
+    steps: steps.map(({ key, labels, fields, transitions, actions, exit_actions, expiration }, id) => ({
       id,
       key,
       saved: true,
@@ -321,6 +339,9 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
       fields,
       events: eventsOf(transitions, steps),
       actions: { enter: actionsOf(actions), exit: actionsOf(exit_actions) },
+      expiration: expiration
+        ? { ...expiration.after, to: steps.findIndex((step) => step.key === expiration.to) }
+        : NEVER,
     })),
   };
 }
@@ -333,6 +354,14 @@ const buttonOf = ({ button, confirm, question, roles }: DraftEvent, key: string)
   ...(confirm && question.length > 0 && { question }),
   ...(roles.length > 0 && { roles }),
 });
+
+function expirationOf({ expiration }: DraftStep, steps: DraftStep[]): WorkflowExpiration {
+  const { amount, unit, to } = expiration;
+  return {
+    after: { amount: Number.isInteger(amount) ? amount : null, unit },
+    to: steps.find(({ id }) => id === to)?.key ?? "",
+  };
+}
 
 /** Each case of what happens at a step, one after the other. */
 function transitionsOf({ events }: DraftStep, steps: DraftStep[]): WorkflowTransition[] {
@@ -386,6 +415,7 @@ export function definitionOf({ multiple, starts, steps }: WorkflowDraft): Workfl
       actions: sentActions(actions.enter),
       ...(actions.exit.length > 0 && { exit_actions: sentActions(actions.exit) }),
       transitions: transitionsOf(step, steps),
+      ...(expires(step) && { expiration: expirationOf(step, steps) }),
       };
     }),
   };
@@ -444,8 +474,11 @@ export const eventLike = (
 ) => (by === "button" ? undefined : events.find((one) => one.by === by && one.event === event));
 
 /** The steps where a record can go from this one, whatever happens. */
-export const nextOf = ({ events }: DraftStep): number[] =>
-  events.flatMap(({ cases }) => cases.flatMap(({ to }) => (to === null ? [] : [to])));
+export const nextOf = (step: DraftStep): number[] =>
+  [
+    ...step.events.flatMap(({ cases }) => cases.map(({ to }) => to)),
+    ...(expires(step) ? [step.expiration.to] : []),
+  ].filter((to) => to !== null);
 
 /** Those that no record can ever reach. The server refuses to save them. */
 export function aloneIn({ steps }: WorkflowDraft): Set<number> {
@@ -502,6 +535,7 @@ export const withoutStep = (draft: WorkflowDraft, id: number): WorkflowDraft => 
         ...event,
         cases: event.cases.filter(({ to }) => to !== id),
       })),
+      expiration: step.expiration.to === id ? { ...step.expiration, to: null } : step.expiration,
     })),
 });
 

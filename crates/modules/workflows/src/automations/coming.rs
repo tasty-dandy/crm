@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::engine::{self, Taken};
 use super::model::{Automation as Definition, Outcome};
 use crate::AUTOMATION;
+use crate::delay::Unit;
 use crate::store::SHOWN;
 
 /// Why an automation goes on then, and what it does next.
@@ -39,15 +40,6 @@ struct Since {
     #[ts(type = "\"started\" | \"succeeded\" | \"failed\"")]
     outcome: &'static str,
     service: Labels,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, rename = "AutomationComingUnit")]
-enum Unit {
-    Minute,
-    Hour,
-    Day,
 }
 
 /// How long a box waits: what its settings say, or else, for a length that came from the

@@ -93,6 +93,11 @@ test("a record that goes through a workflow tells from where, to where and why",
     "Raison : Le client a annulé",
     "Condition non remplie : « Signé » n'est pas rempli.",
   ]);
+  const expired = { kind: "expired", after: { amount: 15, unit: "day" } };
+  expect(passage("advanced", { from: { fr: "En attente" }, by: expired })).toEqual([
+    "a fait avancer « Installation » : En attente → En cours",
+    "L'étape a expiré, après 15 jours",
+  ]);
   const moved = { kind: "move", reason: "Étape sans issue", from_version: 1, to_version: 2, same_step: true };
   expect(passage("moved", { from: { fr: "En cours" }, by: moved })).toEqual([
     "a déplacé « Installation » de la version 1 à la version 2",
