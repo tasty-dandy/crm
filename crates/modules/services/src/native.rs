@@ -4,7 +4,7 @@
 
 use crm_kernel::culture::Names;
 use crm_kernel::records::{self, EXTENDED, RecordType, Values};
-use crm_kernel::{Error, IN_CHARGE, Permission, Result, TenantTx};
+use crm_kernel::{Error, IN_CHARGE, Permission, Result, TenantTx, acts};
 use crm_schemas::{Definition, property_key, record_fields, record_values, specialization_key};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -243,6 +243,8 @@ fn placed(error: Error, field: &str, given: &str) -> Error {
 
 /// Gives the record. Whoever calls undoes it if it fails.
 pub async fn run(tx: &mut TenantTx, act: Act) -> Result<Found> {
+    // Each step is judged on what the ones before it left.
+    acts::next(tx);
     let object = act.record.object.name;
     let id = match (act.id, &act.from) {
         (Some(id), Some((field, given))) => {

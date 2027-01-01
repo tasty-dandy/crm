@@ -59,6 +59,8 @@ import {
   withTargets,
 } from "./model.ts";
 import { useGuards } from "../../guards/queries.ts";
+import { useRefusalRules } from "../../refusals/queries.ts";
+import { NewRefusalGrid, RefusalGrid } from "../../refusals/RefusalGrid.tsx";
 import { isOwn } from "./ownLists.ts";
 import { ObjectGrid } from "./ObjectGrid.tsx";
 import { ARCHIVES, NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
@@ -215,6 +217,9 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
         return scope!.links.some(({ key }) => key === place.link);
       case "norm":
         return norms.some(({ key }) => key === place.norm);
+      case "refusal":
+      case "newRefusal":
+        return whole!.main.target !== null;
       case "newNorm":
       case "newList":
         return true;
@@ -415,6 +420,8 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
     return <NormGrid norm={norms.find(({ key }) => key === place.norm)!} />;
   }
   if (place.kind === "newNorm") return <NewNormGrid />;
+  if (place.kind === "refusal") return <RefusalOf id={place.refusal} />;
+  if (place.kind === "newRefusal") return <NewRefusalGrid />;
   if (place.kind === "newTable") return <NewLinkedGrid modules={modules} />;
   if (place.kind === "newSpecialization") return <NewLinkedGrid modules={modules} specialization />;
   if (place.kind === "newList") return <NewListGrid />;
@@ -451,6 +458,16 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
     case "newValue":
       return table.kind === "list" ? <Values table={table} place={place} onShown={onShown} /> : <UnknownPage />;
   }
+}
+
+function RefusalOf({ id }: { id: string }) {
+  const { object } = useObject().scope.main;
+  const { data, error, refetch } = useRefusalRules();
+  if (!data) {
+    return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
+  }
+  const rule = data.rules.find((one) => one.id === id && one.object === object);
+  return rule ? <RefusalGrid key={rule.id} rule={rule} /> : <UnknownPage />;
 }
 
 function RuleOf({ table, id }: { table: StructureTable; id: string }) {

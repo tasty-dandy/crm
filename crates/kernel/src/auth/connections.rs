@@ -645,6 +645,7 @@ pub async fn authenticate(
         actor: format!("user:{owner}"),
         connection: Some(id),
         is_warned: false,
+        overrides: None,
         rights: rights(permissions, &standing.rights),
         role: standing.role,
         sight: standing.sight,

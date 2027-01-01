@@ -1,5 +1,6 @@
 import type { Reason } from "../i18n/words.ts";
 import { ApiError } from "./error.ts";
+import { whyIn } from "./overrides.ts";
 import type { ErrorCode } from "./types/ErrorCode.ts";
 import { currentToken, signOut } from "./session.ts";
 
@@ -25,6 +26,9 @@ export async function request<T>(
   if (token) headers.set("authorization", `Bearer ${token}`);
   if (tenant) headers.set("x-tenant", tenant);
   if (accepted) headers.set("x-accept-broken-views", "true");
+  const why = whyIn(method, path);
+  // A header only holds plain letters.
+  if (why) headers.set("x-override-reason", encodeURIComponent(why));
   if (body !== undefined) headers.set("content-type", "application/json");
 
   let response: Response;
@@ -44,7 +48,9 @@ export async function request<T>(
   }
   // The session ended, unless another one was opened meanwhile.
   if (response.status === 401 && token && token === currentToken()) signOut();
-  throw await errorOf(response);
+  const error = await errorOf(response);
+  error.call = { method, path };
+  throw error;
 }
 
 async function errorOf(response: Response): Promise<ApiError> {

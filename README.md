@@ -13,6 +13,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/openapi` | La lecture des contrats OpenAPI : ce qu'un logiciel envoie, et ce qu'on peut lui demander. Pas un module |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
+| `crates/modules/refusals` | Les règles « Refuser une action » : ce qu'une entreprise refuse de faire sur les fiches qui remplissent un guard |
 | `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/filling` | Ce que les réglages ont en commun pour remplir et demander : copies d'une fiche, textes composés, boutons. Pas un module : il ne garde rien |
@@ -381,6 +382,7 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
   - **Modifier les réglages d'une copie** (`batch.rs`) : la description de la vue dit dans `batch` si une modification est ouverte, par qui, depuis quand, et ce qui a changé. Un programme peut l'ouvrir avec `change_settings`, jamais la terminer ni l'abandonner : une personne le fait, à l'écran. En production, l'action n'existe pas (`only_in_copy`).
   - **Menus** (`crates/modules/schemas/src/menus.rs`) : le clic droit du schéma et les actions d'un programme sont la même liste. Une entrée ajoutée là est dans les deux. Tant qu'un programme ne sait pas la faire, `is_built()` la rend grisée (`only_on_screen`).
   - **Plusieurs lignes à la fois** (`list_building.rs`) : une liste se crée avec ses valeurs et se modifie en renvoyant le tout. Une ligne se reconnaît à sa clé. Une ligne absente est gardée : retirer est toujours une action à part. La réponse dit ce qui est ajouté, modifié et gardé (`parts`), ou tout ce qui est refusé d'un coup.
+  - **Un objet ou une table liée avec ses champs** (`table_building.rs`, `field_lines.rs`) : même principe, les lignes sont les champs (`fields`), dans l'ordre voulu. Ceux que le CRM fournit n'y sont pas. Chaque réglage d'une ligne dit pour quels types il est (`detail`).
   - **Un champ** (`field_building.rs`) : ses réglages dépendent de son type. Le serveur les dit tous, avec quand chacun est demandé (`when`) : la grille de l'écran les montre ou les cache, un programme ne reçoit que ceux du type donné. Une liaison vers un objet qui existe est un champ de type `link` ; des lignes propres à l'objet sont une table liée.
   - **Construire** (`crates/modules/views/src/building.rs`) : créer et modifier un module (`add_module`, `update_module`). Les paramètres sont les lignes de la grille de l'écran : les deux lisent `asked.rs`, dans `schemas`. Un programme n'envoie que ce qui change. Chaque module du programme donne ses actions dans `build_deeds()`, `build_form()` et `build()` (modèle : `crates/modules/schemas/src/building.rs`).
   - **Ajouter un type d'élément** : un `Kind` dans `crates/kernel/src/elements.rs`, puis `elements()` dans le module qui l'a, et `element()` pour ce qu'il contient.
@@ -667,6 +669,23 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 - **Fiches de l'équipe ou les siennes** : quand un rôle limite les fiches vues, les autres n'existent pas pour un guard : ni dans les fiches reliées, ni dans les totaux, ni à l'essai, ni comme autre fiche à comparer. Un même guard peut donc répondre différemment selon la personne. `crm_guards::filter` ne donne que la condition du guard : la requête du module respecte elle-même `tx.owners_seen`.
 - **Ce qu'un guard utilise** : une propriété s'archive, mais ne se supprime pas. Une valeur de liste se retire, et le guard la compte toujours.
 - **Écrans** : dans « Modules » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
+
+### Refuser une action
+
+Une règle refuse une action sur les fiches qui remplissent un guard : « on ne crée plus de commande pour un client bloqué ». Elle se règle dans « Modules », sur la page d'un objet, et part en production avec son module.
+
+| Appel | Effet |
+|---|---|
+| `GET` et `POST /api/refusals/rules` | Les règles, et en ajouter une : `object`, `labels`, `action` (`create`, `edit`, `archive`, `restore` ou un bouton), `fields` (seulement pour `edit`, vide : tous), `guard`, `message`, `roles`. Demande `schemas.write` |
+| `GET /api/refusals/rules/form?object=&action=&fields=&guard=` | Ce qu'il faut remplir, et dans `stuck` les champs que plus personne ne pourrait corriger. `GET …/{id}/form` pour une règle qui existe |
+| `PUT` et `DELETE /api/refusals/rules/{id}` | La changer, la supprimer |
+
+- **Une seule porte** : chaque module demande `crm_kernel::acts::check…` juste avant d'écrire. La règle vaut donc pour les écrans, l'API, les agents, les messages reçus et les workflows. Un nouveau module qui enregistre des fiches doit l'appeler aussi.
+- **Ce que regarde le guard** : toutes les fiches, même celles que la personne ne voit pas. Le refus ne montre que le message de la règle. « Modifier » regarde la fiche avant le changement, « créer » ce qui est saisi.
+- **Le refus** : 409 `refused_by_rules`, avec toutes les règles qui refusent. Rien n'est enregistré, et la saisie reste à l'écran. Un guard qui ne se lit plus refuse aussi, et la règle est signalée « à corriger » (`broken`).
+- **Passer outre** : seuls les rôles de la règle le peuvent, pour une action à la fois et avec un motif. Sans rôle, personne, administrateurs compris. L'en-tête `x-override-reason` porte le motif, encodé comme une adresse ; l'API des programmes prend `override_reason`. L'historique de la fiche garde la règle, la personne et le motif. Un workflow ne passe jamais outre.
+- **À l'écran** : rien à écrire dans un nouveau formulaire. `ErrorNote` dessine le refus, et `web/src/api/overrides.ts` redemande la même action avec le motif.
+- **Ne sont pas concernés** : l'anonymisation, la durée de conservation, la reprise des fiches d'un membre qui part, les liaisons entre fiches, et les boutons des workflows, qui ont leur propre guard.
 
 ### Presets
 

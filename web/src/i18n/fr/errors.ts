@@ -607,6 +607,12 @@ export const reasons: ReasonTexts = {
   exit_returns: "Cette suite ramène en arrière sans fin. Choisissez une case qui n'y revient pas.",
   box_done_after: ({ rank }) => `Cette valeur vient de la case ${rank}, qui se fait toujours après celle-ci.`,
 
+  // Each rule tells it in the words of the company.
+  refused_by_rules: ({ rules }) => rules.map(({ message }) => named(message)).join(" "),
+  refusal_rule_exists: ({ name }) => `Une règle s'appelle déjà « ${name} ». Choisissez un autre nom.`,
+  unknown_refused_action: "Cette action n'existe pas, ou plus, pour ce type de fiche.",
+  unknown_refused_field: "Ce champ n'existe pas, ou plus, pour ce type de fiche.",
+  refusal_guard_missing: ({ name }) => `La règle « ${named(name)} » utilise un guard qui n'existe pas.`,
   relation_type_exists: ({ name }) => `Ce module a déjà un type de liaison « ${name} » entre ces objets.`,
   relation_type_used: "Des fiches sont reliées avec ce type, ou l'ont été. Archivez-le à la place.",
   relation_objects_fixed: "Des fiches sont reliées avec ce type, ou l'ont été : ses objets ne changent plus.",

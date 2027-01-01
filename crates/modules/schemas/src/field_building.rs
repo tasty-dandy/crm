@@ -32,25 +32,26 @@ use crate::{Reason, Table, business, elements as own_elements, keys, modules, ow
 const ADD_FIELD: &str = "add_field";
 const UPDATE: &str = "update";
 
-const TYPE: &str = "type";
+pub const TYPE: &str = "type";
+pub const KEY: &str = "key";
 const FORMAT: &str = "format";
-const LIST: &str = "list";
-const TARGET: &str = "target";
+pub const LIST: &str = "list";
+pub const TARGET: &str = "target";
 const MULTIPLE: &str = "multiple";
 const NORM: &str = "norm";
 const GUARD: &str = "guard";
 const SEARCH_GUARD: &str = "search_guard";
 const REQUIRED: &str = "required";
-const PERSONAL: &str = "personal";
-const AFTER: &str = "after";
+pub const PERSONAL: &str = "personal";
+pub const AFTER: &str = "after";
 /// Before all the others. Not the key of a field.
 const FIRST: &str = "-first";
 
 const NO_LIMIT: &str = "none";
 const TODAY: &str = "today";
-const FIXED: &str = "fixed";
+pub const FIXED: &str = "fixed";
 /// What limits a date, then the parameter with the day.
-const LIMITS: [(&str, &str); 2] = [("minimum.kind", "minimum"), ("maximum.kind", "maximum")];
+pub const LIMITS: [(&str, &str); 2] = [("minimum.kind", "minimum"), ("maximum.kind", "maximum")];
 
 type Given = Map<String, Value>;
 
@@ -123,30 +124,55 @@ async fn field(
 }
 
 /// Where a field is, or will be.
-struct Place {
+pub struct Place {
     /// None until the table has its first field.
-    schema: Option<Uuid>,
+    pub schema: Option<Uuid>,
     /// The table, unless it is in a group.
     table: Option<&'static Table>,
     is_event: bool,
+    /// One of its fields can lead to an object.
+    takes_links: bool,
     /// The modules of the records that have it.
     modules: BTreeSet<String>,
     /// The fields of the same schema, in order.
-    beside: Vec<Field>,
+    pub beside: Vec<Field>,
 }
 
 /// One that is there already.
-struct Known {
-    field: Field,
+pub struct Known {
+    pub field: Field,
     /// Some records have a value.
-    used: bool,
+    pub used: bool,
     /// The group that it is in is.
-    personal_group: bool,
+    pub personal_group: bool,
+}
+
+impl Known {
+    /// One that is in no group.
+    pub fn alone(field: &Field) -> Self {
+        Self {
+            field: field.clone(),
+            used: false,
+            personal_group: false,
+        }
+    }
 }
 
 impl Place {
+    /// For the fields of a table that is not made yet, in this module.
+    pub fn within(module: &str) -> Self {
+        Self {
+            schema: None,
+            table: None,
+            is_event: false,
+            takes_links: true,
+            modules: BTreeSet::from([module.to_owned()]),
+            beside: Vec::new(),
+        }
+    }
+
     /// For a new field. `target`: what the schemas call the table.
-    async fn at(
+    pub async fn at(
         tx: &mut TenantTx,
         known: &'static [Table],
         target: &str,
@@ -167,6 +193,7 @@ impl Place {
             schema: None,
             table: Some(table.ok_or(Error::NotFound)?),
             is_event: false,
+            takes_links: true,
             modules: BTreeSet::from([block_of(target).to_owned()]),
             beside: Vec::new(),
         })
@@ -179,10 +206,13 @@ impl Place {
         let target = store::target_of(tx, schema).await?;
         let tables = own::tables(tx, known).await?;
         let mut tables = tables.into_iter();
+        let table = tables.find(|table| Some(table.target) == target.as_deref());
+        let is_event = business::is_event(target.as_deref());
         Ok(Self {
             schema: Some(schema),
-            table: tables.find(|table| Some(table.target) == target.as_deref()),
-            is_event: business::is_event(target.as_deref()),
+            table,
+            is_event,
+            takes_links: table.is_some() && !is_event,
             modules,
             beside: store::fields(tx, schema).await?,
         })
@@ -213,7 +243,7 @@ impl Place {
     }
 
     /// Those that are not archived, but this one.
-    fn others(&self, except: Option<Uuid>) -> Vec<&Field> {
+    pub fn others(&self, except: Option<Uuid>) -> Vec<&Field> {
         let fields = self.beside.iter();
         fields
             .filter(|one| one.archived_at.is_none() && Some(one.id) != except)
@@ -245,7 +275,7 @@ impl Place {
     }
 }
 
-fn text<'a>(given: &'a Given, name: &str) -> Option<&'a str> {
+pub fn text<'a>(given: &'a Given, name: &str) -> Option<&'a str> {
     given.get(name)?.as_str().filter(|text| !text.is_empty())
 }
 
@@ -263,7 +293,7 @@ const ALL_TYPES: [FieldType; 7] = [
     FieldType::Object,
 ];
 
-fn type_names(field_type: FieldType) -> Names {
+pub fn type_names(field_type: FieldType) -> Names {
     match field_type {
         FieldType::Text => Names::new("Texte", "Text", "Texto", "Text", "Testo"),
         FieldType::Number => Names::new("Nombre", "Number", "Número", "Zahl", "Numero"),
@@ -564,6 +594,19 @@ async fn parameters(
     known: Option<&Known>,
     given: &Given,
 ) -> Result<Vec<Parameter>> {
+    let fields: Vec<_> = known.iter().map(|known| &known.field).collect();
+    parameters_with(tx, place, known, &[given], &fields).await
+}
+
+/// The same for several fields at once: `given` is what was said of each one, and `has` those
+/// that are there.
+pub async fn parameters_with(
+    tx: &mut TenantTx,
+    place: &Place,
+    known: Option<&Known>,
+    given: &[&Given],
+    has: &[&Field],
+) -> Result<Vec<Parameter>> {
     use ParameterKind::{Choice, Date, Number, YesNo};
     let languages = culture::languages(tx).await?;
     let new = known.is_none();
@@ -577,7 +620,7 @@ async fn parameters(
 
     let is_group = now.is_some_and(|field| field.field_type == FieldType::Object);
     let types = ALL_TYPES.into_iter().filter(|one| match one {
-        FieldType::Link => place.table.is_some() && !place.is_event,
+        FieldType::Link => place.takes_links,
         FieldType::Object => !place.is_event && (new || is_group),
         _ => true,
     });
@@ -607,14 +650,14 @@ async fn parameters(
             .choices(formats.map(format_choice).collect())
             .when(TYPE, &["text"]),
     );
-    let reached = reachable(tx, place, given, now).await?;
+    let reached = reachable(tx, place, given, has).await?;
     all.push(
         Parameter::new(LIST, LIST_NAMES, GENERAL, Choice)
             .required()
             .choices(reached.lists)
             .when(TYPE, &["list"]),
     );
-    if place.table.is_some() && !place.is_event {
+    if place.takes_links {
         all.push(
             Parameter::new(TARGET, TO, GENERAL, Choice)
                 .required()
@@ -642,22 +685,26 @@ async fn parameters(
     }
 
     all.push(Parameter::new(REQUIRED, REQUIRED_NAMES, ENTRY, YesNo).required());
-    if place.table.is_some() && !place.is_event {
-        let target = match text(given, TARGET) {
-            Some(target) => Some(target.to_owned()),
-            None => now.and_then(|field| field.target.clone()),
-        };
-        // One that nobody knows is refused on its own.
-        let guards = match &target {
-            Some(target) => match asked::guards(tx, target).await {
+    if place.takes_links {
+        // Those of a target that is said now, rather than those of the one that it has.
+        let said = given.iter().filter_map(|given| text(given, TARGET));
+        let mut targets: BTreeSet<&str> = said.collect();
+        if targets.is_empty() || known.is_none() {
+            targets.extend(has.iter().filter_map(|field| field.target.as_deref()));
+        }
+        let mut guards: Vec<ParameterChoice> = Vec::new();
+        for target in targets {
+            let all = match asked::guards(tx, target).await {
+                // One that nobody knows is refused on its own.
                 Err(Error::NotFound) => Vec::new(),
-                guards => guards?,
-            },
-            None => Vec::new(),
-        };
-        let guards: Vec<_> = (guards.into_iter())
-            .map(|(key, names)| ParameterChoice::new(key, names))
-            .collect();
+                all => all?,
+            };
+            for (key, names) in all {
+                if !guards.iter().any(|one| one.value == key) {
+                    guards.push(ParameterChoice::new(key, names));
+                }
+            }
+        }
         for (key, names, help) in [
             (GUARD, CONSTRAINT, CONSTRAINT_HELP),
             (SEARCH_GUARD, SEARCH_FILTER, SEARCH_FILTER_HELP),
@@ -717,8 +764,8 @@ struct Reached {
 async fn reachable(
     tx: &mut TenantTx,
     place: &Place,
-    given: &Given,
-    now: Option<&Field>,
+    given: &[&Given],
+    has: &[&Field],
 ) -> Result<Reached> {
     let all = modules::find_all(tx).await?;
     let blocks = tx.blocks();
@@ -731,11 +778,12 @@ async fn reachable(
             .unwrap_or_default()
     };
     let is_known = |name: &str, key: &str| {
-        let has = now.and_then(|field| match name {
+        let mut has = has.iter().filter_map(|field| match name {
             LIST => field.list.as_deref(),
             _ => field.target.as_deref(),
         });
-        text(given, name) == Some(key) || has == Some(key)
+        let mut said = given.iter().filter_map(|given| text(given, name));
+        said.any(|one| one == key) || has.any(|one| one == key)
     };
     let lists: Vec<(String, Jsonb<Labels>, String)> = sqlx::query_as(
         "SELECT key, labels, coalesce(own_module, 'base') FROM schemas.lists
@@ -803,14 +851,14 @@ async fn norms(tx: &mut TenantTx, languages: &[Language]) -> Result<Vec<Paramete
 }
 
 /// What it has until something else is said. Another type starts from nothing.
-fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
+pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
     let now = known.map(|known| &known.field);
     let was = now.map_or(FieldType::Text, |field| field.field_type);
     let field_type = read(given.get(TYPE)).unwrap_or(was);
     let mut all = Given::new();
     if let Some(known) = known {
         all.extend(labels_told(&known.field.labels));
-        all.insert("key".to_owned(), json!(known.field.key));
+        all.insert(KEY.to_owned(), json!(known.field.key));
         let personal = known.field.personal || known.personal_group;
         all.insert(PERSONAL.to_owned(), json!(personal));
     }
@@ -871,7 +919,7 @@ pub async fn form(
     let mut start = start(&place, of.as_ref(), given);
     if of.is_none() {
         let key = text(given, "labels.en").map(|name| key_for(&place, name));
-        start.insert("key".to_owned(), json!(key));
+        start.insert(KEY.to_owned(), json!(key));
     }
     let mut now = start.clone();
     now.extend(given.clone());
@@ -901,7 +949,7 @@ pub async fn form(
     }))
 }
 
-fn key_for(place: &Place, name: &str) -> String {
+pub fn key_for(place: &Place, name: &str) -> String {
     let taken: Vec<_> = place.beside.iter().map(|one| one.key.clone()).collect();
     keys::of_field(name, &taken)
 }
@@ -931,7 +979,7 @@ async fn at(
 }
 
 /// What the schemas call a table.
-async fn target_of(
+pub async fn target_of(
     tx: &mut TenantTx,
     known: &'static [Table],
     element: &Element,
@@ -958,32 +1006,33 @@ fn limit(values: &Given, kind: &str, key: &str) -> Result<Option<Value>> {
     }
 }
 
-pub async fn build(
+/// Changes a field, or adds it last, and returns its schema and its id.
+pub async fn write(
     tx: &mut TenantTx,
-    known: &'static [Table],
-    site: &Site,
-    key: &str,
+    tables: &[&'static Table],
+    languages: &[Language],
+    place: &Place,
+    of: Option<&Known>,
     values: &Given,
-) -> Result<Option<Built>> {
-    let Some((place, of)) = at(tx, known, site, key).await? else {
-        return Ok(None);
-    };
-    let tables = own::tables(tx, known).await?;
-    let languages = culture::languages(tx).await?;
+) -> Result<(Uuid, Uuid)> {
     let is = |name: &str| values.get(name) == Some(&json!(true));
     let said = |name: &str| text(values, name).map(str::to_owned);
     let [minimum, maximum] = LIMITS.map(|(kind, key)| limit(values, kind, key));
     let (minimum, maximum) = (minimum?, maximum?);
     let field_type = read(values.get(TYPE)).unwrap_or(FieldType::Text);
     let format = read(values.get(FORMAT));
-    let (schema, id) = match &of {
-        Some(Known { field, .. }) => {
+    Ok(match of {
+        Some(Known {
+            field,
+            personal_group,
+            ..
+        }) => {
             let input = FieldUpdate {
                 labels: texts(values, LABELS, &Language::ALL),
                 field_type: Some(field_type),
                 format,
                 personal: Some(match values.get(PERSONAL) {
-                    Some(personal) if !personal_by_group(&of) => *personal == json!(true),
+                    Some(personal) if !personal_group => *personal == json!(true),
                     _ => field.personal,
                 }),
                 list: said(LIST),
@@ -999,7 +1048,7 @@ pub async fn build(
                 position: field.position,
                 confirmed: false,
             };
-            store::update_field(tx, &tables, field.schema_id, field.id, input).await?;
+            store::update_field(tx, tables, field.schema_id, field.id, input).await?;
             (field.schema_id, field.id)
         }
         None => {
@@ -1009,11 +1058,14 @@ pub async fn build(
                 (None, None) => return Err(Error::NotFound),
             };
             let input = FieldInput {
-                key: key_for(&place, text(values, "labels.en").unwrap_or_default()),
-                labels: texts(values, LABELS, &languages),
+                key: match text(values, KEY) {
+                    Some(key) => key.to_owned(),
+                    None => key_for(place, text(values, "labels.en").unwrap_or_default()),
+                },
+                labels: texts(values, LABELS, languages),
                 field_type,
                 format,
-                personal: None,
+                personal: read(values.get(PERSONAL)),
                 multiple: is(MULTIPLE),
                 required: is(REQUIRED),
                 list: said(LIST),
@@ -1028,10 +1080,25 @@ pub async fn build(
                 position: None,
                 confirmed: false,
             };
-            let field = store::add_field(tx, &tables, schema, input).await?;
+            let field = store::add_field(tx, tables, schema, input).await?;
             (schema, field.id)
         }
+    })
+}
+
+pub async fn build(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    site: &Site,
+    key: &str,
+    values: &Given,
+) -> Result<Option<Built>> {
+    let Some((place, of)) = at(tx, known, site, key).await? else {
+        return Ok(None);
     };
+    let tables = own::tables(tx, known).await?;
+    let languages = culture::languages(tx).await?;
+    let (schema, id) = write(tx, &tables, &languages, &place, of.as_ref(), values).await?;
     let now = of.as_ref().map(|of| of.field.id);
     if let Some(after) = text(values, AFTER)
         && after != place.before(now)
@@ -1043,8 +1110,4 @@ pub async fn build(
         store::reorder_fields(tx, schema, &order).await?;
     }
     Ok(Some(id.into()))
-}
-
-fn personal_by_group(known: &Option<Known>) -> bool {
-    known.as_ref().is_some_and(|known| known.personal_group)
 }

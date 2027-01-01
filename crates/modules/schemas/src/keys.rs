@@ -5,6 +5,8 @@
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
+use crate::own;
+
 const LONGEST: usize = 50;
 
 fn plain(name: &str) -> String {
@@ -30,6 +32,14 @@ pub fn of_module(name: &str) -> String {
         Some('a'..='z') => key,
         Some(_) => cut(&format!("m_{key}")),
     }
+}
+
+/// The same for an object of a module or a linked table, whose names are shorter in the
+/// database.
+pub fn of_object(name: &str) -> String {
+    let key = of_module(name);
+    let key = key.get(..own::MAX_LENGTH).unwrap_or(&key);
+    key.trim_end_matches('_').to_owned()
 }
 
 fn free(base: String, taken: &[String]) -> String {
@@ -79,6 +89,13 @@ mod tests {
         for (name, key) in known {
             assert_eq!(of_module(&name), key, "{name}");
         }
+    }
+
+    #[test]
+    fn that_of_an_object_is_short() {
+        assert_eq!(of_object("Deal"), "deal");
+        let long = "Installation of the equipment on the premises";
+        assert_eq!(of_object(long), "installation_of_the_equipment_on_the_pre");
     }
 
     #[test]

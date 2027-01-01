@@ -53,29 +53,29 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Shown>>> {
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "LinkedTableInput")]
-struct Input {
+pub struct Input {
     /// Lines if it is not told.
     #[serde(default = "lines")]
-    kind: Kind,
+    pub kind: Kind,
     /// Key of the one that the records have to meet, only for a specialization.
     #[serde(default)]
-    guard: Option<String>,
+    pub guard: Option<String>,
     /// Name of the object in the schemas.
-    object: String,
+    pub object: String,
     /// Made from its name in English. It never changes.
-    key: String,
-    labels: Labels,
+    pub key: String,
+    pub labels: Labels,
 }
 
 /// What may change once it exists: neither its object nor its key.
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "LinkedTableUpdate")]
-struct Update {
-    labels: Labels,
+pub struct Update {
+    pub labels: Labels,
     /// As in [`Input`].
     #[serde(default)]
-    guard: Option<String>,
+    pub guard: Option<String>,
 }
 
 fn lines() -> Kind {
@@ -137,15 +137,27 @@ async fn add(
     Json(input): Json<Input>,
 ) -> Result<(StatusCode, Json<Shown>)> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    modules::check_exists(&mut tx, &module).await?;
-    let language = culture::reference(&mut tx).await?.language();
+    let made = make(&mut tx, tables, module, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(made.into())))
+}
+
+/// Makes one in this module. After [`modules::enter`].
+pub async fn make(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    module: String,
+    input: Input,
+) -> Result<Linked> {
+    modules::check_exists(tx, &module).await?;
+    let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
-    let object = object(&mut tx, tables, &module, &input.object).await?;
-    let record = record(&mut tx, object).await?;
+    let object = object(tx, tables, &module, &input.object).await?;
+    let record = record(tx, object).await?;
     check_key(&record, &input.key)?;
-    let others = linked::find_every(&mut tx).await?;
-    check_name(&mut tx, &record, &labels, None).await?;
-    check_guard(&mut tx, object, input.kind, input.guard.as_deref()).await?;
+    let others = linked::find_every(tx).await?;
+    check_name(tx, &record, &labels, None).await?;
+    check_guard(tx, object, input.kind, input.guard.as_deref()).await?;
     let one = Linked {
         id: Uuid::now_v7(),
         module,
@@ -155,7 +167,7 @@ async fn add(
         kind: input.kind,
         guard: input.guard,
     };
-    let own = own::find_every(&mut tx).await?;
+    let own = own::find_every(tx).await?;
     let table = one.table().filter(|table| {
         let own = own.iter().filter_map(|object| object.table());
         let others = others.iter().filter_map(Linked::table);
@@ -178,10 +190,9 @@ async fn add(
     .bind(one.guard)
     .fetch_one(tx.conn())
     .await?;
-    store::run(&mut tx, &linked::create(&table, object.name, made.kind)).await?;
-    events::record(&mut tx, objects::LINKED_CREATED, made.id).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(made.into())))
+    store::run(tx, &linked::create(&table, object.name, made.kind)).await?;
+    events::record(tx, objects::LINKED_CREATED, made.id).await?;
+    Ok(made)
 }
 
 async fn update(
@@ -192,17 +203,28 @@ async fn update(
     Json(input): Json<Update>,
 ) -> Result<Json<Shown>> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    let language = culture::reference(&mut tx).await?.language();
-    let labels = input.labels.validated("labels", language)?;
     let all = linked::find_all(&mut tx).await?;
     let mut all = all.iter();
     let before = all.find(|one| one.module == module && one.object == target && one.key == key);
-    let before = before.ok_or(Error::NotFound)?;
-    let object = object(&mut tx, tables, &module, &target).await?;
-    let record = record(&mut tx, object).await?;
+    let table = change(&mut tx, tables, before.ok_or(Error::NotFound)?, input).await?;
+    tx.commit().await?;
+    Ok(Json(table.into()))
+}
+
+/// Names it again, or gives it another guard. After [`modules::enter`].
+pub async fn change(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    before: &Linked,
+    input: Update,
+) -> Result<Linked> {
+    let language = culture::reference(tx).await?.language();
+    let labels = input.labels.validated("labels", language)?;
+    let object = object(tx, tables, &before.module, &before.object).await?;
+    let record = record(tx, object).await?;
     let changed = labels.changed_from(&before.labels);
-    check_name(&mut tx, &record, &changed, Some(&key)).await?;
-    check_guard(&mut tx, object, before.kind, input.guard.as_deref()).await?;
+    check_name(tx, &record, &changed, Some(&before.key)).await?;
+    check_guard(tx, object, before.kind, input.guard.as_deref()).await?;
     let table: Linked = sqlx::query_as(
         "UPDATE schemas.linked_tables SET labels = $2, guard = $3 WHERE id = $1 RETURNING *",
     )
@@ -211,13 +233,12 @@ async fn update(
     .bind(input.guard)
     .fetch_one(tx.conn())
     .await?;
-    events::record(&mut tx, objects::LINKED_UPDATED, before.id).await?;
+    events::record(tx, objects::LINKED_UPDATED, before.id).await?;
     // Its fields are told by its name too.
     if let (Some(target), Some(name)) = (table.table(), table.labels.get(language)) {
-        store::name_again(&mut tx, &target, name).await?;
+        store::name_again(tx, &target, name).await?;
     }
-    tx.commit().await?;
-    Ok(Json(table.into()))
+    Ok(table)
 }
 
 /// An object never has two things with the same key: conditions and widgets name

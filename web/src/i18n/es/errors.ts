@@ -604,6 +604,12 @@ export const reasons: ReasonTexts = {
   exit_returns: "Esto vuelve atrás sin fin. Elija una casilla que no regrese.",
   box_done_after: ({ rank }) => `Este valor viene de la casilla ${rank}, que siempre se hace después de esta.`,
 
+  // Each rule tells it in the words of the company.
+  refused_by_rules: ({ rules }) => rules.map(({ message }) => named(message)).join(" "),
+  refusal_rule_exists: ({ name }) => `Ya hay una regla llamada «${name}». Elija otro nombre.`,
+  unknown_refused_action: "Este tipo de ficha no tiene, o ya no tiene, esta acción.",
+  unknown_refused_field: "Este tipo de ficha no tiene, o ya no tiene, este campo.",
+  refusal_guard_missing: ({ name }) => `La regla «${named(name)}» utiliza un guard que no existe.`,
   relation_type_exists: ({ name }) => `Este módulo ya tiene un tipo de relación «${name}» entre estos objetos.`,
   relation_type_used: "Hay fichas relacionadas con este tipo, o las hubo. Archívelo en su lugar.",
   relation_objects_fixed: "Hay fichas relacionadas con este tipo, o las hubo: sus objetos ya no cambian.",

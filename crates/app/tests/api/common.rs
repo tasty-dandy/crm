@@ -38,6 +38,14 @@ impl Client {
         body
     }
 
+    /// The same as `send`, in spite of a rule that refuses it, for this reason.
+    pub async fn insist(&self, why: &str, method: &str, path: &str, body: Value) -> (u16, Value) {
+        let request = Request::builder().method(method).uri(format!("/api{path}"));
+        let request = request.header("x-override-reason", crate::guards::percent(why));
+        let (status, body) = self.finish(request, body).await;
+        (status.as_u16(), body)
+    }
+
     /// Asks for a file.
     pub async fn file(&self, path: &str, body: Value) -> (StatusCode, Vec<u8>) {
         let request = Request::builder().method("POST").uri(format!("/api{path}"));

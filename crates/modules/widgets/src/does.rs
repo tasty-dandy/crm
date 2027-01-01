@@ -16,7 +16,7 @@ use crate::component::Component;
 use crate::data::Data;
 use crate::model::{Layout, LayoutInput};
 use crate::page::{ItemView, SectionView, WidgetView};
-use crate::{Reason, button, forms, layout, model, page, routes};
+use crate::{Reason, button, forms, layout, model, page, routes, store};
 
 /// Starts the key of a button, before its own on the screen.
 const BUTTON: &str = "button_";
@@ -61,6 +61,20 @@ const WIDGETS: Names = Names::new(
     "Widgets zum Anlegen oder Ändern",
     "Widget da creare o modificare",
 );
+
+/// How the rules of the company name a press on this widget, wherever it is placed: see
+/// [`crm_kernel::acts`].
+pub fn act_of(widget: &str) -> String {
+    format!("{BUTTON}{widget}")
+}
+
+/// The buttons that can be pressed from a type of record.
+pub async fn acts(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {
+    let mut widgets = store::all(tx).await?;
+    widgets.retain(|widget| widget.object == object && widget.definition.button.is_some());
+    let told = widgets.into_iter();
+    Ok(told.map(|one| (act_of(&one.key), one.labels)).collect())
+}
 
 /// Whether the record lets it be pressed now is not in it. `widget`: its key on the screen.
 pub fn press(widget: &str, names: &Labels, pause: Option<&Common>) -> Deed {

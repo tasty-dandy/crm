@@ -607,6 +607,12 @@ export const reasons: ReasonTexts = {
   exit_returns: "Das führt endlos wieder zurück. Wählen Sie ein Kästchen, das nicht zurückführt.",
   box_done_after: ({ rank }) => `Dieser Wert kommt aus Kästchen ${rank}, das immer nach diesem ausgeführt wird.`,
 
+  // Each rule tells it in the words of the company.
+  refused_by_rules: ({ rules }) => rules.map(({ message }) => named(message)).join(" "),
+  refusal_rule_exists: ({ name }) => `Eine Regel heißt schon „${name}“. Wählen Sie einen anderen Namen.`,
+  unknown_refused_action: "Diese Art von Eintrag hat diese Aktion nicht oder nicht mehr.",
+  unknown_refused_field: "Diese Art von Eintrag hat dieses Feld nicht oder nicht mehr.",
+  refusal_guard_missing: ({ name }) => `Die Regel „${named(name)}“ nutzt einen Guard, den es nicht gibt.`,
   relation_type_exists: ({ name }) => `Dieses Modul hat zwischen diesen Objekten schon einen Beziehungstyp „${name}“.`,
   relation_type_used: "Einträge sind oder waren mit diesem Typ verbunden. Archivieren Sie ihn stattdessen.",
   relation_objects_fixed: "Einträge sind oder waren mit diesem Typ verbunden: Seine Objekte ändern sich nicht mehr.",

@@ -30,6 +30,8 @@ pub enum Kind {
     Object,
     LinkedTable,
     RelationType,
+    /// What the company refuses to do to some records.
+    RefusalRule,
     List,
     Page,
     Widget,
@@ -82,8 +84,24 @@ pub static GROUPS: [Choice; 4] = [
     },
 ];
 
+/// One of the rules by which a company refuses some actions.
+pub const REFUSAL: Names = Names::new(
+    "Règle « Refuser une action »",
+    "“Refuse an action” rule",
+    "Regla «Rechazar una acción»",
+    "Regel „Aktion ablehnen“",
+    "Regola «Rifiutare un'azione»",
+);
+pub const REFUSAL_RULES: Names = Names::new(
+    "Règles « Refuser une action »",
+    "“Refuse an action” rules",
+    "Reglas «Rechazar una acción»",
+    "Regeln „Aktion ablehnen“",
+    "Regole «Rifiutare un'azione»",
+);
+
 /// The same order as [`Kind::ALL`], then those that are inside others.
-pub static KINDS: [Choice; 19] = [
+pub static KINDS: [Choice; 20] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -107,6 +125,10 @@ pub static KINDS: [Choice; 19] = [
             "Beziehungstyp",
             "Tipo di relazione",
         ),
+    },
+    Choice {
+        key: "refusal_rule",
+        names: REFUSAL,
     },
     Choice {
         key: "list",
@@ -221,10 +243,11 @@ impl Group {
 
 impl Kind {
     /// What a module lists.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Object,
         Self::LinkedTable,
         Self::RelationType,
+        Self::RefusalRule,
         Self::List,
         Self::Page,
         Self::Widget,
@@ -268,6 +291,7 @@ impl Kind {
                 "Beziehungstypen",
                 "Tipi di relazione",
             ),
+            Self::RefusalRule => REFUSAL_RULES,
             Self::List => Names::new(
                 "Listes de valeurs",
                 "Lists of values",
@@ -334,6 +358,7 @@ impl Kind {
             Self::Object
             | Self::LinkedTable
             | Self::RelationType
+            | Self::RefusalRule
             | Self::List
             | Self::Field
             | Self::Value => Group::Data,

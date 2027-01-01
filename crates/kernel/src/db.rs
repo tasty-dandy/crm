@@ -13,6 +13,7 @@ use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use crate::acts::Acts;
 use crate::auth::Calls;
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::Settings;
@@ -338,6 +339,7 @@ impl Db {
             db: self.clone(),
             trial: false,
             anonymised: Vec::new(),
+            acts: Acts::default(),
         };
         Ok((tx, owner))
     }
@@ -664,6 +666,8 @@ pub struct TenantTx {
     trial: bool,
     /// Who is anonymised here: see [`Self::note_anonymised`].
     anonymised: Vec<Anonymised>,
+    /// What was done to records so far: see [`crate::acts`].
+    pub(crate) acts: Acts,
 }
 
 impl TenantTx {

@@ -717,6 +717,7 @@ dependencies = [
  "crm-linked",
  "crm-presets",
  "crm-records",
+ "crm-refusals",
  "crm-relations",
  "crm-schemas",
  "crm-scripts",
@@ -903,6 +904,22 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "crm-refusals"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "crm-guards",
+ "crm-kernel",
+ "crm-schemas",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
  "ts-rs",
  "uuid",
 ]

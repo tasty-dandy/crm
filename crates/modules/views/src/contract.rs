@@ -188,6 +188,9 @@ pub struct Doing {
     pub values: Map<String, Value>,
     /// The one that the description told. It is needed to change a record.
     pub request: Option<String>,
+    /// Why the action is done in spite of a rule of the company that refuses it. Only once it
+    /// was refused, and for someone who may: the history keeps it with their name.
+    pub override_reason: Option<String>,
 }
 
 /// How to read a value.
