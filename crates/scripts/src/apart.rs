@@ -6,12 +6,13 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
 use rustix::process::{Resource, Rlimit, nice, setrlimit};
+use urban_json::{FunctionRegistry, Template};
 
-use urban_json::FunctionRegistry;
+use crate::{Ask, Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, Warnings};
+use crate::{checks, reads, records, script};
 
-use crate::{Ask, Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, reads, records, script};
-
-/// Before its answer, one byte says what it is.
+/// Before its answer, one byte says what it is, then come its warnings, in JSON, after their
+/// size.
 pub const DONE: u8 = b'+';
 pub const FAILED: u8 = b'-';
 /// Instead, with a size: a record that it wants before it goes on.
@@ -152,27 +153,42 @@ fn read_text(input: &mut impl Read, size: usize) -> io::Result<String> {
 
 fn answer(asked: &Asked, given: Receiver<String>) -> i32 {
     let reading;
-    let functions = match asked.records {
+    let functions: &FunctionRegistry = match asked.records {
         true => {
             reading = records::asking(given);
             &reading
         }
-        false => FunctionRegistry::builtin(),
+        false => &checks::FUNCTIONS,
     };
-    let result = match asked.ask {
+    let (result, warnings) = match asked.ask {
         ask @ (Ask::Value | Ask::Rows) => script::run(&asked.script, &asked.data, ask, functions),
-        Ask::Reads => script::read(&asked.script, functions)
-            .map(|script| serde_json::to_string(&reads::of(script.ast())).unwrap_or_default()),
+        Ask::Reads => {
+            let read = script::read(&asked.script, functions);
+            let told = |script: Template| serde_json::to_string(&reads::of(script.ast()));
+            let read = read.map(|script| told(script).unwrap_or_default());
+            (read, Warnings::default())
+        }
     };
+    let warnings = serde_json::to_vec(&warnings).unwrap_or_default();
     let (kind, content) = match result {
         Ok(result) => (DONE, result),
         Err(failure) => (FAILED, failure_text(&failure)),
     };
     let mut output = io::stdout().lock();
     let sent = (output.write_all(&[kind]))
+        .and_then(|()| output.write_all(&(warnings.len() as u32).to_le_bytes()))
+        .and_then(|()| output.write_all(&warnings))
         .and_then(|()| output.write_all(content.as_bytes()))
         .and_then(|()| output.flush());
     i32::from(sent.is_err())
+}
+
+/// The three parts of an answer: what it is, its warnings, and the rest.
+pub fn parts(answer: &[u8]) -> Option<(u8, Warnings, &[u8])> {
+    let (kind, rest) = answer.split_first()?;
+    let (size, rest) = rest.split_first_chunk()?;
+    let (warnings, rest) = rest.split_at_checked(u32::from_le_bytes(*size) as usize)?;
+    Some((*kind, serde_json::from_slice(warnings).ok()?, rest))
 }
 
 /// What the engine says can repeat the data: it is cut.

@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use crm_kernel::culture::Labels;
+use crm_kernel::events::Expected;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Error, Reason as Common, Result, SettingsState, TenantTx, Whole, events};
 use crm_schemas::{Definition, Table, TableIn};
@@ -12,7 +13,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Action, MAX_STEPS, Missing, Step};
+use crate::model::{Action, MAX_STEPS, Missing, Step, object_of};
 use crate::objects::{TRANSACTION_CREATED, TRANSACTION_DELETED, TRANSACTION_UPDATED};
 use crate::{Reason, TRANSACTION, TRANSACTIONS};
 
@@ -118,6 +119,26 @@ pub async fn of_method(
         .bind(version)
         .bind(method);
     Ok(found.fetch_optional(tx.conn()).await?)
+}
+
+/// The messages that something is done with, with what the first step of each writes.
+pub async fn expected(tx: &mut TenantTx) -> Result<Vec<Expected>> {
+    let sql = format!(
+        "SELECT service_id, contract_version, method, steps -> 0 ->> 'table'
+         FROM transactions.transactions WHERE {SHOWN}"
+    );
+    let all: Vec<(Uuid, String, String, String)> = sqlx::query_as(AssertSqlSafe(sql))
+        .fetch_all(tx.conn())
+        .await?;
+    let all = all.into_iter();
+    Ok(all
+        .map(|(service, version, method, table)| Expected {
+            service,
+            version,
+            method,
+            object: object_of(&table),
+        })
+        .collect())
 }
 
 /// Whether it is still as it was read. It then stays so until the end of the transaction.

@@ -42,13 +42,14 @@ const READABLE: Readable[] = [
   { name: "event", fields: () => readableOf(CONTRACT, "commande.creee") },
   { name: "step_1", fields: () => [{ name: "id" }] },
 ];
+const FUNCTIONS = [{ name: "warn(value, condition, message)", insert: "warn(" }, { name: "isemail(text)", insert: "isemail(" }];
 const FIELDS = [{ name: "number", about: "Numéro" }];
 
 /** What is proposed where `|` is, as it would be written. */
 function at(script: string) {
   const cursor = script.indexOf("|");
   const code = script.replace("|", "");
-  const found = proposalsFor(code, cursor, READABLE, FIELDS);
+  const found = proposalsFor(code, cursor, READABLE, FIELDS, FUNCTIONS);
   return found && found.options.map(({ insert }) => code.slice(0, found.from) + insert);
 }
 
@@ -89,5 +90,17 @@ test("the fields to fill in are proposed as names", () => {
 });
 
 test("who asks sees where to start", () => {
-  expect(at('{ "number": | }')).toEqual(['{ "number": $.event', '{ "number": $.step_1']);
+  const found = at('{ "number": | }')!;
+  expect(found.slice(0, 2)).toEqual(['{ "number": $.event', '{ "number": $.step_1']);
+  // Then what can be called.
+  expect(found.slice(2)).toEqual(['{ "number": warn(', '{ "number": isemail(']);
+});
+
+test("the functions that check are proposed where a value can begin", () => {
+  expect(at('{ "a": wa| }')).toEqual(['{ "a": warn(']);
+  expect(at('{ "a": warn($.a, ise|')).toEqual(['{ "a": warn($.a, isemail(']);
+  // Neither in a text, nor for the name of something that is read.
+  expect(at('{ "a": "wa|" }')).toBeNull();
+  expect(at("$.event.wa|")).toEqual(expect.not.arrayContaining(["warn("]));
+  expect(at('{ "a": other| }')).toBeNull();
 });

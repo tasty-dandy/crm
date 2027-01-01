@@ -14,8 +14,8 @@ use crate::db::Content;
 use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
-    BoxFuture, CalledOut, Catalogue, Coming, Dispatcher, Due, Known, Listener, ObjectType,
-    Processing, Received, Told,
+    BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
+    Listener, ObjectType, Processing, Received, Told,
 };
 use crate::{
     Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
@@ -297,6 +297,29 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<bool>> {
         let _ = (tx, service, message);
         Box::pin(async { Ok(false) })
+    }
+
+    /// The same for all that it does something with, and what it does it to. Two messages of
+    /// the same sender about the same identifier and the same object are done in order,
+    /// whatever their methods.
+    fn all_expected<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<Expected>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// A message that was in error, as its service would receive it with the settings of
+    /// now. `None` if it has no such service. No transaction is open when it is called.
+    fn check_again<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        message: &'a Former,
+    ) -> BoxFuture<'a, crate::Result<Option<Checked>>> {
+        let _ = (db, ctx, message);
+        Box::pin(async { Ok(None) })
     }
 
     /// Does what the tenant asked for with a message. They come one at a time, in the

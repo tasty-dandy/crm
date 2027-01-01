@@ -74,6 +74,8 @@ export default {
     missing: (fields: string) => `Champs obligatoires absents : ${fields}.`,
     type: (fields: string) => `Champs d'un autre type que dans le contrat : ${fields}.`,
     unchecked: "Le contrat est trop complexe pour vérifier ce message.",
+    not_exposed: (method: string) => `Le service n'expose plus la méthode « ${method} ».`,
+    service_gone: "Le service webhook de ce message n'existe plus.",
     identifier_empty: "L'identifiant calculé est vide.",
     identifier_not_simple: "L'identifiant calculé n'est ni un texte, ni un nombre, ni une liste de valeurs simples.",
     identifier_too_long: (max: number) =>
@@ -98,6 +100,12 @@ export default {
   processed: "Enregistré",
   stuckOn: "Voir la fiche archivée",
   stepAt: (step: number, table: string | null, row: number | null) => `Étape ${number(step)}${table ? ` (${table})` : ""}${row === null ? "" : `, élément ${number(row)}`} : `,
+  warned: "Avertissement",
+  warnings: "Avertissements",
+  warning: (message: string | null, cut: boolean) => message === null ? "une vérification du script n'est pas satisfaite." : `${message}${cut ? "… (texte coupé)" : ""}`,
+  moreWarnings: (count: number) => `${plural(count, "autre avertissement n'est pas montré", "autres avertissements ne sont pas montrés")}.`,
+  onlyWarned: "Avec avertissement",
+  anyWarned: "Avec ou sans avertissement",
   nothingKept: "Rien n'a été enregistré.",
   steps: {
     script: ({ line, column }: { line: number | null; column: number | null }) =>
@@ -115,6 +123,7 @@ export default {
     several_parents: "plusieurs fiches pourraient recevoir ces lignes.",
     refused: (field: string | null, why: string) => field ? `champ « ${field} ». ${why}` : why,
     unsaved: "la base de données refuse ces valeurs.",
+    check: (message: string | null, cut: boolean) => message === null ? "une vérification du script a échoué." : `${message}${cut ? "… (texte coupé)" : ""}`,
   },
   lastMessage: "Dernier message reçu",
   noMessage: "Aucun message sans erreur n'a encore été reçu.",

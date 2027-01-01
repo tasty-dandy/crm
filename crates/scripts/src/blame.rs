@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use urban_json::ast::{Node, NodeKind};
 use urban_json::{Error, Template, Value};
 
-use crate::Failure;
 use crate::script::place_of;
+use crate::{Failure, checks};
 
 /// Stands for the data, of each kind that a function can expect. Not `null`: most
 /// functions give it back without looking at the rest.
@@ -24,6 +24,9 @@ const SAMPLES: [&str; 6] = [
 const PATIENCE: Duration = Duration::from_millis(100);
 
 pub fn failure(script: &str, template: &Template, error: &Error) -> Failure {
+    if let Some(written) = checks::stopped_by(error) {
+        return Failure::Refused(written);
+    }
     let detail = error.to_string();
     let text: Vec<char> = script.chars().collect();
     let until = Instant::now() + PATIENCE;

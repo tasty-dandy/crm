@@ -108,6 +108,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Between ${number(min)} and ${number(max)}.`,
   record_changed: "Someone else edited this record in the meantime.",
   list_changed: "The list changed in the meantime. Start again.",
+  message_not_in_error: "This message is no longer in error: it has just been replayed, processed or abandoned.",
+  message_replaying: "This message is being replayed.",
   chain_too_long: ({ max }) =>
     `Too many reactions in a row: ${number(max)} at most. Check that no workflows keep starting one another.`,
   missing_permission: ({ permission }) =>

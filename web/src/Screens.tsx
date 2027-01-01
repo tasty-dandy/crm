@@ -15,6 +15,8 @@ import { EmailLookPage, EmailPage, Emails } from "./core/Emails.tsx";
 import { EnvironmentPage, NewCopyPage } from "./core/EnvironmentPage.tsx";
 import { UpdatePage } from "./core/UpdatePage.tsx";
 import { EnvironmentsPage, RepositoryPage } from "./core/Environments.tsx";
+import { BlockedQueue } from "./core/BlockedQueue.tsx";
+import { Blockages } from "./core/Blockages.tsx";
 import { Coming } from "./core/Coming.tsx";
 import { EventCatalogue } from "./core/EventCatalogue.tsx";
 import { FORGOTTEN_PAGE, ForgottenPassword } from "./core/ForgottenPassword.tsx";
@@ -91,6 +93,8 @@ const tenantPages = {
         { path: "environnements/:id/copier", element: <NewCopyPage /> },
         { path: "environnements/:id/production", element: <UpdatePage /> },
         { path: "evenements", element: <Journal /> },
+        { path: "evenements/blocages", element: <Blockages /> },
+        { path: "evenements/blocages/:id", element: <BlockedQueue /> },
         { path: "evenements/possibles", element: <EventCatalogue /> },
         { path: "evenements/a-venir", element: <Coming /> },
         { path: "evenements/:id", element: <JournalEntry /> },
