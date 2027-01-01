@@ -1,8 +1,9 @@
-//! Putting in production a version tried in a copy: the records wait, the
-//! database is saved, the version is applied in one go, the records go on. A copy
+//! Putting in production a version tried in a copy: the database is saved, the
+//! records wait, the version is applied in one go, the records go on. A copy
 //! takes the last version in the same way, without being saved. Going back to a
 //! backup is an update too: it is put in another database, that takes the place
-//! of the first.
+//! of the first. There the records wait from the start: what would be written
+//! meanwhile would be lost.
 //!
 //! Whether it was applied is only ever read in the database itself. Whatever
 //! stops in between, whoever finds an update unfinished brings it to its end:
@@ -77,8 +78,9 @@ pub struct View {
 #[ts(export, rename = "SettingsUpdateStep")]
 enum Step {
     Waiting,
-    /// From here on, the records wait.
+    /// The records only wait if it is to go back to another backup.
     Backup,
+    /// The records wait.
     Apply,
 }
 
@@ -912,9 +914,14 @@ impl Running {
                 .map_err(changed_since)?;
         } else {
             self.reach(db, Step::Backup).await?;
-            self.pause(db, &ctx).await?;
-            self.secure(db, &ctx, &database, &before, &after).await?;
+            // Before a long backup that would be for nothing.
+            self.check(db, &ctx, &before, &after).await?;
+            self.back_up(db, &ctx, &database).await?;
+            backups::tidy(db, self.tenant_id).await;
             self.reach(db, Step::Apply).await?;
+            self.pause(db, &ctx).await?;
+            // What was written during the backup counts too.
+            self.check(db, &ctx, &before, &after).await?;
         }
 
         let removals = db.settings().removals(&before, &after).into_iter();
@@ -931,13 +938,11 @@ impl Running {
         Ok(())
     }
 
-    /// Nothing that the records have goes away without being asked for, nor
-    /// without a backup.
-    async fn secure(
+    /// Nothing that the records have goes away without being asked for.
+    async fn check(
         &self,
         db: &Db,
         ctx: &Context,
-        database: &PgConnectOptions,
         before: &SettingsState,
         after: &SettingsState,
     ) -> std::result::Result<(), Failed> {
@@ -961,9 +966,6 @@ impl Running {
                 error: Error::Internal(format!("{} is used", removal.id)),
             });
         }
-
-        self.back_up(db, ctx, database).await?;
-        backups::tidy(db, self.tenant_id).await;
         Ok(())
     }
 
@@ -974,6 +976,7 @@ impl Running {
         database: &PgConnectOptions,
     ) -> std::result::Result<(), Failed> {
         let mut company = db.begin(ctx, Permission::Admin).await?;
+        // Read first: what comes during the backup is not in it.
         let last: Option<Uuid> =
             sqlx::query_scalar("SELECT uid FROM kernel.events ORDER BY id DESC LIMIT 1")
                 .fetch_optional(company.conn())
