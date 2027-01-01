@@ -13,7 +13,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::http::{Request, Response};
+use axum::http::{Request, Response, header};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
@@ -36,6 +36,8 @@ const PER_PERSON: usize = 120;
 const PER_TENANT: usize = 600;
 /// Calls of a tenant that wait at the same time.
 const AT_ONCE: usize = 10;
+/// Times that a file that is read can have moved.
+const MAX_MOVES: usize = 5;
 /// Of a key. Some are signed texts.
 const MAX_KEY: usize = 4096;
 
@@ -110,6 +112,25 @@ impl Turns {
     }
 }
 
+impl From<Unanswered> for ServiceFailure {
+    fn from(error: Unanswered) -> Self {
+        match error {
+            Unanswered::NotPublic => Self::ServiceNotPublic,
+            Unanswered::TooLarge => Self::ServiceTooLarge,
+            // Its text has the whole address, maybe with the key: it is not logged.
+            Unanswered::Other(_) => Self::ServiceSilent,
+        }
+    }
+}
+
+fn accepted(answer: Response<Vec<u8>>) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
+    match answer.status().as_u16() {
+        200..=299 => Ok(answer),
+        401 | 403 => Err(ServiceFailure::ServiceKeyRefused),
+        status => Err(ServiceFailure::ServiceRefuses { status }),
+    }
+}
+
 impl Caller {
     pub(crate) fn new(oidc: &Oidc) -> Self {
         let http = oidc.outside_services();
@@ -145,11 +166,7 @@ impl Caller {
         ctx: &Context,
         request: Request<Vec<u8>>,
     ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
-        let place = {
-            let mut turns = self.turns.lock().expect("never poisoned");
-            turns.take(ctx.tenant_id, &ctx.actor, Instant::now())
-        };
-        let _place = place.ok_or(ServiceFailure::ServiceTooManyCalls)?;
+        let _place = self.take_place(ctx)?;
         self.ask(request).await
     }
 
@@ -164,17 +181,45 @@ impl Caller {
         request: Request<Vec<u8>>,
     ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
         let http = self.http.as_ref().ok_or(ServiceFailure::ServiceSilent)?;
-        let answer = http.ask(request).await.map_err(|error| match error {
-            Unanswered::NotPublic => ServiceFailure::ServiceNotPublic,
-            Unanswered::TooLarge => ServiceFailure::ServiceTooLarge,
-            // Its text has the whole address, maybe with the key: it is not logged.
-            Unanswered::Other(_) => ServiceFailure::ServiceSilent,
-        })?;
-        match answer.status().as_u16() {
-            200..=299 => Ok(answer),
-            401 | 403 => Err(ServiceFailure::ServiceKeyRefused),
-            status => Err(ServiceFailure::ServiceRefuses { status }),
+        accepted(http.ask(request).await?)
+    }
+
+    fn take_place(
+        &self,
+        ctx: &Context,
+    ) -> std::result::Result<OwnedSemaphorePermit, ServiceFailure> {
+        let mut turns = self.turns.lock().expect("never poisoned");
+        let place = turns.take(ctx.tenant_id, &ctx.actor, Instant::now());
+        place.ok_or(ServiceFailure::ServiceTooManyCalls)
+    }
+
+    /// Reads a file that someone published, of `max_size` bytes at most, and says where
+    /// it is in the end. Nothing is sent but the address, so unlike a call, this goes
+    /// where the site leads: a few times, and only to addresses that may be called.
+    pub async fn read(
+        &self,
+        ctx: &Context,
+        mut address: Url,
+        max_size: usize,
+    ) -> std::result::Result<(Url, Vec<u8>), ServiceFailure> {
+        let http = self.http.as_ref().ok_or(ServiceFailure::ServiceSilent)?;
+        for _ in 0..=MAX_MOVES {
+            // Told apart from a site that is silent: nobody is asked.
+            if !http.allows(&address) {
+                return Err(ServiceFailure::ServiceNotPublic);
+            }
+            let _place = self.take_place(ctx)?;
+            let request = Request::get(address.as_str()).body(Vec::new());
+            let request = request.map_err(|_| ServiceFailure::ServiceSilent)?;
+            let answer = http.ask_up_to(request, max_size).await?;
+            if !matches!(answer.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+                return Ok((address, accepted(answer)?.into_body()));
+            }
+            let moved = answer.headers().get(header::LOCATION);
+            let moved = moved.and_then(|place| address.join(place.to_str().ok()?).ok());
+            address = moved.ok_or(ServiceFailure::ServiceUnreadable)?;
         }
+        Err(ServiceFailure::ServiceSilent)
     }
 }
 

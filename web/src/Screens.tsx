@@ -30,6 +30,8 @@ import { TenantSettings } from "./core/TenantSettings.tsx";
 import { FirstPage, TenantShell, UnknownPage } from "./core/TenantShell.tsx";
 import { WithCulture } from "./core/WithCulture.tsx";
 import { modules } from "./modules/index.ts";
+import { NewWebhookService, WebhookServicePage } from "./modules/webhooks/ServicePage.tsx";
+import { Webhooks } from "./modules/webhooks/Webhooks.tsx";
 
 /** What is around stays there when one of them fails. Going elsewhere is then enough. */
 const apart = (children: RouteObject[]): RouteObject => ({ errorElement: <Crash />, children });
@@ -59,6 +61,9 @@ const tenantPages = {
         { path: "connexion", element: <Providers /> },
         { path: "connexion/nouveau", element: <NewProvider /> },
         { path: "connexion/:id", element: <ProviderPage /> },
+        { path: "services-webhook", element: <Webhooks /> },
+        { path: "services-webhook/nouveau", element: <NewWebhookService /> },
+        { path: "services-webhook/:id", element: <WebhookServicePage /> },
         { path: "environnements", element: <EnvironmentsPage /> },
         { path: "environnements/depot", element: <RepositoryPage /> },
         { path: "environnements/:id", element: <EnvironmentPage /> },

@@ -126,6 +126,15 @@ impl Http {
 
     /// The same, for those who tell people why nothing came.
     pub async fn ask(&self, request: HttpRequest) -> std::result::Result<HttpResponse, Unanswered> {
+        self.ask_up_to(request, self.max_size).await
+    }
+
+    /// The same, for an answer of another size.
+    pub async fn ask_up_to(
+        &self,
+        request: HttpRequest,
+        max_size: usize,
+    ) -> std::result::Result<HttpResponse, Unanswered> {
         let request: reqwest::Request = request.try_into()?;
         if !self.allows(request.url()) {
             return Err(HttpClientError::Other("address not allowed".to_owned()).into());
@@ -137,7 +146,7 @@ impl Http {
         }
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await? {
-            if body.len() + chunk.len() > self.max_size {
+            if body.len() + chunk.len() > max_size {
                 return Err(Unanswered::TooLarge);
             }
             body.extend_from_slice(&chunk);

@@ -122,6 +122,38 @@ test("un widget se construit en trois étapes, sans choisir de fiche", async ({ 
   expect(made?.key).toBe("account_team");
 });
 
+test("une adresse ouverte juste après la création d'un widget se charge", async ({ company, page }) => {
+  const claire = await company.admin();
+  await claire.open(page, "objets/widgets/nouveau");
+  await pick(page, "Chiffre");
+  await press(grid(page), "Continuer");
+  await pick(page, "Contact");
+  await press(grid(page), "Continuer");
+  await line(page, "Nom").fill("Effectif");
+  await line(page, "Nom en anglais").fill("Headcount");
+  await line(page, "Valeur").selectOption("Nombre de fiches");
+  // The widget is in the list, but its editor still waits for the guards
+  // before it goes back over its steps: it does while the address is loading.
+  let ask = () => {};
+  const asked = new Promise<void>((resolve) => (ask = resolve));
+  await page.route(/\/api\/guards/, async (route) => {
+    await asked;
+    await route.continue();
+  });
+  const accounts = `/${company.slug}/comptes`;
+  await page.route(accounts, async (route) => {
+    const guards = page.waitForResponse(/\/api\/guards/);
+    ask();
+    await guards;
+    await new Promise((later) => setTimeout(later, 1000));
+    await route.continue();
+  });
+  await press(grid(page), "Créer le widget");
+  await expect(its(page).getByRole("link", { name: "Effectif", exact: true })).toBeVisible(SLOW);
+  await page.goto(accounts);
+  await expect(page.getByRole("heading", { name: "Comptes", exact: true })).toBeVisible(SLOW);
+});
+
 test("un widget se règle, et le journal le raconte", async ({ company, page }) => {
   const { claire } = await simple(company, page);
   const port = await claire.account("Brasserie du Port");
