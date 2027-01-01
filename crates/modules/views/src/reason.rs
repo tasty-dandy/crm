@@ -36,6 +36,9 @@ enum Reason<'a> {
     OnlyInCopy {
         message: String,
     },
+    SettingsLocked {
+        message: String,
+    },
     UnknownAction {
         message: String,
         known: &'a [String],
@@ -103,6 +106,15 @@ pub fn only_in_copy() -> Error {
                    screen: no program can."
         .to_owned();
     Error::conflict(Reason::OnlyInCopy { message })
+}
+
+/// For the same, in a copy where nobody started.
+pub fn settings_locked() -> Error {
+    let message = "Nothing was done: the settings are locked. Call the action `change_settings` \
+                   of the view `modules` first. If a person ended the changes meanwhile, ask \
+                   them before you start again."
+        .to_owned();
+    Error::conflict(Reason::SettingsLocked { message })
 }
 
 /// Told with the other values that are refused.

@@ -6,6 +6,7 @@
 
 mod batch;
 mod broken;
+mod building;
 mod calls;
 mod changes;
 mod contract;

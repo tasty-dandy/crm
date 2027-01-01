@@ -57,6 +57,7 @@ mod menus;
 mod module_widgets;
 mod modules;
 mod modules_batch;
+mod modules_building;
 mod modules_view;
 mod nightly;
 mod norms;

@@ -18,7 +18,7 @@ use crate::workflow_actions::ready as support;
 const RIGHTS: [&str; 2] = ["schemas.write", "schemas.create_modules"];
 
 /// The key of the line that has this, in a list of records.
-async fn found(client: &Client, query: &str, name: &str) -> Value {
+pub async fn found(client: &Client, query: &str, name: &str) -> Value {
     let page = read(client, &format!("/modules/records{query}")).await;
     let mut lines = page["records"].as_array().unwrap().iter();
     let line = lines.find(|line| line["values"]["name"] == name);
@@ -26,7 +26,7 @@ async fn found(client: &Client, query: &str, name: &str) -> Value {
         .clone()
 }
 
-async fn opened(client: &Client, line: &Value) -> Value {
+pub async fn opened(client: &Client, line: &Value) -> Value {
     let key = line["key"].as_str().unwrap();
     read(client, &format!("/modules/records/{key}")).await
 }
@@ -70,7 +70,7 @@ async fn a_program_reads_what_a_module_is_made_of(pool: PgPool) {
         (&json!("modules"), &json!("Modules"))
     );
     let view = read(&claude, "/modules").await;
-    assert_eq!(view["actions"], json!([]));
+    assert_eq!(view["actions"][0]["name"], "add_module");
     assert_eq!(view["filters"][0]["name"], "search");
 
     let line_of_support = found(&claude, "?search=SUPP", "Support").await;
