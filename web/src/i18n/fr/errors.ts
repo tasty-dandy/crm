@@ -595,6 +595,11 @@ export const reasons: ReasonTexts = {
   contract_used: ({ used_by }) => `Ce contrat est utilisé par ${uses(used_by)}.`,
   webhook_service_used: ({ used_by }) => `Ce service est utilisé par ${uses(used_by)}. Retirez-le d'abord de là.`,
   webhook_service_changed: "Quelqu'un vient de changer ce service. Rechargez la page.",
+  sender_format: ({ max }) =>
+    `Cette clé peut avoir des lettres minuscules sans accent, des chiffres et des tirets : ${number(max)} caractères au maximum.`,
+  sender_taken: "Un autre service a cet expéditeur, ou l'a eu. Choisissez-en un autre.",
+  header_format: "Ce n'est pas un nom d'en-tête : des lettres, des chiffres et des tirets, sans espace.",
+  secret_too_short: ({ min }) => `Trop court : ${number(min)} caractères au minimum.`,
   only_in_automations: "Seul un automatisme peut attendre. Dans un workflow, utilisez le délai d'une flèche.",
   unknown_automation: "Cet automatisme n'existe plus. Choisissez-en un autre.",
   automation_loop: ({ automation, with: others }) =>

@@ -57,7 +57,7 @@ pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
 pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
-pub(crate) use space::{Share, SpaceLevel, use_of};
+pub(crate) use space::{Share, SpaceLevel, check_entry, use_of};
 pub use space::{keep_measuring, measure_tenants};
 pub use tenant::{Identity, identity};
 pub(crate) use tenant_database::lock_names;
@@ -65,12 +65,12 @@ pub(crate) use tenant_database::lock_names;
 use sha2::{Digest, Sha256};
 
 /// 256 random bits, prefixed to tell what they open.
-fn new_secret(prefix: &str) -> String {
+pub(crate) fn new_secret(prefix: &str) -> String {
     format!("{prefix}_{}", hex::encode(rand::random::<[u8; 32]>()))
 }
 
 /// How secrets made by [`new_secret`] are stored. A plain hash is enough for
 /// them, unlike passwords.
-fn hash_secret(secret: &str) -> String {
+pub(crate) fn hash_secret(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
 }

@@ -4,8 +4,11 @@
 //! itself has no end, and what many methods share would be told as many times. Who shows
 //! it goes as deep as it wants.
 
+pub mod check;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crm_kernel::events::FIELDS;
 use crm_kernel::services::Url;
 use indexmap::{IndexMap, IndexSet};
 use serde::Serialize;
@@ -22,17 +25,6 @@ const STEP: usize = 32;
 const MAX_LEAPS: usize = 32;
 /// The first that a method has is the one that is told.
 const OPERATIONS: [&str; 6] = ["post", "put", "patch", "delete", "get", "query"];
-/// What the CRM adds to each message that it keeps.
-const OURS: [&str; 8] = [
-    "_event_id",
-    "_external_id",
-    "_integrated_at",
-    "_sender",
-    "_contract_id",
-    "_contract_version",
-    "_method",
-    "_source",
-];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
 #[ts(export, rename = "WebhookContract")]
@@ -218,7 +210,7 @@ fn reserved(methods: &[Method], models: &IndexMap<String, Model>) -> Vec<Reserve
         while let Some(key) = waiting.pop() {
             if let Some(model) = models.get(key).filter(|_| seen.insert(key)) {
                 let keys = model.fields.iter().map(|field| field.key.as_str());
-                names.extend(keys.filter(|key| OURS.contains(key)));
+                names.extend(keys.filter(|key| FIELDS.contains(key)));
                 waiting.extend(&model.parts);
             }
         }
@@ -370,6 +362,18 @@ impl<'a> Reader<'a> {
             }
         });
         let documentation = self.told(told.as_deref())?;
+        let schema = self.schema_of(&item)?;
+        Ok(Method {
+            name: name.to_owned(),
+            documentation,
+            body: schema.map(|schema| self.shape(schema)).transpose()?,
+        })
+    }
+
+    /// Where the contract tells what the messages of a method are, in JSON. `item`: its
+    /// place among the webhooks, with no reference left.
+    fn schema_of(&mut self, item: &Place<'a>) -> Result<Option<Place<'a>>, Stop> {
+        let operation = OPERATIONS.iter().find_map(|name| item.at(name));
         let body = match operation.and_then(|operation| operation.at("requestBody")) {
             Some(body) => self.follow(body)?.at("content"),
             None => None,
@@ -391,14 +395,9 @@ impl<'a> Reader<'a> {
             };
             content.at(json.or_else(any)?)
         });
-        let schema = match schema {
+        Ok(match schema {
             Some(media) => self.follow(media)?.at("schema"),
             None => None,
-        };
-        Ok(Method {
-            name: name.to_owned(),
-            documentation,
-            body: schema.map(|schema| self.shape(schema)).transpose()?,
         })
     }
 

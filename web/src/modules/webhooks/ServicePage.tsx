@@ -28,7 +28,10 @@ import {
 } from "../../ui/controls.tsx";
 import { list } from "../../ui/format.ts";
 import { Deposit, Refusal } from "./Deposit.tsx";
-import { PAGE, useRefreshWebhooks, useWebhooks, useWebhookService } from "./queries.ts";
+import { draftOf, receptionOf, sameReception } from "./reception.ts";
+import { isToldInReception, Reception } from "./Reception.tsx";
+import { Receiver } from "./Receiver.tsx";
+import { PAGE, servicePage, useRefreshWebhooks, useWebhooks, useWebhookService } from "./queries.ts";
 import { Structure } from "./Structure.tsx";
 import { carried, type Marks, sameMarks } from "./structure.ts";
 import "./webhooks.css";
@@ -99,6 +102,8 @@ function Form({
   const [marks, setMarks] = useState<Marks>(service?.personal ?? {});
   const [lost, setLost] = useState<string[]>([]);
   const [shown, setShown] = useState(service?.contract.methods[0]?.name ?? null);
+  const [sender, setSender] = useState(service?.sender ?? "");
+  const [draft, setDraft] = useState(() => draftOf(service));
   const [deleting, setDeleting] = useState(false);
   /** What is typed above is not what is shown below. */
   const [unread, setUnread] = useState(false);
@@ -139,8 +144,10 @@ function Form({
         : read.source.contract_id !== service.contract_id) ||
       exposed.length !== service.exposed.length ||
       exposed.some((method) => !service.exposed.includes(method)) ||
-      !sameMarks(marks, service.personal)
-    : Boolean(name || url || read);
+      !sameMarks(marks, service.personal) ||
+      sender !== service.sender ||
+      !sameReception(draft, draftOf(service))
+    : Boolean(name || url || read || sender) || !sameReception(draft, draftOf());
   const unsaved = useUnsavedChanges(changed, toSave);
   const back = () => unsaved.leave(path(PAGE), { replace: true });
   const save = useAction({
@@ -152,13 +159,21 @@ function Form({
       unsaved.release();
       return refresh();
     },
-    onDone: back,
+    // A new one has an address to give, and waits for its secret.
+    onDone: ({ id }) => (service ? back() : unsaved.leave(path(servicePage(id)), { replace: true })),
   });
   const submit = () => {
     if (locked || save.isPending) return;
     if (!read || !matches) return setUnread(true);
-    const input = { name, source: read.source, exposed, personal: marks };
-    save.mutate({ ...input, version: service?.version ?? null });
+    save.mutate({
+      name,
+      source: read.source,
+      exposed,
+      personal: marks,
+      sender: sender.trim() || null,
+      reception: receptionOf(draft),
+      version: service?.version ?? null,
+    });
   };
   const nameProblem = problemOf(save.error, "name");
   const readError = from === "address" ? fetched.error : chosen.error;
@@ -168,6 +183,7 @@ function Form({
   return (
     <section className="card stack">
       <h2>{service ? service.name : texts.add}</h2>
+      {latest && <Receiver service={latest} />}
       <SettingsLockNote />
       <form
         ref={toSave}
@@ -274,7 +290,14 @@ function Form({
             onMarks={setMarks}
           />
         )}
-        {!nameProblem && <ErrorNote error={save.error} />}
+        <Reception
+          {...{ sender, draft }}
+          onSender={setSender}
+          onDraft={setDraft}
+          contractKey={service?.contract_key ?? null}
+          error={save.error}
+        />
+        {!nameProblem && !isToldInReception(save.error) && <ErrorNote error={save.error} />}
         <div className="row apart">
           <div className="row">
             <Button type="submit" primary locked={locked} busy={save.isPending}>

@@ -37,6 +37,7 @@ clap = { version = "4", features = ["derive", "env"] }
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
+hmac = "0.13"
 indexmap = "2"
 openidconnect = "4"
 oxc_allocator = "0.139"

@@ -20,6 +20,7 @@ use super::business::SentEvent;
 use super::catalogue::{Catalogue, Links, ListKey, ObjectType, link_of};
 use super::failures::Known;
 use super::history::Change;
+use super::incoming::{self, INCOMING, IncomingSource, IncomingTold};
 use super::occurrence;
 use crate::culture::{Labels, Names};
 use crate::db::SystemTx;
@@ -39,11 +40,33 @@ pub(super) struct Filters {
     event: Option<String>,
     /// One of those given by [`authors`].
     actor: Option<String>,
+    /// Of the messages received: who sent them, with which contract and version, and which
+    /// method they are. Nothing else is given then.
+    sender: Option<String>,
+    contract: Option<String>,
+    version: Option<String>,
+    method: Option<String>,
     /// Only what happened in the last days.
     days: Option<i32>,
     /// Id of the last event already read.
     before: Option<Uuid>,
     limit: Option<i64>,
+}
+
+impl Filters {
+    /// Each column of the messages received that is asked for, with its value.
+    fn incoming(&self) -> Vec<(&'static str, &String)> {
+        let asked = [
+            ("sender", &self.sender),
+            ("contract_id", &self.contract),
+            ("contract_version", &self.version),
+            ("method", &self.method),
+        ];
+        let given = asked.into_iter();
+        given
+            .filter_map(|(column, value)| Some((column, value.as_ref()?)))
+            .collect()
+    }
 }
 
 /// Where an event is.
@@ -70,6 +93,8 @@ struct Row {
     cause_id: Option<Uuid>,
     /// Something is still to handle it, and whether it failed.
     set_aside: Option<bool>,
+    #[sqlx(json(nullable))]
+    incoming: Option<IncomingTold>,
 }
 
 /// Name of an object: a text, or one in each language.
@@ -105,6 +130,8 @@ pub(super) struct JournalEvent {
     title: Option<Title>,
     /// How far what reacts to it went. Nothing is said once all is done.
     handling: Option<Handling>,
+    /// For a message that another program sent.
+    incoming: Option<IncomingTold>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -131,6 +158,8 @@ pub(super) struct JournalDetail {
     operation_id: Uuid,
     /// What it holds, when the tenant made it.
     sent: Option<SentEvent>,
+    /// What a message received holds. `null` too once it is erased.
+    received: Option<Value>,
     changes: Vec<FieldChange>,
     /// What is still to handle it.
     reactions: Vec<Reaction>,
@@ -272,6 +301,10 @@ pub(super) async fn detail(
         Some(_) => Some(journal.sent(row.id).await?),
         None => None,
     };
+    let received = match row.incoming {
+        Some(_) => incoming::content(&mut journal.company, id).await?,
+        None => None,
+    };
     let reactions = reactions.into_iter().map(|(name, set_aside)| Reaction {
         listener_names: known
             .listeners
@@ -287,6 +320,7 @@ pub(super) async fn detail(
         event: one(journal.told(vec![row]).await?).ok_or(Error::NotFound)?,
         operation_id,
         sent,
+        received,
         changes,
         reactions,
         led_to: journal.told(led_to).await?,
@@ -364,6 +398,15 @@ pub(super) async fn counts(
     Ok(Json(counts.into_iter().collect()))
 }
 
+/// What can be asked for among the messages received.
+pub(super) async fn incoming(
+    State(db): State<Db>,
+    ctx: Context,
+) -> Result<Json<Vec<IncomingSource>>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    Ok(Json(incoming::sources(&mut tx).await?))
+}
+
 /// The last time that an event happened.
 #[derive(Serialize, TS)]
 #[ts(export)]
@@ -382,6 +425,11 @@ pub(super) async fn example(
     Path(event): Path<String>,
 ) -> Result<Json<Option<EventExample>>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    if let Some(source) = event.strip_prefix(INCOMING)
+        && source.starts_with('.')
+    {
+        return Ok(Json(received(&mut tx, &event).await?));
+    }
     // The others are never given to anything.
     let catalogue = known.catalogue.of(&mut tx).await?;
     if !catalogue.event_names().contains(&event.as_str()) {
@@ -403,6 +451,24 @@ pub(super) async fn example(
     })))
 }
 
+/// The last message of this kind that is as its contract says, and not erased yet.
+async fn received(tx: &mut TenantTx, event: &str) -> Result<Option<EventExample>> {
+    let last: Option<(Uuid, DateTime<Utc>, Value)> = sqlx::query_as(
+        "SELECT e.uid, e.occurred_at, i.content
+         FROM kernel.events e JOIN kernel.incoming i ON i.event_id = e.uid
+         WHERE e.kind = $1 AND i.error IS NULL AND i.content IS NOT NULL
+         ORDER BY e.id DESC LIMIT 1",
+    )
+    .bind(event)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(last.map(|(id, occurred_at, content)| EventExample {
+        id,
+        occurred_at,
+        content,
+    }))
+}
+
 /// Start of a request for [`Row`]s.
 fn rows(place: Place) -> QueryBuilder<Postgres> {
     QueryBuilder::new(match place {
@@ -412,12 +478,18 @@ fn rows(place: Place) -> QueryBuilder<Postgres> {
                     CASE WHEN object_type = 'event' THEN payload -> 'labels' END AS labels,
                     operation_id, cause_id,
                     (SELECT bool_or(d.set_aside_at IS NOT NULL) FROM kernel.deliveries d
-                     WHERE d.event_id = e.id) AS set_aside
+                     WHERE d.event_id = e.id) AS set_aside,
+                    CASE WHEN object_type = 'incoming' THEN
+                        (SELECT jsonb_build_object('service_id', i.service_id, 'sender', i.sender,
+                             'contract_id', i.contract_id, 'method', i.method,
+                             'contract_version', i.contract_version, 'error', i.error)
+                         FROM kernel.incoming i WHERE i.event_id = e.uid) END AS incoming
              FROM kernel.events e WHERE true"
         }
         Place::System => {
             "SELECT id, uid, occurred_at, actor, NULL::text AS root_actor, kind, object_type,
-                    entity_id, NULL::jsonb AS labels, operation_id, NULL::uuid AS cause_id, NULL::boolean AS set_aside
+                    entity_id, NULL::jsonb AS labels, operation_id, NULL::uuid AS cause_id, NULL::boolean AS set_aside,
+                    NULL::jsonb AS incoming
              FROM system.events e WHERE true"
         }
     })
@@ -439,6 +511,22 @@ fn select(
     }
     if let Some(event) = &filters.event {
         query.push(" AND kind = ").push_bind(event.clone());
+    }
+    let asked = filters.incoming();
+    if !asked.is_empty() {
+        match place {
+            Place::System => {
+                query.push(" AND false");
+            }
+            Place::Company => {
+                query.push(" AND uid IN (SELECT event_id FROM kernel.incoming WHERE true");
+                for (column, value) in asked {
+                    query.push(format!(" AND {column} = "));
+                    query.push_bind(value.clone());
+                }
+                query.push(")");
+            }
+        }
     }
     match filters.actor.as_deref() {
         // `;` comes right after `:`.
@@ -600,6 +688,7 @@ impl Journal {
                 object_type: row.object_type,
                 object_id: row.entity_id,
                 handling: row.set_aside.map(handling),
+                incoming: row.incoming,
             }
         });
         Ok(told.collect())

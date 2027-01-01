@@ -29,6 +29,7 @@ mod forms;
 mod git;
 mod guards;
 mod history;
+mod incoming;
 mod industries;
 mod inner_tables;
 mod journal;

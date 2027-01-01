@@ -1,20 +1,9 @@
 import { type Ref, useMemo, useState } from "react";
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
-import type { WebhookShape } from "../../api/types/WebhookShape.ts";
 import { t } from "../../i18n/index.ts";
 import { Button, Dialog } from "../../ui/controls.tsx";
 import { list } from "../../ui/format.ts";
-import { type Marks, markField, markModel, nameOf, type Section, sectionsOf, sharedWith } from "./structure.ts";
-
-/** « date et heure », « texte ou nombre (liste) ». */
-function typeOf({ kinds, format, wraps, nullable }: WebhookShape): string {
-  const texts = t.webhooks;
-  const formats: Partial<Record<string, string>> = texts.formats;
-  const names = kinds.map((kind) => (kind === "text" && format && formats[format]) || texts.kinds[kind]);
-  const what = names.length ? names.join(texts.or) : texts.unsaid;
-  const held = wraps.map((wrap) => ` (${texts.wraps[wrap]})`).join("");
-  return `${what}${held}${nullable ? texts.orEmpty : ""}`;
-}
+import { type Marks, markField, markModel, nameOf, type Section, sectionsOf, sharedWith, typeOf } from "./structure.ts";
 
 interface Props {
   contract: WebhookContract;

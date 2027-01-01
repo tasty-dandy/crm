@@ -4,6 +4,8 @@ import { Link, NavLink, useParams, useSearchParams } from "react-router";
 import type { Author } from "../api/types/Author.ts";
 import type { EventObject } from "../api/types/EventObject.ts";
 import type { Handling } from "../api/types/Handling.ts";
+import type { IncomingSource } from "../api/types/IncomingSource.ts";
+import type { IncomingTold } from "../api/types/IncomingTold.ts";
 import type { JournalDetail } from "../api/types/JournalDetail.ts";
 import type { JournalEvent } from "../api/types/JournalEvent.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
@@ -13,10 +15,12 @@ import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
 import { actorName, authorOf, originOf } from "../modules/records/changes.ts";
 import { useApplicationEvents } from "../modules/events/queries.ts";
+import { servicePage } from "../modules/webhooks/queries.ts";
+import { faultsOf } from "../modules/webhooks/reception.ts";
 import { useSchemas } from "../modules/schemas/queries.ts";
 import { valueText } from "../modules/schemas/values.ts";
 import { BackLink, Button, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
-import { calendarDate, moment, timeOf, wholeDayOf } from "../ui/format.ts";
+import { calendarDate, list, moment, timeOf, wholeDayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { number } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
@@ -30,6 +34,15 @@ const USUAL = "7";
 const ALWAYS = "tout";
 /** Name of each filter in the address, and on the server. */
 const FILTERS = { objet: "object", evenement: "event", auteur: "actor" } as const;
+/** What other programs send. */
+export const INCOMING = "incoming";
+/** The same, for these only. */
+const INCOMING_FILTERS = {
+  expediteur: "sender",
+  contrat: "contract",
+  version: "version",
+  methode: "method",
+} as const;
 
 export function useEventCatalogue() {
   const { tenant, api } = useTenant();
@@ -85,7 +98,10 @@ function Events() {
   const asked = params.get("periode") ?? USUAL;
   const period = asked === ALWAYS || PERIODS.includes(asked) ? asked : USUAL;
   const query = new URLSearchParams({ limit: String(PAGE) });
-  for (const [name, server] of Object.entries(FILTERS)) {
+  const ofMessages = Object.entries(INCOMING_FILTERS);
+  const messages =
+    params.get("objet") === INCOMING || ofMessages.some(([name]) => params.has(name));
+  for (const [name, server] of [...Object.entries(FILTERS), ...ofMessages]) {
     const value = params.get(name);
     if (value) query.set(server, value);
   }
@@ -101,6 +117,18 @@ function Events() {
     getNextPageParam: (page) => (page.length === PAGE ? page.at(-1)!.id : null),
   });
 
+  const sources =
+    useQuery({
+      queryKey: [tenant.id, "events", "incoming"],
+      queryFn: () => api<IncomingSource[]>("GET", "/events/incoming"),
+      enabled: messages,
+    }).data ?? [];
+  const known = (values: (string | null)[]) =>
+    [...new Set(values)]
+      .filter((value) => value !== null)
+      .toSorted((a, b) => a.localeCompare(b))
+      .map((value): [string, string] => [value, value]);
+
   const own = useApplicationEvents().data?.own ?? [];
 
   const object = params.get("objet") ?? "";
@@ -112,6 +140,9 @@ function Events() {
       const event = current.get("evenement");
       if (name === "objet" && value && event && !event.startsWith("event.") && !event.startsWith(`${value}.`)) {
         current.delete("evenement");
+      }
+      if (name === "objet" && value !== INCOMING) {
+        for (const [filter] of ofMessages) current.delete(filter);
       }
       return current;
     });
@@ -139,7 +170,10 @@ function Events() {
           "objet",
           t.journal.object,
           t.journal.anyObject,
-          catalogue.map(({ name, names }) => [name, ownName(names)]),
+          [
+            ...catalogue.map(({ name, names }): [string, string] => [name, ownName(names)]),
+            [INCOMING, t.journal.incoming],
+          ],
         )}
         {select(
           "evenement",
@@ -174,6 +208,34 @@ function Events() {
           ))}
           <option value={ALWAYS}>{t.journal.always}</option>
         </select>
+        {messages && (
+          <>
+            {select(
+              "expediteur",
+              t.journal.sender,
+              t.journal.anySender,
+              known(sources.map(({ sender }) => sender)),
+            )}
+            {select(
+              "contrat",
+              t.journal.contract,
+              t.journal.anyContract,
+              known(sources.map(({ contract_id }) => contract_id)),
+            )}
+            {select(
+              "version",
+              t.journal.version,
+              t.journal.anyVersion,
+              known(sources.map(({ contract_version }) => contract_version)),
+            )}
+            {select(
+              "methode",
+              t.journal.method,
+              t.journal.anyMethod,
+              known(sources.map(({ method }) => method)),
+            )}
+          </>
+        )}
       </search>
       {!all ? (
         events.error ? (
@@ -223,6 +285,17 @@ function State({ of }: { of: Handling | null }) {
   return <span className={`chip ${of === "failed" ? "stop" : "prospect"}`}>{t.journal[of]}</span>;
 }
 
+/** What kind of data it is, and whether it can be used. */
+function MessageTags({ told }: { told: IncomingTold | null }) {
+  if (!told) return null;
+  return (
+    <>
+      <span className="chip">{t.journal.incoming}</span>{" "}
+      {told.error && <span className="chip stop">{t.journal.inError}</span>}
+    </>
+  );
+}
+
 function EventRow({ event }: { event: JournalEvent }) {
   const [open, setOpen] = useState(false);
   const { path } = useTenant();
@@ -238,6 +311,7 @@ function EventRow({ event }: { event: JournalEvent }) {
         <div className="lines">
           <span>
             <strong>{name}</strong> {event.handling && <State of={event.handling} />}
+            <MessageTags told={event.incoming} />
           </span>
           {event.title &&
             (look.path && event.object_id ? (
@@ -309,6 +383,9 @@ function Entry({ id }: { id: string }) {
         <IconTile icon={look.icon} color={look.color} size="medium" />
         <div className="lines">
           <h2>{eventName(event)}</h2>
+          <span>
+            <MessageTags told={event.incoming} />
+          </span>
           {event.title &&
             (look.path && event.object_id ? (
               <Link to={path(look.path(event.object_id))}>{titleText(event.title)}</Link>
@@ -393,6 +470,41 @@ function Sent({ sent }: { sent: SentEvent }) {
   );
 }
 
+/** What another program sent, and why nothing can be done with it, if so. */
+function Message({ told, content }: { told: IncomingTold; content: JsonValue }) {
+  const { path } = useTenant();
+  const { errors } = t.journal;
+  const { error } = told;
+  const { missing, type } = faultsOf(error);
+  return (
+    <>
+      {error && (
+        <section>
+          <h3>{t.journal.why}</h3>
+          <ul>
+            {error.reason === "method_missing" && <li>{errors.method_missing}</li>}
+            {error.reason === "method_unknown" && <li>{errors.method_unknown(error.method)}</li>}
+            {error.reason === "unchecked" && <li>{errors.unchecked}</li>}
+            {missing.length > 0 && <li>{errors.missing(list(missing))}</li>}
+            {type.length > 0 && <li>{errors.type(list(type))}</li>}
+          </ul>
+        </section>
+      )}
+      <section>
+        <h3>{t.journal.message}</h3>
+        {content === null ? (
+          <p className="muted">{t.journal.erased}</p>
+        ) : (
+          <pre className="event-content">{JSON.stringify(content, null, 2)}</pre>
+        )}
+        <p>
+          <Link to={path(servicePage(told.service_id))}>{t.journal.service}</Link>
+        </p>
+      </section>
+    </>
+  );
+}
+
 function Details({ id }: { id: string }) {
   const detail = useDetail(id);
   const schemas = useSchemas();
@@ -445,8 +557,9 @@ function Details({ id }: { id: string }) {
           )}
         </section>
       )}
+      {event.incoming && <Message told={event.incoming} content={event.received} />}
       {event.sent && <Sent sent={event.sent} />}
-      {(!event.sent || changes.length > 0) && (
+      {((!event.sent && !event.incoming) || changes.length > 0) && (
       <section>
         <h3>{t.journal.changed}</h3>
         {changes.length === 0 ? (

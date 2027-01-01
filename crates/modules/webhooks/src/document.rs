@@ -94,6 +94,16 @@ pub fn read(text: &str) -> Result<Node, Reason> {
     Err(Reason::ContractUnreadable { line, column })
 }
 
+/// A message, in JSON and nothing else. It says each thing once: two values for the same
+/// name could be read in two ways.
+pub fn message(text: &str) -> Option<Node> {
+    let room = Room::new();
+    let mut json = serde_json::Deserializer::from_str(text);
+    let node = Seed::new(&room).deserialize(&mut json).ok()?;
+    json.end().ok()?;
+    Some(node)
+}
+
 fn yaml() -> serde_saphyr::Options {
     serde_saphyr::options! {
         budget: serde_saphyr::budget! {
@@ -356,6 +366,25 @@ mod tests {
             .collect();
         refused(&deep);
         refused(&format!("[{}1]", "1,".repeat(MAX_NODES)));
+    }
+
+    #[test]
+    fn a_message_is_json_only() {
+        assert!(message(r#"{ "a": [1, { "b": null }] }"#).is_some());
+        for text in [
+            "",
+            "a: 1",
+            "{\"a\": 1, \"a\": 2}",
+            "{} {}",
+            "{\"a\": \"\\u0000\"}",
+            "{\"a\"",
+        ] {
+            assert!(message(text).is_none(), "{text}");
+        }
+        let deep = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+        assert!(message(&deep(MAX_DEPTH)).is_some());
+        assert!(message(&deep(MAX_DEPTH + 1)).is_none());
+        assert!(message(&deep(100_000)).is_none());
     }
 
     #[test]

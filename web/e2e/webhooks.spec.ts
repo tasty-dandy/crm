@@ -123,6 +123,9 @@ test("a contract is put in the space, then a service exposes some of its methods
   await expect(page.getByText(/Tout ce modèle est traité comme personnel/)).toHaveCount(0);
 
   await button(page, "Enregistrer").click();
+  // It now has an address.
+  await expect(page.getByLabel("Adresse de réception")).toHaveValue(/\/api\/incoming\/webhooks\//);
+  await page.getByRole("link", { name: "Annuler" }).click();
   const row = page.getByRole("listitem").filter({ hasText: "Boutique en ligne" });
   await expect(row.first()).toContainText("2 méthodes exposées · boutique.yaml");
   await expect(page.getByText("Utilisé par Boutique en ligne")).toBeVisible();
@@ -242,6 +245,8 @@ test.describe("at an address", () => {
     await page.getByLabel("Exposer commande.annulee").check();
     await personal(page, "client.email").check();
     await button(page, "Enregistrer").click();
+    await expect(page.getByLabel("Adresse de réception")).toBeVisible();
+    await page.getByRole("link", { name: "Annuler" }).click();
 
     // Something else is published there: nothing moves here.
     published = SHOP.replaceAll("commande.annulee", "commande.rendue")

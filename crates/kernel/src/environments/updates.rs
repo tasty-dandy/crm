@@ -35,8 +35,9 @@ use super::{backups, batches, objects, repository, tools, versions};
 use crate::auth::{self, Oidc};
 use crate::db::SystemTx;
 use crate::http::{Json, Path};
-use crate::services;
-use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx, events};
+use crate::{
+    Context, Db, Error, Permission, Reason, Result, TenantTx, events, receivers, services,
+};
 
 /// How long a screen waits for the end before showing that it goes on.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -1101,6 +1102,8 @@ impl Running {
         }
         let gone = code::gone(db.settings(), &before, &after)?;
         services::forget(db, &ctx, &gone).await?;
+        let gone = db.settings().receivers_gone(&before, &after);
+        receivers::forget(db, &ctx, &gone).await?;
         let mut system = db.begin_system(&versions, Permission::Admin).await?;
         versions::give(&mut system, self.tenant_id, self.version_id).await?;
         move_invitations(db, &mut system, &before, &after).await?;

@@ -1,5 +1,5 @@
 //! What other programs send to the tenant: who they are, and what their messages look
-//! like. Nothing is received yet.
+//! like. See `receiving` for what happens to a message.
 //!
 //! - A **service** is a source of messages, that an administrator declares.
 //! - Its **contract** tells what it sends: an OpenAPI 3.1 document, whose section
@@ -21,19 +21,25 @@
 
 mod contract;
 mod document;
+mod gate;
+mod keys;
 mod objects;
+mod proof;
 mod reading;
 mod reason;
+mod receiving;
 mod routes;
 mod store;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
-use crm_kernel::{Db, Migration, Module, Result, SettingsTable, TenantTx};
+use crm_kernel::{Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx};
+use uuid::Uuid;
 
 pub use contract::{Contract, Field, Kind, Method, Model, Shape, Wrap};
-pub use reason::Reason;
+pub use proof::Proof;
+pub use reason::{Reason, Refusal};
 pub use store::{Exposed, Marks, exposed};
 
 /// Kind of a service among the settings that others use.
@@ -43,6 +49,7 @@ pub const CONTRACT: &str = "webhook_contract";
 
 const SERVICES: &str = "webhooks.services";
 const CONTRACTS: &str = "webhooks.contracts";
+const FORMER_KEYS: &str = "webhooks.former_keys";
 
 pub struct Webhooks;
 
@@ -56,10 +63,16 @@ impl Module for Webhooks {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_webhooks.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_webhooks.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_receiving.sql"),
+            },
+        ]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -67,7 +80,27 @@ impl Module for Webhooks {
     }
 
     fn settings(&self) -> &'static [SettingsTable] {
-        const { &[SettingsTable::new(CONTRACTS), SettingsTable::new(SERVICES)] }
+        const {
+            &[
+                SettingsTable::new(CONTRACTS),
+                SettingsTable::new(SERVICES),
+                SettingsTable::new(FORMER_KEYS),
+            ]
+        }
+    }
+
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        keys::upgrade(state);
+    }
+
+    fn receivers(&self, settings: &SettingsState) -> Vec<Uuid> {
+        let services = settings.get(SERVICES).into_iter().flatten();
+        let id = |service: &serde_json::Value| service["id"].as_str()?.parse().ok();
+        services.filter_map(id).collect()
+    }
+
+    fn public_routes(&self) -> Option<Router<Db>> {
+        Some(receiving::routes())
     }
 
     fn uses<'a>(

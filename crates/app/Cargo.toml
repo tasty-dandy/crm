@@ -40,6 +40,7 @@ uuid.workspace = true
 [dev-dependencies]
 futures-util.workspace = true
 hex.workspace = true
+hmac.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
 openidconnect.workspace = true
