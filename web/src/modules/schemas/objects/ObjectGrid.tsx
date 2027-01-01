@@ -14,7 +14,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { capital, languageName } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, LinkButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, LinkButton, useUnsavedChanges, SaveButton } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor, ownObjectName } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
@@ -174,12 +174,7 @@ export function ObjectGrid({
             ) : (
               <>
                 <OtherError error={save.error} properties={properties} />
-                {/* Only once there is something to save: the fields come first. */}
-                {typed && (
-                  <Button type="submit" primary busy={save.isPending}>
-                    {t.common.save}
-                  </Button>
-                )}
+                <SaveButton changed={typed !== null} busy={save.isPending} />
               </>
             )}
             {can(`${ownObjectName(object)}.read`) && (

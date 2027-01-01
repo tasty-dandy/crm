@@ -30,6 +30,7 @@ import {
   TextInput,
   usePageTitle,
   useUnsavedChanges,
+  SavingButton,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { useFocusOnRefusal } from "../records/Refusal.tsx";
@@ -365,9 +366,15 @@ function Form({
           {!shownBelow && <ErrorNote error={error} />}
           <div className="row apart">
             <div className="row">
-              <Button type="submit" primary writes locked={locked} busy={save.isPending}>
-                {preset ? t.common.save : texts.submit}
-              </Button>
+              {preset ? (
+                <SavingButton locked={locked} busy={save.isPending}>
+                  {t.common.save}
+                </SavingButton>
+              ) : (
+                <Button type="submit" primary writes locked={locked} busy={save.isPending}>
+                  {texts.submit}
+                </Button>
+              )}
               <LinkButton to={path((!preset && origin) || PRESETS)}>{t.common.cancel}</LinkButton>
             </div>
             {preset && (

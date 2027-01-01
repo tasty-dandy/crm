@@ -225,7 +225,7 @@ export async function customize(page: Page) {
 }
 
 export async function save(page: Page) {
-  await press(page.locator(".arrange-bar"), "Enregistrer");
+  await press(page, "Enregistrer");
 }
 
 /** Back on the page itself. */

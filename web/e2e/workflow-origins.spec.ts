@@ -137,7 +137,7 @@ test("a start chooses the record to follow, and the click stays known", async ({
   await expect(link).toHaveAttribute("aria-invalid", "true");
   await expect(followed).toContainText("Choisissez plutôt « Compte principal »");
   await shot(page, "2-lien-vers-plusieurs-refuse");
-  const save = gridOf(page).getByRole("button", { name: "Enregistrer", exact: true });
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
   await save.click();
   await expect(link).toHaveAttribute("aria-invalid", "true");
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toHaveCount(0);

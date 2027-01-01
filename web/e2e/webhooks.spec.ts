@@ -122,7 +122,7 @@ test("a contract is put in the space, then a service exposes some of its methods
   await personal(page, "motif").check();
   await expect(page.getByText(/Tout ce modèle est traité comme personnel/)).toHaveCount(0);
 
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const row = page.getByRole("listitem").filter({ hasText: "Boutique en ligne" });
   await expect(row.first()).toContainText("2 méthodes exposées · boutique.yaml");
   await expect(page.getByText("Utilisé par Boutique en ligne")).toBeVisible();
@@ -145,7 +145,7 @@ test("a contract is put in the space, then a service exposes some of its methods
   await expect(personal(page, "client.email")).not.toBeChecked();
   await expect(personal(page, "Modèle Client")).not.toBeChecked();
   await expect(personal(page, "lignes[ ].article")).toBeChecked();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(row.first()).toBeVisible();
 
   await page.getByRole("link", { name: "Boutique en ligne" }).click();
@@ -234,14 +234,14 @@ test.describe("at an address", () => {
     );
     // Nobody saves what they have not seen.
     await address.fill(url);
-    await button(page, "Enregistrer").click();
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(page.getByText("Lisez d'abord le contrat de cette adresse.")).toBeVisible();
     await address.press("Enter");
     await expect(page.getByText("0 sur 3 exposée")).toBeVisible();
     await page.getByLabel("Exposer commande.creee").check();
     await page.getByLabel("Exposer commande.annulee").check();
     await personal(page, "client.email").check();
-    await button(page, "Enregistrer").click();
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
 
     // Something else is published there: nothing moves here.
     published = SHOP.replaceAll("commande.annulee", "commande.rendue")
@@ -256,7 +256,7 @@ test.describe("at an address", () => {
     await expect(page.getByText(/n'a plus\s: commande\.annulee et Client\.email/)).toBeVisible();
     await expect(page.getByText("1 sur 3 exposée")).toBeVisible();
     await expect(page.getByText(/réservé au CRM/)).toContainText("_event_id (commande.creee)");
-    await button(page, "Enregistrer").click();
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(page.getByRole("listitem").filter({ hasText: "1 méthode exposée" })).toBeVisible();
     await page.context().close();
   });

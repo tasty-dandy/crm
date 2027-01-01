@@ -15,7 +15,7 @@ import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import { languageName } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, ErrorNote, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, ErrorNote, SaveButton, useUnsavedChanges, SavingButton } from "../../../ui/controls.tsx";
 import { moduleKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
 import { useArrivals } from "./FieldGrid.tsx";
@@ -274,9 +274,7 @@ export function NeedsGrid({
             ) : (
               <>
                 <OtherError error={save.error} properties={properties} />
-                <Button type="submit" primary busy={save.isPending}>
-                  {t.links.saveAndReturn}
-                </Button>
+                <SavingButton busy={save.isPending}>{t.links.saveAndReturn}</SavingButton>
               </>
             )}
             <Button onClick={() => back(typing.changed ? { typing } : {})}>

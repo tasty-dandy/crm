@@ -24,6 +24,7 @@ import {
   SaveButton,
   usePageTitle,
   useUnsavedChanges,
+  SavingButton,
 } from "../../../ui/controls.tsx";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { Layout } from "../../schemas/objects/Layout.tsx";
@@ -615,9 +616,9 @@ export function Arranging({
               {stays ? (
                 <SaveButton changed={changed} busy={save.isPending} onClick={send} />
               ) : (
-                <Button primary writes busy={save.isPending} onClick={send}>
+                <SavingButton busy={save.isPending} onClick={send}>
                   {t.common.save}
-                </Button>
+                </SavingButton>
               )}
             </div>
           </div>

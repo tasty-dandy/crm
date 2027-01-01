@@ -19,6 +19,7 @@ import {
   SaveButton,
   usePageTitle,
   useUnsavedChanges,
+  SavingButton,
 } from "../../../ui/controls.tsx";
 import { Menu, type MenuItem, placeFor } from "../../../ui/Menu.tsx";
 import type { Returned } from "../../guards/roundTrip.ts";
@@ -561,13 +562,11 @@ function Editing({
                   <Others texts={others} />
                   {widget && !trip ? (
                     <SaveButton changed={changed} busy={save.isPending} />
+                  ) : widget ? (
+                    <SavingButton busy={save.isPending}>{returning.saveAndReturn}</SavingButton>
                   ) : (
                     <Button type="submit" primary busy={save.isPending}>
-                      {trip
-                        ? widget
-                          ? returning.saveAndReturn
-                          : returning.createAndReturn
-                        : t.building.submit}
+                      {trip ? returning.createAndReturn : t.building.submit}
                     </Button>
                   )}
                   {(trip || !widget) && (

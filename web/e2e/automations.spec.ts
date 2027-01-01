@@ -196,7 +196,7 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   const before = (await message.boundingBox())!;
   await page.keyboard.press("Alt+ArrowUp");
   await expect.poll(async () => (await message.boundingBox())!.y).toBeLessThan(before.y);
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   type Saved = { id: string; key: string; version: number; places: Record<string, { x: number; y: number }> };
   const saved = async () => {
@@ -211,7 +211,7 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   await page.mouse.move(start.x + 40, start.y + 60, { steps: 5 });
   await page.mouse.move(start.x + 40, start.y + 80, { steps: 5 });
   await page.mouse.up();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   const moved = await saved();
   expect(moved.version).toBe(version);
@@ -407,7 +407,7 @@ test("without the right or while the settings are locked, all of it is read and 
     const message = gridOf(page).getByRole("group", { name: "Message", exact: true });
     await expect(message).toBeVisible(SLOW);
     await expect(message.getByLabel("Valeur", { exact: true })).toBeDisabled();
-    await expect(gridOf(page).getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Enregistrer", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Ajouter une case" })).toHaveCount(0);
     await expect(page.locator(".chart-out.shown")).toHaveCount(0);
     await expect(gridOf(page).locator("select:enabled, input:enabled")).toHaveCount(0);

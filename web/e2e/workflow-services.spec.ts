@@ -97,7 +97,7 @@ test("entering a step sends a text, called again if the site does not answer", a
   const message = filled.getByRole("group", { name: "Message", exact: true });
   await message.getByLabel("D'où vient sa valeur").selectOption("Copiée d'une fiche");
   await message.getByLabel("Champ à copier").selectOption("Nom");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await page.reload();
   await expect(running).toContainText("1. Envoyer un SMS", SLOW);

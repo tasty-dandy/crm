@@ -12,7 +12,7 @@ import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
-import { Button, LinkButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { Button, LinkButton, useUnsavedChanges, SaveButton } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
@@ -141,12 +141,7 @@ export function LinkedGrid({
             ) : (
               <>
                 <OtherError error={save.error} properties={properties} />
-                {/* Only once there is something to save: the fields come first. */}
-                {typed && (
-                  <Button type="submit" primary busy={save.isPending}>
-                    {t.common.save}
-                  </Button>
-                )}
+                <SaveButton changed={typed !== null} busy={save.isPending} />
               </>
             )}
             <AddFieldButton table={table} />

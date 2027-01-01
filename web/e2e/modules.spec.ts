@@ -110,7 +110,7 @@ test("a role makes modules in a copy, and an administrator puts them in producti
     /«\sOpportunités\s» a déjà besoin de «\sDevis\s»\. Deux modules ne peuvent pas avoir besoin l'un de l'autre\./,
   );
   await gridOf(page).getByLabel("Description", { exact: true }).fill("Ce que l'on propose.");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await button(page, "Opportunités").click();
   await shows(page, "Opportunités");

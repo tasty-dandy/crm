@@ -73,6 +73,16 @@ test("going from one screen to the other never loses the place", async ({ browse
   await page.goto(module);
   await its(page).getByRole("link", { name: "Fiche « Opportunité »" }).click(SLOW);
   await expect(page).toHaveURL(/\/personnaliser\/m_sales/);
+  // Saving is beside what ends the changes, on its right.
+  const saves = band(page).getByRole("button", { name: /^Enregistr/ });
+  // It comes with the page, and moves the other one.
+  await expect(async () => {
+    const ends = (await band(page).getByRole("button", { name: "J'ai fini de modifier" }).boundingBox())!;
+    const at = (await saves.boundingBox())!;
+    expect(at.x).toBeGreaterThan(ends.x + ends.width);
+    expect(at.x + at.width).toBeGreaterThan(page.viewportSize()!.width - 60);
+    expect(Math.abs(at.y - ends.y)).toBeLessThan(6);
+  }).toPass(SLOW);
   await expect(page.getByRole("button", { name: "Régler « Section sans nom »" }).first()).toBeVisible(
     SLOW,
   );
@@ -117,8 +127,8 @@ test("going from one screen to the other never loses the place", async ({ browse
   await button(page, "Créer et revenir à la fiche").click();
   await expect(page).toHaveURL(composed);
   await expect(page.locator(".arrange-widget", { hasText: "Total" })).toBeVisible(SLOW);
-  await page.locator(".arrange-bar").getByRole("button", { name: "Enregistrer", exact: true }).click();
-  const saving = page.locator(".arrange-bar").getByRole("button", { name: "Enregistrer", exact: true });
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  const saving = page.getByRole("button", { name: "Enregistrer", exact: true });
   await expect(saving).toHaveCount(0, SLOW);
 
   // Its steps are over: nothing leads back to them.

@@ -111,12 +111,12 @@ test("a workflow is set in its module, then changed under the records that follo
   await steps(page).getByRole("button", { name: /^À préparer/ }).click();
   await button(page, "Ajouter un passage").click();
   await typed(page, "Alors, aller à").selectOption("Clôturé");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await says(page, "Choisissez ce qui fait passer à cette étape.");
   await button(page, "Retirer ce passage").click();
   await steps(page).getByRole("button", { name: /Clôturer/ }).click();
   await button(page, "Retirer ce passage").click();
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const refused = page.getByRole("alert").filter({ hasText: "Enregistrement impossible" });
   await expect(refused).toContainText("« Clôturé »");
   await shows(page, "Clôturé");
@@ -130,10 +130,10 @@ test("a workflow is set in its module, then changed under the records that follo
   await page.getByRole("checkbox", { name: "Demander « Êtes-vous sûr ? »" }).check();
   await typed(page, "Si (facultatif)").selectOption("Grand compte");
   await typed(page, "Alors, aller à").selectOption("Clôturé");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(typed(page, "Sinon")).toHaveAttribute("aria-invalid", "true");
   await typed(page, "Sinon").fill("Il faut plus de 100 personnes.");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await says(page, "Modifications enregistrées.");
   await expect(steps(page)).toContainText("On clique sur « Clôturer », si « Grand compte »");
   await expect(steps(page)).toContainText("1 champ à remplir");
@@ -166,9 +166,9 @@ test("a workflow is set in its module, then changed under the records that follo
   // Another person has the page open since before.
   await steps(other).getByRole("button", { name: /^Clôturé/ }).click(SLOW);
   await typed(other, "Nom").fill("Fini");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await says(page, "Modifications enregistrées.");
-  await button(other, "Enregistrer").click();
+  await other.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const conflict = other.getByRole("dialog", {
     name: "Claire Morvan vient de changer ce workflow",
   });
@@ -194,7 +194,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await ines.goto(`${recette}/objets/workflows/${workflow!.id}`);
   await expect(steps(ines)).toContainText("À préparer", SLOW);
   await expect(gridOf(ines).getByText("Lecture seule.")).toBeVisible();
-  await expect(button(ines, "Enregistrer")).toHaveCount(0);
+  await expect(ines.getByRole("button", { name: "Enregistrer", exact: true })).toHaveCount(0);
   await expect(ines.getByRole("button", { name: "Ajouter une étape" })).toHaveCount(0);
   await ines.close();
 
@@ -228,7 +228,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await typed(page, "Quand").selectOption({ label: "Modification" });
   await typed(page, "Quel champ change (facultatif)").selectOption("Effectif");
   await typed(page, "à").fill("60");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await says(page, "Modifications enregistrées.");
   await expect(steps(page)).toContainText("Effectif devient 60");
   await page.reload();
@@ -244,7 +244,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await page.goto(`${HOME}/${production.slug}/objets/workflows?module=sales`);
   await page.getByRole("row", { name: /^Installation/ }).getByRole("link").click(SLOW);
   await expect(steps(page)).toContainText("Terminé", SLOW);
-  await expect(button(page, "Enregistrer")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Enregistrer", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Ajouter une étape" })).toHaveCount(0);
   expect(failures).toEqual([]);
 });

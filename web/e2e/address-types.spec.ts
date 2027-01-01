@@ -52,7 +52,7 @@ test("choosing the types of address of the company", async ({ page, company }) =
   await expect(values.first()).toContainText("1 compte");
   await grid.getByRole("button", { name: "Siège social" }).click();
   await label.fill("Siège");
-  await grid.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Siège", exact: true })).toBeVisible();
   await expect(grid.getByRole("button", { name: "Supprimer" })).toHaveCount(0);
   await grid.getByRole("button", { name: "Retirer" }).click();

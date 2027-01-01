@@ -187,13 +187,13 @@ test("an event leaves at a date of the records", async ({ browser }) => {
   await expect(chosen).toHaveValue("Europe/Paris", SLOW);
   await expect(place).toContainText("Sert partout où rien d'autre n'est choisi.");
   await chosen.selectOption("Indian/Reunion");
-  await place.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(place).toContainText("Réglages enregistrés.");
   await page.goto(`${recette}/objets/evenements/tables/${event.id}`);
   await sent.getByRole("link", { name: "30 jours avant Date de fin" }).click();
   await expect(rule.getByLabel("Fuseau horaire")).toContainText("Celui de l'entreprise (Reunion)");
   await rule.getByLabel("Délai").fill("7");
-  await rule.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid(page, "7 jours avant Date de fin")).toContainText("Modifications enregistrées.");
 
   // What uses the field leads here.
