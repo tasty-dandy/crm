@@ -2,6 +2,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { ApiError } from "../../../api/error.ts";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { OwnPage } from "../../../api/types/OwnPage.ts";
@@ -15,9 +16,10 @@ import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { t } from "../../../i18n/index.ts";
 import { messageOf } from "../../../i18n/messages.ts";
 import { named } from "../../../i18n/names.ts";
-import type { Property } from "../../../property-grid/index.ts";
+import type { Group } from "../../../property-grid/index.ts";
 import {
   Button,
+  ErrorNote,
   LinkButton,
   LoadFailure,
   Loading,
@@ -32,24 +34,22 @@ import {
   Grid,
   LABELS,
   nameValues,
-  newNameProperties,
-  newTranslations,
   OtherError,
   renamed,
 } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
-import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
+import { groupOf, propertyOf } from "../../schemas/objects/parameters.ts";
 import { pathToModule } from "../../schemas/objects/place.ts";
 import { useStructure } from "../../schemas/objects/queries.ts";
 import type { Arrival } from "../../schemas/objects/scope.ts";
 import { useOwnModules } from "../../schemas/queries.ts";
 import { pathToNewTitle, pathToPage } from "../address.ts";
 import { Arranging } from "../arrange/ArrangePage.tsx";
-import { isPageChanged, pageDraftOf } from "../arrange/pageDraft.ts";
+import { actionOf, isPageChanged, pageDraftOf } from "../arrange/pageDraft.ts";
 import { PageGrid } from "../arrange/PageGrid.tsx";
-import { useArrangement, useOwnPages, useWidgetChange } from "../arrange/queries.ts";
+import { useArrangement, useNewPageForm, useOwnPages, useWidgetChange } from "../arrange/queries.ts";
 import { Shown } from "./Shown.tsx";
 import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import "../settings.css";
@@ -115,8 +115,10 @@ function Title({ page }: { page: OwnPage }) {
   const arrival = useLocation().state as Arrival | null;
   const [draft, setDraft] = useState(() => pageDraftOf(page));
   const [failure, setFailure] = useState<Record<string, string>>({});
+  const update = actionOf(page, "update");
   const save = useWidgetChange<OwnPageUpdate>(
-    (api, input) => api("PUT", `/widgets/pages/${page.module}/${page.key}`, input),
+    (_, input, perform) =>
+      perform(update, "PUT", `/widgets/pages/${page.module}/${page.key}`, input),
     // What is read again takes the place of the draft.
     { onSaved: () => leaving.kept() },
   );
@@ -263,7 +265,17 @@ const CREATED: Record<OwnPageKind, () => string> = {
   title: () => t.pages.createdTitle,
 };
 
-function NewPageGrid({ module, kind }: { module: OwnModule; kind: OwnPageKind }) {
+interface NewProps {
+  module: OwnModule;
+  kind: OwnPageKind;
+}
+
+function NewPageGrid(props: NewProps) {
+  const { data, error } = useNewPageForm(props.module.key, props.kind);
+  return data ? <New {...props} form={data} /> : <ErrorNote error={error} />;
+}
+
+function New({ module, kind, form }: NewProps & { form: ActionForm }) {
   const isTitle = kind === "title";
   const title = isTitle ? t.pages.addTitle : t.pages.add;
   const { tenant, path } = useTenant();
@@ -280,14 +292,14 @@ function NewPageGrid({ module, kind }: { module: OwnModule; kind: OwnPageKind })
   const key = keyOf(labels, [], objectKeyFor);
   const [asked, setAsked] = useState(key);
   const add = useWidgetChange<Labels, OwnPage>(
-    async (api, names) => {
+    async (_, names, perform) => {
       const input: OwnPageInput = {
         key,
         labels: namesToSend(tenant, names, LABELS),
         kind,
         in_menu: inMenu,
       };
-      return api("POST", `/widgets/pages/${module.key}`, input);
+      return perform(form.action, "POST", `/widgets/pages/${module.key}`, input);
     },
     {
       onDone: (page) => {
@@ -296,26 +308,13 @@ function NewPageGrid({ module, kind }: { module: OwnModule; kind: OwnPageKind })
       },
     },
   );
-  const properties: Property[] = lock
-    ? []
-    : [
-        ...newNameProperties(tenant, false),
-        { ...READ_ONLY, key: "key", label: t.objects.key, help: t.objects.keyHelp },
-        ...(isTitle
-          ? []
-          : [
-              {
-                key: "in_menu",
-                label: t.pages.inMenu,
-                group: "menu",
-                type: "boolean",
-                required: true,
-              } satisfies Property,
-            ]),
-      ];
+  const properties = lock ? [] : form.parameters.map((one) => propertyOf(one));
   const errors = errorsOf(add.error, properties);
   // It was about another key.
   if (asked !== key) delete errors["key"];
+  const about = isTitle ? t.pages.titleHelp : t.pages.atFirst;
+  const explained = (group: Group) =>
+    group.key === "general" ? { ...group, help: about } : group;
   function create() {
     if (add.isPending) return;
     setAsked(key);
@@ -330,19 +329,7 @@ function NewPageGrid({ module, kind }: { module: OwnModule; kind: OwnPageKind })
         kind={t.pages.inModule(named(module.labels))}
         title={title}
         lock={lock?.why}
-        groups={
-          lock
-            ? []
-            : [
-                {
-                  key: "general",
-                  label: t.objects.general,
-                  help: isTitle ? t.pages.titleHelp : t.pages.atFirst,
-                },
-                ...(isTitle ? [] : [{ key: "menu", label: t.pages.menu }]),
-                ...newTranslations(tenant),
-              ]
-        }
+        groups={lock ? [] : form.groups.map(groupOf).map(explained)}
         properties={properties}
         values={{ ...nameValues(labels), key, in_menu: inMenu }}
         onChange={(property, value) => {

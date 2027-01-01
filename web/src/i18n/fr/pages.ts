@@ -14,9 +14,6 @@ export default {
   titled: (name: string) => `Page « ${name} »`,
   see: "Voir la page",
   compose: "Composer la page",
-  menu: "Menu de gauche",
-  inMenu: "Y figurer",
-  follows: "Placée après",
   last: "À la fin",
   /** As the journal tells them: a page could be a list, before a list was placed on it. */
   kinds: {
@@ -46,10 +43,7 @@ export default {
   titleHelp: "Un titre range d'autres pages sous lui, dans le menu. Il ne s'ouvre pas.",
   titleOf: (module: string) => `Titre du menu, module « ${module} »`,
   createdTitle: "Le titre est créé. Pour ranger une page dessous, ouvrez-la et choisissez « Placée sous ».",
-  under: "Placée sous",
-  underHelp: "Une entrée du menu, ou un titre. Un titre se crée depuis « Nouvelle page ».",
   firstLevel: "Rien : au premier niveau",
-  holds: "D'autres pages sont placées sous celle-ci : elle reste au premier niveau.",
   back: "Retour",
   link: "Lien",
   linkTo: "Lien vers une page",
@@ -62,9 +56,6 @@ export default {
   deleteTitle: "Supprimer le titre",
   titleGoes: "Les pages placées dessous reviennent au premier niveau du menu.",
   seenBy: "Qui la voit",
-  seenByHelp: "Chacun n'y voit que les fiches auxquelles il a droit.",
-  administrator: "Il voit toutes les pages.",
-  member: "Ce rôle ne change jamais.",
   empty: "Cette page est vide.",
   nothingForYou: "Vous n'avez accès à aucune des données de cette page.",
   elsewhere:

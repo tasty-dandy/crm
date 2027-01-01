@@ -85,7 +85,7 @@ import {
   remove,
   suppliedIn,
 } from "./sections.ts";
-import { isPageChanged, type PageDraft, pageDraftOf } from "./pageDraft.ts";
+import { actionOf, isPageChanged, type PageDraft, pageDraftOf } from "./pageDraft.ts";
 import { PageGrid } from "./PageGrid.tsx";
 import { PlacedGrid } from "./PlacedGrid.tsx";
 import { ScreenGrid, usePageTexts } from "./ScreenGrid.tsx";
@@ -463,7 +463,7 @@ export function Arranging({
   }
 
   const save = useWidgetChange(
-    (api, layout: ScreenLayoutInput, perform) => {
+    (_, layout: ScreenLayoutInput, perform) => {
       if (!own || !page) {
         // Only the pages of the tenant have none.
         const customize = data.layout.customize!;
@@ -471,7 +471,8 @@ export function Arranging({
       }
       const { module, key, version } = own.page;
       const input: OwnPageUpdate = { ...page, version, layout };
-      return api("PUT", `/widgets/pages/${module}/${key}`, input);
+      const update = actionOf(own.page, "update");
+      return perform(update, "PUT", `/widgets/pages/${module}/${key}`, input);
     },
     {
       onSaved: () => {

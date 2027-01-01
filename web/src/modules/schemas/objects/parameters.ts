@@ -25,8 +25,8 @@ export function propertyOf(one: Parameter, locked = false, value?: Value): Prope
       ...described,
       type: "check",
       detail: one.detail.map(named).join(", "),
-      ...(one.off && { disabled: true }),
-      ...(help && { help }),
+      ...((one.off !== null || one.read_only || locked) && { disabled: true }),
+      ...(help && !locked && { help }),
     };
   }
   const entered = {
