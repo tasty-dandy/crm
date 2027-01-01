@@ -7,14 +7,14 @@
 use std::time::Duration;
 
 use crm_scripts::{Big, Failure, Place};
-use serde_json::json;
 use serde_json::value::RawValue;
+use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::{CalledOut, Identifying, IncomingError, reminders};
-use crate::{Context, Db, Permission, Result, TenantTx};
+use super::{CalledOut, Identifying, IncomingError, Message, incoming, reminders};
+use crate::{Context, Db, Error, Permission, Result, TenantTx};
 
 /// Characters of an identifier, and of one that is shortened before it is used.
 pub const MAX_IDENTIFIER: usize = 200;
@@ -29,7 +29,7 @@ const BETWEEN: &str = "/";
 /// runs. After that, someone else takes it.
 const TAKEN: Duration = Duration::from_secs(90);
 /// Bytes of a message, as the database writes it: with spaces, and each number in full.
-const MAX_WRITTEN: i32 = 4 * 1024 * 1024;
+pub(super) const MAX_WRITTEN: i32 = 4 * 1024 * 1024;
 
 /// Fields that a script gave before.
 const GIVEN: [&str; 2] = ["_external_id", "_external_id_full"];
@@ -41,6 +41,16 @@ pub struct Identifier {
     pub id: String,
     /// What it was before it was shortened, if it was.
     pub full: Option<String>,
+}
+
+impl Identifier {
+    /// What a message gets from it.
+    fn fields(&self) -> Value {
+        match &self.full {
+            Some(full) => json!({ "_external_id": self.id, "_external_id_full": full }),
+            None => json!({ "_external_id": self.id }),
+        }
+    }
 }
 
 /// The CRM could not work it out: it is no fault of the message, nor of the script.
@@ -66,6 +76,43 @@ pub async fn identify(
         Ok(result) => read(&result, shorten),
         Err(failure) => Err(told(&failure, shorten).ok_or(NotNow)?),
     })
+}
+
+/// What a message would be given to do, with its identifier, or why it would be in error.
+/// Nothing of it is kept, and nobody is told. `ctx`: who tries it. No transaction is to be
+/// open meanwhile.
+pub async fn rehearse(
+    db: &Db,
+    ctx: &Context,
+    message: &Message<'_>,
+) -> Result<std::result::Result<Option<String>, IncomingError>> {
+    if let Some(error) = &message.error {
+        return Ok(Err(error.clone()));
+    }
+    let held = {
+        let mut tx = db.begin(ctx, Permission::Member).await?;
+        incoming::held(&mut tx, Uuid::now_v7(), message).await?
+    };
+    let Some(identifying) = &message.identifying else {
+        return Ok(Ok(held));
+    };
+    let found = identify(db, ctx.tenant_id, identifying, held.as_deref()).await;
+    let found = match found.map_err(|NotNow| Error::Unavailable)? {
+        Ok(found) => found,
+        Err(error) => return Ok(Err(error)),
+    };
+    let mut tx = db.begin(ctx, Permission::Member).await?;
+    if let Some(full) = &found.full
+        && let Some(event_id) = taken_by(&mut tx, message.sender, &found.id, full).await?
+    {
+        return Ok(Err(IncomingError::IdentifierTaken { event_id }));
+    }
+    let held: String = sqlx::query_scalar("SELECT ($1::jsonb || $2)::text")
+        .bind(held)
+        .bind(found.fields())
+        .fetch_one(tx.conn())
+        .await?;
+    Ok(Ok(Some(held)))
 }
 
 /// Never with the words of the engine: they may quote the message. `None` when the CRM is
@@ -243,16 +290,22 @@ pub(super) async fn written(
     .bind(without)
     .fetch_one(tx.conn())
     .await;
+    let content = unless_too_big(content)?;
+    if content.is_none() {
+        run(tx, "ROLLBACK TO SAVEPOINT written").await?;
+    }
+    Ok(content)
+}
+
+/// Nothing for what is beyond a limit of the database: « program_limit_exceeded ».
+pub(super) fn unless_too_big(content: sqlx::Result<Option<String>>) -> Result<Option<String>> {
     match content {
-        Ok(content) => Ok(content),
-        // A limit of the program: « program_limit_exceeded ».
         Err(sqlx::Error::Database(error))
             if error.code().is_some_and(|code| code.starts_with("54")) =>
         {
-            run(tx, "ROLLBACK TO SAVEPOINT written").await?;
             Ok(None)
         }
-        Err(error) => Err(error.into()),
+        content => Ok(content?),
     }
 }
 
@@ -264,21 +317,20 @@ async fn save(
     found: std::result::Result<Identifier, IncomingError>,
 ) -> Result<()> {
     let (fields, error) = match found {
-        Ok(Identifier { id, full: None }) => (json!({ "_external_id": id }), None),
-        Ok(Identifier {
-            id,
-            full: Some(full),
-        }) => match other(tx, event, &id, &full).await? {
-            None => (
-                json!({ "_external_id": id, "_external_id_full": full }),
-                None,
-            ),
-            // Without the short one: nothing can take it for the other.
-            Some(event_id) => (
-                json!({ "_external_id_full": full }),
-                Some(IncomingError::IdentifierTaken { event_id }),
-            ),
-        },
+        Ok(found) => {
+            let other = match &found.full {
+                Some(full) => other(tx, event, &found.id, full).await?,
+                None => None,
+            };
+            match other {
+                None => (found.fields(), None),
+                // Without the short one: nothing can take it for the other.
+                Some(event_id) => (
+                    json!({ "_external_id_full": found.full }),
+                    Some(IncomingError::IdentifierTaken { event_id }),
+                ),
+            }
+        }
         Err(error) => (json!({}), Some(error)),
     };
     // Someone else may have done it, if this took too long.
@@ -312,6 +364,13 @@ async fn other(tx: &mut TenantTx, event: Uuid, id: &str, full: &str) -> Result<O
     .bind(id)
     .execute(tx.conn())
     .await?;
+    match sender {
+        Some(sender) => taken_by(tx, &sender, id, full).await,
+        None => Ok(None),
+    }
+}
+
+async fn taken_by(tx: &mut TenantTx, sender: &str, id: &str, full: &str) -> Result<Option<Uuid>> {
     Ok(sqlx::query_scalar(
         "SELECT event_id FROM kernel.incoming
          WHERE sender = $1 AND content ->> '_external_id' = $2 AND content ? '_external_id_full'
@@ -373,8 +432,6 @@ pub async fn methods_received(tx: &mut TenantTx, contract: &str) -> Result<Vec<S
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
-
     use super::*;
 
     fn id(result: &str) -> String {

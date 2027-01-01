@@ -240,6 +240,30 @@ impl Db {
         Ok(tx)
     }
 
+    /// Opens a transaction that is never saved, to see what a message of this sender would
+    /// do, for someone who holds the permission. It has every right, as the sender does: what
+    /// it reads is not for that person. It can write records while the settings are being
+    /// changed, when nobody else can. It soon gives up rather than wait for the others, or
+    /// keep them waiting.
+    pub async fn begin_trial(
+        &self,
+        ctx: &Context,
+        permission: Permission,
+        sender: &str,
+    ) -> Result<TenantTx> {
+        ctx.require(permission)?;
+        let sender = Context::unrestricted(ctx.tenant_id, format!("sender:{sender}"));
+        let mut tx = self.begin(&sender, Permission::Admin).await?;
+        tx.trial = true;
+        sqlx::query(
+            "SELECT set_config('app.trial', 'on', true), set_config('lock_timeout', '2s', true),
+                    set_config('statement_timeout', '5s', true)",
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(tx)
+    }
+
     /// Checks that the database of a tenant answers, for the work that nobody
     /// waits for. Such work only takes a part of the connections of a server.
     pub(crate) async fn knock(&self, tenant_id: Uuid) -> Result<()> {
@@ -292,6 +316,7 @@ impl Db {
             system: self.0.system.clone(),
             looks: self.0.looks.clone(),
             db: self.clone(),
+            trial: false,
         };
         Ok((tx, owner))
     }
@@ -614,6 +639,8 @@ pub struct TenantTx {
     pub(crate) system: PgPool,
     looks: Arc<Looks>,
     db: Db,
+    /// See [`Db::begin_trial`].
+    trial: bool,
 }
 
 impl TenantTx {
@@ -690,6 +717,9 @@ impl TenantTx {
     }
 
     pub async fn commit(self) -> Result<()> {
+        if self.trial {
+            return Err(Error::Internal("a trial is never saved".to_owned()));
+        }
         self.tx.commit().await?;
         self.looks.now(self.ctx.tenant_id);
         Ok(())

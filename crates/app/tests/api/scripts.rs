@@ -7,13 +7,13 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crm_scripts::{Big, Failure, MAX_DATA, MAX_SCRIPT, Origin, Reads, Runner};
+use crm_scripts::{Big, Failure, MAX_DATA, MAX_SCRIPT, Origin, Reads, Rows, Runner};
 use uuid::Uuid;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_crm");
 
 /// Some nine hundred million turns, that keep almost nothing.
-const ENDLESS: &str = r#"{ "n:": range(0, 30000),
+pub const ENDLESS: &str = r#"{ "n:": range(0, 30000),
   "a": [ { "$source": n:, "b": count([ { "$source": n:, "$where": $ < 0 } ]) } ] }"#;
 
 fn runner() -> Runner {
@@ -65,10 +65,15 @@ async fn a_refusal_says_where_and_whose_it_is() {
     };
     assert_eq!((at.line, at.column), (3, 7));
     assert_eq!(runner.check(Uuid::nil(), "{ \"a\": $.b }").await, Ok(()));
+    let path = vec!["b".to_owned(), "c".to_owned()];
     let reads = Reads {
-        paths: vec![vec!["b".to_owned(), "c".to_owned()]],
+        paths: vec![path.clone()],
         unknown: false,
         changes: true,
+        rows: Rows {
+            from: vec![path],
+            ..Rows::default()
+        },
     };
     let told = runner.reads(Uuid::nil(), "{ \"a\": $.b.c, \"d\": now() }");
     assert_eq!(told.await, Ok(reads));
@@ -177,7 +182,8 @@ fn start(script: &str, data: &str) -> std::process::Child {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let mut request = Vec::new();
+    // To be run, and not only read.
+    let mut request = vec![b'='];
     request.extend_from_slice(&(script.len() as u32).to_le_bytes());
     request.extend_from_slice(&(data.len() as u32).to_le_bytes());
     request.extend_from_slice(script.as_bytes());

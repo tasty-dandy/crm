@@ -5,7 +5,7 @@ use serde::de::IgnoredAny;
 use urban_json::ast::{Node, NodeKind, ObjectNode, Operator};
 use urban_json::{Error, FunctionKind, FunctionRegistry, Template, Value};
 
-use crate::{Big, Failure, MAX_JSON, Place, blame};
+use crate::{Ask, Big, Failure, MAX_JSON, Place, blame, rows};
 
 /// Reads a script, and refuses what can be seen without running it: the engine
 /// only looks for a function when it calls it.
@@ -16,13 +16,16 @@ pub fn read(text: &str) -> Result<Template, Failure> {
 }
 
 /// Runs a script on data, both as they were given.
-pub fn run(script: &str, data: &str) -> Result<String, Failure> {
+pub fn run(script: &str, data: &str, ask: Ask) -> Result<String, Failure> {
     let template = read(script)?;
     let data = Value::parse(data).map_err(|error| Failure::Data {
         detail: error.to_string(),
     })?;
-    let result = template
-        .transform(&data)
+    let result = match ask {
+        Ask::Rows => rows::transform(script, &template, &data),
+        Ask::Reads | Ask::Value => template.transform(&data),
+    };
+    let result = result
         .map_err(|error| blame::failure(script, &template, &error))?
         .to_json();
     if result.len() > MAX_JSON {
@@ -108,6 +111,10 @@ fn check(node: &Node) -> Result<(), Failure> {
 mod tests {
     use super::*;
     use crate::Origin;
+
+    fn run(script: &str, data: &str) -> Result<String, Failure> {
+        super::run(script, data, Ask::Value)
+    }
 
     fn refusal(script: &str) -> Place {
         match read(script) {

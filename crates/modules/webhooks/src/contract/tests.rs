@@ -41,6 +41,7 @@ fn lines(contract: &Contract) -> Vec<String> {
                 format,
                 nullable,
                 models,
+                ..
             } = &field.shape;
             let mut line = format!("{name}.{}:", field.key);
             wraps
@@ -114,6 +115,27 @@ components:
       type: object
       properties: { a: { type: string } }
 "##;
+
+#[test]
+fn a_simple_value_of_the_contract_is_an_example() {
+    let fields = r#"{ "type": "object", "properties": {
+        "a": { "type": "string", "examples": ["C-1", "C-2"], "enum": ["C-3"] },
+        "b": { "type": "string", "enum": ["web", "shop"] },
+        "c": { "type": "array", "items": { "type": "integer", "example": 12 } },
+        "d": { "type": "number", "default": 1.5 },
+        "e": { "type": "object", "example": { "x": 1 }, "properties": {} },
+        "f": { "type": "string" } } }"#;
+    let contract = with(fields, "");
+    let of = |key: &str| {
+        let mut fields = contract.models[0].fields.iter();
+        let field = fields.find(|field| field.key == key).unwrap();
+        field.shape.example.clone()
+    };
+    let found = ["a", "b", "c", "d", "e", "f"].map(of);
+    let expected = [json!("C-1"), json!("web"), json!(12), json!(1.5)].map(Some);
+    assert_eq!(found[..4], expected);
+    assert_eq!(found[4..], [None, None]);
+}
 
 #[test]
 fn a_contract_tells_its_methods_and_their_models() {

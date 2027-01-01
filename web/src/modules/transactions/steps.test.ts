@@ -34,6 +34,9 @@ test("the rows belong to the last step on their object", () => {
   expect(parentStep(steps, 2, "m_sales.order")).toBe(1);
   expect(parentStep(steps, 0, "m_sales.order")).toBeNull();
   expect(parentStep(steps, 2, null)).toBeNull();
+  // One that deletes gives them no record.
+  steps[1]!.action = "delete";
+  expect(parentStep(steps, 2, "m_sales.order")).toBe(0);
 });
 
 test("a script says which fields it gives", () => {
@@ -48,4 +51,10 @@ test("nothing but the steps is sent, without the key that an addition has no use
     { ...added, key: [] },
     step("m_sales.order"),
   ]);
+  // What is usual is not said: a step set before is the same.
+  const lines = step("m_sales.order__lines");
+  const of = (more: Partial<TransactionStep>) => toSend(draftsOf([{ ...lines, ...more }]));
+  expect(of({ missing: "keep" })).toEqual([lines]);
+  expect(of({ missing: "delete" })).toEqual([{ ...lines, missing: "delete" }]);
+  expect(of({ missing: "delete", action: "delete" })).toEqual([{ ...lines, action: "delete" }]);
 });

@@ -14,7 +14,9 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::apart::{DONE, FAILED, request};
-use crate::{AT_ONCE, AT_ONCE_BY_TENANT, Big, COMMAND, Failure, MAX_DATA, MAX_JSON, MAX_SCRIPT};
+use crate::{
+    AT_ONCE, AT_ONCE_BY_TENANT, Ask, Big, COMMAND, Failure, MAX_DATA, MAX_JSON, MAX_SCRIPT,
+};
 use crate::{MAX_SECONDS, Reads};
 
 /// How long a process lives at most, whatever it does. Its limit of processor
@@ -62,27 +64,38 @@ impl Runner {
 
     /// The same, and tells what it reads.
     pub async fn reads(&self, tenant: Uuid, script: &str) -> Result<Reads, Failure> {
-        let told = self.ask(tenant, script, None).await?;
+        let told = self.ask(tenant, Ask::Reads, script, "").await?;
         serde_json::from_str(&told).map_err(|_| Failure::Stopped)
     }
 
     /// Runs a script on data, both as texts: numbers stay exact, whatever their
     /// size. Gives JSON back.
     pub async fn run(&self, tenant: Uuid, script: &str, data: &str) -> Result<String, Failure> {
-        self.ask(tenant, script, Some(data)).await
+        self.ask(tenant, Ask::Value, script, data).await
     }
 
-    async fn ask(&self, tenant: Uuid, script: &str, data: Option<&str>) -> Result<String, Failure> {
+    /// The same, for rows to write in records: see [`Ask::Rows`].
+    pub async fn rows(&self, tenant: Uuid, script: &str, data: &str) -> Result<String, Failure> {
+        self.ask(tenant, Ask::Rows, script, data).await
+    }
+
+    async fn ask(
+        &self,
+        tenant: Uuid,
+        ask: Ask,
+        script: &str,
+        data: &str,
+    ) -> Result<String, Failure> {
         if script.len() > MAX_SCRIPT {
             return Err(Failure::TooBig(Big::Script));
         }
-        if data.is_some_and(|data| data.len() > MAX_DATA) {
+        if data.len() > MAX_DATA {
             return Err(Failure::TooBig(Big::Data));
         }
         let _turn = timeout(WAIT, self.turn(tenant))
             .await
             .map_err(|_| Failure::Busy)?;
-        self.start(&request(script, data)).await
+        self.start(&request(ask, script, data)).await
     }
 
     /// Its own turn comes first: the scripts of a tenant that wait take the place

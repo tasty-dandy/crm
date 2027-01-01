@@ -26,7 +26,7 @@ use chrono::Utc;
 use crm_kernel::auth::ClientAddress;
 use crm_kernel::events::{self, IncomingError, Known, Message};
 use crm_kernel::receivers::{self, Receiver};
-use crm_kernel::{Db, Error, Result, TenantTx};
+use crm_kernel::{Context, Db, Error, Result, TenantTx};
 use futures_util::StreamExt;
 use serde_json::json;
 use uuid::Uuid;
@@ -38,7 +38,7 @@ use crate::store::{self, MethodSource, Service, VERSION};
 use crate::{Refusal, proof, reading};
 
 /// Of a message. Scripts read no more either.
-const MAX_BODY: usize = 1024 * 1024;
+pub const MAX_BODY: usize = 1024 * 1024;
 /// Longest time that a message takes to come.
 const MAX_READING: Duration = Duration::from_secs(10);
 /// Those that prove nothing are answered at the end of one of these, whatever it took.
@@ -320,17 +320,8 @@ async fn keep(
     // Apart: a big one takes a while, and everyone else would wait.
     let compared = tokio::task::spawn_blocking(move || {
         let text = String::from_utf8(body).ok()?;
-        let message = document::message(&text)?;
-        let Node::Map(members) = &message else {
-            return None;
-        };
-        let method = match source {
-            MethodSource::Header => header,
-            MethodSource::Field => match members.get(&field) {
-                Some(Node::Text(method)) => Some(method.clone()),
-                _ => None,
-            },
-        };
+        let field = (source == MethodSource::Field).then_some(field.as_str());
+        let (message, method) = opened(&text, field, header)?;
         Some((compared(&contract, &exposed, method, &message), text))
     });
     let compared = (compared.await).map_err(|error| Error::Internal(error.to_string()))?;
@@ -360,6 +351,108 @@ async fn keep(
         }
         Err(error) if events::is_unreadable(&error) => Ok(Done::Refused(Refusal::Unreadable)),
         Err(error) => Err(error),
+    }
+}
+
+/// What a message says, with the method that it is for. `field`: the one that tells the
+/// method, unless a header does. `None` if it is not an object.
+fn opened(
+    text: &str,
+    field: Option<&str>,
+    header: Option<String>,
+) -> Option<(Node, Option<String>)> {
+    let message = document::message(text)?;
+    let Node::Map(members) = &message else {
+        return None;
+    };
+    let method = match field.map(|field| members.get(field)) {
+        None => header,
+        Some(Some(Node::Text(method))) => Some(method.clone()),
+        Some(_) => None,
+    };
+    Some((message, method))
+}
+
+/// A message that someone tries, with the settings that one from outside would meet.
+pub struct Rehearsal {
+    id: Uuid,
+    service: Service,
+    files: Vec<reading::File>,
+}
+
+/// What would become of it before any module has it.
+pub enum Rehearsed {
+    /// What the module would read, with the fields of the CRM. `None`: too big once
+    /// written out.
+    Ready(Option<String>),
+    /// It would be kept, in error.
+    Failed(IncomingError),
+    /// It would be refused: neither JSON, nor an object.
+    Unreadable,
+    /// It is for another method.
+    Other(String),
+}
+
+impl Rehearsal {
+    pub async fn of(tx: &mut TenantTx, service: Uuid) -> Result<Self> {
+        let found = store::service(tx, service).await?;
+        let files = store::contract(tx, found.contract_id).await?.files.0;
+        Ok(Self {
+            id: service,
+            service: found,
+            files,
+        })
+    }
+
+    pub fn sender(&self) -> &str {
+        &self.service.sender
+    }
+
+    /// The checks that a message from outside goes through, but for its proof. Nothing of
+    /// it is kept, and nobody is told. No transaction is to be open meanwhile.
+    pub async fn check(
+        &self,
+        db: &Db,
+        ctx: &Context,
+        method: &str,
+        text: String,
+    ) -> Result<Rehearsed> {
+        let contract = reading::sources(self.files.clone()).await?;
+        let service = &self.service;
+        let field =
+            (service.method_source == MethodSource::Field).then(|| service.method_name.clone());
+        // Its header is not typed: it would say so.
+        let (header, exposed) = (Some(method.to_owned()), service.exposed.0.clone());
+        let read = tokio::task::spawn_blocking(move || {
+            let (message, method) = opened(&text, field.as_deref(), header)?;
+            let compared = compared(&contract, &exposed, method.clone(), &message);
+            Some((compared, method, text))
+        });
+        let read = (read.await).map_err(|error| Error::Internal(error.to_string()))?;
+        let Some((compared, found, text)) = read else {
+            return Ok(Rehearsed::Unreadable);
+        };
+        let other = || Ok(Rehearsed::Other(found.unwrap_or_default()));
+        let (known, error) = match compared {
+            None => return other(),
+            Some((Some(known), _)) if known.method != method => return other(),
+            Some(compared) => compared,
+        };
+        let message = Message {
+            service: self.id,
+            sender: &service.sender,
+            contract: &service.contract_key,
+            known,
+            error,
+            identifying: service.identifiers.get(method).cloned(),
+            content: &text,
+        };
+        match events::rehearse(db, ctx, &message).await {
+            Ok(Ok(content)) => Ok(Rehearsed::Ready(content)),
+            Ok(Err(error)) => Ok(Rehearsed::Failed(error)),
+            Err(error) if events::is_unreadable(&error) => Ok(Rehearsed::Unreadable),
+            Err(error) => Err(error),
+        }
     }
 }
 
