@@ -54,7 +54,7 @@ pub async fn describe(db: &Db, ctx: &Context, headers: &HeaderMap, view: &str) -
         let summary = modules::summary(&teller, views.len() + 1);
         return modules::describe(&mut tx, &mut teller, summary, batch).await;
     }
-    let view = menu::find(views, view)?;
+    let view = menu::find(&mut tx, ctx, &teller.words, views, view).await?;
     let mut told = listing::describe(&mut tx, &mut teller, &view).await?;
     let place = Place::of(&mut tx, view.record.object.name, None).await?;
     let deeds = deeds::at(&mut tx, &place).await?;
@@ -76,7 +76,7 @@ pub async fn records(
     if modules::is_it(ctx, view) {
         return modules::records(tx, teller, parameters).await;
     }
-    let view = menu::find(views, view)?;
+    let view = menu::find(tx, ctx, &teller.words, views, view).await?;
     let object = view.record.object.name;
     let (columns, lines, page) = match &view.shows {
         Shows::List { columns } => {
@@ -142,7 +142,7 @@ pub async fn open(
         // What is being changed is opened too, and is not in the same database.
         return batch::open(db, ctx, headers, id, &wanted).await;
     }
-    let view = menu::find(views, view)?;
+    let view = menu::find(tx, ctx, &teller.words, views, view).await?;
     let id = teller::id(key)?;
     let components = program.components;
     let mut opened = sheet::open(tx, ctx, teller, components, &view, id, &wanted).await?;
@@ -199,7 +199,7 @@ pub async fn describe_action(
         };
     }
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
-    let view = menu::find(views, chosen.view)?;
+    let view = menu::find(&mut tx, ctx, &teller.words, views, chosen.view).await?;
     let (tx, teller) = (&mut tx, &mut teller);
     let place = chosen.place(tx, &view).await?;
     let deed = chosen.deed(tx, &place).await?;
@@ -228,7 +228,7 @@ pub async fn act(
         };
     }
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
-    let view = menu::find(views, chosen.view)?;
+    let view = menu::find(&mut tx, ctx, &teller.words, views, chosen.view).await?;
     let object = view.record.object.name;
     if let Some(request) = &request {
         let asked = json!([object, chosen.key, chosen.action, values]);

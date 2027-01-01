@@ -330,6 +330,7 @@ export const reasons: ReasonTexts = {
   personal_by_module: "Vom Modul gesetzt: Diese Kennzeichnung lässt sich nicht entfernen.",
   of_another_module: links.elsewhere,
   field_has_values: "Einige Einträge haben schon einen Wert: Dieses Feld wird archiviert, nicht gelöscht.",
+  only_on_screen: "Das kann vorerst nur eine Person am Bildschirm tun.",
   duplicate_value: "Dieser Wert ist bereits ausgewählt.",
   unknown_value: "Diesen Wert gibt es nicht.",
   value_archived: "Dieser Wert wurde aus der Liste zurückgezogen, allein oder mit dem Wert, zu dem er gehört.",

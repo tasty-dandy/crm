@@ -332,6 +332,7 @@ export const reasons: ReasonTexts = {
   personal_by_module: "Posé par le module : cette marque ne se retire pas.",
   of_another_module: links.elsewhere,
   field_has_values: "Des fiches ont déjà une valeur : ce champ s'archive, il ne se supprime pas.",
+  only_on_screen: "Pour l'instant, seule une personne peut le faire, à l'écran.",
   duplicate_value: "Cette valeur est déjà choisie.",
   unknown_value: "Cette valeur n'existe pas.",
   value_archived: "Cette valeur a été retirée de la liste, seule ou avec celle qui la contient.",
