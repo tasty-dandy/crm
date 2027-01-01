@@ -28,6 +28,7 @@ import { addressOf, archiveAt, pathToArchive } from "./archives.ts";
 import { Grid } from "./Grid.tsx";
 import { Layout } from "./Layout.tsx";
 import { ModuleSide } from "./ModuleSide.tsx";
+import { diagramTexts } from "./model.ts";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { pathTo, pathToModule } from "./place.ts";
@@ -130,18 +131,7 @@ function Inside({ archive }: { archive: ModuleArchive }) {
             {...drawn}
             selected={null}
             onSelect={nothing}
-            texts={{
-              title: t.objects.diagramOf(named(labels)),
-              tableHelp: t.objects.tableHelp,
-              linkHelp: t.objects.linkHelp,
-              link: t.objects.link,
-              zoomIn: t.objects.zoomIn,
-              zoomOut: t.objects.zoomOut,
-              zoom: t.objects.zoom,
-              fit: t.objects.fit,
-              focus: t.objects.focus,
-              tidy: t.objects.tidy,
-            }}
+            texts={diagramTexts(t.objects.diagramOf(named(labels)))}
             locale={culture}
           />
         )}

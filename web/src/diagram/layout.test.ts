@@ -38,6 +38,12 @@ test("tables of a column never overlap", () => {
   expect(positions.get("types")!.x).toBe(positions.get("addresses")!.x);
 });
 
+test("who can add a field sees the tables at the same place", () => {
+  const adding = TABLES.map((one) => ({ ...one, adding: "+" }));
+  expect(positionsOf(adding)).toEqual(positionsOf(TABLES));
+  expect(heightOf(adding[0]!)).toBeGreaterThan(heightOf(TABLES[0]!));
+});
+
 test("every table is on an anchor", () => {
   for (const { x, y } of positionsOf(TABLES).values()) expect([x % GRID, y % GRID]).toEqual([0, 0]);
   expect(anchored({ x: 49, y: -31 })).toEqual({ x: 40, y: -40 });

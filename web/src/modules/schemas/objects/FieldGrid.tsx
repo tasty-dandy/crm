@@ -34,6 +34,7 @@ import {
   OtherError,
   renamed,
   translations,
+  useNamedElsewhere,
 } from "./Grid.tsx";
 import {
   addedType,
@@ -45,6 +46,7 @@ import {
   objectsOf,
   schemaOf,
   tableOf,
+  type Scope,
 } from "./model.ts";
 import { answersProperty, formatProperties, type KindDraft, kindOf, useKind } from "./kind.ts";
 import { NO_GUARDS, useLinkGuards, useResumed } from "./linkGuards.ts";
@@ -185,6 +187,9 @@ export function AddedFieldGrid({
     setTyped((now) => ({ ...(now ?? saved), ...changes }));
     setDone(null);
   }
+  useNamedElsewhere(field.labels, (labels) =>
+    setTyped((now) => now && { ...now, labels: { ...now.labels, ...labels } }),
+  );
   /** Another type would lose the values. */
   const canTurn = !frozen && !used && field.type !== "object";
 
@@ -573,6 +578,25 @@ interface NewDraft extends Rules, KindDraft {
   after: string;
 }
 
+const draftAfter = (after: string, labels: Labels = {}): NewDraft => ({
+  labels,
+  type: "text",
+  format: firstFormat("text"),
+  multiple: false,
+  required: false,
+  list: "",
+  listLabels: {},
+  tree: false,
+  target: "",
+  after,
+  ...NO_RULES,
+  ...NO_GUARDS,
+});
+
+/** One that is named already, last in its table. */
+export const newDraft = (scope: Scope, table: StructureTable, labels: Labels): NewDraft =>
+  draftAfter(placeAmong(activeOnly(schemaOf(scope, table)?.fields ?? [])), labels);
+
 /** Value of the button that stays here, to make the next one. */
 const ANOTHER = "another";
 
@@ -599,20 +623,7 @@ export function NewFieldGrid({
   const returned = useReturned<NewDraft>();
   const resumed = useResumed<NewDraft>(place);
   const [typed, setTyped] = useState(returned ?? resumed);
-  const empty: NewDraft = {
-    labels: {},
-    type: "text",
-    format: firstFormat("text"),
-    multiple: false,
-    required: false,
-    list: "",
-    listLabels: {},
-    tree: false,
-    target: "",
-    after: last,
-    ...NO_RULES,
-    ...NO_GUARDS,
-  };
+  const empty = draftAfter(last);
   const draft = typed ?? empty;
   // What is pointed at in the diagram comes later than the rest.
   const change = (changes: Partial<NewDraft>) =>
