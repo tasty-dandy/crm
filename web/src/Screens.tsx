@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 import { RouterProvider } from "react-router/dom";
+import { AccessProfilePage, AccessProfiles, ApiAccess, NewAccessProfile } from "./core/ApiAccess.tsx";
+import { API_ACCESS_PAGE } from "./core/apiAccess.ts";
 import { Administration, ToAdministration } from "./core/Administration.tsx";
 import { Crash, WholeCrash } from "./core/Crash.tsx";
 import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
@@ -43,6 +45,15 @@ const tenantPages = {
     { index: true, element: <FirstPage /> },
     ...modules.flatMap((module) => module.routes),
     { path: CHANGES_PAGE, element: <ChangesPage /> },
+    {
+      path: API_ACCESS_PAGE,
+      element: <ApiAccess />,
+      children: [apart([
+        { index: true, element: <AccessProfiles /> },
+        { path: "nouveau", element: <NewAccessProfile /> },
+        { path: ":id", element: <AccessProfilePage /> },
+      ])],
+    },
     {
       path: "reglages",
       element: <Settings />,

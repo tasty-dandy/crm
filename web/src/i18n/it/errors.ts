@@ -38,6 +38,9 @@ export const permissions: PermissionTexts = {
   "contacts.read": "vedere i contatti",
   "contacts.write": "modificare i contatti",
   "contacts.archive": "archiviare i contatti",
+  "api.connect_agent": "collegare un agente",
+  "api.create_key": "creare una chiave API",
+  "api.manage_connections": "gestire le connessioni API",
   admin: "amministrare la società",
   member: "essere membro della società",
   manage_site: "amministrare il CRM",
@@ -49,6 +52,12 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Può anche aprire e chiudere un lotto in un ambiente di prova. Applicare in produzione resta compito dell'amministratore.",
   "workflows.force":
     "Fa passare una scheda alla fase successiva senza che la condizione sia soddisfatta, indicando un motivo. Se il pulsante è riservato ad alcuni ruoli, gliene serve uno.",
+  "api.connect_agent":
+    "Può lasciare che un agente, come Claude, lavori al suo posto, senza superare i propri permessi.",
+  "api.create_key":
+    "Può dare a un altro software una chiave che lavora al suo posto, senza superare i propri permessi. Una chiave si copia e si trasmette.",
+  "api.manage_connections":
+    "Può vedere le connessioni API di tutta la società, e interromperle.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -117,6 +126,8 @@ export const reasons: ReasonTexts = {
   role_name_taken: "Esiste già un ruolo con questo nome.",
   profile_name_taken: "Esiste già un profilo con questo nome.",
   team_name_taken: "Esiste già un team con questo nome.",
+  access_profile_name_taken: "Uno dei Suoi profili di accesso ha già questo nome.",
+  nothing_allowed: "Selezioni almeno un permesso: senza nessuno, questo profilo di accesso non permetterebbe nulla.",
   already_member: "Questa persona ha già accesso alla società.",
   already_administrator: "Questa persona amministra già questo account cliente.",
   already_invited: "C'è già un invito in attesa per questa persona. Lo annulli per crearne un altro.",

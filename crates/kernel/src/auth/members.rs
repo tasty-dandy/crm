@@ -15,7 +15,9 @@ use uuid::Uuid;
 use super::access::{grant, has_access, withdraw};
 use super::profiles::{self, check_profile};
 use super::sight::Scopes;
-use super::{Context, Permission, hash_secret, new_secret, objects, teams, tenant};
+use super::{
+    Context, Permission, access_profiles, hash_secret, new_secret, objects, teams, tenant,
+};
 use crate::assignment::{self, Assigned, Assignment};
 use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
@@ -27,8 +29,8 @@ use crate::{Db, Error, Reason, Result, TenantTx, events, own};
 /// Kind of a role among the settings that others use. The key is its id.
 pub const ROLE: &str = "role";
 
-type Permissions = Extension<Arc<[Permission]>>;
-type Assignments = Extension<Arc<[&'static Assignment]>>;
+pub type Permissions = Extension<Arc<[Permission]>>;
+pub type Assignments = Extension<Arc<[&'static Assignment]>>;
 
 pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment>) -> Router<Db> {
     Router::new()
@@ -45,6 +47,7 @@ pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment
         .route("/roles/{id}", put(update_role).delete(delete_role))
         .merge(profiles::routes())
         .merge(teams::routes())
+        .merge(access_profiles::routes())
         .route("/permissions", get(list_permissions))
         .route("/tenant", put(tenant::update))
         .route("/tenant/cultures", put(tenant::update_cultures))
@@ -724,7 +727,7 @@ fn is_scoped(permission: &str, assignments: &[&'static Assignment]) -> bool {
 
 /// What roles can grant, and which records have someone in charge, with the
 /// objects and the pages that the tenant made.
-async fn grantable(
+pub async fn grantable(
     tx: &mut TenantTx,
     known: &[Permission],
     assignments: &[&'static Assignment],

@@ -38,6 +38,9 @@ export const permissions: PermissionTexts = {
   "contacts.read": "see contacts",
   "contacts.write": "edit contacts",
   "contacts.archive": "archive contacts",
+  "api.connect_agent": "connect an agent",
+  "api.create_key": "create an API key",
+  "api.manage_connections": "manage API connections",
   admin: "administer the company",
   member: "be a member of the company",
   manage_site: "administer the CRM",
@@ -49,6 +52,12 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "This role can also open and close a batch in a test environment. Applying in production is still up to the administrator.",
   "workflows.force":
     "They move a record to the next step without the condition being met, and give a reason. If the button is reserved for some roles, they need one of them.",
+  "api.connect_agent":
+    "They can let an agent, such as Claude, work for them, never beyond their own permissions.",
+  "api.create_key":
+    "They can give other software a key that works for them, never beyond their own permissions. A key can be copied and passed on.",
+  "api.manage_connections":
+    "They can see the API connections of the whole company, and cut them off.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -117,6 +126,8 @@ export const reasons: ReasonTexts = {
   role_name_taken: "A role already has this name.",
   profile_name_taken: "A profile already has this name.",
   team_name_taken: "A team already has this name.",
+  access_profile_name_taken: "One of your access profiles already has this name.",
+  nothing_allowed: "Check at least one permission: without any, this access profile would allow nothing.",
   already_member: "This person already has access to the company.",
   already_administrator: "This person already administers this customer account.",
   already_invited: "An invitation is already waiting for this person. Cancel it to create another one.",

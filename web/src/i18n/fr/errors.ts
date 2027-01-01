@@ -39,6 +39,9 @@ export const permissions: PermissionTexts = {
   "contacts.read": "voir les contacts",
   "contacts.write": "modifier les contacts",
   "contacts.archive": "archiver les contacts",
+  "api.connect_agent": "connecter un agent",
+  "api.create_key": "créer une clé d'API",
+  "api.manage_connections": "gérer les connexions API",
   admin: "administrer l'entreprise",
   member: "être membre de l'entreprise",
   manage_site: "administrer le CRM",
@@ -50,6 +53,12 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Il peut aussi ouvrir et fermer un lot dans un environnement de test. Appliquer en production reste à l'administrateur.",
   "workflows.force":
     "Il fait passer une fiche à l'étape suivante sans que la condition soit remplie, en donnant une raison. Si le bouton est réservé à certains rôles, il lui en faut un.",
+  "api.connect_agent":
+    "Il peut laisser un agent, comme Claude, travailler à sa place, sans dépasser ses propres droits.",
+  "api.create_key":
+    "Il peut donner à un autre logiciel une clé qui travaille à sa place, sans dépasser ses propres droits. Une clé se copie et se transmet.",
+  "api.manage_connections":
+    "Il peut voir les connexions API de toute l'entreprise, et les couper.",
 };
 
 /** What is wrong in a regular expression. */
@@ -119,6 +128,8 @@ export const reasons: ReasonTexts = {
   role_name_taken: "Un rôle porte déjà ce nom.",
   profile_name_taken: "Un profil porte déjà ce nom.",
   team_name_taken: "Une équipe porte déjà ce nom.",
+  access_profile_name_taken: "Un de vos profils d'accès porte déjà ce nom.",
+  nothing_allowed: "Cochez au moins un droit : sans cela, ce profil d'accès ne permettrait rien.",
   already_member: "Cette personne a déjà accès à l'entreprise.",
   already_administrator: "Cette personne administre déjà ce compte client.",
   already_invited: "Une invitation attend déjà cette personne. Annulez-la pour en créer une autre.",

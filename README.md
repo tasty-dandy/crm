@@ -152,6 +152,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions`, et `scopes`, les fiches que chaque droit laisse voir : `{ "accounts.read": "team" }`, ou `own`. Un droit absent les laisse toutes voir |
 | `DELETE /api/roles/{id}?successor=` | Supprime un rôle. Les profils qui l'ont passent au rôle `successor`, obligatoire s'il y en a |
 | `GET /api/permissions` | Droits proposés par les modules installés : `name`, `needs`, le droit qui va avec, et `scoped`, s'il peut avoir un `scope` |
+| `GET`, `POST /api/access-profiles`, `PUT`, `DELETE …/{id}` | Ses profils d'accès : `name`, `permissions`. `available` donne les droits que la personne peut y mettre, `gained` ceux reçus depuis le dernier enregistrement |
 
 - Seuls les administrateurs gèrent les membres, les profils, les équipes et les rôles. Il en reste toujours au moins un.
 - Un membre a un profil, et le profil donne le rôle, et une équipe s'il en a une. Ce qui s'ajoutera pour une personne ira dans le profil, jamais dans le membre.
@@ -164,6 +165,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - « Créer et modifier les guards » (`guards.write`) ne demande aucun autre droit. Aucun rôle ne l'a au départ, sauf l'administrateur. Tous les membres lisent les guards.
 - « Créer et modifier les presets » (`presets.write`) suit la même règle. Donner un preset à un profil reste à l'administrateur.
 - « Forcer une étape d'un workflow » (`workflows.force`) ne demande aucun autre droit, et le droit de modifier une fiche ne le donne pas. Aucun rôle ne l'a au départ, sauf l'administrateur.
+- Trois droits ouvrent l'API : connecter un agent (`api.connect_agent`), créer une clé (`api.create_key`) et gérer les connexions de tous (`api.manage_connections`). Aucun rôle ne les a au départ, sauf l'administrateur.
+- Un **profil d'accès** dit ce qu'une personne laisse une application ou un agent faire à sa place. À ne pas confondre avec le profil d'un membre. Un des deux premiers droits suffit pour en créer, dans « Accès API », sous son nom dans le menu. Il ne contient que des droits que la personne a, et jamais les trois droits de l'API. Un droit qu'elle perd y reste sans effet, et reprend s'il lui est rendu. Un droit qu'elle reçoit n'y entre pas tout seul. Personne d'autre ne le voit ni ne le modifie, même un administrateur. Ce n'est pas un réglage : il change en production, n'est ni dans git ni dans les copies, et revenir à une sauvegarde garde ceux du moment. Rien ne s'en sert encore : les clés et les connexions viendront ensuite.
 - Couper un accès garde le nom de la personne dans l'historique. Chaque fiche qui change de responsable y a une ligne. Rendre l'accès ne rend pas ces fiches.
 - Un changement de profil, de rôle ou un retrait d'accès prend effet immédiatement.
 - Après 10 mots de passe faux en 15 minutes, l'adresse e-mail est bloquée jusqu'à la fin de ce délai.

@@ -38,6 +38,9 @@ export const permissions: PermissionTexts = {
   "contacts.read": "Kontakte ansehen",
   "contacts.write": "Kontakte bearbeiten",
   "contacts.archive": "Kontakte archivieren",
+  "api.connect_agent": "einen Agenten verbinden",
+  "api.create_key": "einen API-Schlüssel erstellen",
+  "api.manage_connections": "API-Verbindungen verwalten",
   admin: "das Unternehmen verwalten",
   member: "Mitglied des Unternehmens sein",
   manage_site: "das CRM verwalten",
@@ -49,6 +52,12 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Diese Rolle kann in einer Testumgebung auch ein Änderungspaket öffnen und schließen. In die Produktion übernimmt es weiterhin der Administrator.",
   "workflows.force":
     "Die Person bringt einen Eintrag zum nächsten Schritt, ohne dass die Bedingung erfüllt ist, und gibt einen Grund an. Ist der Button bestimmten Rollen vorbehalten, braucht sie eine davon.",
+  "api.connect_agent":
+    "Die Person kann einen Agenten wie Claude für sich arbeiten lassen, nie über ihre eigenen Rechte hinaus.",
+  "api.create_key":
+    "Die Person kann einer anderen Software einen Schlüssel geben, der für sie arbeitet, nie über ihre eigenen Rechte hinaus. Ein Schlüssel lässt sich kopieren und weitergeben.",
+  "api.manage_connections":
+    "Die Person kann die API-Verbindungen des ganzen Unternehmens sehen und trennen.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -117,6 +126,8 @@ export const reasons: ReasonTexts = {
   role_name_taken: "Eine Rolle hat bereits diesen Namen.",
   profile_name_taken: "Ein Profil hat bereits diesen Namen.",
   team_name_taken: "Ein Team hat bereits diesen Namen.",
+  access_profile_name_taken: "Eines Ihrer Zugriffsprofile hat bereits diesen Namen.",
+  nothing_allowed: "Kreuzen Sie mindestens ein Recht an: Sonst würde dieses Zugriffsprofil nichts erlauben.",
   already_member: "Diese Person hat bereits Zugriff auf das Unternehmen.",
   already_administrator: "Diese Person verwaltet dieses Kundenkonto bereits.",
   already_invited: "Für diese Person ist bereits eine Einladung offen. Widerrufen Sie sie, um eine neue zu erstellen.",

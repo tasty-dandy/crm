@@ -1,5 +1,7 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api/client.ts";
+import type { AccessProfiles } from "../api/types/AccessProfiles.ts";
+import type { Grant } from "../api/types/Grant.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { SettingsVersion } from "../api/types/SettingsVersion.ts";
 import type { Environments } from "../api/types/Environments.ts";
@@ -52,6 +54,24 @@ export function useRoles() {
   return useQuery({
     queryKey: [tenant.id, "roles"],
     queryFn: () => api<Role[]>("GET", "/roles"),
+  });
+}
+
+/** What roles can grant. */
+export function useGrants() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "permissions"],
+    queryFn: () => api<Grant[]>("GET", "/permissions"),
+  });
+}
+
+/** What the person lets applications do for them. Only for those who may. */
+export function useAccessProfiles() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "access-profiles"],
+    queryFn: () => api<AccessProfiles>("GET", "/access-profiles"),
   });
 }
 

@@ -7,6 +7,7 @@ import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { EntryBlocked, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
+import { API_ACCESS_PAGE, opensApiAccess } from "./apiAccess.ts";
 import { Entrance } from "./Entrance.tsx";
 import { MainMenu } from "./MainMenu.tsx";
 import { type Branch, branches, inOrder } from "./menu.ts";
@@ -116,7 +117,7 @@ function Shell({ modules }: { modules: ScreenModule[] }) {
 }
 
 function Frame({ modules }: { modules: ScreenModule[] }) {
-  const { tenant, user, production } = useTenant();
+  const { tenant, user, production, can, path } = useTenant();
   const known = useModules(modules);
   return (
     <div className="shell">
@@ -160,6 +161,11 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           <Avatar name={user.name} size="medium" />
           <span className="lines">
             <strong>{user.name}</strong>
+            {opensApiAccess(can) && (
+              <NavLink className="link" to={path(API_ACCESS_PAGE)}>
+                {t.access.title}
+              </NavLink>
+            )}
             <SignOutButton />
           </span>
         </div>
