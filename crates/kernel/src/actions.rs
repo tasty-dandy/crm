@@ -27,7 +27,7 @@ impl<K> Action<K> {
         Self {
             key,
             names,
-            off: off.map(|error| error.reason().cloned().unwrap_or_default()),
+            off: off.map(Error::told),
         }
     }
 }

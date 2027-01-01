@@ -26,6 +26,19 @@ pub enum Language {
 }
 
 impl Language {
+    pub const ALL: [Self; 5] = [Self::Fr, Self::En, Self::Es, Self::De, Self::It];
+
+    /// As written in a sentence.
+    pub const fn names(self) -> Names {
+        match self {
+            Self::Fr => Names::new("français", "French", "francés", "Französisch", "francese"),
+            Self::En => Names::new("anglais", "English", "inglés", "Englisch", "inglese"),
+            Self::Es => Names::new("espagnol", "Spanish", "español", "Spanisch", "spagnolo"),
+            Self::De => Names::new("allemand", "German", "alemán", "Deutsch", "tedesco"),
+            Self::It => Names::new("italien", "Italian", "italiano", "Italienisch", "italiano"),
+        }
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             Self::Fr => "fr",
@@ -108,6 +121,21 @@ pub async fn reference(tx: &mut TenantTx) -> Result<Culture> {
         .await?)
 }
 
+/// The languages in which a tenant names things: that of its culture, then the others.
+pub async fn languages(tx: &mut TenantTx) -> Result<Vec<Language>> {
+    let (own, others): (Culture, Vec<Culture>) =
+        sqlx::query_as("SELECT culture, cultures FROM kernel.settings")
+            .fetch_one(tx.conn())
+            .await?;
+    let mut all = vec![own.language()];
+    for culture in others {
+        if !all.contains(&culture.language()) {
+            all.push(culture.language());
+        }
+    }
+    Ok(all)
+}
+
 /// A name typed by a tenant, in one or several languages.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -137,21 +165,17 @@ impl Labels {
 
 impl From<Names> for Labels {
     fn from(names: Names) -> Self {
-        let languages = [
-            Language::Fr,
-            Language::En,
-            Language::Es,
-            Language::De,
-            Language::It,
-        ];
-        languages
-            .map(|language| (language, names.get(language).to_owned()))
-            .into_iter()
-            .collect()
+        Self::in_each(|language| names.get(language).to_owned())
     }
 }
 
 impl Labels {
+    /// Made in every language of the program.
+    pub fn in_each(name: impl Fn(Language) -> String) -> Self {
+        let languages = Language::ALL.into_iter();
+        languages.map(|one| (one, name(one))).collect()
+    }
+
     pub fn get(&self, language: Language) -> Option<&str> {
         self.0.get(&language).map(String::as_str)
     }

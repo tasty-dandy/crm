@@ -1,5 +1,7 @@
 //! The keys that a person gives to programs that work for them.
 
+use std::time::Duration;
+
 use axum::Router;
 use axum::body::Body;
 use axum::http::Request;
@@ -11,7 +13,7 @@ use tower::ServiceExt;
 
 use crate::access_profiles::{bob, input};
 use crate::backups::{BACKUPS, go_back, join_as, put};
-use crate::common::{Client, app, as_tenant, db, inside};
+use crate::common::{Client, app, as_tenant, db, db_of, inside, registry};
 use crate::copies::{company, count};
 use crate::modules::{refusal, why};
 use crate::objects::id;
@@ -22,6 +24,7 @@ const PATH: &str = "/connections";
 const PROFILES: &str = "/access-profiles";
 /// Those of everyone.
 const ALL: &str = "/connections/all";
+const LIMIT: &str = "/connections/limit";
 
 async fn profile(client: &Client, name: &str, permissions: &[&str]) -> Value {
     client.ok("POST", PROFILES, input(name, permissions)).await
@@ -41,6 +44,10 @@ async fn key(client: &Client, name: &str, profile: &Value) -> (Client, Value) {
         tenant: None,
     };
     (program, made["connection"].clone())
+}
+
+fn per_minute(calls: Value) -> Value {
+    json!({ "calls_per_minute": calls })
 }
 
 fn path(connection: &Value) -> String {
@@ -129,6 +136,8 @@ async fn a_key_does_what_its_profile_allows(pool: PgPool) {
         ("DELETE", path(&shown), Value::Null),
         ("GET", path(&shown), Value::Null),
         ("GET", ALL.to_owned(), Value::Null),
+        ("GET", LIMIT.to_owned(), Value::Null),
+        ("PUT", LIMIT.to_owned(), per_minute(json!(5))),
         ("GET", PROFILES.to_owned(), Value::Null),
         ("POST", PROFILES.to_owned(), input("X", &["accounts.read"])),
         ("PUT", changed.clone(), input("X", &["accounts.read"])),
@@ -440,11 +449,15 @@ async fn going_back_to_a_backup_opens_nothing_again(pool: PgPool) {
     );
     let (kept, _) = key(claire, "Kept", &reading).await;
     assert!(works(&kept).await);
+    claire.ok("PUT", LIMIT, per_minute(json!(77))).await;
     let before = claire.ok("GET", PATH, Value::Null).await;
     let backups = claire.ok("GET", BACKUPS, Value::Null).await;
     go_back(claire, &backups[0]).await;
     assert_eq!(claire.ok("GET", PATH, Value::Null).await, before);
     assert!(works(&kept).await && !works(&cut).await);
+    // Lowered while a program gets carried away, for instance.
+    let limit = claire.ok("GET", LIMIT, Value::Null).await;
+    assert_eq!(limit["calls_per_minute"], 77);
 }
 
 #[sqlx::test(migrations = false)]
@@ -564,4 +577,96 @@ async fn those_of_everyone_are_managed_with_a_right(pool: PgPool) {
     }
     assert_eq!(found("?state=active").await.0, "Export");
     assert_eq!(bob.status("DELETE", &path(&other), Value::Null).await, 204);
+}
+
+#[sqlx::test(migrations = false)]
+async fn one_that_calls_too_much_waits(pool: PgPool) {
+    let db = db_of(&pool, &registry().with_calls(200)).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let (bob, _) = bob(&ada, &["accounts.write", "api.create_key"]).await;
+    let manager = input("Manager", &["api.manage_connections"]);
+    let manager = ada.ok("POST", "/roles", manager).await;
+    let carol = join_as(&ada, "carol", &manager["id"]).await;
+    let writing = profile(&bob, "Writing", &["accounts.write"]).await;
+    let (site, shown) = key(&bob, "Site web", &writing).await;
+    let (other, _) = key(&bob, "Export", &writing).await;
+
+    // A limit for the tenant, under that of the program.
+    let limit = carol.ok("GET", LIMIT, Value::Null).await;
+    assert_eq!(limit, json!({ "calls_per_minute": 120, "most": 200 }));
+    for method in ["GET", "PUT"] {
+        let answer = bob.send(method, LIMIT, per_minute(json!(5))).await;
+        assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
+    }
+    let big = json!(5_000_000_000_i64);
+    for wrong in [Value::Null, json!(0), json!(-3), json!(201), big] {
+        let answer = carol.send("PUT", LIMIT, per_minute(wrong.clone())).await;
+        let refused = refusal(422, "calls_per_minute", "out_of_range");
+        assert_eq!(why(&answer), refused, "{wrong}");
+        assert_eq!(answer.1["error"]["max"], 200);
+    }
+    carol.ok("PUT", LIMIT, per_minute(json!(200))).await;
+    let limit = carol.ok("PUT", LIMIT, per_minute(json!(2))).await;
+    assert_eq!(limit, json!({ "calls_per_minute": 2, "most": 200 }));
+
+    let inside = inside(&pool, "Tenant").await;
+    assert!(works(&site).await && works(&site).await);
+    let written = async || {
+        let history = count(&inside, "kernel.tracking").await;
+        (history, count(&inside, "kernel.events").await)
+    };
+    let before = written().await;
+    for _ in 0..3 {
+        let account = json!({ "name": "Durand", "status": "prospect" });
+        let (status, answer) = site.send("POST", "/accounts", account).await;
+        assert_eq!(status, 429);
+        assert_eq!(answer["error"]["code"], "too_many_calls");
+        let wait = answer["error"]["retry_after"].as_u64().unwrap();
+        assert!((1..=60).contains(&wait), "{wait}");
+    }
+    let request = Request::get("/api/accounts")
+        .header("authorization", format!("Bearer {}", site.token))
+        .body(Body::empty());
+    let answer = app.clone().oneshot(request.unwrap()).await.unwrap();
+    assert!(answer.headers().contains_key("retry-after"));
+    assert_eq!(count(&inside, "accounts.accounts").await, 0);
+
+    // Nobody else waits, not even what the same person has.
+    assert!(works(&other).await);
+    for _ in 0..4 {
+        bob.ok("GET", "/accounts", Value::Null).await;
+    }
+
+    // The first refusal is written at once, the others together a little later.
+    let mut seen = Value::Null;
+    for _ in 0..100 {
+        seen = carol.ok("GET", &path(&shown), Value::Null).await;
+        if seen["refused_today"] == 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert_eq!(seen["refused_today"], 4);
+    assert!(seen["last_refused_at"].is_string());
+    assert_eq!(
+        (&seen["blocked"], &seen["state"]),
+        (&json!(true), &json!("active"))
+    );
+    let all = carol.ok("GET", ALL, Value::Null).await;
+    let blocked = all["items"].as_array().unwrap().iter();
+    let blocked = blocked.map(|one| one["blocked"].as_bool().unwrap());
+    assert_eq!(blocked.collect::<Vec<_>>(), [false, true]);
+    assert_eq!(written().await, before);
+
+    // Another day, nothing of it is left.
+    sqlx::query("UPDATE kernel.connection_refusals SET day = day - 1, until = now()")
+        .execute(&inside)
+        .await
+        .unwrap();
+    let seen = carol.ok("GET", &path(&shown), Value::Null).await;
+    assert_eq!(
+        (&seen["refused_today"], &seen["blocked"]),
+        (&json!(0), &json!(false))
+    );
 }

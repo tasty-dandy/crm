@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use super::access::{Rights, Standing, begin_reading, has_access, role_of};
 use super::access_profiles::{self, CONNECT_AGENT, CREATE_KEY, MANAGE_CONNECTIONS};
+use super::calls;
 use super::sight::Scopes;
 use super::{Context, Permission, hash_secret, new_secret, objects};
 use crate::http::{Json, Path, Query};
@@ -48,6 +49,10 @@ pub fn routes() -> Router<Db> {
     Router::new()
         .route("/connections", get(list).post(create))
         .route("/connections/all", get(list_all))
+        .route(
+            "/connections/limit",
+            get(calls::limit).put(calls::set_limit),
+        )
         .route("/connections/{id}", get(detail).delete(cut))
 }
 
@@ -97,10 +102,12 @@ struct Connection {
     last_used_at: Option<DateTime<Utc>>,
     /// Name of who cut it off, if this is known.
     cut_by: Option<String>,
+    /// It made too many calls: they are refused until the end of the minute.
+    blocked: bool,
 }
 
 /// Today, where the tenant is.
-const TODAY: &str = "(now() AT TIME ZONE (SELECT timezone FROM kernel.settings))::date";
+pub(super) const TODAY: &str = "(now() AT TIME ZONE (SELECT timezone FROM kernel.settings))::date";
 
 /// Whether a connection `c` may still work, if its owner may.
 fn lasts() -> String {
@@ -135,11 +142,15 @@ fn connections() -> String {
     format!(
         "SELECT c.id, c.name, c.kind, {} AS state, a.name AS access_profile, c.last_day,
                 u.last_at AS last_used_at, b.name AS cut_by, c.user_id, o.name AS owner,
-                c.created_at, c.cut_at, a.permissions
+                c.created_at, c.cut_at, a.permissions,
+                c.cut_at IS NULL AND COALESCE(r.until > now(), false) AS blocked,
+                CASE WHEN r.day = {TODAY} THEN r.count ELSE 0 END AS refused_today,
+                r.last_at AS last_refused_at
          FROM kernel.connections c
               JOIN kernel.members o ON o.user_id = c.user_id
               LEFT JOIN kernel.access_profiles a ON a.id = c.access_profile_id
               LEFT JOIN kernel.connection_uses u ON u.connection_id = c.id
+              LEFT JOIN kernel.connection_refusals r ON r.connection_id = c.id
               LEFT JOIN kernel.members b ON c.cut_by = 'user:' || b.user_id",
         state(),
     )
@@ -253,6 +264,10 @@ struct ConnectionDetail {
     cut_at: Option<DateTime<Utc>>,
     /// What its access profile allows and its owner may do now. Nothing once it is over.
     permissions: Vec<String>,
+    /// Calls refused today because there were too many.
+    #[ts(type = "number")]
+    refused_today: i64,
+    last_refused_at: Option<DateTime<Utc>>,
     /// Which records its owner is limited to, by permission. All of them without.
     scopes: Scopes,
 }
@@ -265,6 +280,8 @@ struct Row {
     created_at: DateTime<Utc>,
     cut_at: Option<DateTime<Utc>>,
     permissions: Option<Vec<String>>,
+    refused_today: i64,
+    last_refused_at: Option<DateTime<Utc>>,
 }
 
 /// One that the person has, or any for whoever manages those of everyone. The others are
@@ -302,6 +319,8 @@ async fn detail(
         created_at: row.created_at,
         cut_at: row.cut_at,
         permissions,
+        refused_today: row.refused_today,
+        last_refused_at: row.last_refused_at,
         scopes,
     }))
 }
@@ -521,6 +540,7 @@ pub async fn authenticate(db: &Db, key: &str, requested: Option<Uuid>) -> Result
     .await?
     .ok_or(Error::Unauthorized)?;
     drop(tx);
+    calls::check(db, tenant_id, id)?;
     let reading = Context::unrestricted(tenant_id, "sign-in");
     let mut system = db.begin_system(&reading, Permission::Member).await?;
     if !has_access(&mut system, owner).await? {
@@ -530,22 +550,25 @@ pub async fn authenticate(db: &Db, key: &str, requested: Option<Uuid>) -> Result
 
     let mut tx = begin_reading(db, tenant_id).await?;
     let query = format!(
-        "SELECT c.kind, a.permissions FROM kernel.connections c
+        "SELECT c.kind, a.permissions, {} FROM kernel.connections c
               JOIN kernel.access_profiles a ON a.id = c.access_profile_id
          WHERE c.id = $1 AND c.user_id = $2 AND {}",
+        calls::CHOSEN,
         lasts(),
     );
-    let (kind, permissions): (Kind, Vec<String>) = sqlx::query_as(sqlx::AssertSqlSafe(query))
-        .bind(id)
-        .bind(owner)
-        .fetch_optional(tx.conn())
-        .await?
-        .ok_or(Error::Unauthorized)?;
+    let (kind, permissions, limit): (Kind, Vec<String>, Option<i32>) =
+        sqlx::query_as(sqlx::AssertSqlSafe(query))
+            .bind(id)
+            .bind(owner)
+            .fetch_optional(tx.conn())
+            .await?
+            .ok_or(Error::Unauthorized)?;
     let standing = Standing::read(&mut tx, owner).await?;
     let standing = standing.ok_or(Error::Unauthorized)?;
     if !standing.rights.allows(kind.permission()) {
         return Err(Error::Unauthorized);
     }
+    calls::count(db, tenant_id, id, limit)?;
     if requested.is_some_and(|requested| requested != tenant_id) {
         return Err(Error::forbidden(Reason::OtherTenantToken));
     }
@@ -585,6 +608,14 @@ async fn note_use(mut tx: TenantTx, id: Uuid) -> Result<()> {
     tx.commit().await
 }
 
+/// What goes with the connections, each one after those it relies on.
+const CARRIED: [&str; 4] = [
+    "connections",
+    "connection_uses",
+    "connection_refusals",
+    "api_limit",
+];
+
 /// Gives a database just filled with a backup the access profiles and the connections of
 /// now, once it has the members of now: what was cut off or taken out of one since must not
 /// come back.
@@ -592,19 +623,21 @@ pub async fn carry(former: &mut TenantTx, tx: &mut TenantTx) -> Result<()> {
     sqlx::query("LOCK TABLE kernel.connections IN SHARE MODE")
         .execute(former.conn())
         .await?;
-    let (connections, uses): (serde_json::Value, serde_json::Value) = sqlx::query_as(
-        "SELECT (SELECT COALESCE(jsonb_agg(to_jsonb(c)), '[]') FROM kernel.connections c),
-                (SELECT COALESCE(jsonb_agg(to_jsonb(u)), '[]') FROM kernel.connection_uses u)",
-    )
-    .fetch_one(former.conn())
-    .await?;
-    for table in ["connection_uses", "connections"] {
+    let mut kept: Vec<(&str, serde_json::Value)> = Vec::new();
+    for table in CARRIED {
+        let query = format!("SELECT COALESCE(jsonb_agg(to_jsonb(t)), '[]') FROM kernel.{table} t");
+        let rows = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+            .fetch_one(former.conn())
+            .await?;
+        kept.push((table, rows));
+    }
+    for table in CARRIED.iter().rev() {
         sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM kernel.{table}")))
             .execute(tx.conn())
             .await?;
     }
     access_profiles::carry(former, tx).await?;
-    for (table, rows) in [("connections", connections), ("connection_uses", uses)] {
+    for (table, rows) in kept {
         let query = format!(
             "INSERT INTO kernel.{table}
              SELECT * FROM jsonb_populate_recordset(NULL::kernel.{table}, $1)"

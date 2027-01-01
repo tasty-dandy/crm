@@ -26,8 +26,9 @@ fn told(actions: &Value) -> Vec<String> {
     actions.as_array().unwrap().iter().map(tell).collect()
 }
 
-const LOCKED: [&str; 4] = [
+const LOCKED: [&str; 5] = [
     "see_records",
+    "update: settings_locked",
     "add_field: settings_locked",
     "add_linked_table: settings_locked",
     "delete: settings_locked",
@@ -44,10 +45,16 @@ async fn a_menu_tells_what_can_be_done_and_why_not(pool: PgPool) {
     let note = note["id"].as_str().unwrap();
 
     let sales = actions(&recette, "sales").await;
-    let background = ["add_table", "add_linked_table", "add_list"];
+    let background = ["update", "add_table", "add_linked_table", "add_list"];
     assert_eq!(told(&sales["module"]), background);
-    assert_eq!(sales["module"][0]["names"]["en"], "Add a table");
-    let whole = ["see_records", "add_field", "add_linked_table", "delete"];
+    assert_eq!(sales["module"][1]["names"]["en"], "Add a table");
+    let whole = [
+        "see_records",
+        "update",
+        "add_field",
+        "add_linked_table",
+        "delete",
+    ];
     assert_eq!(told(&sales["tables"]["m_sales.deal"]), whole);
     assert_eq!(told(&sales["fields"][note]), ["delete"]);
     assert_eq!(told(&sales["supplied_field"]), ["delete: supplied_by_crm"]);
@@ -56,7 +63,7 @@ async fn a_menu_tells_what_can_be_done_and_why_not(pool: PgPool) {
     assert_eq!(told(&sales["tables"]["accounts.accounts"]), elsewhere);
 
     let base = actions(&recette, "base").await;
-    assert_eq!(told(&base["module"]), background[1..]);
+    assert_eq!(told(&base["module"]), background[2..]);
     let supplied = [
         "see_records",
         "add_field",
@@ -96,6 +103,7 @@ async fn a_menu_says_the_same_as_the_server(pool: PgPool) {
     let (bob, _) = bob(&recette, &["accounts.read"]).await;
     let told_bob = actions(&bob, "sales").await;
     let missing = [
+        "update: missing_permission",
         "add_field: missing_permission",
         "add_linked_table: missing_permission",
         "delete: missing_permission",

@@ -1,40 +1,37 @@
 import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { OwnObjectInput } from "../../../api/types/OwnObjectInput.ts";
 import type { OwnObjectUpdate } from "../../../api/types/OwnObjectUpdate.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
-import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
-import { languagesOf } from "../../../core/languages.ts";
 import { useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
-import { capital, languageName } from "../../../i18n/words.ts";
-import type { Group, Property, Value } from "../../../property-grid/index.ts";
+import type { Property, Value } from "../../../property-grid/index.ts";
 import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor, ownObjectName } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
+import { Asked } from "./Asked.tsx";
 import { useArrivals } from "./FieldGrid.tsx";
 import {
   errorsOf,
   Grid,
   LABELS,
-  nameProperties,
   nameValues,
-  newNameProperties,
   OtherError,
   renamed,
-  translations,
   useNamedElsewhere,
 } from "./Grid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { addedFields, nativeFields } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
+import { groupsIn, propertyOf } from "./parameters.ts";
 import { pathTo, pathToModule } from "./place.ts";
 import { followed } from "./plurals.ts";
 import { AskedRemoval } from "./Removal.tsx";
@@ -47,28 +44,6 @@ import { archivedGroup, linksGroup, shortKey } from "./TableGrid.tsx";
 type Draft = OwnObjectUpdate;
 
 const PLURALS = "plurals.";
-
-/** Its names, each with the one of several of them. */
-function withPlurals(names: Property[], tenant: TenantAccess, readOnly: boolean): Property[] {
-  const [own, ...others] = languagesOf(tenant);
-  const plural = (language: string, label: string, group: string): Property => ({
-    key: PLURALS + language,
-    label,
-    group,
-    type: "text",
-    required: language === own,
-    readOnly,
-  });
-  const [name, ...rest] = names;
-  return [
-    name!,
-    plural(own, t.modules.plural, "general"),
-    ...rest,
-    ...others.map((language) =>
-      plural(language, t.modules.pluralIn(capital(languageName(language))), "translations"),
-    ),
-  ];
-}
 
 const valuesOf = ({ labels, plurals }: Draft): Record<string, Value> => ({
   ...nameValues(labels),
@@ -84,19 +59,21 @@ function changed(draft: Draft, property: string, value: Value): Draft {
   return plurals ? { ...draft, plurals } : draft;
 }
 
-const GENERAL = (): Group => ({ key: "general", label: t.objects.general });
-
-/** An object that the tenant made: its key never changes. */
-export function ObjectGrid({
-  table,
-  object,
-  module,
-}: {
+interface ObjectProps {
   table: StructureTable;
   object: OwnObject;
   module: OwnModule;
-}) {
-  const { tenant, path, api } = useTenant();
+}
+
+/** An object that the tenant made: its key never changes. */
+export const ObjectGrid = (props: ObjectProps) => (
+  <Asked path={`modules/${props.module.key}/objects/${props.object.key}`}>
+    {(form) => <Known {...props} form={form} />}
+  </Asked>
+);
+
+function Known({ table, object, module, form }: ObjectProps & { form: ActionForm }) {
+  const { path, perform } = useTenant();
   const { scope, open } = useObject();
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -114,7 +91,7 @@ export function ObjectGrid({
     setTyped((now) => now && { ...now, plurals: { ...now.plurals, ...plurals } }),
   );
   const save = useSchemaChange(
-    (input: Draft) => api("PUT", `/schemas/modules/${module.key}/objects/${object.key}`, input),
+    (input: Draft) => perform(form.action, "PUT", `/schemas/modules/${module.key}/objects/${object.key}`, input),
     () => {
       setTyped(null);
       setDone(t.objects.saved);
@@ -123,8 +100,7 @@ export function ObjectGrid({
   const fill = useFillGroup(table);
   const properties: Property[] = [
     ...fill.properties,
-    ...withPlurals(nameProperties(tenant, locked), tenant, locked),
-    { ...READ_ONLY, key: "key", label: t.objects.key },
+    ...form.parameters.map((one) => propertyOf(one, locked)),
     { ...READ_ONLY, key: "standard", label: t.objects.standard },
     {
       ...READ_ONLY,
@@ -145,12 +121,12 @@ export function ObjectGrid({
         lock={lock?.why}
         done={done}
         groups={[
-          GENERAL(),
+          ...groupsIn(form, "general"),
           { key: "fields", label: t.objects.fields },
           ...linksGroup(scope, table, open),
           ...archivedGroup(scope, table, open),
           ...fill.groups,
-          ...translations(tenant),
+          ...groupsIn(form, "translations"),
         ]}
         properties={properties}
         values={{
@@ -192,8 +168,14 @@ export function ObjectGrid({
 }
 
 /** An object to make in a module, with what the CRM supplies to all of them. */
-export function NewObjectGrid({ module }: { module: OwnModule }) {
-  const { tenant, path, api } = useTenant();
+export const NewObjectGrid = ({ module }: { module: OwnModule }) => (
+  <Asked path={`modules/${module.key}/new-object`}>
+    {(form) => <New module={module} form={form} />}
+  </Asked>
+);
+
+function New({ module, form }: { module: OwnModule; form: ActionForm }) {
+  const { tenant, path, perform } = useTenant();
   const navigate = useNavigate();
   const origin = useOrigin();
   const lock = useModuleLock();
@@ -208,7 +190,7 @@ export function NewObjectGrid({ module }: { module: OwnModule }) {
   const add = useSchemaChange(
     async ({ labels, plurals }: Draft) => {
       const input: OwnObjectInput = { key, labels: namesToSend(tenant, labels, LABELS), plurals };
-      return api<OwnObject>("POST", `/schemas/modules/${module.key}/objects`, input);
+      return perform<OwnObject>(form.action, "POST", `/schemas/modules/${module.key}/objects`, input);
     },
     (object) => {
       leaving.release();
@@ -219,8 +201,7 @@ export function NewObjectGrid({ module }: { module: OwnModule }) {
   const properties: Property[] = lock
     ? []
     : [
-        ...withPlurals(newNameProperties(tenant, false), tenant, false),
-        { ...READ_ONLY, key: "key", label: t.objects.key, help: t.objects.keyHelp },
+        ...form.parameters.map((one) => propertyOf(one)),
         { ...supplied, key: "fields", label: t.objects.fields },
         { ...supplied, key: "functions", label: t.modules.functions },
       ];
@@ -245,9 +226,9 @@ export function NewObjectGrid({ module }: { module: OwnModule }) {
           lock
             ? []
             : [
-                GENERAL(),
+                ...groupsIn(form, "general"),
                 { key: "supplied", label: t.modules.supplied },
-                ...translations(tenant),
+                ...groupsIn(form, "translations"),
               ]
         }
         properties={properties}

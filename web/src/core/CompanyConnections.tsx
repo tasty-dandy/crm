@@ -18,8 +18,9 @@ import {
   Opener,
   usePageTitle,
 } from "../ui/controls.tsx";
-import { calendarDate, moment } from "../ui/format.ts";
+import { calendarDate, moment, timeOf } from "../ui/format.ts";
 import { COMPANY_CONNECTIONS_PAGE, isCuttable, MANAGE_CONNECTIONS } from "./apiAccess.ts";
+import { ApiLimitForm } from "./ApiLimitForm.tsx";
 import { Cutting, StateChip } from "./Connections.tsx";
 import { useCompanyConnections, useConnection, useGrants } from "./queries.ts";
 import { summaryOf, useRights } from "./roles.ts";
@@ -36,6 +37,7 @@ export function CompanyConnections() {
   return (
     <Managed>
       <List />
+      <ApiLimitForm />
     </Managed>
   );
 }
@@ -278,6 +280,11 @@ function Detail({ connection }: { connection: ConnectionDetail }) {
       {state === "suspended" && <p className="banner alert">{texts.suspended(owner)}</p>}
       {connection.cut_at && (
         <p className="banner plain">{texts.cutOn(day(connection.cut_at), connection.cut_by)}</p>
+      )}
+      {connection.refused_today > 0 && connection.last_refused_at && (
+        <p className="banner warm">
+          {texts.refused(connection.refused_today, timeOf(connection.last_refused_at))}
+        </p>
       )}
       <dl>
         <dt>{t.access.profile}</dt>
