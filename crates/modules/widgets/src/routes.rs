@@ -10,6 +10,7 @@ use crm_kernel::screens::ScreenType;
 use crm_kernel::views;
 use crm_kernel::{Context, Db, Error, Permission, Reason, Result, TenantTx, settings_since};
 use crm_schemas::{ActionForm, CREATE_MODULES, WRITE};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -17,13 +18,11 @@ use uuid::Uuid;
 use crate::button::Press;
 use crate::component::Component;
 use crate::data::{Data, Wanted};
-use crate::model::{
-    LayoutInput, LayoutView, Sort, WidgetChange, WidgetDetail, WidgetDraft, WidgetInput,
-};
+use crate::model::{LayoutInput, LayoutView, Sort, WidgetChange, WidgetDetail, WidgetInput};
 use crate::offer::ObjectView;
 use crate::page::Page;
 use crate::pages::{PageInput, PageUpdate, PageView};
-use crate::{delivered, forms, layout, offer, page, page_building, pages, store};
+use crate::{delivered, forms, layout, offer, page, page_building, pages, store, widget_building};
 
 /// Lines read at once.
 const MOST_LINES: i64 = 200;
@@ -36,6 +35,7 @@ pub fn routes(components: &'static [Component]) -> Router<Db> {
         .route("/objects", get(objects))
         .route("/sources", get(sources))
         .route("/preview", get(try_one))
+        .route("/form", get(widget_form))
         .route("/screens", get(screens))
         .route(
             "/screens/{screen}/layout",
@@ -528,6 +528,27 @@ async fn delete_page(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A widget as it is being set. `id`: none for a new one.
+#[derive(Deserialize)]
+struct Setting {
+    id: Option<Uuid>,
+    draft: String,
+}
+
+/// What its grid asks.
+async fn widget_form(
+    State(db): State<Db>,
+    axum::Extension(Components(standard)): Installed,
+    ctx: Context,
+    Query(Setting { id, draft }): Query<Setting>,
+) -> Result<Json<ActionForm>> {
+    let draft = drafted(&draft)?;
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
+    let form = widget_building::screen_form(&mut tx, &components, id, draft);
+    Ok(Json(form.await?))
+}
+
 /// It changes nothing, so what is being set is in the address, in JSON.
 #[derive(Deserialize)]
 struct Drafted {
@@ -535,7 +556,7 @@ struct Drafted {
     draft: String,
 }
 
-fn drafted(draft: &str) -> Result<WidgetDraft> {
+fn drafted<Draft: DeserializeOwned>(draft: &str) -> Result<Draft> {
     serde_json::from_str(draft).map_err(|error| Error::BadRequest {
         status: StatusCode::BAD_REQUEST,
         detail: error.to_string(),

@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::Reason;
 use crate::store::PROPERTY;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "WidgetButton")]
 pub struct Button {

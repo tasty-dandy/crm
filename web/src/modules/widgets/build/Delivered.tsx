@@ -1,5 +1,6 @@
 /** What was changed in a widget of a module since the version of its settings, and the way back. */
 import { useQuery } from "@tanstack/react-query";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { WidgetDetail } from "../../../api/types/WidgetDetail.ts";
 import type { WidgetInput } from "../../../api/types/WidgetInput.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -9,7 +10,7 @@ import { capital, languageName, number } from "../../../i18n/words.ts";
 import type { Property, Value } from "../../../property-grid/index.ts";
 import { Button, ErrorNote } from "../../../ui/controls.tsx";
 import { WIDGETS } from "../../records/queries.ts";
-import { type Building, useWidgetChange } from "../arrange/queries.ts";
+import { type Building, useWidgetChange, useWidgetForm } from "../arrange/queries.ts";
 import { definitionProperties, definitionValues, type Filling } from "./settings.tsx";
 
 export function Changed({
@@ -38,13 +39,20 @@ export function Changed({
     (send) => send("POST", `${address}?${new URLSearchParams({ version })}`),
     { onDone },
   );
-  if (!former.data) return null;
+  const was = former.data ?? null;
+  // Its form may be gone with its module.
+  const known =
+    was !== null &&
+    data.components.some(({ key }) => key === was.component) &&
+    data.objects.some(({ object }) => object === was.object);
+  const form = useWidgetForm(null, known ? was : null).data;
+  if (!was || (known && !form)) return null;
   return (
     <div className="banner plain">
       <div>
         <strong>{t.building.changedHere}</strong> {t.reference.ofModule}
         <ul>
-          {differences(former.data, widget, data, filling).map(({ label, text }) => (
+          {differences(was, widget, data, filling, form).map(({ label, text }) => (
             <li key={label}>
               {label}
               {t.common.colon}
@@ -67,6 +75,8 @@ function differences(
   widget: WidgetDetail,
   { components, objects }: Building,
   filling: Filling,
+  /** Of what the module says. */
+  form: ActionForm | undefined,
 ) {
   const [own] = filling.languages;
   const languages = Object.keys({ ...widget.labels, ...former.labels }) as (keyof typeof former.labels)[];
@@ -92,7 +102,7 @@ function differences(
     ...filling,
     settings: former,
     component,
-    information: object.information,
+    form,
     readOnly: true,
   };
   const now = definitionValues(filling);
@@ -112,8 +122,7 @@ function differences(
 function textOf(property: Property, value: Value | undefined): string {
   if (property.type === "check") return value ? t.common.yes : t.common.no;
   if (value === undefined || value === null || value === "") {
-    const none = property.type === "choice" && property.choices.find((one) => one.value === "");
-    return none ? none.label : t.arrange.nothing;
+    return (property.type === "choice" && property.none) || t.arrange.nothing;
   }
   if (property.type === "choice") {
     return property.choices.find((one) => one.value === value)?.label ?? String(value);

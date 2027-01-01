@@ -34,7 +34,6 @@ const building: Texts["building"] = {
   objectHelp: "Non sceglie ancora la scheda: lo stesso widget potrà servire su più schede.",
   reachable: (page) => `Ci sono solo gli oggetti collegati, per: ${page}.`,
   addedBy: (tenant) => `Widget aggiunto da ${tenant}`,
-  keepsObject: "È su una scheda: mantiene il suo oggetto.",
   previewWith: "Anteprima con",
   noPreview: "L'anteprima richiede il diritto di creare widget.",
   placed: "Dove si trova",

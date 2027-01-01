@@ -173,8 +173,12 @@ pub struct Done {
 pub struct DoneParts {
     pub added: Vec<String>,
     pub changed: Vec<String>,
-    /// Given as they were, or left out: nothing is ever taken away for not being given.
+    /// Given as they were, or left out: nothing else is taken away for not being given.
     pub kept: Vec<String>,
+    /// Left out of what is always given whole, such as the columns of a widget: that alone
+    /// takes them away.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
 }
 
 /// An archived record that could have been restored instead.

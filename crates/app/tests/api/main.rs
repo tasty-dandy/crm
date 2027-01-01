@@ -68,6 +68,7 @@ mod modules_pages;
 mod modules_reference;
 mod modules_tables;
 mod modules_view;
+mod modules_widgets;
 mod nightly;
 mod norms;
 mod objects;
