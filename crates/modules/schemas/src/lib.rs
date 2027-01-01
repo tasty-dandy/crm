@@ -25,6 +25,7 @@ mod links;
 mod lists;
 mod menus;
 mod model;
+mod module_form;
 mod modules;
 mod norms;
 mod objects;

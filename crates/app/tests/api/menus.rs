@@ -44,9 +44,9 @@ async fn a_menu_tells_what_can_be_done_and_why_not(pool: PgPool) {
     let note = note["id"].as_str().unwrap();
 
     let sales = actions(&recette, "sales").await;
-    let background = ["add_table", "add_linked_table", "add_list"];
+    let background = ["update", "add_table", "add_linked_table", "add_list"];
     assert_eq!(told(&sales["module"]), background);
-    assert_eq!(sales["module"][0]["names"]["en"], "Add a table");
+    assert_eq!(sales["module"][1]["names"]["en"], "Add a table");
     let whole = ["see_records", "add_field", "add_linked_table", "delete"];
     assert_eq!(told(&sales["tables"]["m_sales.deal"]), whole);
     assert_eq!(told(&sales["fields"][note]), ["delete"]);
@@ -56,7 +56,7 @@ async fn a_menu_tells_what_can_be_done_and_why_not(pool: PgPool) {
     assert_eq!(told(&sales["tables"]["accounts.accounts"]), elsewhere);
 
     let base = actions(&recette, "base").await;
-    assert_eq!(told(&base["module"]), background[1..]);
+    assert_eq!(told(&base["module"]), background[2..]);
     let supplied = [
         "see_records",
         "add_field",

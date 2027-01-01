@@ -276,6 +276,33 @@ async fn names_keys_and_needs_are_checked(pool: PgPool) {
         assert_eq!(way, expected);
     }
 
+    // Its grid tells the same before anyone tries.
+    let form = format!("{}/form", path("quotes"));
+    let form = recette.ok("GET", &form, Value::Null).await;
+    assert_eq!(form["action"]["key"], "update");
+    assert_eq!(form["action"]["off"], Value::Null);
+    let parameters = form["parameters"].as_array().unwrap().iter();
+    let needs: Vec<_> = parameters.filter(|one| one["group"] == "needs").collect();
+    let keys: Vec<_> = needs
+        .iter()
+        .map(|one| one["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["needs.base", "needs.orders", "needs.invoices"]);
+    assert_eq!(needs[0]["off"], Value::Null);
+    assert!(needs[0]["detail"].to_string().contains("Comptes"));
+    assert_eq!(needs[2]["off"]["reason"], "module_circle");
+    let way = needs[2]["off"]["path"].as_array().unwrap().iter();
+    let way: Vec<_> = way.map(|name| name["fr"].as_str().unwrap()).collect();
+    assert_eq!(way, ["Factures", "Commandes", "Devis"]);
+    // A new one is in no circle.
+    let new = recette
+        .ok("GET", "/schemas/new-module/form", Value::Null)
+        .await;
+    assert_eq!(new["action"]["key"], "add_module");
+    let parameters = new["parameters"].as_array().unwrap().iter();
+    assert!(parameters.clone().all(|one| one["off"].is_null()));
+    assert!(parameters.clone().any(|one| one["key"] == "needs.quotes"));
+
     // The rest can change, and a module can need nothing any more.
     let input = json!({ "labels": { "fr": "Devis clients", "en": "Quotes" }, "needs": [],
                         "descriptions": { "fr": " Ce qui est proposé ", "en": "" } });

@@ -29,6 +29,8 @@ pub fn routes() -> Router<Db> {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum ModuleAction {
+    AddModule,
+    Update,
     SeeRecords,
     AddTable,
     AddLinkedTable,
@@ -42,6 +44,14 @@ pub enum ModuleAction {
 impl ModuleAction {
     const fn names(self) -> Names {
         match self {
+            Self::AddModule => Names::new(
+                "Nouveau module",
+                "New module",
+                "Nuevo módulo",
+                "Neues Modul",
+                "Nuovo modulo",
+            ),
+            Self::Update => Names::new("Modifier", "Change", "Modificar", "Ändern", "Modifica"),
             Self::SeeRecords => Names::new(
                 "Voir les fiches",
                 "See the records",
@@ -92,12 +102,12 @@ impl ModuleAction {
     }
 
     /// `off`: what would refuse it now.
-    fn told(self, off: Option<&Error>) -> Told {
+    pub fn told(self, off: Option<&Error>) -> Told {
         Action::new(self, self.names(), off)
     }
 }
 
-type Told = Action<ModuleAction>;
+pub type Told = Action<ModuleAction>;
 
 /// In the order of the menus.
 #[derive(Debug, Serialize, TS)]
@@ -115,8 +125,8 @@ struct ModuleActions {
 }
 
 /// What would refuse each kind of change, whatever it is about.
-struct Locks {
-    modules: Option<Error>,
+pub struct Locks {
+    pub modules: Option<Error>,
     /// Also for the lists that the tenant made.
     fields: Option<Error>,
     /// For the lists of the program.
@@ -124,7 +134,7 @@ struct Locks {
 }
 
 impl Locks {
-    async fn of(tx: &mut TenantTx) -> Result<Self> {
+    pub async fn of(tx: &mut TenantTx) -> Result<Self> {
         let lock = settings_lock(tx).await?;
         let any = || lock.any.as_ref().map(again);
         let without = |permission| tx.context().require(permission).err();
@@ -202,9 +212,10 @@ impl Table {
 
 /// `own`: the tenant made it, rather than the program.
 fn of_background(own: bool, locks: &Locks) -> Vec<Told> {
-    use ModuleAction::{AddLinkedTable, AddList, AddTable};
+    use ModuleAction::{AddLinkedTable, AddList, AddTable, Update};
     let mut all = Vec::new();
     if own {
+        all.push(Update.told(locks.modules.as_ref()));
         all.push(AddTable.told(locks.modules.as_ref()));
     }
     all.push(AddLinkedTable.told(locks.modules.as_ref()));
@@ -435,8 +446,8 @@ mod tests {
 
     #[test]
     fn only_a_module_of_the_tenant_gets_tables() {
-        let own = ["add_table", "add_linked_table", "add_list"];
+        let own = ["update", "add_table", "add_linked_table", "add_list"];
         assert_eq!(told(&of_background(true, &OPEN)), own);
-        assert_eq!(told(&of_background(false, &OPEN)), own[1..]);
+        assert_eq!(told(&of_background(false, &OPEN)), own[2..]);
     }
 }

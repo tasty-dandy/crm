@@ -6,14 +6,10 @@ const modules: Texts["modules"] = {
   created: "El módulo se ha creado.",
   oneOf: (tenant) => `Módulo de ${tenant}`,
   testEnvironment: (name) => `Entorno de prueba «${name}»`,
-  description: "Descripción",
-  descriptionIn: (language) => `Descripción (${language})`,
 
   needs: "Necesita",
-  needsHelp: "Solo podrá usar los objetos, las listas y las formas de los módulos marcados.",
   neededBy: "Lo necesitan",
   none: "Ningún módulo",
-  noObjectYet: "Ningún objeto",
 
   empty: "Este módulo todavía no tiene ningún objeto.",
   emptyHelp: "Un objeto tiene su página y su lista, como una cuenta.",
