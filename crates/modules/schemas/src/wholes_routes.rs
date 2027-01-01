@@ -152,6 +152,7 @@ fn ids(usages: Vec<Usage>) -> HashSet<Uuid> {
 fn used(usage: Usage) -> ModuleUse {
     match usage.object {
         links::FIELD => ModuleUse::Field(usage.labels),
+        links::TABLE => ModuleUse::Table(usage.labels),
         "guard" => ModuleUse::Guard(usage.labels),
         "widget" => ModuleUse::Widget(usage.labels),
         "page" => ModuleUse::Page(usage.labels),
@@ -365,6 +366,8 @@ async fn restore(
 #[ts(export, rename = "ModuleArchive")]
 struct Archive {
     kind: ArchiveKind,
+    /// A table that only has one row for some records.
+    specialization: bool,
     /// Key of its module, or its own.
     module: String,
     /// Name in the schemas of the object that a table is linked to.
@@ -425,6 +428,7 @@ async fn archives(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Archive
             let by = text("archived_by").unwrap_or_default();
             archives.push(Archive {
                 kind,
+                specialization: row["kind"] == "specialization",
                 module: text("module").unwrap_or_else(|| key.clone()),
                 object: text("object"),
                 key,

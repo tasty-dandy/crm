@@ -9,6 +9,10 @@ import type { Labels } from "./Labels";
  */
 export type ModuleArchive = { kind: ArchiveKind, 
 /**
+ * A table that only has one row for some records.
+ */
+specialization: boolean, 
+/**
  * Key of its module, or its own.
  */
 module: string, 

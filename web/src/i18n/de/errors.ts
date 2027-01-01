@@ -395,6 +395,9 @@ export const reasons: ReasonTexts = {
       : `Der Schlüssel „${key}“ ist dem CRM vorbehalten. Ändern Sie den englischen Namen.`,
   table_exists: ({ name }) => `Eine Tabelle dieses Objekts heißt bereits „${name}“: Wählen Sie einen anderen Namen.`,
   archived_record: "Dieser Eintrag ist archiviert: Stellen Sie ihn wieder her, um ihn zu ändern.",
+  specialization_inactive: ({ specialization, guard }) =>
+    `„${named(specialization)}“ gilt für diesen Eintrag nicht${guard ? `: Er erfüllt „${named(guard)}“ nicht` : ""}. Die Angaben dort lassen sich nicht mehr ändern.`,
+  only_for_specialization: "Nur eine Spezialisierung kann einen Guard haben.",
   duplicate: ({ fields, record }) =>
     `Ein anderer Eintrag hat schon ${fields.length === 1 ? "denselben Wert" : "dieselben Werte"} in ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
   archived_twins: () => "Ein archivierter Eintrag hat diese Werte schon.",
@@ -485,6 +488,7 @@ export const reasons: ReasonTexts = {
   path_too_long: ({ max }) => `Höchstens ${number(max)} Beziehungen.`,
   path_leads_elsewhere: "Dieser Weg führt nicht zum Objekt des Widgets.",
   single_record_needed: "Dieses Widget zeigt einen einzigen Eintrag, und dieser Weg kann mehrere ergeben.",
+  report_is_table: "Diese Seite nimmt nur Berichte auf: Widgets der Form „Tabelle“.",
   too_many_section_levels: ({ max }) => `Höchstens ${number(max)} Abschnittsebenen.`,
   section_inside_itself: ({ key }) => `Der Abschnitt „${key}“ kann nicht in sich selbst liegen.`,
   element_twice: ({ key }) => `Der Schlüssel „${key}“ wird auf dieser Seite zweimal verwendet.`,

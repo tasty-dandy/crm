@@ -66,6 +66,8 @@ pub enum Reason {
     PathLeadsElsewhere,
     /// The widget shows a single record, and this path leads to several.
     SingleRecordNeeded,
+    /// Only tables go on the page of the reports.
+    ReportIsTable,
 
     TooManySectionLevels {
         max: usize,

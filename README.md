@@ -356,7 +356,7 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
 | Appel | Effet |
 |---|---|
 | `GET /api/v1/openapi.json` | Le contrat, en OpenAPI 3.1, sans clé. « Accès API » y mène |
-| `GET /api/v1/views` | Les vues : comptes, contacts, et les listes des pages mises dans le menu. `name` ne change jamais, `label` suit la langue (`Accept-Language`) |
+| `GET /api/v1/views` | Les vues : comptes, contacts, les listes des pages mises dans le menu, et les rapports. `name` ne change jamais, `label` suit la langue (`Accept-Language`) |
 | `GET /api/v1/views/{vue}` | Ses colonnes, ses filtres et leurs valeurs, ses tris |
 | `GET /api/v1/views/{vue}/records` | Ses fiches, par pages : `limit` (50, au plus 200), `offset`, `sort`, `search`, `archived`, et ses filtres. Sans rien, ce que montre la page quand on l'ouvre |
 | `GET /api/v1/views/{vue}/records/{clé}` | Une fiche, avec les sections de sa page. Chaque section donne ses premières lignes et leur total ; `section`, `limit` et `offset` donnent la suite |
@@ -599,7 +599,7 @@ Un compte donne ses valeurs dans `extended` :
   - Une fiche archivée identique ne bloque rien. `POST` d'une fiche avec `?ask=true` répond `archived_twins` sans rien enregistrer, pour que l'écran propose de la restaurer ou de la copier (`?rows_of={id}` copie aussi ses lignes liées). Un programme et un workflow créent la fiche, et la réponse ou l'historique le dit (`archived_duplicates`).
   - Une règle qui part en production est vérifiée avec les fiches de la production. S'il y a des doublons, la page les montre et rien ne change.
   - Ajouter une table à comparer : rien à faire, toutes celles des modules le sont. Le code : `crates/modules/schemas/src/duplicates.rs`.
-- **Le clic droit ouvre un menu dans le schéma**, comme Maj+F10 au clavier : sur le fond, ajouter une table, une table liée ou un référentiel (une liste de valeurs, `POST /schemas/lists`) ; sur une liste, ajouter des valeurs ; sur un objet, voir ses fiches, lui ajouter un champ, une table liée ou une règle de dédoublonnage, ou le supprimer ; sur un champ, le supprimer. « ⋯ », en haut de la grille d'un objet ou d'une table, ouvre le même menu. Le menu dit pourquoi quand ce n'est pas possible. Supprimer demande toujours une confirmation, et un champ qui a des valeurs s'archive. Une liste qu'aucun champ n'a encore est montrée à côté des objets de son module.
+- **Le clic droit ouvre un menu dans le schéma**, comme Maj+F10 au clavier : sur le fond, ajouter une table, une table liée ou un référentiel (une liste de valeurs, `POST /schemas/lists`) ; sur une liste, ajouter des valeurs ; sur un objet, voir ses fiches, lui ajouter un champ, une table liée, une spécialisation ou une règle de dédoublonnage, ou le supprimer ; sur un champ, le supprimer. « ⋯ », en haut de la grille d'un objet ou d'une table, ouvre le même menu. Le menu dit pourquoi quand ce n'est pas possible. Supprimer demande toujours une confirmation, et un champ qui a des valeurs s'archive. Une liste qu'aucun champ n'a encore est montrée à côté des objets de son module.
 - **Les noms dans les autres langues sont proposés** par DeepL pendant qu'on crée quelque chose, à commencer par celui en anglais, si l'administrateur général a donné une clé dans Administration › Traduction. Ils se corrigent, et un nom tapé à la main n'est jamais remplacé. Seuls ces noms partent chez DeepL, jamais le contenu des fiches. Sans clé, ou si DeepL ne répond pas, le nom se tape à la main : rien n'est bloqué. La clé est chiffrée avec `CRM_SECRET_KEY` et sert à toutes les entreprises. Pour les essais, `CRM_TRANSLATION_URL` remplace l'adresse de DeepL.
 - **Les valeurs d'une liste s'ajoutent à la suite** : « Ajouter » enregistre et vide les champs pour la suivante, « Fermer » revient à la liste.
 - La clé d'une propriété ne change plus après sa création.
@@ -727,7 +727,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `under` (l'entrée du premier niveau ou le titre sous lequel elle se place ; refusé, `menu_one_level`, s'il y aurait plus d'un niveau dessous), `follows` (l'entrée du menu qui la précède), `roles`, `layout` (sauf pour un titre), et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget utilise un module qui n'est pas dans « A besoin de » |
 | `DELETE …/pages/{module}/{clé}` | La supprimer, avec son rangement et le droit de la voir. Ses widgets restent dans le module, et ce qui était placé dessous revient au premier niveau du menu. Refusé (`setting_used`) si un écran a un lien vers elle |
 | `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. Une page d'un module n'a pas de `record`. `past=true` : la fiche est montrée à une date passée |
-| `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
+| `GET …/screens/{screen}/data/{clé}?record=&sort=&limit=&offset=` | Les données d'un widget posé. Pour un tableau : `sort` (une de ses colonnes, `-` devant pour l'ordre inverse) trie toutes les fiches, et `limit` (200 au plus) et `offset` donnent une page |
 | `GET …/screens/{screen}/preview?record=&draft=` | Ce que montrerait un widget pas encore enregistré (`draft`, en JSON). Mêmes contrôles de droits qu'une lecture normale |
 
 ```json
@@ -759,6 +759,16 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Livré par un module** : un widget ne se place jamais seul sur l'écran d'un autre objet. Il est proposé dans « Ajouter un widget », sous le nom de son module, et l'écran de mise en production dit lesquels sont placés et lesquels restent à placer (`widgets` de l'aperçu). L'écran d'un objet du module arrive avec sa disposition. Comme une page, il ne montre que ce qui vient des modules de « A besoin de » (`widget_out_of_reach`).
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
+
+### Rapports
+
+La page « Rapports » montre un tableau de fiches à la fois, page par page, avec la liste des rapports à gauche. Un rapport n'est pas un nouvel objet : c'est un widget « Tableau » posé sur l'écran `reports` (`crates/modules/widgets/src/reports.rs`). Son guard dit quelles fiches y sont, et ses colonnes ce qu'on en voit.
+
+- **Les créer et les ranger** : « Personnaliser », comme pour tout écran, donc avec le droit `schemas.write`. Les sections regroupent les rapports dans la liste. Seul un tableau y va (`report_is_table`), et il ne peut pas être caché quand il est vide.
+- **Qui voit quoi** : chacun voit ses fiches, et leur nombre. Un rapport dont on ne peut pas voir l'objet n'est pas proposé.
+- **Trier** : un clic sur le titre d'une colonne trie toutes les fiches, pas seulement la page. Une colonne qui peut avoir plusieurs valeurs, comme la ville des adresses, ne se trie pas. Le rapport, le tri et la page sont dans l'adresse.
+- **« Au plus »** ne compte pas ici : un rapport a toutes ses fiches.
+- **Une vue de l'API** : chaque rapport en est une, `reports.<clé>`. L'export vers un tableur marche aussi.
 
 ### Formes écrites par une entreprise
 
@@ -1258,6 +1268,12 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 - **Qui le voit** : l'administrateur seul au départ. Il l'ouvre ensuite aux rôles de son choix, avec les mêmes portées que pour les comptes.
 - **Listes de valeurs** : un champ choisit parmi les listes de son module et celles des modules cochés dans « A besoin de », le module de base compris. Décocher un module dont une liste sert est refusé (`list_out_of_reach`).
 - **Tables liées** : une entreprise lie une table à un objet de son module, ou à un objet du module de base si son module l'a coché dans « A besoin de ». La table est toujours dans le module de l'entreprise : `m_sales.deal__lines`, ou `m_sales.base__accounts__contracts` pour un compte. Celles du CRM ne changent pas. Elle suit le standard « Table liée » : les droits et l'historique sont ceux de la fiche.
+- **Spécialisations** : des champs pour certaines fiches seulement. C'est une table liée avec une ligne au plus par fiche (`kind: "specialization"`) et, si on veut, un guard sur son objet (`guard`, une clé) : sans guard, toutes les fiches l'ont. Elle est dans le module de l'entreprise, comme les autres tables liées, même quand elle spécialise un compte ou un contact.
+  - Ses valeurs se lisent et s'envoient avec la fiche, sous `specializations.{clé}`, et s'enregistrent avec elle ou pas du tout. Une fiche lue dit pour chacune si elle est active (`active`).
+  - Le serveur applique le guard. En remplir une qui n'est pas active est refusé (`specialization_inactive`). Quand la fiche ne remplit plus le guard, rien n'est effacé : ses valeurs se lisent, avec « Ne s'applique plus ».
+  - Son guard ne peut pas porter sur une spécialisation. Le changer, ou changer ce qu'il vérifie, demande confirmation avec le nombre de fiches qui la perdent (`…/concerned`, `/api/guards/{id}/leaving`).
+  - Remplie dans au moins une fiche, elle s'archive en production et ne s'y supprime pas.
+  - Le code : `crates/modules/schemas/src/specializations.rs`, et `SpecializationCard.tsx` pour sa carte.
 - **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Les comptes et les contacts mènent aussi l'un vers l'autre, ou vers eux-mêmes : un compte et son compte parent. Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. Un groupe de champs ne contient pas de lien. L'objet se choisit dans « Vers », ou d'un clic dans le diagramme. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
 - **Guards d'un lien** : un lien peut avoir deux guards sur l'objet visé, indépendants, qui se choisissent sur la liaison ou sur son champ. « Contrainte » (`guard`) est évalué à chaque enregistrement de la fiche qui porte le lien, même si le lien n'a pas changé : s'il n'est pas rempli, rien ne s'enregistre (`linked_record_off_guard`). « Filtre de recherche » (`search_guard`) ne change que les fiches proposées. Les données de référence d'un module n'y sont pas soumises. `schemas` ne connaît pas `guards` : il passe par `crm_kernel::conditions`.
 - **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
@@ -1272,6 +1288,8 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 | `GET …/{id}/history` | Son historique |
 | `GET /api/schemas/linked_tables` | Les tables liées de l'entreprise, avec leur nom complet (`table`) |
 | `POST /api/schemas/modules/{module}/linked_tables` | En créer une : `{ "object": "accounts", "key": "contracts", "labels": { "fr": "Contrats" } }`. `PUT …/{objet}/{clé}` la renomme |
+| `POST /api/schemas/specializations/{objet}/active` | Les spécialisations qu'aurait une fiche avec ces valeurs. Rien n'est enregistré : c'est ce que demande le formulaire pendant la saisie |
+| `GET /api/schemas/specializations/{objet}/concerned?key=…&guard=…` | Combien de fiches auraient cette spécialisation avec ce guard, et combien la perdraient |
 | `DELETE /api/schemas/modules/{module}`, `…/objects/{objet}`, `…/linked_tables/{objet}/{clé}` | Retirer un module, un objet ou une table liée, dans un lot. `GET …/removal` dit d'abord ce qui part avec. Sur un archivé : le supprimer pour de bon |
 | `GET /api/schemas/archives` | Ce qui est archivé : quand, par qui, et combien de fiches étaient gardées ce jour-là |
 | `POST …/restore` (mêmes adresses) | Le rétablir, avec les modules archivés dont il a besoin. `GET …/restoration` dit ce qui revient |

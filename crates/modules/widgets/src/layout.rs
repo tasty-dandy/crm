@@ -35,7 +35,7 @@ pub struct Saved {
 const COLUMNS: &str = "id, screen, definition, md5(definition::text) AS version";
 
 impl Saved {
-    fn sections(&self) -> Option<Vec<Section>> {
+    pub fn sections(&self) -> Option<Vec<Section>> {
         self.whole()?.sections
     }
 
@@ -155,6 +155,11 @@ pub async fn view(tx: &mut TenantTx, screen: &ScreenType, layout: Layout) -> Res
         Some(_) => (None, None),
         None => does::of_layout(tx, &layout).await?,
     };
+    // Nobody makes the reports again from nothing.
+    let reset = match screen.screen.object {
+        Some(_) => reset,
+        None => None,
+    };
     Ok(LayoutView {
         layout,
         changed,
@@ -164,7 +169,7 @@ pub async fn view(tx: &mut TenantTx, screen: &ScreenType, layout: Layout) -> Res
 }
 
 /// The screen as it comes: what the modules supply, in a wide column and a narrow
-/// one. A page that a tenant made is empty.
+/// one. A page that a tenant made is empty, and that of the reports has room for them.
 pub fn original(screen: &ScreenType) -> Vec<Section> {
     if screen.page.is_some() {
         return Vec::new();
@@ -180,6 +185,9 @@ pub fn original(screen: &ScreenType) -> Vec<Section> {
             .collect(),
         tabs: Vec::new(),
     };
+    if screen.screen.object.is_none() {
+        return vec![column("main", Width::Full, false)];
+    }
     vec![
         column("main", Width::TwoThirds, false),
         column("aside", Width::Third, true),

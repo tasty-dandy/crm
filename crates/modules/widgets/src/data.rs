@@ -13,9 +13,11 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::Reason;
 use crate::button::ButtonView;
+use crate::check;
 use crate::component::{Component, Reading, Sorted};
-use crate::model::{Calculation, Definition, Plug, Steps, Widget};
+use crate::model::{Calculation, Definition, Plug, Sort, Steps, Widget};
 use crate::offer::{self, Offer};
 use crate::path::Path;
 use crate::rail::{self, StepView};
@@ -31,6 +33,8 @@ pub enum Data {
     /// The values of records, of groups, or of a single record or total.
     Rows {
         columns: Vec<Column>,
+        /// What the records are in the order of. None for groups, totals and a single one.
+        sort: Option<Sort>,
         rows: Vec<Row>,
         /// All of them, shown or not.
         #[ts(type = "number")]
@@ -51,6 +55,11 @@ pub struct Column {
     /// Name of the information. None for a calculation.
     pub labels: Option<Labels>,
     pub kind: Kind,
+    /// What to ask for to have the records in its order. None if it gives none.
+    pub sort: Option<String>,
+    /// Key of the information, for the program.
+    #[serde(skip)]
+    pub information: Option<String>,
     /// Key of the list that has the name of the values.
     pub list: Option<String>,
     /// Those of the program.
@@ -91,8 +100,16 @@ pub struct Asked<'a> {
     pub path: &'a Path<'a>,
     /// The record of the screen.
     pub from: Option<Uuid>,
-    /// Those to read among its lines, instead of the first ones.
+    pub wanted: Wanted,
+}
+
+/// Which lines to read, and in which order, when it is not as the widget says.
+#[derive(Clone, Debug, Default)]
+pub struct Wanted {
+    /// Instead of the first ones.
     pub part: Option<Page>,
+    /// By one of its columns, or by what it is usually in the order of.
+    pub sort: Option<Sort>,
 }
 
 /// What goes in a place, with what it is in SQL.
@@ -145,6 +162,10 @@ impl Plugged<'_> {
                 _ => information.map(|offer| offer.labels.clone()),
             },
             kind,
+            sort: information
+                .filter(|offer| check::sortable(offer))
+                .map(|offer| offer.key.clone()),
+            information: information.map(|offer| offer.key.clone()),
             list: information.and_then(|offer| offer.list.clone()),
             of_choices: choices,
             about: information.map(Offer::about).unwrap_or_default(),
@@ -274,10 +295,14 @@ pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
     let plugged = plugged(asked.component, definition, &offers).map_err(Error::conflict)?;
     let columns = plugged.iter().map(Plugged::column).collect();
     let mut ranks = None;
+    let mut sort = None;
     let sql = match asked.component.reading {
         Reading::Many => {
-            let (offer, descending) =
-                sorting(asked.component.sorted, definition, &plugged, &offers)?;
+            let (offer, descending) = sorting(asked, definition, &plugged, &offers)?;
+            sort = offer.map(|offer| Sort {
+                information: offer.key.clone(),
+                descending,
+            });
             let order = match offer {
                 Some(offer) => order(tx, offer, &mut ranks).await?,
                 None => None,
@@ -285,10 +310,10 @@ pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
             {
                 let usual = definition.limit.unwrap_or(SHOWN);
                 let order = (order, descending);
-                many(order, limited(asked.part, usual), &plugged, &from)
+                many(order, limited(asked.wanted.part, usual), &plugged, &from)
             }
         }
-        Reading::Groups => groups(&plugged, limited(asked.part, MAX_GROUPS), &from)?,
+        Reading::Groups => groups(&plugged, limited(asked.wanted.part, MAX_GROUPS), &from)?,
         _ => one(&plugged, &from.all()),
     };
     #[derive(sqlx::FromRow)]
@@ -304,6 +329,7 @@ pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
     let found: Vec<Found> = query.fetch_all(tx.conn()).await?;
     Ok(Data::Rows {
         columns,
+        sort,
         total: found.first().map_or(0, |found| found.total),
         rows: found.into_iter().map(|found| found.row).collect(),
     })
@@ -325,17 +351,32 @@ fn joined(parts: impl Iterator<Item = String>) -> String {
 
 /// What puts the records in order, and whether it is backwards.
 fn sorting<'a>(
-    sorted: Option<Sorted>,
+    asked: &Asked<'_>,
     definition: &Definition,
     plugged: &[Plugged<'a>],
     offers: &'a [Offer],
 ) -> Result<(Option<&'a Offer>, bool)> {
-    if let Some(sort) = &definition.sort {
+    let usual = definition.sort.as_ref();
+    if let Some(sort) = &asked.wanted.sort {
+        let is_usual = usual.is_some_and(|usual| usual.information == sort.information);
+        let of_plugs = plugged
+            .iter()
+            .filter(|one| matches!(one.plug, Plug::Information { .. }));
+        let mut shown = of_plugs.filter_map(|one| one.offer);
+        let offer = match is_usual {
+            true => offer::find(offers, &sort.information).ok(),
+            false => shown.find(|offer| offer.key == sort.information),
+        };
+        let offer = offer.filter(|offer| check::sortable(offer));
+        let refused = || Error::invalid(Reason::UnsuitedOrder).on("sort");
+        return Ok((Some(offer.ok_or_else(refused)?), sort.descending));
+    }
+    if let Some(sort) = usual {
         let offer = offer::find(offers, &sort.information).map_err(Error::conflict)?;
         return Ok((Some(offer), sort.descending));
     }
     let by_default = || {
-        let sorted = sorted?;
+        let sorted: Sorted = asked.component.sorted?;
         let one = plugged.iter().find(|one| one.place == sorted.place)?;
         Some((Some(one.offer?), sorted.descending))
     };

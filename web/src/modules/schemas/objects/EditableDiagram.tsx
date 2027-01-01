@@ -91,8 +91,8 @@ export function EditableDiagram({
           labels: link.labels,
           label: t.common.name,
           save(labels) {
-            const input: LinkedTableUpdate = { labels };
-            const { module, object, key } = link;
+            const { module, object, key, guard } = link;
+            const input: LinkedTableUpdate = { labels, guard };
             return api("PUT", `/schemas/modules/${module}/linked_tables/${object}/${key}`, input);
           },
         });

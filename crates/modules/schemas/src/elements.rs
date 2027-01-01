@@ -133,6 +133,33 @@ const TRANSLATIONS: Names = Names::new(
 );
 const PLURAL: Names = Names::new("Pluriel", "Plural", "Plural", "Plural", "Plurale");
 
+const KIND: Names = Names::new("Genre", "Kind", "Clase", "Art", "Genere");
+const GUARD: Names = Names::new("Seulement si", "Only if", "Solo si", "Nur wenn", "Solo se");
+
+/// The same order as [`linked::Kind`].
+const LINKED_KINDS: [Choice; 2] = [
+    Choice {
+        key: "lines",
+        names: Names::new(
+            "Plusieurs lignes",
+            "Several rows",
+            "Varias líneas",
+            "Mehrere Zeilen",
+            "Più righe",
+        ),
+    },
+    Choice {
+        key: "specialization",
+        names: Names::new(
+            "Spécialisation",
+            "Specialization",
+            "Especialización",
+            "Spezialisierung",
+            "Specializzazione",
+        ),
+    },
+];
+
 const ORIGINS: [Choice; 2] = [
     Choice {
         key: "crm",
@@ -375,6 +402,7 @@ struct Tables {
     structure: View,
     ids: HashMap<String, Uuid>,
     objects: Vec<Object>,
+    linked: Vec<Linked>,
 }
 
 impl Tables {
@@ -403,20 +431,27 @@ impl Tables {
                 .iter()
                 .filter_map(|one| Some((one.table()?, one.id))),
         );
-        let linked = linked
-            .iter()
-            .filter_map(|one| Some((Linked::table(one)?, one.id)));
-        ids.extend(linked);
+        ids.extend(
+            linked
+                .iter()
+                .filter_map(|one| Some((Linked::table(one)?, one.id))),
+        );
         Ok(Self {
             structure,
             ids,
             objects,
+            linked,
         })
     }
 
     fn of(&self, id: Uuid) -> Option<&TableView> {
         let mut tables = self.structure.tables.iter();
         tables.find(|table| self.ids.get(table.key) == Some(&id))
+    }
+
+    /// What the tenant says of a table that it linked to an object.
+    fn linked(&self, id: Option<Uuid>) -> Option<&Linked> {
+        self.linked.iter().find(|linked| Some(linked.id) == id)
     }
 
     fn with_key(&self, key: &str) -> Option<&TableView> {
@@ -493,11 +528,12 @@ fn links_of(tables: &Tables, table: &TableView, all: &[Field], schema: Option<Uu
                 let name = field.map_or(to.one, |field| field.names);
                 links.push(tables.link(name, to, told("field", link.field, false)));
             }
-            LinkKind::Part if here => {
+            LinkKind::Part | LinkKind::Specialization if here => {
                 links.push(tables.link(to.one, to, told("field", link.field, false)));
             }
-            LinkKind::Part if there => {
-                links.push(tables.link(from.names, from, told("linked_table", None, true)));
+            LinkKind::Part | LinkKind::Specialization if there => {
+                let several = link.kind == LinkKind::Part;
+                links.push(tables.link(from.names, from, told("linked_table", None, several)));
             }
             LinkKind::Relation if here => {
                 links.push(tables.link(to.names, to, told("relation", None, true)));
@@ -505,7 +541,7 @@ fn links_of(tables: &Tables, table: &TableView, all: &[Field], schema: Option<Uu
             LinkKind::Relation if there => {
                 links.push(tables.link(from.names, from, told("relation", None, true)));
             }
-            _ => {}
+            LinkKind::Column | LinkKind::Part | LinkKind::Specialization | LinkKind::Relation => {}
         }
     }
     let own = all.iter().filter(|field| Some(field.schema_id) == schema);
@@ -589,6 +625,12 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
         ));
         values["plural"] = json!(plurals);
         values["plurals"] = json!(plurals);
+    }
+    if let Some(linked) = tables.linked(Some(element.id)) {
+        columns.push(Column::new("kind", KIND, Kind::Choice(&LINKED_KINDS)));
+        columns.push(Column::new("guard", GUARD, Kind::Text));
+        values["kind"] = json!(linked.kind);
+        values["guard"] = json!(linked.guard);
     }
     let names = Names::new("Champs", "Fields", "Campos", "Felder", "Campi");
     let archived = Names::new(

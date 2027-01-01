@@ -392,6 +392,16 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(None) })
     }
 
+    /// Keys and names of those that are about this type of record alone.
+    fn conditions_about<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Vec<(String, Labels)>>> {
+        let _ = (tx, object);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Its tables that hold settings: what a tenant tries apart, then puts in
     /// production. A table comes after those it refers to.
     ///

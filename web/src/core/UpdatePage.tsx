@@ -241,7 +241,7 @@ const choiceOf = (
 ) => chosen[id] ?? (can_keep && held !== "records" ? "keep" : null);
 
 function Choice({
-  used: { count, held, can_keep, archived, tables },
+  used: { count, held, can_keep, can_erase, archived, tables },
   value,
   onChange,
 }: {
@@ -267,7 +267,12 @@ function Choice({
                 : texts.cannotKeep,
             disabled: !can_keep,
           },
-          { value: "erase", label: texts.erase, help: t.removal.eraseHelp },
+          {
+            value: "erase",
+            label: texts.erase,
+            help: can_erase ? t.removal.eraseHelp : t.removal.neverErased,
+            disabled: !can_erase,
+          },
         ]}
       />
     );

@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::contract::{Action, ArchivedDuplicate, Doing, Done, Record, Records, View, Views};
 use crate::deeds::{self, Outcome, Wrong};
-use crate::menu::{self, Listed};
+use crate::menu::{self, Listed, Shows};
 use crate::requests::{self, Request};
 use crate::sheet::{self, Wanted};
 use crate::teller::{self, Teller, Words};
@@ -78,11 +78,21 @@ pub async fn records(
     }
     let view = menu::find(tx, ctx, &teller.words, views, view).await?;
     let object = view.record.object.name;
-    let listing = listing::listing(tx, object, view.columns.as_deref()).await?;
-    let asked = listing::asked(tx, teller, view.record.table.read, &listing, parameters).await?;
-    let lines = views::lines(tx, object, &asked).await?;
-    let (total, page) = (lines.total, asked.page);
-    let records = teller.lines(tx, &listing.columns, lines).await?;
+    let (columns, lines, page) = match &view.shows {
+        Shows::List { columns } => {
+            let listing = listing::listing(tx, object, columns.as_deref()).await?;
+            let asked =
+                listing::asked(tx, teller, view.record.table.read, &listing, parameters).await?;
+            let lines = views::lines(tx, object, &asked).await?;
+            (listing.columns, lines, asked.page)
+        }
+        Shows::Report { key } => {
+            let (report, page) = listing::of_report(tx, key, parameters).await?;
+            (report.columns, report.lines, page)
+        }
+    };
+    let total = lines.total;
+    let records = teller.lines(tx, &columns, lines).await?;
     note_view_read(db, ctx, &view.summary.name);
     Ok(Records {
         total,

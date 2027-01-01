@@ -135,8 +135,9 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
             }
             // Linked tables are reached under their own name.
             let mut parts = records[from].table.parts.iter();
-            let part = parts
-                .any(|part| part.field == relation.key && matches!(part.look, PartLook::Table(_)));
+            let part = parts.any(|part| {
+                part.field == relation.key && !matches!(part.look, PartLook::Relation { .. })
+            });
             let known = &mut records[from].relations;
             if part || known.iter().any(|other| other.key == relation.key) {
                 return Err(refused("is told twice"));
@@ -153,6 +154,10 @@ pub type Values = Map<String, Value>;
 
 /// Where the properties are among the [`Values`].
 pub const EXTENDED: &str = "extended";
+
+/// Where the values of each specialization are among the [`Values`], by its key then by the
+/// key of each property.
+pub const SPECIALIZATIONS: &str = "specializations";
 
 /// Adds a record of any type, the way that its module does. Gives its id. Whoever calls
 /// this checked that the person may, and undoes the transaction if it fails.
@@ -217,6 +222,14 @@ pub fn input_over<T: Serialize + DeserializeOwned>(
         match (value, merged[key].as_object_mut()) {
             (Value::Object(given), Some(there)) if key == EXTENDED => {
                 there.extend(given.clone());
+            }
+            (Value::Object(given), Some(there)) if key == SPECIALIZATIONS => {
+                for (one, values) in given {
+                    match (values, there.get_mut(one).and_then(Value::as_object_mut)) {
+                        (Value::Object(values), Some(there)) => there.extend(values.clone()),
+                        _ => drop(there.insert(one.clone(), values.clone())),
+                    }
+                }
             }
             _ => merged[key] = value.clone(),
         }

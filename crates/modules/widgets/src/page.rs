@@ -9,7 +9,6 @@ use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::Labels;
 use crm_kernel::deeds;
 use crm_kernel::screens::ScreenType;
-use crm_kernel::views as kernel;
 use crm_kernel::{Context, Error, Permission, Result, TenantTx};
 use serde::Serialize;
 use sqlx::AssertSqlSafe;
@@ -19,6 +18,7 @@ use uuid::Uuid;
 
 use crate::button::{Button, Press};
 use crate::component::Component;
+use crate::data::Wanted;
 use crate::model::{
     Arrangement, Block, Item, PageLink, Placed, RecordList, Section, Size, Tab, Widget,
     WidgetDraft, Width,
@@ -89,6 +89,8 @@ pub struct WidgetView {
     form: Option<Uuid>,
     /// Type of its records.
     pub object: String,
+    /// Key of the guard that they all meet, if there is one.
+    guard: Option<String>,
     /// A click opens a record.
     opens: bool,
     /// A button makes one more, for whoever may do so.
@@ -371,6 +373,7 @@ impl Shown<'_> {
                         .ok()
                         .and_then(|component| Some(component.form.as_ref()?.id)),
                     object: widget.object.clone(),
+                    guard: widget.definition.guard.clone(),
                     opens: widget.definition.opens,
                     adds,
                     size: placed.size,
@@ -468,10 +471,10 @@ pub async fn data(
     key: &str,
     record: Option<Uuid>,
 ) -> Result<data::Data> {
-    data_from(tx, ctx, components, screen, key, record, None).await
+    data_from(tx, ctx, components, screen, key, record, Wanted::default()).await
 }
 
-/// The same, for a part of its lines.
+/// The same, for other lines than the first ones, or in another order.
 pub async fn data_from(
     tx: &mut TenantTx,
     ctx: &Context,
@@ -479,7 +482,7 @@ pub async fn data_from(
     screen: &ScreenType,
     key: &str,
     record: Option<Uuid>,
-    part: Option<kernel::Page>,
+    wanted: Wanted,
 ) -> Result<data::Data> {
     let catalogue = Catalogue::load(tx).await?;
     ctx.require(to_open(&catalogue, screen))?;
@@ -491,7 +494,7 @@ pub async fn data_from(
         central: screen.screen.object,
         record,
         tries: false,
-        part,
+        wanted,
     };
     read(tx, asker, &placed, &widget).await
 }
@@ -596,7 +599,7 @@ pub async fn preview(
         central,
         record,
         tries: true,
-        part: None,
+        wanted: Wanted::default(),
     };
     read(tx, asker, &placed, &widget).await
 }
@@ -611,7 +614,7 @@ struct Asker<'a> {
     record: Option<Uuid>,
     /// They are setting it: it is shown even if it is for others.
     tries: bool,
-    part: Option<kernel::Page>,
+    wanted: Wanted,
 }
 
 /// What a widget shows from the end of a path, to whoever may follow it.
@@ -628,7 +631,7 @@ async fn read(
         central,
         record,
         tries,
-        part,
+        wanted,
     } = asker;
     let path = check::path(catalogue, components, central, placed, widget)?;
     for read in path.permissions() {
@@ -663,7 +666,7 @@ async fn read(
         widget,
         path: &path,
         from: record.filter(|_| central.is_some()),
-        part,
+        wanted,
     };
     data::read(tx, &asked).await
 }

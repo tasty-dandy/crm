@@ -3,8 +3,13 @@ import type { StepView } from "./StepView";
 import type { WidgetButtonView } from "./WidgetButtonView";
 import type { WidgetColumn } from "./WidgetColumn";
 import type { WidgetRow } from "./WidgetRow";
+import type { WidgetSort } from "./WidgetSort";
 
-export type WidgetData = { "type": "rows", columns: Array<WidgetColumn>, rows: Array<WidgetRow>, 
+export type WidgetData = { "type": "rows", columns: Array<WidgetColumn>, 
+/**
+ * What the records are in the order of. None for groups, totals and a single one.
+ */
+sort: WidgetSort | null, rows: Array<WidgetRow>, 
 /**
  * All of them, shown or not.
  */

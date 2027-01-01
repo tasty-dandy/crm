@@ -17,6 +17,9 @@ pub struct Asked<'a> {
     pub row: &'a str,
     /// Number of the parameter to bind [`Condition::input`] to.
     pub parameter: usize,
+    /// About this record instead, as the API has it, whether it is saved or not: the query
+    /// has no rows, and the condition is a value of its own.
+    pub draft: Option<&'a Value>,
 }
 
 pub struct Condition {
@@ -35,4 +38,14 @@ pub async fn find(tx: &mut TenantTx, asked: Asked<'_>) -> Result<Condition> {
         }
     }
     Err(Error::Internal("no module keeps conditions".to_owned()))
+}
+
+/// Keys and names of those that are about this type of record alone, the oldest first.
+pub async fn about(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {
+    let settings = tx.settings();
+    let mut all = Vec::new();
+    for module in settings.modules() {
+        all.extend(module.conditions_about(tx, object).await?);
+    }
+    Ok(all)
 }

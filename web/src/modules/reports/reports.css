@@ -1,0 +1,57 @@
+/* The reports that someone may see, then the one that they read. */
+.reports {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+@media (min-width: 1000px) {
+  .reports {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+}
+.report-list h2 {
+  font-size: 14px;
+}
+.report-list .card {
+  display: grid;
+  gap: 2px;
+  padding: 14px 18px;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.report-list .card:hover {
+  border-color: var(--focus);
+}
+.report-list .card[aria-current] {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+.report th,
+.report td {
+  min-width: 110px;
+  max-width: 320px;
+  padding-left: 0;
+}
+.report thead button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.report thead button:hover {
+  text-decoration: underline;
+}

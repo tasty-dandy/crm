@@ -28,6 +28,7 @@ import { useOwnerOptions } from "../records/owner.tsx";
 import { type New, WithNew } from "../records/actions.tsx";
 import { RecordLockNote } from "../records/lock.tsx";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import { SpecializationParts, useNewSpecializations } from "../records/specializations.tsx";
 import { AddingNote } from "../workflows/AddingNote.tsx";
 import { useAdding } from "../workflows/adding.ts";
 import { CountrySelect } from "./CountrySelect.tsx";
@@ -98,35 +99,36 @@ function Form({
   const [owner, setOwner] = useState(usual("assigned_user_id"));
   const industries = useIndustries().data ?? [];
   const owners = useOwnerOptions(ACCOUNTS, user.id);
-  const form = useRef<HTMLFormElement>(null);
-  const unsaved = useUnsavedChanges(start.typed, form);
-  const adding = useAdding(ACCOUNTS.one, action);
   const [copied, setCopied] = useState<Copied | null>(null);
   const parent = (copied?.copy.values["parent_id"] as string | undefined) ?? null;
+  const input: AccountInput = {
+    name: draft.name,
+    status: draft.status as Status,
+    assigned_user_id: owner || null,
+    country: draft.country || null,
+    registration_number: draft.registration_number || null,
+    vat_number: draft.vat_number || null,
+    website: draft.website || null,
+    industry: draft.industry || null,
+    parent_id: parent,
+    extended: valuesOf(start.asked, start.extended, schemas),
+    specializations: {},
+  };
+  const specialized = useNewSpecializations({ kind: ACCOUNTS, schemas, record: input });
+  const form = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(start.typed || specialized.typed, form);
+  const adding = useAdding(ACCOUNTS.one, action);
   const leave = ({ id }: { id: string }) =>
     unsaved.leave(adding.back ?? path(`comptes/${id}`), { replace: true });
   const create = useAccountChange(
-    ({ input, asked }: { input: AccountInput; asked: string }) =>
-      adding.create(() => perform<ExtendedAccount>(action, "POST", `/accounts${asked}`, input)),
+    (asked: string) =>
+      adding.create(async () => {
+        const sent = await specialized.sent(input);
+        return perform<ExtendedAccount>(action, "POST", `/accounts${asked}`, sent);
+      }),
     leave,
     unsaved.release,
   );
-  const send = (asked: string) =>
-    create.mutate({
-      asked,
-      input: {
-        name: draft.name,
-        status: draft.status as Status,
-        assigned_user_id: owner || null,
-        country: draft.country || null,
-        registration_number: draft.registration_number || null,
-        vat_number: draft.vat_number || null,
-        website: draft.website || null,
-        industry: draft.industry || null,
-        parent_id: parent,
-        extended: valuesOf(start.asked, start.extended, schemas),
-      },
-    });
   useFocusOnRefusal(create.error, form);
   const locked = action.off !== null;
   const { labels } = ACCOUNTS;
@@ -137,7 +139,7 @@ function Form({
       onSubmit={(event) => {
         event.preventDefault();
         if (create.isPending || locked) return;
-        send(askedOf(copied));
+        create.mutate(askedOf(copied));
       }}
     >
       {locked && <RecordLockNote what={t.accounts.toCreate} />}
@@ -203,8 +205,15 @@ function Form({
         path="extended"
         help={t.accounts.askedForEach(tenant.name)}
       />
+      <SpecializationParts of={specialized} refused={create.error} />
       <p className="muted">{t.accounts.restLater}</p>
-      <Refusal kind={ACCOUNTS} error={create.error} fields={asked} record={draft} />
+      <Refusal
+        kind={ACCOUNTS}
+        error={create.error}
+        fields={asked}
+        record={draft}
+        specializations={specialized.all}
+      />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.accounts.create}
@@ -214,9 +223,10 @@ function Form({
       <ArchivedTwins
         kind={ACCOUNTS}
         error={create.error}
-        onCreate={() => send("")}
+        onCreate={() => create.mutate("")}
         onCopy={(copied) => {
           start.complete({ fields: copied.copy.values, extended: copied.copy.extended });
+          specialized.complete(copied.copy);
           setCopied(copied);
         }}
         restored={adding.create}

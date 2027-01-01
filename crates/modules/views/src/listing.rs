@@ -3,15 +3,16 @@
 use std::collections::BTreeMap;
 
 use crm_kernel::culture::{Labels, Names};
-use crm_kernel::views::{self, Asked, Column, Kind, Listing};
+use crm_kernel::views::{self, Asked, Column, Kind, Listing, Page};
 use crm_kernel::{Error, Permission, Reason, Result, TenantTx};
 use crm_schemas::record_names;
+use crm_widgets::reading::{self, ReportTable, Wanted};
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::contract::{FieldType, Filter, FilterValue, Sort, View, ViewSummary};
-use crate::menu::Listed;
+use crate::menu::{Listed, Shows};
 use crate::reason;
 use crate::teller::Teller;
 
@@ -22,6 +23,13 @@ const SEARCH: &str = "search";
 const ARCHIVED: &str = "archived";
 
 const BY_NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
+const DESCENDING: Names = Names::new(
+    "décroissant",
+    "descending",
+    "descendente",
+    "absteigend",
+    "decrescente",
+);
 const ONLY_ARCHIVED: Names = Names::new(
     "Archivés",
     "Archived",
@@ -119,7 +127,11 @@ fn choose(columns: Vec<Column>, chosen: &[String]) -> Vec<Column> {
 /// What programs are told of a view.
 pub async fn describe(tx: &mut TenantTx, teller: &mut Teller, view: &Listed) -> Result<View> {
     let object = view.record.object.name;
-    let listing = listing(tx, object, view.columns.as_deref()).await?;
+    let columns = match &view.shows {
+        Shows::List { columns } => columns.as_deref(),
+        Shows::Report { key } => return describe_report(tx, teller, view, key).await,
+    };
+    let listing = listing(tx, object, columns).await?;
     tell(tx, teller, &view.summary, view.record.table.read, &listing).await
 }
 
@@ -157,6 +169,83 @@ pub async fn tell(
         actions: Vec::new(),
         batch: None,
     })
+}
+
+/// Its guard already chose its records: it has no filter.
+async fn describe_report(
+    tx: &mut TenantTx,
+    teller: &mut Teller,
+    view: &Listed,
+    key: &str,
+) -> Result<View> {
+    let ctx = tx.context().clone();
+    let first = Page {
+        limit: 1,
+        offset: 0,
+    };
+    let wanted = Wanted {
+        part: Some(first),
+        sort: None,
+    };
+    let report = reading::report(tx, &ctx, key, wanted).await?;
+    let sorts = report.sorts.iter().map(|(sort, labels)| {
+        let name = teller.words.text(labels);
+        Sort {
+            name: name_of_sort(sort),
+            label: match sort.descending {
+                true => format!("{name} ({})", DESCENDING.get(teller.words.language)),
+                false => name,
+            },
+        }
+    });
+    Ok(View {
+        summary: view.summary.clone(),
+        columns: teller.fields(&report.columns),
+        filters: Vec::new(),
+        sorts: sorts.collect(),
+        actions: Vec::new(),
+        batch: None,
+    })
+}
+
+fn name_of_sort(
+    reading::Sort {
+        information,
+        descending,
+    }: &reading::Sort,
+) -> String {
+    format!("{}{information}", if *descending { "-" } else { "" })
+}
+
+/// What a program asks of a report, checked as for any other view.
+pub async fn of_report(
+    tx: &mut TenantTx,
+    key: &str,
+    parameters: Vec<(String, String)>,
+) -> Result<(ReportTable, Page)> {
+    let mut given = once(parameters)?;
+    let page = page(given.remove("limit"), given.remove("offset"))?;
+    let sort = given.remove("sort");
+    if let Some(name) = given.keys().next() {
+        return Err(reason::unknown_filter(name, &[]));
+    }
+    let ctx = tx.context().clone();
+    let wanted = |sort| Wanted {
+        part: Some(page),
+        sort,
+    };
+    let Some(sort) = sort else {
+        return Ok((reading::report(tx, &ctx, key, wanted(None)).await?, page));
+    };
+    let asked = reading::Sort::read(&sort);
+    match reading::report(tx, &ctx, key, wanted(Some(asked))).await {
+        Err(Error::Invalid(_)) => {
+            let report = reading::report(tx, &ctx, key, wanted(None)).await?;
+            let known = report.sorts.iter().map(|(sort, _)| name_of_sort(sort));
+            Err(reason::unknown_sort(&sort, &known.collect::<Vec<_>>()))
+        }
+        report => Ok((report?, page)),
+    }
 }
 
 /// Its filters, with those that all of them have.
@@ -208,6 +297,16 @@ async fn people(tx: &mut TenantTx, read: Permission) -> Result<Vec<(Uuid, String
     .await?)
 }
 
+fn once(parameters: Vec<(String, String)>) -> Result<BTreeMap<String, String>> {
+    let mut given = BTreeMap::new();
+    for (name, value) in parameters {
+        if given.insert(name.clone(), value).is_some() {
+            return Err(reason::given_twice(&name));
+        }
+    }
+    Ok(given)
+}
+
 /// What the address of a call asks for, checked with what the view has. `read`: what it
 /// takes to see its records.
 pub async fn asked(
@@ -218,12 +317,7 @@ pub async fn asked(
     parameters: Vec<(String, String)>,
 ) -> Result<Asked> {
     let filters = with_standard(listing);
-    let mut given = BTreeMap::new();
-    for (name, value) in parameters {
-        if given.insert(name.clone(), value).is_some() {
-            return Err(reason::given_twice(&name));
-        }
-    }
+    let mut given = once(parameters)?;
     let page = page(given.remove("limit"), given.remove("offset"))?;
     let sort = given.remove("sort");
     if let Some(sort) = &sort

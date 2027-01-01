@@ -226,6 +226,13 @@ pub enum Reason {
     },
     /// Nothing changes in it until it is restored.
     ArchivedRecord,
+    /// The record does not meet its guard: nothing changes there until it does.
+    SpecializationInactive {
+        specialization: Labels,
+        guard: Option<Labels>,
+    },
+    /// A table with lines has no guard.
+    OnlyForSpecialization,
 
     /// Another record that is not archived has the same values.
     Duplicate {

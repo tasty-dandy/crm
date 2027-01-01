@@ -11,6 +11,7 @@ use crate::linked_tables::both;
 use crate::modules::{MODULES, module, refusal, why};
 use crate::objects::{close, field, id, ready, schema_of};
 use crate::removal::archived;
+use crate::specializations::breakdown;
 use crate::users::tenant;
 use crate::views::{program, read};
 use crate::workflow_actions::ready as support;
@@ -246,6 +247,17 @@ async fn a_program_reads_linked_tables_and_lists(pool: PgPool) {
     let fields = column(section(&lines, "fields"), "key");
     assert!(fields.ends_with("product quantity tags"), "{fields}");
     assert_eq!(column(section(&lines, "links"), "name"), "Opportunité");
+    assert_eq!(value(&lines, "kind")["key"], "lines");
+
+    // What only some records have: one at most, and a guard says which.
+    breakdown(&recette).await;
+    let sales = opened(&claude, &found(&claude, "", "Ventes").await).await;
+    let deal = opened(&claude, line(section(&sales, "object"), "Opportunité")).await;
+    let link = line(section(&deal, "links"), "Panne");
+    assert_eq!(link["values"]["several"], false);
+    let panne = opened(&claude, link).await;
+    assert_eq!(value(&panne, "kind")["key"], "specialization");
+    assert_eq!(value(&panne, "guard"), "hardware");
 
     let base = opened(&claude, &found(&claude, "", "Module de base").await).await;
     let sectors = line(section(&base, "list"), "Secteurs d'activité");

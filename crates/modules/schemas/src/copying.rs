@@ -1,9 +1,9 @@
 //! Making a record from another one: its values and the rows of its linked tables. Neither
 //! its history nor what it is linked to.
 
-use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
+use axum::{Extension, Router};
 use crm_kernel::culture::Labels;
 use crm_kernel::events::{Column, Part};
 use crm_kernel::http::{Json, Path};
@@ -16,8 +16,9 @@ use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::routes::Tables;
 use crate::structure::Holder;
-use crate::{Definition, Table, links, store};
+use crate::{Definition, Table, links, own, specializations, store};
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/copies/{target}/{id}", get(copy))
@@ -32,6 +33,9 @@ struct RecordCopy {
     values: Map<String, Value>,
     #[ts(type = "Record<string, unknown>")]
     extended: Map<String, Value>,
+    /// By key, those of the specializations that have some.
+    #[ts(type = "Record<string, Record<string, unknown>>")]
+    specializations: Map<String, Value>,
     /// The linked tables that have rows.
     parts: Vec<CopiedRows>,
     /// What can no longer be chosen, and is not copied.
@@ -201,6 +205,7 @@ async fn check_seen(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<
 
 async fn copy(
     State(db): State<Db>,
+    Extension(known): Tables,
     ctx: Context,
     Path((target, id)): Path<(String, Uuid)>,
 ) -> Result<Json<RecordCopy>> {
@@ -241,6 +246,19 @@ async fn copy(
     let definition = store::for_target(&mut tx, &target).await?;
     let extended = crate::values_of(&mut tx, record, id).await?;
     let extended = fitting(&mut tx, definition.as_ref(), &extended, &mut left_out).await?;
+    let mut specializations = Map::new();
+    let tables = own::tables(&mut tx, known).await?;
+    let mut tables = tables.into_iter().filter(|one| one.owner.is_none());
+    if let Some(object) = tables.find(|one| one.target == target) {
+        for one in specializations::read(&mut tx, object, id).await? {
+            let definition = store::for_target(&mut tx, &one.table).await?;
+            let values =
+                fitting(&mut tx, definition.as_ref(), &one.extended, &mut left_out).await?;
+            if !values.is_empty() {
+                specializations.insert(one.key, Value::Object(values));
+            }
+        }
+    }
     let parts = rows(&mut tx, record, id, &[], &mut left_out)
         .await?
         .into_iter();
@@ -259,6 +277,7 @@ async fn copy(
     Ok(Json(RecordCopy {
         values,
         extended,
+        specializations,
         parts,
         left_out: told,
     }))

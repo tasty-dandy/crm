@@ -16,7 +16,7 @@ use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::views::{self, Column, Lines, Page};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, timezone};
 use crm_schemas::Personal;
-use crm_widgets::reading;
+use crm_widgets::reading::{self, Sort, Wanted};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json as Sql;
 use ts_rs::TS;
@@ -127,6 +127,7 @@ enum From {
         screen: String,
         key: String,
         record: Option<Uuid>,
+        sort: Option<String>,
         program: Program,
     },
 }
@@ -176,14 +177,20 @@ impl From {
                 screen,
                 key,
                 record,
+                sort,
                 program,
             } => {
                 let screens = tx.screens().await?;
                 let screen = screens.iter().find(|one| one.screen.key == *screen);
                 let screen = screen.ok_or(Error::NotFound)?;
                 let labels = reading::listed(tx, screen, key).await?;
-                let (components, page) = (program.components, Some(page));
-                let table = reading::table(tx, ctx, components, screen, key, *record, page).await?;
+                let components = program.components;
+                let wanted = Wanted {
+                    part: Some(page),
+                    sort: sort.as_deref().map(Sort::read),
+                };
+                let table =
+                    reading::table(tx, ctx, components, screen, key, *record, wanted).await?;
                 let table = table.ok_or(Error::NotFound)?;
                 Ok(Found {
                     labels,
@@ -326,6 +333,8 @@ async fn export_list(
 struct Shown {
     /// The one of the page, if it shows one.
     record: Option<Uuid>,
+    /// When it is not in its usual order: see [`Sort::read`].
+    sort: Option<String>,
 }
 
 async fn offer_widget(
@@ -334,12 +343,13 @@ async fn offer_widget(
     ctx: Context,
     headers: HeaderMap,
     Path((screen, key)): Path<(String, String)>,
-    Query(Shown { record }): Query<Shown>,
+    Query(Shown { record, sort }): Query<Shown>,
 ) -> Result<Json<Export>> {
     let from = From::Widget {
         screen,
         key,
         record,
+        sort,
         program,
     };
     offer(&db, &ctx, &headers, from).await
@@ -351,13 +361,14 @@ async fn export_widget(
     ctx: Context,
     headers: HeaderMap,
     Path((screen, key)): Path<(String, String)>,
-    Query(Shown { record }): Query<Shown>,
+    Query(Shown { record, sort }): Query<Shown>,
     Json(input): Json<ExportInput>,
 ) -> Result<Response> {
     let from = From::Widget {
         screen,
         key,
         record,
+        sort,
         program,
     };
     export(&db, &ctx, &headers, from, input).await

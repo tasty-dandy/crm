@@ -392,6 +392,9 @@ export const reasons: ReasonTexts = {
       : `The key “${key}” is reserved for the CRM. Change the name in English.`,
   table_exists: ({ name }) => `A table of this object is already called “${name}”: choose another name.`,
   archived_record: "This record is archived: restore it to change it.",
+  specialization_inactive: ({ specialization, guard }) =>
+    `“${named(specialization)}” does not apply to this record${guard ? `: it does not meet “${named(guard)}”` : ""}. Its information can no longer be changed.`,
+  only_for_specialization: "Only a specialization can have a guard.",
   duplicate: ({ fields, record }) =>
     `Another record already has the same ${fields.length === 1 ? "value" : "values"} in ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
   archived_twins: () => "An archived record already has these values.",
@@ -482,6 +485,7 @@ export const reasons: ReasonTexts = {
   path_too_long: ({ max }) => `${number(max)} relations at most.`,
   path_leads_elsewhere: "This path does not lead to the object of the widget.",
   single_record_needed: "This widget shows a single record, and this path can give several.",
+  report_is_table: "This page only takes reports: “Table” widgets.",
   too_many_section_levels: ({ max }) => `${number(max)} levels of sections at most.`,
   section_inside_itself: ({ key }) => `The section “${key}” cannot be inside itself.`,
   element_twice: ({ key }) => `The key “${key}” is used twice on this page.`,

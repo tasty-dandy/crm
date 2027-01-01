@@ -98,11 +98,19 @@ async fn object_with(tx: &mut TenantTx, table: &str) -> Result<Option<&'static O
 /// What a program can do so far. The rest is told all the same, as it is on the screen.
 fn is_built(action: ModuleAction) -> bool {
     use ModuleAction::{
-        AddDuplicateRule, AddField, AddLinkedTable, AddList, AddTable, AddValues, Update,
+        AddDuplicateRule, AddField, AddLinkedTable, AddList, AddSpecialization, AddTable,
+        AddValues, Update,
     };
     !matches!(
         action,
-        Update | AddTable | AddLinkedTable | AddDuplicateRule | AddList | AddField | AddValues
+        Update
+            | AddTable
+            | AddLinkedTable
+            | AddSpecialization
+            | AddDuplicateRule
+            | AddList
+            | AddField
+            | AddValues
     )
 }
 

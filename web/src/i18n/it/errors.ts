@@ -390,6 +390,9 @@ export const reasons: ReasonTexts = {
       : `La chiave «${key}» è riservata al CRM. Cambi il nome in inglese.`,
   table_exists: ({ name }) => `Una tabella di questo oggetto si chiama già «${name}»: scelga un altro nome.`,
   archived_record: "Questa scheda è archiviata: la ripristini per modificarla.",
+  specialization_inactive: ({ specialization, guard }) =>
+    `«${named(specialization)}» non si applica a questa scheda${guard ? `: non soddisfa «${named(guard)}»` : ""}. Le sue informazioni non si possono più modificare.`,
+  only_for_specialization: "Solo una specializzazione può avere un guard.",
   duplicate: ({ fields, record }) =>
     `Un'altra scheda ha già ${fields.length === 1 ? "lo stesso valore" : "gli stessi valori"} in ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
   archived_twins: () => "Una scheda archiviata ha già questi valori.",
@@ -479,6 +482,7 @@ export const reasons: ReasonTexts = {
   path_too_long: ({ max }) => `Al massimo ${number(max)} relazioni.`,
   path_leads_elsewhere: "Questo percorso non porta all'oggetto del widget.",
   single_record_needed: "Questo widget mostra una sola scheda, e questo percorso può darne più di una.",
+  report_is_table: "Questa pagina riceve solo report: widget «Tabella».",
   too_many_section_levels: ({ max }) => `Al massimo ${number(max)} livelli di sezioni.`,
   section_inside_itself: ({ key }) => `La sezione «${key}» non può stare dentro sé stessa.`,
   element_twice: ({ key }) => `La chiave «${key}» è usata due volte in questa pagina.`,

@@ -71,9 +71,21 @@ pub struct PartTable {
 pub enum PartLook {
     /// A table of its own, with the name of several of its rows.
     Table(Names),
+    /// The same with one row at most for each record: what only some of them have.
+    Specialization(Names),
     /// A link: the column `to` leads to another object, and there can be any
     /// number on each side.
     Relation { to: &'static str, names: Names },
+}
+
+impl PartLook {
+    pub const fn names(self) -> Names {
+        match self {
+            Self::Table(names) | Self::Specialization(names) | Self::Relation { names, .. } => {
+                names
+            }
+        }
+    }
 }
 
 /// A column of a table, and what it holds.
@@ -238,7 +250,7 @@ pub struct FieldView {
     pub target: Option<Names>,
 }
 
-#[derive(Clone, Copy, Serialize, TS)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
 pub enum LinkKind {
@@ -246,6 +258,8 @@ pub enum LinkKind {
     Column,
     /// Each row belongs to one of the other table.
     Part,
+    /// The same, and there is one at most.
+    Specialization,
     /// Any number on both sides. The table with the same key has what it holds.
     Relation,
 }
@@ -357,7 +371,10 @@ pub fn supplied(record: &RecordType) -> Vec<Supplied> {
     for described in table.parts {
         let mut parts = object.parts.iter();
         if let Some(part) = parts.find(|part| part.field == described.field) {
-            if matches!(described.look, PartLook::Table(_)) {
+            if matches!(
+                described.look,
+                PartLook::Table(_) | PartLook::Specialization(_)
+            ) {
                 all.push(plain(part.table, part.owner));
             }
             all.extend(of(part.table, described.fields));
@@ -470,8 +487,9 @@ impl View {
             fields: Vec::new(),
             ..one.clone()
         };
-        let names = match described.look {
-            PartLook::Table(names) => names,
+        let (names, link) = match described.look {
+            PartLook::Table(names) => (names, LinkKind::Part),
+            PartLook::Specialization(names) => (names, LinkKind::Specialization),
             PartLook::Relation { to: column, names } => {
                 let other = link_of(part.links, column).and_then(|name| catalogue.object(name));
                 let fields = self.fields(
@@ -500,7 +518,7 @@ impl View {
         };
         self.links.push(LinkView {
             key: format!("{}.{}", part.table, part.owner),
-            kind: LinkKind::Part,
+            kind: link,
             from: part.table,
             to: one.key,
             field: Some(part.owner),
