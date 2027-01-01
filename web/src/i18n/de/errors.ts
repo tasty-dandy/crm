@@ -35,6 +35,7 @@ export const permissions: PermissionTexts = {
   "schemas.create_modules": "Module anlegen",
   "guards.write": "Guards anlegen und ändern",
   "views.export": "in eine Tabellenkalkulation exportieren",
+  "relations.write": "Beziehungstypen hinzufügen und ändern",
   "workflows.force": "einen Schritt eines Workflows erzwingen",
   "presets.write": "Presets anlegen und ändern",
   "accounts.read": "Firmen ansehen",
@@ -57,6 +58,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Diese Rolle kann in einer Testumgebung auch ein Änderungspaket öffnen und schließen. In die Produktion übernimmt es weiterhin der Administrator.",
   "views.export":
     "Damit lässt sich in einer Excel-Datei mitnehmen, was Listen und Tabellen zeigen. Für eine Datei gilt keine Berechtigung mehr.",
+  "relations.write":
+    "Auch in der Produktion, sofort und ohne Version. Um zwei Einträge zu verbinden, genügt das Recht, den Eintrag zu ändern.",
   "workflows.force":
     "Die Person bringt einen Eintrag zum nächsten Schritt, ohne dass die Bedingung erfüllt ist, und gibt einen Grund an. Ist der Button bestimmten Rollen vorbehalten, braucht sie eine davon.",
   "api.connect_agent":
@@ -600,6 +603,24 @@ export const reasons: ReasonTexts = {
   exit_returns: "Das führt endlos wieder zurück. Wählen Sie ein Kästchen, das nicht zurückführt.",
   box_done_after: ({ rank }) => `Dieser Wert kommt aus Kästchen ${rank}, das immer nach diesem ausgeführt wird.`,
 
+  relation_type_exists: ({ name }) => `Dieses Modul hat zwischen diesen Objekten schon einen Beziehungstyp „${name}“.`,
+  relation_type_used: "Einträge sind oder waren mit diesem Typ verbunden. Archivieren Sie ihn stattdessen.",
+  relation_objects_fixed: "Einträge sind oder waren mit diesem Typ verbunden: Seine Objekte ändern sich nicht mehr.",
+  relation_type_archived: "Dieser Beziehungstyp ist archiviert: Es kommen keine mehr hinzu.",
+  several_relations: ({ count }) =>
+    `Nicht möglich: ${plural(count, "Eintrag hat", "Einträge haben")} mehrere.`,
+  relation_out_of_reach: ({ module }) =>
+    `Dieser Beziehungstyp nutzt ein Objekt des Moduls „${module}“, das sein Modul unter „Benötigt“ nicht angekreuzt hat.`,
+  relation_guard_missing: ({ name }) =>
+    `Der Beziehungstyp „${named(name)}“ nutzt einen Guard, den es nicht gibt.`,
+  middle_not_own: "Nur ein Objekt eines Moduls kann in der Mitte sein.",
+  nothing_in_the_middle: "Dieser Beziehungstyp hat kein Objekt in der Mitte.",
+  relation_off_guard: ({ guard }) => `Dieser Eintrag erfüllt „${named(guard)}“ nicht.`,
+  already_related: "Dieser Eintrag hat schon die einzige Beziehung dieses Typs, die er haben kann.",
+  other_already_related: "Der andere Eintrag hat schon die einzige Beziehung dieses Typs, die er haben kann.",
+  same_relation: "Diese beiden Einträge sind schon so verbunden.",
+  related_to_itself: "Ein Eintrag wird nicht mit sich selbst verbunden.",
+  related_record_archived: "Einer der beiden Einträge ist archiviert: Die Beziehung ändert sich nicht mehr.",
   workflow_key_taken: ({ key, name }) =>
     `Der Schlüssel „${key}“ gehört bereits zum Workflow „${named(name)}“ dieses Moduls.`,
   workflow_exists: ({ name }) => `Dieses Modul hat schon einen Workflow „${name}“.`,

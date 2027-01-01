@@ -220,6 +220,7 @@ async fn access_requires_a_live_token(pool: PgPool) {
                 "webhooks",
                 "agenda",
                 "workflows",
+                "relations",
                 "records",
                 "linked",
                 "transactions",

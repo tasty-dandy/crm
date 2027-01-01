@@ -27,6 +27,7 @@ crm-transactions = { path = "crates/modules/transactions" }
 crm-views = { path = "crates/modules/views" }
 crm-webhooks = { path = "crates/modules/webhooks" }
 crm-widgets = { path = "crates/modules/widgets" }
+crm-relations = { path = "crates/modules/relations" }
 crm-workflows = { path = "crates/modules/workflows" }
 anyhow = "1"
 argon2 = "0.6"

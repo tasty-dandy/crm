@@ -303,6 +303,7 @@ async fn a_screen_that_nobody_arranged_stays_as_it_was(pool: PgPool) {
         .collect();
     let wide = [
         "workflows.account",
+        "relations.account",
         "contacts.contacts",
         "accounts.properties",
         "accounts.addresses",

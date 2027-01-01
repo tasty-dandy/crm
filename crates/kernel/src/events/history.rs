@@ -70,21 +70,34 @@ pub async fn history_page(
     page: Page,
 ) -> Result<(Vec<Event>, i64)> {
     let query = format!("SELECT count(*) FROM kernel.events e WHERE {ABOUT}");
+    let hidden = hidden(tx, entity_id).await?;
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
         .bind(entity_id)
         .bind(super::about(entity_id))
         .bind(followers(tx))
+        .bind(&hidden)
         .fetch_one(tx.conn())
         .await?;
     let events = read(tx, entity_id, None, page.limit, page.offset).await?;
     Ok((events, total))
 }
 
+/// What follows the record and is also about another one, that whoever reads it does not see.
+async fn hidden(tx: &mut TenantTx, record: Uuid) -> Result<Vec<Uuid>> {
+    let settings = tx.settings();
+    let mut all = Vec::new();
+    for module in settings.modules() {
+        all.extend(module.hidden_followers(tx, record).await?);
+    }
+    Ok(all)
+}
+
 /// The events of a record, and those of what follows it.
 const ABOUT: &str = "e.id IN (SELECT id FROM kernel.events WHERE entity_id = $1
                         UNION ALL
                         SELECT id FROM kernel.events
-                        WHERE related <> '[]' AND related @> $2 AND object_type = ANY ($3))";
+                        WHERE related <> '[]' AND related @> $2 AND object_type = ANY ($3)
+                            AND entity_id <> ALL ($4))";
 
 fn followers(tx: &TenantTx) -> Vec<&'static str> {
     let settings = tx.settings();
@@ -109,13 +122,15 @@ async fn read(
              LEFT JOIN kernel.members u ON e.actor = 'user:' || u.user_id
              LEFT JOIN kernel.connections c ON c.id = e.connection_id
              LEFT JOIN kernel.members o ON e.root_actor = 'user:' || o.user_id
-         WHERE {ABOUT} AND ($4::bigint IS NULL OR e.id < $4)
-         ORDER BY e.id DESC LIMIT $5 OFFSET $6"
+         WHERE {ABOUT} AND ($5::bigint IS NULL OR e.id < $5)
+         ORDER BY e.id DESC LIMIT $6 OFFSET $7"
     );
+    let hidden = hidden(tx, entity_id).await?;
     let mut events: Vec<Event> = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(entity_id)
         .bind(super::about(entity_id))
         .bind(followers(tx))
+        .bind(hidden)
         .bind(before)
         .bind(limit)
         .bind(offset)

@@ -35,6 +35,7 @@ export const permissions: PermissionTexts = {
   "schemas.create_modules": "crear módulos",
   "guards.write": "crear y modificar los guards",
   "views.export": "exportar a una hoja de cálculo",
+  "relations.write": "añadir y modificar los tipos de relación",
   "workflows.force": "forzar una etapa de un workflow",
   "presets.write": "crear y modificar los presets",
   "accounts.read": "ver las cuentas",
@@ -57,6 +58,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "También puede abrir y cerrar un lote en un entorno de prueba. Aplicar en producción sigue siendo cosa del administrador.",
   "views.export":
     "Puede llevarse en un archivo Excel lo que le muestran las listas y las tablas. Un archivo ya no sigue ningún derecho.",
+  "relations.write":
+    "También en producción, de inmediato y sin versión. Relacionar dos fichas solo requiere el permiso de modificar la ficha.",
   "workflows.force":
     "Hace pasar una ficha a la etapa siguiente sin que se cumpla la condición, indicando un motivo. Si el botón está reservado a ciertos roles, necesita uno de ellos.",
   "api.connect_agent":
@@ -597,6 +600,24 @@ export const reasons: ReasonTexts = {
   exit_returns: "Esto vuelve atrás sin fin. Elija una casilla que no regrese.",
   box_done_after: ({ rank }) => `Este valor viene de la casilla ${rank}, que siempre se hace después de esta.`,
 
+  relation_type_exists: ({ name }) => `Este módulo ya tiene un tipo de relación «${name}» entre estos objetos.`,
+  relation_type_used: "Hay fichas relacionadas con este tipo, o las hubo. Archívelo en su lugar.",
+  relation_objects_fixed: "Hay fichas relacionadas con este tipo, o las hubo: sus objetos ya no cambian.",
+  relation_type_archived: "Este tipo de relación está archivado: ya no se añaden más.",
+  several_relations: ({ count }) =>
+    `Imposible: ${plural(count, "ficha tiene", "fichas tienen")} varias.`,
+  relation_out_of_reach: ({ module }) =>
+    `Este tipo de relación utiliza un objeto del módulo «${module}», que su módulo no ha marcado en «Necesita».`,
+  relation_guard_missing: ({ name }) =>
+    `El tipo de relación «${named(name)}» utiliza un guard que no existe.`,
+  middle_not_own: "Solo un objeto de un módulo puede estar en medio.",
+  nothing_in_the_middle: "Este tipo de relación no tiene objeto intermedio.",
+  relation_off_guard: ({ guard }) => `Esta ficha no cumple «${named(guard)}».`,
+  already_related: "Esta ficha ya tiene la única relación posible de este tipo.",
+  other_already_related: "La otra ficha ya tiene la única relación posible de este tipo.",
+  same_relation: "Estas dos fichas ya están relacionadas así.",
+  related_to_itself: "Una ficha no se relaciona consigo misma.",
+  related_record_archived: "Una de las dos fichas está archivada: la relación ya no cambia.",
   workflow_key_taken: ({ key, name }) =>
     `La clave «${key}» ya es la del workflow «${named(name)}» de este módulo.`,
   workflow_exists: ({ name }) => `Este módulo ya tiene un workflow «${name}».`,

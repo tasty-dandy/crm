@@ -182,7 +182,18 @@ impl Settings {
         let all = profiles::removals(before, after)
             .into_iter()
             .chain(modules.flat_map(|module| module.removals(before, after)));
-        together(all)
+        let mut all = together(all);
+        for removal in &mut all {
+            let Some(whole) = &removal.whole else {
+                continue;
+            };
+            let modules = self.modules().iter();
+            for (table, query) in modules.flat_map(|module| module.lost_with(before, whole)) {
+                removal.tables.push(table);
+                removal.used.push(query);
+            }
+        }
+        all
     }
 }
 

@@ -39,6 +39,7 @@ pub fn modules() -> Vec<Box<dyn Module>> {
         }),
         Box::new(crm_agenda::Agenda),
         Box::new(crm_workflows::Workflows),
+        Box::new(crm_relations::Relations),
         Box::new(crm_records::Records),
         Box::new(crm_linked::Linked { tables: TABLES }),
         Box::new(crm_transactions::Transactions { tables: TABLES }),

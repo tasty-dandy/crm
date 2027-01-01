@@ -35,6 +35,7 @@ export const permissions: PermissionTexts = {
   "schemas.create_modules": "creare moduli",
   "guards.write": "creare e modificare i guard",
   "views.export": "esportare in un foglio di calcolo",
+  "relations.write": "aggiungere e modificare i tipi di relazione",
   "workflows.force": "forzare una fase di un workflow",
   "presets.write": "creare e modificare i preset",
   "accounts.read": "vedere le aziende",
@@ -57,6 +58,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Può anche aprire e chiudere un lotto in un ambiente di prova. Applicare in produzione resta compito dell'amministratore.",
   "views.export":
     "Può portare via in un file Excel ciò che gli elenchi e le tabelle mostrano. Un file non segue più alcun diritto.",
+  "relations.write":
+    "Anche in produzione, subito e senza versione. Per collegare due schede basta il permesso di modificare la scheda.",
   "workflows.force":
     "Fa passare una scheda alla fase successiva senza che la condizione sia soddisfatta, indicando un motivo. Se il pulsante è riservato ad alcuni ruoli, gliene serve uno.",
   "api.connect_agent":
@@ -594,6 +597,24 @@ export const reasons: ReasonTexts = {
   exit_returns: "Così si torna indietro senza fine. Scelga una casella che non vi ritorna.",
   box_done_after: ({ rank }) => `Questo valore viene dalla casella ${rank}, che si fa sempre dopo questa.`,
 
+  relation_type_exists: ({ name }) => `Questo modulo ha già un tipo di relazione «${name}» tra questi oggetti.`,
+  relation_type_used: "Ci sono schede collegate con questo tipo, o ce ne sono state. Lo archivi, invece.",
+  relation_objects_fixed: "Ci sono schede collegate con questo tipo, o ce ne sono state: i suoi oggetti non cambiano più.",
+  relation_type_archived: "Questo tipo di relazione è archiviato: non se ne aggiungono più.",
+  several_relations: ({ count }) =>
+    `Impossibile: ${plural(count, "scheda ne ha", "schede ne hanno")} diverse.`,
+  relation_out_of_reach: ({ module }) =>
+    `Questo tipo di relazione usa un oggetto del modulo «${module}», che il suo modulo non ha spuntato in «Ha bisogno di».`,
+  relation_guard_missing: ({ name }) =>
+    `Il tipo di relazione «${named(name)}» usa un guard che non esiste.`,
+  middle_not_own: "Solo un oggetto di un modulo può stare al centro.",
+  nothing_in_the_middle: "Questo tipo di relazione non ha un oggetto al centro.",
+  relation_off_guard: ({ guard }) => `Questa scheda non soddisfa «${named(guard)}».`,
+  already_related: "Questa scheda ha già l'unica relazione possibile di questo tipo.",
+  other_already_related: "L'altra scheda ha già l'unica relazione possibile di questo tipo.",
+  same_relation: "Queste due schede sono già collegate così.",
+  related_to_itself: "Una scheda non si collega a sé stessa.",
+  related_record_archived: "Una delle due schede è archiviata: la relazione non cambia più.",
   workflow_key_taken: ({ key, name }) =>
     `La chiave «${key}» è già quella del workflow «${named(name)}» di questo modulo.`,
   workflow_exists: ({ name }) => `Questo modulo ha già un workflow «${name}».`,

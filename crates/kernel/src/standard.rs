@@ -25,8 +25,9 @@ pub struct Follower {
     pub object: &'static str,
     /// Full name of the table.
     pub table: &'static str,
-    /// The columns with the type of the record, and its id.
-    pub to: (&'static str, &'static str),
+    /// The columns with the type of the record, and its id: several for what follows
+    /// more than one.
+    pub to: &'static [(&'static str, &'static str)],
 }
 
 enum Standard {
@@ -187,7 +188,7 @@ impl Table {
                 }
             }
             Standard::Follower(Follower { to, .. }) => {
-                for column in [to.0, to.1] {
+                for column in to.iter().flat_map(|to| [to.0, to.1]) {
                     if !has(&self.required, column) {
                         return Err(RegistryError::Substandard {
                             table,

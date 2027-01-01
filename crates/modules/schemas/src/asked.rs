@@ -432,6 +432,26 @@ pub fn names(languages: &[Language], new: bool) -> Vec<Parameter> {
     all
 }
 
+/// Another text that it has in each language, such as its name the other way around.
+pub fn texts(key: &str, names: impl Into<Labels>, languages: &[Language]) -> Vec<Parameter> {
+    let names = names.into();
+    let text = |(index, language): (usize, &Language)| {
+        let key = format!("{key}.{}", language.code());
+        if index == 0 {
+            return Parameter::new(key, names.clone(), GENERAL, ParameterKind::Text).required();
+        }
+        let names = Labels::in_each(|read| {
+            let language = capital(language.names().get(read));
+            format!(
+                "{language}, {}",
+                uncapital(names.get(read).unwrap_or_default())
+            )
+        });
+        Parameter::new(key, names, TRANSLATIONS, ParameterKind::Text)
+    };
+    languages.iter().enumerate().map(text).collect()
+}
+
 /// Those of several of them, each in the group of the name that it goes with.
 fn with_plurals(names: Vec<Parameter>, languages: &[Language]) -> Vec<Parameter> {
     let plural = |index: usize, language: Language| {

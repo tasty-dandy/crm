@@ -29,6 +29,7 @@ pub enum Group {
 pub enum Kind {
     Object,
     LinkedTable,
+    RelationType,
     List,
     Page,
     Widget,
@@ -78,7 +79,7 @@ pub static GROUPS: [Choice; 4] = [
 ];
 
 /// The same order as [`Kind::ALL`].
-pub static KINDS: [Choice; 16] = [
+pub static KINDS: [Choice; 17] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -91,6 +92,16 @@ pub static KINDS: [Choice; 16] = [
             "Tabla vinculada",
             "Verknüpfte Tabelle",
             "Tabella collegata",
+        ),
+    },
+    Choice {
+        key: "relation_type",
+        names: Names::new(
+            "Type de liaison",
+            "Type of relation",
+            "Tipo de relación",
+            "Beziehungstyp",
+            "Tipo di relazione",
         ),
     },
     Choice {
@@ -197,9 +208,10 @@ impl Group {
 }
 
 impl Kind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Object,
         Self::LinkedTable,
+        Self::RelationType,
         Self::List,
         Self::Page,
         Self::Widget,
@@ -235,6 +247,13 @@ impl Kind {
                 "Tablas vinculadas",
                 "Verknüpfte Tabellen",
                 "Tabelle collegate",
+            ),
+            Self::RelationType => Names::new(
+                "Types de liaison",
+                "Types of relation",
+                "Tipos de relación",
+                "Beziehungstypen",
+                "Tipi di relazione",
             ),
             Self::List => Names::new(
                 "Listes de valeurs",
@@ -297,7 +316,7 @@ impl Kind {
 
     pub fn group(self) -> Group {
         match self {
-            Self::Object | Self::LinkedTable | Self::List => Group::Data,
+            Self::Object | Self::LinkedTable | Self::RelationType | Self::List => Group::Data,
             Self::Page | Self::Widget | Self::Form => Group::Screens,
             Self::Transaction
             | Self::Contract

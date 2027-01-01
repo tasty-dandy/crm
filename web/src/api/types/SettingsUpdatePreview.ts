@@ -14,7 +14,11 @@ export type SettingsUpdatePreview = {
 /**
  * The version that the production has.
  */
-from: SettingsVersion | null, to: SettingsVersion, changes: Array<PlannedChange>, 
+from: SettingsVersion | null, to: SettingsVersion, 
+/**
+ * Why it cannot be put there, with what the production changed by itself.
+ */
+refused: Record<string, unknown> | null, changes: Array<PlannedChange>, 
 /**
  * The code that is accepted by asking for the version.
  */

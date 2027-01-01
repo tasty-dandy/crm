@@ -17,8 +17,9 @@ const WIDGETS: &str = "/widgets";
 const ITS_DEALS: &str = "m_sales:deal.buyer";
 
 /// What the program shows, in the order that the page had before it was arranged.
-const WIDE: [&str; 5] = [
+const WIDE: [&str; 6] = [
     "workflows.contact",
+    "relations.contact",
     "contacts.reaches",
     "contacts.accounts",
     "contacts.properties",
@@ -154,6 +155,7 @@ async fn everything_moves_goes_and_comes_back(pool: PgPool) {
         "contacts.accounts",
         "contacts.reaches",
         "companies",
+        "relations.contact",
         "workflows.contact",
     ];
     // Every contact is shown that way.
@@ -230,6 +232,7 @@ async fn each_sees_and_changes_what_they_may(pool: PgPool) {
             [
                 "contacts.reaches",
                 "workflows.contact",
+                "relations.contact",
                 "contacts.properties",
                 "contacts.owner",
                 "contacts.history"
@@ -310,6 +313,7 @@ async fn it_goes_wherever_the_settings_go(pool: PgPool) {
         "contacts.history",
         "open_deals",
         "workflows.contact",
+        "relations.contact",
         "contacts.reaches",
         "contacts.accounts",
         "contacts.properties",

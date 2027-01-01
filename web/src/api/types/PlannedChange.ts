@@ -28,7 +28,11 @@ duplicates: Duplicates | null,
  * What comes back to the production, for a module or an object that was
  * archived.
  */
-back: Array<HeldRows>, action: SettingAction, 
+back: Array<HeldRows>, 
+/**
+ * It takes the place of what the production added by itself under the same name.
+ */
+replaces: boolean, action: SettingAction, 
 /**
  * Type of the object, or of the one that it belongs to: `schema` for a
  * property.

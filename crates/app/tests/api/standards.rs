@@ -270,7 +270,7 @@ async fn what_follows_a_record_tells_which_one(pool: PgPool) {
             followers: &[Follower {
                 object: "visit",
                 table: "sites.visits",
-                to: ("object", "record_id"),
+                to: &[("object", "record_id")],
             }],
             migrations: Box::leak(Box::new([Migration { version: 1, sql }])),
         };
