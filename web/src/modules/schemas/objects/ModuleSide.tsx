@@ -9,6 +9,7 @@ import { ItsEvents } from "../../events/ItsEvents.tsx";
 import { useGuards } from "../../guards/queries.ts";
 import { usePresets } from "../../presets/queries.ts";
 import { ItsServices } from "../../services/ItsServices.tsx";
+import { ItsTransactions } from "../../transactions/ItsTransactions.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
 import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
 import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
@@ -78,6 +79,7 @@ export function ModuleSide({ structure, modules, module, archived, object, curre
           <Group title={t.objects.groups.automation}>
             {own !== null && (
               <>
+                <ItsTransactions module={own} />
                 <ItsServices module={own} />
                 <ItsWorkflows module={own} />
                 <ItsAutomations module={own} />

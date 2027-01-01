@@ -85,6 +85,7 @@ function thing(use: ModuleUse): string {
   if ("fill" in use) return `la compilazione di «${named(use.fill)}»`;
   if ("workflow" in use) return `il workflow «${named(use.workflow)}»`;
   if ("automation" in use) return `l'automatismo «${named(use.automation)}»`;
+  if ("transaction" in use) return `la transazione «${named(use.transaction)}»`;
   if ("date_rule" in use) return `la data «${named(use.date_rule)}» di un evento`;
   return `il widget «${named(use.widget)}»`;
 }
@@ -602,6 +603,17 @@ export const reasons: ReasonTexts = {
   contract_not_read: "Legga prima il contratto di questo indirizzo.",
   contract_name_taken: "Un contratto con questo nome è già in «Contratti in entrata».",
   contract_used: ({ used_by }) => `Questo contratto è usato da ${uses(used_by)}.`,
+  webhook_method_used: ({ method, used_by }) => `Il metodo ${method} è usato da ${uses(used_by)}. Lo tolga prima da lì.`,
+  transaction_exists: ({ module }) => `Questo metodo ha già una transazione${module ? `, nel modulo «${named(module)}»` : ""}.`,
+  transaction_changed: ({ by }) => `${by ?? "Qualcuno"} ha appena modificato questa transazione. Ricarichi la pagina.`,
+  transaction_method: "Nessun servizio espone questo metodo.",
+  transaction_without_step: "Aggiunga almeno una fase.",
+  transaction_too_long: ({ max }) => `Troppe fasi: ${number(max)} al massimo.`,
+  transaction_table: "Scelga una tabella di questo modulo.",
+  transaction_parent: ({ object }) => `Prima serve una fase che salvi la scheda «${named(object)}».`,
+  transaction_key: "Questo campo non può fare da chiave. Scelga un campo con un solo valore, che esista ancora.",
+  transaction_script: ({ line, column }) => `Script errato${line === null ? "" : `: errore alla riga ${number(line)}${column === null ? "" : `, colonna ${number(column)}`}`}.`,
+  transaction_reads: ({ name }) => `Lo script legge «${name}», che qui non esiste. Può leggere event e le fasi precedenti.`,
   webhook_service_used: ({ used_by }) => `Questo servizio è usato da ${uses(used_by)}. Lo tolga prima da lì.`,
   webhook_service_changed: "Qualcuno ha appena cambiato questo servizio. Ricarichi la pagina.",
   sender_format: ({ max }) =>

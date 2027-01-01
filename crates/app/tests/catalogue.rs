@@ -29,9 +29,12 @@ fn write_the_catalogue_for_the_screens() {
          import type {{ Culture }} from \"./Culture\";\n\n\
          export const CULTURES: Culture[] = {};\n\n\
          export const PERMISSIONS = {} as const;\n\n\
+         /** What the CRM adds to each message received. */\n\
+         export const MESSAGE_FIELDS: string[] = {};\n\n\
          export const TABLES = {};\n",
         serde_json::to_string(&crm_kernel::culture::Culture::ALL).unwrap(),
         serde_json::to_string_pretty(&permissions).unwrap(),
+        serde_json::to_string(&crm_kernel::events::MESSAGE_FIELDS).unwrap(),
         serde_json::to_string_pretty(&tables).unwrap(),
     );
     let path = PathBuf::from(std::env::var("TS_RS_EXPORT_DIR").unwrap());

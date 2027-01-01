@@ -1,0 +1,256 @@
+/** What a module does with an order that another program sends: from its settings to its records. */
+import { createHmac } from "node:crypto";
+import { expect as base, type Page, test } from "@playwright/test";
+import { startGit } from "./git.ts";
+import { copiesOn } from "./norelia.ts";
+import { startEmpty } from "./server.ts";
+
+const ADDRESS = "127.0.0.1:3158";
+const HOME = `http://${ADDRESS}`;
+const SECRET = "un secret que seule la boutique connaît";
+const expect = base.configure({ timeout: 15_000 });
+
+const SHOP = `openapi: 3.1.0
+info: { title: Boutique, version: "4" }
+webhooks:
+  commande.creee:
+    post:
+      description: Envoie la commande avec toutes ses lignes.
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Commande" } } } }
+components:
+  schemas:
+    Commande:
+      type: object
+      required: [numero, date]
+      properties:
+        numero: { type: string }
+        date: { type: string, format: date }
+        lignes: { type: array, items: { $ref: "#/components/schemas/Ligne" } }
+    Ligne:
+      type: object
+      required: [article]
+      properties:
+        article: { type: string }
+        quantite: { type: number }
+`;
+const order = (numero: string, lignes: [string, number][]) => ({
+  _type: "commande.creee",
+  numero,
+  date: "2026-12-30",
+  lignes: lignes.map(([article, quantite]) => ({ article, quantite })),
+});
+
+const ORDER_SCRIPT = `{
+  "name": "Commande " + $.event.numero,
+  "number": $.event.numero,
+  "day": $.event.date
+}`;
+const LINES_SCRIPT = `[
+  {
+    "$source": $.event.lignes,
+    "article": $.article,
+    "quantity": $.quantite
+  }
+]`;
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const script = (page: Page, rank: number) => page.getByRole("textbox", { name: `Script de l'étape ${rank}` });
+async function write(page: Page, rank: number, text: string) {
+  await script(page, rank).fill(text);
+  await page.keyboard.press("Escape");
+}
+
+/** The list takes no answer just after it opens: someone may still be typing. */
+async function accept(page: Page) {
+  await page.waitForTimeout(150);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+}
+
+/** The pictures of the finished screens, when someone wants them. */
+const folder = process.env["SHOTS"];
+test.use({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: folder ? 2 : 1, actionTimeout: 20_000 });
+async function shot(page: Page, name: string) {
+  if (folder) await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
+}
+
+test.describe("a module saves what another program sends", () => {
+  let stop: () => void;
+  let git: Awaited<ReturnType<typeof startGit>>;
+  test.beforeAll(async () => {
+    git = await startGit();
+    stop = await startEmpty("transactions", ADDRESS, {
+      CRM_PUBLIC_URL: HOME,
+      CRM_SECRET_KEY: "ab".repeat(32),
+      CRM_OIDC_ALLOW_PRIVATE_NETWORK: "true",
+    });
+  });
+  test.afterAll(() => {
+    stop();
+    git.stop();
+  });
+  const { norelia, member, pageOf } = copiesOn(HOME, () => git);
+  type Norelia = Awaited<ReturnType<typeof norelia>>;
+
+  /** Orders with their lines, and a shop that sends some. */
+  async function ready({ claire, copy }: Norelia): Promise<string> {
+    const ask = <T>(method: string, path: string, body?: unknown) => claire<T>(copy.id, method, path, body);
+    await ask("POST", "/environments/batch");
+    const module = { key: "sales", labels: { fr: "Ventes" }, descriptions: {}, needs: [] };
+    await ask("POST", "/schemas/modules", module);
+    const made = { key: "order", labels: { fr: "Commande" }, plurals: { fr: "Commandes" } };
+    await ask("POST", "/schemas/modules/sales/objects", made);
+    const linked = { object: "m_sales.order", key: "lines", labels: { fr: "Lignes" } };
+    await ask("POST", "/schemas/modules/sales/linked_tables", linked);
+    const fields: [string, string, string, string, object?][] = [
+      ["m_sales.order", "number", "Numéro", "text"],
+      ["m_sales.order", "day", "Date", "date"],
+      ["m_sales.order__lines", "article", "Article", "text"],
+      ["m_sales.order__lines", "quantity", "Quantité", "number", { minimum: 1 }],
+    ];
+    for (const [table, key, name, type, more] of fields) {
+      const { id } = await ask<{ id: string }>("PUT", `/schemas/tables/${table}`);
+      const field = { key, labels: { fr: name }, type, multiple: false, ...more };
+      await ask("POST", `/schemas/${id}/fields`, field);
+    }
+    const file = { name: "boutique.yaml", text: SHOP };
+    const contract = await ask<{ id: string }>("POST", "/webhooks/contracts", file);
+    const proof = {
+      kind: "hmac", algorithm: "sha256", signed: "body", separator: ".", encoding: "hex",
+      header: "X-Signature", prefix: "", timestamp_header: "X-Timestamp",
+    };
+    const service = await ask<{ id: string }>("POST", "/webhooks/services", {
+      name: "Boutique en ligne",
+      personal: {},
+      exposed: ["commande.creee"],
+      source: { from: "space", contract_id: contract.id },
+      reception: { method_source: "field", method_name: "_type", proof },
+    });
+    await ask("PUT", `/webhooks/services/${service.id}/secret`, { secret: SECRET });
+    const { token } = await ask<{ token: string }>("GET", `/webhooks/services/${service.id}/receiver`);
+    return `${HOME}/api/incoming/webhooks/${token}`;
+  }
+
+  async function send(address: string, message: object) {
+    const body = JSON.stringify(message);
+    const signature = createHmac("sha256", SECRET).update(body).digest("hex");
+    const headers = { "content-type": "application/json", "x-signature": signature };
+    expect((await fetch(address, { method: "POST", headers, body })).status).toBe(200);
+  }
+
+  test("from the steps to the records", async ({ browser }) => {
+    test.slow();
+    const all = await norelia();
+    const address = await ready(all);
+    const { claire, copy, token } = all;
+    const page = await pageOf(browser, token);
+    const over = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    await page.goto(`${HOME}/${copy.slug}/objets/nos-modules/sales`);
+    const family = page.getByRole("navigation", { name: "Quand un évènement arrive" });
+    await family.getByRole("link", { name: "Nouvelle transaction" }).click();
+    await page.getByLabel("Évènement reçu").selectOption({ label: "commande.creee" });
+    await expect(page.getByText(/Documentation du contrat\s: «\sEnvoie la commande avec toutes ses lignes\.\s»/)).toBeVisible();
+
+    // The first step starts with the first object, and a key has to be chosen.
+    const first = page.getByRole("region", { name: "Étape 1 · Commande" });
+    await expect(first.getByLabel("Action")).toHaveValue("upsert");
+    await button(page, "Créer la transaction").click();
+    await expect(first.getByText("À remplir.", { exact: true })).toBeVisible();
+    await first.getByLabel("Clé").selectOption({ label: "Numéro" });
+
+    // What can be read and what can be filled in are proposed.
+    await write(page, 1, "");
+    await script(page, 1).pressSequentially('{ "num');
+    const proposed = page.getByRole("listbox");
+    await expect(proposed).toContainText("numberNuméro");
+    await accept(page);
+    await script(page, 1).pressSequentially("$.ev");
+    await expect(proposed).toContainText("le message reçu");
+    await accept(page);
+    await script(page, 1).pressSequentially(".");
+    await expect(proposed).toContainText(".numero");
+    await expect(proposed).toContainText(".lignes");
+    await expect(proposed).toContainText("._external_id");
+    await shot(page, "2-proposals");
+    await accept(page);
+    await expect(script(page, 1)).toHaveText('{ "number": $.event.numero');
+    await write(page, 1, ORDER_SCRIPT);
+
+    await button(page, "Ajouter une étape").click();
+    const second = page.getByRole("region", { name: "Étape 2 · Lignes" });
+    await expect(second).toContainText("Rattachée à l'ID de l'étape 1.");
+    await second.getByLabel("Clé").selectOption({ label: "Article" });
+    await script(page, 2).press("ControlOrMeta+a");
+    await script(page, 2).pressSequentially("$.step_1.");
+    await expect(proposed).toContainText("idID de la fiche");
+    await page.keyboard.press("Escape");
+
+    // A badly written script is not saved, and says where.
+    await write(page, 2, LINES_SCRIPT.replace('$.article,', "$.article"));
+    await button(page, "Créer la transaction").click();
+    await expect(second.getByRole("alert")).toContainText(/Étape 2\s: Script incorrect\s: erreur à la ligne 5, colonne \d+\./);
+    await shot(page, "3-script-refused");
+    await write(page, 2, LINES_SCRIPT);
+    await button(page, "Créer la transaction").click();
+    await expect(page.getByText("La transaction est créée. Elle s'applique aux prochains messages.")).toBeVisible();
+    await expect(family.getByRole("link", { name: /commande\.creee/ })).toBeVisible();
+    await expect(page.getByText("Si une étape échoue, rien n'est enregistré.")).toBeVisible();
+    await shot(page, "1-transaction");
+    await page.setViewportSize({ width: 375, height: 800 });
+    expect(await over()).toBe(0);
+    await shot(page, "4-transaction-phone");
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // The order and its lines, once the settings are finished.
+    await claire(copy.id, "POST", "/environments/batch/close", { name: "Commandes de la boutique" });
+    await send(address, order("C-2026-118", [["Verre à bière 50 cl", 24], ["Plateau rond", 2]]));
+    type Orders = { items: { id: string; name: string }[] };
+    const orders = async () => (await claire<Orders>(copy.id, "GET", "/records/sales/order")).items;
+    await expect.poll(async () => (await orders()).map(({ name }) => name)).toEqual(["Commande C-2026-118"]);
+    const [made] = await orders();
+    await page.goto(`${HOME}/${copy.slug}/fiches/sales/order/${made!.id}`);
+    await expect(page.getByRole("main")).toContainText("Verre à bière 50 cl");
+    await expect(page.getByRole("main")).toContainText("boutique-en-ligne a créé la fiche");
+    await shot(page, "5-record");
+
+    // A line that is refused: nothing is saved, and the journal says which one.
+    await send(address, order("C-2026-119", [["Verre à bière 50 cl", 12], ["Plateau rond", 0]]));
+    // Then one whose order was put aside.
+    await claire(copy.id, "POST", `/records/sales/order/${made!.id}/archive`);
+    await send(address, order("C-2026-118", [["Dessous de verre", 100]]));
+    await page.goto(`${HOME}/${copy.slug}/reglages/evenements?objet=incoming`);
+    const rows = page.getByRole("main").getByRole("listitem").filter({ hasText: /Message reçu\s: commande\.creee/ });
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(2)).toContainText("Enregistré");
+    await expect(rows.nth(0)).toContainText("En erreur");
+    await expect(rows.nth(1)).toContainText("En erreur");
+    await rows.nth(1).getByRole("button").click();
+    await expect(rows.nth(1)).toContainText(/Étape 2 \(Lignes\), élément 2\s: champ «\sQuantité\s»\./);
+    await expect(rows.nth(1)).toContainText("Rien n'a été enregistré.");
+    await shot(page, "6-journal-refused");
+    await rows.nth(1).getByRole("button").first().click();
+    await rows.nth(0).getByRole("button").click();
+    await expect(rows.nth(0)).toContainText(/Étape 1 \(.+\)\s: la fiche «\sCommande C-2026-118\s» est archivée\./);
+    await shot(page, "7-journal-archived");
+    await rows.nth(0).getByRole("link", { name: "Voir la fiche archivée" }).click();
+    await expect(page.getByRole("heading", { name: "Commande C-2026-118" })).toBeVisible();
+
+    // Who cannot make modules only reads it.
+    await claire(copy.id, "POST", "/environments/batch");
+    const paul = await pageOf(browser, await member(all, "Paul", ["schemas.write"]));
+    await paul.goto(`${HOME}/${copy.slug}/objets/nos-modules/sales`);
+    const his = paul.getByRole("navigation", { name: "Quand un évènement arrive" });
+    await his.getByRole("button", { name: /Quand un évènement arrive/ }).click();
+    await expect(his.getByRole("link", { name: "Nouvelle transaction" })).toHaveCount(0);
+    await his.getByRole("link", { name: /commande\.creee/ }).click();
+    await expect(paul.getByRole("region", { name: "Étape 2 · Lignes" })).toBeVisible();
+    await expect(paul.getByText("Lecture seule")).toBeVisible();
+    await expect(button(paul, "Enregistrer")).toHaveCount(0);
+    await expect(script(paul, 1)).toContainText("$.event.numero");
+    await expect(paul.getByLabel("Action").first()).toBeDisabled();
+    await shot(paul, "8-read-only");
+    await paul.context().close();
+    await page.context().close();
+  });
+});

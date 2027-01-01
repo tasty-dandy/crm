@@ -8,7 +8,7 @@
 //!
 //! The same looks also have the modules call the outside services that they were asked
 //! to, apart: a site that is slow to answer keeps no event waiting. The same goes for the
-//! scripts that tell what the messages received are about.
+//! scripts that read the messages received.
 
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
@@ -22,7 +22,8 @@ use tokio::task::{JoinHandle, JoinSet};
 use uuid::Uuid;
 
 use super::{
-    BoxFuture, Catalogue, MAX_CHAIN, Occurrence, SYSTEM, identifiers, occurrence, reminders,
+    BoxFuture, Catalogue, MAX_CHAIN, Occurrence, SYSTEM, identifiers, occurrence, processing,
+    reminders,
 };
 use crate::auth::Oidc;
 use crate::culture::Names;
@@ -252,7 +253,7 @@ impl Dispatcher {
         let mut called: HashMap<Uuid, usize> = HashMap::new();
         let seats = Arc::new(Semaphore::new(SCRIPTS));
         let mut scripts = JoinSet::new();
-        let mut identified: HashMap<Uuid, usize> = HashMap::new();
+        let mut reading: HashMap<Uuid, usize> = HashMap::new();
         while !*stopped.borrow() {
             match self.db.open_tenants().await {
                 Ok(tenants) => {
@@ -273,12 +274,14 @@ impl Dispatcher {
                                 let call = AssertUnwindSafe(call).catch_unwind();
                                 calls.spawn(async move { (tenant, call.await.is_ok()) });
                             }
-                            let count = identified.entry(tenant).or_default();
+                            let count = reading.entry(tenant).or_default();
                             if *count < SCRIPTS_OF_ONE {
                                 *count += 1;
-                                let work =
-                                    self.clone()
-                                        .identify(tenant, seats.clone(), stopped.clone());
+                                let work = self.clone().read_messages(
+                                    tenant,
+                                    seats.clone(),
+                                    stopped.clone(),
+                                );
                                 let work = AssertUnwindSafe(work).catch_unwind();
                                 scripts.spawn(async move { (tenant, work.await.is_ok()) });
                             } else {
@@ -297,7 +300,7 @@ impl Dispatcher {
             for (tasks, counts) in [
                 (&mut visits, &mut visited),
                 (&mut calls, &mut called),
-                (&mut scripts, &mut identified),
+                (&mut scripts, &mut reading),
             ] {
                 while let Some(ended) = tasks.try_join_next() {
                     let Ok((tenant, fine)) = ended else { continue };
@@ -314,8 +317,8 @@ impl Dispatcher {
         scripts.join_all().await;
     }
 
-    /// Works out all the identifiers that the messages of a tenant wait for.
-    async fn identify(
+    /// Does all that the messages received by a tenant wait for.
+    async fn read_messages(
         self,
         tenant: Uuid,
         seats: Arc<Semaphore>,
@@ -327,14 +330,18 @@ impl Dispatcher {
         };
         while answers && !*stopped.borrow() {
             let seat = seats.acquire().await.expect("never closed");
-            let identified = self.identify_next(tenant).await;
+            // What a message is about comes first: nothing is done with it before.
+            let done = match self.identify_next(tenant).await {
+                Ok(false) => self.process_next(tenant).await,
+                done => done,
+            };
             drop(seat);
-            match identified {
+            match done {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(error) => {
                     if !matches!(error, Error::Unavailable) {
-                        tracing::error!(?error, %tenant, "messages cannot be identified");
+                        tracing::error!(?error, %tenant, "messages cannot be handled");
                     }
                     self.db.looks().within(tenant, REST);
                     break;
@@ -348,6 +355,17 @@ impl Dispatcher {
     async fn identify_next(&self, tenant: Uuid) -> Result<bool> {
         let ctx = Context::unrestricted(tenant, SYSTEM);
         match identifiers::identify_next(&self.db, &ctx).await? {
+            CalledOut::One => return Ok(true),
+            CalledOut::Within(time) => self.db.looks().within(tenant, time),
+            CalledOut::Nothing => {}
+        }
+        Ok(false)
+    }
+
+    /// Does what the tenant asked for with one message, if one waits for it now. Returns
+    /// whether there was one.
+    async fn process_next(&self, tenant: Uuid) -> Result<bool> {
+        match processing::process_next(&self.db, tenant).await? {
             CalledOut::One => return Ok(true),
             CalledOut::Within(time) => self.db.looks().within(tenant, time),
             CalledOut::Nothing => {}
@@ -385,11 +403,7 @@ impl Dispatcher {
             return Ok(false);
         };
         let mut tx = self.begin(tenant).await?;
-        let changing: bool = sqlx::query_scalar(
-            "SELECT batch IS NOT NULL OR update_id IS NOT NULL FROM kernel.settings_lock",
-        )
-        .fetch_one(tx.conn())
-        .await?;
+        let changing = reminders::is_changing(&mut tx).await?;
         drop(tx);
         // What ends the change is noticed as anything that is saved.
         if changing {
@@ -443,6 +457,7 @@ impl Dispatcher {
                     Ok::<_, Error>(
                         self.advance(tenant).await?
                             || self.identify_next(tenant).await?
+                            || self.process_next(tenant).await?
                             || self.call_next(tenant).await?,
                     )
                 };

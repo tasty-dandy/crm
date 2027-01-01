@@ -10,6 +10,7 @@ import type { JournalDetail } from "../api/types/JournalDetail.ts";
 import type { JournalEvent } from "../api/types/JournalEvent.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { SentEvent } from "../api/types/SentEvent.ts";
+import type { Title } from "../api/types/Title.ts";
 import { ApiError } from "../api/error.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
@@ -17,6 +18,7 @@ import { actorName, authorOf, originOf } from "../modules/records/changes.ts";
 import { useApplicationEvents } from "../modules/events/queries.ts";
 import { servicePage } from "../modules/webhooks/queries.ts";
 import { faultsOf } from "../modules/webhooks/reception.ts";
+import { useStructure } from "../modules/schemas/objects/queries.ts";
 import { useSchemas } from "../modules/schemas/queries.ts";
 import { valueText } from "../modules/schemas/values.ts";
 import { BackLink, Button, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
@@ -24,7 +26,7 @@ import { calendarDate, list, moment, timeOf, wholeDayOf } from "../ui/format.ts"
 import { Icon } from "../ui/Icon.tsx";
 import { number } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
-import { identifierProblem } from "./incoming.ts";
+import { identifierProblem, type StepError, stepProblem } from "./incoming.ts";
 import { eventName, lookOf, nameOr, told } from "./events.ts";
 import { Modules, useTellingModules } from "./module.ts";
 import { useTenant } from "./tenant.ts";
@@ -117,7 +119,7 @@ function Events() {
     initialPageParam: null as string | null,
     // What they are about is known a moment after they are received.
     refetchInterval: ({ state }) =>
-      state.data?.pages.flat().some(({ incoming }) => incoming?.identifying) ? 2000 : false,
+      state.data?.pages.flat().some(({ incoming }) => incoming?.identifying || incoming?.processing) ? 2000 : false,
     getNextPageParam: (page) => (page.length === PAGE ? page.at(-1)!.id : null),
   });
 
@@ -297,6 +299,10 @@ function MessageTags({ told }: { told: IncomingTold | null }) {
       <span className="chip module">{t.journal.incoming}</span>{" "}
       {told.error && <span className="chip stop">{t.journal.inError}</span>}
       {told.identifying && <span className="chip inactive">{t.journal.identifying}</span>}
+      {told.processing && !told.identifying && (
+        <span className="chip inactive">{t.journal.processing}</span>
+      )}
+      {told.processed && <span className="chip customer">{t.journal.processed}</span>}
     </>
   );
 }
@@ -363,7 +369,7 @@ function useDetail(id: string) {
     queryKey: [tenant.id, "events", "one", id],
     queryFn: () => api<JournalDetail>("GET", `/events/${encodeURIComponent(id)}`),
     // What it is about is known a moment after it is received.
-    refetchInterval: ({ state }) => (state.data?.incoming?.identifying ? 2000 : false),
+    refetchInterval: ({ state }) => (state.data?.incoming?.identifying || state.data?.incoming?.processing ? 2000 : false),
   });
 }
 
@@ -478,7 +484,15 @@ function Sent({ sent }: { sent: SentEvent }) {
 }
 
 /** What another program sent, and why nothing can be done with it, if so. */
-function Message({ told, content }: { told: IncomingTold; content: JsonValue }) {
+function Message({
+  told,
+  content,
+  stuckOn,
+}: {
+  told: IncomingTold;
+  content: JsonValue;
+  stuckOn: Title | null;
+}) {
   const { path } = useTenant();
   const { errors } = t.journal;
   const { error } = told;
@@ -500,6 +514,7 @@ function Message({ told, content }: { told: IncomingTold; content: JsonValue }) 
             {error.reason === "method_unknown" && <li>{errors.method_unknown(error.method)}</li>}
             {error.reason === "unchecked" && <li>{errors.unchecked}</li>}
             {unidentified && <li>{unidentified}</li>}
+            {error.reason === "step" && <StepProblem error={error} stuckOn={stuckOn} />}
             {error.reason === "identifier_taken" && (
               <li>
                 <Link to={path(`reglages/evenements/${error.event_id}`)}>{t.journal.identifiedFirst}</Link>
@@ -543,6 +558,36 @@ function Message({ told, content }: { told: IncomingTold; content: JsonValue }) 
           <Link to={path(servicePage(told.service_id))}>{t.journal.service}</Link>
         </p>
       </section>
+    </>
+  );
+}
+
+/** The step of its transaction that failed, with the names of today. */
+function StepProblem({ error, stuckOn }: { error: StepError; stuckOn: Title | null }) {
+  const { path } = useTenant();
+  const modules = useContext(Modules);
+  const structure = useStructure().data;
+  const schema = (useSchemas().data ?? []).find(({ target }) => target === error.table);
+  const table = structure?.tables.find(({ target }) => target === error.table);
+  const { failure } = error;
+  const names = {
+    table: table ? ownName(table.names) : null,
+    field: (key: string) => {
+      const own = schema?.fields.find((one) => one.key === key);
+      return own ? named(own.labels) : key === "name" ? t.common.name : key;
+    },
+    record: stuckOn && titleText(stuckOn),
+  };
+  const to = failure.why === "archived" && lookOf(failure.object, modules).path?.(failure.id);
+  return (
+    <>
+      <li>{stepProblem(error, names)}</li>
+      {to && (
+        <li>
+          <Link to={path(to)}>{t.journal.stuckOn}</Link>
+        </li>
+      )}
+      <li>{t.journal.nothingKept}</li>
     </>
   );
 }
@@ -599,7 +644,7 @@ function Details({ id }: { id: string }) {
           )}
         </section>
       )}
-      {event.incoming && <Message told={event.incoming} content={event.received} />}
+      {event.incoming && <Message told={event.incoming} content={event.received} stuckOn={event.stuck_on} />}
       {event.sent && <Sent sent={event.sent} />}
       {((!event.sent && !event.incoming) || changes.length > 0) && (
       <section>

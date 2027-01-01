@@ -3,6 +3,9 @@
 //!
 //! An object is found among those of the tenant before anything else: its table
 //! and its permissions come from there, never from what was asked.
+//!
+//! Another module that writes some does it with [`add_values`] and [`change_values`]: with
+//! the same checks, the same events and the same history.
 
 mod model;
 mod routes;
@@ -13,6 +16,9 @@ use crm_kernel::events::BoxFuture;
 use crm_kernel::records::Values;
 use crm_kernel::{Db, Migration, Module, Result, TenantTx};
 use uuid::Uuid;
+
+pub use model::Record;
+pub use store::{add_values, change_values, get};
 
 pub struct Records;
 

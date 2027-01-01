@@ -85,6 +85,7 @@ function thing(use: ModuleUse): string {
   if ("fill" in use) return `das Ausfüllen von „${named(use.fill)}“`;
   if ("workflow" in use) return `den Workflow „${named(use.workflow)}“`;
   if ("automation" in use) return `die Automatisierung „${named(use.automation)}“`;
+  if ("transaction" in use) return `die Transaktion „${named(use.transaction)}“`;
   if ("date_rule" in use) return `das Datum „${named(use.date_rule)}“ eines Ereignisses`;
   return `das Widget „${named(use.widget)}“`;
 }
@@ -608,6 +609,17 @@ export const reasons: ReasonTexts = {
   contract_not_read: "Lesen Sie zuerst den Vertrag dieser Adresse.",
   contract_name_taken: "Ein Vertrag mit diesem Namen ist bereits in „Eingehende Verträge“.",
   contract_used: ({ used_by }) => `Dieser Vertrag wird verwendet von ${uses(used_by)}.`,
+  webhook_method_used: ({ method, used_by }) => `Die Methode ${method} wird von ${uses(used_by)} verwendet. Entfernen Sie sie zuerst dort.`,
+  transaction_exists: ({ module }) => `Diese Methode hat bereits eine Transaktion${module ? ` im Modul „${named(module)}“` : ""}.`,
+  transaction_changed: ({ by }) => `${by ?? "Jemand"} hat diese Transaktion gerade geändert. Laden Sie die Seite neu.`,
+  transaction_method: "Kein Dienst gibt diese Methode frei.",
+  transaction_without_step: "Fügen Sie mindestens einen Schritt hinzu.",
+  transaction_too_long: ({ max }) => `Zu viele Schritte: höchstens ${number(max)}.`,
+  transaction_table: "Wählen Sie eine Tabelle dieses Moduls.",
+  transaction_parent: ({ object }) => `Davor muss ein Schritt den Datensatz „${named(object)}“ speichern.`,
+  transaction_key: "Dieses Feld kann kein Schlüssel sein. Wählen Sie ein noch vorhandenes Feld mit einem einzigen Wert.",
+  transaction_script: ({ line, column }) => `Das Skript ist fehlerhaft${line === null ? "" : `: Fehler in Zeile ${number(line)}${column === null ? "" : `, Spalte ${number(column)}`}`}.`,
+  transaction_reads: ({ name }) => `Das Skript liest „${name}“, das es hier nicht gibt. Es kann event und die vorherigen Schritte lesen.`,
   webhook_service_used: ({ used_by }) => `Dieser Dienst wird verwendet von ${uses(used_by)}. Entfernen Sie ihn zuerst dort.`,
   webhook_service_changed: "Jemand hat diesen Dienst gerade geändert. Laden Sie die Seite neu.",
   sender_format: ({ max }) =>

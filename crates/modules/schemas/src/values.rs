@@ -115,6 +115,50 @@ impl Table {
         read_rows(tx, self.name, ids, definition).await
     }
 
+    /// The first ids, as many as `most`, of the rows that have all these values, archived or
+    /// not: of this record, for a linked table. Each value is under the key of an active
+    /// property with a single value, or of a text that the table has of its own, as
+    /// [`Definition::key_value`] gives it.
+    pub async fn with_values(
+        &self,
+        tx: &mut TenantTx,
+        definition: Option<&Definition>,
+        owner: Option<Uuid>,
+        values: &[(String, String)],
+        most: i64,
+    ) -> Result<Vec<Uuid>> {
+        let mut conditions = Vec::new();
+        for (rank, (key, _)) in values.iter().enumerate() {
+            let own = self.columns.iter().find(|column| column.key == key);
+            let (column, kind) = match own {
+                Some(column) => (column.key, "text"),
+                None => {
+                    let mut named = named(definition);
+                    let found = named.find(|(field, _)| field.key == *key);
+                    let Some((field, column)) = found else {
+                        return Err(Error::invalid(Reason::UnknownProperty).on(key));
+                    };
+                    (column, type_of(field))
+                }
+            };
+            conditions.push(format!("\"{column}\" = ($2::text[])[{}]::{kind}", rank + 1));
+        }
+        if let Some(owner) = &self.owner {
+            conditions.push(format!("\"{}\" = $1", owner.key));
+        }
+        let values: Vec<&str> = values.iter().map(|(_, value)| value.as_str()).collect();
+        Ok(sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT id FROM {} WHERE ($1::uuid IS NULL OR true) AND {} ORDER BY id LIMIT $3",
+            self.name,
+            conditions.join(" AND ")
+        )))
+        .bind(owner)
+        .bind(values)
+        .bind(most)
+        .fetch_all(tx.conn())
+        .await?)
+    }
+
     /// The same at a past time, with the properties of that time.
     pub async fn read_at(
         &self,

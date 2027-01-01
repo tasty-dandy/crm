@@ -61,6 +61,7 @@ mod site;
 mod space;
 mod standards;
 mod structure;
+mod transactions;
 mod translation;
 mod updates;
 mod upgrades;

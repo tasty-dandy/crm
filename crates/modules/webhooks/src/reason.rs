@@ -77,6 +77,11 @@ pub enum Reason {
     WebhookServiceUsed {
         used_by: Vec<Usage>,
     },
+    /// The same for one of its methods, that stays exposed.
+    WebhookMethodUsed {
+        method: String,
+        used_by: Vec<Usage>,
+    },
     /// Someone else saved it since it was read.
     WebhookServiceChanged,
     /// The key of a sender has small letters, figures and dashes between them.

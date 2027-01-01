@@ -20,7 +20,7 @@ use super::business::SentEvent;
 use super::catalogue::{Catalogue, Links, ListKey, ObjectType, link_of};
 use super::failures::Known;
 use super::history::Change;
-use super::incoming::{self, INCOMING, IncomingSource, IncomingTold};
+use super::incoming::{self, INCOMING, IncomingError, IncomingSource, IncomingTold, StepFailure};
 use super::occurrence;
 use crate::culture::{Labels, Names};
 use crate::db::SystemTx;
@@ -132,6 +132,8 @@ pub(super) struct JournalEvent {
     handling: Option<Handling>,
     /// For a message that another program sent.
     incoming: Option<IncomingTold>,
+    /// Name of the record that the error of this message is about.
+    stuck_on: Option<Title>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -485,7 +487,9 @@ fn rows(place: Place) -> QueryBuilder<Postgres> {
                              'contract_id', i.contract_id, 'method', i.method,
                              'contract_version', i.contract_version, 'error', i.error,
                              'identifying', i.identify_at IS NOT NULL, 'identifier_personal',
-                             COALESCE((i.identifying ->> 'personal')::boolean, false))
+                             COALESCE((i.identifying ->> 'personal')::boolean, false),
+                             'processing', i.process_at IS NOT NULL AND i.content IS NOT NULL,
+                             'processed', i.processed_at IS NOT NULL)
                          FROM kernel.incoming i WHERE i.event_id = e.uid) END AS incoming
              FROM kernel.events e WHERE true"
         }
@@ -663,17 +667,17 @@ impl Journal {
         let people = self
             .people(actors.chain(rows.iter().filter_map(|row| row.root_actor.as_ref())))
             .await?;
-        let named = rows
-            .iter()
-            .filter_map(|row| {
-                let object = self.catalogue.object(&row.object_type)?;
-                Some((object.name, row.entity_id?.to_string()))
-            })
-            .collect();
+        let named = rows.iter().flat_map(|row| {
+            let own = self.catalogue.object(&row.object_type);
+            let own = own.and_then(|object| Some((object.name, row.entity_id?.to_string())));
+            [own, self.stuck_on(row)]
+        });
+        let named = named.flatten().collect();
         let titles = self.titles(named).await?;
         let told = rows.into_iter().map(|row| {
             let object = self.catalogue.object(&row.object_type);
             JournalEvent {
+                stuck_on: (self.stuck_on(&row)).and_then(|named| titles.get(&named).cloned()),
                 id: row.uid,
                 occurred_at: row.occurred_at,
                 actor_name: people.get(&row.actor).cloned(),
@@ -695,6 +699,18 @@ impl Journal {
             }
         });
         Ok(told.collect())
+    }
+
+    /// The record that the error of a message is about.
+    fn stuck_on(&self, row: &Row) -> Option<Named> {
+        let error = row.incoming.as_ref()?.error.as_ref()?;
+        let IncomingError::Step { failure, .. } = error else {
+            return None;
+        };
+        let StepFailure::Archived { object, id } = &**failure else {
+            return None;
+        };
+        Some((self.catalogue.object(object)?.name, id.to_string()))
     }
 
     /// Names of the actors that are people, former members included.

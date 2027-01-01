@@ -31,6 +31,9 @@ const TAKEN: Duration = Duration::from_secs(90);
 /// Bytes of a message, as the database writes it: with spaces, and each number in full.
 const MAX_WRITTEN: i32 = 4 * 1024 * 1024;
 
+/// Fields that a script gave before.
+const GIVEN: [&str; 2] = ["_external_id", "_external_id_full"];
+
 /// What a message is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identifier {
@@ -152,7 +155,7 @@ fn text(value: &str) -> std::result::Result<String, IncomingError> {
 
 /// The same JSON without the spaces that the database adds: a message that could be
 /// received is never too big for a script because of them.
-fn compact(json: &str) -> String {
+pub(super) fn compact(json: &str) -> String {
     let mut inside = false;
     let mut escaped = false;
     let mut kept = json.to_owned();
@@ -181,7 +184,7 @@ pub(super) async fn identify_next(db: &Db, ctx: &Context) -> Result<CalledOut> {
         let next = next_in(&mut tx).await?;
         return Ok(next.map_or(CalledOut::Nothing, CalledOut::Within));
     };
-    let content = written(&mut tx, event).await?;
+    let content = written(&mut tx, event, &GIVEN).await?;
     tx.commit().await?;
     let found = identify(db, ctx.tenant_id, &identifying, content.as_deref()).await;
     let mut tx = db.begin(ctx, Permission::Admin).await?;
@@ -218,9 +221,13 @@ async fn next_in(tx: &mut TenantTx) -> Result<Option<Duration>> {
     Ok(seconds.map(|seconds| Duration::try_from_secs_f64(seconds).unwrap_or_default()))
 }
 
-/// What a message holds, for a script: each number as it was written, without what a
-/// script gave before. `None` if it is too big once written out.
-async fn written(tx: &mut TenantTx, event: Uuid) -> Result<Option<String>> {
+/// What a message holds, for a script: each number as it was written, without these
+/// fields. `None` if it is too big once written out.
+pub(super) async fn written(
+    tx: &mut TenantTx,
+    event: Uuid,
+    without: &[&str],
+) -> Result<Option<String>> {
     // What the database cannot even write leaves its transaction as it was.
     let run = async |tx: &mut TenantTx, command: &'static str| {
         sqlx::query(command).execute(tx.conn()).await
@@ -228,11 +235,12 @@ async fn written(tx: &mut TenantTx, event: Uuid) -> Result<Option<String>> {
     run(tx, "SAVEPOINT written").await?;
     let content = sqlx::query_scalar(
         "SELECT CASE WHEN octet_length(text) <= $2 THEN text END
-         FROM (SELECT (content - '{_external_id,_external_id_full}'::text[])::text AS text
+         FROM (SELECT (content - $3::text[])::text AS text
                FROM kernel.incoming WHERE event_id = $1) AS written",
     )
     .bind(event)
     .bind(MAX_WRITTEN)
+    .bind(without)
     .fetch_one(tx.conn())
     .await;
     match content {
@@ -276,7 +284,8 @@ async fn save(
     // Someone else may have done it, if this took too long.
     sqlx::query(
         "UPDATE kernel.incoming
-         SET content = content || $2, error = COALESCE(error, $3), identify_at = NULL
+         SET content = content || $2, error = COALESCE(error, $3), identify_at = NULL,
+             process_at = CASE WHEN $3 IS NULL THEN process_at END
          WHERE event_id = $1 AND identify_at IS NOT NULL",
     )
     .bind(event)
@@ -346,7 +355,7 @@ pub async fn last_received(
     .fetch_optional(tx.conn())
     .await?;
     match last {
-        Some(event) => Ok(Some((event, written(tx, event).await?))),
+        Some(event) => Ok(Some((event, written(tx, event, &GIVEN).await?))),
         None => Ok(None),
     }
 }

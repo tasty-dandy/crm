@@ -192,8 +192,17 @@ async fn told(
 }
 
 pub async fn create(tx: &mut TenantTx, own: &'static Own, input: Input) -> Result<Extended> {
+    create_as(tx, own, Uuid::now_v7(), input).await
+}
+
+/// The same with an id that was chosen before.
+async fn create_as(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Uuid,
+    input: Input,
+) -> Result<Extended> {
     let input = input.validated()?;
-    let id = Uuid::now_v7();
     check_in_charge(tx, own.table.read, input.assigned_user_id, None).await?;
     let definition = own.table.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
@@ -257,9 +266,32 @@ pub async fn write_values(
     values: &Values,
 ) -> Result<Uuid> {
     let Some(id) = id else {
-        let made = create(tx, own, records::input(values)?).await?;
-        return Ok(made.record.id);
+        let id = Uuid::now_v7();
+        add_values(tx, own, id, values).await?;
+        return Ok(id);
     };
+    change_values(tx, own, id, values).await?;
+    Ok(id)
+}
+
+/// Adds a record with this id, made by [`Uuid::now_v7`].
+pub async fn add_values(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Uuid,
+    values: &Values,
+) -> Result<()> {
+    create_as(tx, own, id, records::input(values)?).await?;
+    Ok(())
+}
+
+/// Changes these fields of a record. Nothing is said if they already have these values.
+pub async fn change_values(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Uuid,
+    values: &Values,
+) -> Result<()> {
     let record = get(tx, own, id).await?;
     let definition = own.table.definition(tx).await?;
     let current = Input {
@@ -269,7 +301,7 @@ pub async fn write_values(
     };
     let input = records::input_over(&current, values)?;
     update(tx, own, id, record.version, input).await?;
-    Ok(id)
+    Ok(())
 }
 
 /// Gives back to a record the name and the values that its module has for it.

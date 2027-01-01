@@ -13,7 +13,8 @@ use crate::conditions::{Asked, Condition};
 use crate::db::Content;
 use crate::environments::Settings;
 use crate::events::{
-    BoxFuture, CalledOut, Catalogue, Coming, Dispatcher, Due, Listener, ObjectType, Told,
+    BoxFuture, CalledOut, Catalogue, Coming, Dispatcher, Due, Known, Listener, ObjectType,
+    Processing, Received, Told,
 };
 use crate::{
     Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
@@ -217,6 +218,34 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<CalledOut>> {
         let _ = (db, caller, ctx);
         Box::pin(async { Ok(CalledOut::Nothing) })
+    }
+
+    /// Whether it does something with such messages of this service, among those that other
+    /// programs send: it is then given each one that comes, with
+    /// [`Module::receive_message`].
+    fn expects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        service: Uuid,
+        message: &'a Known,
+    ) -> BoxFuture<'a, crate::Result<bool>> {
+        let _ = (tx, service, message);
+        Box::pin(async { Ok(false) })
+    }
+
+    /// Does what the tenant asked for with a message. They come one at a time, in the
+    /// order that they were received.
+    ///
+    /// Whatever it does is saved with [`Received::done`], in the same transaction: a
+    /// message is never done twice. None is open when it is called, and none is to be
+    /// while a script runs.
+    fn receive_message<'a>(
+        &'a self,
+        db: &'a Db,
+        message: &'a Received,
+    ) -> BoxFuture<'a, crate::Result<Processing>> {
+        let _ = (db, message);
+        Box::pin(async { Ok(Processing::Nothing) })
     }
 
     /// An event that one of its rules planned is due: it sends it with

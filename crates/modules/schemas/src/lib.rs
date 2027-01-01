@@ -75,7 +75,7 @@ pub use rules::{Norm, date};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};
 pub use values::{definition_of, validate, values_of};
-pub use wholes::{archived, modules_in, object_in, objects_in, present};
+pub use wholes::{TableIn, archived, modules_in, object_in, objects_in, present, tables_in};
 pub use wholes_routes::hidden_tables;
 
 /// Definitions are visible to every member: forms need them.

@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use crm_kernel::culture::Language;
+use crm_kernel::culture::{Labels, Language};
 use crm_kernel::events::{self, EventType};
 use crm_kernel::uses::{self, Setting, Usage};
-use crm_kernel::{Error, Result, TenantTx};
+use crm_kernel::{Error, Result, SettingsState, TenantTx};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use ts_rs::TS;
@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::identifiers::Identifiers;
 use crate::reading::File;
-use crate::{CONTRACT, Contract, Proof, Reason, SERVICE, keys, objects};
+use crate::{CONTRACT, Contract, METHOD, Proof, Reason, SERVICE, SERVICES, keys, objects};
 
 /// What is about people: the properties, by the key of their model. Without any, the
 /// whole model is.
@@ -352,6 +352,23 @@ pub async fn create(tx: &mut TenantTx, wanted: Wanted) -> Result<Uuid> {
 pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: Wanted) -> Result<()> {
     uses::lock(tx).await?;
     let before = service(tx, id).await?;
+    for method in before
+        .exposed
+        .iter()
+        .filter(|one| !wanted.exposed.contains(one))
+    {
+        let setting = Setting {
+            kind: METHOD,
+            within: &id.to_string(),
+            key: method,
+        };
+        let used_by = uses::of(tx, setting).await?;
+        if !used_by.is_empty() {
+            let method = method.clone();
+            let reason = Reason::WebhookMethodUsed { method, used_by };
+            return Err(Error::conflict(reason).on("exposed"));
+        }
+    }
     let sender = match &wanted.sender {
         Some(typed) => sender(tx, typed, id).await?,
         None => before.sender.clone(),
@@ -474,6 +491,40 @@ pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
     Ok(all)
 }
 
+/// A service, with the names of its exposed methods.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Methods {
+    pub id: Uuid,
+    pub name: String,
+    #[sqlx(json)]
+    pub exposed: Vec<String>,
+}
+
+/// The same without what their contracts say, for whoever only needs their names.
+pub async fn methods(tx: &mut TenantTx) -> Result<Vec<Methods>> {
+    let all = "SELECT id, name, exposed FROM webhooks.services ORDER BY lower(name), id";
+    Ok(sqlx::query_as(all).fetch_all(tx.conn()).await?)
+}
+
+/// The same among settings that go to another environment.
+pub fn methods_in(settings: &SettingsState) -> Result<Vec<Methods>> {
+    let rows = settings.get(SERVICES).into_iter().flatten();
+    let methods = |row: &serde_json::Value| {
+        Ok(Methods {
+            id: serde_json::from_value(row["id"].clone())?,
+            name: serde_json::from_value(row["name"].clone())?,
+            exposed: serde_json::from_value(row["exposed"].clone())?,
+        })
+    };
+    rows.map(methods).collect()
+}
+
+/// The names of something that someone typed: the same in every language.
+pub fn in_every_language(name: &str) -> Labels {
+    let names = LANGUAGES.map(|one| (one, name.to_owned()));
+    names.into_iter().collect()
+}
+
 const LANGUAGES: [Language; 5] = [
     Language::Fr,
     Language::En,
@@ -499,11 +550,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     let usage = |(id, name): (Uuid, String)| Usage {
         object: SERVICE,
         id,
-        // The same in every language: someone typed it.
-        labels: LANGUAGES
-            .map(|one| (one, name.clone()))
-            .into_iter()
-            .collect(),
+        labels: in_every_language(&name),
     };
     Ok(found.into_iter().map(usage).collect())
 }

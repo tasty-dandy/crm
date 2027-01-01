@@ -44,12 +44,13 @@ export function useReceiver(id: string) {
   });
 }
 
-/** The exposed methods of each service, with what their messages hold. */
-export function useExposedMethods() {
+/** The exposed methods of each service, with what their messages hold, for who makes modules. */
+export function useExposedMethods(enabled = true) {
   const { tenant, api } = useTenant();
   return useQuery({
     queryKey: [tenant.id, KEY, "exposed"],
     queryFn: () => api<WebhookExposed[]>("GET", "/webhooks/exposed"),
+    enabled,
   });
 }
 
