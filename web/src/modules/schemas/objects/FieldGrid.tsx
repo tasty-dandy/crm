@@ -66,7 +66,7 @@ import {
   rulesToSend,
   ruleValues,
 } from "./rules.ts";
-import { type Arrival, useObject } from "./scope.ts";
+import { type Arrival, useDeleting, useObject } from "./scope.ts";
 import { useTry } from "./useTry.ts";
 
 /** A field of the CRM: there is nothing to change. */
@@ -178,7 +178,7 @@ export function AddedFieldGrid({
   const resumed = useResumed<Draft>(place);
   const [typed, setTyped] = useState(returned ?? resumed);
   const [done, setDone] = useState(arrival.notice ?? null);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useDeleting();
   const draft = typed ?? saved;
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);

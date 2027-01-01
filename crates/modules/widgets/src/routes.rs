@@ -246,6 +246,8 @@ struct ScreenView {
 struct SuppliedView {
     key: &'static str,
     names: Labels,
+    /// Full name of the table whose properties it shows, when they can be chosen.
+    fields: Option<&'static str>,
 }
 
 async fn screens(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ScreenView>>> {
@@ -267,6 +269,7 @@ async fn screens(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ScreenVi
             .map(|one| SuppliedView {
                 key: one.key,
                 names: one.names.into(),
+                fields: one.fields,
             })
             .collect(),
     };

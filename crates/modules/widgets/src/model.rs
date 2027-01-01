@@ -86,11 +86,23 @@ pub struct Definition {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>")]
     pub opens: bool,
+    /// A button above its records makes one more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adds: Option<Adds>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steps: Option<Steps>,
     /// What a click does, for a button.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub button: Option<Button>,
+}
+
+/// The button that makes a record of the type of the widget.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WidgetAdds")]
+pub struct Adds {
+    /// Its text: « Nouveau ticket ».
+    pub labels: Labels,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -208,14 +220,32 @@ pub enum Arrangement {
 pub enum Item {
     Section(Section),
     Widget(Placed),
-    /// Supplied by a module.
-    Supplied {
-        key: String,
-        #[serde(default)]
-        size: Size,
-    },
+    Supplied(Block),
     Link(PageLink),
     List(RecordList),
+}
+
+/// What a module supplies, as the tenant set it on this screen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "SuppliedBlock")]
+pub struct Block {
+    pub key: String,
+    #[serde(default)]
+    pub size: Size,
+    /// The title that it has by itself otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub labels: Option<Labels>,
+    /// Key of the guard that the record of the screen must meet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub guard: Option<String>,
+    /// Keys of the properties that it shows, in this order, when it shows some. All of
+    /// them otherwise, even those that are added later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fields: Option<Vec<String>>,
 }
 
 /// All the records of a type, to search, to sort and to create. Only on a page: it
@@ -425,7 +455,7 @@ impl Item {
         match self {
             Self::Section(section) => &section.key,
             Self::Widget(placed) => &placed.key,
-            Self::Supplied { key, .. } => key,
+            Self::Supplied(block) => &block.key,
             Self::Link(link) => &link.key,
             Self::List(list) => &list.key,
         }

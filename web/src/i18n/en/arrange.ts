@@ -92,6 +92,8 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `“${name}”: place ${number(place)} of ${number(count)} on the page.`,
   noFurther: "It cannot go any further.",
+  rename: "Rename",
+  dragHelp: "Drag to move",
   renameHelp: "Double-click to rename",
   widthOf: (name) => `Width of “${name}”`,
   addWidgetTo: (name) => `Add a widget in “${name}”`,
@@ -163,6 +165,11 @@ const arrange: Texts["arrange"] = {
   onClick: "On click",
   openRecord: "Open the record",
   nothing: "Nothing",
+  adds: "Add button",
+  addsHelp:
+    "It creates a record, for those who may do so. On the record of another object, the new one is linked to it at once: the button only shows if the widget follows a direct link.",
+  addsText: "Text of the button",
+  addsExample: "Example: New ticket",
   information: "Information",
   calculations: "Calculations",
   count: "Number of records",
@@ -192,7 +199,17 @@ const arrange: Texts["arrange"] = {
   hideIt: "Hide it",
   showIt: "Show it",
   supplied: "Supplied by the CRM",
-  suppliedHelp: "It can be moved and removed. It has no other setting.",
+  suppliedNameHelp: "Without a name, it keeps its own.",
+  fields: "Fields",
+  fieldsHelp:
+    "“All” also shows fields added later. This choice is only for this page.",
+  whichFields: "Show",
+  fieldChoices: { all: "All", chosen: "A selection" },
+  chosenFields: "In this order",
+  addField: "Add a field",
+  /** Of a widget that other pages have too. */
+  alsoOn: (pages) => `It is also used elsewhere: ${pages}. Changing its content changes it everywhere.`,
+  saveFirst: "Save to open its settings in “Modules”.",
   notSet: "Some settings are still missing.",
   titleNeeded: "Choose what serves as the title of each line.",
   problems: {

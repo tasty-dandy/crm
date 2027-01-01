@@ -18,7 +18,8 @@ use uuid::Uuid;
 use crate::button::Press;
 use crate::component::Component;
 use crate::model::{
-    Arrangement, Item, PageLink, Placed, RecordList, Section, Size, Tab, Widget, WidgetDraft, Width,
+    Arrangement, Block, Item, PageLink, Placed, RecordList, Section, Size, Tab, Widget,
+    WidgetDraft, Width,
 };
 use crate::{button, check, data, layout, offer, pages, store};
 
@@ -48,10 +49,7 @@ struct SectionView {
 enum ItemView {
     Section(SectionView),
     Widget(WidgetView),
-    Supplied {
-        key: String,
-        size: Size,
-    },
+    Supplied(Block),
     Link(LinkView),
     /// Its records are read apart, with the rights of the person.
     List(RecordList),
@@ -91,9 +89,20 @@ struct WidgetView {
     object: String,
     /// A click opens a record.
     opens: bool,
+    /// A button makes one more, for whoever may do so.
+    adds: Option<AddsView>,
     size: Size,
     /// The tab that each step opens, among those shown.
     tabs: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "WidgetAddsView")]
+struct AddsView {
+    labels: Labels,
+    /// Key of its property that links it to the record of the screen. None if the
+    /// screen has no record.
+    field: Option<String>,
 }
 
 /// What the person needs to open a screen.
@@ -333,12 +342,12 @@ impl Shown<'_> {
     fn item(&mut self, item: Item) -> Option<ItemView> {
         match item {
             Item::Section(section) => self.section(section).map(ItemView::Section),
-            Item::Supplied { key, size } => {
+            Item::Supplied(block) => {
                 let mut supplied = self.screen.supplied.iter();
-                let supplied = supplied.find(|supplied| supplied.key == key)?;
+                let supplied = supplied.find(|supplied| supplied.key == block.key)?;
                 let allowed = supplied.read.is_none_or(|read| self.ctx.allows(read));
-                (allowed && (!self.past || supplied.past))
-                    .then_some(ItemView::Supplied { key, size })
+                let shown = allowed && (!self.past || supplied.past);
+                (shown && self.passes(&block.guard)).then_some(ItemView::Supplied(block))
             }
             Item::Link(link) => self.link(link).map(ItemView::Link),
             Item::List(list) => {
@@ -351,6 +360,7 @@ impl Shown<'_> {
                     return None;
                 }
                 let widget = &self.widgets[&placed.widget];
+                let adds = self.adds(&placed, widget);
                 Some(ItemView::Widget(WidgetView {
                     key: placed.key,
                     labels: widget.labels.clone(),
@@ -360,11 +370,40 @@ impl Shown<'_> {
                         .and_then(|component| Some(component.form.as_ref()?.id)),
                     object: widget.object.clone(),
                     opens: widget.definition.opens,
+                    adds,
                     size: placed.size,
                     tabs: placed.tabs,
                 }))
             }
         }
+    }
+
+    /// Only if what it makes is then among what the widget shows: on the screen of a
+    /// record, it must be linked to this one.
+    fn adds(&self, placed: &Placed, widget: &Widget) -> Option<AddsView> {
+        let adds = widget.definition.adds.as_ref()?;
+        let record = self.catalogue.record(&widget.object).ok()?;
+        if !self.ctx.allows(record.write?) {
+            return None;
+        }
+        let field = match self.screen.screen.object {
+            None => None,
+            Some(central) => {
+                let [relation] = placed.path.as_slice() else {
+                    return None;
+                };
+                let link = self.catalogue.way(central, relation).ok()?;
+                // A property of what it makes, and not of the record of the screen.
+                if !link.many || link.archived {
+                    return None;
+                }
+                Some(link.field.as_ref()?.key.clone())
+            }
+        };
+        Some(AddsView {
+            labels: adds.labels.clone(),
+            field,
+        })
     }
 
     /// Not to a page that is gone, nor to one that this person cannot open.
@@ -407,7 +446,7 @@ impl Shown<'_> {
                     ItemView::Widget(widget) => {
                         widget.tabs.retain(|_, tab| self.tabs.contains(tab));
                     }
-                    ItemView::Supplied { .. } | ItemView::Link(_) | ItemView::List(_) => {}
+                    ItemView::Supplied(_) | ItemView::Link(_) | ItemView::List(_) => {}
                 }
             }
             for tab in &mut section.tabs {

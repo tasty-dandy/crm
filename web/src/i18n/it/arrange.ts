@@ -93,6 +93,8 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `«${name}»: posto ${number(place)} di ${number(count)} sulla scheda.`,
   noFurther: "Non può andare oltre.",
+  rename: "Rinominare",
+  dragHelp: "Trascinare per spostare",
   renameHelp: "Doppio clic per rinominare",
   widthOf: (name) => `Larghezza di «${name}»`,
   addWidgetTo: (name) => `Aggiungere un widget in «${name}»`,
@@ -165,6 +167,11 @@ const arrange: Texts["arrange"] = {
   onClick: "Al clic",
   openRecord: "Aprire la scheda",
   nothing: "Niente",
+  adds: "Pulsante per aggiungere",
+  addsHelp:
+    "Crea una scheda, per chi ne ha il diritto. Sulla scheda di un altro oggetto, la nuova vi è collegata subito: si vede solo se il widget passa per un collegamento diretto.",
+  addsText: "Testo del pulsante",
+  addsExample: "Esempio: Nuovo ticket",
   information: "Informazioni",
   calculations: "Calcoli",
   count: "Numero di schede",
@@ -194,7 +201,18 @@ const arrange: Texts["arrange"] = {
   hideIt: "Nasconderlo",
   showIt: "Mostrarlo",
   supplied: "Fornito dal CRM",
-  suppliedHelp: "Si può spostare e togliere. Non ha altre impostazioni.",
+  suppliedNameHelp: "Senza nome, mantiene il suo.",
+  fields: "Campi",
+  fieldsHelp:
+    "«Tutti» mostra anche i campi aggiunti in seguito. Questa scelta vale solo per questa pagina.",
+  whichFields: "Mostrare",
+  fieldChoices: { all: "Tutti", chosen: "Una selezione" },
+  chosenFields: "In questo ordine",
+  addField: "Aggiungere un campo",
+  /** Of a widget that other pages have too. */
+  alsoOn: (pages) =>
+    `Serve anche altrove: ${pages}. Cambiare il suo contenuto lo cambia ovunque.`,
+  saveFirst: "Salvi per aprire le sue impostazioni in «Moduli».",
   notSet: "Restano impostazioni da fare.",
   titleNeeded: "Scelga cosa fa da titolo a ogni riga.",
   problems: {

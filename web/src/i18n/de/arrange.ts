@@ -93,6 +93,8 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `„${name}“: Platz ${number(place)} von ${number(count)} auf der Seite.`,
   noFurther: "Weiter geht es nicht.",
+  rename: "Umbenennen",
+  dragHelp: "Zum Verschieben ziehen",
   renameHelp: "Doppelklick zum Umbenennen",
   widthOf: (name) => `Breite von „${name}“`,
   addWidgetTo: (name) => `Widget in „${name}“ hinzufügen`,
@@ -165,6 +167,11 @@ const arrange: Texts["arrange"] = {
   onClick: "Beim Klicken",
   openRecord: "Eintrag öffnen",
   nothing: "Nichts",
+  adds: "Schaltfläche zum Hinzufügen",
+  addsHelp:
+    "Sie erstellt einen Eintrag, für alle mit dem Recht dazu. Auf dem Eintrag eines anderen Objekts wird der neue sofort damit verknüpft: Sie ist nur zu sehen, wenn das Widget einer direkten Verknüpfung folgt.",
+  addsText: "Text der Schaltfläche",
+  addsExample: "Beispiel: Neues Ticket",
   information: "Informationen",
   calculations: "Berechnungen",
   count: "Anzahl der Einträge",
@@ -194,7 +201,18 @@ const arrange: Texts["arrange"] = {
   hideIt: "Ausblenden",
   showIt: "Anzeigen",
   supplied: "Vom CRM bereitgestellt",
-  suppliedHelp: "Es lässt sich verschieben und entfernen. Weitere Einstellungen hat es nicht.",
+  suppliedNameHelp: "Ohne Namen behält es seinen eigenen.",
+  fields: "Felder",
+  fieldsHelp:
+    "„Alle“ zeigt auch später hinzugefügte Felder. Diese Auswahl gilt nur für diese Seite.",
+  whichFields: "Zeigen",
+  fieldChoices: { all: "Alle", chosen: "Eine Auswahl" },
+  chosenFields: "In dieser Reihenfolge",
+  addField: "Feld hinzufügen",
+  /** Of a widget that other pages have too. */
+  alsoOn: (pages) =>
+    `Es wird auch anderswo verwendet: ${pages}. Eine Änderung seines Inhalts gilt überall.`,
+  saveFirst: "Speichern Sie, um seine Einstellungen unter „Module“ zu öffnen.",
   notSet: "Es fehlen noch Einstellungen.",
   titleNeeded: "Wählen Sie, was als Titel jeder Zeile dient.",
   problems: {

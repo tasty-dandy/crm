@@ -16,9 +16,11 @@ import type { Choice, Property, Value } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import {
+  canAdd,
   codeOf,
   type GuardPlace,
   MAX_STEPS,
+  needsOne,
   plugOf,
   plugsFor,
   ordersOf,
@@ -26,6 +28,8 @@ import {
   sortable,
   withGuard,
 } from "../definition.ts";
+import { formInReach } from "../arrange/editor.ts";
+import type { Columns } from "../Arranging.tsx";
 import { Order, Several } from "../Several.tsx";
 import { targetOf } from "../../buttons/effect.ts";
 import { guardProperty } from "../../guards/guardProperty.tsx";
@@ -34,6 +38,7 @@ import { nameValues, renamed } from "../../schemas/objects/Grid.tsx";
 const PLACES = "definition.places.";
 const STEPS = "definition.steps";
 const BUTTON = "definition.button.";
+const ADDS = "definition.adds";
 const PER_GUARD = "guards";
 
 export interface Filling {
@@ -57,6 +62,38 @@ export interface Filling {
   from: string;
   /** Goes to the page of a guard, which leads back to this place. */
   toGuard: (path: string, place: GuardPlace) => void;
+}
+
+/** Its form, among those that suit its object and the screen it goes to, if there is one. */
+export function formProperty(
+  data: Parameters<typeof formInReach>[0] & { components: WidgetComponent[] },
+  { component, several, readOnly }: Filling,
+  object: string,
+): Property {
+  return {
+    key: "component",
+    label: t.arrange.form,
+    group: "general",
+    type: "choice",
+    ...(component.form && { help: t.forms.changeCode }),
+    required: true,
+    readOnly,
+    choices: data.components
+      .filter(
+        (one) =>
+          one.key === component.key ||
+          (!(several && needsOne(one)) && formInReach(data, one, object)),
+      )
+      .map((one) => {
+        const module = data.modules.find(({ key }) => key === one.form?.module);
+        return {
+          value: one.key,
+          label: named(one.names),
+          // Those of the company come under their module.
+          ...(module && { group: named(module.labels) }),
+        };
+      }),
+  };
 }
 
 /** The same settings with another definition. What is `undefined` goes. */
@@ -123,9 +160,37 @@ export function definitionProperties(filling: Filling): Property[] {
           } satisfies Property,
         ]
       : []),
+    ...addsProperties(filling),
     ...(rail ? stepsProperties(filling) : []),
   ];
   return readOnly ? properties.flatMap(shown) : properties;
+}
+
+/** The button that makes one more record, for the objects of the modules of the company. */
+function addsProperties({ component, settings, languages }: Filling): Property[] {
+  if (!canAdd(component, settings.object)) return [];
+  return [
+    {
+      key: ADDS,
+      label: t.arrange.adds,
+      group: "what",
+      type: "boolean",
+      required: true,
+      help: t.arrange.addsHelp,
+    },
+    ...(settings.definition.adds
+      ? languages.map(
+          (language, index): Property => ({
+            key: `${ADDS}.labels.${language}`,
+            label: index === 0 ? t.arrange.addsText : capital(languageName(language)),
+            group: "what",
+            type: "text",
+            required: index === 0,
+            ...(index === 0 && { help: t.arrange.addsExample }),
+          }),
+        )
+      : []),
+  ];
 }
 
 /** Told as a text when it has an input of its own. Its value is there for that. */
@@ -157,7 +222,7 @@ function guardOf(
 
 export function definitionValues(filling: Filling): Record<string, Value> {
   const { component, information, settings, guards, languages } = filling;
-  const { places, guard, opens, sort, limit, steps, button } = settings.definition;
+  const { places, guard, opens, adds, sort, limit, steps, button } = settings.definition;
   if (component.reading === "button" && button) {
     return {
       [`${BUTTON}event`]: button.event || null,
@@ -170,6 +235,8 @@ export function definitionValues(filling: Filling): Record<string, Value> {
   const values: Record<string, Value> = {
     "definition.guard": guard ? nameOfGuard(guards, guard) : t.arrange.all,
     "definition.opens": opens ? "opens" : "nothing",
+    [ADDS]: Boolean(adds),
+    ...nameValues(adds?.labels ?? {}, `${ADDS}.labels.`),
     [SORT]: sort?.information ?? "",
     [DIRECTION]: sort?.descending ? "descending" : "ascending",
     "definition.limit": limit ?? null,
@@ -204,7 +271,7 @@ export function definitionValues(filling: Filling): Record<string, Value> {
 
 /** The settings once a property is changed. */
 export function redefined(settings: Settings, name: string, value: Value): Settings {
-  const { places, sort, steps, button } = settings.definition;
+  const { places, sort, steps, button, adds } = settings.definition;
   const text = String(value ?? "");
   if (button && name === `${BUTTON}event`) {
     // Nothing of what the other one was given means anything.
@@ -213,7 +280,11 @@ export function redefined(settings: Settings, name: string, value: Value): Setti
   }
   const otherwise = button && renamed(button.otherwise ?? {}, name, value, `${BUTTON}otherwise.`);
   if (otherwise) return withButton(settings, { ...button, otherwise });
+  const labels = adds && renamed(adds.labels, name, value, `${ADDS}.labels.`);
+  if (labels) return defined(settings, { adds: { labels } });
   switch (name) {
+    case ADDS:
+      return defined(settings, { adds: value === true ? { labels: {} } : undefined });
     case "definition.opens":
       return defined(settings, { opens: value === "opens" || undefined });
     case SORT:
@@ -284,6 +355,32 @@ function nameOfPlug(plug: WidgetPlug, information: WidgetInformation[]): string 
   const name = found ? named(found.labels) : key;
   if (plug.type === "information") return name;
   return plug.calculation === "count" ? t.arrange.count : t.arrange[plug.calculation](name);
+}
+
+/** The place that holds several things, if the form has one, to arrange it where it is seen. */
+export function columnsOf(filling: Filling): Columns | null {
+  const { component, settings, information, change } = filling;
+  const place = component.places.find(({ most }) => most > 1);
+  if (!place) return null;
+  const plugs = settings.definition.places?.[place.key] ?? [];
+  const list = plugs.map((plug) => ({ code: codeOf(plug), name: nameOfPlug(plug, information) }));
+  const offered = choicesFor(place, filling).map(({ value, label }) => ({ code: value, name: label }));
+  // What is no longer offered stays until someone unchecks it.
+  const gone = list.filter(({ code }) => !offered.some((one) => one.code === code));
+  return {
+    name: named(place.names),
+    list,
+    offered: [...gone, ...offered],
+    most: place.most,
+    onChange: (codes) =>
+      change(
+        filled(
+          settings,
+          place.key,
+          codes.map((code) => plugs.find((plug) => codeOf(plug) === code) ?? plugOf(code)),
+        ),
+      ),
+  };
 }
 
 function placeProperties(place: WidgetPlace, filling: Filling): Property[] {

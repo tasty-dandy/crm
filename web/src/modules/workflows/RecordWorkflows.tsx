@@ -7,6 +7,7 @@ import type { FollowedStep } from "../../api/types/FollowedStep.ts";
 import type { FollowedWorkflow } from "../../api/types/FollowedWorkflow.ts";
 import type { ForcedWay } from "../../api/types/ForcedWay.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
+import { useBlockTitle } from "../../core/block.ts";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
@@ -70,6 +71,8 @@ export function RecordWorkflows(props: Props) {
   const toSave = useRef<HTMLFormElement>(null);
   const fields = propertiesOf(kind, schemas);
   const save = useSave(kind, record.id, () => setTyping(null));
+  // Each part has a name of its own: nothing is above them otherwise.
+  const title = useBlockTitle("");
 
   if (!followed.data || !started.data) {
     const failed = [followed, started].find(({ error }) => error);
@@ -83,7 +86,7 @@ export function RecordWorkflows(props: Props) {
   if (props.at !== null) {
     return (
       <section className="card stack">
-        <h2>{t.workflows.workflow}</h2>
+        <h2>{title || t.workflows.workflow}</h2>
         <p className="muted">{t.workflows.onlyNow}</p>
       </section>
     );
@@ -111,6 +114,7 @@ export function RecordWorkflows(props: Props) {
   };
   return (
     <div className="stack">
+      {title && <h2 className="section-name">{title}</h2>}
       {failures.map((failure) => (
         <Failed
           key={failure.id}

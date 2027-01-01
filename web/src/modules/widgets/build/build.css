@@ -8,6 +8,31 @@
 .building .arrange-widget {
   cursor: default;
 }
+.widget-still {
+  display: contents;
+}
+/* It looks like the title that it is. */
+.widget-title {
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: text;
+}
+.widget-title:hover {
+  background: var(--blue-soft);
+}
+.widget-title-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 420px;
+  font-size: 18px;
+  font-weight: 600;
+}
 /* About as wide as on a page. */
 .building-example {
   width: 100%;
@@ -19,4 +44,11 @@
   .building {
     padding: 14px;
   }
+}
+
+/* With some room for the line that says where a column would go. */
+.widget-table-scroll {
+  margin-left: -6px;
+  padding-left: 6px;
+  overflow-x: auto;
 }

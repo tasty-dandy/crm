@@ -126,6 +126,14 @@ export default {
   fieldDeleted: (name: string) => `Le champ « ${name} » est supprimé.`,
   deleteField: "Supprimer le champ",
   fieldUnused: "Aucune fiche ne l'utilise.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Fond du diagramme",
+    addTable: "Ajouter une table",
+    supplied: "Fourni par le CRM : il ne se supprime pas.",
+    fieldUsed: "Des fiches ont déjà une valeur : ce champ s'archive, il ne se supprime pas.",
+  },
   fieldArchived: "Champ archivé : il n'apparaît plus dans les fiches, mais ses valeurs sont gardées.",
   noField: "Aucun champ pour le moment.",
 

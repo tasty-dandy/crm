@@ -78,12 +78,15 @@ export function AddedLines({
   target,
   values,
   schemas,
+  fields = fieldsOf(target, schemas),
 }: {
   target: string;
   values: Values;
   schemas: ExtendedSchema[];
+  /** Only these ones, in this order. */
+  fields?: Field[];
 }) {
-  const filled = fieldsOf(target, schemas).filter(({ key }) => values[key] !== undefined);
+  const filled = fields.filter(({ key }) => values[key] !== undefined);
   return filled.map((field) => (
     <span key={field.id} className="added-line">
       <span className="muted">{named(field.labels)}</span> <Filled {...{ field, values, schemas }} />

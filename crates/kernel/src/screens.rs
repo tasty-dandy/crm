@@ -32,6 +32,8 @@ pub struct Supplied {
     pub aside: bool,
     /// It can show a record as it was at some time.
     pub past: bool,
+    /// Full name of the table whose properties it shows, when the tenant can choose which.
+    pub fields: Option<&'static str>,
 }
 
 /// A screen, with what the modules supply for it.

@@ -8,6 +8,7 @@ import { ButtonLook } from "../buttons/WidgetButton.tsx";
 import { type Start, usePreview } from "./arrange/queries.ts";
 import { problemsOf, type Settings } from "./definition.ts";
 import type { Shown } from "./queries.ts";
+import { type Arranging, ArrangingProvider, ColumnsButton, Title } from "./Arranging.tsx";
 import { WidgetCard } from "./Screen.tsx";
 
 interface Props {
@@ -20,12 +21,30 @@ interface Props {
   /** From this record to those of the widget. */
   place: { path: string[]; from?: string };
   size?: WidgetSize;
+  /** What can be changed right here. Otherwise, it is only there to be seen. */
+  arranging?: Arranging | null;
 }
 
 const nowhere = () => {};
 
 /** What a widget would show, saved or not. */
-export function WidgetPreview({ settings, component, name, shown, place, size = "medium" }: Props) {
+export function WidgetPreview({ arranging = null, ...props }: Props) {
+  return (
+    <ArrangingProvider value={arranging}>
+      <Preview {...props} arranged={arranging !== null} />
+    </ArrangingProvider>
+  );
+}
+
+function Preview({
+  settings,
+  component,
+  name,
+  shown,
+  place,
+  size = "medium",
+  arranged,
+}: Omit<Props, "arranging"> & { arranged: boolean }) {
   const { tenant } = useTenant();
   const [own] = languagesOf(tenant);
   const { labels, object, definition } = settings;
@@ -47,14 +66,17 @@ export function WidgetPreview({ settings, component, name, shown, place, size = 
   if (missing || !shown) {
     return (
       <section className="card stack">
-        <h2>{name}</h2>
+        <div className="row apart">
+          <Title>{name}</Title>
+          <ColumnsButton />
+        </div>
         <p className="muted">{missing ? t.arrange.notSet : t.arrange.noRecord}</p>
       </section>
     );
   }
   return (
     // Nothing inside is for now, except to try again.
-    <div inert={!read.error}>
+    <div inert={!read.error && !arranged}>
       <WidgetCard
         widget={{
           key: "preview",
@@ -63,6 +85,11 @@ export function WidgetPreview({ settings, component, name, shown, place, size = 
           form: component.form?.id ?? null,
           object,
           opens: Boolean(definition.opens),
+          // As the server does: only from a screen without a record, or by a direct link.
+          adds:
+            definition.adds && (from || (path.length === 1 && path[0]!.startsWith(`${object}.`)))
+              ? { labels: definition.adds.labels, field: null }
+              : null,
           size,
           tabs: {},
         }}

@@ -3,6 +3,6 @@ import type { PageLink } from "./PageLink";
 import type { PlacedWidget } from "./PlacedWidget";
 import type { RecordList } from "./RecordList";
 import type { Section } from "./Section";
-import type { WidgetSize } from "./WidgetSize";
+import type { SuppliedBlock } from "./SuppliedBlock";
 
-export type SectionItem = { "type": "section" } & Section | { "type": "widget" } & PlacedWidget | { "type": "supplied", key: string, size: WidgetSize, } | { "type": "link" } & PageLink | { "type": "list" } & RecordList;
+export type SectionItem = { "type": "section" } & Section | { "type": "widget" } & PlacedWidget | { "type": "supplied" } & SuppliedBlock | { "type": "link" } & PageLink | { "type": "list" } & RecordList;

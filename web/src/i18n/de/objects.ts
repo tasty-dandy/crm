@@ -126,6 +126,14 @@ const objects: Texts["objects"] = {
   fieldDeleted: (name) => `Das Feld „${name}“ wurde gelöscht.`,
   deleteField: "Feld löschen",
   fieldUnused: "Kein Eintrag verwendet es.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Hintergrund des Diagramms",
+    addTable: "Tabelle hinzufügen",
+    supplied: "Vom CRM vorgegeben: Es lässt sich nicht löschen.",
+    fieldUsed: "Einige Einträge haben schon einen Wert: Dieses Feld wird archiviert, nicht gelöscht.",
+  },
   fieldArchived:
     "Archiviertes Feld: Es erscheint nicht mehr in den Einträgen, seine Werte bleiben aber erhalten.",
   noField: "Noch kein Feld.",

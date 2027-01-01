@@ -14,7 +14,8 @@ import { useTenant } from "../../../core/tenant.ts";
 import { useSettled } from "../../../ui/useSettled.ts";
 import { useGuards } from "../../guards/queries.ts";
 import { useStructure } from "../../schemas/objects/queries.ts";
-import { useOwnModules } from "../../schemas/queries.ts";
+import { fieldsOf } from "../../records/kind.ts";
+import { useOwnModules, useSchemas } from "../../schemas/queries.ts";
 import { WIDGETS } from "../../records/queries.ts";
 import type { Shown } from "../queries.ts";
 import type { Names } from "../telling.ts";
@@ -34,6 +35,12 @@ export const useWidgets = () => useRead<WidgetDetail[]>("widgets", "/widgets");
 const useWidgetObjects = () => useRead<WidgetObject[]>("objects", "/widgets/objects");
 const useComponents = () => useRead<WidgetComponent[]>("components", "/widgets/components");
 
+/** The properties of a table, by its full name. None until they are read. */
+export function useFieldsOf() {
+  const schemas = useSchemas().data ?? [];
+  return (target: string) => fieldsOf(target, schemas);
+}
+
 /** The names that the journal needs, as far as they are known. */
 export const useNames = (): Names => ({
   screens: useScreens().data ?? [],
@@ -41,6 +48,7 @@ export const useNames = (): Names => ({
   objects: useWidgetObjects().data ?? [],
   components: useComponents().data ?? [],
   guards: useGuards().data ?? [],
+  fields: useFieldsOf(),
 });
 
 /** What the settings of a widget are chosen from. */

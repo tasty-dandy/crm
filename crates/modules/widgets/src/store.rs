@@ -118,7 +118,7 @@ pub async fn check_definition(
     let record = catalogue.record(object);
     record.map_err(|reason| Error::invalid(reason).on("object"))?;
     let offers = offer::of(&catalogue, object);
-    check::definition(component, &offers, &mut definition, language)?;
+    check::definition(component, object, &offers, &mut definition, language)?;
     if let Some(button) = &mut definition.button {
         let checked = button::check(tx, &catalogue, object, button, language).await;
         checked.map_err(|error| error.within("definition.button"))?;
