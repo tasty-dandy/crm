@@ -1,8 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ImportDetail } from "../../api/types/ImportDetail.ts";
 import type { ImportFollowed } from "../../api/types/ImportFollowed.ts";
 import type { ImportObject } from "../../api/types/ImportObject.ts";
+import type { ImportRefusalGroup } from "../../api/types/ImportRefusalGroup.ts";
 import type { ImportRefusals } from "../../api/types/ImportRefusals.ts";
+import type { ImportRowPage } from "../../api/types/ImportRowPage.ts";
 import type { ImportRun } from "../../api/types/ImportRun.ts";
 import type { ImportRunPage } from "../../api/types/ImportRunPage.ts";
 import type { Imports } from "../../api/types/Imports.ts";
@@ -19,8 +21,8 @@ const SOON = 1000;
 /** Rows shown at once. */
 export const PAGE = 50;
 
-export const isUnderway = ({ state }: Pick<ImportRun, "state">) =>
-  state === "running" || state === "undoing";
+export const isUnderway = ({ state, retrying }: Pick<ImportRun, "state" | "retrying">) =>
+  state === "running" || state === "undoing" || retrying;
 
 export function useImports() {
   const { tenant, api } = useTenant();
@@ -59,13 +61,49 @@ export function useRun(id: string) {
   });
 }
 
-/** `state`: a trial that is imported has others. */
-export function useRefusals({ id, trial, state }: ImportRun, page: number) {
+export const refusalsOf = ({ id }: Pick<ImportRun, "id">) => `${IMPORTS}/runs/${id}/refusals`;
+
+/** A trial that is imported has others, and so does a run that is undone or tried again. */
+const keyOf = ({ id, trial, state, retried_at: retried }: ImportRun) => [
+  KEY, "run", id, "refusals", trial, state, retried,
+];
+
+/** Which of the refused rows are looked at. */
+export interface Looked {
+  /** Key of what is wrong with them. */
+  group: string | null;
+  search: string;
+  abandoned: boolean;
+  page: number;
+}
+
+export function useRefusals(run: ImportRun, { group, search, abandoned, page }: Looked) {
   const { tenant, api } = useTenant();
   const query = new URLSearchParams({ limit: String(PAGE), offset: String(page * PAGE) });
+  if (group) query.set("group", group);
+  if (search) query.set("search", search);
+  if (abandoned) query.set("abandoned", "true");
   return useQuery({
-    queryKey: [tenant.id, KEY, "run", id, "refusals", trial, state, page],
-    queryFn: () => api<ImportRefusals>("GET", `${IMPORTS}/runs/${id}/refusals?${query}`),
+    queryKey: [tenant.id, ...keyOf(run), "rows", query.toString()],
+    queryFn: () => api<ImportRefusals>("GET", `${refusalsOf(run)}?${query}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** What is wrong with them, once for all those that are wrong in the same way. */
+export function useRefusalGroups(run: ImportRun) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, ...keyOf(run), "groups"],
+    queryFn: () => api<ImportRefusalGroup[]>("GET", `${refusalsOf(run)}/groups`),
+  });
+}
+
+export function useRefusedRow(run: ImportRun, number: number) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, ...keyOf(run), "row", number],
+    queryFn: () => api<ImportRowPage>("GET", `${refusalsOf(run)}/rows/${number}`),
   });
 }
 

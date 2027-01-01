@@ -89,6 +89,80 @@
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+.import-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.import-filters fieldset {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.import-filters fieldset button {
+  min-height: 38px;
+  padding: 4px 16px;
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.import-filters fieldset button[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+}
+.import-filters .search {
+  flex: 0 1 280px;
+}
+.import-explorer.open {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 24px;
+  align-items: start;
+}
+.import-explorer > * {
+  min-width: 0;
+}
+.import-refusals tr[aria-current] {
+  background: var(--blue-soft);
+}
+.import-opened {
+  padding: 20px;
+  border: 2px solid var(--blue);
+  border-radius: 16px;
+}
+.import-cells {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.import-cells :is(th, td) {
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.import-cells tbody th {
+  width: 35%;
+}
+.import-cells .wrong {
+  background: #fbefe8;
+}
+.import-cells .error {
+  margin-top: 6px;
+}
+.import-word {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--page);
+}
 @media (max-width: 800px) {
   .import-columns td {
     flex-basis: 100%;
@@ -96,5 +170,19 @@
   }
   .import-row {
     display: inline;
+  }
+  /* One at a time: the row takes the place of the list. */
+  .import-explorer.open {
+    display: block;
+  }
+  .import-explorer.open .import-list {
+    display: none;
+  }
+  .import-opened {
+    padding: 0;
+    border: 0;
+  }
+  .import-filters .search {
+    flex: 1 1 100%;
   }
 }

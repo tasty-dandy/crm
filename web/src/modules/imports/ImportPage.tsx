@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import type { ImportDetail } from "../../api/types/ImportDetail.ts";
 import type { ImportRunDetail } from "../../api/types/ImportRunDetail.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -21,11 +21,11 @@ import {
   usePageTitle,
 } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
-import { IMPORTS_PATH, runPath, settingsPath } from "./address.ts";
+import { IMPORTS_PATH, refusalsPath, runPath, settingsPath } from "./address.ts";
 import "./imports.css";
 import { Again } from "./ImportsPage.tsx";
 import { ADDRESS, IMPORTS, isUnderway, useImport, useRefreshImports } from "./queries.ts";
-import { resultOf, senderOf } from "./told.ts";
+import { doneBy, refusedBy, resultOf, senderOf } from "./told.ts";
 import { Undo } from "./Undo.tsx";
 
 export function ImportPage() {
@@ -122,7 +122,7 @@ function Runs({ runs }: { runs: ImportRunDetail[] }) {
                   <td data-label={texts.file}>{run.file || texts.unnamed}</td>
                   <td data-label={texts.by}>{senderOf(run)}</td>
                   <td data-label={texts.result}>
-                    {isUnderway(run) ? texts.underway : resultOf(run)}{" "}
+                    {isUnderway(run) ? texts.underway : <Result run={run} />}{" "}
                     {run.state === "undone" && (
                       <span className="chip inactive">{texts.undone}</span>
                     )}
@@ -146,6 +146,21 @@ function Runs({ runs }: { runs: ImportRunDetail[] }) {
       </div>
       <p className="muted">{texts.undoHelp}</p>
       {undoing && <Undo run={undoing} onClose={() => setUndoing(null)} />}
+    </>
+  );
+}
+
+/** What a file did. The rows that it refused are one click away. */
+function Result({ run }: { run: ImportRunDetail }) {
+  const { path } = useTenant();
+  const refused = refusedBy(run);
+  if (!refused) return resultOf(run);
+  return (
+    <>
+      {doneBy(run).map((part) => `${part}, `)}
+      <Link className="link" to={path(refusalsPath(run.id))}>
+        {refused}
+      </Link>
     </>
   );
 }

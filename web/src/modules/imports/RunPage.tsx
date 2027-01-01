@@ -15,12 +15,13 @@ import {
   LoadFailure,
   Loading,
   usePageTitle,
+  useUnsavedChanges,
 } from "../../ui/controls.tsx";
-import { saveFile } from "../../ui/files.ts";
 import { moment } from "../../ui/format.ts";
 import { importPath, settingsPath } from "./address.ts";
 import "./imports.css";
-import { IMPORTS, isUnderway, PAGE, useRefreshImports, useRefusals, useRun } from "./queries.ts";
+import { IMPORTS, isUnderway, useRefreshImports, useRun } from "./queries.ts";
+import { Download, NOTHING_KEPT, Refusals } from "./Refusals.tsx";
 import { doneOf, senderOf, toDoOf } from "./told.ts";
 import { Undo } from "./Undo.tsx";
 
@@ -40,6 +41,8 @@ function Run({ run }: { run: ImportRunPage }) {
   const texts = t.imports;
   const { path } = useTenant();
   const underway = isUnderway(run);
+  const [kept, setKept] = useState(NOTHING_KEPT);
+  const leaving = useUnsavedChanges(Object.keys(kept.drafts).length > 0, null);
   return (
     <div className="stack">
       <BackLink to={path(importPath(run.import_id))}>{run.import_name}</BackLink>
@@ -61,9 +64,14 @@ function Run({ run }: { run: ImportRunPage }) {
         )}
         {run.ignored.length > 0 && <p className="banner plain">{texts.ignored(run.ignored)}</p>}
         {!underway && <Starts run={run} />}
-        {!underway && run.refused > 0 && <Refused run={run} />}
+        {!underway && run.retried > 0 && <Retried run={run} />}
         {!underway && <Actions run={run} />}
       </section>
+      <output className={kept.told ? "banner good" : "visually-hidden"}>{kept.told}</output>
+      {!underway && run.refused + run.abandoned > 0 && (
+        <Refusals run={run} kept={kept} onKeep={setKept} />
+      )}
+      {leaving.dialog}
       {run.left.length > 0 && <Left run={run} />}
     </div>
   );
@@ -90,12 +98,14 @@ function Counts({ run }: { run: ImportRunPage }) {
           { count: run.archived, look: "prospect", text: undoneCounts.archived(run.archived) },
           { count: run.restored, look: "primary", text: undoneCounts.restored(run.restored) },
           { count: run.kept, look: "inactive", text: undoneCounts.kept(run.kept) },
+          { count: run.abandoned, look: "to-change", text: counts.abandoned(run.abandoned) },
         ]
       : [
           { count: run.created, look: "customer", text: said.created(run.created) },
           { count: run.updated, look: "primary", text: said.updated(run.updated) },
           { count: run.unchanged, look: "inactive", text: said.unchanged(run.unchanged) },
           { count: run.refused, look: "grave", text: said.refused(run.refused) },
+          { count: run.abandoned, look: "to-change", text: counts.abandoned(run.abandoned) },
         ];
   const shown = chips.filter(({ count }) => count > 0);
   return (
@@ -107,6 +117,23 @@ function Counts({ run }: { run: ImportRunPage }) {
       ))}
       {shown.length === 0 && <li className="muted">{t.imports.nothingDone}</li>}
     </ul>
+  );
+}
+
+/** What came of the last time that refused rows were tried again, all together. */
+function Retried({ run }: { run: ImportRunPage }) {
+  const texts = t.imports.refusals;
+  const { retried_entered: entered, retried_refused: refused, retry_stopped: stopped } = run;
+  const when = run.retried_at ? moment(run.retried_at) : "";
+  return (
+    <p className={`banner ${stopped ? "alert" : "plain"}`}>
+      <span>
+        {texts.retried(when, run.retried_by ?? t.imports.someone)}
+        {t.common.colon}
+        <strong>{texts.entered(entered)}</strong>, {texts.stillRefused(refused)}.
+        {stopped && ` ${t.imports.whyStopped} ${textOf(stopped as Reason)}`}
+      </span>
+    </p>
   );
 }
 
@@ -131,84 +158,24 @@ function Starts({ run }: { run: ImportRunPage }) {
   );
 }
 
-function Refused({ run }: { run: ImportRunPage }) {
-  const texts = t.imports;
-  const [page, setPage] = useState(0);
-  const refusals = useRefusals(run, page);
-  if (!refusals.data) {
-    if (!refusals.error) return <Loading />;
-    return <LoadFailure error={refusals.error} retry={() => void refusals.refetch()} />;
-  }
-  const { rows, total } = refusals.data;
-  const first = page * PAGE;
-  return (
-    <>
-      <div className="table-card import-refusals">
-        <table aria-label={texts.refusedRows}>
-          <thead>
-            <tr>
-              <th scope="col">{texts.row}</th>
-              <th scope="col">{texts.wrong}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ number, problems }) => (
-              <tr key={number}>
-                <th scope="row">
-                  <span className="import-row">{texts.row} </span>
-                  {number}
-                </th>
-                <td>
-                  <ul>
-                    {problems.map(({ text }) => (
-                      <li key={text}>{text}</li>
-                    ))}
-                  </ul>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {total > PAGE && (
-        <div className="row">
-          <Button idle={page === 0} onClick={() => setPage(page - 1)}>
-            {texts.before}
-          </Button>
-          <span>{texts.shown(first + 1, first + rows.length, total)}</span>
-          <Button idle={first + rows.length >= total} onClick={() => setPage(page + 1)}>
-            {texts.after}
-          </Button>
-        </div>
-      )}
-    </>
-  );
-}
-
 function Actions({ run }: { run: ImportRunPage }) {
   const texts = t.imports;
   const { path, perform } = useTenant();
   const refresh = useRefreshImports();
   const [undoing, setUndoing] = useState(false);
   const actionOf = (key: ImportRunAction) => run.actions.find((one) => one.key === key);
-  const [download, start, undo] = [actionOf("download"), actionOf("import"), actionOf("undo")];
+  // Once it is imported, that of its refused rows is beside them.
+  const download = run.trial ? actionOf("download") : undefined;
+  const [start, undo] = [actionOf("import"), actionOf("undo")];
   const importing = useAction({
     mutationFn: () => perform<ImportRunPage>(start!, "POST", `${IMPORTS}/runs/${run.id}/import`),
     onSuccess: refresh,
-  });
-  const saving = useAction({
-    mutationFn: () => {
-      const file = { file: true };
-      const address = `${IMPORTS}/runs/${run.id}/refusals/file`;
-      return perform<Blob>(download!, "GET", address, undefined, file);
-    },
-    onSuccess: (file) => saveFile(file, `${run.file.replace(/\.\w+$/, "")} - ${texts.refusedFile}.xlsx`),
   });
   const offText = (off: object | null | undefined) => off && textOf(off as Reason);
   const why = offText(start?.off) ?? offText(download?.off);
   return (
     <>
-      <ErrorNote error={importing.error ?? saving.error} />
+      <ErrorNote error={importing.error} />
       {why && <p className="muted">{why}</p>}
       <div className="row end">
         {run.trial && (
@@ -216,15 +183,7 @@ function Actions({ run }: { run: ImportRunPage }) {
             {texts.backToSettings}
           </Link>
         )}
-        {download && (
-          <Button
-            idle={Boolean(download.off)}
-            busy={saving.isPending}
-            onClick={() => saving.mutate()}
-          >
-            {ownName(download.names)}
-          </Button>
-        )}
+        {download && <Download run={run} action={download} />}
         {undo && !undo.off && (
           <Button danger writes onClick={() => setUndoing(true)}>
             {ownName(undo.names)}
@@ -242,7 +201,7 @@ function Actions({ run }: { run: ImportRunPage }) {
           </Button>
         )}
       </div>
-      {run.refused > 0 && !download?.off && <p className="muted">{texts.correct(run.refused)}</p>}
+      {download && !download.off && <p className="muted">{texts.correct(run.refused)}</p>}
       {undoing && <Undo run={run} onClose={() => setUndoing(false)} />}
     </>
   );
