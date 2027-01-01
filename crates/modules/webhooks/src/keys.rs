@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use crm_kernel::{Error, Result, SettingsState};
+use crm_kernel::{Error, Result, SettingsState, text};
 use serde_json::{Value, json};
 
 use crate::proof::Proof;
@@ -30,34 +30,7 @@ pub fn sender(typed: &str) -> Result<String> {
 
 /// « Boutique Paris » gives `boutique-paris`.
 pub fn from_name(name: &str) -> String {
-    let mut key = String::new();
-    for letter in name.to_lowercase().chars() {
-        let plain = match letter {
-            'a'..='z' | '0'..='9' => {
-                key.push(letter);
-                continue;
-            }
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => "a",
-            'ç' => "c",
-            'è' | 'é' | 'ê' | 'ë' => "e",
-            'ì' | 'í' | 'î' | 'ï' => "i",
-            'ñ' => "n",
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => "o",
-            'ù' | 'ú' | 'û' | 'ü' => "u",
-            'ý' | 'ÿ' => "y",
-            'œ' => "oe",
-            'æ' => "ae",
-            'ß' => "ss",
-            _ if key.is_empty() || key.ends_with('-') => "",
-            _ => "-",
-        };
-        key.push_str(plain);
-    }
-    let cut: String = key.trim_matches('-').chars().take(MAX_MADE).collect();
-    match cut.trim_matches('-') {
-        "" => "service".to_owned(),
-        cut => cut.to_owned(),
-    }
+    text::key_of(name, '-', MAX_MADE).unwrap_or_else(|| "service".to_owned())
 }
 
 /// The same, or with a number after it when it is taken.

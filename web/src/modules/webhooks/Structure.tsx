@@ -99,7 +99,7 @@ export function Structure({ contract, method, marks, onMarks, heading }: Props) 
 }
 
 /** « Modèle Ligne (liste) ». Without a name, where it is. */
-function titleOf({ model, path, list: many }: Section): string {
+export function titleOf({ model, path, list: many }: Section): string {
   const texts = t.webhooks;
   const place = path.replace(/^(\[ \]|\{ \})+\.?/, "");
   const name = model.name ? texts.model(model.name) : place ? texts.object(place) : texts.message;

@@ -7,11 +7,8 @@ use crm_kernel::{Context, Error, Result};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::contract::{self, Source, Stop};
-use crate::{Contract, Reason, document};
+use crate::{Reason, Source, Stop, Told, document, old};
 
-/// Bytes of a contract, with all its files.
-pub const MAX_SIZE: usize = 1024 * 1024;
 const MAX_FILES: usize = 20;
 /// For all of them together: someone waits.
 const MAX_TIME: Duration = Duration::from_secs(20);
@@ -19,7 +16,7 @@ const MAX_TIME: Duration = Duration::from_secs(20);
 /// A file of a contract, as it was read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-#[ts(export, rename = "WebhookFile")]
+#[ts(export, rename = "ContractFile")]
 pub struct File {
     /// `null` for the one that someone gave.
     pub address: Option<String>,
@@ -40,10 +37,14 @@ pub fn address(caller: &Caller, typed: &str) -> Result<Url> {
 }
 
 /// Reads the contract that is published at this address. Nothing is kept of it.
-pub async fn fetch(ctx: &Context, caller: &Caller, address: &Url) -> Result<(Vec<File>, Contract)> {
+pub async fn fetch<T: Told>(
+    ctx: &Context,
+    caller: &Caller,
+    address: &Url,
+) -> Result<(Vec<File>, T)> {
     let first = async || {
         // What is next to it is next to where it really is.
-        let (place, text) = get(ctx, caller, address, MAX_SIZE).await?;
+        let (place, text) = get(ctx, caller, address, T::MAX_SIZE, T::MAX_SIZE).await?;
         let file = File {
             address: Some(place.into()),
             text,
@@ -56,7 +57,11 @@ pub async fn fetch(ctx: &Context, caller: &Caller, address: &Url) -> Result<(Vec
 }
 
 /// The same for a file that someone gives.
-pub async fn given(ctx: &Context, caller: &Caller, text: String) -> Result<(Vec<File>, Contract)> {
+pub async fn given<T: Told>(
+    ctx: &Context,
+    caller: &Caller,
+    text: String,
+) -> Result<(Vec<File>, T)> {
     let file = File {
         address: None,
         text,
@@ -71,11 +76,11 @@ fn silent() -> Error {
 }
 
 /// With the files that it leads to, one after the other.
-async fn complete(
+async fn complete<T: Told>(
     ctx: &Context,
     caller: &Caller,
     mut files: Vec<File>,
-) -> Result<(Vec<File>, Contract)> {
+) -> Result<(Vec<File>, T)> {
     loop {
         let (back, told) = told(files).await?;
         files = back;
@@ -89,9 +94,9 @@ async fn complete(
                 max: MAX_FILES,
             }));
         }
-        let left = MAX_SIZE.saturating_sub(size(&files));
+        let left = T::MAX_SIZE.saturating_sub(size(&files));
         // Known under the name that leads to it, wherever it really is.
-        let (_, text) = get(ctx, caller, &missing, left).await?;
+        let (_, text) = get(ctx, caller, &missing, left, T::MAX_SIZE).await?;
         files.push(File {
             address: Some(missing.into()),
             text,
@@ -100,7 +105,7 @@ async fn complete(
 }
 
 /// What files that were read before say. They are the same, or someone changed them.
-pub async fn again(files: Vec<File>) -> Result<(Vec<File>, Contract)> {
+pub async fn again<T: Told>(files: Vec<File>) -> Result<(Vec<File>, T)> {
     let (files, told) = told(files).await?;
     match told {
         Ok(contract) => Ok((files, contract)),
@@ -113,24 +118,31 @@ pub async fn again(files: Vec<File>) -> Result<(Vec<File>, Contract)> {
 
 /// The same files, ready to compare messages with them.
 pub async fn sources(files: Vec<File>) -> Result<Vec<Source>> {
-    let read = move || files.iter().map(source).collect();
-    let read: std::result::Result<Vec<Source>, Stop> = (tokio::task::spawn_blocking(read).await)
+    let read = (tokio::task::spawn_blocking(move || read(&files)).await)
         .map_err(|error| Error::Internal(error.to_string()))?;
     read.map_err(|stop| Error::Internal(format!("a contract that was read before: {stop:?}")))
 }
 
 /// Apart: a big one takes a while, and everyone else would wait.
-async fn told(files: Vec<File>) -> Result<(Vec<File>, std::result::Result<Contract, Stop>)> {
-    if size(&files) > MAX_SIZE || files.len() > MAX_FILES {
-        return Err(too_large());
+async fn told<T: Told>(files: Vec<File>) -> Result<(Vec<File>, std::result::Result<T, Stop>)> {
+    if size(&files) > T::MAX_SIZE || files.len() > MAX_FILES {
+        return Err(Error::invalid(Reason::ContractTooLarge {
+            max: T::MAX_SIZE,
+        }));
     }
     let read = tokio::task::spawn_blocking(move || {
-        let sources: std::result::Result<Vec<Source>, Stop> = files.iter().map(source).collect();
-        let told = sources.and_then(|sources| contract::read(&sources));
+        let told = read(&files).and_then(|sources| T::read(&sources));
         (files, told)
     });
     read.await
         .map_err(|error| Error::Internal(error.to_string()))
+}
+
+fn read(files: &[File]) -> std::result::Result<Vec<Source>, Stop> {
+    let sources: std::result::Result<Vec<Source>, Stop> = files.iter().map(source).collect();
+    let mut sources = sources?;
+    old::renew(&mut sources);
+    Ok(sources)
 }
 
 fn source(file: &File) -> std::result::Result<Source, Stop> {
@@ -145,12 +157,16 @@ fn size(files: &[File]) -> usize {
     files.iter().map(|file| file.text.len()).sum()
 }
 
-fn too_large() -> Error {
-    Error::invalid(Reason::ContractTooLarge { max: MAX_SIZE })
-}
-
-async fn get(ctx: &Context, caller: &Caller, url: &Url, max: usize) -> Result<(Url, String)> {
-    let (place, bytes) = (caller.read(ctx, url.clone(), max).await).map_err(refusal)?;
+/// `left`: bytes that can still be read, of the `max` of the whole contract.
+async fn get(
+    ctx: &Context,
+    caller: &Caller,
+    url: &Url,
+    left: usize,
+    max: usize,
+) -> Result<(Url, String)> {
+    let read = caller.read(ctx, url.clone(), left).await;
+    let (place, bytes) = read.map_err(|failure| refusal(failure, max))?;
     let unreadable = Reason::ContractUnreadable {
         line: None,
         column: None,
@@ -159,10 +175,10 @@ async fn get(ctx: &Context, caller: &Caller, url: &Url, max: usize) -> Result<(U
     Ok((place, text))
 }
 
-fn refusal(failure: ServiceFailure) -> Error {
+fn refusal(failure: ServiceFailure, max: usize) -> Error {
     Error::invalid(match failure {
         ServiceFailure::ServiceNotPublic => Reason::ContractNotPublic,
-        ServiceFailure::ServiceTooLarge => Reason::ContractTooLarge { max: MAX_SIZE },
+        ServiceFailure::ServiceTooLarge => Reason::ContractTooLarge { max },
         ServiceFailure::ServiceKeyRefused => Reason::ContractRefused { status: 403 },
         ServiceFailure::ServiceRefuses { status } => Reason::ContractRefused { status },
         // This one says it well already.

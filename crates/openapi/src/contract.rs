@@ -4,6 +4,7 @@
 //! itself has no end, and what many methods share would be told as many times. Who shows
 //! it goes as deep as it wants.
 
+pub mod calls;
 pub mod check;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -58,7 +59,7 @@ pub struct Reserved {
 
 /// What a value is.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
-#[ts(export, rename = "WebhookShape")]
+#[ts(export, rename = "ContractShape")]
 pub struct Shape {
     /// What it is in, from the outside: a list of lists has two.
     pub wraps: Vec<Wrap>,
@@ -79,7 +80,7 @@ pub struct Shape {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, rename = "WebhookWrap")]
+#[ts(export, rename = "ContractWrap")]
 pub enum Wrap {
     List,
     /// An object whose names are free, all of the same shape.
@@ -88,7 +89,7 @@ pub enum Wrap {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, rename = "WebhookKind")]
+#[ts(export, rename = "ContractKind")]
 pub enum Kind {
     Text,
     Number,
@@ -100,7 +101,7 @@ pub enum Kind {
 
 /// An object that the contract describes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
-#[ts(export, rename = "WebhookModel")]
+#[ts(export, rename = "ContractModel")]
 pub struct Model {
     /// Where it is in the contract. The marks are kept under it.
     pub key: String,
@@ -115,7 +116,7 @@ pub struct Model {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
-#[ts(export, rename = "WebhookField")]
+#[ts(export, rename = "ContractField")]
 pub struct Field {
     pub key: String,
     pub required: bool,
@@ -144,27 +145,36 @@ impl From<Reason> for Stop {
     }
 }
 
+/// What is told of a contract, from its files.
+pub trait Told: Sized + Send + 'static {
+    /// Bytes of the contract, with all its files.
+    const MAX_SIZE: usize;
+
+    fn read(sources: &[Source]) -> Result<Self, Stop>;
+}
+
+impl Told for Contract {
+    const MAX_SIZE: usize = 1024 * 1024;
+
+    fn read(sources: &[Source]) -> Result<Self, Stop> {
+        read(sources)
+    }
+}
+
 pub fn read(sources: &[Source]) -> Result<Contract, Stop> {
     let Some(main) = sources.first() else {
         return Err(Reason::ContractWithoutWebhook.into());
     };
-    check_version(&main.content)?;
+    let version = version(&main.content);
+    if !version.as_deref().is_some_and(|it| is_version(it, "3.1")) {
+        return Err(Reason::ContractVersion { found: version }.into());
+    }
     let webhooks = main.content.map("webhooks");
     let webhooks = webhooks
         .filter(|all| !all.is_empty())
         .ok_or(Reason::ContractWithoutWebhook)?;
-    let mut reader = Reader {
-        sources,
-        left: MAX_WORK,
-        found: IndexMap::new(),
-        waiting: VecDeque::new(),
-        inside: Vec::new(),
-    };
-    let top = Place {
-        file: 0,
-        path: String::new(),
-        node: &main.content,
-    };
+    let mut reader = Reader::new(sources, MAX_WORK);
+    let top = Place::top(&main.content);
     let all = top
         .child("webhooks", &main.content)
         .ok_or(missing("#/webhooks"))?;
@@ -173,10 +183,7 @@ pub fn read(sources: &[Source]) -> Result<Contract, Stop> {
         let place = all.child(name, all.node).ok_or(missing(name))?;
         methods.push(reader.method(name, place)?);
     }
-    while let Some((key, place)) = reader.waiting.pop_front() {
-        let model = reader.model(&key, &place)?;
-        reader.found.insert(key, model);
-    }
+    reader.read_models()?;
     let title = main.content.get("info").and_then(|info| info.text("title"));
     let reserved = reserved(&methods, &reader.found);
     Ok(Contract {
@@ -187,18 +194,27 @@ pub fn read(sources: &[Source]) -> Result<Contract, Stop> {
     })
 }
 
-fn check_version(contract: &Node) -> Result<(), Reason> {
+/// The one that a contract says it has.
+fn version(contract: &Node) -> Option<String> {
     let version = |key| match contract.get(key) {
         Some(Node::Text(text)) => Some(text.chars().take(20).collect()),
         // `openapi: 3.1`, without quotes.
         Some(Node::Number(number)) => Some(number.to_string()),
         _ => None,
     };
-    let found: Option<String> = version("openapi").or_else(|| version("swagger"));
-    match &found {
-        Some(version) if version == "3.1" || version.starts_with("3.1.") => Ok(()),
-        _ => Err(Reason::ContractVersion { found }),
-    }
+    version("openapi").or_else(|| version("swagger"))
+}
+
+fn is_version(found: &str, wanted: &str) -> bool {
+    let rest = found.strip_prefix(wanted);
+    // `openapi: 3.0`, without quotes, is the number 3.
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        || wanted == "3.0" && found == "3"
+}
+
+/// One that [`crate::old`] has to turn into the version that is read.
+pub fn is_old(contract: &Node) -> bool {
+    version(contract).is_some_and(|found| is_version(&found, "3.0"))
 }
 
 fn missing(part: &str) -> Reason {
@@ -260,6 +276,14 @@ struct Place<'a> {
 }
 
 impl<'a> Place<'a> {
+    fn top(node: &'a Node) -> Self {
+        Self {
+            file: 0,
+            path: String::new(),
+            node,
+        }
+    }
+
     /// `of`: this place, or what it has.
     fn child(&self, name: &str, of: &'a Node) -> Option<Self> {
         let node = of.get(name)?;
@@ -308,6 +332,26 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// `left`: what it may take.
+    fn new(sources: &'a [Source], left: usize) -> Self {
+        Self {
+            sources,
+            left,
+            found: IndexMap::new(),
+            waiting: VecDeque::new(),
+            inside: Vec::new(),
+        }
+    }
+
+    /// All those that were met, and those that they lead to.
+    fn read_models(&mut self) -> Result<(), Stop> {
+        while let Some((key, place)) = self.waiting.pop_front() {
+            let model = self.model(&key, &place)?;
+            self.found.insert(key, model);
+        }
+        Ok(())
+    }
+
     fn spend(&mut self, bytes: usize) -> Result<(), Stop> {
         let left = self.left.checked_sub(bytes + STEP);
         self.left = left.ok_or(Reason::ContractTooComplex)?;
@@ -406,23 +450,7 @@ impl<'a> Reader<'a> {
             Some(body) => self.follow(body)?.at("content"),
             None => None,
         };
-        let schema = body.and_then(|content| {
-            let Node::Map(types) = content.node else {
-                return None;
-            };
-            let is_json = |name: &str| {
-                let name = name.split(';').next().unwrap_or_default().trim();
-                let name = name.to_ascii_lowercase();
-                name == "application/json" || name.ends_with("+json")
-            };
-            let json = types.keys().find(|name| is_json(name));
-            let any = || {
-                types
-                    .keys()
-                    .find(|name| *name == "*/*" || *name == "application/*")
-            };
-            content.at(json.or_else(any)?)
-        });
+        let schema = body.and_then(|content| json_of(&content));
         Ok(match schema {
             Some(media) => self.follow(media)?.at("schema"),
             None => None,
@@ -657,6 +685,27 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
+}
+
+/// The one in JSON, among the ways to write something.
+fn json_of<'a>(content: &Place<'a>) -> Option<Place<'a>> {
+    let Node::Map(types) = content.node else {
+        return None;
+    };
+    let json = types.keys().find(|name| is_json(name));
+    let any = || (types.keys()).find(|name| *name == "*/*" || *name == "application/*");
+    content.at(json.or_else(any)?)
+}
+
+fn is_json(media: &str) -> bool {
+    let name = media_name(media);
+    name == "application/json" || name.ends_with("+json")
+}
+
+/// Without what follows: `; charset=utf-8`.
+fn media_name(media: &str) -> String {
+    let name = media.split(';').next().unwrap_or_default();
+    name.trim().to_ascii_lowercase()
 }
 
 /// Whether it is an object with names of its own.

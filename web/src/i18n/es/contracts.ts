@@ -1,0 +1,102 @@
+import { number, plural } from "../words.ts";
+import type { Texts } from "../index.ts";
+
+/** What other programs can be asked, as they tell it in OpenAPI. */
+const texts: Texts["contracts"] = {
+  title: "Contratos externos",
+  intro: "Un contrato externo describe lo que otro programa sabe hacer. Añada uno para llamarlo desde sus servicios.",
+  create: "Nuevo contrato externo",
+  kind: (module: string) => `Contrato externo del módulo «${module}»`,
+  createHelp: "El contrato OpenAPI de un programa dice lo que se le puede pedir y lo que responde.",
+  from: "¿Dónde está el contrato?",
+  fromUrl: "Una dirección",
+  fromFile: "Un archivo",
+  url: "Dirección del contrato",
+  read: "Leer el contrato",
+  chooseFile: "Elegir un archivo",
+  fileHelp: "Un archivo JSON o YAML.",
+  unreadable: "Contrato ilegible.",
+  nothingSaved: "No se ha guardado nada. Si este sitio no publica ningún contrato, escriba uno y súbalo.",
+  nothingChanged: "El contrato no ha cambiado.",
+  wasRead: "Contrato leído",
+  /** « Messagerie, version 2.1 : 4 méthodes. » */
+  summary: (title: string | null, version: string | null, methods: number) =>
+    `${title ?? "Contrato sin título"}${version === null ? "" : `, versión ${version}`}: ${plural(methods, "método", "métodos")}.`,
+  name: "Nombre",
+  nameHelp: "Sus servicios lo encuentran con este nombre.",
+  site: "Sitio llamado",
+  siteHelp: "El mismo en todos sus entornos.",
+  sitesHelp: "Este contrato nombra varios sitios. Se llamará a este en todos sus entornos.",
+  added: "El contrato se ha añadido. Todos sus métodos están disponibles para sus servicios.",
+  version: "Versión del contrato",
+  noVersion: "Sin precisar",
+  origin: "Origen",
+  comes: "Viene de",
+  readAt: "Leído el",
+  called: "Llamada",
+  access: "Acceso solicitado",
+  accessHelp: "La clave se da en cada servicio, nunca aquí.",
+  noAccess: "Ninguno",
+  accesses: {
+    bearer: "Clave en el encabezado Authorization (Bearer)",
+    basic: "Nombre y contraseña",
+    header: (name: string) => `Clave en el encabezado ${name}`,
+    query: (name: string) => `Clave en el parámetro ${name}`,
+    unknown: (name: string) => `${name}, que el CRM no sabe utilizar`,
+  },
+  optionalAccess: (access: string) => `${access}, opcional`,
+
+  methods: "Métodos",
+  methodsHelp: "Todos están disponibles para sus servicios. Abra uno para ver lo que pide y lo que responde.",
+  search: "Buscar un método",
+  count: (methods: number) => plural(methods, "método", "métodos"),
+  found: (found: number, all: number) => `${number(found)} de ${number(all)}`,
+  method: "Método",
+  does: "Lo que hace",
+  usedBy: "Utilizado por",
+  byNone: "Ningún servicio",
+  unsaid: "El contrato no lo dice",
+  deprecated: "(antiguo, a evitar)",
+  more: (shown: number) => `Se muestran los ${number(shown)} primeros. Busque para ver los demás.`,
+
+  asks: "Lo que pide",
+  asksNothing: "Nada.",
+  parameters: "Parámetros",
+  places: {
+    path: "En la dirección",
+    query: "Como parámetros de la dirección",
+    header: "Como encabezados",
+  },
+  body: "Cuerpo",
+  optionalBody: "Cuerpo (opcional)",
+  otherBody: (media: string) => `Un contenido ${media}, que el CRM no sabe escribir.`,
+  bodyUnsaid: "El contrato no dice lo que contiene.",
+  answers: "Lo que responde",
+  answerUnsaid: "El contrato no describe ninguna respuesta JSON.",
+  otherSite: (site: string) => `Este método está en otro sitio: ${site}.`,
+
+  again: "Volver a leer el contrato",
+  same: "El contrato no ha cambiado.",
+  hasChanged: "El contrato ha cambiado",
+  versions: (before: string, now: string) =>
+    `Utiliza la versión ${before}. El sitio publica la versión ${now}.`,
+  sameVersion: "El número de versión es el mismo, pero el contenido es distinto.",
+  noMethodChanged: "Ningún método se ve afectado.",
+  changes: {
+    changed: (count: number) => plural(count, "método modificado", "métodos modificados"),
+    gone: (count: number) => plural(count, "método eliminado", "métodos eliminados"),
+    new: (count: number) => plural(count, "método añadido", "métodos añadidos"),
+  },
+  touches: "utilizado por",
+  siteGone: (site: string, next: string) =>
+    `El sitio ${site} ya no está en el contrato. El CRM llamará a ${next}.`,
+  move: (version: string) => `Pasar a la ${version}`,
+  keep: (version: string) => `Conservar la ${version}`,
+  moveOn: "Pasar al nuevo contrato",
+  keepOld: "Conservar el antiguo",
+  moved: (version: string | null) =>
+    version === null ? "Ahora utiliza el nuevo contrato." : `Ahora utiliza la versión ${version}.`,
+  deleteHelp: "Ningún servicio lo utiliza.",
+};
+
+export default texts;

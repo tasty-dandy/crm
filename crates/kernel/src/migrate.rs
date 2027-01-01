@@ -150,6 +150,10 @@ const SYSTEM: &[Migration] = &[
         sql: include_str!("../migrations/system/0034_connection_keys.sql"),
     },
     Migration {
+        version: 35,
+        sql: include_str!("../migrations/system/0035_currencies.sql"),
+    },
+    Migration {
         version: 36,
         sql: include_str!("../migrations/system/0036_emails.sql"),
     },

@@ -10,6 +10,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 |---|---|
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/scripts` | L'exécution des scripts JSLT écrits par une entreprise, chacun dans un processus à part. Pas un module. Moteur : `urban-json` |
+| `crates/openapi` | La lecture des contrats OpenAPI : ce qu'un logiciel envoie, et ce qu'on peut lui demander. Pas un module |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
 | `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
@@ -85,7 +86,7 @@ Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entrepris
 
 | Base | Contenu |
 |---|---|
-| La base système, celle de `DATABASE_URL` | Les entreprises et l'emplacement de leur base, les personnes et leurs connexions, qui a accès à quoi, les services de connexion, l'adresse du site, les pays |
+| La base système, celle de `DATABASE_URL` | Les entreprises et l'emplacement de leur base, les personnes et leurs connexions, qui a accès à quoi, les services de connexion, l'adresse du site, les pays et les devises |
 | La base d'une entreprise, comme `norelia_production` | Ses membres, leurs profils, leurs équipes et leurs rôles, ses réglages, ses comptes, ses contacts, ses propriétés, son historique et ses évènements |
 
 - **Créer une entreprise** crée sa base. Le nom de cette base ne change plus, même si l'entreprise change de nom. Le compte PostgreSQL du CRM a donc besoin du droit `CREATEDB`, mais ne doit jamais être superutilisateur.
@@ -306,13 +307,16 @@ Les écrans existent en français, anglais, espagnol, allemand et italien, avec 
 - **Les noms créés par l'entreprise** (propriétés, listes de valeurs, normes, types d'adresse, d'e-mail et de téléphone, secteurs d'activité) ont un nom par langue : `{ "labels": { "fr": "Effectif", "en": "Headcount" } }`. Seul celui de la langue de référence est obligatoire : il remplace les autres quand ils manquent.
 - **Le serveur n'écrit aucun texte.** Une erreur est un code, avec au besoin une raison et le champ en cause : `{ "error": { "code": "invalid", "field": "name", "reason": "required" } }`. L'écran la traduit.
 
-## Pays, cultures et langues
+## Pays, cultures, langues et devises
 
-Un référentiel commun à toutes les entreprises, livré avec le programme et que personne ne modifie : `system.countries`, `system.cultures`, `system.languages`.
+Un référentiel commun à toutes les entreprises, livré avec le programme et que personne ne modifie : `system.countries`, `system.cultures`, `system.languages`, `system.currencies`, `system.country_currencies`.
 
 - **Un texte a un format** : une ligne, plusieurs lignes ou un schéma [Mermaid](https://mermaid.js.org). Il change la saisie et la largeur, pas ce qui est accepté. Un schéma est dessiné à part (`web/src/modules/schemas/diagrams/`), puis montré comme une image : rien de ce qu'une fiche contient ne s'exécute. Ajouter un format : `FieldType::formats` et la contrainte `fields_format_check`.
 - **Un pays** a ses codes ISO2 et ISO3 et ses cultures. Il y en a 250 : ceux de la norme ISO 3166-1, et le Kosovo.
 - **Une culture** relie un pays et une langue : `fr-CH` est le français de Suisse. C'est elle qui porte le LCID de Microsoft, car un pays en a autant que de langues. Toutes n'en ont pas reçu un.
+- **Une devise** a son code ISO 4217 (`EUR`), son code numérique (`978`, un texte : `008` garde ses zéros), son symbole, son nom dans les cinq langues des écrans et son nombre de décimales. Plusieurs devises ont le même symbole, `$` ; celle qui n'en a pas a son code.
+- **Les devises d'un pays** sont celles qui y ont cours aujourd'hui, la principale en premier : balboa puis dollar des États-Unis au Panama. L'Antarctique n'en a pas. Un test échoue si un autre pays n'en a plus.
+- **D'où viennent les devises** : les codes et les décimales de la liste ISO 4217 du 1er janvier 2026, les noms, les symboles et les devises de chaque pays d'Unicode CLDR 49.1. Pour le Bhoutan et le Lesotho, les deux ne donnent pas la même en premier : la constante `MAIN` du script `currencies.mjs` en décide.
 - **L'adresse d'un compte** n'accepte qu'un pays de cette liste.
 - **Les 13 cultures des écrans** en font partie. Les autres n'ont pas de traduction : une entreprise ne peut pas les ouvrir.
 - **Les jours fériés** viennent du package [calendarium](https://crates.io/crates/calendarium). La colonne `calendar` relie un pays à son calendrier dans le package. Il en couvre 110 ; les autres n'ont pas de jours fériés connus. Un test échoue si une nouvelle version du package ajoute un pays sans son lien.
@@ -321,11 +325,12 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
   - Une valeur s'écrit avec ou sans espaces et points ; elle est gardée sous une seule forme. Une mauvaise est refusée (`off_format`, avec `country`, `kind`, `fault`, `kept` et un `example`).
   - Changer le pays revérifie les valeurs. Une ancienne valeur fausse reste tant que personne n'y touche : `off_format`, dans la fiche, la signale.
   - Ajouter un pays : une ligne dans `crates/modules/schemas/src/formats.rs`, puis ses textes dans `web/src/i18n/<langue>/formats.ts`. La clé de contrôle n'est vérifiée que si une règle officielle la décrit (IDE suisse, code italien de 11 chiffres), et pour le SIREN, comme la norme « SIREN » du CRM.
-- **Mettre à jour** : `crates/kernel/reference/countries.mjs` écrit les données, à placer dans une nouvelle migration.
+- **Mettre à jour** : `crates/kernel/reference/countries.mjs` écrit les pays, les langues et les cultures, `currencies.mjs` les devises, à placer dans une nouvelle migration.
 
 | Appel | Effet |
 |---|---|
-| `GET /api/reference/countries` | Pays et leurs cultures, sans jeton : `iso2`, `iso3`, `names`, `cultures` (`tag`, `language`, `lcid`), `has_holidays` |
+| `GET /api/reference/countries` | Pays et leurs cultures, sans jeton : `iso2`, `iso3`, `names`, `cultures` (`tag`, `language`, `lcid`), `currencies` (codes des devises, la principale en premier), `has_holidays` |
+| `GET /api/reference/currencies` | Devises, sans jeton : `code`, `numeric_code`, `symbol`, `names`, `decimals` |
 | `GET /api/reference/countries/{iso2}/holidays?year=2027` | Jours fériés, sans jeton, de 2020 à 2050 : `date`, `observed` (jour chômé, parfois reporté), `name`, `names`, `free`, `optional` (l'employeur peut ne pas le donner), `regions`, `exceptions` (ce que certaines régions font autrement). `unpublished` : fêtes dont la date officielle n'est pas encore connue |
 | `GET /api/reference/languages` | Langues, sans jeton : `code`, `names` |
 
@@ -340,7 +345,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `GET /api/schemas/new-module/form`, `…/modules/{module}/form` | Ce que demande « Nouveau module », ou « Modifier » pour un module : `action`, les groupes et les champs de sa grille (`parameters`), chacun avec sa clé, son nom, son aide, s'il est obligatoire, et `off` : pourquoi il ne peut pas être choisi, comme un module qui ferait un cercle |
 | `GET /api/schemas/modules/{module}/new-object/form`, `…/objects/{objet}/form`, `…/linked_tables/{objet}/{clé}/form`, `/api/schemas/tables/{objet}/new-linked-table/form`, `/api/schemas/new-list/form`, `/api/schemas/lists/{liste}/form` | La même chose pour un objet, une table liée et une liste de l'entreprise. `choices` : les modules où une nouvelle table peut être rangée |
 | `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry` : la clé d'un secteur (avec ses sous-secteurs), `off_rule` : l'identifiant d'une propriété (seulement les comptes dont une valeur ne respecte pas sa norme ou ses limites), `guard`, `archived`, `limit`, `offset` |
-| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur. `parent_id` : le compte auquel il est rattaché, jamais lui-même ni un de ceux qui en dépendent. `country` : le code ISO2 de son pays, qui décide du [format de ses numéros](#pays-cultures-et-langues) |
+| `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur. `parent_id` : le compte auquel il est rattaché, jamais lui-même ni un de ceux qui en dépendent. `country` : le code ISO2 de son pays, qui décide du [format de ses numéros](#pays-cultures-langues-et-devises) |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
@@ -649,6 +654,27 @@ Un service du CRM ne contrôle pas les droits de la personne : `call.needs()` di
 
 `GET /api/services/offers?module=` liste les services et qui les propose, `GET /api/services/offers/{nom}/fields?object=…&field=…&event=…` leurs champs. Les deux demandent `schemas.write`.
 
+### Contrats externes
+
+Un contrat externe dit, au format OpenAPI (3.0 ou 3.1, en JSON ou en YAML), ce qu'on peut demander à un autre logiciel. Il se range dans un module, sous « Automatismes ». Toutes ses méthodes sont disponibles pour les services.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/services/contracts`, `GET …/{id}` | Les contrats, puis un seul avec ses méthodes. Demande `schemas.write` |
+| `GET /api/services/contracts/{id}/method?key=POST /messages` | Ce qu'une méthode demande et répond, champ par champ |
+| `POST /api/services/contracts/read` | Lire un contrat, d'une adresse (`url`) ou d'un fichier (`text`). N'enregistre rien. Demande aussi `schemas.create_modules`, dans une copie et un lot ouvert, comme les suivants |
+| `POST /api/services/contracts` | Ajouter celui qui vient d'être lu : `module`, `name`, `category`, `site`, `files` |
+| `POST /api/services/contracts/{id}/read` | Le relire : `same`, ou ce qui a changé (`changes`). N'enregistre rien |
+| `PUT /api/services/contracts/{id}`, `DELETE …` | Changer son nom, son site, sa catégorie ou ses fichiers ; le supprimer si rien ne l'utilise |
+| `GET /api/services/categories`, `POST …` | Les catégories de services, avec les contrats de chacune ; en ajouter une. Demande `schemas.write` |
+| `PUT /api/services/categories/{id}`, `DELETE …` | La renommer ; la supprimer si aucun contrat n'est dedans |
+
+- **Le CRM garde sa propre copie** du contrat. Un changement chez l'autre logiciel ne change rien ici tant que personne ne relit le contrat et ne l'accepte.
+- **Une catégorie dit à quoi sert un contrat**, comme « Service de SMS ». Elle est facultative, et la liste est commune à toute l'entreprise. Sa clé, comme `sms_service`, vient de son nom en anglais et ne change jamais : un module venu d'une autre entreprise retrouve ainsi la même.
+- **Un seul site est appelé**, choisi en ajoutant le contrat, le même dans tous les environnements. Un fichier doit donner l'adresse complète de son site.
+- **Aucune clé** n'est dans un contrat : elle se donne dans chaque service.
+- **3 Mo au maximum**, avec les fichiers vers lesquels il renvoie.
+
 ### Services extérieurs
 
 Un service extérieur est un appel à un autre site (chercher une adresse, envoyer un SMS), décrit sans code dans un module de l'entreprise : « Modules », puis « Services ». On dit ce qu'on lui donne (texte, nombre, date, oui ou non, obligatoire ou pas, avec une norme pour un texte), ce que le CRM envoie, puis on choisit ce qu'on garde de la réponse, que « Essayer » montre.
@@ -927,6 +953,16 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Il ne survit pas au CRM** : son entrée se ferme quand le CRM s'arrête, même tué, et il s'arrête aussitôt.
 - **Une erreur dit d'où elle vient** (`Failure::origin`) : du script, avec la ligne et la colonne quand on les connaît, ou de la donnée. Le moteur ne le dit pas : ce qui a échoué est essayé avec d'autres valeurs, et vient du script si tout échoue. L'explication du moteur (`detail`) est en français.
 
+**Lire une fiche par sa clé** (`records.rs`, dans `crm-scripts` et dans le module des services)
+
+`record("account", $.account)` rend la fiche, avec ses champs, ses propriétés et son `id`, tous au même niveau. On la range dans une variable pour lire ses champs, et on peut enchaîner : `{ "a:": record("account", $.account), "g:": record("account", a:$.parent_id), "groupe": g:$.name }`.
+
+- **Seul un script lancé par `run_with` a cette fonction**, avec `reads_records` pour le vérifier. Les autres ne la connaissent pas : l'identifiant d'un message et les transactions ne lisent que leur message.
+- **Le processus du script n'ouvre toujours rien.** Il écrit la fiche qu'il veut sur sa sortie et attend. Le CRM la lit, avec les droits de la personne pour qui le script tourne, et la lui donne. Chaque lecture a sa propre transaction, très courte.
+- **Une fiche absente, archivée, ou que la personne ne voit pas** donne la même réponse : `null`. Une clé vide aussi. Rien ne dit laquelle de ces raisons.
+- **Le nom de l'objet est écrit en toutes lettres** dans le script : le CRM sait ainsi ce qui est lu (`Reads::records`). `crm_services::check_read` refuse à l'enregistrement un objet inconnu, ou d'un module qui n'est pas dans « A besoin de ».
+- **Une même fiche n'est lue qu'une fois** par exécution.
+
 | Limite | Valeur | Pourquoi |
 |---|---|---|
 | Temps de processeur | 2 secondes | Le plus gros JSON accepté demande 0,25 seconde |
@@ -935,6 +971,7 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 | Script | 64 Kio | |
 | Données | 1 Mio et 64 Kio | Un message reçu, avec ce que le CRM y ajoute |
 | Résultat | 1 Mio | |
+| Fiches lues | 50, et 1 Mio en tout | Un script qui en lit trop s'arrête, avec cette raison |
 | En même temps | 6, dont 2 par entreprise | Il faut trois entreprises en même temps pour prendre toutes les places, et chacune est rendue après 2 secondes de calcul |
 
 Mesuré le 1er janvier 2027, sur 4 cœurs, avec un programme optimisé : cent scripts courts à la suite prennent 0,36 seconde, soit 3 millisecondes chacun (10 au plus). Avec le programme de développement : 0,95 seconde. Une commande de 1 000 lignes prend 10 millisecondes, une de 12 000 lignes 120. `cargo test -p crm-app --test api a_hundred_short_scripts -- --nocapture` refait la première mesure.

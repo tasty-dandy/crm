@@ -150,9 +150,10 @@ pub fn told(failure: &Failure) -> Option<StepFailure> {
             column: None,
         },
         Failure::Data { .. } => StepFailure::Data,
-        Failure::TooBig(Big::Data | Big::Result) | Failure::TooLong | Failure::TooMuchMemory => {
-            StepFailure::TooHeavy
-        }
+        Failure::TooBig(Big::Data | Big::Result)
+        | Failure::TooLong
+        | Failure::TooMuchMemory
+        | Failure::TooManyRecords { .. } => StepFailure::TooHeavy,
         Failure::Busy | Failure::Stopped => return None,
     })
 }
@@ -237,6 +238,7 @@ mod tests {
     #[test]
     fn a_step_reads_the_message_and_those_before() {
         let reads = |paths: &[&[&str]]| Reads {
+            records: Vec::new(),
             paths: paths
                 .iter()
                 .map(|path| path.iter().map(|name| (*name).to_owned()).collect())
@@ -249,6 +251,7 @@ mod tests {
         let lost = reads(&[&["number"]]);
         assert_eq!(unknown_in(&lost, 3), Some("number".to_owned()));
         let free = Reads {
+            records: Vec::new(),
             unknown: true,
             ..lost
         };

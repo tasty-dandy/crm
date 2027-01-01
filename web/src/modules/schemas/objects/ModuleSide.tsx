@@ -8,6 +8,8 @@ import { named } from "../../../i18n/names.ts";
 import { ItsEvents } from "../../events/ItsEvents.tsx";
 import { useGuards } from "../../guards/queries.ts";
 import { usePresets } from "../../presets/queries.ts";
+import { ItsCategories } from "../../services/categories/ItsCategories.tsx";
+import { ItsContracts } from "../../services/contracts/ItsContracts.tsx";
 import { ItsServices } from "../../services/ItsServices.tsx";
 import { ItsTransactions } from "../../transactions/ItsTransactions.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
@@ -80,6 +82,7 @@ export function ModuleSide({ structure, modules, module, archived, object, curre
             {own !== null && (
               <>
                 <ItsTransactions module={own} />
+                <ItsContracts module={own} />
                 <ItsServices module={own} />
                 <ItsWorkflows module={own} />
                 <ItsAutomations module={own} />
@@ -98,6 +101,7 @@ export function ModuleSide({ structure, modules, module, archived, object, curre
           current={current.norm ?? null}
           making={current.newNorm ?? false}
         />
+        <ItsCategories />
       </Group>
     </Side>
   );

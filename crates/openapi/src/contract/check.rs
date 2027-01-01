@@ -33,19 +33,9 @@ pub fn faults(sources: &[Source], method: &str, message: &Node) -> Result<Vec<Fa
     let Some(main) = sources.first() else {
         return Ok(Vec::new());
     };
-    let top = Place {
-        file: 0,
-        path: String::new(),
-        node: &main.content,
-    };
+    let top = Place::top(&main.content);
     let mut check = Check {
-        reader: Reader {
-            sources,
-            left: MAX_WORK,
-            found: Default::default(),
-            waiting: Default::default(),
-            inside: Vec::new(),
-        },
+        reader: Reader::new(sources, MAX_WORK),
         at: Vec::new(),
         faults: Vec::new(),
     };

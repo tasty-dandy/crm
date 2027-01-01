@@ -19,6 +19,8 @@ export async function startSite() {
     url: "",
     key: "the right key",
     mood: "well" as "well" | "slow" | "large" | "other" | "nothing" | "broken",
+    /** The OpenAPI contract that it publishes at `/openapi.yaml`. */
+    contract: "",
     /** What it received: the method, the address and the body. */
     calls: [] as string[],
   };
@@ -27,6 +29,7 @@ export async function startSite() {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     };
+    if (request.url === "/openapi.yaml") return void response.end(state.contract);
     let sent = "";
     request.on("data", (chunk) => (sent += chunk));
     request.on("end", () => {
@@ -149,3 +152,43 @@ export async function postal({ claire, copy }: Norelia) {
     needs: ["base"],
   });
 }
+
+/** What a site that sends messages can be asked. */
+export const MESSAGING = `openapi: 3.1.0
+info: { title: Messagerie, version: "2.1" }
+servers: [{ url: /v2 }, { url: /test }]
+security: [{ key: [] }]
+paths:
+  /messages:
+    post:
+      summary: Envoyer un message
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Message" } } }
+      responses:
+        "201":
+          description: Le message est parti
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string } } }
+  /messages/{id}:
+    get:
+      summary: Lire un message
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Le message } }
+  /contacts:
+    get:
+      summary: Chercher un contact
+      parameters: [{ name: q, in: query, schema: { type: string } }]
+      responses: { "200": { description: Les contacts } }
+components:
+  securitySchemes: { key: { type: http, scheme: bearer } }
+  schemas:
+    Message:
+      type: object
+      required: [to, body]
+      properties:
+        to: { type: string, description: Le numéro du destinataire }
+        subject: { type: string }
+        body: { type: string }
+`;

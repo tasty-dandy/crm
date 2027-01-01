@@ -14,6 +14,8 @@ export const SCREEN_ONLY: Calls = {
     "DELETE `/schemas/layouts/${object}`",
   ],
   "modules/schemas/objects/useTry.ts": ['POST "/schemas/norms/try"'],
+  "modules/services/contracts/ContractPage.tsx": ["POST `${contractAddress(contract.id)}/read`"],
+  "modules/services/contracts/Reading.tsx": ["POST `${CONTRACTS}/read`"],
   "modules/services/queries.ts": ["POST `${fillAddress(target)}/search`"],
   "modules/transactions/TransactionPage.tsx": ["POST `${TRANSACTIONS}/${module.key}/trial`"],
   "modules/webhooks/Identifier.tsx": ["POST `/webhooks/services/${service}/identifier`"],

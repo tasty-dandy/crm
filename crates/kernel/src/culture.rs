@@ -154,6 +154,22 @@ impl FromIterator<(Language, String)> for Labels {
     }
 }
 
+impl Labels {
+    /// A name that nobody translates, such as that of a file.
+    pub fn in_every_language(name: &str) -> Self {
+        let all = [
+            Language::Fr,
+            Language::En,
+            Language::Es,
+            Language::De,
+            Language::It,
+        ];
+        all.map(|language| (language, name.to_owned()))
+            .into_iter()
+            .collect()
+    }
+}
+
 impl From<Names> for Labels {
     fn from(names: Names) -> Self {
         Self::in_each(|language| names.get(language).to_owned())

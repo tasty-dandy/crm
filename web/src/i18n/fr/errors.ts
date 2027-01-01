@@ -616,6 +616,20 @@ export const reasons: ReasonTexts = {
       ? "Ce n'est pas un contrat OpenAPI. Il faut un contrat OpenAPI 3.1."
       : `Ce contrat est en version ${found}. Il faut un contrat OpenAPI 3.1.`,
   contract_without_webhook: "Ce contrat ne décrit aucun webhook.",
+  calls_version: ({ found }) =>
+    found === null
+      ? "Ce n'est pas un contrat OpenAPI. Il faut un contrat OpenAPI 3.0 ou 3.1."
+      : `Ce contrat est en version ${found}. Il faut un contrat OpenAPI 3.0 ou 3.1.`,
+  contract_without_method: "Ce fichier n'est pas un contrat OpenAPI utilisable : il ne décrit aucune méthode à appeler.",
+  contract_without_site: "Ce contrat ne nomme aucun site que le CRM peut appeler. Il faut une adresse complète, en https.",
+  script_object_unknown: ({ object }) => `Le script lit une fiche de l'objet « ${object} », qui n'existe pas.`,
+  script_object_out_of_reach: ({ object, module }) =>
+    `Le script lit une fiche de l'objet « ${object} », mais ce module n'a pas coché ${module === "base" ? "le module de base" : `celui de clé « ${module} »`} dans « A besoin de ».`,
+  category_exists: ({ name }) => `Une catégorie s'appelle déjà « ${name} ».`,
+  unknown_category: "Cette catégorie n'existe plus. Choisissez-en une autre.",
+  external_contract_name_taken: "Un contrat de ce nom est déjà dans ce module.",
+  external_contract_changed: "Quelqu'un a enregistré ce contrat entre-temps.",
+  site_unknown: "Choisissez un des sites du contrat.",
   contract_part_missing: ({ part }) => `Ce contrat renvoie à une partie introuvable : ${part}.`,
   contract_too_scattered: ({ max }) => `Ce contrat renvoie à trop de fichiers : ${number(max)} au maximum.`,
   unknown_contract: "Ce contrat n'est plus dans « Contrats entrants ».",

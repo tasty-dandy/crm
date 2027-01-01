@@ -7,16 +7,12 @@
  *
  * A later update goes in a new migration, never in one already released.
  */
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { countries, insert, json, LANGUAGES, named, require, text } from "./common.mjs";
 
-const require = createRequire(pathToFileURL(`${process.cwd()}/`));
-const { iso31661 } = await import(pathToFileURL(require.resolve("iso-3166")).href);
 const windows = Object.values(require("windows-locale"));
 const available = require("cldr-core/availableLocales.json").availableLocales.full;
 const { defaultContent } = require("cldr-core/defaultContent.json");
 
-const LANGUAGES = ["fr", "en", "es", "de", "it"];
 const namesOf = (what) =>
   LANGUAGES.map((language) => {
     const file = require(`cldr-localenames-full/main/${language}/${what}.json`);
@@ -27,15 +23,6 @@ const languages = namesOf("languages");
 
 const englishNames = languages.find(([language]) => language === "en")[1];
 
-/** In every language. English fills what the others do not name yet. */
-function named(all, code, otherwise) {
-  const english = all.find(([language]) => language === "en")[1][code] ?? otherwise;
-  if (!english) throw new Error(`no name for ${code}`);
-  return Object.fromEntries(all.map(([language, names]) => [language, names[code] ?? english]));
-}
-
-// Kosovo has no ISO code yet: XK and XKX are those of the European Union.
-const countries = [...iso31661.map(({ alpha2, alpha3 }) => [alpha2, alpha3]), ["XK", "XKX"]].sort();
 const known = new Set(countries.map(([iso2]) => iso2));
 
 /** The same for `zh-CN` and `zh-Hans-CN`. */
@@ -60,11 +47,6 @@ const tags = windows.filter(({ tag }) => !tag.includes("_") && tag.includes("-")
 const hasLcid = ({ id }) => (id & 0x3ff) !== 0;
 for (const { tag, id, language } of tags.filter(hasLcid)) add(tag, id, language);
 for (const tag of [...available, ...defaultContent]) add(tag, null);
-
-const text = (value) => `'${String(value).replaceAll("'", "''")}'`;
-const json = (value) => text(JSON.stringify(value));
-const insert = (table, columns, rows) =>
-  console.log(`INSERT INTO ${table} (${columns}) VALUES\n${rows.map((r) => `(${r.join(", ")})`).join(",\n")};\n`);
 
 const sorted = [...cultures.values()].sort((a, b) => (a.tag < b.tag ? -1 : 1));
 const spoken = new Map();

@@ -5,6 +5,9 @@
 //! A module proposes outside services: a site that a tenant describes in it, without any
 //! code, so that the CRM asks it something and keeps what it says.
 //!
+//! - What can be asked of a site is told by its contract, that a module has: see
+//!   `contracts`. The CRM works with its own copy. What it is for is a category that
+//!   the whole company shares: see `categories`.
 //! - A service is a setting: where to ask, what is sent, what is kept. It goes with its
 //!   module, and is changed in a copy only.
 //! - Its key is not: each environment has its own. See [`crm_kernel::services`], which
@@ -19,12 +22,15 @@
 
 mod base;
 mod call;
+mod categories;
+mod contracts;
 mod fills;
 mod lasting;
 mod model;
 mod native;
 mod objects;
 mod reason;
+mod records;
 mod routes;
 mod sending;
 mod store;
@@ -46,6 +52,7 @@ pub use lasting::{Asks, time as wait_of};
 pub use model::{Found, Service, name_of};
 pub use native::schema_fields;
 pub use reason::Reason;
+pub use records::{Reading, check as check_read};
 pub use sending::EVENT;
 pub use store::{all, check_reach, kept, named, out_of_reach, relies};
 
@@ -53,6 +60,14 @@ pub use store::{all, check_reach, kept, named, out_of_reach, relies};
 pub const SERVICE: &str = "service";
 const FILL: &str = "service_fill";
 
+/// The same for a contract of another program, within its module.
+pub const CONTRACT: &str = "service_contract";
+
+/// The same for a category of contracts.
+pub const CATEGORY: &str = "service_category";
+
+const CATEGORIES: &str = "services.categories";
+const CONTRACTS: &str = "services.contracts";
 const SERVICES: &str = "services.services";
 const FILLS: &str = "services.fills";
 
@@ -71,10 +86,20 @@ impl Module for Services {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_services.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_services.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_contracts.sql"),
+            },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_categories.sql"),
+            },
+        ]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -84,6 +109,10 @@ impl Module for Services {
     fn settings(&self) -> &'static [SettingsTable] {
         const {
             &[
+                SettingsTable::new(CATEGORIES).named_by(&["key"]),
+                SettingsTable::new(CONTRACTS)
+                    .named_by(&["module", "key"])
+                    .in_modules(|all| crm_schemas::rows_told(all, CONTRACTS, "module")),
                 SettingsTable::new(SERVICES)
                     .named_by(&["module", "key"])
                     .in_modules(|all| crm_schemas::rows_told(all, SERVICES, "module")),
@@ -97,8 +126,10 @@ impl Module for Services {
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
         let text =
             |row: &serde_json::Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
-        if let Some(rows) = state.get_mut(SERVICES) {
-            rows.retain(|row| !whole.is_module(&text(row, "module")));
+        for table in [CONTRACTS, SERVICES] {
+            if let Some(rows) = state.get_mut(table) {
+                rows.retain(|row| !whole.is_module(&text(row, "module")));
+            }
         }
         if let Some(rows) = state.get_mut(FILLS) {
             rows.retain(|row| {
@@ -116,6 +147,7 @@ impl Module for Services {
     }
 
     fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        contracts::check_settings(settings)?;
         store::check_settings(settings)?;
         fills::check_settings(settings)
     }
@@ -132,6 +164,7 @@ impl Module for Services {
         Box::pin(async {
             match setting.kind {
                 crm_schemas::NORM => store::with_norm(tx, setting.key).await,
+                CATEGORY => categories::relying_on(tx, setting.key).await,
                 _ => fills::relying_on(tx, self.tables, setting).await,
             }
         })

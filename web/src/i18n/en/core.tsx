@@ -182,9 +182,11 @@ const core: Texts["core"] = {
 
   countries: "Countries",
   countriesHelp: "Common to all companies. Accounts and addresses take their country from this list.",
-  searchCountries: "Country, code, culture, language or LCID",
+  searchCountries: "Country, currency, culture, language or code",
   countryCount: (count) => plural(count, "country", "countries"),
   noCountry: "No country matches.",
+  currencies: "Currencies",
+  noCurrency: "None",
   cultures: "Cultures",
   cultureCount: (count) => plural(count, "culture", "cultures"),
   noCulture: "None",

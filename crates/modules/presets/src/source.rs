@@ -229,8 +229,10 @@ pub fn all(
 
 /// What a record has now.
 pub struct Row {
-    columns: Value,
-    extended: Map<String, Value>,
+    /// All those of its table, even the ones that are told to nobody.
+    pub columns: Value,
+    /// By the keys of its properties.
+    pub extended: Map<String, Value>,
 }
 
 impl Row {

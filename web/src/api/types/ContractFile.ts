@@ -3,7 +3,7 @@
 /**
  * A file of a contract, as it was read.
  */
-export type WebhookFile = { 
+export type ContractFile = { 
 /**
  * `null` for the one that someone gave.
  */

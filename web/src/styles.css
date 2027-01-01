@@ -1240,7 +1240,7 @@ td {
   vertical-align: middle;
   overflow-wrap: break-word;
 }
-table .button {
+table :is(.button, summary) {
   white-space: nowrap;
 }
 .table-card .identity {
