@@ -396,7 +396,7 @@ Un compte donne ses valeurs dans `extended` :
 - **Les clés sont en anglais** : une entreprise dont la langue de référence n'est pas l'anglais donne aussi un nom anglais à chaque champ, liste ou valeur qu'elle crée dans « Modules ». La clé en vient, et l'écran la montre avant de créer. Ce nom sert de traduction si l'entreprise a ouvert l'anglais, sinon seulement à la clé. Le CRM ne vérifie pas que le mot est anglais, et l'API prend la clé qu'on lui donne.
 - **Le pluriel d'un objet suit son nom**, langue par langue, tant que personne ne l'a corrigé : `pluralOf`, dans `web/src/modules/schemas/objects/plurals.ts`. L'anglais, le français et l'espagnol viennent de bibliothèques. L'allemand et l'italien n'ont que les règles les plus sûres : sans règle, rien n'est proposé.
 - **Un champ s'ajoute et se renomme dans le schéma** : la ligne « + » d'une table, un double-clic ou F2. Le nom se tape dans la langue de référence. Si l'anglais ne peut pas être proposé, la suite se fait dans la grille, qui demande le nom dont vient la clé.
-- **Le clic droit ouvre un menu dans le schéma**, comme Maj+F10 au clavier : sur le fond, ajouter une table ; sur un objet, voir ses fiches ou le supprimer ; sur un champ, le supprimer. Le menu dit pourquoi quand ce n'est pas possible. Supprimer demande toujours une confirmation, et un champ qui a des valeurs s'archive.
+- **Le clic droit ouvre un menu dans le schéma**, comme Maj+F10 au clavier : sur le fond, ajouter une table, une table liée ou un référentiel (une liste de valeurs, `POST /schemas/lists`) ; sur une liste, ajouter des valeurs ; sur un objet, voir ses fiches ou le supprimer ; sur un champ, le supprimer. Le menu dit pourquoi quand ce n'est pas possible. Supprimer demande toujours une confirmation, et un champ qui a des valeurs s'archive. Une liste qu'aucun champ n'a encore est montrée à côté des objets de son module.
 - **Les noms dans les autres langues sont proposés** par DeepL pendant qu'on crée quelque chose, à commencer par celui en anglais, si l'administrateur général a donné une clé dans Administration › Traduction. Ils se corrigent, et un nom tapé à la main n'est jamais remplacé. Seuls ces noms partent chez DeepL, jamais le contenu des fiches. Sans clé, ou si DeepL ne répond pas, le nom se tape à la main : rien n'est bloqué. La clé est chiffrée avec `CRM_SECRET_KEY` et sert à toutes les entreprises. Pour les essais, `CRM_TRANSLATION_URL` remplace l'adresse de DeepL.
 - La clé d'une propriété ne change plus après sa création.
 - **Son type change tant qu'aucune fiche n'a de valeur**, et que ni un guard, ni un preset, ni un widget ne s'en sert. Sa liste, ou l'objet où mène un lien, suit la même règle. Sinon, c'est refusé (`type_in_use` s'il y a des valeurs) : archiver la propriété et en créer une autre. Un groupe reste un groupe, et rien n'en devient un. Si la production a déjà des valeurs, la mise en production dit combien seront perdues avant de les effacer.
@@ -524,7 +524,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Étapes** (`rail`) : elles viennent de guards ou des valeurs d'une liste. Cliquer sur une étape ouvre un onglet, et ne change rien.
 - **Widgets fournis** par un module (adresses, historique, contacts…) : ils se placent comme les autres. Ceux qui ne sont ni placés, ni retirés restent à la fin de la page.
 - **Construire** : dans « Modules » (`objets/widgets`), sous les objets du module. Un widget est rangé dans le module de son objet. On y règle son nom, sa forme, son objet et ce qu'il montre, avec un aperçu sur une vraie fiche. Dès le choix de la forme, un exemple avec des données inventées montre à quoi elle ressemble. Un widget placé garde son objet. Un widget placé sur plusieurs fiches demande confirmation avant de changer.
-- **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes ni des contacts : elle sert pour tout écran de `screens()`. Deux chemins y mènent : « Personnaliser la fiche », qui ramène à la fiche après « Enregistrer », et « Pages » dans « Modules », sans fiche dans l'adresse, où l'on reste. Quand les réglages sont verrouillés, elle se lit et dit où la changer. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite. On y place les widgets, avec leur chemin, leur taille et quand ils se voient. « Nouveau widget » mène à « Modules » puis ramène à la page (`modules/widgets/roundTrip.ts`) : ce qui n'est pas enregistré est gardé dans l'onglet du navigateur. Un widget qui ne va pas sur la page est montré en gris, avec la raison (`arrange/ways.ts`).
+- **Personnaliser** : `personnaliser/{écran}/{fiche}` dans les écrans, avec le droit `schemas.write`. La page ne sait rien des comptes ni des contacts : elle sert pour tout écran de `screens()`. Deux chemins y mènent : « Personnaliser la fiche », qui ramène à la fiche après « Enregistrer », et « Pages » dans « Modules », sans fiche dans l'adresse, où l'on reste. Quand les réglages sont verrouillés, elle se lit et dit où la changer. Rien ne change pour les autres avant « Enregistrer », sauf « Revenir à la fiche de départ », qui s'applique tout de suite. On y place les widgets, avec leur chemin, leur taille et quand ils se voient. Ce qu'un widget montre s'y règle aussi, dans la même grille : c'est le même widget partout, et la grille dit sur quelles autres fiches il sert. Rien n'est enregistré avant la page, qui part avec ses widgets en une seule fois. Un bloc fourni par le CRM a un titre, une condition et, s'il montre des champs ajoutés, le choix de ces champs, pour cette page seulement (`SuppliedBlock`, `core/block.ts`). « Nouveau widget » mène à « Modules » puis ramène à la page (`modules/widgets/roundTrip.ts`) : ce qui n'est pas enregistré est gardé dans l'onglet du navigateur. Un widget qui ne va pas sur la page est montré en gris, avec la raison (`arrange/ways.ts`).
 - **Fiches du CRM** : « Fiche d'un compte » et « Fiche d'un contact » sont sous « Pages » du module de base. Elles se composent et ne se suppriment pas. Une nouvelle page se crée toujours dans un module de l'entreprise.
 - **Page d'un module** : elle ne part d'aucune fiche, et un widget y montre toutes celles que la personne peut voir. Un widget qui a besoin d'une seule fiche n'y est pas proposé. Elle se crée sous « Pages », dans « Modules » (`objets/nos-modules/{module}/pages/{page}`), n'entre dans le menu que si on le demande, et se lit à l'adresse `pages/{module}/{page}`. Son écran est `m_<module>:page:<clé>`, et le droit de la voir est le même nom suivi de `.read`. Ce droit n'ouvre aucune donnée. Au départ, seul l'administrateur l'a. La page est versionnée dans le dossier de son module, et part en production avec lui.
 - **Liste des fiches d'un objet** : elle se pose sur une page, comme un widget (`"type": "list"` dans `sections`, avec `object`), à côté d'autres widgets si besoin. « Ajouter un widget » la propose d'office pour chaque objet créé par l'entreprise dans ce module et dans ceux dont il a besoin. Elle garde sa recherche, son tri, ses filtres et « Nouvelle fiche », et ne donne aucun droit sur ces fiches. Elle part et revient avec son objet ; la page reste.
@@ -777,7 +777,7 @@ Un évènement d'une société peut partir à une date de ses fiches : « 30 jou
 
 ### Services webhook
 
-Un service webhook reçoit les données d'un autre logiciel. Un administrateur le déclare dans « Réglages », « Services webhook » : son nom, son contrat, les méthodes que les modules peuvent utiliser, et ce qui est personnel (RGPD). Rien n'est encore reçu.
+Un service webhook reçoit les données d'un autre logiciel. Un administrateur le déclare dans « Réglages », « Services webhook » : son nom, son contrat, les méthodes que les modules peuvent utiliser, ce qui est personnel (RGPD), et comment vérifier l'expéditeur. Il donne ensuite à l'autre logiciel l'adresse où envoyer ses messages. Chaque message reçu devient un évènement.
 
 | Appel | Effet |
 |---|---|
@@ -785,9 +785,12 @@ Un service webhook reçoit les données d'un autre logiciel. Un administrateur l
 | `POST /api/webhooks/read` | Lit le contrat publié à une adresse. N'enregistre rien : rend les fichiers lus, à renvoyer en enregistrant |
 | `POST /api/webhooks/contracts`, `GET …/{id}`, `DELETE …/{id}` | Les fichiers de l'espace. Un fichier utilisé ne se supprime pas (`contract_used`) |
 | `POST /api/webhooks/services`, `GET …/{id}`, `PUT …/{id}`, `DELETE …/{id}` | Un service, avec ce que dit son contrat |
+| `GET /api/webhooks/services/{id}/receiver` | L'adresse du service dans cet environnement, la date de son secret, et les messages refusés : combien, quand, pourquoi |
+| `PUT /api/webhooks/services/{id}/secret` | Donne ou remplace le secret, ou la clé. Il ne se relit jamais |
+| `POST /api/incoming/webhooks/{adresse}` | Pour l'autre logiciel, sans connexion au CRM : envoie un message. Rend l'id de l'évènement (`event_id`) |
 | `GET /api/webhooks/exposed` | Pour qui crée des modules (`schemas.create_modules`) : les méthodes exposées seulement, et leurs modèles |
 
-Les autres appels demandent d'être administrateur. Un service est un réglage : il se change dans un lot, et part en production avec lui.
+Les autres appels demandent d'être administrateur. Un service est un réglage : il se change dans un lot, et part en production avec lui. Son adresse et son secret n'en sont pas : chaque environnement a les siens, même quand ses réglages sont verrouillés. Ils ne sont ni dans git, ni dans une copie.
 
 - **Un contrat est du OpenAPI 3.1**, en JSON ou en YAML. Seule sa section `webhooks` est lue. Une méthode est un webhook ; si elle a plusieurs opérations, seule la première compte, `post` d'abord. Seul le JSON est décrit.
 - **Le CRM garde sa copie**, avec les fichiers vers lesquels le contrat renvoie. Un contrat qui change ailleurs ne change rien ici, jusqu'à ce que quelqu'un le relise et enregistre. L'écran nomme alors ce que le nouveau contrat n'a plus.
@@ -795,6 +798,25 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 - **Un modèle est décrit une seule fois** (`contract.rs`), même s'il se contient lui-même. Sa clé est sa place dans le contrat (`#/components/schemas/Client`).
 - **Les marques RGPD sont à côté du contrat**, jamais dedans, par modèle : elles valent pour toutes les méthodes qui l'utilisent. Un modèle marqué sans propriété est traité comme entièrement personnel.
 - **Ce qui utilise un service** le dit dans `Module::uses`, pour un réglage de type `webhook_service` dont la clé est l'id. Il ne peut alors pas être supprimé.
+
+**Recevoir un message** (`receiving.rs`)
+
+| Réponse | Quand |
+|---|---|
+| 200 | Le message est gardé, même s'il n'est pas conforme au contrat : il est alors en erreur dans le journal |
+| 401 | L'adresse, la signature ou la clé ne va pas. La réponse est la même dans tous les cas, et part après le même temps |
+| 400 `message_unreadable` | Ce n'est pas un objet JSON, ou il dépasse 64 niveaux ou 200 000 valeurs |
+| 413 `message_too_large` | Plus de 1 Mio |
+| 422 `method_not_exposed` | Le contrat a cette méthode, mais personne ne l'a exposée |
+| 408, 429, 503 | Le message met plus de 10 secondes à arriver ; trop de messages ou de refus ; le CRM ne peut rien garder pour l'instant (mise en production en cours). À renvoyer, après `Retry-After` s'il est là |
+
+- **L'expéditeur se prouve** (`proof.rs`) par une signature HMAC (SHA-256, SHA-512 ou SHA-1, en hexadécimal ou en base64) ou par une clé d'API dans un en-tête. La signature se calcule sur les octets reçus : le corps seul, ou l'horodatage, un séparateur, puis le corps. L'horodatage est en secondes, en millisecondes ou en RFC 3339, à 5 minutes près. Le secret a 16 caractères au minimum. Il sert à une seule de ces deux preuves : en changer demande un nouveau secret.
+- **Un expéditeur ne ralentit pas les autres** (`gate.rs`) : 2 messages à la fois par service, 3 par entreprise, et 1 200 par minute et par service. Après 10 refus de suite à une même adresse, depuis un même endroit du réseau, il faut attendre de 1 à 60 secondes. Ces limites sont dans la mémoire de chaque programme. Derrière un proxy, réglez `CRM_CLIENT_ADDRESS_HEADER` : sinon, tous les expéditeurs comptent comme un seul endroit.
+- **Le CRM ajoute à la racine du message** `_event_id`, `_integrated_at`, `_sender`, `_contract_id`, `_contract_version`, `_method` et `_source`. Ce que l'expéditeur a écrit sous ces noms est remplacé. `_external_id` et `_external_id_full` sont réservés aussi.
+- **Ce qui est vérifié** (`contract/check.rs`) : la présence des champs obligatoires et le type des valeurs. Un champ en trop n'est pas une erreur. Les formats, les valeurs permises et les limites ne sont pas vérifiés.
+- **Un identifiant ne sert qu'une fois** : ceux d'un service supprimé, et les anciens expéditeurs, restent dans `webhooks.former_keys`.
+- **Le contenu est à part** (`kernel.incoming`) : il peut être effacé sans toucher à l'évènement. Il n'est montré qu'aux administrateurs.
+- **Rien de ce qui réagit au CRM** (workflows, automatismes, règles de date) n'est averti d'un message reçu : la base ne le donne à aucun `Listener`.
 
 ### Scripts JSLT
 
@@ -834,10 +856,11 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 
 | Requête | Effet |
 |---|---|
-| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`. Page suivante avec `before` |
+| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`, et pour les messages reçus (`object=incoming`) `sender`, `contract`, `version`, `method`. Page suivante avec `before` |
 | `GET /api/events/{id}` | Un évènement : ce qui a changé, sa cause, ce qu'il a déclenché, les lignes suivies en base |
 | `GET /api/events/coming` | Ce qui partira tout seul, du plus proche au plus lointain : les départs des règles de date et les attentes des automatismes, avec leurs raisons. Filtres `object` et `event`. Page suivante avec `after`, à qui on donne le `next` reçu |
 | `GET /api/events/coming/choices` | Les types de fiches et les évènements qui ont quelque chose de prévu, pour ces filtres |
+| `GET /api/events/incoming` | Les expéditeurs, contrats, versions et méthodes à proposer dans les filtres |
 | `GET /api/events/authors` | Les auteurs à proposer dans le filtre |
 | `GET /api/events/counts` | Combien de fois chaque évènement est arrivé en 30 jours |
 | `GET /api/events/catalogue` | Les types d'objets, leurs champs et leurs évènements, avec leur nom dans chaque langue |

@@ -595,6 +595,11 @@ export const reasons: ReasonTexts = {
   contract_used: ({ used_by }) => `Dieser Vertrag wird verwendet von ${uses(used_by)}.`,
   webhook_service_used: ({ used_by }) => `Dieser Dienst wird verwendet von ${uses(used_by)}. Entfernen Sie ihn zuerst dort.`,
   webhook_service_changed: "Jemand hat diesen Dienst gerade geändert. Laden Sie die Seite neu.",
+  sender_format: ({ max }) =>
+    `Dieser Schlüssel kann Kleinbuchstaben ohne Akzente, Ziffern und Bindestriche haben: höchstens ${number(max)} Zeichen.`,
+  sender_taken: "Ein anderer Dienst hat diesen Absender oder hatte ihn. Wählen Sie einen anderen.",
+  header_format: "Das ist kein Headername: Buchstaben, Ziffern und Bindestriche, ohne Leerzeichen.",
+  secret_too_short: ({ min }) => `Zu kurz: mindestens ${number(min)} Zeichen.`,
   only_in_automations: "Nur eine Automatisierung kann warten. Verwenden Sie in einem Workflow die Frist eines Pfeils.",
   unknown_automation: "Diese Automatisierung gibt es nicht mehr. Wählen Sie eine andere.",
   automation_loop: ({ automation, with: others }) =>

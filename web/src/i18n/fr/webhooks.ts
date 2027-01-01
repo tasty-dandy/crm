@@ -29,6 +29,70 @@ export default {
   unused: "Aucun service ne l'utilise",
   deleteContract: "Supprimer le contrat",
 
+  here: "Adresse de cet environnement",
+  inProduction: "Vous êtes en production. Un environnement de test a sa propre adresse et son propre secret.",
+  inCopy: "Vous êtes dans un environnement de test. La production a sa propre adresse et son propre secret.",
+  receivingAddress: "Adresse de réception",
+  secrets: { hmac: "Secret", api_key: "Clé d'API" },
+  savedOn: {
+    hmac: (day: string) => `Enregistré : ${day}`,
+    api_key: (day: string) => `Enregistrée : ${day}`,
+  },
+  noSecret: { hmac: "Aucun secret enregistré", api_key: "Aucune clé enregistrée" },
+  replace: "Remplacer",
+  refusedWithoutSecret: "Tous les messages sont refusés tant que rien n'est enregistré ici.",
+  secretForOther:
+    "La preuve d'identité a changé : ce qui était enregistré ne sert plus. Tous les messages sont refusés en attendant.",
+  giving: { hmac: "Enregistrer le secret", api_key: "Enregistrer la clé d'API" },
+  replacing: { hmac: "Remplacer le secret", api_key: "Remplacer la clé d'API" },
+  replaces: "L'ancien cesse de fonctionner tout de suite. L'expéditeur reste le même.",
+  secretHelp: "Le même que chez l'expéditeur. Il ne sera plus jamais affiché.",
+  refusedToday: (count: number, time: string) =>
+    `${plural(count, "message refusé", "messages refusés")} aujourd'hui, le dernier à ${time}`,
+  refusedLately: (count: number, when: string) =>
+    `${plural(count, "message refusé", "messages refusés")} ces 30 derniers jours. Le dernier : ${when}`,
+  refusedBecause: (told: string, why: string | null) =>
+    why ? `${told}. Raison du dernier refus : ${why}` : `${told}.`,
+  refusals: {
+    proof: "signature ou clé fausse ou absente. Vérifiez ces réglages.",
+    time: "horodatage absent, ou à plus de 5 minutes de l'heure du CRM.",
+    no_secret: "rien n'était enregistré pour vérifier l'expéditeur.",
+    unreadable: "le message n'est pas un objet JSON lisible.",
+    too_large: "le message dépasse 1 Mo.",
+    not_exposed: "la méthode n'est pas exposée.",
+    too_many: "trop de messages dans la même minute.",
+  },
+
+  reception: "Réception",
+  sender: "Expéditeur",
+  senderOfName: "Écrit dans chaque message reçu. Sans rien, il est fait du nom du service.",
+  senderHelp: "Écrit dans chaque message reçu. Ceux déjà reçus gardent l'ancien.",
+  contractKey: "Identifiant du contrat",
+  contractKeyHelp: "Écrit dans chaque message reçu. Il ne change jamais.",
+  methodIn: "Méthode lue dans",
+  methodSources: { field: "Un champ du message", header: "Un en-tête" },
+  methodField: "Nom du champ",
+  methodHeader: "Nom de l'en-tête",
+  identity: "Preuve d'identité",
+  proofs: { hmac: "Signature HMAC", api_key: "Clé d'API" },
+  hmacHelp: "Chaque message est signé avec un secret qui ne circule pas.",
+  apiKeyHelp: "Moins sûre qu'une signature : la clé circule dans chaque message.",
+  algorithm: "Algorithme",
+  weak: (name: string) => `${name} (faible)`,
+  weakHelp: "SHA-1 est un algorithme faible. Ne le gardez que si l'expéditeur n'en propose pas d'autre.",
+  encoding: "Écriture de la signature",
+  encodings: { hex: "Hexadécimal" },
+  signatureHeader: "En-tête de la signature",
+  prefix: "Préfixe",
+  signed: "Ce qui est signé",
+  signedParts: { body: "Le corps seul", timestamp_body: "L'horodatage et le corps" },
+  timestampHeader: "En-tête de l'horodatage",
+  separator: "Séparateur",
+  margin: "Un message signé à plus de 5 minutes de l'heure du CRM est refusé.",
+  headerNotSigned:
+    "La signature ne protège pas les en-têtes : quelqu'un qui intercepte un message pourrait en changer la méthode.",
+  keyHeader: "En-tête de la clé",
+
   methods: "Méthodes à exposer",
   expose: (method: string) => `Exposer ${method}`,
   count: (exposed: number, all: number) =>
@@ -84,5 +148,6 @@ export default {
 
   askDeletion: "Supprimer le service…",
   delete: "Supprimer le service",
-  deletes: "Ses méthodes exposées et ses marques RGPD seront supprimées avec lui. On ne pourra pas revenir en arrière.",
+  deletes:
+    "Ses réglages, son adresse et son secret seront supprimés avec lui, dans cet environnement. Ses messages seront refusés ; ceux déjà reçus restent dans le journal. On ne pourra pas revenir en arrière.",
 };

@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { Event } from "../../api/types/Event.ts";
+import { useBlockTitle } from "../../core/block.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
@@ -20,9 +21,10 @@ interface Props {
 export function History({ kind, id, at, describe }: Props) {
   const history = useHistory(kind, id);
   const events = history.data?.pages.flat();
+  const title = useBlockTitle(t.records.history);
   return (
     <section className="card stack">
-      <h2>{t.records.history}</h2>
+      <h2>{title}</h2>
       {events ? (
         <ol className="timeline">
           {events.map((event, index) => {

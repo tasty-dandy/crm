@@ -29,6 +29,70 @@ export default {
   unused: "Kein Dienst verwendet ihn",
   deleteContract: "Vertrag löschen",
 
+  here: "Adresse dieser Umgebung",
+  inProduction: "Sie sind in der Produktion. Eine Testumgebung hat ihre eigene Adresse und ihr eigenes Geheimnis.",
+  inCopy: "Sie sind in einer Testumgebung. Die Produktion hat ihre eigene Adresse und ihr eigenes Geheimnis.",
+  receivingAddress: "Empfangsadresse",
+  secrets: { hmac: "Geheimnis", api_key: "API-Schlüssel" },
+  savedOn: {
+    hmac: (day: string) => `Gespeichert: ${day}`,
+    api_key: (day: string) => `Gespeichert: ${day}`,
+  },
+  noSecret: { hmac: "Kein Geheimnis gespeichert", api_key: "Kein Schlüssel gespeichert" },
+  replace: "Ersetzen",
+  refusedWithoutSecret: "Alle Nachrichten werden abgelehnt, solange hier nichts gespeichert ist.",
+  secretForOther:
+    "Der Identitätsnachweis hat sich geändert: Das Gespeicherte gilt nicht mehr. Bis dahin werden alle Nachrichten abgelehnt.",
+  giving: { hmac: "Geheimnis hinterlegen", api_key: "API-Schlüssel hinterlegen" },
+  replacing: { hmac: "Geheimnis ersetzen", api_key: "API-Schlüssel ersetzen" },
+  replaces: "Der bisherige Wert gilt ab sofort nicht mehr. Der Absender bleibt derselbe.",
+  secretHelp: "Derselbe Wert wie beim Absender. Er wird nie wieder angezeigt.",
+  refusedToday: (count: number, time: string) =>
+    `Heute ${plural(count, "Nachricht abgelehnt", "Nachrichten abgelehnt")}, die letzte um ${time}`,
+  refusedLately: (count: number, when: string) =>
+    `${plural(count, "Nachricht abgelehnt", "Nachrichten abgelehnt")} in den letzten 30 Tagen. Die letzte: ${when}`,
+  refusedBecause: (told: string, why: string | null) =>
+    why ? `${told}. Grund der letzten Ablehnung: ${why}` : `${told}.`,
+  refusals: {
+    proof: "Signatur oder Schlüssel falsch oder nicht vorhanden. Prüfen Sie diese Einstellungen.",
+    time: "Zeitstempel fehlt oder weicht mehr als 5 Minuten von der Uhrzeit des CRM ab.",
+    no_secret: "Es war nichts gespeichert, um den Absender zu prüfen.",
+    unreadable: "Die Nachricht ist kein lesbares JSON-Objekt.",
+    too_large: "Die Nachricht ist größer als 1 MB.",
+    not_exposed: "Die Methode ist nicht bereitgestellt.",
+    too_many: "Zu viele Nachrichten in derselben Minute.",
+  },
+
+  reception: "Empfang",
+  sender: "Absender",
+  senderOfName: "Steht in jeder empfangenen Nachricht. Ohne Angabe wird er aus dem Namen des Dienstes gebildet.",
+  senderHelp: "Steht in jeder empfangenen Nachricht. Bereits empfangene behalten den bisherigen.",
+  contractKey: "Kennung des Vertrags",
+  contractKeyHelp: "Steht in jeder empfangenen Nachricht. Sie ändert sich nie.",
+  methodIn: "Methode gelesen in",
+  methodSources: { field: "Einem Feld der Nachricht", header: "Einem Header" },
+  methodField: "Name des Feldes",
+  methodHeader: "Name des Headers",
+  identity: "Identitätsnachweis",
+  proofs: { hmac: "HMAC-Signatur", api_key: "API-Schlüssel" },
+  hmacHelp: "Jede Nachricht wird mit einem Geheimnis signiert, das nie übertragen wird.",
+  apiKeyHelp: "Weniger sicher als eine Signatur: Der Schlüssel wird mit jeder Nachricht übertragen.",
+  algorithm: "Algorithmus",
+  weak: (name: string) => `${name} (schwach)`,
+  weakHelp: "SHA-1 ist ein schwacher Algorithmus. Behalten Sie ihn nur, wenn der Absender keinen anderen anbietet.",
+  encoding: "Schreibweise der Signatur",
+  encodings: { hex: "Hexadezimal" },
+  signatureHeader: "Header der Signatur",
+  prefix: "Präfix",
+  signed: "Was signiert wird",
+  signedParts: { body: "Nur der Inhalt", timestamp_body: "Zeitstempel und Inhalt" },
+  timestampHeader: "Header des Zeitstempels",
+  separator: "Trennzeichen",
+  margin: "Eine Nachricht, deren Signatur mehr als 5 Minuten von der Uhrzeit des CRM abweicht, wird abgelehnt.",
+  headerNotSigned:
+    "Die Signatur schützt die Header nicht: Wer eine Nachricht abfängt, könnte ihre Methode ändern.",
+  keyHeader: "Header des Schlüssels",
+
   methods: "Bereitzustellende Methoden",
   expose: (method: string) => `${method} bereitstellen`,
   count: (exposed: number, all: number) => `${number(exposed)} von ${number(all)} bereitgestellt`,
@@ -84,5 +148,6 @@ export default {
 
   askDeletion: "Dienst löschen…",
   delete: "Dienst löschen",
-  deletes: "Seine bereitgestellten Methoden und seine DSGVO-Markierungen werden mit ihm gelöscht. Das lässt sich nicht rückgängig machen.",
+  deletes:
+    "Seine Einstellungen, seine Adresse und sein Geheimnis werden in dieser Umgebung mit ihm gelöscht. Seine Nachrichten werden abgelehnt; die bereits empfangenen bleiben im Protokoll. Das lässt sich nicht rückgängig machen.",
 };

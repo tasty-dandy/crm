@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
+import { useBlockFields, useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import {
   BackLink,
@@ -197,14 +198,16 @@ export function RecordProperties({
   const { tenant, path } = useTenant();
   const locked = useRecordLock(kind);
   const fields = propertiesOf(kind, schemas);
+  const shown = useBlockFields(fields);
+  const title = useBlockTitle(t.records.propertiesOf(tenant.name));
   /** Another value is being chosen there. */
   const [choosing, setChoosing] = useState<Field | null>(null);
   return (
     <section className="card stack">
-      <h2>{t.records.propertiesOf(tenant.name)}</h2>
+      <h2>{title}</h2>
       {fields.some((field) => !field.archived_at) ? (
         <ExtendedValues
-          fields={fields}
+          fields={shown}
           values={record.extended}
           schemas={schemas}
           onChoose={frozen || locked ? undefined : setChoosing}

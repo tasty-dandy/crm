@@ -4,6 +4,7 @@ import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { LinkedRow } from "../../api/types/LinkedRow.ts";
 import type { LinkedRowInput } from "../../api/types/LinkedRowInput.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
+import { useBlockFields, useBlockTitle } from "../../core/block.ts";
 import type { SuppliedProps } from "../../core/module.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
@@ -51,19 +52,22 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
       api<LinkedRow[]>("GET", at ? `${address}?${new URLSearchParams({ at })}` : address),
   });
   const title = named(table.labels);
-  if (!rows.data || !schemas.data) {
+  const shownTitle = useBlockTitle(title);
+  const known = schemas.data;
+  const fields = known ? fieldsOf(table.table, known) : [];
+  const active = activeOnly(fields);
+  /** Of each row. */
+  const told = useBlockFields(fields);
+  if (!rows.data || !known) {
     const error = rows.error ?? schemas.error;
     const retry = () => void Promise.all([rows.refetch(), schemas.refetch()]);
     return (
       <section className="card stack">
-        <h2>{title}</h2>
+        <h2>{shownTitle}</h2>
         {error ? <LoadFailure error={error} retry={retry} /> : <Loading />}
       </section>
     );
   }
-  const known = schemas.data;
-  const fields = fieldsOf(table.table, known);
-  const active = activeOnly(fields);
   const texts = t.linked;
   const row = { kind, address, title, table: table.table, schemas: known };
   return (
@@ -89,8 +93,8 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
       locked={locked}
       look={({ extended }) => {
         // It is known by its first value, that is not told twice.
-        const first = active.find(
-          ({ key, type }) => type !== "object" && (extended[key] ?? null) !== null,
+        const first = told.find(
+          ({ key, type, archived_at }) => !archived_at && type !== "object" && (extended[key] ?? null) !== null,
         );
         const { [first?.key ?? ""]: _, ...rest } = extended;
         // Unless it can be opened, as the name opens the row, or is to be changed.
@@ -101,7 +105,7 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
         return {
           name: rowText(first ? [first] : [], extended, known),
           toChange: hasWithdrawn(table.table, extended, known),
-          below: <AddedLines target={table.table} values={others} schemas={known} />,
+          below: <AddedLines target={table.table} values={others} schemas={known} fields={told} />,
         };
       }}
       form={(line, close) => (

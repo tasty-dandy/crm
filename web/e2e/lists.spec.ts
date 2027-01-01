@@ -231,7 +231,7 @@ test("the lists of the company are found, renamed and deleted", async ({ page, c
   await grid.getByRole("button", { name: "Comptes, Motif de perte (archivé)" }).click();
   await expect(title("Motif de perte")).toBeVisible();
 
-  // Its last field goes: the list is still on the left, alone in the diagram.
+  // Its last field goes: the list is still on the left, and beside the object.
   await remove.click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer le champ" }).click();
   await expect(title("Comptes")).toBeVisible();
@@ -240,9 +240,9 @@ test("the lists of the company are found, renamed and deleted", async ({ page, c
   ).toBeVisible();
   await lists.getByRole("link", { name: "Motifs de perte Aucun champ" }).click();
   await expect(title("Motifs de perte")).toBeVisible();
-  const alone = page.getByRole("region", { name: "Diagramme de la liste Motifs de perte" });
-  await expect(alone.getByRole("button", { name: "Motifs de perte, Liste de valeurs" })).toBeVisible();
-  await expect(alone.getByRole("button", { name: "Comptes, Objet" })).toHaveCount(0);
+  const diagram = page.getByRole("region", { name: /^Diagramme/ });
+  await expect(diagram.getByRole("button", { name: "Motifs de perte, Liste de valeurs" })).toBeVisible();
+  await expect(diagram.getByRole("button", { name: "Comptes, Objet" })).toBeVisible();
   await expect(grid.getByText("Aucun champ", { exact: true })).toBeVisible();
 
   // Another name, in both languages.

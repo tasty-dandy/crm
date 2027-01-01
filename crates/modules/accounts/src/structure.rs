@@ -102,6 +102,7 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: false,
         past: true,
+        fields: Some(TABLE.target),
     },
     Supplied {
         key: "accounts.addresses",
@@ -110,6 +111,7 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: false,
         past: true,
+        fields: None,
     },
     Supplied {
         key: "accounts.owner",
@@ -118,6 +120,7 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: false,
         past: true,
+        fields: None,
     },
     Supplied {
         key: "accounts.history",
@@ -132,6 +135,7 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: true,
         past: true,
+        fields: None,
     },
 ];
 

@@ -32,6 +32,7 @@ import { type Lock, useScreenLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { pathTo, pathToModule } from "../../schemas/objects/place.ts";
 import { arrangePath, pageAt } from "../address.ts";
 import { blockOf } from "../blocks.ts";
+import { type GuardPlace, problemsOf, problemText } from "../definition.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
 import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { Screen } from "../Screen.tsx";
@@ -43,10 +44,14 @@ import { AddLinkGrid, FormGrid, PathGrid, withPlaced } from "./AddGrids.tsx";
 import { Canvas, nameOf } from "./Canvas.tsx";
 import {
   type Draft,
+  changedIn,
+  drafted,
   draftOf,
   inputOf,
   isChanged,
   withGuard,
+  withWidget,
+  withWidgetGuard,
 } from "./draft.ts";
 import { type Editor, EditorContext, type Panel, textsOf } from "./editor.ts";
 import {
@@ -59,7 +64,7 @@ import {
   undoesAlone,
   writtenIn,
 } from "./history.ts";
-import { LinkGrid, namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
+import { LinkGrid, namesInside, SectionGrid, TabGrid, WholeGrid } from "./grids.tsx";
 import { ListedGrid } from "./ListedGrid.tsx";
 import {
   type Arrangement,
@@ -75,6 +80,7 @@ import {
   insert,
   move,
   nudge,
+  placedIn,
   remove,
   suppliedIn,
 } from "./sections.ts";
@@ -82,6 +88,7 @@ import { isPageChanged, type PageDraft, pageDraftOf } from "./pageDraft.ts";
 import { PageGrid } from "./PageGrid.tsx";
 import { PlacedGrid } from "./PlacedGrid.tsx";
 import { ScreenGrid, usePageTexts } from "./ScreenGrid.tsx";
+import { SuppliedGrid } from "./SuppliedGrid.tsx";
 import "../settings.css";
 import "./arrange.css";
 
@@ -217,7 +224,8 @@ function SeenWith({
 /** What asks something before it goes on. */
 type Question =
   | { type: "reset" }
-  | { type: "conflict"; by: string | null }
+  /** `widget`: it is one of its widgets that changed. */
+  | { type: "conflict"; by: string | null; widget: boolean }
   | { type: "remove"; key: string };
 
 /** What is kept while someone is on another page. */
@@ -231,6 +239,8 @@ interface Kept {
   changes: History;
   /** Element that gets the guard, or section that gets the widget. */
   target: string | null;
+  /** When the guard is for what the widget of this element shows. */
+  place?: GuardPlace;
 }
 
 export interface Own {
@@ -243,12 +253,12 @@ export interface Own {
 
 interface Failure {
   key: string | null;
-  field: string;
-  text: string;
+  /** What is wrong, by path on the server. */
+  fields: Record<string, string>;
 }
 
 export function Arranging({
-  data,
+  data: given,
   record,
   justDone,
   again,
@@ -264,13 +274,13 @@ export function Arranging({
 }) {
   const { tenant, path, can } = useTenant();
   const modules = useContext(Modules);
-  const { screen } = data;
+  const { screen } = given;
   const [params] = useSearchParams();
   const origin = useOrigin();
   const returned = useLocation().state as (Returned & Made) | null;
   const languages = languagesOf(tenant);
   const [language] = languages;
-  const [first] = useState(() => draftOf(data.layout, screen));
+  const [first] = useState(() => draftOf(given.layout, screen));
   /** Back from the page of a guard, or from « Modules ». */
   const [resumed] = useState(() =>
     params.has(RESUMED) ? kept<Kept>(tenant.id, screen.key) : null,
@@ -278,16 +288,21 @@ export function Arranging({
   /** The widget that was made there. */
   const [added] = useState(() =>
     resumed?.target && returned?.widget
-      ? withPlaced(data, resumed.draft, resumed.target, returned.widget)
+      ? withPlaced(given, resumed.draft, resumed.target, returned.widget)
       : null,
   );
   const [draft, setDraft] = useState<Draft>(() => {
     if (!resumed) return first;
     if (added) return added.draft;
-    return resumed.target && returned?.guard
-      ? withGuard(resumed.draft, resumed.target, returned.guard)
-      : resumed.draft;
+    const { draft, target, place } = resumed;
+    const { guard } = returned ?? {};
+    if (!target || !guard) return draft;
+    return place
+      ? withWidgetGuard(draft, given.widgets, target, place, guard)
+      : withGuard(draft, target, guard);
   });
+  // With what is changed here.
+  const data = { ...given, widgets: drafted(given.widgets, draft) };
   const texts = textsOf(data);
   const [page, setPage] = useState<PageDraft | null>(
     () => resumed?.page ?? (own ? pageDraftOf(own.page) : null),
@@ -498,21 +513,47 @@ export function Arranging({
   /** Someone else saved meanwhile. */
   const conflict = (error: unknown) => {
     const reason = error instanceof ApiError ? error.reason : null;
-    if (reason?.reason !== "layout_changed") return false;
-    setQuestion({ type: "conflict", by: reason.by });
+    if (reason?.reason !== "layout_changed" && reason?.reason !== "widget_changed") return false;
+    setQuestion({ type: "conflict", by: reason.by, widget: reason.reason === "widget_changed" });
     return true;
+  };
+
+  /** The first element that has this widget, and what is wrong with it. */
+  const inWidget = (key: string | undefined, fields: Record<string, string>): Failure => {
+    const placed = placedIn(draft.sections).find(({ widget }) => widget === key);
+    return { key: placed?.key ?? null, fields };
+  };
+  const fail = (next: Failure) => {
+    setFailure(next);
+    if (next.key !== null || own) show(draft.sections, next.key);
   };
 
   function send() {
     setDone(null);
+    for (const key of changedIn(draft)) {
+      const widget = data.widgets.find((one) => one.key === key)!;
+      const component = data.components.find((one) => one.key === widget.component);
+      const problems = Object.entries(component ? problemsOf(widget, component, language) : {});
+      if (problems.length === 0) continue;
+      return fail(
+        inWidget(
+          key,
+          Object.fromEntries(problems.map(([path, one]) => [path, problemText(path, one)])),
+        ),
+      );
+    }
     const input = inputOf(draft, data.widgets);
     save.mutate(input, {
       onError: (error) => {
         if (!(error instanceof ApiError) || conflict(error)) return;
         const field = (error.field ?? "").replace(/^layout\./, "");
+        const text = messageOf(error);
+        const [, index, path] = /^widgets\[(\d+)\]\.widget\.?(.*)$/.exec(field) ?? [];
+        if (index !== undefined) {
+          return fail(inWidget(changedIn(draft)[Number(index)], { [path ?? ""]: text }));
+        }
         const place = elementAt(input.sections, field) ?? { key: null, field };
-        setFailure({ ...place, text: messageOf(error) });
-        if (place.key !== null || own) show(draft.sections, place.key);
+        fail({ key: place.key, fields: { [place.field]: text } });
       },
     });
   }
@@ -536,8 +577,9 @@ export function Arranging({
   const resuming = openedFrom(`?${RESUMED}=1`, origin);
   const backHere = arrangePath(screen.key, record) + resuming;
   /** Goes to another page, which leads back to all that is here. */
-  const leaveFor = (to: string, target: string | null) => {
-    keep(tenant.id, screen.key, { draft, panel, example, tabs, page, changes, target } satisfies Kept);
+  const leaveFor = (to: string, target: string | null, place?: GuardPlace) => {
+    const here = { draft, panel, example, tabs, page, changes, target, ...(place && { place }) };
+    keep(tenant.id, screen.key, here satisfies Kept);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", location.pathname + resuming);
     unsaved.release();
@@ -570,7 +612,9 @@ export function Arranging({
         setQuestion({ type: "remove", key });
       } else takeAway(key);
     },
-    toGuard: leaveFor,
+    toGuard: (to, key) => leaveFor(to, key),
+    toWidgetGuard: leaveFor,
+    setWidget: (key, settings) => change(withWidget(draft, given.widgets, key, settings)),
     toNewWidget: (container, into) => {
       const from = named(screen.names);
       const trip = { screen: screen.key, back: backHere, from, into };
@@ -583,7 +627,7 @@ export function Arranging({
     back: backHere,
     page: own && page ? { page: own.page, draft: page, setDraft: changePage } : null,
     errors: failure && failure.key === selected && (selected !== null || own)
-      ? { [failure.field]: failure.text }
+      ? failure.fields
       : {},
   };
 
@@ -625,7 +669,7 @@ export function Arranging({
           <div className="arrange-screen stack">
             {(general || (save.error && !failure && question === null)) && (
               <p role="alert" className="banner alert">
-                {failure?.text ?? messageOf(save.error)}
+                {failure ? Object.values(failure.fields)[0] : messageOf(save.error)}
               </p>
             )}
             <output className="arrange-done">
@@ -680,7 +724,7 @@ export function Arranging({
         </Dialog>
       )}
       {question?.type === "conflict" && (
-        <Dialog title={texts.changedBy(question.by)} onClose={() => setQuestion(null)}>
+        <Dialog title={question.widget ? t.building.changedBy(question.by) : texts.changedBy(question.by)} onClose={() => setQuestion(null)}>
           <p>{t.arrange.changedHelp}</p>
           <div className="row">
             <Button primary onClick={() => void again()}>

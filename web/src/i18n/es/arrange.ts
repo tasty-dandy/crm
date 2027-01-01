@@ -199,7 +199,18 @@ const arrange: Texts["arrange"] = {
   hideIt: "Ocultarlo",
   showIt: "Mostrarlo",
   supplied: "Proporcionado por el CRM",
-  suppliedHelp: "Se puede mover y quitar. No tiene otros ajustes.",
+  suppliedNameHelp: "Sin nombre, conserva el suyo.",
+  fields: "Campos",
+  fieldsHelp:
+    "«Todos» muestra también los campos añadidos más tarde. Esta elección solo vale para esta página.",
+  whichFields: "Mostrar",
+  fieldChoices: { all: "Todos", chosen: "Una selección" },
+  chosenFields: "En este orden",
+  addField: "Añadir un campo",
+  /** Of a widget that other pages have too. */
+  alsoOn: (pages) =>
+    `También se usa en otros sitios: ${pages}. Cambiar su contenido lo cambia en todas partes.`,
+  saveFirst: "Guarde para abrir sus ajustes en «Módulos».",
   notSet: "Quedan ajustes por hacer.",
   titleNeeded: "Elija qué sirve de título a cada línea.",
   problems: {

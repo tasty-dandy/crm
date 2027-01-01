@@ -143,9 +143,15 @@ export function useFieldLock(): ReactNode {
  * fields changes those that come with them.
  */
 export function useListLock(table: StructureTable): ReactNode {
+  const locks = useListLocks();
+  return isOwn(table) ? locks.own : locks.native;
+}
+
+/** `own`: for the lists that the tenant made. `native`: for those of the CRM. */
+export const useListLocks = () => ({ own: useFieldLock(), native: useNativeListLock() });
+
+function useNativeListLock(): ReactNode {
   const { tenant } = useTenant();
-  const fieldLock = useFieldLock();
-  if (isOwn(table)) return fieldLock;
   if (!tenant.is_admin) return <ReadOnly>{t.core.settingsLocked(tenant.name)}</ReadOnly>;
   return tenant.settings_locked && <SettingsLockText />;
 }

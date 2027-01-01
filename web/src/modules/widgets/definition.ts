@@ -195,6 +195,12 @@ export const MAX_STEPS = 10;
 
 export type Problem = "title" | "event" | "place" | "steps" | "step" | "text";
 
+/** What to say of it, next to its property. */
+export const problemText = (path: string, problem: Problem) =>
+  problem === "place" && path === "definition.places.title"
+    ? t.arrange.titleNeeded
+    : t.arrange.problems[problem];
+
 /** What is missing in a widget, by path on the server. */
 export function problemsOf(
   { labels, definition }: Pick<Settings, "labels" | "definition">,

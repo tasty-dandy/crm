@@ -1,9 +1,10 @@
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Extension, Router};
 use crm_kernel::http::{Json, Path};
-use crm_kernel::services::Caller;
+use crm_kernel::receivers::{self, ReceiverView};
+use crm_kernel::services::{Caller, Secret};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, text};
 use crm_schemas::CREATE_MODULES;
 use serde::{Deserialize, Serialize};
@@ -11,12 +12,17 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::reading::{self, File};
-use crate::store::{self, ContractRow, Exposed, Marks, ServiceRow, Source, Wanted};
-use crate::{Contract, Reason};
+use crate::receiving::MAX_METHOD;
+use crate::store::{
+    self, ContractRow, Exposed, Marks, MethodSource, Reception, ServiceRow, Source, Wanted,
+};
+use crate::{Contract, Proof, Reason, proof};
 
 /// Of a request: a contract inside JSON takes more room, twice at worst for one that is
 /// JSON itself. What it says is measured afterwards.
 const MAX_BODY: usize = 3 * reading::MAX_SIZE;
+/// Of a secret, in bytes.
+const MIN_SECRET: usize = 16;
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -27,6 +33,8 @@ pub fn routes() -> Router<Db> {
         .route("/contracts/{id}", get(contract).delete(delete_contract))
         .route("/services", post(create))
         .route("/services/{id}", get(detail).put(update).delete(delete))
+        .route("/services/{id}/receiver", get(receiver))
+        .route("/services/{id}/secret", put(set_secret))
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
@@ -157,7 +165,23 @@ struct ServiceView {
     exposed: Vec<String>,
     #[ts(type = "Record<string, Array<string>>")]
     personal: Marks,
+    /// Who sends, in each message: `boutique-paris`.
+    sender: String,
+    /// Names the contract in each message, for good.
+    contract_key: String,
+    #[serde(flatten)]
+    reception: ReceptionView,
     version: i32,
+}
+
+/// How its messages say what they are, and who sends them. Never the secret.
+#[derive(Serialize, TS)]
+#[ts(export, rename = "WebhookReceptionView")]
+struct ReceptionView {
+    method_source: MethodSource,
+    /// Of the field, or of the header.
+    method_name: String,
+    proof: Proof,
 }
 
 async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<ServiceView> {
@@ -175,6 +199,13 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<ServiceView> {
         contract,
         exposed: service.exposed.0,
         personal: service.personal.0,
+        sender: service.sender,
+        contract_key: service.contract_key,
+        reception: ReceptionView {
+            method_source: service.method_source,
+            method_name: service.method_name,
+            proof: service.proof.0,
+        },
         version: service.version,
     })
 }
@@ -199,8 +230,36 @@ struct ServiceInput {
     /// whole model is.
     #[ts(type = "Record<string, Array<string>>")]
     personal: Marks,
+    /// `null`: the one that it has, or one made from its name.
+    sender: Option<String>,
+    /// `null`: what it has, or the usual for a new one.
+    reception: Option<ReceptionInput>,
     /// Of the service that was read. None for a new one.
     version: Option<i32>,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WebhookReceptionInput")]
+struct ReceptionInput {
+    method_source: MethodSource,
+    method_name: String,
+    proof: Proof,
+}
+
+impl ReceptionInput {
+    fn checked(self) -> Result<Reception> {
+        let field = "method_name";
+        let method_name = match self.method_source {
+            MethodSource::Field => text::required(field, self.method_name)?,
+            MethodSource::Header => proof::header_name(field, &self.method_name)?,
+        };
+        Ok(Reception {
+            method_source: self.method_source,
+            method_name,
+            proof: self.proof.checked()?,
+        })
+    }
 }
 
 /// What is asked for, with its contract in the database. `service`: the one that is
@@ -212,6 +271,7 @@ async fn prepared(
     service: Option<Uuid>,
 ) -> Result<Wanted> {
     let name = text::required("name", input.name)?;
+    let reception = input.reception.map(ReceptionInput::checked).transpose()?;
     let now = match service {
         Some(id) => {
             let contract = store::service(tx, id).await?.contract_id;
@@ -248,6 +308,8 @@ async fn prepared(
         contract: contract_id,
         exposed,
         personal,
+        sender: input.sender,
+        reception,
     })
 }
 
@@ -261,6 +323,11 @@ fn checked(
     if let Some(name) = exposed.iter().find(|name| !names().any(|one| one == *name)) {
         let name = name.clone();
         return Err(Error::invalid(Reason::UnknownMethod { name }).on("exposed"));
+    }
+    // It names an event.
+    if exposed.iter().any(|name| name.chars().count() > MAX_METHOD) {
+        let refused = crm_kernel::Reason::TooLong { max: MAX_METHOD };
+        return Err(Error::invalid(refused).on("exposed"));
     }
     for (key, properties) in &personal {
         let model = contract.models.iter().find(|model| model.key == *key);
@@ -282,7 +349,7 @@ async fn create(
 ) -> Result<(StatusCode, Json<ServiceView>)> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let wanted = prepared(&mut tx, &caller, input, None).await?;
-    let id = store::create(&mut tx, &wanted).await?;
+    let id = store::create(&mut tx, wanted).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(view(&db, &ctx, id).await?)))
 }
@@ -297,7 +364,7 @@ async fn update(
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let version = input.version.unwrap_or_default();
     let wanted = prepared(&mut tx, &caller, input, Some(id)).await?;
-    store::update(&mut tx, id, version, &wanted).await?;
+    store::update(&mut tx, id, version, wanted).await?;
     tx.commit().await?;
     Ok(Json(view(&db, &ctx, id).await?))
 }
@@ -306,5 +373,47 @@ async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Res
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     store::delete(&mut tx, id).await?;
     tx.commit().await?;
+    // If it stays by accident, it leads nowhere.
+    receivers::forget(&db, &ctx, &[id]).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The address of a service here, and what came to it that was refused.
+async fn receiver(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ReceiverView>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let service = store::service(&mut tx, id).await?;
+    drop(tx);
+    let view = receivers::of_service(&db, &ctx, id, &service.name).await?;
+    Ok(Json(view))
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WebhookSecretInput")]
+struct SecretInput {
+    secret: String,
+}
+
+/// It belongs to the environment, and not to the settings: it is given even where these
+/// are locked.
+async fn set_secret(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<SecretInput>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let service = store::service(&mut tx, id).await?;
+    drop(tx);
+    let secret = Secret::new("secret", &input.secret)?;
+    if secret.reveal().len() < MIN_SECRET {
+        return Err(Error::invalid(Reason::SecretTooShort { min: MIN_SECRET }).on("secret"));
+    }
+    let kind = service.proof.kind();
+    receivers::set_secret(&db, &ctx, id, &service.name, kind, &secret).await?;
     Ok(StatusCode::NO_CONTENT)
 }

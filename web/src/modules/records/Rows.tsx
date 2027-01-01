@@ -1,5 +1,6 @@
 /** The rows of a table linked to a record, in a section of its page: addresses, lines… */
 import { type ReactNode, useState } from "react";
+import { useBlockTitle } from "../../core/block.ts";
 import { t } from "../../i18n/index.ts";
 import { Button, Dialog, ErrorNote, Opener } from "../../ui/controls.tsx";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
@@ -54,10 +55,11 @@ export function RowsCard<Row extends { id: string }>({
 }) {
   const [open, setOpen] = useState<Opened<Row> | null>(null);
   const close = () => setOpen(null);
+  const shown = useBlockTitle(title);
   return (
     <section className="card stack">
       <div className="row apart">
-        <h2>{title}</h2>
+        <h2>{shown}</h2>
         {!frozen && texts.add && (
           <Button writes locked={locked} aria-label={texts.addThere} onClick={() => setOpen({})}>
             {texts.add}

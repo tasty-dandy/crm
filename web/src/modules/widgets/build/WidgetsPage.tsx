@@ -1,7 +1,6 @@
 /** Building a widget in « Modules »: what it is and shows, wherever it is placed. */
 import type { ReactNode } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
-import { SettingsLockText } from "../../../core/SettingsLock.tsx";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { LoadFailure, Loading, usePageTitle } from "../../../ui/controls.tsx";
@@ -15,33 +14,11 @@ import { isOfProgram } from "../blocks.ts";
 import { MODULE, type WidgetTrip, widgetTripOf } from "../roundTrip.ts";
 import { kept, RESUMED } from "../../../core/stash.ts";
 import { type Kept, type Loaded, stashOf, WidgetEditor } from "./WidgetEditor.tsx";
+import { useWidgetLock } from "./useWidgetLock.tsx";
 import { NewSteps } from "./NewSteps.tsx";
 import "../settings.css";
 import "../arrange/arrange.css";
 import "./build.css";
-
-/**
- * Why the widgets can only be read, by this person or for now. `ofModule`: it is in a module that
- * the company made, which takes the right to make them.
- */
-function useWidgetLock(ofModule: boolean): ReactNode {
-  const { tenant, can } = useTenant();
-  if (ofModule && !can("schemas.create_modules")) {
-    return (
-      <>
-        <strong>{t.common.readOnly}</strong> {t.common.askAccess(t.modules.toEdit, tenant.name)}
-      </>
-    );
-  }
-  if (!can("schemas.write")) {
-    return (
-      <>
-        <strong>{t.common.readOnly}</strong> {t.common.askAccess(t.building.toEdit, tenant.name)}
-      </>
-    );
-  }
-  return tenant.settings_locked && <SettingsLockText />;
-}
 
 /** Loads what « Modules » needs to show a widget instead of an object. */
 function Frame({

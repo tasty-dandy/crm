@@ -1424,7 +1424,7 @@ dd.plain {
 }
 /* What happened */
 .events-filters select {
-  flex: 1 1 170px;
+  flex: 1 1 210px;
   min-width: 0;
 }
 .views .chip {

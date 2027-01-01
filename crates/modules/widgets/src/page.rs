@@ -18,7 +18,8 @@ use uuid::Uuid;
 use crate::button::Press;
 use crate::component::Component;
 use crate::model::{
-    Arrangement, Item, PageLink, Placed, RecordList, Section, Size, Tab, Widget, WidgetDraft, Width,
+    Arrangement, Block, Item, PageLink, Placed, RecordList, Section, Size, Tab, Widget,
+    WidgetDraft, Width,
 };
 use crate::{button, check, data, layout, offer, pages, store};
 
@@ -48,10 +49,7 @@ struct SectionView {
 enum ItemView {
     Section(SectionView),
     Widget(WidgetView),
-    Supplied {
-        key: String,
-        size: Size,
-    },
+    Supplied(Block),
     Link(LinkView),
     /// Its records are read apart, with the rights of the person.
     List(RecordList),
@@ -344,12 +342,12 @@ impl Shown<'_> {
     fn item(&mut self, item: Item) -> Option<ItemView> {
         match item {
             Item::Section(section) => self.section(section).map(ItemView::Section),
-            Item::Supplied { key, size } => {
+            Item::Supplied(block) => {
                 let mut supplied = self.screen.supplied.iter();
-                let supplied = supplied.find(|supplied| supplied.key == key)?;
+                let supplied = supplied.find(|supplied| supplied.key == block.key)?;
                 let allowed = supplied.read.is_none_or(|read| self.ctx.allows(read));
-                (allowed && (!self.past || supplied.past))
-                    .then_some(ItemView::Supplied { key, size })
+                let shown = allowed && (!self.past || supplied.past);
+                (shown && self.passes(&block.guard)).then_some(ItemView::Supplied(block))
             }
             Item::Link(link) => self.link(link).map(ItemView::Link),
             Item::List(list) => {
@@ -448,7 +446,7 @@ impl Shown<'_> {
                     ItemView::Widget(widget) => {
                         widget.tabs.retain(|_, tab| self.tabs.contains(tab));
                     }
-                    ItemView::Supplied { .. } | ItemView::Link(_) | ItemView::List(_) => {}
+                    ItemView::Supplied(_) | ItemView::Link(_) | ItemView::List(_) => {}
                 }
             }
             for tab in &mut section.tabs {

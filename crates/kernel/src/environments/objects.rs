@@ -1,7 +1,7 @@
 //! What the events of the environments are about.
 
 use crate::culture::Names;
-use crate::events::names::UPDATED;
+use crate::events::names::{CREATED, DELETED, UPDATED};
 use crate::events::{Column, ObjectType};
 
 crate::declare_events! { REPOSITORY_EVENTS:
@@ -114,6 +114,49 @@ crate::declare_events! { SERVICE_EVENTS:
         "Accesso eliminato",
     );
 }
+
+crate::declare_events! { RECEIVER_EVENTS:
+    RECEIVER_CREATED = "receiver.created", CREATED;
+    RECEIVER_SECRET_GIVEN = "receiver.secret_given", Names::new(
+        "Secret enregistré",
+        "Secret saved",
+        "Secreto guardado",
+        "Geheimnis gespeichert",
+        "Segreto salvato",
+    );
+    RECEIVER_FORGOTTEN = "receiver.forgotten", DELETED;
+}
+
+/// Neither the address nor the secret: they are in a table that nothing follows.
+const RECEIVER: ObjectType = ObjectType {
+    name: "receiver",
+    names: Names::new(
+        "Adresse de réception",
+        "Receiving address",
+        "Dirección de recepción",
+        "Empfangsadresse",
+        "Indirizzo di ricezione",
+    ),
+    table: "system.receivers",
+    list: None,
+    id: "id",
+    title: &["name"],
+    links: &[],
+    fields: &[Column {
+        key: "given_at",
+        names: Names::new(
+            "Secret enregistré le",
+            "Secret saved on",
+            "Secreto guardado el",
+            "Geheimnis gespeichert am",
+            "Segreto salvato il",
+        ),
+    }],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: RECEIVER_EVENTS,
+};
 
 /// Never the key itself: it is in a table that nothing follows.
 const SERVICE: ObjectType = ObjectType {
@@ -274,10 +317,11 @@ const VERSION: ObjectType = ObjectType {
     events: VERSION_EVENTS,
 };
 
-pub(crate) static OBJECTS: [ObjectType; 6] = [
+pub(crate) static OBJECTS: [ObjectType; 7] = [
     VERSION,
     CODE,
     SERVICE,
+    RECEIVER,
     BATCH,
     UPDATE,
     ObjectType {

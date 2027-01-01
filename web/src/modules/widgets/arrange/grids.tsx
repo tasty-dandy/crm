@@ -36,7 +36,6 @@ import {
   type Linking,
   nudge,
   placesFor,
-  type Supplied,
 } from "./sections.ts";
 
 export const choices = <T extends string>(texts: Record<T, string>): Choice[] =>
@@ -353,26 +352,6 @@ export function resize(editor: Editor, key: string, size: WidgetSize) {
     if (element.type === "supplied") element.supplied.size = size;
   });
   editor.setDraft({ ...editor.draft, sections });
-}
-
-export function SuppliedGrid({ supplied, found }: { supplied: Supplied; found: Found }) {
-  const editor = useEditor();
-  const { key, size } = supplied;
-  return (
-    <Grid
-      subject={key}
-      kind={t.arrange.supplied}
-      title={nameOf({ type: "supplied", supplied }, editor)}
-      groups={[{ key: "position", label: t.arrange.position, help: t.arrange.suppliedHelp }]}
-      properties={[...sizeProperty(editor, found), withinProperty(editor, key)]}
-      values={{ size, within: found.within ?? "" }}
-      onChange={(name, value) => {
-        if (name === "within") moveInto(editor, key, value);
-        else resize(editor, key, value as WidgetSize);
-      }}
-      footer={<Moves of={key} />}
-    />
-  );
 }
 
 /** Its own text only counts when there is one. */
