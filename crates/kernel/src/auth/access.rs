@@ -135,6 +135,17 @@ impl Context {
         self.tenant_id
     }
 
+    /// Who it is, as the events tell it: to come back as them later, with
+    /// [`come_back_as`](super::come_back_as).
+    pub fn actor(&self) -> &str {
+        &self.actor
+    }
+
+    /// The connection that works for them, if one does.
+    pub fn connection(&self) -> Option<Uuid> {
+        self.connection
+    }
+
     /// The person, even when a program works for them. `None` for an access token.
     pub fn user_id(&self) -> Option<Uuid> {
         self.actor.strip_prefix("user:")?.parse().ok()

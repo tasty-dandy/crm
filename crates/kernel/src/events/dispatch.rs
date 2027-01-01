@@ -76,6 +76,11 @@ const PAUSE: Duration = Duration::from_secs(1);
 const REST: Duration = Duration::from_secs(5);
 /// Longest query of a listener: one that is stuck would keep a worker.
 const STATEMENT_TIMEOUT: &str = "30s";
+/// Long works that go on at the same time, in all and for a tenant: see
+/// [`crate::Module::go_on`].
+const LONG_WORKS: usize = 2;
+const LONG_WORKS_OF_ONE: usize = 1;
+
 /// Seconds before each new attempt. Then the event is set aside.
 const RETRIES: [i32; 5] = [10, 60, 5 * 60, 30 * 60, 2 * 60 * 60];
 /// Outside services called at the same time by this program for its modules, in all and
@@ -254,6 +259,9 @@ impl Dispatcher {
         let seats = Arc::new(Semaphore::new(SCRIPTS));
         let mut scripts = JoinSet::new();
         let mut reading: HashMap<Uuid, usize> = HashMap::new();
+        let desks = Arc::new(Semaphore::new(LONG_WORKS));
+        let mut works = JoinSet::new();
+        let mut working: HashMap<Uuid, usize> = HashMap::new();
         while !*stopped.borrow() {
             match self.db.open_tenants().await {
                 Ok(tenants) => {
@@ -273,6 +281,14 @@ impl Dispatcher {
                                     self.clone().call(tenant, places.clone(), stopped.clone());
                                 let call = AssertUnwindSafe(call).catch_unwind();
                                 calls.spawn(async move { (tenant, call.await.is_ok()) });
+                            }
+                            let count = working.entry(tenant).or_default();
+                            if *count < LONG_WORKS_OF_ONE {
+                                *count += 1;
+                                let work =
+                                    self.clone().go_on(tenant, desks.clone(), stopped.clone());
+                                let work = AssertUnwindSafe(work).catch_unwind();
+                                works.spawn(async move { (tenant, work.await.is_ok()) });
                             }
                             let count = reading.entry(tenant).or_default();
                             if *count < SCRIPTS_OF_ONE {
@@ -301,6 +317,7 @@ impl Dispatcher {
                 (&mut visits, &mut visited),
                 (&mut calls, &mut called),
                 (&mut scripts, &mut reading),
+                (&mut works, &mut working),
             ] {
                 while let Some(ended) = tasks.try_join_next() {
                     let Ok((tenant, fine)) = ended else { continue };
@@ -315,6 +332,46 @@ impl Dispatcher {
         visits.join_all().await;
         calls.join_all().await;
         scripts.join_all().await;
+        works.join_all().await;
+    }
+
+    /// Goes on with the long works of a tenant. Each part waits for its turn: the file of one
+    /// does not keep that of another waiting.
+    async fn go_on(self, tenant: Uuid, desks: Arc<Semaphore>, mut stopped: watch::Receiver<bool>) {
+        let answers = tokio::select! {
+            answer = self.db.knock(tenant) => answer.is_ok(),
+            _ = stopped.wait_for(|stopped| *stopped) => false,
+        };
+        while answers && !*stopped.borrow() {
+            let desk = desks.acquire().await.expect("never closed");
+            let done = self.go_on_once(tenant).await;
+            drop(desk);
+            match done {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => {
+                    if !matches!(error, Error::Unavailable) {
+                        tracing::error!(?error, %tenant, "a long work cannot go on");
+                    }
+                    self.db.looks().within(tenant, REST);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Does a part of each long work of a tenant. Returns whether there was any.
+    async fn go_on_once(&self, tenant: Uuid) -> Result<bool> {
+        let mut one = false;
+        for module in self.db.settings().modules() {
+            let ctx = Context::unrestricted(tenant, format!("{SYSTEM}:{}", module.name()));
+            match module.go_on(&self.db, &ctx).await? {
+                CalledOut::One => one = true,
+                CalledOut::Within(time) => self.db.looks().within(tenant, time),
+                CalledOut::Nothing => {}
+            }
+        }
+        Ok(one)
     }
 
     /// Does all that the messages received by a tenant wait for.
@@ -473,6 +530,7 @@ impl Dispatcher {
                             || self.identify_next(tenant).await?
                             || self.check_next(tenant).await?
                             || self.process_next(tenant).await?
+                            || self.go_on_once(tenant).await?
                             || self.call_next(tenant).await?,
                     )
                 };

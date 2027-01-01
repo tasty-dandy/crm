@@ -485,6 +485,27 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(CalledOut::Nothing) })
     }
 
+    /// Goes on with a long work that someone asked for and may have left, by small parts, and
+    /// saves how far it is. Asked again until there is nothing left: between two parts, the
+    /// other tenants have their turn. Several programs can ask at the same time, and any of
+    /// them can stop at any time.
+    ///
+    /// Apart from the events and the messages, that never wait for it.
+    fn go_on<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+    ) -> BoxFuture<'a, crate::Result<CalledOut>> {
+        let _ = (db, ctx);
+        Box::pin(async { Ok(CalledOut::Nothing) })
+    }
+
+    /// Its events that bring records by themselves, such as a file that someone imports: the
+    /// history of each record tells which one it comes from.
+    fn bringing(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Whether it does something with such messages of this service, among those that other
     /// programs send: it is then given each one that comes, with
     /// [`Module::receive_message`].

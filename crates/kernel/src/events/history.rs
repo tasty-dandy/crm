@@ -1,6 +1,6 @@
 //! What happened to a record, as shown to people.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -31,6 +31,13 @@ pub struct Event {
     /// Name of the event when the tenant made it, in the words of that day.
     #[sqlx(json(nullable))]
     pub labels: Option<Labels>,
+    /// What brought the change, if it was not typed on the record.
+    #[sqlx(skip)]
+    pub brought: Option<Brought>,
+    #[serde(skip)]
+    cause_kind: Option<String>,
+    #[serde(skip)]
+    cause_of: Option<Uuid>,
     /// The record, or what follows it.
     #[serde(skip)]
     entity_id: Uuid,
@@ -38,6 +45,17 @@ pub struct Event {
     /// parts, in order.
     #[sqlx(skip)]
     pub changes: Vec<Change>,
+}
+
+/// An event that brings records by itself: see [`crate::Module::bringing`].
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export, rename = "EventBrought")]
+pub struct Brought {
+    /// Such as `import.started`.
+    pub kind: String,
+    /// What the event is about, and its name if it still has one.
+    pub id: Uuid,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow, TS)]
@@ -117,8 +135,10 @@ async fn read(
                 c.name AS connection, e.kind,
                 e.entity_id,
                 CASE WHEN e.object_type = 'event' THEN e.payload -> 'labels' END AS labels,
-                e.root_actor AS origin, o.name AS origin_name
+                e.root_actor AS origin, o.name AS origin_name,
+                b.kind AS cause_kind, b.entity_id AS cause_of
          FROM kernel.events e
+             LEFT JOIN kernel.events b ON b.uid = e.cause_id
              LEFT JOIN kernel.members u ON e.actor = 'user:' || u.user_id
              LEFT JOIN kernel.connections c ON c.id = e.connection_id
              LEFT JOIN kernel.members o ON e.root_actor = 'user:' || o.user_id
@@ -157,7 +177,78 @@ async fn read(
         let changes = by_operation.remove(&event.operation_id).unwrap_or_default();
         event.changes = about(entity_id, changes);
     }
+    tell_brought(tx, &mut events).await?;
     Ok(events)
+}
+
+/// Says what brought each of these changes, when something did.
+async fn tell_brought(tx: &mut TenantTx, events: &mut [Event]) -> Result<()> {
+    let settings = tx.settings();
+    for module in settings.modules() {
+        let bringing = module.bringing();
+        let mut brought: HashMap<&'static str, HashSet<Uuid>> = HashMap::new();
+        for event in events.iter() {
+            let kind = bringing
+                .iter()
+                .find(|kind| Some(**kind) == event.cause_kind.as_deref());
+            if let Some((kind, id)) = kind.zip(event.cause_of) {
+                let object = kind.split_once('.').map_or(*kind, |(object, _)| object);
+                brought.entry(object).or_default().insert(id);
+            }
+        }
+        let mut names: HashMap<Uuid, String> = HashMap::new();
+        for object in module.objects() {
+            let (Some(ids), Some(title)) = (brought.remove(object.name), object.title.first())
+            else {
+                continue;
+            };
+            // These names come from the code of the modules.
+            let query = format!(
+                "SELECT id, {title} FROM {} WHERE id = ANY ($1)",
+                object.table
+            );
+            let found: Vec<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+                .bind(ids.into_iter().collect::<Vec<_>>())
+                .fetch_all(tx.conn())
+                .await?;
+            names.extend(found);
+        }
+        for event in events.iter_mut() {
+            let (Some(kind), Some(id)) = (&event.cause_kind, event.cause_of) else {
+                continue;
+            };
+            if bringing.contains(&kind.as_str()) {
+                event.brought = Some(Brought {
+                    kind: kind.clone(),
+                    id,
+                    name: names.get(&id).cloned(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Those of these records that something else has changed since what this event led to did.
+/// What reacted to it is a part of it.
+pub async fn changed_apart(
+    tx: &mut TenantTx,
+    records: &[Uuid],
+    root: Uuid,
+) -> Result<HashSet<Uuid>> {
+    let found: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT o.id FROM unnest($1::uuid[]) o (id)
+         WHERE EXISTS (
+             SELECT FROM kernel.events e
+             WHERE e.entity_id = o.id AND e.root_id IS DISTINCT FROM $2
+                 AND e.id > (SELECT min(f.id) FROM kernel.events f
+                             WHERE f.entity_id = o.id AND f.root_id = $2))",
+    )
+    .bind(records)
+    .bind(root)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(found.into_iter().collect())
 }
 
 /// Those of a record. One operation may change many of them, of other types

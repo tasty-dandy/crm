@@ -46,7 +46,10 @@ pub use coming::{Coming, Told};
 pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
-pub use history::{Change, Event, Origin, changes, happened_since, history, history_page, origins};
+pub use history::{
+    Brought, Change, Event, Origin, changed_apart, changes, happened_since, history, history_page,
+    origins,
+};
 pub use identifiers::{
     Identifier, MAX_FULL_IDENTIFIER, MAX_IDENTIFIER, NotNow, identify, last_received,
     methods_received, rehearse,
@@ -121,6 +124,19 @@ pub async fn record_about(
     .execute(tx.conn())
     .await?;
     Ok(())
+}
+
+/// What tells the last event of this object from any other, when this transaction recorded
+/// it: what comes of it later can [`follow`] it.
+pub async fn recorded(tx: &mut TenantTx, object: Uuid) -> Result<Uuid> {
+    Ok(sqlx::query_scalar(
+        "SELECT uid FROM kernel.events
+         WHERE entity_id = $1 AND operation_id = kernel.current_operation()
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(object)
+    .fetch_one(tx.conn())
+    .await?)
 }
 
 /// The same event for many objects changed at once.

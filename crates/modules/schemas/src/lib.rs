@@ -80,7 +80,10 @@ pub use business::{
     event_with_fields, events_in, key_of, listening_to, send, send_as,
 };
 pub use definition::{Definition, MAX_TEXT};
-pub use duplicates::{Creating, Twin, created, refuse as refuse_duplicates, twins_of};
+pub use duplicates::{
+    Creating, DuplicateRule, Same, Twin, created, refuse as refuse_duplicates,
+    rules_of as duplicate_rules_of, same_as, twins_of,
+};
 pub use forms::{
     new_record, property_key, record_fields, record_values, row_fields, schema_fields,
     specialization_key, usual,
