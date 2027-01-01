@@ -566,11 +566,12 @@ function SuppliedFrame({ supplied }: { supplied: Supplied }) {
         <Icon name="pen" size={16} />
       </Handle>
       <div inert>
-        {drawn[key] ?? (
-          <section className="card stack">
-            <h2>{name}</h2>
-          </section>
-        )}
+        {drawn[key]}
+        {/* Only seen when it shows nothing: it must still be there to click on. */}
+        <section className="card stack arrange-nothing">
+          <h2>{name}</h2>
+          <p className="muted">{t.arrange.nothingToShow}</p>
+        </section>
       </div>
     </div>
   );

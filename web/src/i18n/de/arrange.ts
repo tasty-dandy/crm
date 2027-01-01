@@ -67,6 +67,7 @@ const arrange: Texts["arrange"] = {
   directly: "Direkt auf der Seite",
   emptySection: "Leerer Abschnitt: Er ist auf der Seite nicht zu sehen.",
   emptyTab: "Leerer Reiter: Er ist auf der Seite nicht zu sehen.",
+  nothingToShow: "Zurzeit leer: Dieser Block ist auf diesem Datensatz nicht zu sehen.",
   nothingHere: "Noch nichts.",
   addSection: "Abschnitt hinzufügen",
   addWidget: "Widget hinzufügen",

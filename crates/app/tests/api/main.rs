@@ -58,6 +58,7 @@ mod site;
 mod space;
 mod standards;
 mod structure;
+mod translation;
 mod updates;
 mod upgrades;
 mod users;

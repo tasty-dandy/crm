@@ -13,6 +13,7 @@ import { named } from "../../i18n/names.ts";
 import { capital, languageName } from "../../i18n/words.ts";
 import { Button, Checkbox, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { useProposedName } from "../schemas/objects/proposals.ts";
 import { useNorms } from "../schemas/queries.ts";
 import {
   type DraftInput,
@@ -56,6 +57,11 @@ function Names({
   const [own, ...others] = languagesOf(tenant);
   const languages = [own, ...(key === null && own !== "en" ? (["en"] as const) : [])];
   const all = [...languages, ...others.filter((one) => !languages.includes(one))];
+  const proposed = useProposedName(
+    { from: own, to: "en", name: labels[own] ?? "", other: labels.en ?? "" },
+    key === null && !readOnly,
+    (en) => onChange({ ...labels, en }),
+  );
   return all.map((language) => (
     <TextInput
       key={language}
@@ -69,6 +75,7 @@ function Names({
       value={labels[language] ?? ""}
       onChange={(name) => onChange({ ...labels, [language]: name })}
       readOnly={readOnly}
+      {...(language === "en" && proposed && { help: t.objects.proposed })}
       error={
         problem(`${field}.labels.${language}`) ??
         (language === (key === null ? "en" : own) ? problem(`${field}.key`) : null)

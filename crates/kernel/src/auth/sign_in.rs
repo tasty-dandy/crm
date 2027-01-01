@@ -34,7 +34,7 @@ use crate::events::EventType;
 use crate::http::{Json, Path};
 use crate::text::normalized_email;
 use crate::text::required;
-use crate::{Db, Error, Reason, Result, TenantTx, environments, events};
+use crate::{Db, Error, Reason, Result, TenantTx, environments, events, translation};
 
 #[derive(Clone, FromRef)]
 pub struct Services {
@@ -73,6 +73,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .merge(customers::routes())
         .merge(customer_admins::routes())
         .merge(sign_up::routes())
+        .merge(translation::routes())
         .with_state(Services { db, oidc })
 }
 
