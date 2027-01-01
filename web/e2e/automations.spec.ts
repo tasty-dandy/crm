@@ -108,6 +108,8 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   await page.goto(`${recette}/objets/nos-modules/support`);
   const its = await opened(page, "Automatismes");
   await its.getByRole("link", { name: /Nouvel automatisme/ }).click(SLOW);
+  // The page of the module has a name to type too.
+  await expect(gridOf(page).getByRole("heading", { name: "Nouvel automatisme", exact: true })).toBeVisible(SLOW);
   await typed(page, "Nom").fill("Accueillir un nouveau client");
   await typed(page, "Clé").fill("welcome");
   await typed(page, "Porte sur").selectOption("Compte");
