@@ -66,6 +66,25 @@ const contacts: Texts["contacts"] = {
   jobTitleChanged: "changed the job title",
   linkChanged: "changed the link to an account",
 
+  /** Nobody can tell who it was any more. */
+  anonymising: {
+    title: (name) => `Anonymise ${name}?`,
+    gone: "Their name, emails, phones and other personal data disappear from their record, from the history and from the messages received.",
+    shared: (count) =>
+      count === 1
+        ? "1 message received is also about someone else."
+        : `${count} messages received are also about other people.`,
+    /** About the data of the others there. */
+    sharedHelp: () => "Their data will be emptied there too.",
+    see: "See it",
+    final: "This is permanent.",
+    finalHelp: "Nobody will be able to undo it.",
+    inactive: "Deactivated",
+    by: (when, person) => (person ? `Anonymised on ${when} by ${person}.` : `Anonymised on ${when}.`),
+    closed: "This record can no longer be changed.",
+    told: "anonymised the person",
+  },
+
   reach: "Contact details",
   noReach: "No email or phone",
   emails: {

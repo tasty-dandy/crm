@@ -14,7 +14,7 @@ function field(key: string, type: Field["type"], more: Partial<Field> = {}): Fie
     multiple: false,
     required: false,
     list: null,
-    nested_schema_id: null, target: null, format: null, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
+    nested_schema_id: null, target: null, format: null, personal: null, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
     position: 0,
     archived_at: null,
     column_name: null,

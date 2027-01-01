@@ -244,6 +244,7 @@ export const reasons: ReasonTexts = {
   repository_key_needed: "Die Adresse hat sich geändert: Geben Sie den Zugriffsschlüssel dieses Repositorys ein.",
   settings_locked: "Die Einstellungen sind hier gesperrt. Sie werden in einer Kopie geändert.",
   only_in_copy: "Dies wird in einer Testumgebung geändert und dann in die Produktion übernommen.",
+  anonymised: "Diese Person ist anonymisiert: Ihr Eintrag lässt sich nicht mehr ändern.",
   records_locked: "Die Einstellungen dieser Kopie werden gerade geändert. Die Einträge warten so lange.",
   records_paused: "Die Einstellungen werden gerade aktualisiert. Die Eingabe ist gleich wieder möglich: Was Sie eingegeben haben, bleibt hier.",
   no_open_batch: "Die Einstellungen dieser Kopie werden nicht mehr geändert.",

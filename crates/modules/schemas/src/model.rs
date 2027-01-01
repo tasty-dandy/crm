@@ -78,6 +78,9 @@ pub struct Field {
     pub field_type: FieldType,
     /// One of those of its type. `None` if it has none.
     pub format: Option<FieldFormat>,
+    /// It tells who someone is: it is emptied once this person is anonymised. `None`
+    /// where nobody can be, and inside a group, which is emptied as a whole.
+    pub personal: Option<bool>,
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
@@ -158,6 +161,9 @@ pub struct FieldInput {
     /// One of those of its type: the first one by default.
     #[ts(optional = nullable)]
     pub format: Option<FieldFormat>,
+    /// See [`Field`]. It is by default, where it can be.
+    #[ts(optional = nullable)]
+    pub personal: Option<bool>,
     #[serde(default)]
     pub multiple: bool,
     #[serde(default)]
@@ -317,6 +323,9 @@ pub struct FieldUpdate {
     /// As it is by default, or the first one of a new type.
     #[ts(optional = nullable)]
     pub format: Option<FieldFormat>,
+    /// As it is by default.
+    #[ts(optional = nullable)]
+    pub personal: Option<bool>,
     /// With a type: as for a new field.
     #[ts(optional = nullable)]
     pub list: Option<String>,

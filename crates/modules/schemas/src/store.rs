@@ -304,6 +304,9 @@ pub async fn add_field(
     let table = lock(tx, tables, schema_id).await?;
     let own = target_of(tx, schema_id).await?;
     business::check_kind(own.as_deref(), input.field_type)?;
+    let about_people =
+        table.is_some_and(|table| table.people) || business::is_event(own.as_deref());
+    let personal = personal(input.personal, about_people.then_some(true))?;
     check_labels(tx, table, schema_id, &input.labels, None).await?;
     if let Some(own) = own.filter(|_| input.required && !input.confirmed) {
         business::check_filled(tx, &own, None).await?;
@@ -328,8 +331,9 @@ pub async fn add_field(
         "INSERT INTO schemas.fields
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
               column_name, norm, minimum, maximum, target, guard, search_guard,
-              format, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, COALESCE($10,
+              format, personal, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+             COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
          ON CONFLICT (schema_id, key) DO NOTHING RETURNING *",
@@ -352,6 +356,7 @@ pub async fn add_field(
     .bind(&input.guard)
     .bind(&input.search_guard)
     .bind(input.format)
+    .bind(personal)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -359,6 +364,14 @@ pub async fn add_field(
     modules::check_reach(tx).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
+}
+
+/// What was asked for a field, `or` what it is without that. Refused where nobody can be.
+fn personal(asked: Option<bool>, or: Option<bool>) -> Result<Option<bool>> {
+    match (asked, or) {
+        (Some(_), None) => Err(Error::invalid(Reason::RuleMismatch).on("personal")),
+        (asked, or) => Ok(asked.or(or)),
+    }
 }
 
 /// The key of the list that a field is to have, made now if it is a new one.
@@ -920,7 +933,7 @@ pub async fn update_field(
          SET labels = $2, required = $3, position = $4, multiple = $5,
              norm = $6, minimum = $7, maximum = $8,
              type = $9, list = $10, target = $11, column_name = $12,
-             guard = $13, search_guard = $14, format = $15
+             guard = $13, search_guard = $14, format = $15, personal = $16
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -938,6 +951,7 @@ pub async fn update_field(
     .bind(&input.guard)
     .bind(&input.search_guard)
     .bind(format)
+    .bind(personal(input.personal, before.personal)?)
     .fetch_one(tx.conn())
     .await?;
     if !input.multiple {

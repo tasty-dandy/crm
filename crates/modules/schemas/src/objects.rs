@@ -501,6 +501,16 @@ const SCHEMA: ObjectType = ObjectType {
                 names: Names::new("Format", "Format", "Formato", "Format", "Formato"),
             },
             Column {
+                key: "personal",
+                names: Names::new(
+                    "Donnée personnelle",
+                    "Personal data",
+                    "Dato personal",
+                    "Personenbezogene Daten",
+                    "Dato personale",
+                ),
+            },
+            Column {
                 key: "multiple",
                 names: Names::new(
                     "Plusieurs valeurs",
