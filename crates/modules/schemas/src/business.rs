@@ -173,6 +173,11 @@ const fn heard<'a>(within: &'a str, key: &'a str) -> Setting<'a> {
     }
 }
 
+/// What listens to an event that the tenant made, by its key.
+pub async fn listening_to(tx: &mut TenantTx, key: &str) -> Result<Vec<Usage>> {
+    uses::of(tx, heard("", &name_of(key))).await
+}
+
 /// Next to those of the modules.
 pub fn routes() -> Router<Db> {
     Router::new()

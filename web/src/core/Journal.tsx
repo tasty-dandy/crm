@@ -56,6 +56,9 @@ export function EventViews({ children }: { children: ReactNode }) {
         <NavLink className="chip" to={path("reglages/evenements/possibles")}>
           {t.journal.possible}
         </NavLink>
+        <NavLink className="chip" to={path("reglages/evenements/a-venir")}>
+          {t.coming.tab}
+        </NavLink>
       </nav>
       {children}
     </>

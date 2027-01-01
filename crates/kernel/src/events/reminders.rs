@@ -24,9 +24,9 @@ pub async fn remind(
     // A real wait breaks a chain: something asked again every week is not two
     // processes answering each other. An immediate reminder does not.
     sqlx::query(
-        "INSERT INTO kernel.reminders (id, due_at, kind, version, object_id, data,
+        "INSERT INTO kernel.reminders (id, due_at, kind, version, object_id, object_type, data,
                                        cause_id, root_id, depth, root_actor)
-         SELECT $1, $2, $3, $4, $5, $6, c.uid, COALESCE(c.root_id, c.uid),
+         SELECT $1, $2, $3, $4, $5, split_part($3, '.', 1), $6, c.uid, COALESCE(c.root_id, c.uid),
                 CASE WHEN $2 < now() + interval '1 minute' THEN COALESCE(c.depth + 1, 0) ELSE 0 END,
                 COALESCE(c.root_actor, c.actor, kernel.current_actor())
          FROM (SELECT) one LEFT JOIN kernel.events c ON c.uid = kernel.current_cause()",
@@ -66,16 +66,16 @@ pub struct Planned<'a> {
 /// module decides whether it leaves when it is due: see [`crate::Module::depart`].
 pub async fn plan(tx: &mut TenantTx, planned: &Planned<'_>, due_at: DateTime<Utc>) -> Result<()> {
     let kind = format!("{BUSINESS}.{}", planned.event);
-    hold(tx, planned.rule_id, planned.record.1, &kind, due_at).await
+    hold(tx, planned.rule_id, planned.record, &kind, due_at).await
 }
 
 /// Something that a module began about a record goes on at this date, unless [`unplan`]
-/// takes it back. `id`: what waits, that [`crate::Module::depart`] receives as the rule
+/// takes it back. `record`: its type, and its id. `id`: what waits, that [`crate::Module::depart`] receives as the rule
 /// when it is due. `kind` says what it is. No event is recorded.
 pub async fn pause(
     tx: &mut TenantTx,
     id: Uuid,
-    record: Uuid,
+    record: (&str, Uuid),
     kind: &str,
     due_at: DateTime<Utc>,
 ) -> Result<()> {
@@ -85,20 +85,21 @@ pub async fn pause(
 async fn hold(
     tx: &mut TenantTx,
     rule_id: Uuid,
-    object_id: Uuid,
+    (object, object_id): (&str, Uuid),
     kind: &str,
     due_at: DateTime<Utc>,
 ) -> Result<()> {
     // Chains are told as in `remind`.
     sqlx::query(
-        "INSERT INTO kernel.reminders AS r (id, due_at, kind, version, object_id, data, rule_id,
-                                            cause_id, root_id, depth, root_actor)
-         SELECT $1, $2, $3, 1, $4, '{}', $5, c.uid, COALESCE(c.root_id, c.uid),
+        "INSERT INTO kernel.reminders AS r (id, due_at, kind, version, object_id, object_type, data,
+                                            rule_id, cause_id, root_id, depth, root_actor)
+         SELECT $1, $2, $3, 1, $4, $6, '{}', $5, c.uid, COALESCE(c.root_id, c.uid),
                 CASE WHEN $2 < now() + interval '1 minute' THEN COALESCE(c.depth + 1, 0) ELSE 0 END,
                 COALESCE(c.root_actor, c.actor, kernel.current_actor())
          FROM (SELECT) one LEFT JOIN kernel.events c ON c.uid = kernel.current_cause()
          ON CONFLICT (rule_id, object_id) WHERE rule_id IS NOT NULL DO UPDATE
-             SET due_at = EXCLUDED.due_at, kind = EXCLUDED.kind, cause_id = EXCLUDED.cause_id,
+             SET due_at = EXCLUDED.due_at, kind = EXCLUDED.kind,
+                 object_type = EXCLUDED.object_type, cause_id = EXCLUDED.cause_id,
                  root_id = EXCLUDED.root_id, depth = EXCLUDED.depth,
                  root_actor = EXCLUDED.root_actor",
     )
@@ -107,6 +108,7 @@ async fn hold(
     .bind(kind)
     .bind(object_id)
     .bind(rule_id)
+    .bind(object)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -161,6 +163,13 @@ pub async fn depart(tx: &mut TenantTx, due: &Due, object: &str, content: &SentEv
 /// follow from what would leave.
 pub(super) const READY: &str = "(rule_id IS NULL OR NOT EXISTS (
     SELECT FROM kernel.settings_lock WHERE batch IS NOT NULL OR update_id IS NOT NULL))";
+
+/// Whether the rules wait: see [`READY`].
+pub(super) async fn is_held(tx: &mut TenantTx) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT FROM kernel.settings_lock
+                              WHERE batch IS NOT NULL OR update_id IS NOT NULL)";
+    Ok(sqlx::query_scalar(sql).fetch_one(tx.conn()).await?)
+}
 
 /// Whether the settings are being replaced.
 pub(super) async fn is_paused(tx: &mut TenantTx) -> Result<bool> {

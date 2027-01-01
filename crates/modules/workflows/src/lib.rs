@@ -51,7 +51,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use crm_kernel::culture::Names;
-use crm_kernel::events::{BoxFuture, CalledOut, Due, Listener, ObjectType};
+use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Told};
 use crm_kernel::processes::Process;
 use crm_kernel::screens::Supplied;
 use crm_kernel::services::Caller;
@@ -154,6 +154,10 @@ impl Module for Workflows {
                 version: 9,
                 sql: include_str!("../migrations/0009_runs.sql"),
             },
+            Migration {
+                version: 10,
+                sql: include_str!("../migrations/0010_coming.sql"),
+            },
         ]
     }
 
@@ -239,6 +243,14 @@ impl Module for Workflows {
     /// Only the waits of the automations are in the agenda.
     fn depart<'a>(&'a self, tx: &'a mut TenantTx, due: &'a Due) -> BoxFuture<'a, Result<bool>> {
         Box::pin(automations::wake(tx, due))
+    }
+
+    fn coming<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        planned: &'a [Coming],
+    ) -> BoxFuture<'a, Result<Vec<Told>>> {
+        Box::pin(automations::coming(tx, planned))
     }
 
     fn process<'a>(

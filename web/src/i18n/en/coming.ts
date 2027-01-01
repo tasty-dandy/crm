@@ -1,0 +1,53 @@
+import type { AutomationComingUnit } from "../../api/types/AutomationComingUnit.ts";
+import type { Texts } from "../index.ts";
+import { plural } from "../words.ts";
+
+const units: Record<AutomationComingUnit, [string, string]> = {
+  minute: ["minute", "minutes"],
+  hour: ["hour", "hours"],
+  day: ["day", "days"],
+};
+const time = (amount: number, unit: AutomationComingUnit) => plural(amount, ...units[unit]);
+
+const coming: Texts["coming"] = {
+  tab: "Coming up",
+  tomorrow: "Tomorrow",
+  near: (when, day) => `${when}, ${day}`,
+  late: "Late",
+  held: "The settings are being changed. Nothing leaves until this is over.",
+  help: "If the date changes on the record, the departure moves by itself. Once gone, it leaves this list and is found in the journal.",
+  empty: "Nothing is planned",
+  emptyHelp: "An event can leave by itself at a date. This is set in a module, on the event, under “What triggers it”.",
+  none: "No departure matches",
+  noneHelp: "Try other filters.",
+  more: "See the next departures",
+  open: (event, record) => `See the details: ${event}, ${record}`,
+  gone: "This record no longer exists",
+  because: "Planned because",
+  onlyIf: "Only if",
+  time: "Time",
+  at: (time, zone) => `${time}, ${zone} time`,
+  launches: "What it will start",
+  launchesNothing: "Nothing listens to this event",
+  setIn: "Set in",
+  date: "Date",
+  isOn: (date, day) => `“${date}” is ${day}`,
+  guard: (name) => `“${name}”, checked at the time of departure`,
+  inEvent: (module, event) => `Module “${module}”, event “${event}”`,
+  inAutomation: (module, automation) => `Module “${module}”, automation “${automation}”`,
+  deleted: (setting) => `${setting}, deleted since`,
+  goesOn: (automation) => `Next step of the automation “${automation}”`,
+  anyAutomation: "Next step of an automation",
+  service: "Service",
+  waits: {
+    started: (amount, unit, service) => `${time(amount, unit)} after “${service}” started`,
+    succeeded: (amount, unit, service) => `${time(amount, unit)} after “${service}”`,
+    failed: (amount, unit, service) => `${time(amount, unit)} after the error of “${service}”`,
+    start: (amount, unit) => `${time(amount, unit)} after it started`,
+  },
+  asksToWait: (wait) => `The automation is waiting: ${wait}`,
+  next: (service) => `Service “${service}”`,
+  ends: "End of the automation",
+};
+
+export default coming;

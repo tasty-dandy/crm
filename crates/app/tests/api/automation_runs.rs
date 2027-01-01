@@ -208,6 +208,23 @@ async fn a_message_that_fails_is_sent_again_after_an_hour(pool: PgPool) {
     .await
     .unwrap();
     assert!(hour && last["due_at"].is_string());
+    // It is among what will happen by itself, with the reasons.
+    let coming = "/events/coming?object=account";
+    let coming = recette.ok("GET", coming, Value::Null).await;
+    let one = &coming["items"][0];
+    assert_eq!(one["title"], "ACME", "{coming}");
+    assert_eq!(one["labels"]["fr"], "Accueillir un nouveau client");
+    assert_eq!(one["timezone"], "Europe/Paris");
+    assert_eq!(one["module"]["labels"]["fr"], "Support");
+    let details = &one["details"];
+    assert_eq!(details["service"]["fr"], "Attendre");
+    assert_eq!(
+        (&details["amount"], &details["unit"]),
+        (&json!(1), &json!("hour"))
+    );
+    assert_eq!(details["since"]["outcome"], "failed");
+    assert_eq!(details["since"]["service"]["fr"], "Envoyer un SMS");
+    assert_eq!(details["next"]["fr"], "Envoyer un SMS");
     // An error is not tried again by itself.
     settle(&db).await;
     assert_eq!(ids(&site).len(), 1);
@@ -631,6 +648,14 @@ async fn a_copy_goes_on_with_nothing(pool: PgPool) {
     }
     let waits = "kernel.reminders WHERE rule_id IS NOT NULL";
     assert_eq!(count(&company, waits).await, 0);
+    let coming = async |client: &Client| {
+        let coming = client.ok("GET", "/events/coming", Value::Null).await;
+        coming["items"].as_array().unwrap().len()
+    };
+    assert_eq!(
+        (coming(&norelia.client).await, coming(&essai).await),
+        (1, 0)
+    );
     later(&inside(&pool, "Norélia").await).await;
     settle(&db).await;
     assert_eq!(made(&norelia.client, TICKETS).await.len(), 1);

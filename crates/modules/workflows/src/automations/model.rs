@@ -105,6 +105,13 @@ pub enum Next {
     Box(String),
 }
 
+impl Way {
+    /// At once, or after the last time.
+    pub fn leads_to(&self, key: &str) -> bool {
+        self.to == key || self.limit.as_ref().and_then(Limit::exit_box) == Some(key)
+    }
+}
+
 impl Limit {
     fn exit_box(&self) -> Option<&str> {
         match &self.exit {

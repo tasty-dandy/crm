@@ -938,3 +938,273 @@ async fn a_company_says_where_it_is(pool: PgPool) {
     let shown = claire.ok("GET", &access, Value::Null).await;
     assert_eq!(shown["timezone"], "Indian/Reunion");
 }
+
+/// What will leave by itself, with these filters.
+async fn coming(client: &Client, query: &str) -> Value {
+    let path = format!("/events/coming?{query}");
+    client.ok("GET", &path, Value::Null).await
+}
+
+/// The records, from the one that leaves first.
+fn titles(shown: &Value) -> Vec<&str> {
+    let items = shown["items"].as_array().unwrap().iter();
+    items.map(|one| one["title"].as_str().unwrap()).collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_will_leave_is_shown_with_its_reasons(pool: PgPool) {
+    let place = ready(&pool).await;
+    let recette = &place.recette;
+    let guard = json!({ "labels": { "fr": "Gros" }, "object": DEAL, "key": "big",
+        "definition": { "matching": "all", "conditions": [
+            { "type": "field", "field": "extended.amount", "is": "above", "value": 100 }] } });
+    recette.ok("POST", "/guards", guard).await;
+    let local = json!({ "amount": 2, "unit": "week", "guard": "big",
+                        "timezone": { "object": "account", "link": "extended.account" } });
+    let made = recette.ok("POST", TO_RENEW, with(rule(), local)).await;
+    let after = json!({ "key": "after", "labels": { "fr": "Relancer" }, "object": DEAL,
+        "places": {}, "definition": { "starts": [{ "event": "event.to_renew" }], "boxes": [
+            { "key": "pause", "service": "crm:wait", "context": {}, "values": {
+                "amount": { "mode": "constant", "value": 3 },
+                "unit": { "mode": "constant", "value": "days" } } }] } });
+    let automations = "/workflows/module-automations/sales";
+    let after = recette.ok("POST", automations, after).await;
+    assert_eq!(coming(recette, "").await["held"], true);
+    close(recette).await;
+
+    let none = coming(recette, "").await;
+    assert_eq!((&none["items"], &none["next"]), (&json!([]), &Value::Null));
+    assert_eq!(
+        (&none["timezone"], &none["held"]),
+        (&json!("Europe/Paris"), &json!(false))
+    );
+
+    let (reunion, _) = place.account("Réunion", Some(("FR", "97400"))).await;
+    // The same day at the same time: two hours or three sooner there.
+    let usine = place.add("Usine", Some(day(90)), json!({})).await;
+    let hangar = place
+        .add("Hangar", Some(day(90)), json!({ "account": reunion }))
+        .await;
+    let atelier = place.add("Atelier", Some(day(40)), json!({})).await;
+    place.settle().await;
+    let shown = coming(recette, "").await;
+    assert_eq!(titles(&shown), ["Atelier", "Hangar", "Usine"], "{shown}");
+    let one = &shown["items"][1];
+    assert_eq!(one["timezone"], "Indian/Reunion");
+    assert_eq!(one["leaves"], format!("{}T08:00:00", day(76)));
+    assert_eq!(
+        (&one["event"], &one["labels"]["fr"]),
+        (&json!("event.to_renew"), &json!("Contrat à renouveler"))
+    );
+    assert_eq!(
+        (&one["object_type"], &one["object_id"]),
+        (&json!(DEAL), &json!(hangar))
+    );
+    assert_eq!(
+        (&one["object_names"]["fr"], &one["gone"]),
+        (&json!("Opportunité"), &json!(false))
+    );
+    assert_eq!(
+        (&one["setting"], &one["setting_id"]),
+        (&json!("date_rule"), &made["id"])
+    );
+    assert_eq!(
+        (&one["module"]["key"], &one["module"]["labels"]["fr"]),
+        (&json!("sales"), &json!("Ventes"))
+    );
+    let details = &one["details"];
+    assert_eq!(
+        (&details["day"], &details["field"]["fr"]),
+        (&json!(day(90)), &json!("Date de fin"))
+    );
+    assert_eq!(
+        (&details["amount"], &details["unit"], &details["side"]),
+        (&json!(2), &json!("week"), &json!("before"))
+    );
+    assert_eq!(details["guard"]["fr"], "Gros");
+    let launches = details["launches"].as_array().unwrap();
+    assert_eq!(launches.len(), 1, "{details}");
+    assert_eq!(
+        (&launches[0]["object"], &launches[0]["id"]),
+        (&json!("automation"), &after["id"])
+    );
+
+    // It moves with its date, and goes away without one.
+    place
+        .change(&atelier, "Atelier", Some(day(200)), json!({}))
+        .await;
+    place.change(&hangar, "Hangar", None, json!({})).await;
+    assert_eq!(titles(&coming(recette, "").await), ["Usine", "Atelier"]);
+
+    // Once it left, it is in the journal, and what it had start waits in its turn.
+    let inside = place.inside(&pool).await;
+    sqlx::query("UPDATE kernel.reminders SET due_at = now() WHERE object_id = $1::uuid")
+        .bind(&usine)
+        .execute(&inside)
+        .await
+        .unwrap();
+    place.settle().await;
+    assert_eq!(place.sent().await.len(), 1);
+    let shown = coming(recette, "").await;
+    assert_eq!(titles(&shown), ["Usine", "Atelier"]);
+    let wait = &shown["items"][0];
+    assert_eq!(
+        (&wait["setting"], &wait["setting_id"]),
+        (&json!("automation"), &after["id"])
+    );
+    assert_eq!(wait["details"]["next"], Value::Null);
+    let choices = recette
+        .ok("GET", "/events/coming/choices", Value::Null)
+        .await;
+    assert_eq!(
+        choices,
+        json!({ "objects": [DEAL],
+                                "events": ["automation_run.waiting", "event.to_renew"] })
+    );
+    assert_eq!(
+        titles(&coming(recette, "event=event.to_renew").await),
+        ["Atelier"]
+    );
+    assert_eq!(
+        titles(&coming(recette, "event=automation_run.waiting").await),
+        ["Usine"]
+    );
+    let both = format!("object={DEAL}&event=event.to_renew");
+    assert_eq!(titles(&coming(recette, &both).await), ["Atelier"]);
+    assert_eq!(coming(recette, "object=account").await["items"], json!([]));
+}
+
+/// Many of them, that leave together for most.
+#[sqlx::test(migrations = false)]
+async fn what_will_leave_comes_page_after_page(pool: PgPool) {
+    let place = ready(&pool).await;
+    let recette = &place.recette;
+    recette.ok("POST", TO_RENEW, rule()).await;
+    close(recette).await;
+    let inside = place.inside(&pool).await;
+    for n in 0..12 {
+        let ends = day(if n < 9 { 90 } else { 91 });
+        place.add(&format!("D{n}"), Some(ends), json!({})).await;
+    }
+    place.settle().await;
+    // Nobody knows what planned this one: it is not shown, and the page is full all the same.
+    sqlx::query(
+        "INSERT INTO kernel.reminders (id, due_at, kind, version, object_id, data, depth,
+                                       root_actor, rule_id)
+         VALUES (gen_random_uuid(), now(), 'event.lost', 1, gen_random_uuid(), '{}', 0, 'system',
+                 gen_random_uuid())",
+    )
+    .execute(&inside)
+    .await
+    .unwrap();
+    let whole = coming(recette, "").await;
+    let whole = titles(&whole);
+    assert_eq!(whole.len(), 12);
+    let (mut read, mut query) = (Vec::new(), "limit=4".to_owned());
+    loop {
+        let page = coming(recette, &query).await;
+        let titles = titles(&page).into_iter().map(str::to_owned);
+        let before = read.len();
+        read.extend(titles);
+        let Some(next) = page["next"].as_str() else {
+            break;
+        };
+        assert_eq!(read.len() - before, 4);
+        query = format!("limit=4&after={next}");
+    }
+    assert_eq!(read, whole);
+    for (query, status) in [("limit=0", 422), ("limit=101", 422), ("after=nowhere", 404)] {
+        let path = format!("/events/coming?{query}");
+        assert_eq!(
+            recette.status("GET", &path, Value::Null).await,
+            status,
+            "{query}"
+        );
+    }
+    // What was planned before the agenda could be read is completed by the module.
+    sqlx::query("UPDATE kernel.reminders SET object_type = NULL")
+        .execute(&inside)
+        .await
+        .unwrap();
+    let filtered = format!("object={DEAL}");
+    assert_eq!(coming(recette, &filtered).await["items"], json!([]));
+    let complete = include_str!("../../../modules/agenda/migrations/0002_coming.sql");
+    sqlx::raw_sql(complete).execute(&inside).await.unwrap();
+    assert_eq!(titles(&coming(recette, &filtered).await).len(), 12);
+    // What is asked goes straight to its rows, however many there are.
+    for (column, value) in [("object_type", DEAL), ("kind", "event.to_renew")] {
+        let mut tx = inside.begin().await.unwrap();
+        // Only if there is no other way.
+        sqlx::query("SET LOCAL enable_sort = off")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN SELECT id FROM kernel.reminders
+             WHERE {column} = '{value}' AND (due_at, id) > (now(), gen_random_uuid())
+             ORDER BY due_at, id LIMIT 51"
+        )))
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        assert!(!plan.concat().contains("Sort"), "{plan:?}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_will_leave_is_shown_whatever_became_of_its_record(pool: PgPool) {
+    let place = ready(&pool).await;
+    let recette = &place.recette;
+    recette.ok("POST", TO_RENEW, rule()).await;
+    let role = json!({ "name": "Vendeur", "permissions": [] });
+    let role = recette.ok("POST", "/roles", role).await;
+    let lea = join_as(recette, "lea", &role["id"]).await;
+    close(recette).await;
+    let inside = place.inside(&pool).await;
+    let usine = place.add("Usine", Some(day(90)), json!({})).await;
+    let atelier = place.add("Atelier", Some(day(91)), json!({})).await;
+    place.settle().await;
+    for path in ["/events/coming", "/events/coming/choices"] {
+        assert_eq!(lea.status("GET", path, Value::Null).await, 403, "{path}");
+    }
+
+    // Archived, then gone, before anything noticed.
+    let archive = format!("{DEALS}/{usine}/archive");
+    recette.ok("POST", &archive, Value::Null).await;
+    let mut tx = inside.begin().await.unwrap();
+    sqlx::raw_sql("ALTER TABLE m_sales.deal DISABLE TRIGGER USER")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM m_sales.deal WHERE id = $1::uuid")
+        .bind(&atelier)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::raw_sql("ALTER TABLE m_sales.deal ENABLE TRIGGER USER")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // The CRM was stopped a few minutes: what is late is still told as it is.
+    let late = "UPDATE kernel.reminders SET due_at = now() - interval '5 minutes'";
+    sqlx::query(late).execute(&inside).await.unwrap();
+    let shown = coming(recette, "").await;
+    let items = shown["items"].as_array().unwrap();
+    let gone = |id: &str| {
+        let one = items.iter().find(|one| one["object_id"] == id).unwrap();
+        assert!(one["title"].is_string() && one["details"]["day"].is_string());
+        one["gone"].as_bool().unwrap()
+    };
+    assert_eq!(
+        (items.len(), gone(&usine), gone(&atelier)),
+        (2, false, true)
+    );
+    // The archived one never leaves.
+    place.settle().await;
+    let left = coming(recette, "").await;
+    assert!(!titles(&left).contains(&"Usine"), "{left}");
+    // The production has nothing of this.
+    let there = coming(&place.norelia.client, "").await;
+    assert_eq!(there["items"], json!([]));
+}
