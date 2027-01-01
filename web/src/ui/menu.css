@@ -1,0 +1,73 @@
+.context-menu {
+  position: fixed;
+  inset: auto;
+  min-width: 200px;
+  max-width: 300px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgb(21 27 46 / 22%);
+  color: var(--ink);
+  font-size: 14px;
+}
+.context-menu:focus {
+  outline: none;
+}
+.context-menu p {
+  margin: 0;
+  padding: 4px 10px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.context-menu .context-menu-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-menu button {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.context-menu button:hover,
+.context-menu button:focus {
+  background: var(--accent-soft);
+}
+.context-menu button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.context-menu .danger {
+  color: #b3261e;
+}
+.context-menu button[role="menuitemcheckbox"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.context-menu button[aria-disabled] {
+  color: var(--muted);
+  cursor: default;
+}
+.context-menu-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+}

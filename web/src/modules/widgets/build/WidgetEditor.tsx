@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ApiError } from "../../../api/error.ts";
+import type { Language } from "../../../api/types/Language.ts";
 import type { WidgetDetail } from "../../../api/types/WidgetDetail.ts";
 import type { WidgetInput } from "../../../api/types/WidgetInput.ts";
 import type { WidgetObject } from "../../../api/types/WidgetObject.ts";
@@ -8,7 +9,7 @@ import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { messageOf } from "../../../i18n/messages.ts";
-import { named } from "../../../i18n/names.ts";
+import { named, shownLanguage } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import {
   BackLink,
@@ -19,6 +20,7 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
+import { Menu, type MenuItem, placeFor } from "../../../ui/Menu.tsx";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { keyFor } from "../../schemas/keys.ts";
 import {
@@ -60,6 +62,7 @@ import { reachOf } from "../../schemas/objects/needs.ts";
 import { useSchemas } from "../../schemas/queries.ts";
 import { activeFields } from "../../schemas/values.ts";
 import { ExampleChoice, useExample } from "../Examples.tsx";
+import type { Arranging } from "../Arranging.tsx";
 import { WidgetPreview } from "../Preview.tsx";
 import { type Made, WIDGETS_PATH, type WidgetTrip, widgetPath } from "../roundTrip.ts";
 import { useOrigin } from "../../../core/origin.ts";
@@ -67,6 +70,7 @@ import { addressWith, forget, keep, RESUMED } from "../../../core/stash.ts";
 import { type Node, nodesOf, reached, rootOf, told } from "../tree/paths.ts";
 import { Changed } from "./Delivered.tsx";
 import {
+  columnsOf,
   definitionGroups,
   definitionProperties,
   definitionValues,
@@ -184,6 +188,8 @@ function Editing({
     steps: start === null ? 0 : Math.max(0, placeInHistory() - start),
   });
   const [asked, setAsked] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number; from: Element | null } | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [done, setDone] = useState(() =>
     (returned as Arrival | null)?.made ? t.building.created : null,
@@ -448,6 +454,40 @@ function Editing({
     setQuestion(null);
   };
 
+  const relabel = (labels: Settings["labels"], language: Language) => {
+    // The names that it had by itself no longer say the same in other languages.
+    const alone = !widget && language === own && isUsual(object);
+    change({ ...settings, labels: alone ? { [own]: labels[own] } : labels });
+  };
+  // The one that is seen, which may be a translation.
+  const language = shownLanguage(settings.labels);
+  const arranging: Arranging | null = readOnly
+    ? null
+    : {
+        title: settings.labels[language] ?? "",
+        onRename: (title) => relabel({ ...settings.labels, [language]: title }, language),
+        naming,
+        setNaming,
+        columns: columnsOf(filling),
+      };
+  const canDelete = widget !== null && !trip;
+  const menuItems: MenuItem[] = [
+    // A button has no title: its words are in the grid.
+    ...(isButton
+      ? []
+      : [{ key: "rename", label: t.arrange.rename, onSelect: () => setNaming(true) }]),
+    ...(canDelete
+      ? [
+          {
+            key: "delete",
+            label: t.arrange.deleteWidget,
+            danger: true,
+            onSelect: () => setQuestion({ type: "delete" }),
+          },
+        ]
+      : []),
+  ];
+
   const name = named(settings.labels) || t.building.create;
   const company = (production ?? tenant).name;
   /** The one that the company made, which it comes with. */
@@ -491,11 +531,7 @@ function Editing({
             errors={errors}
             onChange={(property, value) => {
               const labels = renamed(settings.labels, property, value);
-              if (labels) {
-                // The names that it had by itself no longer say the same in other languages.
-                const alone = !widget && property === LABELS + own && isUsual(object);
-                return change({ ...settings, labels: alone ? { [own]: labels[own] } : labels });
-              }
+              if (labels) return relabel(labels, property.slice(LABELS.length) as Language);
               if (property === "component") {
                 const form = data.components.find((one) => one.key === value)!;
                 const definition = reshaped(
@@ -537,7 +573,7 @@ function Editing({
                   {(trip || !widget) && (
                     <LinkButton to={path(trip?.back ?? origin ?? "objets")}>{t.common.cancel}</LinkButton>
                   )}
-                  {widget && !trip && (
+                  {canDelete && (
                     <Button danger onClick={() => setQuestion({ type: "delete" })}>
                       {t.common.delete}
                     </Button>
@@ -577,13 +613,27 @@ function Editing({
                   {told(nodesOf(data.objects, way, false) ?? [])}
                 </span>
               </div>
-              <div className="arrange-widget selected">
+              {/* Its title and its button have the focus: only the menu is heard here. */}
+              {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
+              <div
+                className="arrange-widget selected"
+                onContextMenu={(event) => {
+                  const { target } = event;
+                  // What is typed has the menu of the browser, to paste.
+                  if (target instanceof Element && target.closest("input, .context-menu")) return;
+                  if (readOnly || menuItems.length === 0) return;
+                  event.preventDefault();
+                  const from = document.activeElement;
+                  setMenu({ ...placeFor(event, from), from });
+                }}
+              >
                 <WidgetPreview
                   settings={settings}
                   component={component}
                   name={name}
                   shown={shown}
                   place={{ path: way.path }}
+                  arranging={arranging}
                 />
               </div>
             </>
@@ -604,6 +654,18 @@ function Editing({
           )}
         </div>
       </Layout>
+      {menu && (
+        <Menu
+          title={name}
+          items={menuItems}
+          x={menu.x}
+          y={menu.y}
+          onClose={(chosen) => {
+            setMenu(null);
+            if (!chosen && menu.from instanceof HTMLElement) menu.from.focus({ preventScroll: true });
+          }}
+        />
+      )}
       {question?.type === "everywhere" && (
         <Dialog title={t.building.everywhere(name)} onClose={() => setQuestion(null)}>
           <p>{t.building.allChange(uses.length)}</p>

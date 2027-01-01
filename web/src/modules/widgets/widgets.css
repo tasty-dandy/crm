@@ -219,20 +219,20 @@
     justify-content: flex-start;
   }
 }
-/* Each line becomes a block. */
+/* Each line becomes a block, unless the columns are being arranged. */
 @container (max-width: 400px) {
-  .widget-table thead {
+  table.widget-table:not(.arranging) thead {
     display: none;
   }
-  .widget-table tr {
+  table.widget-table:not(.arranging) tr {
     display: grid;
     padding: 12px 0;
     border-bottom: 1px solid var(--line);
   }
-  .widget-table tr:last-child {
+  table.widget-table:not(.arranging) tr:last-child {
     border-bottom: 0;
   }
-  .widget-table tr > * {
+  table.widget-table:not(.arranging) tr > * {
     padding: 0;
     border: 0;
   }

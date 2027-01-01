@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { MenuItem } from "../ui/Menu.tsx";
 import type { Point } from "./layout.ts";
 
 /** Colour of the title of a table. */
@@ -82,13 +83,6 @@ export interface DiagramTexts {
   fieldName: string;
   /** Shown on what can be named again. */
   rename: string;
-}
-
-export interface MenuItem {
-  key: string;
-  label: string;
-  danger?: boolean;
-  onSelect: () => void;
 }
 
 /** What opens with the right button, or with the key that does the same. */

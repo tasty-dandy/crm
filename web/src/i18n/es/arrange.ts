@@ -92,6 +92,8 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `«${name}»: lugar ${number(place)} de ${number(count)} en la ficha.`,
   noFurther: "No se puede ir más lejos.",
+  rename: "Cambiar el nombre",
+  dragHelp: "Arrastrar para mover",
   renameHelp: "Doble clic para cambiar el nombre",
   widthOf: (name) => `Ancho de «${name}»`,
   addWidgetTo: (name) => `Añadir un widget en «${name}»`,

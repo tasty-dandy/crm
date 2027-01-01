@@ -5,8 +5,8 @@ export type {
   DiagramProps,
   DiagramTable,
   DiagramTexts,
-  MenuItem,
   Selection,
   TableField,
   Tone,
 } from "./types.ts";
+export type { MenuItem } from "../ui/Menu.tsx";

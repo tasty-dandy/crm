@@ -1,5 +1,23 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
-import type { MenuItem } from "./types.ts";
+import { Icon } from "./Icon.tsx";
+import "./menu.css";
+
+export interface MenuItem {
+  key: string;
+  label: string;
+  danger?: boolean;
+  /** One to check: the menu stays open. */
+  checked?: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+}
+
+/** Where a menu opens: the pointer or, with the keyboard, what has the focus. */
+export function placeFor({ clientX, clientY }: { clientX: number; clientY: number }, element: Element | null) {
+  // With the keyboard, the place is not always told.
+  const box = clientX || clientY ? null : element?.getBoundingClientRect();
+  return box ? { x: box.left + EDGE, y: box.bottom } : { x: clientX, y: clientY };
+}
 
 /** Between the menu and the edge of the window. */
 const EDGE = 8;
@@ -16,7 +34,7 @@ interface Props {
   onClose: (chosen: boolean) => void;
 }
 
-/** What can be done with something, where it was clicked. */
+/** What can be done with something, or what is in it, where it was clicked. */
 export function Menu({ title, items, note, x, y, onClose }: Props) {
   const menu = useRef<HTMLDivElement>(null);
   const name = useId();
@@ -40,7 +58,10 @@ export function Menu({ title, items, note, x, y, onClose }: Props) {
   useEffect(() => {
     const away = () => close.current(false);
     const outside = ({ target }: Event) => {
-      if (!menu.current!.contains(target as globalThis.Node)) away();
+      if (menu.current!.contains(target as globalThis.Node)) return;
+      // The button that opened it closes it by itself.
+      if (target instanceof Element && target.closest("[aria-haspopup=menu][aria-expanded=true]")) return;
+      away();
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("wheel", outside, true);
@@ -72,7 +93,7 @@ export function Menu({ title, items, note, x, y, onClose }: Props) {
     <div
       ref={menu}
       popover="manual"
-      className="dg-menu"
+      className="context-menu"
       role="menu"
       tabIndex={-1}
       aria-labelledby={name}
@@ -80,26 +101,32 @@ export function Menu({ title, items, note, x, y, onClose }: Props) {
       onKeyDown={onKeyDown}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <p id={name} role="presentation" className="dg-menu-title">
+      <p id={name} role="presentation" className="context-menu-title">
         {title}
       </p>
-      {items.map(({ key, label, danger, onSelect }) => (
+      {items.map(({ key, label, danger, checked, disabled, onSelect }) => (
         <button
           key={key}
           type="button"
-          role="menuitem"
+          role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
+          aria-checked={checked}
+          aria-disabled={disabled || undefined}
           tabIndex={-1}
-          className={danger ? "dg-danger" : undefined}
+          className={danger ? "danger" : undefined}
           onClick={() => {
-            onClose(true);
+            if (disabled) return;
+            if (checked === undefined) onClose(true);
             onSelect();
           }}
         >
+          {checked !== undefined && (
+            <span className="context-menu-check">{checked && <Icon name="check" size={16} />}</span>
+          )}
           {label}
         </button>
       ))}
       {note && (
-        <p id={told} role="presentation" className="dg-menu-note">
+        <p id={told} role="presentation" className="context-menu-note">
           {note}
         </p>
       )}

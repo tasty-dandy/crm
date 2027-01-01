@@ -93,6 +93,8 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `„${name}“: Platz ${number(place)} von ${number(count)} auf der Seite.`,
   noFurther: "Weiter geht es nicht.",
+  rename: "Umbenennen",
+  dragHelp: "Zum Verschieben ziehen",
   renameHelp: "Doppelklick zum Umbenennen",
   widthOf: (name) => `Breite von „${name}“`,
   addWidgetTo: (name) => `Widget in „${name}“ hinzufügen`,
