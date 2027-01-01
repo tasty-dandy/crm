@@ -183,6 +183,50 @@ export default {
     saveAnyway: "Guardar de todos modos",
   },
 
+  copies: {
+    title: "Contrato ya utilizado",
+    used: (service: string) => `«${service}» ya utiliza este contrato.`,
+    otherVersion: (service: string) => `«${service}» utiliza otra versión de este contrato.`,
+    usedBySeveral: "Varios servicios ya utilizan este contrato.",
+    proposes: "Puede copiar la configuración ya hecha o empezar desde cero.",
+    which: "Servicio que copiar",
+    sameContract: "El mismo contrato",
+    anotherVersion: "Otra versión de este contrato",
+    accept: (service: string) => `Copiar la configuración de «${service}»`,
+    refuse: "Empezar desde cero",
+
+    from: (service: string) => `Copia de «${service}»`,
+    copied: "Lo que se copia: métodos expuestos, marcas RGPD, identificadores, recepción y conservación de los mensajes.",
+    notCopied: "Lo que no se copia: remitente, secreto o clave de API, dirección de recepción y mensajes recibidos.",
+    apart: "Después, cada servicio tiene su propia configuración: cambiar uno no cambia el otro.",
+    version: (version: string) => `Este servicio tiene dos versiones del contrato. Se copia ${version}.`,
+    changes: (service: string) => `Lo que cambia respecto al contrato de «${service}»`,
+    reviewed: "Las transacciones que ya no funcionen se marcarán «Por revisar».",
+    senderHelp: "Distingue este servicio del otro. Se escribe en cada mensaje recibido.",
+    withTransactions: (count: number) =>
+      count === 1 ? "Copiar también su transacción" : `Copiar también sus ${number(count)} transacciones`,
+    later: "Si no, una persona con el derecho «crear módulos» podrá copiarlas más tarde, desde el nuevo servicio.",
+    withoutRight: (count: number) =>
+      `${count === 1 ? "Su transacción no se copiará" : `Sus ${number(count)} transacciones no se copiarán`}: se necesita el derecho «crear módulos». Una persona con ese derecho podrá hacerlo después, desde el nuevo servicio.`,
+    secretAfter: "Una vez creado el servicio, se le pedirá su secreto o su clave de API.",
+
+    mixed: "Dos remitentes podrían modificar la misma ficha",
+    overwrites: "Los dos servicios escriben en las mismas tablas. Si cada uno tiene un pedido C-1042, uno sustituye al otro, porque estas claves no dicen quién envía:",
+    key: (table: string, fields: string) => `tabla ${table}, clave ${fields}`,
+    addSender: "Añadir el remitente (_sender) a estas claves",
+    newField: (field: string, table: string) => `Se crea el campo «${field}» en la tabla ${table}.`,
+    knownField: "Un campo de la tabla ya lo contiene.",
+    byHand: "Aquí, el CRM no puede hacerlo por usted. Añada el remitente en la transacción, después de la copia:",
+    otherToo: (service: string) =>
+      `«${service}» conserva sus claves. Añada también allí el remitente: si no, sus mensajes pueden modificar las fichas del nuevo servicio o quedar en error.`,
+
+    waiting: (service: string) => `Las transacciones de «${service}» quedan por copiar`,
+    waitingHelp: (service: string) => `Sin ellas, los mensajes de «${service}» llegan pero no guardan nada para estos métodos:`,
+    toCopy: (count: number) => plural(count, "transacción por copiar", "transacciones por copiar"),
+    nothingWaits: "Ninguna transacción que copiar para este servicio.",
+    onlyTransactions: "El resto de la configuración de este servicio está reservado a los administradores.",
+  },
+
   versions: {
     one: "Versión del contrato",
     two: "Dos versiones del contrato",

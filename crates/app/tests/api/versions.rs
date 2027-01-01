@@ -12,13 +12,13 @@ use crate::removal::{apply, ended_batch, get};
 use crate::transactions::{CREATED, ORDER, ORDERS, SALES, Sales, step};
 
 const REVIEWS: &str = "/transactions/to-review";
-const CLIENT: &str = "client.modifie";
-const PAID: &str = "commande.payee";
-const CANCELLED: &str = "commande.annulee";
+pub const CLIENT: &str = "client.modifie";
+pub const PAID: &str = "commande.payee";
+pub const CANCELLED: &str = "commande.annulee";
 const RENAMED: &str = "commande.supprimee";
 const NEW: &str = "commande.expediee";
 
-const FIRST: &str = r##"openapi: 3.1.0
+pub const FIRST: &str = r##"openapi: 3.1.0
 info: { title: Boutique, version: "2026-01" }
 webhooks:
   commande.creee: { post: { requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Commande" } } } } } }
@@ -42,7 +42,7 @@ components:
 
 /// The e-mail has another name, the date may not be there, a payment has one more field and
 /// its amount is a text, a method has another name, and one is new.
-fn second() -> String {
+pub fn second() -> String {
     FIRST
         .replace("2026-01", "2026-09")
         .replace("email: {", "courriel: {")
@@ -66,7 +66,7 @@ fn steps(script: &str) -> Value {
     json!([step(ORDER, "upsert", &["number"], script)])
 }
 
-async fn contract(client: &Client, name: &str, text: &str) -> Value {
+pub async fn contract(client: &Client, name: &str, text: &str) -> Value {
     let file = json!({ "name": name, "text": text });
     let put = client.ok("POST", "/webhooks/contracts", file).await;
     json!({ "from": "space", "contract_id": put["id"] })
@@ -88,12 +88,12 @@ fn ordered(number: &str, client: Value) -> Value {
 }
 
 /// The shop with the first version only, and what each method does.
-struct Versions {
-    sales: Sales,
+pub struct Versions {
+    pub sales: Sales,
 }
 
 impl Versions {
-    async fn ready(pool: &PgPool) -> Self {
+    pub async fn ready(pool: &PgPool) -> Self {
         let sales = Sales::ready(pool).await;
         let recette = &sales.recette;
         let source = contract(recette, "boutique-1.yaml", FIRST).await;
@@ -117,7 +117,7 @@ impl Versions {
         this
     }
 
-    fn recette(&self) -> &Client {
+    pub fn recette(&self) -> &Client {
         &self.sales.recette
     }
 
@@ -136,7 +136,7 @@ impl Versions {
     }
 
     /// The second version, added with what the first one has.
-    async fn add(&self) -> Value {
+    pub async fn add(&self) -> Value {
         let recette = self.recette();
         let source = contract(recette, "boutique-2.yaml", &second()).await;
         let now = get(recette, &self.at("")).await;
@@ -144,21 +144,21 @@ impl Versions {
         recette.ok("POST", &self.at("/versions"), input).await
     }
 
-    async fn of(&self, version: &str, method: &str) -> Value {
+    pub async fn of(&self, version: &str, method: &str) -> Value {
         let all = get(self.recette(), "/transactions").await;
         let mut all = all.as_array().unwrap().iter();
         let is = |one: &&Value| one["contract_version"] == version && one["method"] == method;
         all.find(is).cloned().unwrap_or(Value::Null)
     }
 
-    async fn write(&self, version: &str, method: &str, script: &str) -> Value {
+    pub async fn write(&self, version: &str, method: &str, script: &str) -> Value {
         let now = self.of(version, method).await;
         let input = json!({ "version": now["version"], "steps": steps(script) });
         let path = format!("{SALES}/{}", now["id"].as_str().unwrap());
         self.recette().ok("PUT", &path, input).await
     }
 
-    async fn review(&self, method: &str) -> Value {
+    pub async fn review(&self, method: &str) -> Value {
         let all = get(self.recette(), REVIEWS).await;
         let mut all = all.as_array().unwrap().iter();
         let found = all.find(|one| one["method"] == method);

@@ -60,6 +60,11 @@ pub enum Reason {
     WebhookLastVersion,
     /// The contract says the same as the version that is there: nothing to add.
     WebhookSameContract,
+    /// The transactions of these methods do not tell who sends a message, and two services
+    /// would write on the same records: whoever asks says whether it is added.
+    WebhookSenderMissing {
+        methods: Vec<String>,
+    },
     /// The key of a sender has small letters, figures and dashes between them.
     SenderFormat {
         max: usize,

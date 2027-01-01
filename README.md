@@ -1070,6 +1070,9 @@ Un service webhook reçoit les données d'un autre logiciel. Un administrateur l
 | `POST /api/incoming/webhooks/{adresse}` | Pour l'autre logiciel, sans connexion au CRM : envoie un message. Rend l'id de l'évènement (`event_id`) |
 | `PUT /api/webhooks/retention` | La durée maximale de conservation des messages, pour toute l'entreprise (`max_days`, `null` pour aucune). Si des services la dépassent, refusé (`retention_above`) avec leurs noms, jusqu'à `confirmed: true` : leur durée est alors ramenée au maximum |
 | `GET /api/webhooks/exposed` | Pour qui crée des modules (`schemas.create_modules`) : les méthodes exposées seulement, et leurs modèles |
+| `POST /api/webhooks/recognise` | Les services qui ont déjà ce contrat, ou une autre version, et ce qui peut en être copié. N'enregistre rien |
+| `POST /api/webhooks/copies` | Crée un service avec les réglages d'un autre (`from`), pour son propre expéditeur (`sender`) |
+| `GET /api/webhooks/waiting`, `POST …/services/{id}/transactions` | Pour qui crée des modules : les transactions qui restent à copier, et leur copie |
 
 Les autres appels demandent d'être administrateur. Un service est un réglage : il se change dans un lot, et part en production avec lui. Son adresse et son secret n'en sont pas : chaque environnement a les siens, même quand ses réglages sont verrouillés. Ils ne sont ni dans git, ni dans une copie.
 
@@ -1111,6 +1114,14 @@ Quand l'autre logiciel change de contrat, le service accepte l'ancien et le nouv
 - **Une version supprimée reste reconnue** : la dernière supprimée est gardée, marquée `removed`, avec son contrat. Ses messages sont en erreur (`version_removed`), au lieu de passer pour ceux de l'autre version et de perdre des champs.
 - **Rejouer un message** garde sa version, sauf si c'est le réglage qui l'avait choisie : celui du moment s'applique alors.
 - **Les dates et les nombres de messages** de l'écran sont ceux de la production, même vus d'une copie (`crm_kernel::read_production`).
+
+**Un contrat déjà importé** (`copying.rs`, dans `crates/modules/webhooks` et `crates/modules/transactions`)
+
+- **Reconnu** : le même contenu, quels que soient les espaces et l'ordre. Une autre version du même contrat a la même adresse, ou le même titre. Rien n'est copié sans qu'une personne le demande.
+- **Copié** : méthodes, marques RGPD, identifiants, réception, conservation et transactions. **Jamais** : expéditeur, secret ou clé, adresse, messages. Ensuite, changer un service ne change pas l'autre.
+- **Les transactions** demandent le droit `schemas.create_modules`. Sinon, ou si la personne les laisse, `transactions_from` dit d'où les copier plus tard.
+- **Les deux services écrivent dans les mêmes tables** : une clé sans `_sender` mélange leurs fiches. La copie le dit avant d'enregistrer (`webhook_sender_missing`) et propose d'ajouter un champ « Expéditeur ». Le service d'origine garde ses clés : à compléter à la main.
+- **Depuis une autre version**, les transactions copiées sont à revoir, par rapport au contrat d'origine (`copied_contract`).
 
 **L'identifiant de la donnée** (`identifiers.rs` dans le noyau et dans le module)
 

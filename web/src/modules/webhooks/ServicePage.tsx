@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
 import type { MessagesTouched } from "../../api/types/MessagesTouched.ts";
 import type { Webhooks } from "../../api/types/Webhooks.ts";
+import type { WebhookCopyOffer } from "../../api/types/WebhookCopyOffer.ts";
 import type { WebhookServiceInput } from "../../api/types/WebhookServiceInput.ts";
 import type { WebhookServiceView } from "../../api/types/WebhookServiceView.ts";
 import type { WebhookSource } from "../../api/types/WebhookSource.ts";
@@ -24,15 +25,19 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { list } from "../../ui/format.ts";
+import { Copy, Proposal, useCopy, WaitingTransactions } from "./Copies.tsx";
+import { type Accepted, accepted } from "./copies.ts";
 import { Identifier } from "./Identifier.tsx";
 import { changedIn, type Draft as IdentifierDraft, draftsOf, inputsOf, unfinished } from "./identifier.ts";
 import { draftOf, receptionOf, sameReception } from "./reception.ts";
 import { isToldInReception, Reception } from "./Reception.tsx";
 import { Receiver } from "./Receiver.tsx";
 import {
+  CREATE_MODULES,
   PAGE,
   servicePage,
   useRefreshWebhooks,
+  useWaiting,
   useWebhooks,
   useWebhookService,
   VERSION,
@@ -60,9 +65,31 @@ export function WebhookServicePage() {
   usePageTitle(t.webhooks.title);
   const { id } = useParams();
   const [params] = useSearchParams();
-  const { tenant } = useTenant();
+  const { tenant, can } = useTenant();
   const version = params.get(VERSION);
-  return tenant.is_admin ? <Known key={`${id} ${version}`} id={id!} version={version} /> : null;
+  if (tenant.is_admin) return <Known key={`${id} ${version}`} id={id!} version={version} />;
+  return can(CREATE_MODULES) ? <OnlyTransactions id={id!} /> : null;
+}
+
+/** For who makes modules and does not see the services: what is left to copy, and nothing else. */
+function OnlyTransactions({ id }: { id: string }) {
+  const texts = t.webhooks.copies;
+  const { data, error, refetch } = useWaiting();
+  if (!data) {
+    return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
+  }
+  const waiting = data.find((one) => one.id === id);
+  return (
+    <section className="card stack">
+      <h2>{waiting?.name ?? t.webhooks.title}</h2>
+      {waiting ? (
+        <WaitingTransactions waiting={waiting} />
+      ) : (
+        <p>{texts.nothingWaits}</p>
+      )}
+      <p className="muted">{texts.onlyTransactions}</p>
+    </section>
+  );
 }
 
 function Known({ id, version }: { id: string; version: string | null }) {
@@ -152,7 +179,19 @@ function Form({
   const toSave = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
+  /** What to start with, once someone wants it. */
+  const [copying, setCopying] = useState<Accepted | null>(null);
+  const recognised = useAction({
+    mutationFn: (source: WebhookSource) =>
+      api<WebhookCopyOffer[]>("POST", "/webhooks/recognise", { source }),
+  });
+  const waiting = useWaiting().data?.find((one) => one.id === service?.id);
+
   const show = (contract: WebhookContract, source: WebhookSource) => {
+    if (!service) {
+      setCopying(null);
+      recognised.mutate(source);
+    }
     const kept = carried(contract, exposed, marks);
     setRead({ contract, source });
     setExposed(kept.exposed);
@@ -190,6 +229,16 @@ function Form({
       !sameRetention(retention, retentionOf(service, limit.usual_days))
     : Boolean(name || url || read || sender) || !sameReception(draft, draftOf());
   const unsaved = useUnsavedChanges(changed, toSave);
+  const copy = useCopy(unsaved.release, ({ id }) =>
+    unsaved.leave(path(servicePage(id)), { replace: true }),
+  );
+  const offers = matches && recognised.data?.length ? recognised.data : null;
+  const copied = offers && copying;
+  const refuse = () => {
+    setCopying(null);
+    recognised.reset();
+    copy.reset();
+  };
   const back = () => unsaved.leave(path(PAGE), { replace: true });
   const save = useAction({
     mutationFn: (input: WebhookServiceInput) =>
@@ -217,7 +266,8 @@ function Form({
     : [];
   /** `confirmed`: the new identifiers, then what becomes of the messages already received. */
   const submit = (confirmed: boolean, recalculates = false) => {
-    if (locked || save.isPending) return;
+    if (locked || save.isPending || copy.isPending) return;
+    if (copied) return copy.mutate({ name, source: read!.source, value: copied });
     if (!read || !matches) return setUnread(true);
     const incomplete = unfinished(identifiers);
     setMissing(incomplete);
@@ -238,7 +288,7 @@ function Form({
       version: service?.version ?? null,
     });
   };
-  const nameProblem = problemOf(save.error, "name");
+  const nameProblem = problemOf(copied ? copy.error : save.error, "name");
   const isTold =
     nameProblem !== null ||
     isToldInReception(save.error) ||
@@ -254,6 +304,7 @@ function Form({
       {latest && onVersion && (
         <Versions service={latest} contracts={contracts} changed={changed} onChanged={onVersion} />
       )}
+      {waiting && <WaitingTransactions waiting={waiting} />}
       <form
         ref={toSave}
         className="stack tight"
@@ -296,55 +347,76 @@ function Form({
           unread={unread}
           onRead={show}
         />
-        {matches && (
-          <Contract
-            {...{ read, exposed, marks, lost, shown, missing }}
-            service={service}
-            drafts={identifiers}
-            error={save.error}
-            onDraft={(method, now) => {
-              setIdentifiers({ ...identifiers, [method]: now });
-              setMissing(null);
-            }}
-            heading={heading}
-            onShown={(method) => {
-              setShown(method);
-              // On a phone, it is further down.
-              requestAnimationFrame(() => heading.current?.scrollIntoView({ block: "nearest" }));
-            }}
-            onExposed={(method, now) =>
-              setExposed(now ? [...exposed, method] : exposed.filter((one) => one !== method))
-            }
-            onMarks={setMarks}
+        {offers && !copied && (
+          <Proposal
+            offers={offers}
+            onAccept={(offer) => setCopying(accepted(offer, sender))}
+            onRefuse={refuse}
           />
         )}
-        <Reception
-          {...{ sender, draft }}
-          onSender={setSender}
-          onDraft={setDraft}
-          contractKey={service?.contract_key ?? null}
-          error={save.error}
-        />
-        <RetentionFields
-          value={retention}
-          onChange={setRetention}
-          max={limit.max_days}
-          error={save.error}
-        />
-        {!isTold && <ErrorNote error={save.error} />}
-        <div className="row apart">
-          <div className="row">
-            <Button type="submit" primary locked={locked} busy={save.isPending}>
-              {t.common.save}
-            </Button>
-            <LinkButton to={path(PAGE)}>{t.common.cancel}</LinkButton>
-          </div>
-          {service && (
-            <Button writes locked={locked} onClick={() => setDeleting(true)}>
-              {texts.askDeletion}
-            </Button>
-          )}
-        </div>
+        <ErrorNote error={recognised.error} />
+        {copied && (
+          <Copy
+            value={copied}
+            onChange={setCopying}
+            onRefuse={refuse}
+            error={copy.error}
+            busy={copy.isPending}
+          />
+        )}
+        {!copied && (
+          <>
+            {matches && (
+              <Contract
+                {...{ read, exposed, marks, lost, shown, missing }}
+                service={service}
+                drafts={identifiers}
+                error={save.error}
+                onDraft={(method, now) => {
+                  setIdentifiers({ ...identifiers, [method]: now });
+                  setMissing(null);
+                }}
+                heading={heading}
+                onShown={(method) => {
+                  setShown(method);
+                  // On a phone, it is further down.
+                  requestAnimationFrame(() => heading.current?.scrollIntoView({ block: "nearest" }));
+                }}
+                onExposed={(method, now) =>
+                  setExposed(now ? [...exposed, method] : exposed.filter((one) => one !== method))
+                }
+                onMarks={setMarks}
+              />
+            )}
+            <Reception
+              {...{ sender, draft }}
+              onSender={setSender}
+              onDraft={setDraft}
+              contractKey={service?.contract_key ?? null}
+              error={save.error}
+            />
+            <RetentionFields
+              value={retention}
+              onChange={setRetention}
+              max={limit.max_days}
+              error={save.error}
+            />
+            {!isTold && <ErrorNote error={save.error} />}
+            <div className="row apart">
+              <div className="row">
+                <Button type="submit" primary locked={locked} busy={save.isPending}>
+                  {t.common.save}
+                </Button>
+                <LinkButton to={path(PAGE)}>{t.common.cancel}</LinkButton>
+              </div>
+              {service && (
+                <Button writes locked={locked} onClick={() => setDeleting(true)}>
+                  {texts.askDeletion}
+                </Button>
+              )}
+            </div>
+          </>
+        )}
       </form>
       {changing && service && (
         <Dialog title={texts.identifier.changing} onClose={() => setChanging(null)}>

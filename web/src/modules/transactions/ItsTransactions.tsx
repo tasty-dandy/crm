@@ -1,14 +1,19 @@
+import { Link } from "react-router";
 import { useTenant } from "../../core/tenant.ts";
 import { culture, t } from "../../i18n/index.ts";
 import { Family } from "../schemas/objects/Family.tsx";
+import { servicePage, useWaiting } from "../webhooks/queries.ts";
 import { newTransactionPath, transactionPath } from "./address.ts";
 import { useTransactionReviews, useTransactions } from "./queries.ts";
 
 /** In « Modules »: what one of them does with the messages of other programs. */
 export function ItsTransactions({ module }: { module: string }) {
-  const { tenant, can } = useTenant();
+  const { tenant, can, path } = useTenant();
   const { data, error } = useTransactions();
   const reviews = useTransactionReviews().data;
+  const waiting = (useWaiting().data ?? []).filter(({ offer }) =>
+    offer.transactions.some((one) => one.module === module),
+  );
   const transactions = (data ?? [])
     .filter((one) => one.module === module)
     .toSorted(
@@ -44,6 +49,18 @@ export function ItsTransactions({ module }: { module: string }) {
         can("schemas.create_modules") &&
         !tenant.settings_locked && { label: t.transactions.create, to: newTransactionPath(module) }
       }
-    />
+    >
+      {waiting.length > 0 && (
+        <ul>
+          {waiting.map(({ id, name, offer }) => (
+            <li key={id}>
+              <Link to={path(servicePage(id))}>
+                {name} <small>{t.webhooks.copies.toCopy(offer.transactions.length)}</small>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Family>
   );
 }
