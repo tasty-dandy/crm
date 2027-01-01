@@ -25,7 +25,7 @@ const RIGHTS: [&str; 4] = [
 ];
 
 /// Each action, with the reason when it is not possible.
-fn menu(record: &Value) -> Vec<String> {
+pub fn menu(record: &Value) -> Vec<String> {
     let actions = record["actions"].as_array().unwrap().iter();
     let told = actions.map(|one| {
         let name = one["name"].as_str().unwrap();
@@ -38,7 +38,7 @@ fn menu(record: &Value) -> Vec<String> {
 }
 
 /// What is open for the one that is made of this, in a module.
-async fn element(client: &Client, module: &str, kind: &str, name: &str) -> Value {
+pub async fn element(client: &Client, module: &str, kind: &str, name: &str) -> Value {
     let module = opened(client, &found(client, "", module).await).await;
     opened(client, line(section(&module, kind), name)).await
 }

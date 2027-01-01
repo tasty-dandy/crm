@@ -1,7 +1,7 @@
 //! What a program does with the modules of the tenant: what the grids of « Modules » ask
 //! ([`crate::asked`]), then the same change as theirs.
 
-use crm_kernel::building::{Form, Site};
+use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::deeds::Deed;
 use crm_kernel::elements::{Element, Kind};
@@ -12,12 +12,15 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::linked::LINKED;
+use crate::lists::Asked;
 use crate::menus::{self, ModuleAction, Told};
 use crate::modules::{self, MODULES, Module, ModuleInput, ModuleUpdate};
 use crate::own::OBJECTS;
 use crate::reach::{BASE, block_of};
 use crate::wholes::Root;
-use crate::{Reason, Table, asked, elements, keys, lists, own, store, wholes_routes};
+use crate::{
+    Reason, Table, asked, elements, keys, list_building, lists, own, store, wholes_routes,
+};
 
 const ADD_MODULE: &str = "add_module";
 const UPDATE_MODULE: &str = "update_module";
@@ -25,7 +28,7 @@ const SEE_RECORDS: &str = "see_records";
 const ARCHIVE: &str = "archive";
 const DELETE: &str = "delete";
 
-const LABELS: &str = "labels";
+pub const LABELS: &str = "labels";
 const DESCRIPTIONS: &str = "descriptions";
 
 /// That of this place, unless it is archived or a part of the program.
@@ -54,7 +57,17 @@ pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> R
         }
         Site::Element(element) => of_element(tx, known, element).await?,
     };
-    Ok(told.into_iter().map(deed_of).collect())
+    let mut all: Vec<_> = told.into_iter().map(|told| deed_of(told, site)).collect();
+    // Only an administrator changes those of the program, and no program is one.
+    let is_of_program = matches!(site, Site::Element(one)
+        if one.supplied && matches!(one.kind, Kind::List | Kind::Value));
+    if is_of_program {
+        for deed in &mut all {
+            let only_here = || Error::conflict(Reason::OnlyOnScreen);
+            deed.off = deed.off.take().or_else(|| Some(only_here()));
+        }
+    }
+    Ok(all)
 }
 
 /// Those of something that is not archived, where it is changed.
@@ -63,6 +76,9 @@ async fn of_element(
     known: &'static [Table],
     element: &Element,
 ) -> Result<Vec<Told>> {
+    if element.kind == Kind::Value {
+        return of_value(tx, element).await;
+    }
     let of_data = matches!(
         element.kind,
         Kind::Object | Kind::LinkedTable | Kind::List | Kind::Field
@@ -86,6 +102,19 @@ async fn of_element(
     Ok(told.unwrap_or_default())
 }
 
+async fn of_value(tx: &mut TenantTx, element: &Element) -> Result<Vec<Told>> {
+    let Some(list) = lists::list_with(tx, element.id).await? else {
+        return Ok(Vec::new());
+    };
+    if !lists::is_own(tx, &list).await? {
+        return Ok(Vec::new());
+    }
+    let tree = Asked::of_tenant(list).hold(tx).await?;
+    let state = tree.state(tree.find(element.id)?, None);
+    let locks = menus::Locks::of(tx).await?;
+    Ok(menus::of_value(true, state, &locks))
+}
+
 /// The type of record that has this table, or one of whose parts is in it.
 async fn object_with(tx: &mut TenantTx, table: &str) -> Result<Option<&'static ObjectType>> {
     let records = tx.records().await?;
@@ -96,29 +125,24 @@ async fn object_with(tx: &mut TenantTx, table: &str) -> Result<Option<&'static O
 }
 
 /// What a program can do so far. The rest is told all the same, as it is on the screen.
-fn is_built(action: ModuleAction) -> bool {
+fn is_built(action: ModuleAction, site: &Site) -> bool {
     use ModuleAction::{
-        AddDuplicateRule, AddField, AddLinkedTable, AddList, AddSpecialization, AddTable,
-        AddValues, Update,
+        AddDuplicateRule, AddField, AddLinkedTable, AddSpecialization, AddTable, Update,
     };
-    !matches!(
-        action,
-        Update
-            | AddTable
-            | AddLinkedTable
-            | AddSpecialization
-            | AddDuplicateRule
-            | AddList
-            | AddField
-            | AddValues
-    )
+    match action {
+        Update => {
+            matches!(site, Site::Element(one) if matches!(one.kind, Kind::List | Kind::Value))
+        }
+        AddTable | AddLinkedTable | AddSpecialization | AddDuplicateRule | AddField => false,
+        _ => true,
+    }
 }
 
-fn deed_of(told: Told) -> Deed {
+fn deed_of(told: Told, site: &Site) -> Deed {
     let key = json!(told.key).as_str().unwrap_or_default().to_owned();
     let off = told.off.as_ref();
     let is_allowed = off.is_none_or(|off| off["reason"] != "missing_permission");
-    let not_yet = || (!is_built(told.key)).then(|| Error::conflict(Reason::OnlyOnScreen));
+    let not_yet = || (!is_built(told.key, site)).then(|| Error::conflict(Reason::OnlyOnScreen));
     Deed {
         is_allowed,
         off: off.map(Error::conflict).or_else(not_yet),
@@ -166,15 +190,11 @@ pub async fn form(
             let parameters = asked::for_module(tx, Some(&module.key)).await?;
             let mut start = needs_of(&parameters, &module.needs);
             start.insert("key".to_owned(), json!(module.key));
-            for (name, labels) in [
-                (LABELS, &module.labels),
-                (DESCRIPTIONS, &module.descriptions),
-            ] {
-                let texts = labels.iter();
-                start.extend(
-                    texts.map(|(one, text)| (format!("{name}.{}", one.code()), json!(text))),
-                );
-            }
+            start.extend(labels_told(&module.labels));
+            let descriptions = module.descriptions.iter();
+            start.extend(descriptions.map(|(language, text)| {
+                (format!("{DESCRIPTIONS}.{}", language.code()), json!(text))
+            }));
             let dates = crm_kernel::elements::dates(tx, &[(MODULES, module.id)]).await?;
             Ok(Some(Form {
                 groups: asked::groups(&parameters),
@@ -184,8 +204,19 @@ pub async fn form(
                 records: None,
             }))
         }
-        _ => Ok(None),
+        _ => list_building::form(tx, site, key, given).await,
     }
+}
+
+/// The names that something has, as they are given.
+pub fn labels_told(labels: &Labels) -> impl Iterator<Item = (String, Value)> {
+    let all = labels.iter();
+    all.map(|(language, name)| (format!("{LABELS}.{}", language.code()), json!(name)))
+}
+
+pub async fn point(tx: &mut TenantTx, sql: &'static str) -> Result<()> {
+    sqlx::query(sql).execute(tx.conn()).await?;
+    Ok(())
 }
 
 /// Whether each module that can be needed is.
@@ -206,7 +237,10 @@ pub async fn build(
     site: &Site,
     key: &str,
     values: &Map<String, Value>,
-) -> Result<Option<Uuid>> {
+) -> Result<Option<Built>> {
+    if let Some(built) = list_building::build(tx, site, key, values).await? {
+        return Ok(Some(built));
+    }
     if let Site::Element(element) = site {
         match key {
             ARCHIVE if element.kind == Kind::Field => {
@@ -218,7 +252,7 @@ pub async fn build(
             }
             _ => return Ok(None),
         }
-        return Ok(Some(element.id));
+        return Ok(Some(element.id.into()));
     }
     let needs = values.iter().filter(|(_, value)| **value == json!(true));
     let needs = needs.filter_map(|(key, _)| Some(key.strip_prefix("needs.")?.to_owned()));
@@ -255,11 +289,11 @@ pub async fn build(
         }
         _ => return Ok(None),
     };
-    Ok(Some(module.id))
+    Ok(Some(module.id.into()))
 }
 
 /// Those given for a name, in each of these languages.
-fn texts(values: &Map<String, Value>, name: &str, languages: &[Language]) -> Labels {
+pub fn texts(values: &Map<String, Value>, name: &str, languages: &[Language]) -> Labels {
     let texts = languages.iter().filter_map(|language| {
         let text = values.get(&format!("{name}.{}", language.code()))?;
         Some((*language, text.as_str()?.to_owned()))
@@ -321,7 +355,7 @@ pub async fn confirmation(
     key: &str,
 ) -> Result<Option<Labels>> {
     let (DELETE, Site::Element(element)) = (key, site) else {
-        return Ok(None);
+        return list_building::confirmation(tx, site, key).await;
     };
     let lost = delete(tx, known, element).await?;
     let texts = Language::ALL.iter().map(|language| {

@@ -45,6 +45,8 @@ pub enum Kind {
     ServiceCategory,
     /// Inside a table, and never in the list of what a module has: see [`inner`].
     Field,
+    /// The same, inside a list.
+    Value,
 }
 
 /// In the order of the screen.
@@ -80,7 +82,7 @@ pub static GROUPS: [Choice; 4] = [
 ];
 
 /// The same order as [`Kind::ALL`], then those that are inside others.
-pub static KINDS: [Choice; 17] = [
+pub static KINDS: [Choice; 18] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -191,6 +193,10 @@ pub static KINDS: [Choice; 17] = [
         key: "field",
         names: Names::new("Champ", "Field", "Campo", "Feld", "Campo"),
     },
+    Choice {
+        key: "value",
+        names: Names::new("Valeur", "Value", "Valor", "Wert", "Valore"),
+    },
 ];
 
 impl Group {
@@ -300,12 +306,15 @@ impl Kind {
                 "Categorie di servizi",
             ),
             Self::Field => Names::new("Champs", "Fields", "Campos", "Felder", "Campi"),
+            Self::Value => Names::new("Valeurs", "Values", "Valores", "Werte", "Valori"),
         }
     }
 
     pub fn group(self) -> Group {
         match self {
-            Self::Object | Self::LinkedTable | Self::List | Self::Field => Group::Data,
+            Self::Object | Self::LinkedTable | Self::List | Self::Field | Self::Value => {
+                Group::Data
+            }
             Self::Page | Self::Widget | Self::Form => Group::Screens,
             Self::Transaction
             | Self::Contract
@@ -459,7 +468,7 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
     Ok(all)
 }
 
-/// One that is inside another, such as a field of an object: [`all`] does not have it.
+/// One that is inside another, such as a field of an object or a value of a list: [`all`] does not have it.
 pub async fn inner(tx: &mut TenantTx, id: Uuid) -> Result<Option<Element>> {
     for module in tx.settings().modules() {
         if let Some(element) = module.inner_element(tx, id).await? {

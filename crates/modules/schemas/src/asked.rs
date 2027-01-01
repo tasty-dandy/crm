@@ -265,11 +265,16 @@ async fn list(
     of_list(&mut tx, ModuleAction::Update).await
 }
 
+/// What a list is made with, but its values.
+pub fn for_list(languages: &[Language], new: bool) -> Vec<Parameter> {
+    of_list_named(names(languages, new), new)
+}
+
 async fn of_list(tx: &mut TenantTx, action: ModuleAction) -> Result<Json<ActionForm>> {
     let locks = Locks::of(tx).await?;
     let languages = culture::languages(tx).await?;
     let new = action != ModuleAction::Update;
-    let parameters = of_list_named(names(&languages, new), new);
+    let parameters = for_list(&languages, new);
     Ok(ActionForm::new(
         action.told(locks.fields.as_ref()),
         parameters,

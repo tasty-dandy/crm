@@ -271,6 +271,7 @@ pub async fn act(db: &Db, ctx: &Context, values: &Map<String, Value>) -> Result<
         view: Some(VIEW.to_owned()),
         key: start_batch(db, ctx).await?,
         name: None,
+        parts: None,
         archived_duplicates: Vec::new(),
     })
 }

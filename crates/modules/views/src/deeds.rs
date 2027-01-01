@@ -1,6 +1,7 @@
 //! What can be done from any list and from any record, whatever its type, then how any deed
 //! is described and done: see [`crm_kernel::deeds`].
 
+use crm_kernel::building::Wrong;
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{self, Asks, Deed, Done, Place};
 use crm_kernel::fields::{Choice, Field, Kind};
@@ -227,23 +228,14 @@ async fn act(tx: &mut TenantTx, place: &Place, key: &str, values: &Given) -> Res
     })
 }
 
-/// A value that is refused.
-#[derive(Debug)]
-pub struct Wrong {
-    pub field: String,
-    pub error: Error,
-}
-
-impl Wrong {
-    /// For a program: each error with its field.
-    pub fn told(all: Vec<Self>) -> Vec<Value> {
-        let all = all.into_iter().map(|Self { field, error }| {
-            let mut told = error.told();
-            told.insert("field".to_owned(), field.into());
-            Value::Object(told)
-        });
-        all.collect()
-    }
+/// For a program: each error with its field.
+pub fn wrongs_told(all: Vec<Wrong>) -> Vec<Value> {
+    let all = all.into_iter().map(|Wrong { field, error }| {
+        let mut told = error.told();
+        told.insert("field".to_owned(), field.into());
+        Value::Object(told)
+    });
+    all.collect()
 }
 
 pub enum Outcome {
@@ -258,7 +250,11 @@ fn checked_at(error: &Error) -> Option<&str> {
 }
 
 /// A value that suits its field, and the fields inside it if it is a group.
-fn check(field: &Field, norms: &[Norm], value: Value) -> std::result::Result<Value, Box<Wrong>> {
+pub fn check(
+    field: &Field,
+    norms: &[Norm],
+    value: Value,
+) -> std::result::Result<Value, Box<Wrong>> {
     let one = Given::from_iter([(field.key.clone(), value)]);
     let kept = crm_services::check(std::slice::from_ref(field), norms, &one);
     let mut value = match kept {

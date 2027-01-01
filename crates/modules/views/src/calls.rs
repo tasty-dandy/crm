@@ -5,13 +5,14 @@ use std::time::Duration;
 
 use axum::http::HeaderMap;
 use crm_kernel::auth::check_change;
+use crm_kernel::building::Wrong;
 use crm_kernel::deeds::{Deed, Place};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, note_view_read, views};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::contract::{Action, ArchivedDuplicate, Doing, Done, Record, Records, View, Views};
-use crate::deeds::{self, Outcome, Wrong};
+use crate::deeds::{self, Outcome, wrongs_told};
 use crate::menu::{self, Listed, Shows};
 use crate::requests::{self, Request};
 use crate::sheet::{self, Wanted};
@@ -291,7 +292,7 @@ async fn refused(
     wrong: Vec<Wrong>,
 ) -> Result<Done> {
     let action = describe_action(db, ctx, headers, program, chosen, given).await?;
-    Err(reason::wrong_values(Wrong::told(wrong), action))
+    Err(reason::wrong_values(wrongs_told(wrong), action))
 }
 
 /// The same view if it shows such records.
@@ -320,6 +321,7 @@ async fn told(
     });
     Ok(Done {
         name: None,
+        parts: None,
         archived_duplicates: archived.collect(),
         view,
         key: done.id,
