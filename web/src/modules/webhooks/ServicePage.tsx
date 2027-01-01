@@ -28,6 +28,8 @@ import {
 } from "../../ui/controls.tsx";
 import { list } from "../../ui/format.ts";
 import { Deposit, Refusal } from "./Deposit.tsx";
+import { Identifier } from "./Identifier.tsx";
+import { changedIn, type Draft as IdentifierDraft, draftsOf, inputsOf, unfinished } from "./identifier.ts";
 import { draftOf, receptionOf, sameReception } from "./reception.ts";
 import { isToldInReception, Reception } from "./Reception.tsx";
 import { Receiver } from "./Receiver.tsx";
@@ -87,7 +89,7 @@ function Form({
   contracts: WebhookContractRow[];
 }) {
   const texts = t.webhooks;
-  const { api, path } = useTenant();
+  const { api, path, production } = useTenant();
   const refresh = useRefreshWebhooks();
   const locked = useSettingsLock();
   // As it was when the form opened: what comes later must not undo what is typed.
@@ -100,6 +102,11 @@ function Form({
   );
   const [exposed, setExposed] = useState(service?.exposed ?? []);
   const [marks, setMarks] = useState<Marks>(service?.personal ?? {});
+  const [identifiers, setIdentifiers] = useState(() => draftsOf(service?.identifiers));
+  /** The method whose identifier is not finished, once someone wanted to save it. */
+  const [missing, setMissing] = useState<string | null>(null);
+  /** The methods already received that would get other identifiers, to be confirmed. */
+  const [changing, setChanging] = useState<string[] | null>(null);
   const [lost, setLost] = useState<string[]>([]);
   const [shown, setShown] = useState(service?.contract.methods[0]?.name ?? null);
   const [sender, setSender] = useState(service?.sender ?? "");
@@ -115,6 +122,13 @@ function Form({
     setRead({ contract, source });
     setExposed(kept.exposed);
     setMarks(kept.marks);
+    setIdentifiers(
+      Object.fromEntries(
+        Object.entries(identifiers).filter(([method]) =>
+          contract.methods.some(({ name }) => name === method),
+        ),
+      ),
+    );
     setLost(kept.lost);
     setUnread(false);
     if (!contract.methods.some((method) => method.name === shown)) {
@@ -145,6 +159,7 @@ function Form({
       exposed.length !== service.exposed.length ||
       exposed.some((method) => !service.exposed.includes(method)) ||
       !sameMarks(marks, service.personal) ||
+      changedIn(identifiers, service.identifiers).length > 0 ||
       sender !== service.sender ||
       !sameReception(draft, draftOf(service))
     : Boolean(name || url || read || sender) || !sameReception(draft, draftOf());
@@ -160,11 +175,23 @@ function Form({
       return refresh();
     },
     // A new one has an address to give, and waits for its secret.
+    onError: () => setChanging(null),
     onDone: ({ id }) => (service ? back() : unsaved.leave(path(servicePage(id)), { replace: true })),
   });
-  const submit = () => {
+  /** Of those that had an identifier, and of which messages came, or may have in production. */
+  const risky = service
+    ? changedIn(identifiers, service.identifiers).filter(
+        (method) =>
+          service.identifiers[method] && (service.received.includes(method) || production !== null),
+      )
+    : [];
+  const submit = (confirmed: boolean) => {
     if (locked || save.isPending) return;
     if (!read || !matches) return setUnread(true);
+    const incomplete = unfinished(identifiers);
+    setMissing(incomplete);
+    if (incomplete !== null) return setShown(incomplete);
+    if (risky.length && !confirmed) return setChanging(risky);
     save.mutate({
       name,
       source: read.source,
@@ -172,6 +199,7 @@ function Form({
       personal: marks,
       sender: sender.trim() || null,
       reception: receptionOf(draft),
+      identifiers: inputsOf(identifiers),
       version: service?.version ?? null,
     });
   };
@@ -190,7 +218,7 @@ function Form({
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+          submit(false);
         }}
       >
         <TextInput
@@ -277,7 +305,14 @@ function Form({
         {readError && !typed && <Refusal>{messageOf(readError)}</Refusal>}
         {matches && (
           <Contract
-            {...{ read, exposed, marks, lost, shown }}
+            {...{ read, exposed, marks, lost, shown, missing }}
+            service={service}
+            drafts={identifiers}
+            error={save.error}
+            onDraft={(method, now) => {
+              setIdentifiers({ ...identifiers, [method]: now });
+              setMissing(null);
+            }}
             heading={heading}
             onShown={(method) => {
               setShown(method);
@@ -312,6 +347,22 @@ function Form({
           )}
         </div>
       </form>
+      {changing && service && (
+        <Dialog title={texts.identifier.changing} onClose={() => setChanging(null)}>
+          <p>
+            {changing.every((method) => service.received.includes(method))
+              ? texts.identifier.changes(list(changing))
+              : texts.identifier.mayChange(list(changing))}
+          </p>
+          <p>{texts.identifier.consequence}</p>
+          <div className="row">
+            <Button onClick={() => setChanging(null)}>{t.common.cancel}</Button>
+            <Button primary busy={save.isPending} onClick={() => submit(true)}>
+              {texts.identifier.saveAnyway}
+            </Button>
+          </div>
+        </Dialog>
+      )}
       {deleting && service && (
         <Deletion
           service={service}
@@ -331,20 +382,31 @@ function Contract({
   marks,
   lost,
   shown,
+  service,
+  drafts,
+  error,
+  missing,
   heading,
   onShown,
   onExposed,
   onMarks,
+  onDraft,
 }: {
   read: Read;
   exposed: string[];
   marks: Marks;
   lost: string[];
   shown: string | null;
+  service: WebhookServiceView | undefined;
+  /** How the messages of each method are identified. */
+  drafts: Record<string, IdentifierDraft>;
+  error: unknown;
+  missing: string | null;
   heading: React.Ref<HTMLHeadingElement>;
   onShown: (method: string) => void;
   onExposed: (method: string, exposed: boolean) => void;
   onMarks: (marks: Marks) => void;
+  onDraft: (method: string, draft: IdentifierDraft) => void;
 }) {
   const texts = t.webhooks;
   const { methods, reserved } = contract;
@@ -396,9 +458,21 @@ function Contract({
             {texts.count(exposed.length, methods.length)}
           </p>
         </section>
-        <div className="wide">
+        <div className="wide stack">
           {shown !== null && (
-            <Structure contract={contract} method={shown} {...{ marks, onMarks, heading }} />
+            <>
+              <Structure contract={contract} method={shown} {...{ marks, onMarks, heading }} />
+              <Identifier
+                key={shown}
+                {...{ contract, marks, error }}
+                method={shown}
+                draft={drafts[shown]}
+                onDraft={(draft) => onDraft(shown, draft)}
+                saved={service?.identifiers[shown]}
+                service={service?.received.includes(shown) ? service.id : null}
+                missing={missing === shown}
+              />
+            </>
           )}
         </div>
       </div>

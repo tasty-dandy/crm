@@ -778,6 +778,7 @@ Un service webhook reçoit les données d'un autre logiciel. Un administrateur l
 | `POST /api/webhooks/read` | Lit le contrat publié à une adresse. N'enregistre rien : rend les fichiers lus, à renvoyer en enregistrant |
 | `POST /api/webhooks/contracts`, `GET …/{id}`, `DELETE …/{id}` | Les fichiers de l'espace. Un fichier utilisé ne se supprime pas (`contract_used`) |
 | `POST /api/webhooks/services`, `GET …/{id}`, `PUT …/{id}`, `DELETE …/{id}` | Un service, avec ce que dit son contrat |
+| `POST /api/webhooks/services/{id}/identifier` | Essaie un calcul d'identifiant sur le dernier message reçu de la méthode, sans rien enregistrer |
 | `GET /api/webhooks/services/{id}/receiver` | L'adresse du service dans cet environnement, la date de son secret, et les messages refusés : combien, quand, pourquoi |
 | `PUT /api/webhooks/services/{id}/secret` | Donne ou remplace le secret, ou la clé. Il ne se relit jamais |
 | `POST /api/incoming/webhooks/{adresse}` | Pour l'autre logiciel, sans connexion au CRM : envoie un message. Rend l'id de l'évènement (`event_id`) |
@@ -805,15 +806,26 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 
 - **L'expéditeur se prouve** (`proof.rs`) par une signature HMAC (SHA-256, SHA-512 ou SHA-1, en hexadécimal ou en base64) ou par une clé d'API dans un en-tête. La signature se calcule sur les octets reçus : le corps seul, ou l'horodatage, un séparateur, puis le corps. L'horodatage est en secondes, en millisecondes ou en RFC 3339, à 5 minutes près. Le secret a 16 caractères au minimum. Il sert à une seule de ces deux preuves : en changer demande un nouveau secret.
 - **Un expéditeur ne ralentit pas les autres** (`gate.rs`) : 2 messages à la fois par service, 3 par entreprise, et 1 200 par minute et par service. Après 10 refus de suite à une même adresse, depuis un même endroit du réseau, il faut attendre de 1 à 60 secondes. Ces limites sont dans la mémoire de chaque programme. Derrière un proxy, réglez `CRM_CLIENT_ADDRESS_HEADER` : sinon, tous les expéditeurs comptent comme un seul endroit.
-- **Le CRM ajoute à la racine du message** `_event_id`, `_integrated_at`, `_sender`, `_contract_id`, `_contract_version`, `_method` et `_source`. Ce que l'expéditeur a écrit sous ces noms est remplacé. `_external_id` et `_external_id_full` sont réservés aussi.
+- **Le CRM ajoute à la racine du message** `_event_id`, `_integrated_at`, `_sender`, `_contract_id`, `_contract_version`, `_method` et `_source`. Ce que l'expéditeur a écrit sous ces noms est remplacé. `_external_id` et `_external_id_full` viennent juste après, si un identifiant est réglé.
 - **Ce qui est vérifié** (`contract/check.rs`) : la présence des champs obligatoires et le type des valeurs. Un champ en trop n'est pas une erreur. Les formats, les valeurs permises et les limites ne sont pas vérifiés.
 - **Un identifiant ne sert qu'une fois** : ceux d'un service supprimé, et les anciens expéditeurs, restent dans `webhooks.former_keys`.
 - **Le contenu est à part** (`kernel.incoming`) : il peut être effacé sans toucher à l'évènement. Il n'est montré qu'aux administrateurs.
 - **Rien de ce qui réagit au CRM** (workflows, automatismes, règles de date) n'est averti d'un message reçu : la base ne le donne à aucun `Listener`.
 
+**L'identifiant de la donnée** (`identifiers.rs` dans le noyau et dans le module)
+
+`_external_id` dit de quoi parle un message : la commande C-1042. Deux messages sur la même commande ont le même, et sont gardés tous les deux. Le calcul est une expression JSLT, réglée par méthode exposée avec le service. Sans réglage, le message n'a pas d'identifiant, et ce n'est pas une erreur.
+
+- **L'expéditeur n'attend pas ce calcul** : le message est gardé, puis le CRM calcule l'identifiant dans la seconde qui suit, sans transaction ouverte. `kernel.incoming.identify_at` dit qu'il reste à faire : ce qui utilise un message attend qu'il soit vide. Si c'est le CRM qui ne peut pas exécuter le script (trop de scripts, machine occupée), le message n'est pas en erreur : le calcul est refait, de moins en moins souvent, aussi longtemps qu'il le faut.
+- **Ce que le script rend** : un texte, un nombre ou un booléen, gardé à l'identique. Un nombre entier garde tous ses chiffres, un nombre à virgule les 15 premiers : le moteur n'en garde pas plus. Une liste de valeurs simples les réunit avec `/` : dans chaque valeur, `~` devient `~0` et `/` devient `~1`. Ainsi `A` et `BC` donnent `A/BC`, jamais confondu avec `AB/C`. Vide, objet, plus de 200 caractères : le message est gardé en erreur, avec cette raison.
+- **« Raccourcir »** garde les 16 premiers caractères du SHA-256, en hexadécimal. L'original, de 2 000 caractères au plus, reste dans `_external_id_full`. Si un même expéditeur envoie deux originaux différents qui donnent la même empreinte, le second message est en erreur et n'a pas d'`_external_id` : rien n'est remplacé.
+- **Toujours le même** : une expression qui lit l'heure, le hasard, `_event_id` ou `_integrated_at` est refusée à l'enregistrement. Une expression mal écrite l'est aussi, avec la ligne et la colonne.
+- **RGPD** : si l'expression lit une propriété marquée, les deux champs sont personnels aussi (`personal`), même raccourcis : l'empreinte d'une adresse e-mail désigne encore quelqu'un. C'est recalculé à chaque enregistrement du service. En cas de doute (`$..email`, champ absent du contrat), ils sont personnels. Chaque message garde le calcul du jour de sa réception dans `kernel.incoming.identifying`.
+- **Changer le calcul** ne touche pas aux messages déjà reçus. L'écran prévient avant d'enregistrer que les nouvelles fiches ne retrouveront plus les anciennes.
+
 ### Scripts JSLT
 
-`crm_scripts::Runner` vérifie un script écrit par une entreprise (`check`) et l'exécute sur un JSON (`run`). Aucun écran ne s'en sert encore : ce sera le cas des transactions, qui rangent un message reçu dans des tables.
+`crm_scripts::Runner` vérifie un script écrit par une entreprise (`check`), dit ce qu'il lit (`reads`) et l'exécute sur un JSON (`run`). Il y en a un seul pour tout le programme : `Db::scripts`. Il calcule l'identifiant des messages reçus ; il servira aussi aux transactions, qui les rangeront dans des tables. Ne l'appelez jamais avec une transaction ouverte.
 
 - **Un processus par script.** Le moteur ne borne pas le temps de calcul. Le CRM se relance donc lui-même avec la commande `run-script`, et ce processus se tue vraiment. Il n'y a rien à installer.
 - **Sans rien d'autre.** Ce processus a un environnement vide, donc aucun secret. Il ne peut ouvrir ni fichier, ni connexion. Seul le cœur du moteur est là, sans greffon.
@@ -823,10 +835,11 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 | Limite | Valeur | Pourquoi |
 |---|---|---|
 | Temps de processeur | 2 secondes | Le plus gros JSON accepté demande 0,25 seconde |
-| Durée totale | 10 secondes | Seulement si la machine est très occupée |
+| Durée totale | 10 secondes | Seulement si la machine est très occupée : c'est alors la faute du CRM (`Busy`) |
 | Mémoire | 256 Mio | Le plus gros JSON accepté en demande 82 |
 | Script | 64 Kio | |
-| Données, et résultat | 1 Mio chacun | |
+| Données | 1 Mio et 64 Kio | Un message reçu, avec ce que le CRM y ajoute |
+| Résultat | 1 Mio | |
 | En même temps | 6, dont 2 par entreprise | Il faut trois entreprises en même temps pour prendre toutes les places, et chacune est rendue après 2 secondes de calcul |
 
 Mesuré le 1er janvier 2027, sur 4 cœurs, avec un programme optimisé : cent scripts courts à la suite prennent 0,36 seconde, soit 3 millisecondes chacun (10 au plus). Avec le programme de développement : 0,95 seconde. Une commande de 1 000 lignes prend 10 millisecondes, une de 12 000 lignes 120. `cargo test -p crm-app --test api a_hundred_short_scripts -- --nocapture` refait la première mesure.

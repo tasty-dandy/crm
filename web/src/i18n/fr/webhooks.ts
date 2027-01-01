@@ -146,6 +146,43 @@ export default {
     count === 1 ? "Cette propriété ne sera plus marquée non plus :" : "Ces propriétés ne seront plus marquées non plus :",
   clear: "Retirer les marques",
 
+  /** What a message is about. */
+  identifier: {
+    title: (method: string) => `Identifiant de ${method}`,
+    help: "Il dit de quoi parle un message, par exemple de quelle commande. Deux messages sur la même commande ont le même identifiant.",
+    way: "D'où vient l'identifiant",
+    ways: { none: "Aucun identifiant", fields: "Un ou plusieurs champs", expression: "Une expression JSLT" },
+    field: "Champ",
+    addField: "Ajouter un autre champ",
+    choose: "Choisissez un champ",
+    joined: "Les champs sont réunis dans cet ordre, séparés par « / ».",
+    gone: "Le contrat n'a pas ce champ.",
+    noField: "Le contrat ne décrit aucun champ qui convienne. Écrivez plutôt une expression.",
+    missingField: "Choisissez au moins un champ.",
+    expression: "Expression",
+    expressionHelp: "Elle lit le message reçu : $.numero pour un champ, [$.boutique, $.numero] pour en réunir deux.",
+    missingExpression: "Écrivez une expression.",
+    wrongAt: ({ line, column }: { line: number | null; column: number | null }) =>
+      line === null
+        ? "Cette expression ne peut pas fonctionner."
+        : `Erreur à la ligne ${number(line)}${column === null ? "" : `, colonne ${number(column)}`}.`,
+    shorten: "Raccourcir l'identifiant",
+    shortenHelp: "Il fera toujours 16 caractères. L'original est gardé à côté.",
+    personal:
+      "Cet identifiant est marqué RGPD : il est calculé avec une donnée personnelle. Même raccourci, il désigne encore la même personne.",
+    try: "Essayer sur le dernier message reçu",
+    trying: "Essai…",
+    obtained: "Identifiant obtenu",
+    original: "Original",
+    noMessage: "Aucun message de cette méthode n'est encore gardé ici.",
+    changing: "Changer l'identifiant ?",
+    changes: (methods: string) => `Des messages ont déjà été reçus pour ${methods}.`,
+    mayChange: (methods: string) => `La production a peut-être déjà reçu des messages pour ${methods}.`,
+    consequence:
+      "Les prochains messages auront un autre identifiant : les nouvelles fiches ne retrouveront plus les anciennes. Les messages déjà reçus gardent le leur.",
+    saveAnyway: "Enregistrer quand même",
+  },
+
   askDeletion: "Supprimer le service…",
   delete: "Supprimer le service",
   deletes:

@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Router};
+use crm_kernel::events::{self, Identifier, Identifying, IncomingError, NotNow};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::receivers::{self, ReceiverView};
 use crm_kernel::services::{Caller, Secret};
@@ -11,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::identifiers::{self, Checked, Identifiers, Typed};
 use crate::reading::{self, File};
 use crate::receiving::MAX_METHOD;
 use crate::store::{
@@ -33,6 +37,7 @@ pub fn routes() -> Router<Db> {
         .route("/contracts/{id}", get(contract).delete(delete_contract))
         .route("/services", post(create))
         .route("/services/{id}", get(detail).put(update).delete(delete))
+        .route("/services/{id}/identifier", post(try_identifier))
         .route("/services/{id}/receiver", get(receiver))
         .route("/services/{id}/secret", put(set_secret))
         .layer(DefaultBodyLimit::max(MAX_BODY))
@@ -171,6 +176,11 @@ struct ServiceView {
     contract_key: String,
     #[serde(flatten)]
     reception: ReceptionView,
+    /// How the identifier of what its messages are about is worked out, by method. One
+    /// that is not there has none.
+    identifiers: Identifiers,
+    /// The methods of which messages already came to this environment.
+    received: Vec<String>,
     version: i32,
 }
 
@@ -188,6 +198,7 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<ServiceView> {
     let mut tx = db.begin(ctx, Permission::Admin).await?;
     let service = store::service(&mut tx, id).await?;
     let stored = store::contract(&mut tx, service.contract_id).await?;
+    let received = events::methods_received(&mut tx, &service.contract_key).await?;
     drop(tx);
     let (_, contract) = reading::again(stored.files.0).await?;
     Ok(ServiceView {
@@ -206,6 +217,8 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<ServiceView> {
             method_name: service.method_name,
             proof: service.proof.0,
         },
+        identifiers: service.identifiers.0,
+        received,
         version: service.version,
     })
 }
@@ -234,6 +247,8 @@ struct ServiceInput {
     sender: Option<String>,
     /// `null`: what it has, or the usual for a new one.
     reception: Option<ReceptionInput>,
+    /// By method. `null`: what it has, or none for a new one.
+    identifiers: Option<BTreeMap<String, Typed>>,
     /// Of the service that was read. None for a new one.
     version: Option<i32>,
 }
@@ -262,23 +277,62 @@ impl ReceptionInput {
     }
 }
 
+/// The identifiers that a service will have, each one checked. Again for those that it
+/// has already: they may now read something about people. No transaction is open
+/// meanwhile.
+async fn read_identifiers(
+    db: &Db,
+    ctx: &Context,
+    typed: &Option<BTreeMap<String, Typed>>,
+    service: Option<Uuid>,
+) -> Result<BTreeMap<String, Checked>> {
+    let mut tx = db.begin(ctx, Permission::Admin).await?;
+    let typed = match (typed, service) {
+        (Some(typed), _) => typed.clone(),
+        (None, Some(id)) => {
+            let now = store::service(&mut tx, id).await?.identifiers.0;
+            let again = |now: Identifying| Typed {
+                expression: now.expression,
+                shorten: now.shorten,
+            };
+            (now.into_iter())
+                .map(|(method, now)| (method, again(now)))
+                .collect()
+        }
+        (None, None) => BTreeMap::new(),
+    };
+    let tenant = tx.tenant_id();
+    drop(tx);
+    let mut all = BTreeMap::new();
+    for (method, typed) in typed {
+        let checked = identifiers::checked(db, tenant, &method, typed).await?;
+        all.insert(method, checked);
+    }
+    Ok(all)
+}
+
 /// What is asked for, with its contract in the database. `service`: the one that is
 /// changed.
 async fn prepared(
     tx: &mut TenantTx,
     caller: &Caller,
     input: ServiceInput,
+    mut identifiers: BTreeMap<String, Checked>,
     service: Option<Uuid>,
 ) -> Result<Wanted> {
     let name = text::required("name", input.name)?;
     let reception = input.reception.map(ReceptionInput::checked).transpose()?;
-    let now = match service {
-        Some(id) => {
-            let contract = store::service(tx, id).await?.contract_id;
-            Some(store::contract(tx, contract).await?)
-        }
-        None => None,
-    };
+    let usual = Reception::default();
+    let mut method = (usual.method_source, usual.method_name);
+    let mut now = None;
+    if let Some(id) = service {
+        let service = store::service(tx, id).await?;
+        now = Some(store::contract(tx, service.contract_id).await?);
+        method = (service.method_source, service.method_name);
+    }
+    if let Some(reception) = &reception {
+        method = (reception.method_source, reception.method_name.clone());
+    }
     let (contract_id, contract) = match input.source {
         Source::Space { contract_id } => {
             let found = store::of_space(tx, contract_id).await?;
@@ -303,6 +357,13 @@ async fn prepared(
         }
     };
     let (exposed, personal) = checked(&contract, input.exposed, input.personal)?;
+    if input.identifiers.is_none() {
+        // They go with their methods.
+        let has = |name: &String| contract.methods.iter().any(|method| method.name == *name);
+        identifiers.retain(|name, _| has(name));
+    }
+    let method = identifiers::method_field(method.0, &method.1);
+    let identifiers = identifiers::kept(identifiers, &contract, &personal, method)?;
     Ok(Wanted {
         name,
         contract: contract_id,
@@ -310,6 +371,7 @@ async fn prepared(
         personal,
         sender: input.sender,
         reception,
+        identifiers,
     })
 }
 
@@ -347,8 +409,9 @@ async fn create(
     Extension(caller): Extension<Caller>,
     Json(input): Json<ServiceInput>,
 ) -> Result<(StatusCode, Json<ServiceView>)> {
+    let identifiers = read_identifiers(&db, &ctx, &input.identifiers, None).await?;
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
-    let wanted = prepared(&mut tx, &caller, input, None).await?;
+    let wanted = prepared(&mut tx, &caller, input, identifiers, None).await?;
     let id = store::create(&mut tx, wanted).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(view(&db, &ctx, id).await?)))
@@ -361,9 +424,10 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<ServiceInput>,
 ) -> Result<Json<ServiceView>> {
+    let identifiers = read_identifiers(&db, &ctx, &input.identifiers, Some(id)).await?;
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let version = input.version.unwrap_or_default();
-    let wanted = prepared(&mut tx, &caller, input, Some(id)).await?;
+    let wanted = prepared(&mut tx, &caller, input, identifiers, Some(id)).await?;
     store::update(&mut tx, id, version, wanted).await?;
     tx.commit().await?;
     Ok(Json(view(&db, &ctx, id).await?))
@@ -376,6 +440,74 @@ async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Res
     // If it stays by accident, it leads nowhere.
     receivers::forget(&db, &ctx, &[id]).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// An identifier that is not saved yet.
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WebhookTryInput")]
+struct TryInput {
+    method: String,
+    expression: String,
+    shorten: bool,
+}
+
+/// What it gives on the last message received.
+#[derive(Serialize, TS)]
+#[ts(export, rename = "WebhookTried")]
+struct Tried {
+    /// That message. `null`: none was received, and nothing was tried.
+    event_id: Option<Uuid>,
+    external_id: Option<String>,
+    /// What it was before it was shortened, if it was.
+    external_id_full: Option<String>,
+    error: Option<IncomingError>,
+}
+
+async fn try_identifier(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<TryInput>,
+) -> Result<Json<Tried>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    store::service(&mut tx, id).await?;
+    let last = events::last_received(&mut tx, id, &input.method).await?;
+    let tenant = tx.tenant_id();
+    drop(tx);
+    let TryInput {
+        method,
+        expression,
+        shorten,
+    } = input;
+    let typed = Typed {
+        expression,
+        shorten,
+    };
+    identifiers::checked(&db, tenant, &method, typed.clone()).await?;
+    let mut tried = Tried {
+        event_id: None,
+        external_id: None,
+        external_id_full: None,
+        error: None,
+    };
+    if let Some((event, content)) = last {
+        let identifying = Identifying {
+            expression: typed.expression,
+            shorten,
+            personal: false,
+        };
+        let found = events::identify(&db, tenant, &identifying, content.as_deref()).await;
+        tried.event_id = Some(event);
+        match found.map_err(|NotNow| Error::Unavailable)? {
+            Ok(Identifier { id, full }) => {
+                tried.external_id = Some(id);
+                tried.external_id_full = full;
+            }
+            Err(error) => tried.error = Some(error),
+        }
+    }
+    Ok(Json(tried))
 }
 
 /// The address of a service here, and what came to it that was refused.

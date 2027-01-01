@@ -25,8 +25,8 @@ use crate::updates::{ended, update_of};
 use crate::users::tenant;
 use crate::webhooks::SHOP;
 
-const SERVICES: &str = "/webhooks/services";
-const SECRET: &str = "the secret that the shop has";
+pub const SERVICES: &str = "/webhooks/services";
+pub const SECRET: &str = "the secret that the shop has";
 
 fn hmac_proof(changes: Value) -> Value {
     let mut proof = json!({ "kind": "hmac", "algorithm": "sha256", "signed": "body",
@@ -43,7 +43,7 @@ fn reception(proof: &Value) -> Value {
 }
 
 /// A service whose contract is a file of the space, of this name.
-async fn service(client: &Client, name: &str, changes: Value) -> Value {
+pub async fn service(client: &Client, name: &str, changes: Value) -> Value {
     let file = json!({ "name": format!("{name}.yaml"), "text": SHOP });
     let put = client.ok("POST", "/webhooks/contracts", file).await;
     let mut input = json!({ "name": name, "personal": {},
@@ -57,7 +57,7 @@ async fn service(client: &Client, name: &str, changes: Value) -> Value {
 }
 
 /// What to send to save a service with these changes.
-fn with(service: &Value, changes: Value) -> Value {
+pub fn with(service: &Value, changes: Value) -> Value {
     let mut input = json!({ "name": service["name"], "exposed": service["exposed"],
         "personal": service["personal"], "version": service["version"],
         "source": { "from": "space", "contract_id": service["contract_id"] } });
@@ -67,7 +67,7 @@ fn with(service: &Value, changes: Value) -> Value {
     input
 }
 
-fn at(service: &Value, what: &str) -> String {
+pub fn at(service: &Value, what: &str) -> String {
     format!("{SERVICES}/{}{what}", id(service))
 }
 
@@ -77,27 +77,27 @@ async fn receiver(client: &Client, service: &Value) -> Value {
         .await
 }
 
-async fn give(client: &Client, service: &Value, secret: &str) {
+pub async fn give(client: &Client, service: &Value, secret: &str) {
     let input = json!({ "secret": secret });
     client.ok("PUT", &at(service, "/secret"), input).await;
 }
 
 /// Another program, that knows an address and a secret.
 #[derive(Clone)]
-struct Shop {
+pub struct Shop {
     app: Router,
     token: String,
     secret: String,
 }
 
-struct Answer {
-    status: u16,
-    headers: HeaderMap,
-    body: Value,
+pub struct Answer {
+    pub status: u16,
+    pub headers: HeaderMap,
+    pub body: Value,
 }
 
 impl Shop {
-    async fn of(client: &Client, service: &Value, secret: &str) -> Self {
+    pub async fn of(client: &Client, service: &Value, secret: &str) -> Self {
         let token = receiver(client, service).await["token"].clone();
         Self {
             app: client.app.clone(),
@@ -131,30 +131,30 @@ impl Shop {
     }
 
     /// Signed as the service asks.
-    async fn send(&self, body: &str) -> Answer {
+    pub async fn send(&self, body: &str) -> Answer {
         let signature = self.sign(&[body.as_bytes()]);
         self.post(body.to_owned(), &[("x-signature", &signature)])
             .await
     }
 
-    async fn kept(&self, body: &str) -> String {
+    pub async fn kept(&self, body: &str) -> String {
         let answer = self.send(body).await;
         assert_eq!(answer.status, 200, "{}", answer.body);
         answer.body["event_id"].as_str().unwrap().to_owned()
     }
 }
 
-const ORDER: &str = r#"{ "_type": "commande.creee", "numero": "C-2026-118",
+pub const ORDER: &str = r#"{ "_type": "commande.creee", "numero": "C-2026-118",
     "client": { "email": "claire.morvan@example.com", "nom": "Claire Morvan" },
     "lignes": [{ "quantite": 12 }], "total": 1234567890123456789.120, "note": null }"#;
 
-async fn event(client: &Client, id: &str) -> Value {
+pub async fn event(client: &Client, id: &str) -> Value {
     client
         .ok("GET", &format!("/events/{id}"), Value::Null)
         .await
 }
 
-async fn received(client: &Client, filter: &str) -> Vec<Value> {
+pub async fn received(client: &Client, filter: &str) -> Vec<Value> {
     let path = format!("/events?object=incoming{filter}");
     let all = client.ok("GET", &path, Value::Null).await;
     all.as_array().unwrap().clone()
@@ -190,7 +190,8 @@ async fn a_message_becomes_an_event(pool: PgPool) {
     assert_eq!(shown["object_id"], Value::Null);
     let told = json!({ "service_id": made["id"], "sender": "boutique-paris",
         "contract_id": "boutique-paris", "contract_version": "v1",
-        "method": "commande.creee", "error": null });
+        "method": "commande.creee", "error": null,
+        "identifying": false, "identifier_personal": false });
     assert_eq!(shown["incoming"], told);
 
     // All that came, and what the CRM adds instead of what the sender wrote there.

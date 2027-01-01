@@ -7,7 +7,8 @@
 //! in parallel, by any number of programs.
 //!
 //! The same looks also have the modules call the outside services that they were asked
-//! to, apart: a site that is slow to answer keeps no event waiting.
+//! to, apart: a site that is slow to answer keeps no event waiting. The same goes for the
+//! scripts that tell what the messages received are about.
 
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
@@ -20,7 +21,9 @@ use tokio::sync::{Semaphore, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use uuid::Uuid;
 
-use super::{BoxFuture, Catalogue, MAX_CHAIN, Occurrence, SYSTEM, occurrence, reminders};
+use super::{
+    BoxFuture, Catalogue, MAX_CHAIN, Occurrence, SYSTEM, identifiers, occurrence, reminders,
+};
 use crate::auth::Oidc;
 use crate::culture::Names;
 use crate::migrate::LOCK_TIMEOUT;
@@ -78,6 +81,10 @@ const RETRIES: [i32; 5] = [10, 60, 5 * 60, 30 * 60, 2 * 60 * 60];
 /// for a tenant.
 const CALLS: usize = 16;
 const CALLS_OF_ONE: usize = 4;
+/// Scripts run at the same time for the messages received, in all and for a tenant: fewer
+/// than [`crm_scripts::AT_ONCE`], so that whoever tries one does not wait.
+const SCRIPTS: usize = 4;
+const SCRIPTS_OF_ONE: usize = 1;
 
 /// Seconds before trying once more what already failed this number of times before. None
 /// when it must be set aside.
@@ -86,7 +93,7 @@ pub fn retry_in(failures: i32) -> Option<i32> {
     RETRIES.get(failures).copied()
 }
 
-/// What came of [`crate::Module::call_out`].
+/// What came of [`crate::Module::call_out`], and of whatever waits for its turn as it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CalledOut {
     /// There is no call to make.
@@ -243,6 +250,9 @@ impl Dispatcher {
         let places = Arc::new(Semaphore::new(CALLS));
         let mut calls = JoinSet::new();
         let mut called: HashMap<Uuid, usize> = HashMap::new();
+        let seats = Arc::new(Semaphore::new(SCRIPTS));
+        let mut scripts = JoinSet::new();
+        let mut identified: HashMap<Uuid, usize> = HashMap::new();
         while !*stopped.borrow() {
             match self.db.open_tenants().await {
                 Ok(tenants) => {
@@ -263,6 +273,18 @@ impl Dispatcher {
                                 let call = AssertUnwindSafe(call).catch_unwind();
                                 calls.spawn(async move { (tenant, call.await.is_ok()) });
                             }
+                            let count = identified.entry(tenant).or_default();
+                            if *count < SCRIPTS_OF_ONE {
+                                *count += 1;
+                                let work =
+                                    self.clone()
+                                        .identify(tenant, seats.clone(), stopped.clone());
+                                let work = AssertUnwindSafe(work).catch_unwind();
+                                scripts.spawn(async move { (tenant, work.await.is_ok()) });
+                            } else {
+                                // It may have finished just before something came.
+                                self.db.looks().within(tenant, PAUSE);
+                            }
                         }
                     }
                 }
@@ -272,7 +294,11 @@ impl Dispatcher {
                 _ = tokio::time::sleep(PAUSE) => {}
                 _ = stopped.changed() => {}
             }
-            for (tasks, counts) in [(&mut visits, &mut visited), (&mut calls, &mut called)] {
+            for (tasks, counts) in [
+                (&mut visits, &mut visited),
+                (&mut calls, &mut called),
+                (&mut scripts, &mut identified),
+            ] {
                 while let Some(ended) = tasks.try_join_next() {
                     let Ok((tenant, fine)) = ended else { continue };
                     if !fine {
@@ -285,6 +311,48 @@ impl Dispatcher {
         }
         visits.join_all().await;
         calls.join_all().await;
+        scripts.join_all().await;
+    }
+
+    /// Works out all the identifiers that the messages of a tenant wait for.
+    async fn identify(
+        self,
+        tenant: Uuid,
+        seats: Arc<Semaphore>,
+        mut stopped: watch::Receiver<bool>,
+    ) {
+        let answers = tokio::select! {
+            answer = self.db.knock(tenant) => answer.is_ok(),
+            _ = stopped.wait_for(|stopped| *stopped) => false,
+        };
+        while answers && !*stopped.borrow() {
+            let seat = seats.acquire().await.expect("never closed");
+            let identified = self.identify_next(tenant).await;
+            drop(seat);
+            match identified {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => {
+                    if !matches!(error, Error::Unavailable) {
+                        tracing::error!(?error, %tenant, "messages cannot be identified");
+                    }
+                    self.db.looks().within(tenant, REST);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Works out the identifier of one message, if one waits for it now. Returns whether
+    /// there was one.
+    async fn identify_next(&self, tenant: Uuid) -> Result<bool> {
+        let ctx = Context::unrestricted(tenant, SYSTEM);
+        match identifiers::identify_next(&self.db, &ctx).await? {
+            CalledOut::One => return Ok(true),
+            CalledOut::Within(time) => self.db.looks().within(tenant, time),
+            CalledOut::Nothing => {}
+        }
+        Ok(false)
     }
 
     /// Calls all the outside services that are due for a tenant.
@@ -372,7 +440,11 @@ impl Dispatcher {
             for tenant in self.db.open_tenants().await? {
                 // The trouble of a tenant is not that of the others.
                 let advanced = async {
-                    Ok::<_, Error>(self.advance(tenant).await? || self.call_next(tenant).await?)
+                    Ok::<_, Error>(
+                        self.advance(tenant).await?
+                            || self.identify_next(tenant).await?
+                            || self.call_next(tenant).await?,
+                    )
                 };
                 match advanced.await {
                     Ok(advanced) => done |= advanced,

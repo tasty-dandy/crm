@@ -586,6 +586,10 @@ export const reasons: ReasonTexts = {
   contract_too_scattered: ({ max }) => `This contract refers to too many files: ${number(max)} at most.`,
   unknown_contract: "This contract is no longer in “Incoming contracts”.",
   unknown_method: ({ name }) => `The contract has no method “${name}”.`,
+  identifier_script: ({ method, line, column }) =>
+    `The identifier of ${method} has an incorrect expression${line === null ? "" : `: error on line ${number(line)}${column === null ? "" : `, column ${number(column)}`}`}.`,
+  identifier_changes: ({ method }) =>
+    `The identifier of ${method} would change with each message: it reads the time, a random value or a field specific to each message.`,
   unknown_model: "A GDPR mark is on a property that the contract does not have.",
   contract_not_read: "Read the contract of this address first.",
   contract_name_taken: "A contract with this name is already in “Incoming contracts”.",

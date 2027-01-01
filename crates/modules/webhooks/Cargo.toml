@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 crm-kernel.workspace = true
 crm-schemas.workspace = true
+crm-scripts.workspace = true
 axum.workspace = true
 base64.workspace = true
 chrono.workspace = true

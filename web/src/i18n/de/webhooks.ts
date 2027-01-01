@@ -146,6 +146,43 @@ export default {
     count === 1 ? "Auch diese Eigenschaft ist dann nicht mehr markiert:" : "Auch diese Eigenschaften sind dann nicht mehr markiert:",
   clear: "Markierungen entfernen",
 
+  /** What a message is about. */
+  identifier: {
+    title: (method: string) => `Kennung von ${method}`,
+    help: "Sie gibt an, worum es in einer Nachricht geht, zum Beispiel um welche Bestellung. Zwei Nachrichten zur selben Bestellung haben dieselbe Kennung.",
+    way: "Woher die Kennung kommt",
+    ways: { none: "Keine Kennung", fields: "Ein oder mehrere Felder", expression: "Ein JSLT-Ausdruck" },
+    field: "Feld",
+    addField: "Weiteres Feld hinzufügen",
+    choose: "Wählen Sie ein Feld",
+    joined: "Die Felder werden in dieser Reihenfolge verbunden, getrennt durch „/“.",
+    gone: "Der Vertrag hat dieses Feld nicht.",
+    noField: "Der Vertrag beschreibt kein passendes Feld. Schreiben Sie stattdessen einen Ausdruck.",
+    missingField: "Wählen Sie mindestens ein Feld.",
+    expression: "Ausdruck",
+    expressionHelp: "Er liest die empfangene Nachricht: $.numero für ein Feld, [$.boutique, $.numero], um zwei zu verbinden.",
+    missingExpression: "Schreiben Sie einen Ausdruck.",
+    wrongAt: ({ line, column }: { line: number | null; column: number | null }) =>
+      line === null
+        ? "Dieser Ausdruck kann nicht funktionieren."
+        : `Fehler in Zeile ${number(line)}${column === null ? "" : `, Spalte ${number(column)}`}.`,
+    shorten: "Kennung kürzen",
+    shortenHelp: "Sie hat dann immer 16 Zeichen. Das Original wird daneben aufbewahrt.",
+    personal:
+      "Diese Kennung trägt die DSGVO-Markierung: Sie wird aus personenbezogenen Daten berechnet. Auch gekürzt bezeichnet sie weiterhin dieselbe Person.",
+    try: "An der letzten empfangenen Nachricht testen",
+    trying: "Test läuft…",
+    obtained: "Erhaltene Kennung",
+    original: "Original",
+    noMessage: "Hier ist noch keine Nachricht dieser Methode aufbewahrt.",
+    changing: "Kennung ändern?",
+    changes: (methods: string) => `Für ${methods} wurden bereits Nachrichten empfangen.`,
+    mayChange: (methods: string) => `Die Produktion hat für ${methods} möglicherweise bereits Nachrichten empfangen.`,
+    consequence:
+      "Die nächsten Nachrichten haben eine andere Kennung: Neue Datensätze finden die früheren nicht mehr. Bereits empfangene Nachrichten behalten ihre Kennung.",
+    saveAnyway: "Trotzdem speichern",
+  },
+
   askDeletion: "Dienst löschen…",
   delete: "Dienst löschen",
   deletes:

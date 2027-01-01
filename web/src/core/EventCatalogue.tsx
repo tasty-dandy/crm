@@ -4,7 +4,6 @@ import { Link } from "react-router";
 import type { EventChoice } from "../api/types/EventChoice.ts";
 import type { EventExample } from "../api/types/EventExample.ts";
 import type { EventObject } from "../api/types/EventObject.ts";
-import type { WebhookContract } from "../api/types/WebhookContract.ts";
 import type { WebhookExposed } from "../api/types/WebhookExposed.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName } from "../i18n/names.ts";
@@ -158,7 +157,7 @@ function ServiceCard({
               count={counts[kind] ?? 0}
               journal={journal}
             >
-              {() => <MethodContent contract={service.contract} method={name} kind={kind} />}
+              {() => <MethodContent service={service} method={name} kind={kind} />}
             </PossibleLine>
           );
         })}
@@ -347,14 +346,15 @@ const TECHNICAL = [
 
 /** What a message holds: what its contract says, then what the CRM adds to it. */
 function MethodContent({
-  contract,
+  service: { contract, identifiers },
   method,
   kind,
 }: {
-  contract: WebhookContract;
+  service: WebhookExposed;
   method: string;
   kind: string;
 }) {
+  const identifying = identifiers[method];
   const example = useExample(kind);
   const sections = useMemo(() => sectionsOf(contract, method), [contract, method]);
   const fields = sections.flatMap(({ rows }) => rows);
@@ -381,6 +381,24 @@ function MethodContent({
                   <td>{required ? t.common.yes : t.common.no}</td>
                 </tr>
               ))}
+              {identifying &&
+                (identifying.shorten ? ["_external_id", "_external_id_full"] : ["_external_id"]).map(
+                  (name) => (
+                    <tr key={name}>
+                      <th scope="row">
+                        <code>{name}</code>
+                      </th>
+                      <td colSpan={2} className="muted">
+                        {name === "_external_id"
+                          ? t.journal.identified(identifying.expression)
+                          : t.journal.identifiedFull}{" "}
+                        {identifying.personal && (
+                          <span className="chip to-change">{t.webhooks.personal}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ),
+                )}
               {TECHNICAL.map((name) => (
                 <tr key={name}>
                   <th scope="row">

@@ -24,6 +24,7 @@ import { calendarDate, list, moment, timeOf, wholeDayOf } from "../ui/format.ts"
 import { Icon } from "../ui/Icon.tsx";
 import { number } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
+import { identifierProblem } from "./incoming.ts";
 import { eventName, lookOf, nameOr, told } from "./events.ts";
 import { Modules, useTellingModules } from "./module.ts";
 import { useTenant } from "./tenant.ts";
@@ -114,6 +115,9 @@ function Events() {
       return api<JournalEvent[]>("GET", `/events?${page}`);
     },
     initialPageParam: null as string | null,
+    // What they are about is known a moment after they are received.
+    refetchInterval: ({ state }) =>
+      state.data?.pages.flat().some(({ incoming }) => incoming?.identifying) ? 2000 : false,
     getNextPageParam: (page) => (page.length === PAGE ? page.at(-1)!.id : null),
   });
 
@@ -292,6 +296,7 @@ function MessageTags({ told }: { told: IncomingTold | null }) {
     <>
       <span className="chip module">{t.journal.incoming}</span>{" "}
       {told.error && <span className="chip stop">{t.journal.inError}</span>}
+      {told.identifying && <span className="chip inactive">{t.journal.identifying}</span>}
     </>
   );
 }
@@ -357,6 +362,8 @@ function useDetail(id: string) {
   return useQuery({
     queryKey: [tenant.id, "events", "one", id],
     queryFn: () => api<JournalDetail>("GET", `/events/${encodeURIComponent(id)}`),
+    // What it is about is known a moment after it is received.
+    refetchInterval: ({ state }) => (state.data?.incoming?.identifying ? 2000 : false),
   });
 }
 
@@ -476,6 +483,13 @@ function Message({ told, content }: { told: IncomingTold; content: JsonValue }) 
   const { errors } = t.journal;
   const { error } = told;
   const { missing, type } = faultsOf(error);
+  const unidentified = error && identifierProblem(error);
+  const field = (name: string) => {
+    const value = typeof content === "object" && !Array.isArray(content) ? content?.[name] : null;
+    return typeof value === "string" ? value : null;
+  };
+  const identifier = field("_external_id");
+  const full = field("_external_id_full");
   return (
     <>
       {error && (
@@ -485,8 +499,36 @@ function Message({ told, content }: { told: IncomingTold; content: JsonValue }) 
             {error.reason === "method_missing" && <li>{errors.method_missing}</li>}
             {error.reason === "method_unknown" && <li>{errors.method_unknown(error.method)}</li>}
             {error.reason === "unchecked" && <li>{errors.unchecked}</li>}
+            {unidentified && <li>{unidentified}</li>}
+            {error.reason === "identifier_taken" && (
+              <li>
+                <Link to={path(`reglages/evenements/${error.event_id}`)}>{t.journal.identifiedFirst}</Link>
+              </li>
+            )}
             {missing.length > 0 && <li>{errors.missing(list(missing))}</li>}
             {type.length > 0 && <li>{errors.type(list(type))}</li>}
+          </ul>
+        </section>
+      )}
+      {(identifier || full) && (
+        <section>
+          <h3>{t.journal.identifier}</h3>
+          <ul>
+            {identifier && (
+              <li>
+                <code className="event-identifier">{identifier}</code>{" "}
+                {told.identifier_personal && (
+                  <span className="chip to-change">{t.webhooks.personal}</span>
+                )}
+              </li>
+            )}
+            {full && (
+              <li>
+                {t.journal.identifiedFull}
+                {t.common.colon}
+                <code className="event-identifier">{full}</code>
+              </li>
+            )}
           </ul>
         </section>
       )}

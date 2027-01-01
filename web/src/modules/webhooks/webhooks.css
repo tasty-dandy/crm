@@ -158,3 +158,23 @@
   flex: 1 1 240px;
   min-width: 0;
 }
+
+/* What a message is about: the chosen fields, then what they give. */
+.webhook-identifier {
+  padding-block: 20px;
+  border-top: 1px solid var(--line);
+}
+.webhook-expression {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.webhook-tried {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 16px;
+}
+.webhook-tried dt {
+  color: var(--muted);
+}
+.webhook-tried dd {
+  overflow-wrap: anywhere;
+}
