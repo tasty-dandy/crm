@@ -2,6 +2,7 @@
 //! the contract every functional module implements to plug into the system.
 
 pub mod actions;
+pub mod acts;
 mod assignment;
 pub mod auth;
 pub mod backups;

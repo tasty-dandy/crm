@@ -548,7 +548,8 @@ pub async fn press(
     }
     let from = data::single(tx, &path, record).await?;
     let from = from.ok_or(Error::NotFound)?;
-    button::press(tx, &catalogue, (&widget.object, from), button, press).await
+    let act = does::act_of(&widget.key);
+    button::press(tx, &catalogue, (&widget.object, from), &act, button, press).await
 }
 
 /// What a widget would show, before it is saved or placed: exactly what this

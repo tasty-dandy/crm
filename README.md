@@ -13,6 +13,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/openapi` | La lecture des contrats OpenAPI : ce qu'un logiciel envoie, et ce qu'on peut lui demander. Pas un module |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
+| `crates/modules/refusals` | Les règles « Refuser une action » : ce qu'une entreprise refuse de faire sur les fiches qui remplissent un guard |
 | `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/filling` | Ce que les réglages ont en commun pour remplir et demander : copies d'une fiche, textes composés, boutons. Pas un module : il ne garde rien |
@@ -667,6 +668,23 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 - **Fiches de l'équipe ou les siennes** : quand un rôle limite les fiches vues, les autres n'existent pas pour un guard : ni dans les fiches reliées, ni dans les totaux, ni à l'essai, ni comme autre fiche à comparer. Un même guard peut donc répondre différemment selon la personne. `crm_guards::filter` ne donne que la condition du guard : la requête du module respecte elle-même `tx.owners_seen`.
 - **Ce qu'un guard utilise** : une propriété s'archive, mais ne se supprime pas. Une valeur de liste se retire, et le guard la compte toujours.
 - **Écrans** : dans « Modules » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
+
+### Refuser une action
+
+Une règle refuse une action sur les fiches qui remplissent un guard : « on ne crée plus de commande pour un client bloqué ». Elle se règle dans « Modules », sur la page d'un objet, et part en production avec son module.
+
+| Appel | Effet |
+|---|---|
+| `GET` et `POST /api/refusals/rules` | Les règles, et en ajouter une : `object`, `labels`, `action` (`create`, `edit`, `archive`, `restore` ou un bouton), `fields` (seulement pour `edit`, vide : tous), `guard`, `message`, `roles`. Demande `schemas.write` |
+| `GET /api/refusals/rules/form?object=&action=&fields=&guard=` | Ce qu'il faut remplir, et dans `stuck` les champs que plus personne ne pourrait corriger. `GET …/{id}/form` pour une règle qui existe |
+| `PUT` et `DELETE /api/refusals/rules/{id}` | La changer, la supprimer |
+
+- **Une seule porte** : chaque module demande `crm_kernel::acts::check…` juste avant d'écrire. La règle vaut donc pour les écrans, l'API, les agents, les messages reçus et les workflows. Un nouveau module qui enregistre des fiches doit l'appeler aussi.
+- **Ce que regarde le guard** : toutes les fiches, même celles que la personne ne voit pas. Le refus ne montre que le message de la règle. « Modifier » regarde la fiche avant le changement, « créer » ce qui est saisi.
+- **Le refus** : 409 `refused_by_rules`, avec toutes les règles qui refusent. Rien n'est enregistré, et la saisie reste à l'écran. Un guard qui ne se lit plus refuse aussi, et la règle est signalée « à corriger » (`broken`).
+- **Passer outre** : seuls les rôles de la règle le peuvent, pour une action à la fois et avec un motif. Sans rôle, personne, administrateurs compris. L'en-tête `x-override-reason` porte le motif, encodé comme une adresse ; l'API des programmes prend `override_reason`. L'historique de la fiche garde la règle, la personne et le motif. Un workflow ne passe jamais outre.
+- **À l'écran** : rien à écrire dans un nouveau formulaire. `ErrorNote` dessine le refus, et `web/src/api/overrides.ts` redemande la même action avec le motif.
+- **Ne sont pas concernés** : l'anonymisation, la durée de conservation, la reprise des fiches d'un membre qui part, les liaisons entre fiches, et les boutons des workflows, qui ont leur propre guard.
 
 ### Presets
 

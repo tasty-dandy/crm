@@ -604,6 +604,12 @@ export const reasons: ReasonTexts = {
   exit_returns: "This leads back again without end. Choose a box that does not come back.",
   box_done_after: ({ rank }) => `This value comes from box ${rank}, which is always done after this one.`,
 
+  // Each rule tells it in the words of the company.
+  refused_by_rules: ({ rules }) => rules.map(({ message }) => named(message)).join(" "),
+  refusal_rule_exists: ({ name }) => `A rule is already named “${name}”. Choose another name.`,
+  unknown_refused_action: "This type of record does not have this action, or no longer does.",
+  unknown_refused_field: "This type of record does not have this field, or no longer does.",
+  refusal_guard_missing: ({ name }) => `The rule “${named(name)}” uses a guard that does not exist.`,
   relation_type_exists: ({ name }) => `This module already has a type of relation “${name}” between these objects.`,
   relation_type_used: "Records are related with this type, or were. Archive it instead.",
   relation_objects_fixed: "Records are related with this type, or were: its objects no longer change.",

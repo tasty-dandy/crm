@@ -13,6 +13,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Property, Value } from "../../../property-grid/index.ts";
 import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { useRefusalsGroup } from "../../refusals/useRefusalsGroup.ts";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor, ownObjectName } from "../keys.ts";
 import { useDuplicateRules, useSchemaChange } from "../queries.ts";
@@ -99,6 +100,7 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
   );
   const fill = useFillGroup(table);
   const rules = useDuplicateRules().data;
+  const refusals = useRefusalsGroup(table);
   const properties: Property[] = [
     ...fill.properties,
     ...form.parameters.map((one) => propertyOf(one, locked)),
@@ -126,6 +128,7 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
           { key: "fields", label: t.objects.fields },
           ...linksGroup(scope, table, open),
           ...rulesGroup(rules, table, open),
+          ...refusals,
           ...archivedGroup(scope, table, open),
           ...fill.groups,
           ...groupsIn(form, "translations"),

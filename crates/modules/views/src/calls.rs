@@ -220,7 +220,14 @@ pub async fn act(
     doing: Doing,
 ) -> Result<Done> {
     check_change(db, ctx).await?;
-    let Doing { values, request } = doing;
+    let Doing {
+        values,
+        request,
+        override_reason,
+    } = doing;
+    let insisting = override_reason.map(|reason| ctx.clone().overriding(reason));
+    let insisting = insisting.transpose()?;
+    let ctx = insisting.as_ref().unwrap_or(ctx);
     let request = request.as_deref().map(Request::read).transpose()?;
     if modules::is_it(ctx, chosen.view) {
         return match batch::is_it(&chosen) {

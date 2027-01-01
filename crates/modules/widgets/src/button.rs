@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crm_filling::{check_press, copies, texts};
 use crm_guards::{Catalogue, Subject};
+use crm_kernel::acts::{self, Act};
 use crm_kernel::culture::{Labels, Language};
 use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::uses::Setting;
@@ -264,11 +265,12 @@ async fn is_met(tx: &mut TenantTx, (object, id): (&str, Uuid), button: &Button) 
 }
 
 /// Sends its event from a record that the person sees and that is not archived. What
-/// comes twice with the same id is sent once.
+/// comes twice with the same id is sent once. `act`: see [`crm_kernel::acts`].
 pub async fn press(
     tx: &mut TenantTx,
     catalogue: &Catalogue,
     (object, id): (&str, Uuid),
+    act: &str,
     button: &Button,
     press: Press,
 ) -> Result<()> {
@@ -285,6 +287,13 @@ pub async fn press(
         let otherwise = button.otherwise.clone();
         return Err(Error::conflict(Reason::ConditionUnmet { otherwise }));
     }
+    let pressing = Act {
+        object,
+        record: id,
+        key: act,
+        fields: &[],
+    };
+    acts::check(tx, pressing).await?;
     let event = crm_schemas::event_with_fields(tx, key).await?;
     let (event, fields) = event.ok_or_else(gone)?;
     let is_asked = |key: &str| matches!(button.values.get(key), Some(Given::Ask));

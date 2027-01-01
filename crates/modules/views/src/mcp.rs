@@ -125,6 +125,9 @@ struct CallAction {
     /// The `request` that the description told, to give with the values. The same one sent
     /// again never does it twice.
     request: Option<String>,
+    /// Only when a rule of the company refused the action and told that the person may go on
+    /// (`may_override`), and never without asking them: their own reason, kept in the history.
+    override_reason: Option<String>,
 }
 
 /// An agent may write `true` as well as `"true"`.
@@ -323,6 +326,7 @@ impl Agent {
                     let doing = Doing {
                         values,
                         request: asked.request,
+                        override_reason: asked.override_reason,
                     };
                     told(calls::act(db, ctx, headers, program, chosen, doing).await?)
                 }

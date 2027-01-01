@@ -785,6 +785,21 @@ pub async fn roles_with(tx: &mut TenantTx, permission: &str) -> Result<Vec<Uuid>
     .await?)
 }
 
+/// The role of whoever asks, or of the person that a program works for. An administrator has
+/// theirs. None for a token of the company and for the system, who are nobody.
+pub async fn own_role(tx: &mut TenantTx) -> Result<Option<Uuid>> {
+    let Some(person) = tx.context().user_id() else {
+        return Ok(None);
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT p.role_id FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
+         WHERE m.user_id = $1 AND m.active",
+    )
+    .bind(person)
+    .fetch_optional(tx.conn())
+    .await?)
+}
+
 /// Refuses a role that is not there, for a setting that names some. To call once
 /// [`uses::lock`] is held: none goes away before the setting is saved.
 pub async fn check_roles(tx: &mut TenantTx, roles: &[Uuid]) -> Result<()> {

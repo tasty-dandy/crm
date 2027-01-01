@@ -1,7 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError } from "./api/error.ts";
+import { refusedOnce } from "./api/overrides.ts";
 import { onOtherTab } from "./api/session.ts";
 import { browserCulture, showIn } from "./core/culture.ts";
 import { Arrival } from "./core/relay.tsx";
@@ -10,6 +11,10 @@ import { Screens } from "./Screens.tsx";
 import "./styles.css";
 
 const queryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    onError: (error, variables, _, mutation) =>
+      refusedOnce(error, mutation, () => mutation.execute(variables)),
+  }),
   defaultOptions: {
     queries: {
       // Trying again only helps when the server could not answer.

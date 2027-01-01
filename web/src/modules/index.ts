@@ -7,6 +7,7 @@ import { linked } from "./linked/index.tsx";
 import { own } from "./own/index.tsx";
 import { pages } from "./pages/index.tsx";
 import { presets } from "./presets/index.tsx";
+import { refusals } from "./refusals/index.tsx";
 import { relations } from "./relations/index.tsx";
 import { reports } from "./reports/index.tsx";
 import { schemas } from "./schemas/index.tsx";
@@ -17,4 +18,4 @@ import { widgets } from "./widgets/index.tsx";
 import { workflows } from "./workflows/index.tsx";
 
 /** The blocks of the CRM, in the order of the menu. */
-export const modules: ScreenModule[] = [accounts, contacts, own, linked, pages, relations, reports, schemas, guards, presets, services, webhooks, transactions, widgets, workflows, events];
+export const modules: ScreenModule[] = [accounts, contacts, own, linked, pages, refusals, relations, reports, schemas, guards, presets, services, webhooks, transactions, widgets, workflows, events];

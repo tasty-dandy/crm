@@ -14,9 +14,10 @@ import {
 } from "react";
 import { Link, type Location, type NavigateOptions, useBlocker, useLocation, useNavigate } from "react-router";
 import { t } from "../i18n/index.ts";
-import { isRefused } from "../api/error.ts";
+import { type ApiError, isRefused } from "../api/error.ts";
 import { messageOf } from "../i18n/messages.ts";
 import { Icon } from "./Icon.tsx";
+import { keyOf, refusedBy, Refused } from "./Refused.tsx";
 import { Saving, SAVES } from "./Saving.tsx";
 
 /** Id of the text explaining why some buttons are greyed. */
@@ -523,6 +524,9 @@ export function Dialog({
 export function ErrorNote({ error }: { error: unknown }) {
   // They were asked, and chose not to go on.
   if (!error || isRefused(error, "views_read")) return null;
+  const rules = refusedBy(error);
+  // Another refusal starts again: nothing of the previous one is kept.
+  if (rules) return <Refused key={keyOf(error)} error={error as ApiError} {...rules} />;
   return (
     <p role="alert" className="banner alert">
       {messageOf(error)}

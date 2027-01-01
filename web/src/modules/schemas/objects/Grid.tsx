@@ -16,14 +16,15 @@ import {
   type Property,
   PropertyGrid,
   type PropertyGridProps,
-  type Value,
 } from "../../../property-grid/index.ts";
 import { missingIn } from "./missing.ts";
 import { Button, Dialog, ErrorNote, LOCK_NOTE } from "../../../ui/controls.tsx";
 import { useReveal } from "../../../ui/Saving.tsx";
-import { englishName, otherLanguages, proposable } from "./naming.ts";
+import { englishName, LABELS, otherLanguages, proposable } from "./naming.ts";
 import { isOwn } from "./ownLists.ts";
 import { useProposedName } from "./proposals.ts";
+
+export { LABELS, nameValues, renamed } from "./naming.ts";
 
 type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice" | "startsAt"> & {
   /** Something new: the cursor is in the first thing to type, and all that is missing is told. */
@@ -165,9 +166,6 @@ function ReadOnly({ children }: { children: string }) {
   );
 }
 
-/** Of the names, in the words of the server. */
-export const LABELS = "labels.";
-
 /** A name in each language: the one of the tenant first, then its translations. */
 export function nameProperties(tenant: TenantAccess, readOnly: boolean, help?: string): Property[] {
   const [own, ...others] = languagesOf(tenant);
@@ -214,20 +212,6 @@ const translated = (own: Language, others: Language[], readOnly: boolean) =>
         !readOnly && { help: t.common.untranslated(languageName(own)) }),
     }),
   );
-
-export const nameValues = (labels: Labels, prefix = LABELS): Record<string, Value> =>
-  Object.fromEntries(Object.entries(labels).map(([language, name]) => [prefix + language, name]));
-
-/** The names once this property is changed. `null` when it is not one of them. */
-export function renamed(
-  labels: Labels,
-  key: string,
-  value: Value,
-  prefix = LABELS,
-): Labels | null {
-  if (!key.startsWith(prefix)) return null;
-  return { ...labels, [key.slice(prefix.length)]: String(value ?? "") };
-}
 
 /** Names changed in the diagram while others were being typed here: both are kept. */
 export function useNamedElsewhere(labels: Labels, follow: (changed: Labels) => void) {
