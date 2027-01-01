@@ -1,4 +1,4 @@
-Data written by countries.mjs into the migrations comes from these packages.
+Data written by countries.mjs and currencies.mjs into the migrations comes from these packages.
 
 == iso-3166
 
@@ -49,7 +49,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-== cldr-core
+== cldr-core, cldr-localenames-full and cldr-numbers-full
 
 UNICODE LICENSE V3
 
@@ -119,3 +119,8 @@ this repository provide comments and propose changes to this standard
 and may make copies/forks solely for such purposes provided that you
 reproduce this copyright notice and these terms of use in any such
 copy/fork.
+
+== iso4217
+
+Public domain. Only its table.xml is read: the list of currencies that the
+ISO 4217 maintenance agency publishes.

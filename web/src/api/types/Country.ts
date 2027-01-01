@@ -12,6 +12,10 @@ iso2: string,
  */
 iso3: string, names: Labels, cultures: Array<CountryCulture>, 
 /**
+ * Codes of each [`Currency`] in use today, the main one first.
+ */
+currencies: Array<string>, 
+/**
  * Whether its public holidays are known.
  */
 has_holidays: boolean, };

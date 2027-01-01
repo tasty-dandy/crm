@@ -136,6 +136,7 @@ Trois niveaux, reliés par un même numéro d'opération :
 | ✅ | **Secteurs d'activité** | Un arbre de secteurs et de sous-secteurs, réglé par l'administrateur, remplace le texte libre. Le filtre sur un secteur trouve aussi ses sous-secteurs | On retrouve tous les comptes d'un secteur |
 | ✅ | **Pays** | Un référentiel commun des pays (ISO2, ISO3), de leurs cultures (LCID) et de leurs langues. Le pays d'une adresse y est choisi | Aucune adresse n'a un pays inconnu |
 | ✅ | **Jours fériés** | Chaque pays est relié à son calendrier du package calendarium, qui calcule ses jours fériés | L'administrateur global voit les jours fériés d'un pays, année par année |
+| ✅ | **Devises** | Chaque pays est relié aux devises qui y ont cours aujourd'hui, la principale en premier : code ISO 4217, symbole, nom et décimales | Chercher « euro » trouve tous les pays qui l'utilisent |
 | ✅ | **Évènements** | Un catalogue de ce qui peut arriver, transmis aux modules sans perte et dans l'ordre, avec sa cause et des rappels à une date | Un module peut réagir à ce qui se passe dans un autre |
 | ✅ | **Une base par entreprise** | Une base système et une base par entreprise. Les propriétés personnalisées deviennent de vraies colonnes. Départ d'une base neuve | Créer une entreprise crée sa base, et la panne de l'une ne gêne pas les autres |
 | ✅ | **Création interrompue** | Le CRM finit seul une création arrêtée en route. Après un échec, la personne réessaie ou abandonne | Un arrêt ou une panne ne laisse ni doublon, ni entreprise à moitié créée |
