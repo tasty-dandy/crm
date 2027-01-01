@@ -67,6 +67,64 @@ pub enum IncomingError {
     IdentifierData,
     /// Its script takes too long, too much memory, or the message is too big for it.
     IdentifierTooHeavy,
+    /// A step of its transaction could not be done: none of them was.
+    Step {
+        /// The first one is 1.
+        step: usize,
+        /// Name in the schemas of the table that it writes in.
+        table: String,
+        /// Rank in the list that its script gave, if it gave one. The first one is 1.
+        row: Option<usize>,
+        failure: Box<StepFailure>,
+    },
+}
+
+/// Why a step could not be done. Trying again changes nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "why", rename_all = "snake_case")]
+#[ts(export)]
+pub enum StepFailure {
+    /// Its script does not work, whatever the message. The place is not always known.
+    Script {
+        line: Option<usize>,
+        column: Option<usize>,
+    },
+    /// Its script does not work with this message.
+    Data,
+    /// Its script takes too long, too much memory, or it reads or gives too much.
+    TooHeavy,
+    /// The script gives neither an object nor a list of objects.
+    NotRecord,
+    TooManyRows {
+        max: usize,
+    },
+    /// The script gives nothing for a field of the key.
+    KeyEmpty {
+        field: String,
+    },
+    /// Two rows of the same step have the same key.
+    KeyRepeated,
+    /// The key finds several records.
+    Several,
+    /// The key finds none, and the step only changes some.
+    Missing,
+    /// The record found is archived.
+    Archived {
+        object: String,
+        id: Uuid,
+    },
+    /// The step that makes the record of its rows gave none.
+    NoParent,
+    /// The same gave several: nobody knows which one is theirs.
+    SeveralParents,
+    /// What the script gives is refused, as it would be on the screen.
+    Refused {
+        field: Option<String>,
+        #[ts(type = "{ reason: string } & Record<string, unknown>")]
+        refusal: serde_json::Map<String, Value>,
+    },
+    /// The database cannot keep it.
+    Unsaved,
 }
 
 /// A field that is not as the contract says.
@@ -138,6 +196,10 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
         .map_or(UNKNOWN.to_owned(), |source| format!("{INCOMING}.{source}"));
     let version = known.as_ref().map(|known| &known.version);
     let method = known.as_ref().map(|known| &known.method);
+    let expected = match (known, error) {
+        (Some(known), None) => is_expected(tx, *service, known).await?,
+        _ => false,
+    };
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO kernel.events (uid, actor, kind, version, tracking_id)
@@ -152,8 +214,9 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     sqlx::query(
         "INSERT INTO kernel.incoming (event_id, service_id, sender, contract_id,
                                       contract_version, method, error, identifying,
-                                      identify_at, content)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $11, CASE WHEN $11 IS NOT NULL THEN now() END, ($8::jsonb - $9::text[]) || jsonb_build_object(
+                                      identify_at, process_at, content)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $11, CASE WHEN $11 IS NOT NULL THEN now() END,
+             CASE WHEN $12 THEN now() END, ($8::jsonb - $9::text[]) || jsonb_build_object(
              '_event_id', $1::uuid,
              '_integrated_at',
                  to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
@@ -171,6 +234,7 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     .bind(FIELDS.map(str::to_owned).to_vec())
     .bind(source)
     .bind(identifying.as_ref().map(Json))
+    .bind(expected)
     .execute(tx.conn())
     .await?;
     sqlx::query(
@@ -184,6 +248,17 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     .execute(tx.conn())
     .await?;
     Ok(id)
+}
+
+/// Whether a module has something to do with such messages.
+async fn is_expected(tx: &mut TenantTx, service: Uuid, known: &Known) -> Result<bool> {
+    let settings = tx.settings();
+    for module in settings.modules() {
+        if module.expects(tx, service, known).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the database could not read the content itself, such as a number beyond what
@@ -209,6 +284,10 @@ pub struct IncomingTold {
     pub identifying: bool,
     /// That identifier is about people.
     pub identifier_personal: bool,
+    /// What the tenant asked for is still to be done with it.
+    pub processing: bool,
+    /// It was done.
+    pub processed: bool,
 }
 
 /// What can be asked for among the messages.

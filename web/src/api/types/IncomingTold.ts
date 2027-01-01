@@ -12,4 +12,12 @@ identifying: boolean,
 /**
  * That identifier is about people.
  */
-identifier_personal: boolean, };
+identifier_personal: boolean, 
+/**
+ * What the tenant asked for is still to be done with it.
+ */
+processing: boolean, 
+/**
+ * It was done.
+ */
+processed: boolean, };

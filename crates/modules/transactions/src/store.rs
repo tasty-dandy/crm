@@ -1,0 +1,441 @@
+use std::collections::BTreeSet;
+
+use crm_kernel::culture::Labels;
+use crm_kernel::uses::{self, Setting, Usage};
+use crm_kernel::{Error, Reason as Common, Result, SettingsState, TenantTx, Whole, events};
+use crm_schemas::{Definition, Table, TableIn};
+use crm_webhooks::{METHOD, Methods, SERVICE};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::AssertSqlSafe;
+use sqlx::types::Json;
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::model::{Action, MAX_STEPS, Step};
+use crate::objects::{TRANSACTION_CREATED, TRANSACTION_DELETED, TRANSACTION_UPDATED};
+use crate::{Reason, TRANSACTION, TRANSACTIONS};
+
+const COLUMNS: &str = "id, module, service_id, contract_version, method, version, steps";
+
+/// Those of an archived module do nothing until it comes back. No object nor table that
+/// a step writes in can be put aside alone.
+const SHOWN: &str = "NOT schemas.is_archived('m_' || module || '.')";
+
+/// Kind of a property among the settings that others use.
+const PROPERTY: &str = "schema.field";
+
+/// The name that every record of an object has.
+pub const NAME: &str = "name";
+
+#[derive(Clone, Debug, sqlx::FromRow, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Transaction {
+    pub id: Uuid,
+    /// Key of its module.
+    pub module: String,
+    /// The message that it is for: it never changes.
+    pub service_id: Uuid,
+    pub contract_version: String,
+    pub method: String,
+    /// One more each time that it is saved.
+    pub version: i32,
+    #[sqlx(json)]
+    pub steps: Vec<Step>,
+}
+
+/// With what people know of its service.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct TransactionShown {
+    #[serde(flatten)]
+    transaction: Transaction,
+    /// Name of the service. None if it is no longer there.
+    service: Option<String>,
+    /// The service still exposes this method.
+    exposed: bool,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct TransactionInput {
+    pub service_id: Uuid,
+    pub contract_version: String,
+    pub method: String,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct TransactionUpdate {
+    /// The one that was read.
+    pub version: i32,
+    pub steps: Vec<Step>,
+}
+
+fn with_service(transaction: Transaction, services: &[Methods]) -> TransactionShown {
+    let mut services = services.iter();
+    let service = services.find(|service| service.id == transaction.service_id);
+    TransactionShown {
+        exposed: service.is_some_and(|one| one.exposed.contains(&transaction.method)),
+        service: service.map(|one| one.name.clone()),
+        transaction,
+    }
+}
+
+pub async fn all(tx: &mut TenantTx) -> Result<Vec<TransactionShown>> {
+    let sql = format!("SELECT {COLUMNS} FROM transactions.transactions WHERE {SHOWN} ORDER BY id");
+    let all: Vec<Transaction> = sqlx::query_as(AssertSqlSafe(sql))
+        .fetch_all(tx.conn())
+        .await?;
+    let services = crm_webhooks::methods(tx).await?;
+    let all = all.into_iter().map(|one| with_service(one, &services));
+    Ok(all.collect())
+}
+
+/// The same, even in archived modules.
+async fn every(tx: &mut TenantTx) -> Result<Vec<Transaction>> {
+    let sql = format!("SELECT {COLUMNS} FROM transactions.transactions ORDER BY id");
+    let all = sqlx::query_as(AssertSqlSafe(sql));
+    Ok(all.fetch_all(tx.conn()).await?)
+}
+
+/// What is done with such a message, if anything is.
+pub async fn of_method(
+    tx: &mut TenantTx,
+    service: Uuid,
+    version: &str,
+    method: &str,
+) -> Result<Option<Transaction>> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM transactions.transactions
+         WHERE service_id = $1 AND contract_version = $2 AND method = $3 AND {SHOWN}"
+    );
+    let found = sqlx::query_as(AssertSqlSafe(sql))
+        .bind(service)
+        .bind(version)
+        .bind(method);
+    Ok(found.fetch_optional(tx.conn()).await?)
+}
+
+/// Whether it is still as it was read. It then stays so until the end of the transaction.
+pub async fn is_same(tx: &mut TenantTx, read: &Transaction) -> Result<bool> {
+    let version: Option<i32> =
+        sqlx::query_scalar("SELECT version FROM transactions.transactions WHERE id = $1 FOR SHARE")
+            .bind(read.id)
+            .fetch_optional(tx.conn())
+            .await?;
+    Ok(version == Some(read.version))
+}
+
+async fn find(tx: &mut TenantTx, module: &str, id: Uuid) -> Result<Transaction> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM transactions.transactions
+         WHERE module = $1 AND id = $2 AND {SHOWN} FOR UPDATE"
+    );
+    let found = sqlx::query_as(AssertSqlSafe(sql)).bind(module).bind(id);
+    let found = found.fetch_optional(tx.conn()).await?;
+    found.ok_or(Error::NotFound)
+}
+
+pub async fn create(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    module: String,
+    input: TransactionInput,
+) -> Result<TransactionShown> {
+    // Neither the method nor the tables go away meanwhile.
+    uses::lock(tx).await?;
+    crm_schemas::check_module(tx, &module).await?;
+    let TransactionInput {
+        service_id,
+        contract_version,
+        method,
+        steps,
+    } = input;
+    let services = crm_webhooks::methods(tx).await?;
+    let mut of_service = services.iter().filter(|service| service.id == service_id);
+    let is_exposed = of_service.any(|service| service.exposed.contains(&method));
+    if !is_exposed || contract_version != crm_webhooks::VERSION {
+        return Err(Error::invalid(Reason::TransactionMethod).on("method"));
+    }
+    let taken: Option<String> = sqlx::query_scalar(
+        "SELECT module FROM transactions.transactions
+         WHERE service_id = $1 AND contract_version = $2 AND method = $3",
+    )
+    .bind(service_id)
+    .bind(&contract_version)
+    .bind(&method)
+    .fetch_optional(tx.conn())
+    .await?;
+    if let Some(taken) = taken {
+        let module = crm_schemas::module_names(tx).await?.remove(&taken);
+        return Err(Error::conflict(Reason::TransactionExists { module }).on("method"));
+    }
+    let steps = checked(tx, tables, &module, steps).await?;
+    let created: Transaction = sqlx::query_as(AssertSqlSafe(format!(
+        "INSERT INTO transactions.transactions ({COLUMNS})
+         VALUES ($1, $2, $3, $4, $5, 1, $6) RETURNING {COLUMNS}"
+    )))
+    .bind(Uuid::now_v7())
+    .bind(module)
+    .bind(service_id)
+    .bind(contract_version)
+    .bind(method)
+    .bind(Json(steps))
+    .fetch_one(tx.conn())
+    .await?;
+    events::record(tx, TRANSACTION_CREATED, created.id).await?;
+    Ok(with_service(created, &services))
+}
+
+/// Nothing if it is the same.
+pub async fn update(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    (module, id): (&str, Uuid),
+    input: TransactionUpdate,
+) -> Result<TransactionShown> {
+    uses::lock(tx).await?;
+    let before = find(tx, module, id).await?;
+    if before.version != input.version {
+        let last = events::history(tx, id, None, 1).await?;
+        let by = last.into_iter().next().and_then(|event| event.actor_name);
+        return Err(Error::conflict(Reason::TransactionChanged { by }));
+    }
+    let steps = checked(tx, tables, module, input.steps).await?;
+    let services = crm_webhooks::methods(tx).await?;
+    if steps == before.steps {
+        return Ok(with_service(before, &services));
+    }
+    let saved: Transaction = sqlx::query_as(AssertSqlSafe(format!(
+        "UPDATE transactions.transactions SET steps = $2, version = version + 1
+         WHERE id = $1 RETURNING {COLUMNS}"
+    )))
+    .bind(id)
+    .bind(Json(steps))
+    .fetch_one(tx.conn())
+    .await?;
+    events::record(tx, TRANSACTION_UPDATED, id).await?;
+    Ok(with_service(saved, &services))
+}
+
+/// The messages that came stay in the journal.
+pub async fn delete(tx: &mut TenantTx, module: &str, id: Uuid) -> Result<()> {
+    let found = find(tx, module, id).await?;
+    sqlx::query("DELETE FROM transactions.transactions WHERE id = $1")
+        .bind(found.id)
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, TRANSACTION_DELETED, found.id).await
+}
+
+/// A table that a step can write in.
+struct Writable {
+    table: &'static Table,
+    /// Name in the schemas of the object that it is linked to, and what people call it.
+    object: Option<(String, Labels)>,
+}
+
+/// Those of a module of the tenant. Never one of the program: accounts and contacts have
+/// rules of their own.
+async fn writable(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    module: &str,
+) -> Result<Vec<Writable>> {
+    let objects = crm_schemas::own_objects(tx).await?;
+    let linked = crm_schemas::linked_tables(tx, tables).await?;
+    let objects: Vec<_> = objects.into_iter().map(|own| (own, &own.table)).collect();
+    let linked = linked.into_iter().filter(|own| own.part.module == module);
+    let linked = linked.map(|own| {
+        // The names of the program are in the code.
+        let known = tables.iter().chain(objects.iter().map(|(_, table)| *table));
+        let mut known = known.filter(|table| table.name == own.table.object);
+        let object = known
+            .next()
+            .map(|object| (object.target.to_owned(), object.one.into()));
+        Writable {
+            table: &own.table,
+            object: Some(object.unwrap_or_default()),
+        }
+    });
+    let linked: Vec<_> = linked.collect();
+    let own = objects
+        .into_iter()
+        .filter(|(own, _)| own.object.module == module);
+    let own = own.map(|(_, table)| Writable {
+        table,
+        object: None,
+    });
+    Ok(own.chain(linked).collect())
+}
+
+/// The steps as they are saved: each one can be done. Their scripts are checked before.
+pub async fn checked(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    module: &str,
+    mut steps: Vec<Step>,
+) -> Result<Vec<Step>> {
+    if steps.is_empty() {
+        return Err(Error::invalid(Reason::TransactionWithoutStep).on("steps"));
+    }
+    if steps.len() > MAX_STEPS {
+        let max = MAX_STEPS;
+        return Err(Error::invalid(Reason::TransactionTooLong { max }).on("steps"));
+    }
+    let writable = writable(tx, tables, module).await?;
+    for rank in 0..steps.len() {
+        let (before, after) = steps.split_at_mut(rank);
+        let Some(step) = after.first_mut() else {
+            break;
+        };
+        let at = |what: &str| format!("steps[{rank}].{what}");
+        let mut found = writable.iter();
+        let Some(found) = found.find(|one| one.table.target == step.table) else {
+            return Err(Error::invalid(Reason::TransactionTable).on(at("table")));
+        };
+        if let Some((parent, object)) = &found.object
+            && !before.iter().any(|before| before.table == *parent)
+        {
+            let object = object.clone();
+            return Err(Error::invalid(Reason::TransactionParent { object }).on(at("table")));
+        }
+        check_key(tx, found.table, step)
+            .await
+            .map_err(|error| error.on(at("key")))?;
+    }
+    Ok(steps)
+}
+
+async fn check_key(tx: &mut TenantTx, table: &'static Table, step: &mut Step) -> Result<()> {
+    if step.action == Action::Add {
+        step.key.clear();
+        return Ok(());
+    }
+    if step.key.is_empty() {
+        return Err(Error::invalid(Common::Required));
+    }
+    let definition = table.definition(tx).await?;
+    let mut known = BTreeSet::new();
+    step.key.retain(|key| known.insert(key.clone()));
+    let is_known = |key: &String| {
+        let own = key == NAME && table.owner.is_none();
+        let fields = definition.iter().flat_map(Definition::active_fields);
+        let mut fields = fields.filter(|field| Definition::is_key(field));
+        own || fields.any(|field| field.key == *key)
+    };
+    match step.key.iter().all(is_known) {
+        true => Ok(()),
+        false => Err(Error::invalid(Reason::TransactionKey)),
+    }
+}
+
+async fn usages(tx: &mut TenantTx, found: Vec<Transaction>) -> Result<Vec<Usage>> {
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
+    let services = crm_webhooks::methods(tx).await?;
+    let usage = |one: Transaction| {
+        let mut services = services.iter();
+        let service = services.find(|service| service.id == one.service_id);
+        let name = match service {
+            Some(service) => format!("{} · {}", one.method, service.name),
+            None => one.method,
+        };
+        Usage {
+            object: TRANSACTION,
+            id: one.id,
+            labels: crm_webhooks::in_every_language(&name),
+        }
+    };
+    Ok(found.into_iter().map(usage).collect())
+}
+
+/// Those that are for a service or one of its methods, or that write in a field.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    let Setting { kind, within, key } = *setting;
+    if !matches!(kind, SERVICE | METHOD | PROPERTY) {
+        return Ok(Vec::new());
+    }
+    let relies = |one: &Transaction| match kind {
+        SERVICE => one.service_id.to_string() == key,
+        METHOD => one.service_id.to_string() == within && one.method == key,
+        _ => {
+            let mut steps = one.steps.iter().filter(|step| step.table == within);
+            steps.any(|step| step.has_field(key))
+        }
+    };
+    let mut found = every(tx).await?;
+    found.retain(relies);
+    usages(tx, found).await
+}
+
+/// Those that lost a table that they write in.
+pub async fn unsound(tx: &mut TenantTx, tables: &'static [Table]) -> Result<Vec<Usage>> {
+    let sql = format!("SELECT {COLUMNS} FROM transactions.transactions WHERE {SHOWN} ORDER BY id");
+    let mut all: Vec<Transaction> = sqlx::query_as(AssertSqlSafe(sql))
+        .fetch_all(tx.conn())
+        .await?;
+    let modules: BTreeSet<String> = all.iter().map(|one| one.module.clone()).collect();
+    let mut known = BTreeSet::new();
+    for module in &modules {
+        let writable = writable(tx, tables, module).await?;
+        known.extend(writable.into_iter().map(|one| one.table.target));
+    }
+    all.retain(|one| {
+        !one.steps
+            .iter()
+            .all(|step| known.contains(step.table.as_str()))
+    });
+    usages(tx, all).await
+}
+
+/// Refuses settings where a transaction lacks its module, its method, or a table.
+pub fn check_settings(settings: &SettingsState) -> Result<()> {
+    let rows = settings.get(TRANSACTIONS).cloned().unwrap_or_default();
+    let all: Vec<Transaction> = serde_json::from_value(Value::Array(rows))?;
+    if all.is_empty() {
+        return Ok(());
+    }
+    let needs = crm_schemas::needs_in(settings)?;
+    let services = crm_webhooks::methods_in(settings)?;
+    let tables = crm_schemas::tables_in(settings);
+    let is_there = |module: &str, table: &str| {
+        let is = |one: &TableIn| one.module == module && one.name == table;
+        tables.iter().any(is)
+    };
+    for one in all {
+        if !needs.contains_key(&one.module) {
+            return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
+                name: crm_webhooks::in_every_language(&one.method),
+                needed: one.module,
+            }));
+        }
+        let mut of_service = services
+            .iter()
+            .filter(|service| service.id == one.service_id);
+        if !of_service.any(|service| service.exposed.contains(&one.method)) {
+            return Err(Error::conflict(Reason::TransactionMethod));
+        }
+        let mut steps = one.steps.iter();
+        if !steps.all(|step| is_there(&one.module, &step.table)) {
+            return Err(Error::conflict(Reason::TransactionTable));
+        }
+    }
+    Ok(())
+}
+
+/// Those of a module go away with it.
+pub fn take_away(state: &mut SettingsState, whole: &Whole) {
+    if let Some(rows) = state.get_mut(TRANSACTIONS) {
+        rows.retain(|row| {
+            !row["module"]
+                .as_str()
+                .is_some_and(|key| whole.is_module(key))
+        });
+    }
+}

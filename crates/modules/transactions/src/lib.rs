@@ -1,0 +1,117 @@
+//! What the modules of the tenant do with the messages that other programs send: they
+//! write them in their own tables, all or nothing.
+//!
+//! - A **transaction** is a setting of a module, for one method of a service. A method has
+//!   one at most: a message is then either done or not.
+//! - Its **steps** are done in order. Each one writes in a table of the module, an object
+//!   or a table linked to one, what its script gives: a record, or a list of them. The
+//!   script reads the message in `$.event`, and what each step before gave, with the id of
+//!   its record, in `$.step_1`, `$.step_2`…
+//! - The **key** of a step tells which record is meant. What a script does not give is
+//!   left as it is, and what it gives as `null` is emptied.
+//! - The rows of a linked table go to the record of the last step before on its object.
+//!
+//! Nothing waits for a script inside a transaction of the database: see [`playing`]. What
+//! is written goes the same way as on the screens: same norms, same lists, same events,
+//! same history.
+
+mod model;
+mod objects;
+mod playing;
+mod reason;
+mod routes;
+mod store;
+
+use axum::Router;
+use crm_kernel::events::{BoxFuture, Known, ObjectType, Processing, Received};
+use crm_kernel::structure::Block;
+use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::{Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole};
+use crm_schemas::Table;
+use uuid::Uuid;
+
+pub use reason::Reason;
+
+/// Kind of a transaction among the settings that rely on others.
+pub const TRANSACTION: &str = "transaction";
+
+const TRANSACTIONS: &str = "transactions.transactions";
+
+pub struct Transactions {
+    /// Those of the program that tenants can extend.
+    pub tables: &'static [Table],
+}
+
+impl Module for Transactions {
+    fn name(&self) -> &'static str {
+        "transactions"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["schemas", "webhooks", "records", "linked"]
+    }
+
+    fn migrations(&self) -> &'static [Migration] {
+        &[Migration {
+            version: 1,
+            sql: include_str!("../migrations/0001_transactions.sql"),
+        }]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
+    }
+
+    fn settings(&self) -> &'static [SettingsTable] {
+        const {
+            &[SettingsTable::new(TRANSACTIONS)
+                .named_by(&["service_id", "contract_version", "method"])
+                .in_modules(|all| crm_schemas::rows_told(all, TRANSACTIONS, "module"))]
+        }
+    }
+
+    fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
+        store::take_away(state, whole);
+    }
+
+    fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        store::check_settings(settings)
+    }
+
+    fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(store::unsound(tx, self.tables))
+    }
+
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(store::relying_on(tx, setting))
+    }
+
+    fn expects<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        service: Uuid,
+        message: &'a Known,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let Known { version, method } = message;
+            let found = store::of_method(tx, service, version, method).await?;
+            Ok(found.is_some())
+        })
+    }
+
+    fn receive_message<'a>(
+        &'a self,
+        db: &'a Db,
+        message: &'a Received,
+    ) -> BoxFuture<'a, Result<Processing>> {
+        Box::pin(playing::receive(db, self.tables, message))
+    }
+
+    fn routes(&self) -> Router<Db> {
+        routes::routes(self.tables)
+    }
+}

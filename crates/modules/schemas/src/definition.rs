@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use crm_kernel::{Error, Reason as Common, Result};
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 use uuid::Uuid;
 
 use crate::rules::{self, Budget, Norm, Rule, When};
@@ -176,6 +176,31 @@ impl Definition {
         Ok(result)
     }
 
+    /// Whether the values of a property can tell its record from the others.
+    pub fn is_key(field: &Field) -> bool {
+        field.archived_at.is_none() && !field.multiple && field.field_type != FieldType::Object
+    }
+
+    /// A value of such a property as the records have it once it is saved, in text: the
+    /// same one is always written the same way. `None` if it is empty.
+    pub fn key_value(&self, key: &str, value: &Value) -> Result<Option<String>> {
+        let path = format!("extended.{key}");
+        let mut fields = self.active_fields();
+        let field = fields.find(|field| field.key == key && Self::is_key(field));
+        let field = field.ok_or_else(|| unknown(&path))?;
+        let nothing = Map::new();
+        let mut checks = self.checks(&nothing);
+        let checked = match value {
+            Value::Null => None,
+            value => self.check_one(field, value, &path, &mut checks)?,
+        };
+        Ok(checked.map(|value| match value {
+            Value::String(text) => text,
+            Value::Number(number) => plain(&number),
+            value => value.to_string(),
+        }))
+    }
+
     /// Nothing is asked of the `current` values.
     fn checks<'a>(&self, current: &'a Map<String, Value>) -> Checks<'a> {
         let mut checks = Checks {
@@ -340,6 +365,15 @@ impl Definition {
     }
 }
 
+/// `1.0` and `1` are the same number, as for the database.
+fn plain(number: &Number) -> String {
+    match number.as_f64() {
+        Some(value) if !number.is_f64() || value.fract() != 0.0 => number.to_string(),
+        Some(value) => format!("{value:.0}"),
+        None => number.to_string(),
+    }
+}
+
 /// Whether a value would not be enough by itself.
 fn beyond(field: &Field) -> bool {
     matches!(field.field_type, FieldType::Object | FieldType::Link)
@@ -347,4 +381,23 @@ fn beyond(field: &Field) -> bool {
 
 fn unknown(path: &str) -> Error {
     Error::invalid(Reason::UnknownProperty).on(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_number_is_always_written_the_same_way() {
+        for (number, expected) in [
+            (json!(1), "1"),
+            (json!(1.0), "1"),
+            (json!(-2.50), "-2.5"),
+            (json!(9_007_199_254_740_993_u64), "9007199254740993"),
+        ] {
+            assert_eq!(plain(number.as_number().unwrap()), expected);
+        }
+    }
 }

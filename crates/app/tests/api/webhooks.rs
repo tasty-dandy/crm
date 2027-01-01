@@ -9,16 +9,13 @@ use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use crm_kernel::Db;
 use crm_kernel::auth::{Oidc, OidcConfig};
-use crm_kernel::culture::Names;
-use crm_kernel::events::BoxFuture;
-use crm_kernel::uses::{Setting, Usage};
-use crm_kernel::{Db, Migration, Module, Registry, TenantTx};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::batches::{norelia, open};
-use crate::common::{Client, app_with, db, db_of, secret_key};
+use crate::common::{Client, app_with, db, secret_key};
 use crate::modules::{hugo, refusal, why};
 use crate::objects::id;
 use crate::removal::ended_batch;
@@ -582,79 +579,4 @@ async fn a_batch_takes_them_to_the_production(pool: PgPool) {
         .await;
     assert_eq!(there["contract"], made["contract"]);
     assert_eq!(there["personal"], json!({ CLIENT: ["email"] }));
-}
-
-/// What receives the messages, as the transactions will.
-struct Transactions;
-
-impl Module for Transactions {
-    fn name(&self) -> &'static str {
-        "transactions"
-    }
-    fn dependencies(&self) -> &'static [&'static str] {
-        &["webhooks"]
-    }
-    fn migrations(&self) -> &'static [Migration] {
-        &[]
-    }
-    fn routes(&self) -> Router<Db> {
-        Router::new()
-    }
-    fn uses<'a>(
-        &'a self,
-        tx: &'a mut TenantTx,
-        setting: &'a Setting<'a>,
-    ) -> BoxFuture<'a, crm_kernel::Result<Vec<Usage>>> {
-        Box::pin(async move {
-            if setting.kind != crm_webhooks::SERVICE {
-                return Ok(Vec::new());
-            }
-            // Only the one of this name.
-            let query =
-                "SELECT id FROM webhooks.services WHERE id::text = $1 AND name = 'Boutique'";
-            let found: Option<uuid::Uuid> = sqlx::query_scalar(query)
-                .bind(setting.key)
-                .fetch_optional(tx.conn())
-                .await?;
-            let names = Names::new(
-                "Commandes reçues",
-                "Orders",
-                "Pedidos",
-                "Aufträge",
-                "Ordini",
-            );
-            Ok(found
-                .map(|id| Usage {
-                    object: "widget",
-                    id,
-                    labels: names.into(),
-                })
-                .into_iter()
-                .collect())
-        })
-    }
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_service_that_something_uses_stays(pool: PgPool) {
-    let mut modules = crm_app::modules();
-    modules.push(Box::new(Transactions));
-    let db = db_of(&pool, &Registry::new(modules).unwrap()).await;
-    let (_, _, recette) = ready(&db).await;
-    let site = Site::start().await;
-    let used = from(&recette, &site, "Boutique", &["commande.creee"]).await;
-    let used = recette.ok("POST", SERVICES, used).await;
-    let free = from(&recette, &site, "Atelier", &[]).await;
-    let free = recette.ok("POST", SERVICES, free).await;
-
-    let path = format!("{SERVICES}/{}", id(&used));
-    let answer = recette.send("DELETE", &path, Value::Null).await;
-    assert_eq!(why(&answer), refusal(409, "-", "webhook_service_used"));
-    let by = &answer.1["error"]["used_by"];
-    assert_eq!(by.as_array().unwrap().len(), 1);
-    assert_eq!(by[0]["labels"]["fr"], "Commandes reçues");
-    recette.ok("GET", &path, Value::Null).await;
-    let path = format!("{SERVICES}/{}", id(&free));
-    recette.ok("DELETE", &path, Value::Null).await;
-    assert_eq!(recette.status("GET", &path, Value::Null).await, 404);
 }
