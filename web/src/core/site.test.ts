@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { aroundSlug, placeOf, tenantOrigin } from "./site.ts";
 
-const site = { id: "1", host: "yoops.org", general: "https://crm.yoops.org" };
+const site = { id: "1", host: "yoops.org", general: "https://crm.yoops.org", sends_emails: false };
 const at = (origin: string) => placeOf(site, new URL(origin)).slug;
 
 test("the address tells the tenant", () => {

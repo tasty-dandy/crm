@@ -4,6 +4,7 @@ import { LockNote } from "../ui/controls.tsx";
 import { IconTile } from "../ui/tiles.tsx";
 import { PAGE as WEBHOOKS_PAGE } from "../modules/webhooks/queries.ts";
 import { COMPANY_CONNECTIONS_PAGE, MANAGE_CONNECTIONS } from "./apiAccess.ts";
+import { EMAILS_PAGE } from "./Emails.tsx";
 import { ENVIRONMENTS_PAGE } from "./environments.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -38,6 +39,8 @@ export function Settings() {
           <NavLink to={path("reglages/equipes")}>{t.teams.title}</NavLink>
           {/* A copy is entered with the services of its production. */}
           {!production && <NavLink to={path("reglages/connexion")}>{t.providers.title}</NavLink>}
+          {/* And it sends no e-mail. */}
+          {!production && <NavLink to={path(EMAILS_PAGE)}>{t.emails.companyTitle}</NavLink>}
           <NavLink to={path(WEBHOOKS_PAGE)}>{t.webhooks.title}</NavLink>
           <NavLink to={connections}>{t.connections.title}</NavLink>
           <NavLink to={path(ENVIRONMENTS_PAGE)}>{t.environments.title}</NavLink>

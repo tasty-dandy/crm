@@ -100,6 +100,8 @@ pub enum Reason {
     WrongCredentials,
     InvalidChallenge,
     InvalidInvitation,
+    /// Of a link to choose a new password.
+    InvalidPasswordLink,
     AlreadyJoined,
     AccountExists,
     /// This account only signs in with a provider.
@@ -153,6 +155,21 @@ pub enum Reason {
     SiteNameUsed {
         name: String,
         tenant: String,
+    },
+
+    /// `https`, with neither a password nor parameters inside.
+    InvalidAddress,
+    /// The CRM does not know its own address: the links of e-mails need it.
+    NoGeneralAddress,
+    /// Nothing sends the e-mails of the CRM.
+    NoMailer,
+    /// Not such as `#1b7a43`.
+    InvalidColor,
+    /// Neither a PNG nor a JPEG.
+    NotAPicture,
+    /// In bytes.
+    FileTooLarge {
+        max: usize,
     },
 
     /// Nothing can encrypt a password: the server started without its key.

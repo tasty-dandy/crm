@@ -115,7 +115,7 @@ pub(crate) async fn bring_up(
     let kept: bool = sqlx::query_scalar("SELECT kept FROM kernel.settings_lock")
         .fetch_one(former.conn())
         .await?;
-    // It was saved while its records waited.
+    // Its records may have been waiting when it was saved.
     sqlx::query(
         "UPDATE kernel.settings_lock SET update_id = NULL, locked = true, kept = kept OR $1",
     )

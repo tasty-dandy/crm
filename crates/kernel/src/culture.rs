@@ -1,8 +1,8 @@
 //! Cultures: a language and the customs of a country. Each tenant opens some
 //! of them, one being its reference; each member picks one of these.
 //!
-//! The server speaks no language: it gives reasons, and the names that tenants
-//! typed in each language. Screens put them into words.
+//! The server gives reasons, and the names that tenants typed in each language:
+//! screens put them into words. It only speaks itself in [e-mails](crate::emails).
 
 use std::collections::BTreeMap;
 
@@ -37,6 +37,13 @@ impl Language {
             Self::De => Names::new("allemand", "German", "alemán", "Deutsch", "tedesco"),
             Self::It => Names::new("italien", "Italian", "italiano", "Italienisch", "italiano"),
         }
+    }
+
+    /// The one of a code that was kept.
+    pub fn coded(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
     }
 
     pub fn code(self) -> &'static str {
@@ -144,6 +151,22 @@ pub struct Labels(BTreeMap<Language, String>);
 impl FromIterator<(Language, String)> for Labels {
     fn from_iter<I: IntoIterator<Item = (Language, String)>>(names: I) -> Self {
         Self(names.into_iter().collect())
+    }
+}
+
+impl Labels {
+    /// A name that nobody translates, such as that of a file.
+    pub fn in_every_language(name: &str) -> Self {
+        let all = [
+            Language::Fr,
+            Language::En,
+            Language::Es,
+            Language::De,
+            Language::It,
+        ];
+        all.map(|language| (language, name.to_owned()))
+            .into_iter()
+            .collect()
     }
 }
 

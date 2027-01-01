@@ -13,6 +13,17 @@ const core: Texts["core"] = {
   password: "Password",
   wrongPassword: "E-mail o password errata. Dopo 10 tentativi l'accesso è bloccato per 15 minuti.",
   lostPassword: "Password dimenticata? Contatti l'assistenza del CRM.",
+  forgottenPassword: "Password dimenticata?",
+  forgottenTitle: "Password dimenticata",
+  forgottenIntro: "Riceva un link per sceglierne un'altra.",
+  sendMeLink: "Ricevere un link",
+  linkMaySent: (email) => `Se esiste un accesso per ${email}, è appena partita un'e-mail. Il link serve una volta, per 1 ora.`,
+  nothingReceived: "Non ha ricevuto nulla? Guardi nella posta indesiderata, o chieda un altro link tra qualche minuto.",
+  newPasswordTitle: "Nuova password",
+  newPasswordFor: (email) => `Per ${email}`,
+  closesSessions: "Tutte le Sue sessioni aperte saranno chiuse, su tutti i Suoi dispositivi.",
+  saveAndSignIn: "Salvare e accedere",
+  sendMeNewLink: "Ricevere un nuovo link",
   otherServices:
     "Usa Google, Microsoft o un altro servizio? Scriva la Sua e-mail oppure apra l'indirizzo della Sua società.",
   unknownAddress: "Indirizzo sconosciuto",
@@ -50,7 +61,7 @@ const core: Texts["core"] = {
   signUps: "Registrazioni",
   validateEmails: "Convalidare gli indirizzi e-mail",
   validateEmailsLocked:
-    "Non ancora disponibile: il CRM non invia e-mail. Nel frattempo chi si registra entra senza che il suo indirizzo sia verificato.",
+    "Non ancora disponibile. Nel frattempo chi si registra entra senza che il suo indirizzo sia verificato.",
 
   invitation: "Invito",
   invitationIntro: "Raggiunga il Suo team nel CRM.",

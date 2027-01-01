@@ -34,5 +34,19 @@ const members: Texts["members"] = {
   linkHelp: "Er gilt einmal, 7 Tage lang. Nach dieser Seite wird er nicht mehr angezeigt: Wenn Sie ihn verlieren, widerrufen Sie die Einladung und beginnen Sie neu.",
   copy: "Link kopieren",
   copied: "Link kopiert.",
+
+  /** When the CRM sends it. */
+  sent: (until) => `Einladung gesendet, gültig bis ${until}`,
+  sending: "Wird gesendet…",
+  notSent: "Die E-Mail wurde nicht gesendet.",
+  retrying: "Das CRM versucht es eine Stunde lang von selbst erneut.",
+  resend: "Erneut senden",
+  resendLabel: (email) => `Einladung erneut an ${email} senden`,
+  byHand: "Link selbst weitergeben",
+  byHandLabel: (email) => `Link selbst an ${email} weitergeben`,
+  renewHelp: "Erneutes Senden erstellt einen neuen Link. Der alte gilt nicht mehr.",
+  sentHelp: "Das CRM sendet ihr den Einladungslink, 7 Tage gültig.",
+  send: "Einladung senden",
+  emailLanguage: "Sprache der E-Mail",
 };
 export default members;

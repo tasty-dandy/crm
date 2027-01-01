@@ -266,6 +266,8 @@ mod tests {
         let gone = |now: Value| {
             let mut gone = Vec::new();
             missing(&published, Some(&now), "", &mut gone);
+            // The order of the keys depends on how the program is built.
+            gone.sort();
             gone
         };
         let more = json!({

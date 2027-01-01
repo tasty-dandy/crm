@@ -179,6 +179,12 @@ impl Oidc {
         })
     }
 
+    /// Where the links of e-mails lead. `None` if nobody told the server.
+    pub(crate) fn general_origin(&self) -> Option<String> {
+        let service = self.service.as_ref()?;
+        Some(service.public_url.origin().ascii_serialization())
+    }
+
     pub(super) fn service(&self) -> Result<&Service> {
         self.service
             .as_ref()

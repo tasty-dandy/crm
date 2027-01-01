@@ -1,13 +1,13 @@
 /** What a message of a contract is made of, as the screen tells it, and what is about people in it. */
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
-import type { WebhookField } from "../../api/types/WebhookField.ts";
-import type { WebhookModel } from "../../api/types/WebhookModel.ts";
-import type { WebhookShape } from "../../api/types/WebhookShape.ts";
+import type { ContractField } from "../../api/types/ContractField.ts";
+import type { ContractModel } from "../../api/types/ContractModel.ts";
+import type { ContractShape } from "../../api/types/ContractShape.ts";
 import { t } from "../../i18n/index.ts";
 
 /** Where a model is in a message. */
 export interface Section {
-  model: WebhookModel;
+  model: ContractModel;
   /** `lignes[ ]`. Empty at the top. */
   path: string;
   /** In a list, whose lines all look like this. */
@@ -24,13 +24,13 @@ export interface Section {
 export interface Row {
   /** `client.nom` */
   path: string;
-  field: WebhookField;
+  field: ContractField;
   required: boolean;
   /** Keys of its models, when they are told elsewhere. */
   same: string[];
 }
 
-const inside = (path: string, { wraps }: WebhookShape) =>
+const inside = (path: string, { wraps }: ContractShape) =>
   path + wraps.map((wrap) => (wrap === "list" ? "[ ]" : "{ }")).join("");
 
 /**
@@ -39,11 +39,15 @@ const inside = (path: string, { wraps }: WebhookShape) =>
  */
 export function sectionsOf(contract: WebhookContract, method: string): Section[] {
   const body = contract.methods.find((one) => one.name === method)?.body;
-  if (!body) return [];
-  const models = new Map(contract.models.map((model) => [model.key, model]));
+  return body ? sectionsIn(contract.models, body) : [];
+}
+
+/** The same for a single value, whatever it is in. `models`: those that it leads to. */
+export function sectionsIn(all: ContractModel[], body: ContractShape): Section[] {
+  const models = new Map(all.map((model) => [model.key, model]));
   const met = new Set<string>();
   const sections: Section[] = [];
-  type Held = Pick<Section, "path" | "required"> & { shape: WebhookShape; requires: string[] };
+  type Held = Pick<Section, "path" | "required"> & { shape: ContractShape; requires: string[] };
   type Waiting = Omit<Section, "rows" | "also"> & { requires: string[] };
   /** Those of this shape that are not told yet. */
   const meet = ({ path, shape, required, requires }: Held): Waiting[] =>
@@ -148,7 +152,7 @@ export const sameMarks = (one: Marks, other: Marks) => {
 };
 
 /** « date et heure », « texte ou nombre (liste) ». */
-export function typeOf({ kinds, format, wraps, nullable }: WebhookShape): string {
+export function typeOf({ kinds, format, wraps, nullable }: ContractShape): string {
   const texts = t.webhooks;
   const formats: Partial<Record<string, string>> = texts.formats;
   const names = kinds.map((kind) => (kind === "text" && format && formats[format]) || texts.kinds[kind]);

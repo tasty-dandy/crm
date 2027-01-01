@@ -371,7 +371,7 @@ async fn usages(tx: &mut TenantTx, found: Vec<Transaction>) -> Result<Vec<Usage>
         Usage {
             object: TRANSACTION,
             id: one.id,
-            labels: crm_webhooks::in_every_language(&name),
+            labels: Labels::in_every_language(&name),
         }
     };
     Ok(found.into_iter().map(usage).collect())
@@ -433,7 +433,7 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
     for one in all {
         if !needs.contains_key(&one.module) {
             return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
-                name: crm_webhooks::in_every_language(&one.method),
+                name: Labels::in_every_language(&one.method),
                 needed: one.module,
             }));
         }

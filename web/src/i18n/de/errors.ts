@@ -154,6 +154,13 @@ export const reasons: ReasonTexts = {
   wrong_credentials: "E-Mail oder Passwort falsch.",
   invalid_challenge: "Die Anmeldung wurde nicht abgeschlossen. Beginnen Sie von vorn.",
   invalid_invitation: "Diese Einladung ist nicht mehr gültig.",
+  invalid_password_link: "Dieser Link funktioniert nicht mehr. Er galt 1 Stunde und nur einmal.",
+  invalid_address: "Erwartet wird eine vollständige Adresse, die mit https:// beginnt, ohne Passwort und Parameter.",
+  no_general_address: "Das CRM kennt seine eigene Adresse nicht: Es kann keinen Link senden.",
+  no_mailer: "Das CRM sendet zurzeit keine E-Mails.",
+  invalid_color: "Erwartet wird eine Farbe, zum Beispiel #1b7a43.",
+  not_a_picture: "Erwartet wird ein PNG- oder JPEG-Bild.",
+  file_too_large: ({ max }) => `Dieses Bild ist zu groß: höchstens ${max / 1000} KB.`,
   already_joined: "Sie haben bereits Zugriff auf dieses Unternehmen. Melden Sie sich an.",
   account_exists: "Mit dieser E-Mail gibt es bereits einen Zugang. Geben Sie dessen Passwort ein.",
   no_password: "Mit dieser E-Mail meldet man sich ohne Passwort an. Bitten Sie den Support des CRM um eines und öffnen Sie dann diesen Link erneut.",
@@ -611,6 +618,20 @@ export const reasons: ReasonTexts = {
       ? "Das ist kein OpenAPI-Vertrag. Nötig ist ein OpenAPI-3.1-Vertrag."
       : `Dieser Vertrag hat die Version ${found}. Nötig ist ein OpenAPI-3.1-Vertrag.`,
   contract_without_webhook: "Dieser Vertrag beschreibt keinen Webhook.",
+  calls_version: ({ found }) =>
+    found === null
+      ? "Das ist kein OpenAPI-Vertrag. Nötig ist ein OpenAPI-3.0- oder 3.1-Vertrag."
+      : `Dieser Vertrag hat die Version ${found}. Nötig ist ein OpenAPI-3.0- oder 3.1-Vertrag.`,
+  contract_without_method: "Das ist kein brauchbarer OpenAPI-Vertrag: Er beschreibt keine Methode zum Aufrufen.",
+  contract_without_site: "Dieser Vertrag nennt keine Website, die das CRM aufrufen kann. Nötig ist eine vollständige Adresse mit https.",
+  script_object_unknown: ({ object }) => `Das Skript liest einen Datensatz des Objekts „${object}“, das es nicht gibt.`,
+  script_object_out_of_reach: ({ object, module }) =>
+    `Das Skript liest einen Datensatz des Objekts „${object}“, aber dieses Modul hat ${module === "base" ? "das Basismodul" : `das mit dem Schlüssel „${module}“`} unter „Benötigt“ nicht angehakt.`,
+  category_exists: ({ name }) => `Es gibt bereits eine Kategorie namens „${name}“.`,
+  unknown_category: "Diese Kategorie gibt es nicht mehr. Wählen Sie eine andere.",
+  external_contract_name_taken: "Ein Vertrag mit diesem Namen ist bereits in diesem Modul.",
+  external_contract_changed: "Jemand hat diesen Vertrag inzwischen gespeichert.",
+  site_unknown: "Wählen Sie eine der Websites des Vertrags.",
   contract_part_missing: ({ part }) => `Dieser Vertrag verweist auf einen Teil, der nicht zu finden ist: ${part}.`,
   contract_too_scattered: ({ max }) => `Dieser Vertrag verweist auf zu viele Dateien: höchstens ${number(max)}.`,
   unknown_contract: "Dieser Vertrag ist nicht mehr in „Eingehende Verträge“.",

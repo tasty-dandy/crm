@@ -24,7 +24,7 @@ export function WithSite({ children }: { children: ReactNode }) {
     () =>
       site && {
         ...placeOf(site, window.location),
-        update: (host: string | null) => setSite({ ...site, host }),
+        update: (change: Partial<Site>) => setSite({ ...site, ...change }),
       },
     [site],
   );

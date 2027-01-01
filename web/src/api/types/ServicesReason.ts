@@ -13,4 +13,8 @@ by: string,
 /**
  * Key of the one that it lacks.
  */
-module: string, } | { "reason": "unknown_fill_target" } | { "reason": "field_filled_twice" };
+module: string, } | { "reason": "script_object_unknown", object: string, } | { "reason": "script_object_out_of_reach", object: string, 
+/**
+ * Key of the one that it lacks.
+ */
+module: string, } | { "reason": "category_exists", name: string, } | { "reason": "unknown_category" } | { "reason": "external_contract_name_taken" } | { "reason": "external_contract_changed" } | { "reason": "site_unknown" } | { "reason": "unknown_fill_target" } | { "reason": "field_filled_twice" };

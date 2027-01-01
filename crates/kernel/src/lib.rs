@@ -9,6 +9,7 @@ mod connections;
 pub mod countries;
 pub mod culture;
 pub mod db;
+pub mod emails;
 mod environments;
 mod error;
 pub mod events;

@@ -67,6 +67,7 @@ async fn a_refusal_says_where_and_whose_it_is() {
     assert_eq!(runner.check(Uuid::nil(), "{ \"a\": $.b }").await, Ok(()));
     let path = vec!["b".to_owned(), "c".to_owned()];
     let reads = Reads {
+        records: Vec::new(),
         paths: vec![path.clone()],
         unknown: false,
         changes: true,
@@ -182,8 +183,8 @@ fn start(script: &str, data: &str) -> std::process::Child {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    // To be run, and not only read.
-    let mut request = vec![b'='];
+    // To be run, and not only read, without any record.
+    let mut request = vec![b'=', 0];
     request.extend_from_slice(&(script.len() as u32).to_le_bytes());
     request.extend_from_slice(&(data.len() as u32).to_le_bytes());
     request.extend_from_slice(script.as_bytes());

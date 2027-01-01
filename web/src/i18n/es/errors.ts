@@ -154,6 +154,13 @@ export const reasons: ReasonTexts = {
   wrong_credentials: "Correo o contraseña incorrectos.",
   invalid_challenge: "No se ha completado el inicio de sesión. Vuelva a empezar.",
   invalid_invitation: "Esta invitación ya no es válida.",
+  invalid_password_link: "Este enlace ya no sirve. Duraba 1 hora y solo servía una vez.",
+  invalid_address: "Se espera una dirección completa, que empiece por https://, sin contraseña ni parámetros.",
+  no_general_address: "El CRM no conoce su propia dirección: no puede enviar un enlace.",
+  no_mailer: "El CRM no envía correos por el momento.",
+  invalid_color: "Se espera un color, como #1b7a43.",
+  not_a_picture: "Se espera una imagen PNG o JPEG.",
+  file_too_large: ({ max }) => `Esta imagen pesa demasiado: ${max / 1000} KB como máximo.`,
   already_joined: "Ya tiene acceso a esta empresa. Inicie sesión.",
   account_exists: "Alguien ya usa este correo. Introduzca su contraseña.",
   no_password: "Este correo inicia sesión sin contraseña. Pida una al soporte del CRM y vuelva a abrir este enlace.",
@@ -608,6 +615,20 @@ export const reasons: ReasonTexts = {
       ? "Esto no es un contrato OpenAPI. Hace falta un contrato OpenAPI 3.1."
       : `Este contrato está en versión ${found}. Hace falta un contrato OpenAPI 3.1.`,
   contract_without_webhook: "Este contrato no describe ningún webhook.",
+  calls_version: ({ found }) =>
+    found === null
+      ? "Esto no es un contrato OpenAPI. Hace falta un contrato OpenAPI 3.0 o 3.1."
+      : `Este contrato está en versión ${found}. Hace falta un contrato OpenAPI 3.0 o 3.1.`,
+  contract_without_method: "Este no es un contrato OpenAPI utilizable: no describe ningún método que llamar.",
+  contract_without_site: "Este contrato no nombra ningún sitio que el CRM pueda llamar. Hace falta una dirección completa, en https.",
+  script_object_unknown: ({ object }) => `El script lee una ficha del objeto «${object}», que no existe.`,
+  script_object_out_of_reach: ({ object, module }) =>
+    `El script lee una ficha del objeto «${object}», pero este módulo no ha marcado ${module === "base" ? "el módulo de base" : `el de clave «${module}»`} en «Necesita».`,
+  category_exists: ({ name }) => `Ya hay una categoría llamada «${name}».`,
+  unknown_category: "Esta categoría ya no existe. Elija otra.",
+  external_contract_name_taken: "Ya hay un contrato con este nombre en este módulo.",
+  external_contract_changed: "Alguien ha guardado este contrato mientras tanto.",
+  site_unknown: "Elija uno de los sitios del contrato.",
   contract_part_missing: ({ part }) => `Este contrato remite a una parte que no se encuentra: ${part}.`,
   contract_too_scattered: ({ max }) => `Este contrato remite a demasiados archivos: ${number(max)} como máximo.`,
   unknown_contract: "Este contrato ya no está en «Contratos entrantes».",

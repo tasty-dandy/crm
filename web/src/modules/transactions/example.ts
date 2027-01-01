@@ -1,6 +1,6 @@
 /** A message to try a transaction with, made from what its contract says. */
 import type { WebhookExposed } from "../../api/types/WebhookExposed.ts";
-import type { WebhookShape } from "../../api/types/WebhookShape.ts";
+import type { ContractShape } from "../../api/types/ContractShape.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { MESSAGE_FIELDS } from "../../api/types/catalogue.ts";
 
@@ -22,12 +22,12 @@ export function exampleOf(service: Pick<WebhookExposed, "contract" | "method_fie
   const { contract, method_field } = service;
   const models = new Map(contract.models.map((model) => [model.key, model]));
   let left = MOST;
-  const valueOf = (key: string, shape: WebhookShape, above: string[]): JsonValue => {
+  const valueOf = (key: string, shape: ContractShape, above: string[]): JsonValue => {
     let value = simple(key, shape, above);
     for (const wrap of [...shape.wraps].reverse()) value = wrap === "list" ? [value] : { [key]: value };
     return value;
   };
-  const simple = (key: string, { kinds, format, example, models: keys }: WebhookShape, above: string[]) => {
+  const simple = (key: string, { kinds, format, example, models: keys }: ContractShape, above: string[]) => {
     if (example !== undefined) return example;
     switch (kinds[0]) {
       case "object":
