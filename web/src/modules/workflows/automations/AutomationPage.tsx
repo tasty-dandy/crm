@@ -447,7 +447,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         code: true,
         required: !automation,
         readOnly: readOnly || automation !== null,
-        ...(!automation && { help: t.workflows.keyHelp }),
+        ...(!automation && { help: t.objects.keyHelp }),
       },
       {
         key: "object",

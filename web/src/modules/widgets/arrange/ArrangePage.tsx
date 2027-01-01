@@ -58,7 +58,8 @@ import {
   undoesAlone,
   writtenIn,
 } from "./history.ts";
-import { LinkGrid, ListedGrid, namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
+import { LinkGrid, namesInside, SectionGrid, SuppliedGrid, TabGrid, WholeGrid } from "./grids.tsx";
+import { ListedGrid } from "./ListedGrid.tsx";
 import {
   type Arrangement,
   layoutPath,

@@ -34,6 +34,14 @@ const pages: Texts["pages"] = {
   listOf: (records) => `Die Liste „${records}“`,
   listHelp:
     "Einträge lassen sich dort suchen, sortieren, filtern und erstellen. Jeder sieht nur die, auf die er Zugriff hat.",
+  /** What a list on a page shows of each record. */
+  columns: "Spalten",
+  columnsHelp:
+    "„Name“ bleibt an erster Stelle: Er öffnet den Eintrag. „Alle“ zeigt auch später hinzugefügte Felder. Diese Auswahl gilt nur für diese Seite.",
+  whichColumns: "Anzeigen",
+  columnChoices: { all: "Alle", chosen: "Eine Auswahl" },
+  afterName: "Nach „Name“",
+  addColumn: "Spalte hinzufügen",
   titleHelp: "Ein Titel fasst im Menü andere Seiten unter sich zusammen. Er lässt sich nicht öffnen.",
   titleOf: (module) => `Menütitel, Modul „${module}“`,
   createdTitle:
