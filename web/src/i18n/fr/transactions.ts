@@ -38,7 +38,7 @@ export default {
   keyGone: "Ce champ n'existe plus",
   scriptOf: (rank: number) => `Script de l'étape ${number(rank)}`,
   scriptHelp: "Tapez $. pour voir ce que le script peut lire, et un guillemet pour voir les champs à remplir.",
-  absent: "Un champ absent du résultat reste tel quel. Un champ à null est vidé.",
+  absent: "Un champ absent du message reste tel quel. Un champ à null est vidé.",
   gives: "Rend l'ID de la fiche, créée ou retrouvée.",
   givesRows: (rank: number) => `Rattachée à l'ID de l'étape ${number(rank)}.`,
   parentMissing: "Ajoutez avant une étape qui enregistre la fiche à laquelle ces lignes appartiennent.",

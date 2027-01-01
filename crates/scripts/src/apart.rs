@@ -6,7 +6,7 @@ use std::thread;
 
 use rustix::process::{Resource, Rlimit, nice, setrlimit};
 
-use crate::{Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, reads, script};
+use crate::{Ask, Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, reads, script};
 
 /// Before its answer, one byte says what it is.
 pub const DONE: u8 = b'+';
@@ -15,15 +15,19 @@ pub const FAILED: u8 = b'-';
 /// The engine goes down into nested values: its own stack, whatever the machine.
 const STACK: usize = 32 * 1024 * 1024;
 
-/// What is asked: the size of the script, then of the data, then both. Without
-/// data, the script is only read: the answer is what it reads, as [`crate::Reads`].
-pub fn request(script: &str, data: Option<&str>) -> Vec<u8> {
-    let data_size = data.map_or(u32::MAX, |data| data.len() as u32);
-    let mut request = Vec::with_capacity(8 + script.len() + data.map_or(0, str::len));
+/// What is asked, then the size of the script, of the data, and both. What a script
+/// reads is told as [`crate::Reads`].
+pub fn request(ask: Ask, script: &str, data: &str) -> Vec<u8> {
+    let mut request = Vec::with_capacity(9 + script.len() + data.len());
+    request.push(match ask {
+        Ask::Reads => b'?',
+        Ask::Value => b'=',
+        Ask::Rows => b'[',
+    });
     request.extend_from_slice(&(script.len() as u32).to_le_bytes());
-    request.extend_from_slice(&data_size.to_le_bytes());
+    request.extend_from_slice(&(data.len() as u32).to_le_bytes());
     request.extend_from_slice(script.as_bytes());
-    request.extend_from_slice(data.unwrap_or_default().as_bytes());
+    request.extend_from_slice(data.as_bytes());
     request
 }
 
@@ -38,12 +42,12 @@ pub fn run_apart() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let mut input = io::stdin().lock();
-    let Ok((script, data)) = read(&mut input) else {
+    let Ok((ask, script, data)) = read(&mut input) else {
         return ExitCode::FAILURE;
     };
     let started = thread::Builder::new()
         .stack_size(STACK)
-        .spawn(move || std::process::exit(answer(&script, data.as_deref())));
+        .spawn(move || std::process::exit(answer(ask, &script, &data)));
     if started.is_err() {
         return ExitCode::FAILURE;
     }
@@ -73,21 +77,26 @@ fn give_up_rights() -> io::Result<()> {
     Ok(())
 }
 
-fn read(input: &mut impl Read) -> io::Result<(String, Option<String>)> {
+fn read(input: &mut impl Read) -> io::Result<(Ask, String, String)> {
+    let mut ask = [0];
+    input.read_exact(&mut ask)?;
+    let ask = match ask {
+        [b'?'] => Ask::Reads,
+        [b'='] => Ask::Value,
+        [b'['] => Ask::Rows,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
     let mut size = [0; 4];
     input.read_exact(&mut size)?;
     let script_size = u32::from_le_bytes(size) as usize;
     input.read_exact(&mut size)?;
-    let data_size = match u32::from_le_bytes(size) {
-        u32::MAX => None,
-        size => Some(size as usize),
-    };
-    if script_size > MAX_SCRIPT || data_size.is_some_and(|size| size > MAX_DATA) {
+    let data_size = u32::from_le_bytes(size) as usize;
+    if script_size > MAX_SCRIPT || data_size > MAX_DATA {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let script = read_text(input, script_size)?;
-    let data = (data_size.map(|size| read_text(input, size))).transpose()?;
-    Ok((script, data))
+    let data = read_text(input, data_size)?;
+    Ok((ask, script, data))
 }
 
 fn read_text(input: &mut impl Read, size: usize) -> io::Result<String> {
@@ -96,10 +105,10 @@ fn read_text(input: &mut impl Read, size: usize) -> io::Result<String> {
     String::from_utf8(text).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
-fn answer(text: &str, data: Option<&str>) -> i32 {
-    let result = match data {
-        Some(data) => script::run(text, data),
-        None => script::read(text)
+fn answer(ask: Ask, text: &str, data: &str) -> i32 {
+    let result = match ask {
+        Ask::Value | Ask::Rows => script::run(text, data, ask),
+        Ask::Reads => script::read(text)
             .map(|script| serde_json::to_string(&reads::of(script.ast())).unwrap_or_default()),
     };
     let (kind, content) = match result {
@@ -133,10 +142,17 @@ mod tests {
 
     #[test]
     fn what_is_asked_is_read_as_it_was() {
-        for (script, data) in [("$.é", Some("{}")), ("$", None), ("", Some(""))] {
-            let request = request(script, data);
-            let (read_script, read_data) = read(&mut request.as_slice()).unwrap();
-            assert_eq!((read_script.as_str(), read_data.as_deref()), (script, data));
+        for (ask, script, data) in [
+            (Ask::Rows, "$.é", "{}"),
+            (Ask::Reads, "$", ""),
+            (Ask::Value, "", ""),
+        ] {
+            let request = request(ask, script, data);
+            let (to_do, text, content) = read(&mut request.as_slice()).unwrap();
+            assert_eq!(
+                (to_do, text.as_str(), content.as_str()),
+                (ask, script, data)
+            );
         }
     }
 

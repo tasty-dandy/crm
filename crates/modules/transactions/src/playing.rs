@@ -329,7 +329,7 @@ async fn plan(
     let mut touched: Vec<Touched> = Vec::new();
     for (rank, step) in steps.iter().enumerate() {
         let data = format!("{input}}}");
-        let given = match db.scripts().run(tenant, &step.script, &data).await {
+        let given = match db.scripts().rows(tenant, &step.script, &data).await {
             Ok(result) => Given::read(&result).map_err(|failure| at(rank, None, failure))?,
             Err(failure) => {
                 let why = told(&failure).map_or(Halt::Later, Halt::Failed);

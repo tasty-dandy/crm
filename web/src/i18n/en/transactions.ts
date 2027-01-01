@@ -38,7 +38,7 @@ const transactions: Texts["transactions"] = {
   keyGone: "This field no longer exists",
   scriptOf: (rank) => `Script of step ${number(rank)}`,
   scriptHelp: "Type $. to see what the script can read, and a quotation mark to see the fields to fill in.",
-  absent: "A field that is not in the result stays as it is. A field set to null is emptied.",
+  absent: "A field that is not in the message stays as it is. A field set to null is emptied.",
   gives: "Gives the ID of the record, made or found.",
   givesRows: (rank) => `Attached to the ID of step ${number(rank)}.`,
   parentMissing: "Add before it a step that saves the record that these rows belong to.",

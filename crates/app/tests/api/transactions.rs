@@ -351,10 +351,71 @@ async fn what_a_script_does_not_give_stays_and_null_empties(pool: PgPool) {
     assert_eq!((&now["id"], &now["name"]), (&known["id"], &known["name"]));
     let expected = json!({ "number": "C-1", "note": "Urgent", "origin": "web" });
     assert_eq!(now["extended"], expected);
-    // What the message does not have is read as nothing.
+    // What the message does not have is not touched, and nothing is told.
     sales.done(&order("C-1", &[])).await;
+    assert_eq!(sales.orders().await, [now]);
+    // Null empties.
+    urgent["note"] = Value::Null;
+    sales.done(&urgent).await;
     let now = sales.orders().await.remove(0);
     assert_eq!(now["extended"], json!({ "number": "C-1", "origin": "web" }));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_message_that_lacks_a_field_erases_nothing(pool: PgPool) {
+    // In the rows of a list, from a variable, and what is computed.
+    let first = r#"{ "client:": $.event.client, "name": "Commande", "number": $.event.numero,
+        "note": client:$.nom, "day": $.event.date, "origin": $.event.origine ?? null }"#;
+    let steps = json!([
+        step(ORDER, "upsert", &["number"], first),
+        step(LINES, "upsert", &["article"], SECOND)
+    ]);
+    let sales = Sales::working(&pool, &steps).await;
+    let mut whole = order("C-1", &[("Lampe", 2.0), ("Vase", 3.0)]);
+    whole["client"] = json!({ "email": "claire.morvan@example.com", "nom": "Morvan" });
+    sales.done(&whole).await;
+    let made = sales.orders().await.remove(0);
+    let expected = json!({ "number": "C-1", "day": "2026-10-12", "origin": "web",
+        "note": "Morvan" });
+    assert_eq!(made["extended"], expected);
+
+    let lines = json!([{ "article": "Lampe" }, { "article": "Vase", "quantite": 4 }]);
+    let short = json!({ "_type": "commande.creee", "numero": "C-1",
+        "client": { "email": "claire.morvan@example.com" }, "lignes": lines });
+    sales.done(&short).await;
+    let now = sales.orders().await.remove(0);
+    let expected = json!({ "number": "C-1", "day": "2026-10-12", "note": "Morvan" });
+    assert_eq!(now["extended"], expected);
+    let left = articles(&sales.lines(&now).await);
+    assert_eq!(left, owned(&[("Lampe", 2.0), ("Vase", 4.0)]));
+
+    // A new one only has what is given.
+    let mut other = short.clone();
+    other["numero"] = json!("C-2");
+    other["lignes"] = json!([]);
+    sales.done(&other).await;
+    let orders = sales.orders().await;
+    let mut all = orders.iter();
+    let new = all.find(|one| one["extended"]["number"] == "C-2").unwrap();
+    assert_eq!(new["extended"], json!({ "number": "C-2" }));
+
+    // A key that is not there still finds nothing.
+    let mut lost = short;
+    lost["lignes"] = json!([{ "quantite": 1 }]);
+    let error = sales.stuck(&lost).await;
+    let why = json!({ "why": "key_empty", "field": "article" });
+    assert_eq!(error, failed(2, json!(1), &why));
+
+    // The trial says the same.
+    open(&sales.recette).await;
+    other["numero"] = json!("C-1");
+    other["date"] = Value::Null;
+    let input = trial(&sales.made, &steps, &other);
+    let tried = sales.recette.ok("POST", TRIAL, input).await;
+    let (before, after) = (&tried["rows"][0]["before"], &tried["rows"][0]["after"]);
+    assert_eq!(before["day"], "2026-10-12");
+    let expected = json!({ "name": "Commande", "number": "C-1", "note": "Morvan" });
+    assert_eq!(after, &expected, "{tried}");
 }
 
 #[sqlx::test(migrations = false)]

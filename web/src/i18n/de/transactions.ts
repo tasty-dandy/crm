@@ -38,7 +38,7 @@ const transactions: Texts["transactions"] = {
   keyGone: "Dieses Feld gibt es nicht mehr",
   scriptOf: (rank) => `Skript von Schritt ${number(rank)}`,
   scriptHelp: "Tippen Sie $. ein, um zu sehen, was das Skript lesen kann, und ein Anführungszeichen für die auszufüllenden Felder.",
-  absent: "Ein Feld, das im Ergebnis fehlt, bleibt, wie es ist. Ein Feld mit null wird geleert.",
+  absent: "Ein Feld, das in der Nachricht fehlt, bleibt, wie es ist. Ein Feld mit null wird geleert.",
   gives: "Gibt die ID des erstellten oder gefundenen Datensatzes zurück.",
   givesRows: (rank) => `Verknüpft mit der ID aus Schritt ${number(rank)}.`,
   parentMissing: "Fügen Sie davor einen Schritt hinzu, der den Datensatz speichert, zu dem diese Zeilen gehören.",

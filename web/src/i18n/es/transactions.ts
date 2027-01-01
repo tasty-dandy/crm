@@ -38,7 +38,7 @@ const transactions: Texts["transactions"] = {
   keyGone: "Este campo ya no existe",
   scriptOf: (rank) => `Script de la etapa ${number(rank)}`,
   scriptHelp: "Escriba $. para ver lo que el script puede leer, y unas comillas para ver los campos que rellenar.",
-  absent: "Un campo ausente del resultado queda como está. Un campo con null se vacía.",
+  absent: "Un campo ausente del mensaje queda como está. Un campo con null se vacía.",
   gives: "Devuelve el ID de la ficha, creada o encontrada.",
   givesRows: (rank) => `Vinculada al ID de la etapa ${number(rank)}.`,
   parentMissing: "Añada antes una etapa que guarde la ficha a la que pertenecen estas líneas.",

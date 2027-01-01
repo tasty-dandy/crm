@@ -182,7 +182,8 @@ fn start(script: &str, data: &str) -> std::process::Child {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let mut request = Vec::new();
+    // To be run, and not only read.
+    let mut request = vec![b'='];
     request.extend_from_slice(&(script.len() as u32).to_le_bytes());
     request.extend_from_slice(&(data.len() as u32).to_le_bytes());
     request.extend_from_slice(script.as_bytes());
