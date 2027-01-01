@@ -40,6 +40,7 @@ import { usePlace } from "./core/site.ts";
 import { TenantSettings } from "./core/TenantSettings.tsx";
 import { FirstPage, TenantShell, UnknownPage } from "./core/TenantShell.tsx";
 import { WithCulture } from "./core/WithCulture.tsx";
+import { RetentionPage } from "./modules/contacts/Retention.tsx";
 import { modules } from "./modules/index.ts";
 import { NewWebhookService, WebhookServicePage } from "./modules/webhooks/ServicePage.tsx";
 import { Webhooks } from "./modules/webhooks/Webhooks.tsx";
@@ -85,6 +86,7 @@ const tenantPages = {
         { path: "emails", element: <Emails /> },
         { path: "emails/apparence", element: <EmailLookPage /> },
         { path: "emails/:message/:language", element: <EmailPage /> },
+        { path: "donnees-personnelles", element: <RetentionPage /> },
         { path: "services-webhook", element: <Webhooks /> },
         { path: "services-webhook/nouveau", element: <NewWebhookService /> },
         { path: "services-webhook/:id", element: <WebhookServicePage /> },

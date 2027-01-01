@@ -61,7 +61,9 @@ pub(crate) use new_tenant::{address_of, is_being_made};
 pub(crate) use objects::{
     EMAIL_LOOK_UPDATED, EMAIL_TEXT_CREATED, EMAIL_TEXT_DELETED, EMAIL_TEXT_UPDATED,
 };
-pub(crate) use objects::{OBJECTS, ROLE_UPDATED, TENANT_CLOSED, TENANT_VERSION_CHANGED};
+pub(crate) use objects::{
+    OBJECTS, ROLE_UPDATED, TENANT_CLOSED, TENANT_RETENTION_CHANGED, TENANT_VERSION_CHANGED,
+};
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, remove_code, reset_password,

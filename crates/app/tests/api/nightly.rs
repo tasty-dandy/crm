@@ -133,6 +133,11 @@ fn oidc() -> Oidc {
 
 impl Site {
     async fn start(pool: &PgPool) -> Self {
+        Self::of(pool, "Norélia").await
+    }
+
+    /// For a company of this name, which its database has too.
+    async fn of(pool: &PgPool, company: &str) -> Self {
         let db = db(pool).await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
@@ -148,7 +153,7 @@ impl Site {
                               "password": "a long enough password" });
         let session = ada.ok("POST", "/auth/setup", account).await;
         ada.token = session["token"].as_str().unwrap().to_owned();
-        let profile = ada.create_tenant(json!({ "name": "Norélia" })).await;
+        let profile = ada.create_tenant(json!({ "name": company })).await;
         let id = profile["tenants"][0]["id"].as_str().unwrap();
         ada.tenant = Some(id.to_owned());
         let site = Self {
@@ -442,7 +447,9 @@ async fn backups_go_to_a_second_place(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
-    let site = Site::start(&pool).await;
+    // No other test may take the name of its database while there is none.
+    const LOST: &str = "Nouvelle machine";
+    let site = Site::of(&pool, LOST).await;
     site.ada.ok("PUT", STORAGE, site.storage()).await;
     site.add_account("Durand").await;
     // Copies are not saved.
@@ -459,7 +466,7 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     site.add_account("Too late").await;
 
     // Nothing is left of the machine.
-    let company = inside(&pool, "Norélia").await;
+    let company = inside(&pool, LOST).await;
     let name: String = sqlx::query_scalar("SELECT current_database()::text")
         .fetch_one(&company)
         .await
@@ -497,7 +504,10 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     };
     let rebuilt = rebuild().await;
     assert_eq!(rebuilt.len(), 2);
-    assert_eq!(rebuilt[0].name, "Norélia");
+    assert_eq!(rebuilt[0].name, LOST);
+    if let Outcome::Failed(why) = &rebuilt[0].outcome {
+        panic!("{why:?}");
+    }
     assert!(matches!(rebuilt[0].outcome, Outcome::Restored(_)));
     assert!(matches!(rebuilt[1].outcome, Outcome::CopyLost));
     // Again, it changes nothing.
