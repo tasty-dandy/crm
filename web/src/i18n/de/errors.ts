@@ -75,6 +75,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `die Form „${named(use.form)}“`;
   if ("fill" in use) return `das Ausfüllen von „${named(use.fill)}“`;
   if ("workflow" in use) return `den Workflow „${named(use.workflow)}“`;
+  if ("automation" in use) return `die Automatisierung „${named(use.automation)}“`;
   if ("date_rule" in use) return `das Datum „${named(use.date_rule)}“ eines Ereignisses`;
   return `das Widget „${named(use.widget)}“`;
 }
@@ -93,7 +94,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Zwischen ${number(min)} und ${number(max)}.`,
   record_changed: "Jemand anderes hat diesen Eintrag inzwischen geändert.",
   list_changed: "Die Liste hat sich inzwischen geändert. Beginnen Sie von vorn.",
-  chain_too_long: ({ max }) => `Zu viele Reaktionen hintereinander: höchstens ${number(max)}.`,
+  chain_too_long: ({ max }) =>
+    `Zu viele Reaktionen hintereinander: höchstens ${number(max)}. Prüfen Sie, ob Workflows sich gegenseitig immer wieder starten.`,
   missing_permission: ({ permission }) =>
     // Those about the objects of a company have no name here.
     permission in permissions
@@ -494,6 +496,18 @@ export const reasons: ReasonTexts = {
   service_unreadable: "Der Dienst sendet eine Antwort, die diese Einstellungen nicht lesen können.",
   service_too_many_calls: "Zu viele Aufrufe von Diensten in kurzer Zeit. Warten Sie eine Minute.",
 
+  automation_key_taken: ({ key, name }) =>
+    `Der Schlüssel „${key}“ gehört bereits zur Automatisierung „${named(name)}“ dieses Moduls.`,
+  automation_exists: ({ name }) => `Dieses Modul hat schon eine Automatisierung „${name}“.`,
+  automation_changed: ({ by }) => `${by ?? "Jemand"} hat diese Automatisierung gerade geändert`,
+  box_missing: "Fügen Sie mindestens ein Kästchen hinzu.",
+  box_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einem anderen Kästchen.`,
+  no_such_box: "Wählen Sie das Kästchen, zu dem es weitergeht.",
+  box_out_of_reach: "Kein Pfeil führt zu diesem Kästchen. Verbinden Sie es mit einem anderen, oder löschen Sie es.",
+  return_without_limit: "Dieser Pfeil führt zurück. Wählen Sie, wie oft höchstens und wie es danach weitergeht.",
+  exit_returns: "Das führt endlos wieder zurück. Wählen Sie ein Kästchen, das nicht zurückführt.",
+  box_done_after: ({ rank }) => `Dieser Wert kommt aus Kästchen ${rank}, das immer nach diesem ausgeführt wird.`,
+
   workflow_key_taken: ({ key, name }) =>
     `Der Schlüssel „${key}“ gehört bereits zum Workflow „${named(name)}“ dieses Moduls.`,
   workflow_exists: ({ name }) => `Dieses Modul hat schon einen Workflow „${name}“.`,
@@ -537,6 +551,12 @@ export const reasons: ReasonTexts = {
   unknown_source: "Dieser Wert kommt von etwas, das es hier nicht gibt. Wählen Sie einen anderen.",
   unsuited_source: "Diese Quelle passt nicht zu diesem Feld.",
   unsuited_look: "Diese Darstellung passt nicht zu dieser Information.",
+  follows_several: ({ link, instead }) =>
+    `„${named(link)}“ kann zu mehreren Einträgen führen: Es wäre unklar, welchem gefolgt werden soll. ` +
+    (instead.length > 0
+      ? `Wählen Sie stattdessen ${enumeration(instead.map((one) => `„${named(one)}“`))}, das zu einem einzigen führt.`
+      : "Fügen Sie dieser Art von Eintrag ein Feld „Verknüpfung“ zu einem einzigen Eintrag hinzu und wählen Sie es dann."),
+  follows_another: "Diese Verknüpfung führt zu einer anderen Art von Eintrag als der, dem gefolgt werden soll.",
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>
@@ -548,8 +568,25 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Feld „${field}“: ${why}`,
       nothingKept: "Es wurde nichts gespeichert.",
     }),
-  workflow_loop: ({ to }) =>
-    `Der Workflow startet sich endlos selbst: Er wurde angehalten, bevor er zum Schritt „${named(to)}“ zurückkehrt. Fügen Sie seinem Start oder seinen Aktionen eine Bedingung hinzu.`,
+  only_in_automations: "Nur eine Automatisierung kann warten. Verwenden Sie in einem Workflow die Frist eines Pfeils.",
+  unknown_automation: "Diese Automatisierung gibt es nicht mehr. Wählen Sie eine andere.",
+  automation_loop: ({ automation, with: others }) =>
+    others.length > 0
+      ? `Die Automatisierung „${named(automation)}“ und ${enumeration(others.map((one) => `„${named(one)}“`))} starten sich endlos gegenseitig: Sie wurde angehalten, bevor sie erneut startet. Fügen Sie dem Start einer von ihnen eine Bedingung hinzu.`
+      : `Die Automatisierung „${named(automation)}“ startet sich endlos selbst: Sie wurde angehalten, bevor sie erneut startet. Fügen Sie ihrem Start eine Bedingung hinzu.`,
+  box_failed: ({ service, on, why }) =>
+    [
+      `„${named(service)}“ ist fehlgeschlagen.`,
+      on ? `Feld „${named(on)}“: ${why}` : why,
+      "Für diesen Fall ist nichts vorgesehen: Die Automatisierung hat dort angehalten.",
+    ].join(" "),
+  service_result_unknown: "Das CRM wurde angehalten oder erhielt während des Aufrufs keine Antwort: Ob der Dienst gehandelt hat, ist unbekannt. Prüfen Sie es beim Dienst.",
+  run_ended: "Diese Automatisierung läuft nicht mehr.",
+  run_archived: "Der Eintrag ist archiviert: Die Automatisierung wurde gestoppt.",
+  workflow_loop: ({ to, with: others = [] }) =>
+    others.length > 0
+      ? `Dieser Workflow und ${enumeration(others.map((one) => `„${named(one)}“`))} starten sich endlos gegenseitig: Er wurde angehalten, bevor er zum Schritt „${named(to)}“ zurückkehrt. Fügen Sie dem Start oder den Aktionen eines von ihnen eine Bedingung hinzu.`
+      : `Der Workflow startet sich endlos selbst: Er wurde angehalten, bevor er zum Schritt „${named(to)}“ zurückkehrt. Fügen Sie seinem Start oder seinen Aktionen eine Bedingung hinzu.`,
 
   preset_exists: ({ name }) => `Das Preset „${name}“ gibt es für dieses Objekt schon.`,
   unknown_preset_object: "Für dieses Objekt kann es keine Presets geben.",

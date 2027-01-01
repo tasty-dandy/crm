@@ -126,6 +126,31 @@ fn about(record: Uuid, changes: Vec<Change>) -> Vec<Change> {
         .collect()
 }
 
+/// Who was at the origin of the first event of an object: see [`Event::origin`].
+#[derive(Clone, Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export, rename = "EventOrigin")]
+pub struct Origin {
+    #[serde(skip)]
+    pub object: Uuid,
+    pub actor: String,
+    /// Name of the person, when the actor is one.
+    pub name: Option<String>,
+}
+
+/// That of each of these objects, when it is known.
+pub async fn origins(tx: &mut TenantTx, objects: &[Uuid]) -> Result<Vec<Origin>> {
+    Ok(sqlx::query_as(
+        "SELECT DISTINCT ON (e.entity_id) e.entity_id AS object,
+                COALESCE(e.root_actor, e.actor) AS actor, m.name
+         FROM kernel.events e
+             LEFT JOIN kernel.members m ON COALESCE(e.root_actor, e.actor) = 'user:' || m.user_id
+         WHERE e.entity_id = ANY ($1) ORDER BY e.entity_id, e.id",
+    )
+    .bind(objects)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
 /// All that an operation, such as the one of an event, changed, in order.
 pub async fn changes(tx: &mut TenantTx, operation: Uuid) -> Result<Vec<Change>> {
     changes_of(tx, &[operation]).await

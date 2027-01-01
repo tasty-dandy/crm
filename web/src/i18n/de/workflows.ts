@@ -181,12 +181,29 @@ const workflows: Texts["workflows"] = {
     "crm:create_record": "Eintrag erstellen",
     "crm:fill_field": "Feld ausfüllen",
     "crm:assign_owner": "Verantwortlichen festlegen",
+    "crm:send_event": "Ereignis auslösen",
+    "crm:wait": "Warten",
+    "crm:start_automation": "Automatisierung starten",
   },
   recordNamed: (object, name) => `${object} „${name}“`,
   does: {
     create: (what) => `Eintrag erstellen: ${what}`,
     fill: (field) => `Ausfüllen „${field}“`,
     assign: "Verantwortlichen festlegen",
+    send: (event) => `„${event}“ auslösen`,
+    start: (name) => `„${name}“ starten`,
+  },
+  automation: "Automatisierung",
+  automationHelp: "Sie startet, ohne dass auf ihr Ende gewartet wird.",
+  noAutomation: "Keine Automatisierung in diesem Modul oder in denen, die es braucht.",
+  /** An action that sends an event of the company. */
+  sending: {
+    help: "Die dieses Moduls und der Module, die es benötigt. Die Auswahl zeigt seine Felder.",
+    title: "Was die Aktion auslöst",
+    sends: (event) => `Sie löst das Ereignis „${event}“ aus dem verfolgten Eintrag aus.`,
+    unheard: "Derzeit reagiert nichts auf dieses Ereignis. Die Aktion gelingt trotzdem: Es steht im Verlauf des Eintrags.",
+    record: "Der verfolgte Eintrag wird immer übermittelt.",
+    noFields: "Der verfolgte Eintrag wird immer übermittelt. Dieses Ereignis hat kein weiteres Feld.",
   },
   fieldsTitle: "Was die Aktion ausfüllt",
   missing: (fields) => `Vor dem Speichern festzulegen: ${enumeration(fields)}.`,
@@ -239,6 +256,11 @@ const workflows: Texts["workflows"] = {
       left: "Austrittsdatum",
     },
     caseNumber: (rank) => `Fall ${rank}`,
+    /** Those whose condition is not about this record. */
+    unsure: (ranks) =>
+      ranks.length === 1
+        ? `Fall ${ranks[0]} lässt sich hier nicht ausprobieren: Seine Bedingung betrifft das Ereignis oder den Ursprungseintrag. Dies ist der Text, falls er nicht zutrifft.`
+        : `Die Fälle ${enumeration(ranks.map(String))} lassen sich hier nicht ausprobieren: Ihre Bedingung betrifft das Ereignis oder den Ursprungseintrag. Dies ist der Text, falls sie nicht zutreffen.`,
     if: "Wenn",
     met: "Dann",
     otherwise: "Sonst",
@@ -327,6 +349,30 @@ const workflows: Texts["workflows"] = {
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Ergänzen Sie, was fehlt, und versuchen Sie es erneut.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "Der verfolgte Eintrag",
+    sentFrom: (object: string) => `Gesendet von: ${object}`,
+    itsOwn: (object: string) => `Gesendet von: ${object}. Dieser Eintrag wird verfolgt.`,
+    itself: "Dieser Eintrag selbst",
+    linked: (link: string) => `Der über „${link}“ verknüpfte Eintrag`,
+    several: (link: string) => `„${link}“ (mehrere Einträge)`,
+    help: "Von einer anderen Art von Eintrag oder ohne Eintrag startet nichts: Der Verlauf sagt, warum.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object}, von dem das Ereignis gesendet wurde`,
+    click: (event: string) => `Startereignis „${event}“`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "Das Ereignis wurde von keinem Eintrag gesendet.",
+    not_foreseen: (object: string) => `Der Start sagt nicht, welcher Eintrag bei dieser Art von Eintrag verfolgt wird: ${object}.`,
+    no_linked: (link: string) => `„${link}“ ist bei diesem Eintrag leer: Es gibt keinen Eintrag zu verfolgen.`,
+    archived: "Dieser Eintrag ist archiviert.",
+    linkedArchived: (link: string) => `Der über „${link}“ verknüpfte Eintrag ist archiviert.`,
+    condition_unmet: "Die Bedingung des Starts ist nicht erfüllt.",
+    already_followed: "Der zu verfolgende Eintrag durchläuft diesen Workflow bereits.",
+    action_refused: "Eine Aktion konnte nicht ausgeführt werden. Der Verlauf des zu verfolgenden Eintrags sagt, welche.",
+  },
   /** The outside services that a workflow calls. */
   calls: {
     waiting: (services) => `Wird aufgerufen: ${enumeration(services)}.`,
@@ -350,6 +396,9 @@ const workflows: Texts["workflows"] = {
     refused: (workflow) => `hat den Workflow „${workflow}“ nicht neu gestartet`,
     already: (step) => `Er läuft bereits, beim Schritt „${step}“.`,
     event: (event) => `Ereignis: ${event}`,
+    /** Of this event. */
+    sentBy: (workflow, step) => `Ausgelöst vom Workflow „${workflow}“ beim Wechsel zu „${step}“`,
+    sent: (event) => `Hat „${event}“ ausgelöst`,
     button: (button) => `Schaltfläche „${button}“`,
     forced: (workflow, from, to) => `hat „${workflow}“ erzwungen: ${from} → ${to}`,
     reason: (reason) => `Grund: ${reason}`,

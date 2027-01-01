@@ -17,4 +17,10 @@ guard: string | null,
  * What must have changed, when the event tells that the record changed. Without
  * any, all that changes counts.
  */
-change?: WorkflowChange, };
+change?: WorkflowChange, 
+/**
+ * For an event that the tenant made, by type of the record that it is sent from: the
+ * place of the one that follows the workflow, `record` or `record.<relation>`. A
+ * record of the type that the workflow follows is followed itself, unless it is there.
+ */
+follows?: { [key in string]: string }, };

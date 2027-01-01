@@ -348,7 +348,7 @@ test("a module comes back with the archived one that it needs", async ({ browser
   await expect(
     dialog.getByText("« Devis » a besoin de « Opportunités », archivé aussi."),
   ).toBeVisible(SLOW);
-  await expect(dialog.getByText(/sans aucune fiche : .*« Devis ».*« Opportunité »/)).toBeVisible();
+  await expect(dialog.getByText(/sans aucune fiche\s: .*«\sDevis\s».*«\sOpportunité\s»/)).toBeVisible();
   await dialog.getByRole("button", { name: "Rétablir les deux" }).click();
   await expect(gridOf(page).getByText("Le module est rétabli.")).toBeVisible(SLOW);
   await expect(page.locator("optgroup")).toHaveCount(0);

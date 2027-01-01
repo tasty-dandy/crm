@@ -134,7 +134,7 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   await expect(norelia).toContainText("1 entreprise sur 1");
   await claire.getByRole("link", { name: "Norélia, changer d'entreprise" }).click();
   await expect(claire.getByText("1 sur 1")).toBeVisible();
-  await expect(claire.getByText(/a atteint sa limite : 1 entreprise\./)).toBeVisible();
+  await expect(claire.getByText(/a atteint sa limite\s: 1 entreprise\./)).toBeVisible();
   await expect(claire.getByRole("button", { name: "Créer une entreprise" })).toHaveCount(0);
   await claire.context().close();
 });

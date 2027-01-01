@@ -64,7 +64,9 @@ import { Others } from "../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../widgets/arrange/queries.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { workflowPath, WORKFLOWS_PATH } from "./address.ts";
-import { actionText, called, CREATE, objectText, placesAt } from "./actions.ts";
+import { actionText, called, CREATE, objectText, placesAt, SEND, START } from "./actions.ts";
+import { useAutomations } from "./automations/queries.ts";
+import { startablesOf } from "./automations/starting.ts";
 import { ActionFields } from "./ActionFields.tsx";
 import { Diagram } from "./Diagram.tsx";
 import {
@@ -96,6 +98,9 @@ import {
   useWorkflows,
   WORKFLOWS,
 } from "./queries.ts";
+import { sendablesOf } from "./sending.ts";
+import { SentEvent } from "./SentEvent.tsx";
+import { guardSubjects } from "./origins.ts";
 import { Starts } from "./Starts.tsx";
 import { Versions } from "./Versions.tsx";
 import { type Known, recordsText } from "./words.ts";
@@ -397,26 +402,34 @@ function Editing({
   const offers = useOffers(module.key, reads && workflow !== null);
   const relations = useRelations(object, action !== undefined);
   const services = Object.fromEntries((offers.data ?? []).map((one) => [one.name, one.labels]));
-  const textOf = (one: DraftAction) => actionText(one, data.objects, services);
+  // Even those out of reach: an action keeps the name of its event.
+  const sent = Object.fromEntries(sendablesOf(allEvents).map((one) => [one.target, one.labels]));
+  const startable = startablesOf(useAutomations().data ?? [], data.modules);
+  const started = Object.fromEntries(startable.map((one) => [one.target, one.labels]));
+  const textOf = (one: DraftAction) =>
+    actionText(one, data.objects, { ...services, ...sent, ...started });
   const detailOf = ({ name, module: by }: ServiceOffer) => {
     if (by !== null) {
       const labels = data.modules.find(({ key }) => key === by)?.labels;
       return t.services.byModule(labels ? named(labels) : by);
     }
+    if (name === START) return t.automations.byCrm;
     return name === CREATE ? texts.anyObject : texts.ofFollowed(objectText(data.objects, object));
   };
   /** All that a service has to know first is chosen. */
   const isReady =
     action !== undefined &&
-    (offers.data?.find(({ name }) => name === action.service)?.context ?? ["object" as const]).every(
-      (key) => action.context[key],
-    );
+    (offers.data?.find(({ name }) => name === action.service)?.context ??
+      (action.service === SEND ? (["object", "event"] as const) : (["object"] as const))
+    ).every((key) => action.context[key]);
 
+  const also = guardSubjects(draft.starts, allEvents, data.objects, object);
   const starts = (
     <Starts
       starts={draft.starts}
       events={events}
       object={object}
+      objects={data.objects}
       values={values}
       guards={data.guards}
       trip={{ object, back, from: name }}
@@ -489,7 +502,8 @@ function Editing({
               key: "services",
               label: texts.chooseService,
               rows: {
-                items: offersOf(offers.data ?? [], module.key).map((offer) => ({
+                // A step has its own delays.
+                items: offersOf((offers.data ?? []).filter(({ lasts }) => !lasts), module.key).map((offer) => ({
                   key: offer.name,
                   label: named(offer.labels),
                   detail: detailOf(offer),
@@ -519,6 +533,8 @@ function Editing({
         at: actionAt,
         objects: data.objects,
         possible: possible.map((one) => one.object),
+        events: sendablesOf(events),
+        automations: startable.filter((one) => reachOf(data.modules, module.key).includes(one.module)),
         guards: {
           guards: data.guards,
           back,
@@ -827,6 +843,17 @@ function Editing({
             <>
               {changed && <OnSaving workflow={workflow} version={version} table={table} />}
               {subject.type === "workflow" && !readOnly && starts}
+              {action?.service === SEND && action.context.event && reads && (
+                <SentEvent
+                  target={action.context.event}
+                  changed={{
+                    object: "workflow",
+                    id: workflow.id,
+                    labels: draft.labels,
+                    definition: definitionOf(draft),
+                  }}
+                />
+              )}
               {step && action && isReady && reads && relations.data && (
                 <ActionFields
                   // What is typed belongs to these fields.
@@ -842,7 +869,7 @@ function Editing({
                     data.objects,
                   )}
                   objects={data.objects}
-                  guards={{ guards: data.guards, trip: { object, back, from: name } }}
+                  guards={{ guards: data.guards, trip: { object, back, from: name }, also }}
                   step={step.labels}
                   example={
                     table?.target

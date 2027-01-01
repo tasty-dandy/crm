@@ -12,7 +12,7 @@ export type PresetFill = { "mode": "constant", value: JsonValue, } | { "mode": "
 /**
  * Key of a [`Source`](crate::source::Source).
  */
-source: string, } | { "mode": "link", source: string, } | { "mode": "date", days: number, since: FillSince, } | { "mode": "text", text: Array<TextPart>, } | { "mode": "cases", cases: Array<TextCase>, 
+source: string, } | { "mode": "link", source: string, } | { "mode": "date", days: number, since: FillSince, } | { "mode": "days_after", days: number, source: string, } | { "mode": "text", text: Array<TextPart>, } | { "mode": "cases", cases: Array<TextCase>, 
 /**
  * When it is in none.
  */

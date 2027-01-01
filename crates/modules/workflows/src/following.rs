@@ -8,9 +8,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use crm_guards::{Catalogue, Subject};
+use crm_guards::Catalogue;
 use crm_kernel::culture::{Labels, Names};
-use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, SentEvent};
+use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, Sent, SentEvent};
 use crm_kernel::records::RecordType;
 use crm_kernel::{Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx};
 use serde::{Deserialize, Serialize};
@@ -27,9 +27,11 @@ use crate::engine::{self, Trigger};
 use crate::forcing::{self, Forced, WayView};
 use crate::model::{Change, Definition, Step};
 use crate::moving::{self, Moved};
-use crate::objects::{ADVANCED, FAILED, FORCED, RECORD_ADDED, START_REFUSED, STARTED};
+use crate::objects::{ADVANCED, FAILED, FORCED, RECORD_ADDED, RUN_STARTED, START_REFUSED, STARTED};
+use crate::origin::{self, Aimed, Known, Unstarted, Why};
+use crate::sending::{self, EventSent, Sender};
 use crate::store::{self, Held, Workflow, objects};
-use crate::{Reason, WORKFLOW, sources};
+use crate::{AUTOMATIONS, Reason, WORKFLOW, automations, sources};
 
 /// Times that a workflow can go to the same step in a chain of events that lead one to
 /// another. Beyond, it answers itself without end.
@@ -101,6 +103,10 @@ pub struct Passage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub made: Option<Vec<Made>>,
+    /// The events of the tenant that its actions sent then, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sent_events: Option<Vec<EventSent>>,
 }
 
 /// What had a record start or advance.
@@ -111,6 +117,10 @@ pub struct Cause {
     pub about: Vec<Named>,
     /// What the event came with. None for a button.
     pub operation: Option<Uuid>,
+    /// The event itself, if the tenant made it.
+    pub sent: Option<Sent>,
+    /// Id of the event, whichever it is. None for what comes later, or by itself.
+    pub event: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -122,6 +132,10 @@ pub enum By {
         /// Of its type of object, then its own.
         object: Labels,
         labels: Labels,
+        /// The passage that sent it, if a workflow did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        from: Option<Sender>,
     },
     Button {
         labels: Labels,
@@ -135,6 +149,8 @@ pub enum By {
     Force(Forced),
     /// An administrator, to another version.
     Move(Moved),
+    /// Another automation, or a step of a workflow. Only an automation starts so.
+    Launch(Sender),
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -143,6 +159,8 @@ pub struct Instance {
     pub workflow_id: Uuid,
     pub version_id: Uuid,
     pub number: i32,
+    /// Key of the module of the workflow.
+    module: String,
     #[sqlx(json)]
     pub labels: Labels,
     pub object: String,
@@ -157,17 +175,29 @@ pub struct Instance {
     pub ended_at: Option<DateTime<Utc>>,
     #[sqlx(json)]
     made: AllMade,
+    /// The one that it started with, if the tenant made it.
+    pub event_id: Option<Uuid>,
 }
 
 const FOUND: &str =
-    "SELECT i.id, v.workflow_id, i.version_id, v.number, v.labels, i.object, i.record_id,
-            v.definition, i.step, i.passed, i.started_at, i.entered_at, i.ended_at, i.made
+    "SELECT i.id, v.workflow_id, i.version_id, v.number, v.module, v.labels, i.object, i.record_id,
+            v.definition, i.step, i.passed, i.started_at, i.entered_at, i.ended_at, i.made,
+            i.event_id
      FROM workflows.instances i JOIN workflows.versions v ON v.id = i.version_id";
 
 impl Instance {
     pub fn step(&self) -> Result<&Step> {
         let step = self.definition.step(&self.step);
         step.ok_or_else(|| Error::Internal(format!("{} has no step {}", self.id, self.step)))
+    }
+
+    /// What its guards can be about.
+    pub fn known<'a>(&'a self, sent: Option<&'a Sent>) -> Known<'a> {
+        Known {
+            object: &self.object,
+            record: self.record_id,
+            sent,
+        }
     }
 }
 
@@ -187,6 +217,7 @@ pub async fn held(tx: &mut TenantTx) -> Result<Vec<Held>> {
     Ok(rows
         .map(
             |(id, module, Json(labels), object, Json(definition))| Held {
+                kind: WORKFLOW,
                 id,
                 module,
                 labels,
@@ -332,7 +363,7 @@ async fn lock(tx: &mut TenantTx, record: Uuid) -> Result<()> {
 }
 
 /// Whether a record is archived. `None` if it is not there, or not seen.
-async fn is_archived(
+pub async fn is_archived(
     tx: &mut TenantTx,
     catalogue: &Catalogue,
     record: &RecordType,
@@ -361,22 +392,34 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
     let all: Vec<_> = own.into_iter().chain(related).collect();
     let about: BTreeSet<_> = all.iter().map(|one| (one.object.clone(), one.id)).collect();
     let waiting = waiting_for(tx, about.iter().map(|(_, id)| *id).collect()).await?;
-    let by = told(&catalogue, event);
+    let mut by = told(&catalogue, event);
     let changes = match by {
         Some(_) => events::changes(tx, event.operation_id).await?,
         None => Vec::new(),
     };
+    if let Some(By::Event { from, .. }) = &mut by {
+        *from = sending::sender(tx, event, &changes).await?;
+    }
     let cause = by.map(|by| Cause {
         by,
         at: event.occurred_at,
         about: all,
         operation: Some(event.operation_id),
+        sent: origin::told(event),
+        event: Some(event.id),
     });
+    let sent = cause.as_ref().and_then(|cause| cause.sent.as_ref());
+    let aimed = match sent {
+        Some(sent) => origin::aimed(tx, &catalogue, sent).await?,
+        None => Vec::new(),
+    };
     // Always in the same order: two events never wait for one another.
     let mut places = waiting.clone();
     if cause.is_some() {
         places.extend(about.iter().cloned());
     }
+    places.extend(aimed.iter().flat_map(Aimed::places));
+    let mut reacted = HashSet::new();
     for (object, id) in places {
         let Ok(record) = catalogue.record(&object) else {
             continue;
@@ -390,9 +433,102 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
         let mut moved = HashSet::new();
         if let Some(cause) = cause.as_ref().filter(|_| about.contains(&place)) {
             moved = answered(tx, &ctx, &catalogue, &place, (&event.name, &changes), cause).await?;
+            reacted.extend(moved.iter().copied());
         }
         if waiting.contains(&place) {
             settled(tx, &ctx, &catalogue, &place, event, &moved).await?;
+        }
+    }
+    match &cause {
+        Some(cause) => sent_from(tx, &ctx, &catalogue, aimed, &reacted, cause).await,
+        None => Ok(()),
+    }
+}
+
+/// What an event of the tenant starts: each workflow has the record that its start names
+/// follow it. The records are locked. `moved`: the workflows where this event had the
+/// record that it was sent from advance.
+async fn sent_from(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    catalogue: &Catalogue,
+    aimed: Vec<Aimed>,
+    moved: &HashSet<Uuid>,
+    cause: &Cause,
+) -> Result<()> {
+    let Some(sent) = &cause.sent else {
+        return Ok(());
+    };
+    let mut reacted = !moved.is_empty();
+    let mut refused = Vec::new();
+    for Aimed {
+        workflow,
+        automation,
+        starts,
+    } in aimed
+    {
+        // One event has it either advance or start.
+        if moved.contains(&workflow.id) {
+            continue;
+        }
+        let unstarted = Unstarted {
+            is_automation: automation.is_some(),
+            id: workflow.id,
+            labels: workflow.labels.clone(),
+        };
+        let mut whys = Vec::new();
+        let mut found = None;
+        for (rank, to) in starts {
+            let record = match to {
+                Ok(record) => record,
+                Err(why) => {
+                    whys.push(why);
+                    continue;
+                }
+            };
+            let known = Known {
+                object: &workflow.object,
+                record,
+                sent: Some(sent),
+            };
+            let guard = workflow.definition.starts[rank].guard.as_deref();
+            if known.meets(tx, ctx, catalogue, guard).await? {
+                found = Some(record);
+                break;
+            }
+            whys.push(Why::ConditionUnmet);
+        }
+        let Some(record) = found else {
+            refused.extend(Why::first(whys).map(|why| (unstarted, why)));
+            continue;
+        };
+        if let Some(automation) = &automation {
+            automations::begin(tx, automation, record, cause).await?;
+            reacted = true;
+            continue;
+        }
+        let itself = sent.record.as_ref() == Some(&(workflow.object.clone(), record));
+        let failure = Failure::to_start(&workflow, record);
+        point(tx, "SAVEPOINT advancing").await?;
+        let done = start(tx, catalogue, workflow, record, cause).await;
+        let failed = done.is_err();
+        let started = failure.told(tx, done, cause).await?;
+        reacted |= started && !failed;
+        // The history of a record that follows the workflow says it already.
+        let why = match (failed, started) {
+            _ if itself => None,
+            (true, _) => Some(Why::ActionRefused),
+            (false, false) => Some(Why::AlreadyFollowed),
+            (false, true) => None,
+        };
+        refused.extend(why.map(|why| (unstarted, why)));
+        reacted |= itself;
+    }
+    for (unstarted, why) in refused {
+        // What a workflow leaves out on purpose only matters when nothing came of the event.
+        if !reacted || !why.is_chosen() {
+            let told = (&cause.by, &why, cause.at);
+            origin::refuse(tx, sent, &unstarted, told).await?;
         }
     }
     Ok(())
@@ -423,12 +559,14 @@ pub async fn ready(
     instance: &Instance,
     step: &Step,
 ) -> Result<Option<(usize, By)>> {
+    let sent = origin::of(tx, instance.event_id).await?;
+    let known = instance.known(sent.as_ref());
     for (rank, way) in step.transitions.iter().enumerate() {
         let Some(records) = way.records.as_ref().filter(|_| way.is_automatic()) else {
             continue;
         };
         let guard = way.guard.as_deref();
-        if is_met(tx, ctx, guard, &instance.object, instance.record_id).await?
+        if known.meets(tx, ctx, catalogue, guard).await?
             && counting::is_met(tx, instance.id, records).await?
         {
             let kind = catalogue.record(&records.object);
@@ -463,6 +601,8 @@ async fn settled(
             at: event.occurred_at.max(instance.entered_at),
             about: Vec::new(),
             operation: Some(event.operation_id),
+            sent: None,
+            event: None,
         };
         let refused = Failure::of(&instance);
         point(tx, "SAVEPOINT advancing").await?;
@@ -501,20 +641,31 @@ async fn answered(
             moved.insert(refused.workflow);
         }
     }
-    for workflow in store::started_by(tx, event, object).await? {
+    // One that the tenant made starts what it names: see [`sent_from`].
+    if cause.sent.is_some() {
+        return Ok(moved);
+    }
+    for workflow in store::started_by(tx, event, Some(object)).await? {
         // One event has it either advance or start.
-        if moved.contains(&workflow.id) || !starts(tx, ctx, &workflow, &news, id).await? {
+        if moved.contains(&workflow.id) || !starts(tx, ctx, catalogue, &workflow, &news, id).await?
+        {
             continue;
         }
         let refused = Failure::to_start(&workflow, id);
         point(tx, "SAVEPOINT advancing").await?;
         let done = start(tx, catalogue, workflow, id, cause).await;
-        refused.told(tx, done.map(|()| true), cause).await?;
+        refused.told(tx, done, cause).await?;
+    }
+    for automation in automations::started_by(tx, event, Some(object)).await? {
+        let workflow = automation.as_workflow();
+        if starts(tx, ctx, catalogue, &workflow, &news, id).await? {
+            automations::begin(tx, &automation, id, cause).await?;
+        }
     }
     Ok(moved)
 }
 
-async fn point(tx: &mut TenantTx, sql: &'static str) -> Result<()> {
+pub async fn point(tx: &mut TenantTx, sql: &'static str) -> Result<()> {
     sqlx::query(sql).execute(tx.conn()).await?;
     Ok(())
 }
@@ -575,8 +726,8 @@ impl Failure {
         sqlx::query(
             "INSERT INTO workflows.failures
                  (id, workflow_id, instance_id, object, record_id, labels, by, reason, about,
-                  failed_at, operation_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                  failed_at, operation_id, event_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(id)
         .bind(self.workflow)
@@ -589,6 +740,7 @@ impl Failure {
         .bind(Json(&cause.about))
         .bind(cause.at)
         .bind(cause.operation)
+        .bind(cause.sent.as_ref().map(|sent| sent.id))
         .execute(tx.conn())
         .await?;
         events::record_about(tx, FAILED, id, &[(&self.object, self.record)]).await?;
@@ -616,36 +768,78 @@ impl Failure {
 /// step that it already went to several times in a row, for this record or for those that
 /// it had made. `to`: the step where it would go again.
 async fn check_rounds(tx: &mut TenantTx, workflow: Uuid, to: &Step) -> Result<()> {
-    let chain = events::chain(tx, &[STARTED.name(), ADVANCED.name(), FORCED.name()]).await?;
+    let again = |link: &Link| link.of == workflow && link.step.as_ref() == Some(&to.key);
+    match rounds(tx, workflow, again).await? {
+        Some(with) => Err(Error::conflict(Reason::WorkflowLoop {
+            to: to.labels.clone(),
+            with,
+        })),
+        None => Ok(()),
+    }
+}
+
+/// What the chain of events that leads here went through: a workflow that advanced, or an
+/// automation that started.
+pub struct Link {
+    /// Id of the workflow, or of the automation.
+    pub of: Uuid,
+    /// The step where the record went then. None for an automation.
+    pub step: Option<String>,
+}
+
+/// Whether what has this id already did the same too many times in this chain. Then gives
+/// the names of the others that it went through since the last time, in order.
+pub async fn rounds(
+    tx: &mut TenantTx,
+    itself: Uuid,
+    again: impl Fn(&Link) -> bool,
+) -> Result<Option<Vec<Labels>>> {
+    let kinds = [STARTED, ADVANCED, FORCED, RUN_STARTED].map(|kind| kind.name());
+    let chain = events::chain(tx, &kinds).await?;
     if chain.len() < MAX_ROUNDS {
-        return Ok(());
+        return Ok(None);
     }
-    let mut each: HashMap<Uuid, usize> = HashMap::new();
-    for instance in &chain {
-        *each.entry(*instance).or_default() += 1;
-    }
-    let ids: Vec<Uuid> = each.keys().copied().collect();
-    let found: Vec<(Uuid, String, Json<Vec<Passed>>)> = sqlx::query_as(
-        "SELECT i.id, i.step, i.passed
+    type Row = (
+        Uuid,
+        Uuid,
+        Json<Labels>,
+        Option<String>,
+        Option<Json<Vec<Passed>>>,
+    );
+    let found: Vec<Row> = sqlx::query_as(
+        "SELECT i.id, v.workflow_id, v.labels, i.step, i.passed
          FROM workflows.instances i JOIN workflows.versions v ON v.id = i.version_id
-         WHERE i.id = ANY ($1) AND v.workflow_id = $2",
+         WHERE i.id = ANY ($1)
+         UNION ALL
+         SELECT id, automation_id, labels, NULL, NULL FROM workflows.runs WHERE id = ANY ($1)",
     )
-    .bind(ids)
-    .bind(workflow)
+    .bind(&chain)
     .fetch_all(tx.conn())
     .await?;
-    let rounds = found.iter().map(|(id, step, Json(passed))| {
-        let steps = [step]
-            .into_iter()
-            .chain(passed.iter().rev().map(|one| &one.step));
-        // The last ones, as many as the chain tells of.
-        steps.take(each[id]).filter(|step| **step == to.key).count()
-    });
-    if rounds.sum::<usize>() < MAX_ROUNDS {
-        return Ok(());
+    let mut told: HashMap<Uuid, usize> = HashMap::new();
+    let mut rounds = 0;
+    // The other ones that it went through since it was last there, the latest first.
+    let mut with: Vec<(Uuid, Labels)> = Vec::new();
+    for id in &chain {
+        let before = told.entry(*id).or_default();
+        let one = found.iter().find(|(one, ..)| one == id);
+        if let Some((_, other, Json(labels), step, passed)) = one {
+            let passed = passed.iter().flat_map(|Json(passed)| passed.iter().rev());
+            let mut steps = step.iter().chain(passed.map(|one| &one.step));
+            let link = Link {
+                of: *other,
+                step: steps.nth(*before).cloned(),
+            };
+            if *other == itself {
+                rounds += usize::from(again(&link));
+            } else if rounds == 0 && !with.iter().any(|(known, _)| known == other) {
+                with.push((*other, labels.clone()));
+            }
+        }
+        *before += 1;
     }
-    let to = to.labels.clone();
-    Err(Error::conflict(Reason::WorkflowLoop { to }))
+    let with = with.into_iter().rev().map(|(_, labels)| labels);
+    Ok((rounds >= MAX_ROUNDS).then(|| with.collect()))
 }
 
 /// What an event is called today. One that the tenant made says it itself.
@@ -657,6 +851,7 @@ fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
             name: name.to_owned(),
             object: sent.module.labels,
             labels: sent.labels,
+            from: None,
         });
     }
     let mut objects = catalogue.records().iter().map(|record| record.object);
@@ -666,6 +861,7 @@ fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
             name: name.to_owned(),
             object: object.names.into(),
             labels: event.names().into(),
+            from: None,
         })
     })
 }
@@ -678,19 +874,6 @@ async fn open(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Vec<Insta
     );
     let found = sqlx::query_as(AssertSqlSafe(sql)).bind(object).bind(record);
     Ok(found.fetch_all(tx.conn()).await?)
-}
-
-pub async fn is_met(
-    tx: &mut TenantTx,
-    ctx: &Context,
-    guard: Option<&str>,
-    object: &str,
-    record: Uuid,
-) -> Result<bool> {
-    match guard {
-        Some(key) => crm_guards::is_met(tx, ctx, key, object, Subject::Saved(record), None).await,
-        None => Ok(true),
-    }
 }
 
 /// An event, for a record.
@@ -779,16 +962,25 @@ fn fields_of(
 }
 
 /// Whether the conditions of one of the starts with this event are met.
-async fn starts(
+pub async fn starts(
     tx: &mut TenantTx,
     ctx: &Context,
+    catalogue: &Catalogue,
     workflow: &Workflow,
     news: &News<'_>,
     record: Uuid,
 ) -> Result<bool> {
+    let known = Known {
+        object: &workflow.object,
+        record,
+        sent: None,
+    };
     let starts = workflow.definition.starts.iter();
     for start in starts.filter(|one| one.event == news.event && news.tells(one.change.as_ref())) {
-        if is_met(tx, ctx, start.guard.as_deref(), &workflow.object, record).await? {
+        if known
+            .meets(tx, ctx, catalogue, start.guard.as_deref())
+            .await?
+        {
             return Ok(true);
         }
     }
@@ -802,15 +994,15 @@ pub async fn now(tx: &mut TenantTx) -> Result<DateTime<Utc>> {
 }
 
 /// Puts a record at the first step, unless it follows this workflow already and that
-/// is not allowed twice at once: then its history says so. `at`: when it happened,
-/// which is a moment ago.
+/// is not allowed twice at once: then its history says so. Gives whether it started. `at`:
+/// when it happened, which is a moment ago.
 async fn start(
     tx: &mut TenantTx,
     catalogue: &Catalogue,
     workflow: Workflow,
     record: Uuid,
     cause: &Cause,
-) -> Result<()> {
+) -> Result<bool> {
     let (by, at) = (cause.by.clone(), cause.at);
     let object = workflow.object.clone();
     let about: &[(&str, Uuid)] = &[(&object, record)];
@@ -826,13 +1018,15 @@ async fn start(
             by,
             at,
             made: None,
+            sent_events: None,
         };
         sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")
             .bind(known.id)
             .bind(Json(refused))
             .execute(tx.conn())
             .await?;
-        return events::record_about(tx, START_REFUSED, known.id, about).await;
+        events::record_about(tx, START_REFUSED, known.id, about).await?;
+        return Ok(false);
     }
     let moved = engine::start(&workflow.definition)?;
     let step = workflow.definition.step(&moved.to);
@@ -847,13 +1041,15 @@ async fn start(
         by,
         at,
         made: None,
+        sent_events: None,
     };
     let id = Uuid::now_v7();
     let version = version_of(tx, &workflow).await?;
     sqlx::query(
         "INSERT INTO workflows.instances
-             (id, version_id, object, record_id, step, started_at, entered_at, ended_at, last)
-         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)",
+             (id, version_id, object, record_id, step, started_at, entered_at, ended_at, last,
+              event_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9)",
     )
     .bind(id)
     .bind(version)
@@ -863,6 +1059,7 @@ async fn start(
     .bind(at)
     .bind(step.transitions.is_empty().then_some(at))
     .bind(Json(passage))
+    .bind(cause.sent.as_ref().map(|sent| sent.id))
     .execute(tx.conn())
     .await?;
     Failure::to_start(&workflow, record).clear(tx).await?;
@@ -870,6 +1067,11 @@ async fn start(
     let going = Going {
         catalogue,
         instance: id,
+        module: &workflow.module,
+        sender: Sender {
+            workflow: workflow.labels.clone(),
+            to: Some(step.labels.clone()),
+        },
         object: &object,
         record,
         definition: &workflow.definition,
@@ -877,8 +1079,10 @@ async fn start(
         to: step,
         at,
         about: &cause.about,
+        sent: cause.sent.as_ref(),
     };
-    acting::act(tx, &going, &moved, &mut AllMade::new()).await
+    acting::act(tx, &going, &moved, &mut AllMade::new()).await?;
+    Ok(true)
 }
 
 /// The one of this workflow that was in progress when something happened, even if a
@@ -962,6 +1166,8 @@ pub async fn advance(
 ) -> Result<bool> {
     let at = cause.at;
     let from = instance.step()?;
+    let sent = origin::of(tx, instance.event_id).await?;
+    let known = instance.known(sent.as_ref());
     let mut met = Vec::new();
     for (rank, transition) in from.transitions.iter().enumerate() {
         let concerned = match has {
@@ -977,7 +1183,7 @@ pub async fn advance(
             }
         };
         let guard = transition.guard.as_deref();
-        if !concerned || !is_met(tx, ctx, guard, &instance.object, instance.record_id).await? {
+        if !concerned || !known.meets(tx, ctx, catalogue, guard).await? {
             continue;
         }
         let ready = match &transition.records {
@@ -1022,6 +1228,7 @@ pub async fn advance(
         by: cause.by.clone(),
         at,
         made: None,
+        sent_events: None,
     };
     sqlx::query(
         "UPDATE workflows.instances
@@ -1046,6 +1253,11 @@ pub async fn advance(
     let going = Going {
         catalogue,
         instance: instance.id,
+        module: &instance.module,
+        sender: Sender {
+            workflow: instance.labels.clone(),
+            to: Some(to.labels.clone()),
+        },
         object: &instance.object,
         record: instance.record_id,
         definition: &instance.definition,
@@ -1053,6 +1265,7 @@ pub async fn advance(
         to,
         at,
         about: &cause.about,
+        sent: sent.as_ref(),
     };
     acting::act(tx, &going, &moved, &mut made).await?;
     Ok(true)
@@ -1142,7 +1355,11 @@ struct ButtonView {
 }
 
 /// The type of a record that the person can see, and whether it is archived.
-async fn seen(tx: &mut TenantTx, object: &str, id: Uuid) -> Result<(Catalogue, RecordType, bool)> {
+pub async fn seen(
+    tx: &mut TenantTx,
+    object: &str,
+    id: Uuid,
+) -> Result<(Catalogue, RecordType, bool)> {
     let catalogue = Catalogue::load(tx).await?;
     let record = catalogue
         .record(object)
@@ -1208,6 +1425,11 @@ async fn view(
     now: &[Workflow],
 ) -> Result<InstanceView> {
     let changes = here.is_some_and(|(_, kind)| kind.write.is_some_and(|one| ctx.allows(one)));
+    let sent = match here {
+        Some(_) => origin::of(tx, one.event_id).await?,
+        None => None,
+    };
+    let known = one.known(sent.as_ref());
     let (mut buttons, mut waits_for, mut records) = (Vec::new(), Vec::new(), Vec::new());
     for (transition, by) in one.step()?.transitions.iter().enumerate() {
         let mut ready = true;
@@ -1223,7 +1445,7 @@ async fn view(
         });
         if let Some((catalogue, _)) = shown {
             let guard = by.guard.as_deref();
-            let met = ready && is_met(tx, ctx, guard, &one.object, one.record_id).await?;
+            let met = ready && known.meets(tx, ctx, catalogue, guard).await?;
             let otherwise = by.otherwise.clone().filter(|_| !met);
             match &by.button {
                 Some(button) => {
@@ -1348,6 +1570,8 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
         at: now(tx).await?,
         about: Vec::new(),
         operation: None,
+        sent: None,
+        event: None,
     };
     match advance(tx, &ctx, &catalogue, one, has, &cause).await? {
         true => Ok(()),
@@ -1415,8 +1639,15 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     lock(tx, record).await?;
     let catalogue = changed(tx, &object, record).await?;
     let ctx = tx.context().clone();
-    type Row = (Uuid, Option<Uuid>, Json<By>, Json<Vec<Named>>, Uuid);
-    let sql = "SELECT workflow_id, instance_id, by, about, operation_id
+    type Row = (
+        Uuid,
+        Option<Uuid>,
+        Json<By>,
+        Json<Vec<Named>>,
+        Uuid,
+        Option<Uuid>,
+    );
+    let sql = "SELECT workflow_id, instance_id, by, about, operation_id, event_id
                FROM workflows.failures WHERE id = $1";
     let found: Option<Row> = sqlx::query_as(sql)
         .bind(id)
@@ -1424,14 +1655,15 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         .await?;
     // Someone else did it since.
     let gone = || Error::conflict(Reason::StepChanged);
-    let (workflow, instance, Json(by), Json(about), operation) = found.ok_or_else(gone)?;
+    let (workflow, instance, Json(by), Json(about), operation, event) = found.ok_or_else(gone)?;
+    let sent = origin::of(tx, event).await?;
     let at = now(tx).await?;
     let unmet = || Error::conflict(Reason::ConditionUnmet { otherwise: None });
     let name = match &by {
         By::Event { name, .. } => name.clone(),
         // Whoever did it was told at once.
-        By::Button { .. } | By::Force(_) | By::Move(_) => {
-            return Err(Error::Internal("a person leaves no failure".to_owned()));
+        By::Button { .. } | By::Force(_) | By::Move(_) | By::Launch(_) => {
+            return Err(Error::Internal("nothing else leaves a failure".to_owned()));
         }
         By::Records { .. } => {
             let open = open(tx, &object, record).await?.into_iter();
@@ -1445,6 +1677,8 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
                 at,
                 about,
                 operation: Some(operation),
+                sent: None,
+                event: None,
             };
             advance(tx, &ctx, &catalogue, one, Has::Settled(rank), &cause).await?;
             return Ok(());
@@ -1461,6 +1695,8 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         at,
         about,
         operation: Some(operation),
+        sent,
+        event: None,
     };
     if instance.is_some() {
         let open = open(tx, &object, record).await?.into_iter();
@@ -1472,13 +1708,19 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
             false => Err(unmet()),
         };
     }
-    let workflows = store::started_by(tx, &name, &object).await?.into_iter();
+    let workflows = store::started_by(tx, &name, Some(&object))
+        .await?
+        .into_iter();
     let one = workflows.into_iter().find(|one| one.id == workflow);
     let one = one.ok_or(Error::NotFound)?;
-    if !starts(tx, &ctx, &one, &news, record).await? {
+    let is_met = match &cause.sent {
+        Some(sent) => origin::starts(tx, &ctx, &catalogue, &one, sent, record).await?,
+        None => starts(tx, &ctx, &catalogue, &one, &news, record).await?,
+    };
+    if !is_met {
         return Err(unmet());
     }
-    start(tx, &catalogue, one, record, &cause).await
+    start(tx, &catalogue, one, record, &cause).await.map(drop)
 }
 
 /// The same for an outside service that did not answer: it is called in a moment. The
@@ -1496,7 +1738,8 @@ pub async fn check_held(
     before: &SettingsState,
     after: &SettingsState,
 ) -> Result<()> {
-    let held = held(tx).await?;
+    let mut held = held(tx).await?;
+    held.extend(automations::held(tx).await?);
     if held.is_empty() {
         return Ok(());
     }
@@ -1525,6 +1768,16 @@ pub async fn check_held(
                 key.is_some_and(|key| gone("schemas.events", &|row| row["key"] == key))
             })
         };
+        let sent = || {
+            let mut events = one.definition.actions().filter_map(|(.., one)| one.sends());
+            events.any(|target| {
+                let key = crm_schemas::event_in(target);
+                gone("schemas.events", &|row| {
+                    row["key"].as_str() == key
+                        && row["module"].as_str() == crm_schemas::module_of(target)
+                })
+            })
+        };
         let service = || {
             let actions = one.definition.actions();
             let mut called = actions.filter(|(.., action)| action.leaves_to().is_some());
@@ -1536,13 +1789,32 @@ pub async fn check_held(
                 })
             })
         };
-        object || guard() || event() || service() || lost_property(&catalogue, one, &before, &after)
+        let automation = || {
+            let mut started = one
+                .definition
+                .actions()
+                .filter_map(|(.., one)| one.starts());
+            started.any(|name| {
+                gone(AUTOMATIONS, &|row| {
+                    let (module, key) = (row["module"].as_str(), row["key"].as_str());
+                    let named = module.zip(key).map(|(a, b)| automations::name_of(a, b));
+                    named.as_deref() == Some(name)
+                })
+            })
+        };
+        object
+            || automation()
+            || guard()
+            || event()
+            || sent()
+            || service()
+            || lost_property(&catalogue, one, &before, &after)
     });
     let mut known = HashSet::new();
     let used_by: Vec<_> = lost
         .filter(|one| known.insert(one.id))
         .map(|one| crm_kernel::uses::Usage {
-            object: WORKFLOW,
+            object: one.kind,
             id: one.id,
             labels: one.labels,
         })
@@ -1581,9 +1853,11 @@ pub fn restructure(before: &SettingsState, after: &SettingsState) -> Vec<String>
     gone.map(|(_, name)| {
         let name = crm_kernel::quoted(&name);
         format!(
-            "DELETE FROM workflows.calls WHERE object = {name};
+            "DELETE FROM workflows.runs WHERE object = {name};
+             DELETE FROM workflows.calls WHERE object = {name};
              DELETE FROM workflows.records WHERE object = {name};
              DELETE FROM workflows.failures WHERE object = {name};
+             DELETE FROM workflows.refusals WHERE object = {name};
              DELETE FROM workflows.instances WHERE object = {name};"
         )
     })

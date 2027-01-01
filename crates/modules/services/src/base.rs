@@ -19,8 +19,10 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::call::{self, Answer, Inputs};
+use crate::lasting::{Asks, Lasting};
 use crate::model::{Found, InputType, Service};
 use crate::native::{self, Act, Native};
+use crate::sending::{self, Departure};
 use crate::{Reason, store};
 
 /// What a field takes.
@@ -118,6 +120,11 @@ pub enum Expected {
     Object,
     /// Key of a field of these records: `name`, `extended.priority`.
     Field,
+    /// Name of an event of the tenant, as its schema has it:
+    /// `m_installation.event:installation_done`.
+    Event,
+    /// Full name of an automation: `m_support.automation:welcome`.
+    Automation,
 }
 
 impl Expected {
@@ -125,6 +132,8 @@ impl Expected {
         match self {
             Self::Object => "object",
             Self::Field => "field",
+            Self::Event => "event",
+            Self::Automation => "automation",
         }
     }
 }
@@ -146,6 +155,8 @@ pub struct Offer {
     pub context: Vec<Expected>,
     /// Goes away with the rest if what called it fails.
     pub undoable: bool,
+    /// It ends later: only an automation can call it, that stops there and goes on then.
+    pub lasts: bool,
     #[serde(skip)]
     #[ts(skip)]
     what: What,
@@ -154,6 +165,8 @@ pub struct Offer {
 #[derive(Clone, Debug)]
 enum What {
     Native(Native),
+    Sending,
+    Lasting(Lasting),
     Outside(Box<Service>),
 }
 
@@ -166,7 +179,39 @@ impl From<Native> for Offer {
             module: None,
             context: native.context().to_vec(),
             undoable: true,
+            lasts: false,
             what: What::Native(native),
+        }
+    }
+}
+
+impl From<Lasting> for Offer {
+    fn from(lasting: Lasting) -> Self {
+        Self {
+            name: lasting.name(),
+            key: lasting.key().to_owned(),
+            labels: lasting.names().into(),
+            module: None,
+            context: lasting.context().to_vec(),
+            undoable: true,
+            lasts: lasting == Lasting::Wait,
+            what: What::Lasting(lasting),
+        }
+    }
+}
+
+impl Offer {
+    /// The one that sends an event of the tenant.
+    fn sending() -> Self {
+        Self {
+            name: sending::name(),
+            key: sending::KEY.to_owned(),
+            labels: sending::NAMES.into(),
+            module: None,
+            context: sending::CONTEXT.to_vec(),
+            undoable: true,
+            lasts: false,
+            what: What::Sending,
         }
     }
 }
@@ -180,6 +225,7 @@ impl From<Service> for Offer {
             module: Some(service.module.clone()),
             context: Vec::new(),
             undoable: false,
+            lasts: false,
             what: What::Outside(Box::new(service)),
         }
     }
@@ -196,6 +242,8 @@ pub async fn offers(tx: &mut TenantTx, by: Option<&str>) -> Result<Vec<Offer>> {
     }
     let native = Native::ALL.into_iter().map(Offer::from);
     Ok(native
+        .chain([Offer::sending()])
+        .chain(Lasting::ALL.into_iter().map(Offer::from))
         .chain(services.into_iter().map(Offer::from))
         .collect())
 }
@@ -204,6 +252,12 @@ pub async fn offers(tx: &mut TenantTx, by: Option<&str>) -> Result<Vec<Offer>> {
 pub async fn find(tx: &mut TenantTx, name: &str) -> Result<Offer> {
     if let Some(native) = Native::ALL.into_iter().find(|one| one.name() == name) {
         return Ok(native.into());
+    }
+    if name == sending::name() {
+        return Ok(Offer::sending());
+    }
+    if let Some(lasting) = Lasting::ALL.into_iter().find(|one| one.name() == name) {
+        return Ok(lasting.into());
     }
     let service = store::named(tx, name).await?.map(Offer::from);
     service.ok_or_else(|| Error::invalid(Reason::UnknownService).on("service"))
@@ -214,6 +268,8 @@ impl Offer {
     pub async fn fields(&self, tx: &mut TenantTx, given: &Given) -> Result<Vec<Field>> {
         match &self.what {
             What::Native(native) => Ok(native.within(tx, given).await?.fields()),
+            What::Sending => Ok(sending::within(tx, given).await?.fields()),
+            What::Lasting(lasting) => Ok(lasting.within(tx, given).await?.fields()),
             What::Outside(service) => Ok(call::fields(&service.definition)),
         }
     }
@@ -226,6 +282,16 @@ impl Offer {
                 let within = native.within(tx, given).await?;
                 let values = check(&within.fields(), &[], values)?;
                 Ready::Here(within.act(&values)?)
+            }
+            What::Sending => {
+                let chosen = sending::within(tx, given).await?;
+                let values = check(&chosen.fields(), &[], values)?;
+                Ready::Sending(chosen.depart(&values)?)
+            }
+            What::Lasting(lasting) => {
+                let within = lasting.within(tx, given).await?;
+                let values = check(&within.fields(), &[], values)?;
+                Ready::Asking(within.asks(&values)?)
             }
             What::Outside(service) => {
                 let norms = crm_schemas::norms(tx, &service.definition.norms()).await?;
@@ -241,12 +307,31 @@ pub struct Call(Ready);
 
 enum Ready {
     Here(Act),
+    Sending(Departure),
+    Asking(Asks),
     Outside(Box<Service>, Inputs),
 }
 
 impl Call {
     pub fn undoable(&self) -> bool {
-        matches!(self.0, Ready::Here(_))
+        !matches!(self.0, Ready::Outside(..))
+    }
+
+    /// What whoever calls has to do itself, instead of [running](Call::run) it.
+    pub fn asks(&self) -> Option<&Asks> {
+        match &self.0 {
+            Ready::Asking(asks) => Some(asks),
+            _ => None,
+        }
+    }
+
+    /// Key of the module on whose behalf this is done: an event only leaves for a module
+    /// that needs its own, and keeps who sent it. Without it, that of the event.
+    pub fn by(mut self, module: &str) -> Self {
+        if let Ready::Sending(departure) = &mut self.0 {
+            departure.by = module.to_owned();
+        }
+        self
     }
 
     /// The permission that a person needs to do the same by hand. Whoever calls says
@@ -254,19 +339,25 @@ impl Call {
     pub fn needs(&self) -> Option<Permission> {
         match &self.0 {
             Ready::Here(act) => act.needs(),
-            Ready::Outside(..) => None,
+            Ready::Sending(departure) => departure.needs(),
+            Ready::Asking(_) | Ready::Outside(..) => None,
         }
     }
 
     /// Executes what can be undone, in this transaction. If it fails, nothing of it stays
     /// there, whatever whoever calls does next.
     pub async fn run(self, tx: &mut TenantTx) -> Result<Vec<Found>> {
-        let Ready::Here(act) = self.0 else {
-            let why = "a service that leaves the CRM is not called in a transaction";
-            return Err(Error::Internal(why.to_owned()));
-        };
         point(tx, "SAVEPOINT service").await?;
-        let done = native::run(tx, act).await;
+        let done = match self.0 {
+            Ready::Here(act) => native::run(tx, act).await,
+            Ready::Sending(departure) => sending::run(tx, departure).await,
+            Ready::Asking(_) => Err(Error::Internal(
+                "whoever calls does what this service asks".to_owned(),
+            )),
+            Ready::Outside(..) => Err(Error::Internal(
+                "a service that leaves the CRM is not called in a transaction".to_owned(),
+            )),
+        };
         if done.is_err() {
             point(tx, "ROLLBACK TO SAVEPOINT service").await?;
         }

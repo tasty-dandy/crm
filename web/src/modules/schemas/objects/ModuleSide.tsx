@@ -12,6 +12,7 @@ import { ItsServices } from "../../services/ItsServices.tsx";
 import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
 import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
 import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
+import { ItsAutomations } from "../../workflows/automations/ItsAutomations.tsx";
 import { ItsWorkflows } from "../../workflows/ItsWorkflows.tsx";
 import { useLists, useNorms, useSchemas } from "../queries.ts";
 import { Family, type FamilyItem } from "./Family.tsx";
@@ -79,6 +80,7 @@ export function ModuleSide({ structure, modules, module, archived, object, curre
               <>
                 <ItsServices module={own} />
                 <ItsWorkflows module={own} />
+                <ItsAutomations module={own} />
               </>
             )}
             <ItsEvents module={module} own={own !== null} />

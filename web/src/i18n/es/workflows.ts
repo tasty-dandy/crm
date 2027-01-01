@@ -181,12 +181,29 @@ const workflows: Texts["workflows"] = {
     "crm:create_record": "Crear una ficha",
     "crm:fill_field": "Rellenar un campo",
     "crm:assign_owner": "Asignar un responsable",
+    "crm:send_event": "Activar un evento",
+    "crm:wait": "Esperar",
+    "crm:start_automation": "Lanzar un automatismo",
   },
   recordNamed: (object, name) => `${object} «${name}»`,
   does: {
     create: (what) => `Crear una ficha: ${what}`,
     fill: (field) => `Rellenar «${field}»`,
     assign: "Asignar un responsable",
+    send: (event) => `Activar «${event}»`,
+    start: (name) => `Lanzar «${name}»`,
+  },
+  automation: "Automatismo",
+  automationHelp: "Se pone en marcha sin que se espere a que termine.",
+  noAutomation: "Ningún automatismo en este módulo ni en los que necesita.",
+  /** An action that sends an event of the company. */
+  sending: {
+    help: "Los de este módulo y de los módulos que necesita. Al elegirlo se muestran sus campos.",
+    title: "Lo que activa la acción",
+    sends: (event) => `Activa el evento «${event}» desde la ficha seguida.`,
+    unheard: "Nada escucha este evento por ahora. La acción se realiza igualmente: se ve en el historial de la ficha.",
+    record: "La ficha seguida siempre se transmite.",
+    noFields: "La ficha seguida siempre se transmite. Este evento no tiene otro campo.",
   },
   fieldsTitle: "Lo que rellena la acción",
   missing: (fields) => `Por ajustar antes de guardar: ${enumeration(fields)}.`,
@@ -239,6 +256,11 @@ const workflows: Texts["workflows"] = {
       left: "Fecha de salida",
     },
     caseNumber: (rank) => `Caso ${rank}`,
+    /** Those whose condition is not about this record. */
+    unsure: (ranks) =>
+      ranks.length === 1
+        ? `El caso ${ranks[0]} no se puede probar aquí: su condición trata del evento o de la ficha de origen. Este es el texto si no se aplica.`
+        : `Los casos ${enumeration(ranks.map(String))} no se pueden probar aquí: su condición trata del evento o de la ficha de origen. Este es el texto si no se aplican.`,
     if: "Si",
     met: "Entonces",
     otherwise: "Si no",
@@ -327,6 +349,30 @@ const workflows: Texts["workflows"] = {
   failedAt: (what, when) => `${what} · ${when}`,
   correctThenRetry: "Corrija lo que falta y vuelva a intentarlo.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "La ficha seguida",
+    sentFrom: (object: string) => `Enviado desde: ${object}`,
+    itsOwn: (object: string) => `Enviado desde: ${object}. Es esta ficha la que se sigue.`,
+    itself: "Esta misma ficha",
+    linked: (link: string) => `La ficha vinculada por «${link}»`,
+    several: (link: string) => `«${link}» (varias fichas)`,
+    help: "Desde otro tipo de ficha, o sin ficha, no se inicia nada: el historial dice por qué.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object} que envió el evento`,
+    click: (event: string) => `Evento de inicio «${event}»`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "El evento no se envió desde ninguna ficha.",
+    not_foreseen: (object: string) => `El inicio no dice qué ficha seguir desde este tipo de ficha: ${object}.`,
+    no_linked: (link: string) => `«${link}» está vacío en esta ficha: no hay ninguna ficha que seguir.`,
+    archived: "Esta ficha está archivada.",
+    linkedArchived: (link: string) => `La ficha vinculada por «${link}» está archivada.`,
+    condition_unmet: "No se cumple la condición del inicio.",
+    already_followed: "La ficha que se debe seguir ya está en curso en este workflow.",
+    action_refused: "No se pudo realizar una acción. El historial de la ficha que se debe seguir dice cuál.",
+  },
   /** The outside services that a workflow calls. */
   calls: {
     waiting: (services) => `Llamada en curso: ${enumeration(services)}.`,
@@ -350,6 +396,9 @@ const workflows: Texts["workflows"] = {
     refused: (workflow) => `no ha vuelto a iniciar el workflow «${workflow}»`,
     already: (step) => `Ya está en curso, en la etapa «${step}».`,
     event: (event) => `Evento: ${event}`,
+    /** Of this event. */
+    sentBy: (workflow, step) => `Activado por el workflow «${workflow}», al pasar a «${step}»`,
+    sent: (event) => `Ha activado «${event}»`,
     button: (button) => `Botón «${button}»`,
     forced: (workflow, from, to) => `ha forzado «${workflow}»: ${from} → ${to}`,
     reason: (reason) => `Motivo: ${reason}`,

@@ -28,6 +28,11 @@ pub struct Definition {
     pub multiple: bool,
     pub starts: Vec<Start>,
     pub steps: Vec<Step>,
+    /// Whether each step still knows the event that started it: those of an automation do,
+    /// see [`crate::automations`]. Never kept.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub remembers: bool,
 }
 
 /// One is enough.
@@ -45,6 +50,12 @@ pub struct Start {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub change: Option<Change>,
+    /// For an event that the tenant made, by type of the record that it is sent from: the
+    /// place of the one that follows the workflow, `record` or `record.<relation>`. A
+    /// record of the type that the workflow follows is followed itself, unless it is there.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<BTreeMap<String, String>>")]
+    pub follows: BTreeMap<String, String>,
 }
 
 /// A field that goes from a value to another. Among several values, the first one goes
@@ -177,6 +188,22 @@ impl Action {
         self.object().filter(|_| self.service == CREATE)
     }
 
+    /// The event of the tenant that it sends, by the name of its schema.
+    pub fn sends(&self) -> Option<&str> {
+        let event = self.context.get("event").map(String::as_str);
+        event.filter(|_| self.service == SEND)
+    }
+
+    /// The automation that it starts, by its full name.
+    pub fn starts(&self) -> Option<&str> {
+        let automation = self.context.get("automation").map(String::as_str);
+        automation.filter(|_| self.service == START)
+    }
+
+    pub fn waits(&self) -> bool {
+        self.service == WAIT
+    }
+
     /// The keys of the fields that it fills in, on its type of record.
     pub fn filled(&self) -> Vec<&str> {
         match self.makes() {
@@ -198,7 +225,7 @@ impl Action {
             })
         };
         let whole = self.values.values().filter_map(move |fill| match fill {
-            Fill::Copy { source } => Some(read(source.as_str())),
+            Fill::Copy { source } | Fill::DaysAfter { source, .. } => Some(read(source.as_str())),
             Fill::Link { source } => Some((source.as_str(), None)),
             _ => None,
         });
@@ -226,7 +253,7 @@ impl Action {
         })
     }
 
-    fn validate(&mut self, path: &str, moment: Moment) -> Result<()> {
+    pub fn validate(&mut self, path: &str, moment: Moment) -> Result<()> {
         check_key(&self.key).map_err(|error| error.on(format!("{path}.key")))?;
         if self.service.is_empty() {
             return Err(Error::invalid(Common::Required).on(format!("{path}.service")));
@@ -242,14 +269,16 @@ impl Action {
         self.values.retain(|_, fill| !is_empty(fill));
         for (key, fill) in &self.values {
             let refused = match fill {
-                Fill::Date { days, .. } if *days > MAX_DAYS => {
+                Fill::Date { days, .. } | Fill::DaysAfter { days, .. } if *days > MAX_DAYS => {
                     Error::invalid(Reason::TooManyDays { max: MAX_DAYS })
                 }
                 // It is still there.
                 Fill::Date {
                     since: Since::Left, ..
                 } if moment == Moment::Enter => Error::invalid(Reason::UnsuitedSource),
-                Fill::Copy { source } | Fill::Link { source } if source.is_empty() => {
+                Fill::Copy { source } | Fill::Link { source } | Fill::DaysAfter { source, .. }
+                    if source.is_empty() =>
+                {
                     Error::invalid(Common::Required)
                 }
                 Fill::Cases { .. } => {
@@ -267,6 +296,11 @@ impl Action {
 
 /// The service that adds a record.
 pub const CREATE: &str = "crm:create_record";
+/// The one that sends an event of the tenant.
+const SEND: &str = "crm:send_event";
+/// The one that starts an automation.
+const START: &str = "crm:start_automation";
+const WAIT: &str = "crm:wait";
 
 fn is_empty(fill: &Fill) -> bool {
     match fill {
@@ -422,6 +456,8 @@ pub struct Relied<'a> {
     pub path: String,
     /// Type of the records that it is about. None for those that follow the workflow.
     pub object: Option<&'a str>,
+    /// Rank of the start that it is the condition of.
+    pub start: Option<usize>,
     pub key: &'a str,
 }
 
@@ -433,12 +469,7 @@ impl Definition {
             return Err(Error::invalid(Reason::StartMissing).on("starts"));
         }
         for (place, start) in self.starts.iter_mut().enumerate() {
-            if start.event.is_empty() {
-                return Err(Error::invalid(Common::Required).on(format!("starts[{place}].event")));
-            }
-            if let Some(change) = &mut start.change {
-                change.validate(&format!("starts[{place}].change"))?;
-            }
+            start.validate(&format!("starts[{place}]"))?;
         }
         if self.steps.is_empty() {
             return Err(Error::invalid(Reason::StepMissing).on("steps"));
@@ -522,20 +553,25 @@ impl Definition {
     pub fn guards(&self) -> impl Iterator<Item = Relied<'_>> {
         let starts = self.starts.iter().enumerate();
         let starts = starts.filter_map(|(place, start)| {
-            Some((format!("starts[{place}].guard"), start.guard.as_deref()?))
+            Some((
+                Some(place),
+                format!("starts[{place}].guard"),
+                start.guard.as_deref()?,
+            ))
         });
         let transitions = self.transitions().filter_map(|(path, transition)| {
-            Some((format!("{path}.guard"), transition.guard.as_deref()?))
+            Some((None, format!("{path}.guard"), transition.guard.as_deref()?))
         });
         let actions = self.actions().flat_map(|(path, _, action)| {
             let own = action.guard.as_deref().map(|key| ("guard".to_owned(), key));
             let all = own.into_iter().chain(action.guards());
-            all.map(move |(place, key)| (format!("{path}.{place}"), key))
+            all.map(move |(place, key)| (None, format!("{path}.{place}"), key))
         });
         let own = starts.chain(transitions).chain(actions);
-        let own = own.map(|(path, key)| Relied {
+        let own = own.map(|(start, path, key)| Relied {
             path,
             object: None,
+            start,
             key,
         });
         own.chain(self.records().flat_map(|(path, records)| {
@@ -548,6 +584,7 @@ impl Definition {
                 .map(move |(place, key)| Relied {
                     path: format!("{path}.{place}"),
                     object: Some(&records.object),
+                    start: None,
                     key,
                 })
         }))
@@ -605,7 +642,8 @@ impl Definition {
             .first()
             .is_some_and(|first| first.key == spot.step.key);
         let enters = spot.moment == Moment::Enter;
-        let starts = self.starts.iter().filter(move |_| enters && first);
+        let knows = enters && first || self.remembers;
+        let starts = self.starts.iter().filter(move |_| knows);
         let ways = self.steps.iter().flat_map(move |from| {
             let ways = from.transitions.iter();
             ways.filter(move |way| match enters {
@@ -689,6 +727,22 @@ impl Step {
             Moment::Enter => &mut self.actions,
             Moment::Exit => &mut self.exit_actions,
         }
+    }
+}
+
+impl Start {
+    pub fn validate(&mut self, path: &str) -> Result<()> {
+        if self.event.is_empty() {
+            return Err(Error::invalid(Common::Required).on(format!("{path}.event")));
+        }
+        if let Some(change) = &mut self.change {
+            change.validate(&format!("{path}.change"))?;
+        }
+        // Any other event names the records that it is about.
+        if crm_schemas::key_of(&self.event).is_none() {
+            self.follows.clear();
+        }
+        Ok(())
     }
 }
 
@@ -937,6 +991,7 @@ mod tests {
         let expected = Relied {
             path: place,
             object: Some("contact"),
+            start: None,
             key: "done",
         };
         assert_eq!(definition.guards().collect::<Vec<_>>(), [expected]);

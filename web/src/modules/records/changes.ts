@@ -1,9 +1,14 @@
+import type { Labels } from "../../api/types/Labels.ts";
 import type { Change } from "../../api/types/Change.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
 import type { WorkflowCall } from "../../api/types/WorkflowCall.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import type { WorkflowPassage } from "../../api/types/WorkflowPassage.ts";
+import type { WorkflowRefused } from "../../api/types/WorkflowRefused.ts";
+import type { AutomationRun } from "../../api/types/AutomationRun.ts";
+import type { WorkflowSender } from "../../api/types/WorkflowSender.ts";
+import type { WorkflowTrigger } from "../../api/types/WorkflowTrigger.ts";
 import type { WorkflowRecord } from "../../api/types/WorkflowRecord.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -14,8 +19,10 @@ import { placeOf, whyOf } from "../workflows/calls.ts";
 import { type AnyRecord, fieldsOf, labelOf, type RecordKind, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
+import { whyText } from "../workflows/refused.ts";
 import { named } from "../../i18n/names.ts";
 import { capital, type Reason } from "../../i18n/words.ts";
+import { byText, endText } from "../workflows/automations/runs.ts";
 import { unmetText } from "../workflows/words.ts";
 
 export interface Difference {
@@ -318,9 +325,63 @@ function callLine(event: Event): Line | null {
       };
 }
 
+/** What sent an event: a workflow at one of its steps, or an automation. */
+const senderText = ({ workflow, to }: WorkflowSender) =>
+  to
+    ? t.workflows.told.sentBy(named(workflow), named(to))
+    : t.automations.told.sentBy(named(workflow));
+
+/** The start of an automation and its end: the page of the record tells all the rest. */
+function runLine(event: Event): Line | null {
+  type Run = Pick<AutomationRun, "labels" | "by" | "outcome" | "reason">;
+  const run = rowOf<Run>(event, "workflows.runs").after;
+  if (!run) return null;
+  const { told } = t.automations;
+  const name = named(run.labels);
+  const why = endText(run);
+  const details = why ? [why] : [];
+  switch (event.kind) {
+    case "automation_run.started":
+      return { icon: "tree", color: "teal", verb: told.started(name), details: [byText(run.by)] };
+    case "automation_run.ended":
+      return { icon: "tree", color: "green", verb: told.ended(name), details };
+    case "automation_run.failed":
+      return { icon: "tree", color: "orange", verb: told.failed(name), details };
+    case "automation_run.stopped":
+      return { icon: "tree", color: "orange", verb: told.stopped(name), details };
+    case "automation_run.record_made":
+      return { icon: "tree", color: "teal", verb: told.made(name), details: [] };
+    default:
+      return null;
+  }
+}
+
+/** Why an event that was sent from a record had nothing start. */
+function refusalLine(event: Event): Line | null {
+  type Refusal = { labels: Labels; by: WorkflowTrigger; why: WorkflowRefused };
+  const refusal = rowOf<Refusal>(event, "workflows.refusals").after;
+  if (!refusal) return null;
+  const { by } = refusal;
+  return {
+    icon: "tree",
+    color: "orange",
+    verb: (event.kind === "workflow_refusal.automation" ? t.automations : t.workflows).told.notStarted(
+      named(refusal.labels),
+    ),
+    details: [
+      whyText(refusal.why),
+      ...(by.kind === "event"
+        ? [t.workflows.told.event(t.workflows.eventOf(named(by.object), named(by.labels)))]
+        : []),
+    ],
+  };
+}
+
 /** Where a record goes in a workflow, and why. */
 function passageLine(event: Event): Line | null {
   if (event.kind === "workflow_failure.created") return failureLine(event);
+  if (event.kind.startsWith("automation_run.")) return runLine(event);
+  if (event.kind.startsWith("workflow_refusal.")) return refusalLine(event);
   if (event.kind.startsWith("workflow_call.")) return callLine(event);
   const passage = rowOf<{ last: WorkflowPassage }>(event, "workflows.instances").after?.last;
   if (!passage) return null;
@@ -334,7 +395,13 @@ function passageLine(event: Event): Line | null {
         ? told.records(named(by.object))
         : by.kind === "event"
           ? told.event(t.workflows.eventOf(named(by.object), named(by.labels)))
-          : told.reason(by.reason);
+          : by.kind === "launch"
+            ? byText(by)
+            : told.reason(by.reason);
+  // Another workflow sent it, or this one did.
+  const from = by.kind === "event" && by.from ? [senderText(by.from)] : [];
+  const sent = (passage.sent_events ?? []).map(({ labels }) => told.sent(named(labels)));
+  const reasons = [why, ...from, ...sent];
   const look = {
     icon: "tree",
     color: "blue",
@@ -342,28 +409,29 @@ function passageLine(event: Event): Line | null {
   } as const;
   switch (event.kind) {
     case "workflow_instance.started":
-      return { ...look, verb: told.started(workflow, to), details: [why] };
+      return { ...look, verb: told.started(workflow, to), details: reasons };
     case "workflow_instance.advanced": {
-      const from = passage.from ? named(passage.from) : "";
-      return { ...look, verb: told.advanced(workflow, from, to), details: [why] };
+      const before = passage.from ? named(passage.from) : "";
+      return { ...look, verb: told.advanced(workflow, before, to), details: reasons };
     }
     case "workflow_instance.forced": {
       if (by.kind !== "force") return null;
-      const from = passage.from ? named(passage.from) : "";
+      const before = passage.from ? named(passage.from) : "";
       const details = [
         why,
         ...(by.button ? [told.button(named(by.button))] : []),
         told.unmet(unmetText(by.unmet)),
+        ...sent,
       ];
-      return { ...look, color: "orange", verb: told.forced(workflow, from, to), details };
+      return { ...look, color: "orange", verb: told.forced(workflow, before, to), details };
     }
     case "workflow_instance.moved": {
       if (by.kind !== "move") return null;
-      const from = passage.from ? named(passage.from) : "";
+      const before = passage.from ? named(passage.from) : "";
       return {
         ...look,
         verb: told.moved(workflow, by.from_version, by.to_version),
-        details: [by.same_step ? told.sameStep(to) : told.otherStep(from, to), why],
+        details: [by.same_step ? told.sameStep(to) : told.otherStep(before, to), why],
       };
     }
     case "workflow_instance.records_made":
@@ -372,7 +440,7 @@ function passageLine(event: Event): Line | null {
     case "workflow_instance.record_added":
       return { ...look, verb: told.added(workflow), details: [] };
     case "workflow_instance.start_refused":
-      return { ...look, verb: told.refused(workflow), details: [told.already(to), why] };
+      return { ...look, verb: told.refused(workflow), details: [told.already(to), why, ...from] };
     default:
       return null;
   }

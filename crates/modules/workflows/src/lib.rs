@@ -18,13 +18,18 @@
 //! - A step can wait for the records of the workflow: those that its actions made, and
 //!   those that people added. See [`counting`]. It then goes on by a button, an event, or
 //!   by itself.
+//! - An event that the tenant made does not say which record follows a workflow: each start
+//!   does. See [`origin`].
 //! - Two ways out for a record that is stuck: someone with the right to do so has it go on
 //!   without the condition, see [`forcing`], and an administrator has it follow the version
 //!   of today, see [`moving`].
+//! - An automation is another setting of a module, that the same engine moves: boxes that
+//!   call services by themselves, whatever the answers. See [`automations`].
 //! - Events have records start and advance a moment later, like all that reacts to
 //!   them. A button does at once.
 
 mod acting;
+mod automations;
 mod calling;
 mod composing;
 mod counting;
@@ -34,8 +39,10 @@ mod forcing;
 mod model;
 mod moving;
 mod objects;
+mod origin;
 mod reason;
 mod routes;
+mod sending;
 mod sources;
 mod store;
 mod versions;
@@ -44,7 +51,8 @@ use std::sync::Arc;
 
 use axum::Router;
 use crm_kernel::culture::Names;
-use crm_kernel::events::{BoxFuture, CalledOut, Listener, ObjectType};
+use crm_kernel::events::{BoxFuture, CalledOut, Due, Listener, ObjectType};
+use crm_kernel::processes::Process;
 use crm_kernel::screens::Supplied;
 use crm_kernel::services::Caller;
 use crm_kernel::structure::Block;
@@ -62,8 +70,12 @@ pub const WORKFLOW: &str = "workflow";
 const WORKFLOWS: &str = "workflows.workflows";
 const VERSIONS: &str = "workflows.versions";
 const INSTANCES: &str = "workflows.instances";
+const AUTOMATION: &str = "automation";
+const AUTOMATIONS: &str = "workflows.automations";
 const FAILURES: &str = "workflows.failures";
 const RECORDS: &str = "workflows.records";
+const RUNS: &str = "workflows.runs";
+const REFUSALS: &str = "workflows.refusals";
 const CALLS: &str = "workflows.calls";
 
 /// Columns of what follows a record with the type of what it follows, and its id.
@@ -86,6 +98,16 @@ const fn supplied(key: &'static str, screen: &'static str) -> Supplied {
         read: None,
         aside: false,
         past: false,
+    }
+}
+
+/// What there is to call next, of two that were asked.
+fn sooner(one: CalledOut, other: CalledOut) -> CalledOut {
+    match (one, other) {
+        (CalledOut::Within(one), CalledOut::Within(other)) => CalledOut::Within(one.min(other)),
+        (CalledOut::Nothing, other) => other,
+        (one, CalledOut::Nothing) => one,
+        _ => CalledOut::One,
     }
 }
 
@@ -117,6 +139,20 @@ impl Module for Workflows {
             Migration {
                 version: 4,
                 sql: include_str!("../migrations/0004_calls.sql"),
+            },
+            // 5 is not used.
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_origins.sql"),
+            },
+            // 7 is not used.
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_automations.sql"),
+            },
+            Migration {
+                version: 9,
+                sql: include_str!("../migrations/0009_runs.sql"),
             },
         ]
     }
@@ -151,6 +187,16 @@ impl Module for Workflows {
                 table: CALLS,
                 to: TO,
             },
+            Follower {
+                object: objects::RUN,
+                table: RUNS,
+                to: TO,
+            },
+            Follower {
+                object: objects::REFUSAL,
+                table: REFUSALS,
+                to: TO,
+            },
         ]
     }
 
@@ -161,7 +207,12 @@ impl Module for Workflows {
     }
 
     fn derived(&self) -> &'static [&'static str] {
-        &["workflows.waiting_calls"]
+        &[
+            "workflows.waiting_calls",
+            "workflows.passages",
+            "workflows.progress",
+            "workflows.pending",
+        ]
     }
 
     fn call_out<'a>(
@@ -170,7 +221,32 @@ impl Module for Workflows {
         caller: &'a Caller,
         ctx: &'a Context,
     ) -> BoxFuture<'a, Result<CalledOut>> {
-        Box::pin(calling::call_next(db, caller, ctx))
+        Box::pin(async {
+            let ours = calling::call_next(db, caller, ctx).await?;
+            if ours == CalledOut::One {
+                return Ok(ours);
+            }
+            let theirs = automations::call_next(db, caller, ctx).await?;
+            Ok(sooner(ours, theirs))
+        })
+    }
+
+    /// One box of an automation at a time.
+    fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(automations::go_on(tx))
+    }
+
+    /// Only the waits of the automations are in the agenda.
+    fn depart<'a>(&'a self, tx: &'a mut TenantTx, due: &'a Due) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(automations::wake(tx, due))
+    }
+
+    fn process<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Process>>> {
+        Box::pin(automations::process(tx, name))
     }
 
     fn supplied(&self) -> &'static [Supplied] {
@@ -184,9 +260,14 @@ impl Module for Workflows {
 
     fn settings(&self) -> &'static [SettingsTable] {
         const {
-            &[SettingsTable::new(WORKFLOWS)
-                .named_by(&["module", "key"])
-                .in_modules(|all| crm_schemas::rows_told(all, WORKFLOWS, "module"))]
+            &[
+                SettingsTable::new(WORKFLOWS)
+                    .named_by(&["module", "key"])
+                    .in_modules(|all| crm_schemas::rows_told(all, WORKFLOWS, "module")),
+                SettingsTable::new(AUTOMATIONS)
+                    .named_by(&["module", "key"])
+                    .in_modules(|all| crm_schemas::rows_told(all, AUTOMATIONS, "module")),
+            ]
         }
     }
 
@@ -212,13 +293,15 @@ impl Module for Workflows {
     }
 
     /// The records of a copy stay where they are. No version says anything of them. The
-    /// calls stay behind: what waits in the production is not for a copy to send.
+    /// calls stay behind: what waits in the production is not for a copy to send. So do the
+    /// automations: what one has done was done there, and none goes on here.
     fn copied(&self, _: &SettingsState) -> Vec<CopiedTable> {
         vec![
             CopiedTable::new(VERSIONS),
             CopiedTable::new(INSTANCES).following(TO.0, TO.1),
             CopiedTable::new(FAILURES).following(TO.0, TO.1),
             CopiedTable::new(RECORDS).following(TO.0, TO.1),
+            CopiedTable::new(REFUSALS).following(TO.0, TO.1),
         ]
     }
 
@@ -239,6 +322,6 @@ impl Module for Workflows {
     }
 
     fn routes(&self) -> Router<Db> {
-        routes::routes()
+        routes::routes().merge(automations::routes())
     }
 }

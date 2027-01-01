@@ -33,6 +33,7 @@ export function Layout({
   side,
   path,
   grid,
+  wide = false,
   children,
 }: {
   /** What can be opened. Nothing on a page about a single thing. */
@@ -40,9 +41,15 @@ export function Layout({
   /** Of what is in the grid. */
   path: string;
   grid?: PanelProps["children"];
+  /** There is much to set in it. */
+  wide?: boolean;
   children: ReactNode;
 }) {
-  const width = useWidth("crm.objects.grid", { usual: 300, min: 260, max: 800 });
+  const width = useWidth(wide ? "crm.objects.grid.wide" : "crm.objects.grid", {
+    usual: wide ? 400 : 300,
+    min: 260,
+    max: 800,
+  });
   return (
     <div
       className={`objects${grid ? "" : " gridless"}${side ? "" : " sideless"}`}

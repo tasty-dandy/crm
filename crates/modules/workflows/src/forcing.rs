@@ -14,8 +14,9 @@ use uuid::Uuid;
 
 use crate::Reason;
 use crate::counting::{self, Counted, Expected};
-use crate::following::{By, Cause, Has, Instance, advance, is_met, now, standing};
+use crate::following::{By, Cause, Has, Instance, advance, now, standing};
 use crate::model::{Bound, Records, Transition};
+use crate::origin;
 
 /// To have a record go on although the condition is not met. Not the right to change the
 /// record: neither gives the other.
@@ -112,7 +113,11 @@ async fn unmet(
     counted: Option<&Counted>,
 ) -> Result<Option<Unmet>> {
     let key = way.guard.as_deref();
-    let guard = match is_met(tx, ctx, key, &one.object, one.record_id).await? {
+    // Someone who does not see the record that the event was sent from is told each time
+    // that the guard about it is not met: it says nothing of this record.
+    let sent = origin::of(tx, one.event_id).await?;
+    let known = one.known(sent.as_ref());
+    let guard = match known.meets(tx, ctx, catalogue, key).await? {
         true => None,
         false => {
             let keys: Vec<_> = key.into_iter().map(str::to_owned).collect();
@@ -210,6 +215,8 @@ pub async fn force(tx: &mut TenantTx, id: Uuid, force: Force) -> Result<()> {
         at: now(tx).await?,
         about: Vec::new(),
         operation: None,
+        sent: None,
+        event: None,
     };
     let has = Has::Forced(force.transition);
     advance(tx, &ctx, &catalogue, one, has, &cause).await?;

@@ -2,6 +2,8 @@
 
 mod accounts;
 mod address_types;
+mod automation_runs;
+mod automations;
 mod backups;
 mod batches;
 mod business_events;
@@ -63,6 +65,8 @@ mod web;
 mod widgets;
 mod withdrawn_values;
 mod workflow_actions;
+mod workflow_events;
+mod workflow_origins;
 mod workflow_records;
 mod workflow_rescue;
 mod workflow_services;

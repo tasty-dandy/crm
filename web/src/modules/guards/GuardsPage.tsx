@@ -288,6 +288,12 @@ function Create({ guards, known, usual, side, trip }: Loaded & { trip: RoundTrip
     },
   );
   const fixed = trip !== null;
+  const records = known.types.filter((type) => !type.is_event);
+  // A setting may know several things that the guard can be about.
+  const possible = trip
+    ? known.types.filter(({ object }) => object === trip.object || trip.also?.includes(object))
+    : known.types;
+  const chosen = possible.length === 1;
   const properties: Property[] = [
     ...newNameProperties(tenant, false),
     { ...line, key: "key", label: t.objects.key },
@@ -296,9 +302,9 @@ function Create({ guards, known, usual, side, trip }: Loaded & { trip: RoundTrip
       label: texts.object,
       group: "general",
       type: "choice",
-      choices: known.types.map((type) => ({ value: type.object, label: named(type.one) })),
+      choices: possible.map((type) => ({ value: type.object, label: named(type.one) })),
       required: true,
-      readOnly: fixed,
+      readOnly: chosen,
       help: texts.objectHelp,
     },
     {
@@ -308,7 +314,7 @@ function Create({ guards, known, usual, side, trip }: Loaded & { trip: RoundTrip
       type: "choice",
       choices: [
         { value: NO_OTHER, label: texts.noOther },
-        ...known.types.map((type) => ({ value: type.object, label: named(type.one) })),
+        ...records.map((type) => ({ value: type.object, label: named(type.one) })),
       ],
       required: true,
       readOnly: fixed,
@@ -343,7 +349,7 @@ function Create({ guards, known, usual, side, trip }: Loaded & { trip: RoundTrip
         values={{
           ...nameValues(labels),
           key: key || null,
-          object: fixed ? named(about.one) : object,
+          object: chosen ? named(about.one) : object,
           other: fixed
             ? named((other && typeOf(known, other)?.one) || {}) || texts.noOther
             : (other ?? NO_OTHER),
@@ -516,8 +522,9 @@ function Change({
   const texts = t.guards;
   const { object, other } = guard;
   // Those that depend on another record cannot be counted.
+  const event = useKnown().data?.types.find((type) => type.object === object)?.is_event;
   const asked = (group: GuardGroup) =>
-    other === null && isComplete(group) ? { object, definition: group } : null;
+    other === null && event === false && isComplete(group) ? { object, definition: group } : null;
   const before = useCount(asked(guard.definition)).data;
   const after = useCount(asked(definition)).data;
   return (
@@ -644,12 +651,13 @@ function Screen({
   const { pathname } = useLocation();
   const type = typeOf(known, object)!;
   const one = named(type.one).toLocaleLowerCase();
+  const canTry = other === null && !type.is_event;
   const now = JSON.stringify(definition);
   const text = useSettled(now);
   const asked = useMemo(() => {
     const definition = JSON.parse(text) as GuardGroup;
-    // Without the other record, nothing can be tried.
-    return isComplete(definition) && other === null && can(type.read)
+    // Without the other record, nothing can be tried, nor without the event.
+    return isComplete(definition) && canTry && can(type.read)
       ? { object, definition }
       : null;
     // oxlint-disable-next-line react/exhaustive-deps -- the rights do not change while it is open
@@ -670,7 +678,9 @@ function Screen({
       group: "result",
       type: "custom",
       render: () =>
-        other !== null ? (
+        type.is_event ? (
+          <span>{texts.noTrialOfEvent}</span>
+        ) : other !== null ? (
           <span>{texts.noTrialWithOther}</span>
         ) : !can(type.read) ? (
           <span>{texts.cannotSee}</span>
@@ -681,7 +691,7 @@ function Screen({
         ),
     },
     // Without the other record, nothing can be tried: its group is not there either.
-    ...(other === null
+    ...(canTry
       ? [
           {
             key: "try",
@@ -730,7 +740,7 @@ function Screen({
           groups={[
             ...groups,
             { key: "result", label: texts.result },
-            ...(other === null ? [{ key: "try", label: texts.trial }] : []),
+            ...(canTry ? [{ key: "try", label: texts.trial }] : []),
             ...(uses ? [{ key: "usage", label: t.objects.usage }] : []),
           ]}
           errors={errorsOf(error, properties)}
@@ -770,7 +780,7 @@ function Screen({
             outcome={outcome}
           />
         </div>
-        <p className="muted">{texts.whatCounts}</p>
+        {!type.is_event && <p className="muted">{texts.whatCounts}</p>}
       </div>
     </Layout>
   );

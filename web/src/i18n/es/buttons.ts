@@ -37,6 +37,7 @@ const texts: Texts["buttons"] = {
   sends: (event) => `Desencadena el evento «${event}».`,
   changesNothing: "No modifica nada en la ficha.",
   workflow: (name) => `Workflow «${name}»`,
+  automation: (name) => `Automatismo «${name}»`,
   starts: "inicio",
   atStep: (step) => `etapa «${step}»`,
   unheard: "Nada escucha este evento por ahora. El botón funciona igualmente: el clic se ve en el historial de la ficha.",

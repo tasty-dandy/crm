@@ -163,6 +163,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
         }),
         at,
         made: None,
+        sent_events: None,
     };
     let version = version_of(tx, &workflow).await?;
     sqlx::query(

@@ -227,7 +227,7 @@ pub async fn detail(client: &Client, list: &str, record: &Value) -> Value {
 }
 
 /// What the workflow did last, each time that the history of a record tells of it.
-async fn passages(client: &Client, path: &str) -> Vec<(String, Value, String)> {
+pub async fn passages(client: &Client, path: &str) -> Vec<(String, Value, String)> {
     let path = format!("{path}/history");
     let history = client.ok("GET", &path, Value::Null).await;
     let events = history.as_array().unwrap().iter();

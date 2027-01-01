@@ -2,6 +2,7 @@
 import type { FailedAction } from "./FailedAction";
 import type { Labels } from "./Labels";
 import type { WorkflowMoment } from "./WorkflowMoment";
+import type { JsonValue } from "./serde_json/JsonValue";
 
 /**
  * Why this module refuses something, besides [`crm_kernel::Reason`],
@@ -11,8 +12,38 @@ export type WorkflowsReason = { "reason": "workflow_key_taken", key: string, nam
 /**
  * The step of the action that makes it, and its rank there, from 1.
  */
-step: Labels, moment: WorkflowMoment, rank: number, } | { "reason": "unknown_source" } | { "reason": "unsuited_source" } | { "reason": "unsuited_look" } | { "reason": "no_fixed_record" } | { "reason": "too_many_days", max: number, } | { "reason": "action_failed" } & FailedAction | { "reason": "workflow_loop", 
+step: Labels, moment: WorkflowMoment, rank: number, } | { "reason": "unknown_source" } | { "reason": "unsuited_source" } | { "reason": "unsuited_look" } | { "reason": "follows_several", link: Labels, 
+/**
+ * Those that lead to a single one of the right type.
+ */
+instead: Array<Labels>, } | { "reason": "follows_another" } | { "reason": "no_fixed_record" } | { "reason": "too_many_days", max: number, } | { "reason": "action_failed" } & FailedAction | { "reason": "workflow_loop", 
 /**
  * The step that it goes to each time.
  */
-to: Labels, };
+to: Labels, 
+/**
+ * The other workflows that have it start again, in order. None if it does so
+ * alone.
+ */
+with: Array<Labels>, } | { "reason": "unknown_automation" } | { "reason": "only_in_automations" } | { "reason": "automation_loop", 
+/**
+ * Its name: a box that starts it tells this too.
+ */
+automation: Labels, 
+/**
+ * What else has it start again, workflows and automations, in order. None if it
+ * does so alone.
+ */
+with: Array<Labels>, } | { "reason": "box_failed", service: Labels, 
+/**
+ * The field that is refused.
+ */
+on: Labels | null, 
+/**
+ * Why, as the service tells it. None if nothing can be told of it.
+ */
+cause: JsonValue | null, } | { "reason": "service_result_unknown" } | { "reason": "run_ended" } | { "reason": "run_archived" } | { "reason": "automation_key_taken", key: string, name: Labels, } | { "reason": "automation_exists", name: string, } | { "reason": "automation_changed", by: string | null, } | { "reason": "box_missing" } | { "reason": "box_key_taken", key: string, } | { "reason": "no_such_box" } | { "reason": "box_out_of_reach" } | { "reason": "return_without_limit" } | { "reason": "exit_returns" } | { "reason": "box_done_after", 
+/**
+ * Rank of the box that makes it, from 1.
+ */
+rank: number, };

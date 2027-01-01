@@ -65,6 +65,30 @@ pub struct Planned<'a> {
 /// Plans the event of a rule about a record, or moves it: there is one at most. Its
 /// module decides whether it leaves when it is due: see [`crate::Module::depart`].
 pub async fn plan(tx: &mut TenantTx, planned: &Planned<'_>, due_at: DateTime<Utc>) -> Result<()> {
+    let kind = format!("{BUSINESS}.{}", planned.event);
+    hold(tx, planned.rule_id, planned.record.1, &kind, due_at).await
+}
+
+/// Something that a module began about a record goes on at this date, unless [`unplan`]
+/// takes it back. `id`: what waits, that [`crate::Module::depart`] receives as the rule
+/// when it is due. `kind` says what it is. No event is recorded.
+pub async fn pause(
+    tx: &mut TenantTx,
+    id: Uuid,
+    record: Uuid,
+    kind: &str,
+    due_at: DateTime<Utc>,
+) -> Result<()> {
+    hold(tx, id, record, kind, due_at).await
+}
+
+async fn hold(
+    tx: &mut TenantTx,
+    rule_id: Uuid,
+    object_id: Uuid,
+    kind: &str,
+    due_at: DateTime<Utc>,
+) -> Result<()> {
     // Chains are told as in `remind`.
     sqlx::query(
         "INSERT INTO kernel.reminders AS r (id, due_at, kind, version, object_id, data, rule_id,
@@ -80,9 +104,9 @@ pub async fn plan(tx: &mut TenantTx, planned: &Planned<'_>, due_at: DateTime<Utc
     )
     .bind(Uuid::now_v7())
     .bind(due_at)
-    .bind(format!("{BUSINESS}.{}", planned.event))
-    .bind(planned.record.1)
-    .bind(planned.rule_id)
+    .bind(kind)
+    .bind(object_id)
+    .bind(rule_id)
     .execute(tx.conn())
     .await?;
     Ok(())

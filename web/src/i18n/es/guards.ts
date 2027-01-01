@@ -91,6 +91,7 @@ const guards: Texts["guards"] = {
   seeThem: "Verlos",
   incomplete: "Complete las condiciones para ver quién las cumple.",
   noTrialWithOther: "Estas condiciones dependen de otra ficha: no se pueden contar aquí.",
+  noTrialOfEvent: "Un evento no se puede probar aquí: estas condiciones tratan de lo que se escribió al hacer clic.",
   whatCounts: "Solo cuentan las fichas que cada persona puede ver. Las fichas archivadas no cuentan.",
   tryOn: (one) => `Con: ${one}`,
   search: (one) => `Buscar: ${one}`,

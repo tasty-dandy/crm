@@ -101,7 +101,7 @@ test("an event of the company tells what it gave", async ({ page, company }) => 
 
   // On the record too.
   await rows.nth(1).getByRole("link", { name: "Brasserie Kerven", exact: true }).click();
-  await expect(page.getByText(/a déclenché « Installation demandée »/)).toBeVisible();
+  await expect(page.getByText(/a déclenché «\sInstallation demandée\s»/)).toBeVisible();
 });
 
 test("what can happen leads to what happened", async ({ page, company }) => {

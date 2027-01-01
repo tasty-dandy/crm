@@ -9,6 +9,7 @@ const offer = (module: string | null, key: string): ServiceOffer => ({
   module,
   context: [],
   undoable: module === null,
+  lasts: false,
 });
 
 test("the services of a module come first, and those of the CRM last", () => {

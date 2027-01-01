@@ -188,12 +188,30 @@ export default {
     "crm:create_record": "Créer une fiche",
     "crm:fill_field": "Remplir un champ",
     "crm:assign_owner": "Désigner un responsable",
+    "crm:send_event": "Déclencher un évènement",
+    "crm:wait": "Attendre",
+    "crm:start_automation": "Lancer un automatisme",
   } as Record<string, string>,
   recordNamed: (object: string, name: string) => `${object} « ${name} »`,
   does: {
     create: (what: string) => `Créer une fiche : ${what}`,
     fill: (field: string) => `Remplir « ${field} »`,
     assign: "Désigner un responsable",
+    send: (event: string) => `Déclencher « ${event} »`,
+    start: (name: string) => `Lancer « ${name} »`,
+  },
+  /** An action that starts an automation. */
+  automation: "Automatisme",
+  automationHelp: "Il part sans que l'on attende sa fin.",
+  noAutomation: "Aucun automatisme dans ce module ni dans ceux dont il a besoin.",
+  /** An action that sends an event of the company. */
+  sending: {
+    help: "Ceux de ce module et des modules dont il a besoin. Le choisir montre ses champs.",
+    title: "Ce que l'action déclenche",
+    sends: (event: string) => `Elle déclenche l'évènement « ${event} » depuis la fiche suivie.`,
+    unheard: "Rien n'écoute cet évènement pour le moment. L'action réussit quand même : il se voit dans l'historique de la fiche.",
+    record: "La fiche suivie est toujours transmise.",
+    noFields: "La fiche suivie est toujours transmise. Cet évènement n'a pas d'autre champ.",
   },
   fieldsTitle: "Ce que l'action remplit",
   missing: (fields: string[]) => `À régler avant d'enregistrer : ${enumeration(fields)}.`,
@@ -247,6 +265,11 @@ export default {
       left: "Date de sortie",
     },
     caseNumber: (rank: number) => `Cas ${rank}`,
+    /** Those whose condition is not about this record. */
+    unsure: (ranks: number[]) =>
+      ranks.length === 1
+        ? `Le cas ${ranks[0]} ne peut pas être essayé ici : sa condition porte sur l'évènement ou sur la fiche d'origine. Voici le texte s'il ne s'applique pas.`
+        : `Les cas ${enumeration(ranks.map(String))} ne peuvent pas être essayés ici : leur condition porte sur l'évènement ou sur la fiche d'origine. Voici le texte s'ils ne s'appliquent pas.`,
     if: "Si",
     met: "Alors",
     otherwise: "Sinon",
@@ -339,6 +362,30 @@ export default {
   failedAt: (what: string, when: string) => `${what} · ${when}`,
   correctThenRetry: "Corrigez ce qui manque, puis réessayez.",
 
+  /** Which record is followed, by type of the one that sends an event of the company. */
+  origins: {
+    title: "La fiche suivie",
+    sentFrom: (object: string) => `Envoyé depuis : ${object}`,
+    itsOwn: (object: string) => `Envoyé depuis : ${object}. C'est cette fiche qui est suivie.`,
+    itself: "Cette fiche elle-même",
+    linked: (link: string) => `La fiche liée par « ${link} »`,
+    several: (link: string) => `« ${link} » (plusieurs fiches)`,
+    help: "Depuis un autre type de fiche, ou sans fiche, rien ne démarre : l'historique dit pourquoi.",
+    /** What stays known of it all along the workflow. */
+    sender: (object: string) => `${object} qui a envoyé l'évènement`,
+    click: (event: string) => `Évènement de départ « ${event} »`,
+  },
+  /** Why such an event had nothing start. */
+  refused: {
+    no_record: "L'évènement n'a été envoyé depuis aucune fiche.",
+    not_foreseen: (object: string) => `Le départ ne dit pas quelle fiche suivre depuis ce type de fiche : ${object}.`,
+    no_linked: (link: string) => `« ${link} » est vide sur cette fiche : il n'y a aucune fiche à suivre.`,
+    archived: "Cette fiche est archivée.",
+    linkedArchived: (link: string) => `La fiche liée par « ${link} » est archivée.`,
+    condition_unmet: "La condition du départ n'est pas remplie.",
+    already_followed: "La fiche à suivre est déjà en cours dans ce workflow.",
+    action_refused: "Une action n'a pas pu se faire. L'historique de la fiche à suivre dit laquelle.",
+  },
   /** The outside services that a workflow calls. */
   calls: {
     waiting: (services: string[]) => `Appel en cours : ${enumeration(services)}.`,
@@ -364,6 +411,9 @@ export default {
     refused: (workflow: string) => `n'a pas redémarré le workflow « ${workflow} »`,
     already: (step: string) => `Il est déjà en cours, à l'étape « ${step} ».`,
     event: (event: string) => `Évènement : ${event}`,
+    /** Of this event. */
+    sentBy: (workflow: string, step: string) => `Déclenché par le workflow « ${workflow} », en passant à « ${step} »`,
+    sent: (event: string) => `A déclenché « ${event} »`,
     button: (button: string) => `Bouton « ${button} »`,
     forced: (workflow: string, from: string, to: string) => `a forcé « ${workflow} » : ${from} → ${to}`,
     reason: (reason: string) => `Raison : ${reason}`,

@@ -77,6 +77,7 @@ function thing(use: ModuleUse): string {
   if ("form" in use) return `la forme « ${named(use.form)} »`;
   if ("fill" in use) return `le remplissage de « ${named(use.fill)} »`;
   if ("workflow" in use) return `le workflow « ${named(use.workflow)} »`;
+  if ("automation" in use) return `l'automatisme « ${named(use.automation)} »`;
   if ("date_rule" in use) return `la date « ${named(use.date_rule)} » d'un évènement`;
   return `le widget « ${named(use.widget)} »`;
 }
@@ -95,7 +96,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Entre ${number(min)} et ${number(max)}.`,
   record_changed: "Quelqu'un d'autre a modifié cette fiche entre-temps.",
   list_changed: "La liste a changé entre-temps. Recommencez.",
-  chain_too_long: ({ max }) => `Trop de réactions en chaîne : ${number(max)} au maximum.`,
+  chain_too_long: ({ max }) =>
+    `Trop de réactions en chaîne : ${number(max)} au maximum. Vérifiez que des workflows ne se relancent pas entre eux.`,
   missing_permission: ({ permission }) =>
     // Those about the objects of a company have no name here.
     permission in permissions
@@ -494,6 +496,18 @@ export const reasons: ReasonTexts = {
   service_unreadable: "Le service envoie une réponse que ce réglage ne sait pas lire.",
   service_too_many_calls: "Trop d'appels à des services en peu de temps. Attendez une minute.",
 
+  automation_key_taken: ({ key, name }) =>
+    `La clé « ${key} » est déjà celle de l'automatisme « ${named(name)} » de ce module.`,
+  automation_exists: ({ name }) => `Ce module a déjà un automatisme « ${name} ».`,
+  automation_changed: ({ by }) => `${by ?? "Quelqu'un"} vient de changer cet automatisme`,
+  box_missing: "Ajoutez au moins une case.",
+  box_key_taken: ({ key }) => `La clé « ${key} » est déjà celle d'une autre case.`,
+  no_such_box: "Choisissez la case où aller.",
+  box_out_of_reach: "Aucune flèche ne mène à cette case. Reliez-la à une autre, ou supprimez-la.",
+  return_without_limit: "Cette flèche revient en arrière. Choisissez combien de fois au plus, et la suite après.",
+  exit_returns: "Cette suite ramène en arrière sans fin. Choisissez une case qui n'y revient pas.",
+  box_done_after: ({ rank }) => `Cette valeur vient de la case ${rank}, qui se fait toujours après celle-ci.`,
+
   workflow_key_taken: ({ key, name }) =>
     `La clé « ${key} » est déjà celle du workflow « ${named(name)} » de ce module.`,
   workflow_exists: ({ name }) => `Ce module a déjà un workflow « ${name} ».`,
@@ -537,6 +551,12 @@ export const reasons: ReasonTexts = {
   unknown_source: "Cette valeur vient de quelque chose qui n'existe pas ici. Choisissez-en une autre.",
   unsuited_source: "Cette source ne convient pas à ce champ.",
   unsuited_look: "Cette présentation ne va pas avec cette information.",
+  follows_several: ({ link, instead }) =>
+    `« ${named(link)} » peut mener à plusieurs fiches : on ne saurait pas laquelle suivre. ` +
+    (instead.length > 0
+      ? `Choisissez plutôt ${enumeration(instead.map((one) => `« ${named(one)} »`))}, qui mène à une seule.`
+      : "Ajoutez à ce type de fiche un champ « Lien » vers une seule fiche, puis choisissez-le."),
+  follows_another: "Ce lien mène à un autre type de fiche que celui à suivre.",
   no_fixed_record: "Un réglage ne désigne jamais une fiche ni une personne précise. Choisissez d'où elle vient.",
   too_many_days: ({ max }) => `Au plus ${number(max)} jours.`,
   action_failed: (details) =>
@@ -548,8 +568,25 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Champ « ${field} » : ${why}`,
       nothingKept: "Rien n'a été enregistré.",
     }),
-  workflow_loop: ({ to }) =>
-    `Le workflow se relance lui-même sans fin : il est arrêté avant de revenir à l'étape « ${named(to)} ». Ajoutez une condition à son départ ou à ses actions.`,
+  only_in_automations: "Seul un automatisme peut attendre. Dans un workflow, utilisez le délai d'une flèche.",
+  unknown_automation: "Cet automatisme n'existe plus. Choisissez-en un autre.",
+  automation_loop: ({ automation, with: others }) =>
+    others.length > 0
+      ? `L'automatisme « ${named(automation)} » et ${enumeration(others.map((one) => `« ${named(one)} »`))} se relancent entre eux sans fin : il est arrêté avant de repartir. Ajoutez une condition au départ de l'un d'eux.`
+      : `L'automatisme « ${named(automation)} » se relance lui-même sans fin : il est arrêté avant de repartir. Ajoutez une condition à son départ.`,
+  box_failed: ({ service, on, why }) =>
+    [
+      `« ${named(service)} » a échoué.`,
+      on ? `Champ « ${named(on)} » : ${why}` : why,
+      "Rien n'est prévu dans ce cas : l'automatisme s'est arrêté là.",
+    ].join(" "),
+  service_result_unknown: "Le CRM s'est arrêté ou n'a pas eu de réponse pendant l'appel : on ne sait pas si le service a agi. Vérifiez auprès du service.",
+  run_ended: "Cet automatisme n'est plus en cours.",
+  run_archived: "La fiche est archivée : l'automatisme s'est arrêté.",
+  workflow_loop: ({ to, with: others = [] }) =>
+    others.length > 0
+      ? `Ce workflow et ${enumeration(others.map((one) => `« ${named(one)} »`))} se relancent entre eux sans fin : il est arrêté avant de revenir à l'étape « ${named(to)} ». Ajoutez une condition au départ ou aux actions de l'un d'eux.`
+      : `Le workflow se relance lui-même sans fin : il est arrêté avant de revenir à l'étape « ${named(to)} ». Ajoutez une condition à son départ ou à ses actions.`,
 
   preset_exists: ({ name }) => `Le preset « ${name} » existe déjà pour cet objet.`,
   unknown_preset_object: "Cet objet ne peut pas avoir de preset.",
