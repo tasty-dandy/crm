@@ -1,4 +1,4 @@
--- The key to the service that proposes names in English, for the whole CRM. No row
+-- The key to the service that proposes names in other languages, for the whole CRM. No row
 -- while there is none: names are then typed by hand.
 CREATE TABLE system.translation (
     -- A single row.

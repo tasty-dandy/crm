@@ -1,11 +1,11 @@
-/** The names proposed in English, for the whole CRM. */
+/** The names proposed in other languages, for the whole CRM. */
 import type { Texts } from "../index.ts";
 
 const translation: Texts["translation"] = {
   title: "Translation",
-  intro: "When someone creates a module, an object, a field or a page, the CRM proposes its name in English. DeepL translates it.",
+  intro: "When someone creates a module, an object, a field or a page, the CRM proposes its name in English and in the other languages of the company. DeepL translates it.",
   sent: "Only these names go to DeepL, never the content of records.",
-  off: "No key: names in English are typed by hand.",
+  off: "No key: these names are typed by hand.",
   on: "Translation is on.",
   since: (when) => `Key given: ${when}`,
   used: (used, limit) => `${used} characters used out of ${limit} for this period.`,
@@ -18,6 +18,6 @@ const translation: Texts["translation"] = {
   saved: "Key saved.",
   remove: "Remove the key",
   removeTitle: "Remove the DeepL key?",
-  removeHelp: "Names in English will be typed by hand, in all companies.",
+  removeHelp: "These names will be typed by hand, in all companies.",
 };
 export default translation;

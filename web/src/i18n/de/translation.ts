@@ -1,11 +1,11 @@
-/** The names proposed in English, for the whole CRM. */
+/** The names proposed in other languages, for the whole CRM. */
 import type { Texts } from "../index.ts";
 
 const translation: Texts["translation"] = {
   title: "Übersetzung",
-  intro: "Wenn jemand ein Modul, ein Objekt, ein Feld oder eine Seite anlegt, schlägt das CRM den englischen Namen vor. DeepL übersetzt ihn.",
+  intro: "Wenn jemand ein Modul, ein Objekt, ein Feld oder eine Seite anlegt, schlägt das CRM den Namen auf Englisch und in den anderen Sprachen des Unternehmens vor. DeepL übersetzt ihn.",
   sent: "Nur diese Namen gehen an DeepL, nie der Inhalt der Datensätze.",
-  off: "Kein Schlüssel: Englische Namen werden von Hand eingegeben.",
+  off: "Kein Schlüssel: Diese Namen werden von Hand eingegeben.",
   on: "Die Übersetzung ist aktiv.",
   since: (when) => `Schlüssel hinterlegt: ${when}`,
   used: (used, limit) => `${used} von ${limit} Zeichen in diesem Zeitraum verbraucht.`,
@@ -18,6 +18,6 @@ const translation: Texts["translation"] = {
   saved: "Schlüssel gespeichert.",
   remove: "Schlüssel entfernen",
   removeTitle: "DeepL-Schlüssel entfernen?",
-  removeHelp: "Englische Namen werden dann in allen Unternehmen von Hand eingegeben.",
+  removeHelp: "Diese Namen werden dann in allen Unternehmen von Hand eingegeben.",
 };
 export default translation;

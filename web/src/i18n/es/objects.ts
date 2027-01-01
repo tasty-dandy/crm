@@ -171,7 +171,7 @@ const objects: Texts["objects"] = {
   /** Asked when something is created, when the company has another language. */
   englishName: "Nombre en inglés",
   englishHelp: "Sirve para crear la clave.",
-  englishProposed: "Traducido automáticamente: corríjalo si hace falta. Sirve para crear la clave.",
+  proposed: "Traducido automáticamente: corríjalo si hace falta.",
   englishListName: "Nombre de la lista en inglés",
   listKey: "Clave de la lista",
   keyHelp: "Creada a partir del nombre en inglés. Ya no cambiará.",

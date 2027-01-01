@@ -11,7 +11,15 @@ const ADDRESS = "127.0.0.1:3156";
 const HOME = `http://${ADDRESS}`;
 const SLOW = { timeout: 30_000 };
 const KEY = "the-key:fx";
-const NAMES: Record<string, string> = { Opportunité: "Opportunity", Devis: "Quote", Ventes: "Sales" };
+const NAMES: Record<string, string> = {
+  Opportunité: "Opportunity",
+  Opportunités: "Opportunities",
+  Devis: "Quote",
+  Ventes: "Sales",
+  Ticket: "Billet",
+  Tickets: "Billets",
+  Priorité: "Priority",
+};
 
 let stop: () => void;
 let git: Awaited<ReturnType<typeof startGit>>;
@@ -106,6 +114,21 @@ test("names are proposed in English once the CRM has a key", async ({ browser })
   await typed(page, "Au pluriel").fill("Inconnus");
   await page.getByRole("button", { name: "Créer l'objet" }).click();
   await expect(page.getByText("L'objet est créé.")).toBeVisible(SLOW);
+
+  // A company that works in English: both ways, for each name.
+  const culture = { culture: "en-GB", cultures: ["en-GB", "fr-FR"] };
+  await claire(copy.id, "PUT", "/tenant/cultures", culture);
+  await claire("", "PUT", "/auth/culture", { tenant_id: copy.id, culture: "fr-FR" });
+  await page.goto(`${HOME}/${copy.slug}/objets/nos-modules/sales`);
+  await page.getByRole("link", { name: "Ajouter un objet", exact: true }).click(SLOW);
+  await typed(page, "Nom en anglais").fill("Ticket");
+  await typed(page, "Au pluriel").fill("Tickets");
+  await expect(typed(page, "Français")).toHaveValue("Billet");
+  await expect(typed(page, "Français, au pluriel")).toHaveValue("Billets");
+  await typed(page, "Nom en anglais").fill("");
+  await typed(page, "Français").fill("Priorité");
+  await expect(typed(page, "Nom en anglais")).toHaveValue("Priority");
+  await expect(typed(page, "Français")).toHaveValue("Priorité");
 
   // Taken away: nothing is sent any more.
   await page.goto(`${HOME}/administration/traduction`);

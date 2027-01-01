@@ -17,7 +17,7 @@ use crate::common::{Client, app_with, db, secret_key};
 
 const PASSWORD: &str = "a long enough password";
 const SETTINGS: &str = "/auth/translation";
-const ENGLISH: &str = "/schemas/english";
+const TRANSLATION: &str = "/schemas/translation";
 const KEY: &str = "the-key-of-the-crm:fx";
 
 /// Stands in for DeepL, on this machine.
@@ -82,7 +82,7 @@ async fn start(db: &Db) -> (DeepL, Client) {
 }
 
 fn name(name: &str) -> Value {
-    json!({ "name": name, "language": "fr" })
+    json!({ "name": name, "from": "fr", "to": "en" })
 }
 
 #[sqlx::test(migrations = false)]
@@ -141,17 +141,17 @@ async fn the_key_is_kept_once_it_works_and_never_shown(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_name_is_proposed_in_english(pool: PgPool) {
+async fn a_name_is_proposed_in_another_language(pool: PgPool) {
     let db = db(&pool).await;
     let (deepl, ada) = start(&db).await;
     // Without a key, nothing is proposed, and nothing fails.
-    let found = ada.ok("POST", ENGLISH, name("Opportunité")).await;
+    let found = ada.ok("POST", TRANSLATION, name("Opportunité")).await;
     assert_eq!(found, json!({ "name": null }));
     assert!(deepl.received.lock().unwrap().is_empty());
 
     ada.ok("PUT", SETTINGS, json!({ "key": KEY })).await;
     *deepl.finds.lock().unwrap() = " Opportunity ".to_owned();
-    let found = ada.ok("POST", ENGLISH, name(" Opportunité ")).await;
+    let found = ada.ok("POST", TRANSLATION, name(" Opportunité ")).await;
     assert_eq!(found, json!({ "name": "Opportunity" }));
     let (call, body) = deepl.received.lock().unwrap().last().unwrap().clone();
     assert_eq!(call, "POST /v2/translate");
@@ -163,26 +163,36 @@ async fn a_name_is_proposed_in_english(pool: PgPool) {
     });
     assert_eq!(body, sent);
 
-    // Those already in English stay as they are, here.
+    // The other way round too.
+    let french = json!({ "name": "Opportunity", "from": "en", "to": "fr" });
+    ada.ok("POST", TRANSLATION, french).await;
+    let (_, body) = deepl.received.lock().unwrap().last().unwrap().clone();
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        (&body["source_lang"], &body["target_lang"]),
+        (&json!("EN"), &json!("FR"))
+    );
+
+    // Those already in this language stay as they are, here.
     let calls = deepl.received.lock().unwrap().len();
-    let english = json!({ "name": "Deal", "language": "en" });
-    let found = ada.ok("POST", ENGLISH, english).await;
+    let english = json!({ "name": "Deal", "from": "en", "to": "en" });
+    let found = ada.ok("POST", TRANSLATION, english).await;
     assert_eq!(found["name"], "Deal");
     for wrong in [name(" "), name(&"a".repeat(256))] {
-        let (status, _) = ada.send("POST", ENGLISH, wrong).await;
+        let (status, _) = ada.send("POST", TRANSLATION, wrong).await;
         assert_eq!(status, 422);
     }
     assert_eq!(deepl.received.lock().unwrap().len(), calls);
 
     // The screens then leave the name to be typed.
     *deepl.finds.lock().unwrap() = String::new();
-    let (status, body) = ada.send("POST", ENGLISH, name("Devis")).await;
+    let (status, body) = ada.send("POST", TRANSLATION, name("Devis")).await;
     assert_eq!(
         (status.as_u16(), &body["error"]["reason"]),
         (409, &json!("service_unreadable"))
     );
     *deepl.refuses.lock().unwrap() = Some(StatusCode::from_u16(456).unwrap());
-    let (status, body) = ada.send("POST", ENGLISH, name("Devis")).await;
+    let (status, body) = ada.send("POST", TRANSLATION, name("Devis")).await;
     assert_eq!(
         (status.as_u16(), &body["error"]["status"]),
         (409, &json!(456))
@@ -195,6 +205,6 @@ async fn only_those_who_build_ask_for_a_name(pool: PgPool) {
     let (_, owner) = start(&db).await;
     let profile = owner.profile("Lecture", &["accounts.read"]).await;
     let reader = join_as(&owner, "reader", &profile["role_id"]).await;
-    let (status, _) = reader.send("POST", ENGLISH, name("Devis")).await;
+    let (status, _) = reader.send("POST", TRANSLATION, name("Devis")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }

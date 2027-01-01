@@ -8,7 +8,7 @@ import { languagesOf } from "../../../core/languages.ts";
 import { SettingsLockText } from "../../../core/SettingsLock.tsx";
 import { useTenant } from "../../../core/tenant.ts";
 import { Uses } from "../../../core/Uses.tsx";
-import { culture, t } from "../../../i18n/index.ts";
+import { culture, languageOf, t } from "../../../i18n/index.ts";
 import { problemOf } from "../../../i18n/messages.ts";
 import { capital, languageName } from "../../../i18n/words.ts";
 import {
@@ -19,9 +19,9 @@ import {
 } from "../../../property-grid/index.ts";
 import { missingIn } from "./missing.ts";
 import { Button, Dialog, ErrorNote, LOCK_NOTE } from "../../../ui/controls.tsx";
-import { useEnglishName } from "./english.ts";
-import { englishName, namesAskedIn, otherLanguages } from "./naming.ts";
+import { englishName, otherLanguages, proposable } from "./naming.ts";
 import { isOwn } from "./ownLists.ts";
+import { useProposedName } from "./proposals.ts";
 
 type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice" | "startsAt"> & {
   /** Something new: the cursor is in the first thing to type, and all that is missing is told. */
@@ -40,14 +40,14 @@ type Props = Omit<PropertyGridProps, "texts" | "locale" | "notice" | "startsAt">
 export function Grid({ making, lock, warning, done, onSubmit, errors, ...props }: Props) {
   /** The subject that someone tried to save with something missing. */
   const [asked, setAsked] = useState<string>();
-  /** The names in English that were proposed, by key. */
+  /** The names that were proposed, by key. */
   const [proposed, setProposed] = useState<Record<string, boolean>>({});
   const { tenant } = useTenant();
   const { subject, values, onChange } = props;
-  const names = onChange ? namesAskedIn(tenant, props.properties) : [];
+  const names = onChange ? proposable(tenant, props.properties, making === true) : [];
   const properties = props.properties.map((one) =>
-    proposed[one.key] && names.some(({ english }) => english === one.key)
-      ? { ...one, help: t.objects.englishProposed }
+    proposed[one.key] && names.some(({ other }) => other === one.key)
+      ? { ...one, help: t.objects.proposed }
       : one,
   );
   const first =
@@ -91,14 +91,15 @@ export function Grid({ making, lock, warning, done, onSubmit, errors, ...props }
   );
   return (
     <>
-      {names.map(({ name, english }) => (
+      {names.map(({ from, to, name, other }) => (
         <Proposal
-          key={`${subject} ${english}`}
-          language={languagesOf(tenant)[0]}
+          key={`${subject} ${other}`}
+          from={from}
+          to={to}
           name={String(values[name] ?? "")}
-          english={String(values[english] ?? "")}
-          onPropose={(value) => onChange?.(english, value)}
-          onProposed={(is) => setProposed((before) => ({ ...before, [english]: is }))}
+          other={String(values[other] ?? "")}
+          onPropose={(name) => onChange?.(other, name)}
+          onProposed={(is) => setProposed((before) => ({ ...before, [other]: is }))}
         />
       ))}
       {grid}
@@ -106,20 +107,21 @@ export function Grid({ making, lock, warning, done, onSubmit, errors, ...props }
   );
 }
 
-/** Fills in a name in English while the other one is typed. Shows nothing itself. */
+/** Fills in a name in a language while the other one is typed. Shows nothing itself. */
 function Proposal({
   onPropose,
   onProposed,
   ...names
 }: {
-  language: Language;
+  from: Language;
+  to: Language;
   name: string;
-  english: string;
-  onPropose: (english: string) => void;
+  other: string;
+  onPropose: (name: string) => void;
   /** Whether the one there was proposed, each time that it changes. */
   onProposed: (is: boolean) => void;
 }) {
-  const is = useEnglishName(names, true, onPropose);
+  const is = useProposedName(names, true, onPropose);
   const tell = useEffectEvent(onProposed);
   useEffect(() => tell(is), [is]);
   return null;
@@ -170,8 +172,11 @@ export function newNameProperties(
   help?: string,
 ): Property[] {
   const [own] = languagesOf(tenant);
+  const name = nameProperty(own, readOnly, help);
+  // Told to whoever reads the screens in another language: the key comes from it.
+  const inEnglish = own === "en" && languageOf(culture) !== "en";
   return [
-    nameProperty(own, readOnly, help),
+    inEnglish ? { ...name, label: t.objects.englishName, help: t.objects.englishHelp } : name,
     ...englishName(tenant, readOnly, LABELS),
     ...translated(own, otherLanguages(tenant), readOnly),
   ];

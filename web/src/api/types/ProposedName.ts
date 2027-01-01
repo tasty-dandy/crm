@@ -2,6 +2,6 @@
 
 export type ProposedName = { 
 /**
- * In English. `None` if the CRM has no service for that.
+ * In the language asked. `None` if the CRM has no service for that.
  */
 name: string | null, };

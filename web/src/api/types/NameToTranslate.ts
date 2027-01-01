@@ -4,4 +4,4 @@ import type { Language } from "./Language";
 /**
  * A name that someone is giving to a part of a module.
  */
-export type NameToTranslate = { name: string, language: Language, };
+export type NameToTranslate = { name: string, from: Language, to: Language, };

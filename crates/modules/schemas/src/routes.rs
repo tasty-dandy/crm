@@ -27,7 +27,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/tables/{target}/counts", get(counts))
         .route("/tables/{target}/off_rule/{field}", get(off_rule))
         .route("/used", get(used_fields))
-        .route("/english", post(english))
+        .route("/translation", post(translated))
         .nest("/lists", lists::own_routes())
         .nest("/norms", norms::routes())
         .nest("/modules", modules::routes())
@@ -65,25 +65,26 @@ async fn find(tx: &mut TenantTx, tables: &'static [Table], target: &str) -> Resu
 #[ts(export)]
 struct NameToTranslate {
     name: String,
-    language: Language,
+    from: Language,
+    to: Language,
 }
 
 #[derive(Serialize, TS)]
 #[ts(export)]
 struct ProposedName {
-    /// In English. `None` if the CRM has no service for that.
+    /// In the language asked. `None` if the CRM has no service for that.
     name: Option<String>,
 }
 
-/// Proposes the name in English of something new, from the one in another language.
-async fn english(
+/// Proposes the name of something new in a language, from the one in another.
+async fn translated(
     State(db): State<Db>,
     Extension(caller): Extension<Caller>,
     ctx: Context,
-    Json(NameToTranslate { name, language }): Json<NameToTranslate>,
+    Json(NameToTranslate { name, from, to }): Json<NameToTranslate>,
 ) -> Result<Json<ProposedName>> {
     ctx.require(WRITE)?;
-    let name = translation::to_english(&db, &ctx, &caller, language, name).await?;
+    let name = translation::translate(&db, &ctx, &caller, from, to, name).await?;
     Ok(Json(ProposedName { name }))
 }
 

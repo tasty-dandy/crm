@@ -1,9 +1,9 @@
-/** The names proposed in English, for the whole CRM. */
+/** The names proposed in other languages, for the whole CRM. */
 export default {
   title: "Traduction",
-  intro: "Quand quelqu'un crée un module, un objet, un champ ou une page, le CRM propose son nom en anglais. DeepL le traduit.",
+  intro: "Quand quelqu'un crée un module, un objet, un champ ou une page, le CRM propose son nom en anglais et dans les autres langues de l'entreprise. DeepL le traduit.",
   sent: "Seuls ces noms partent chez DeepL, jamais le contenu des fiches.",
-  off: "Aucune clé : les noms en anglais se tapent à la main.",
+  off: "Aucune clé : ces noms se tapent à la main.",
   on: "La traduction est active.",
   since: (when: string) => `Clé donnée : ${when}`,
   used: (used: string, limit: string) => `${used} caractères utilisés sur ${limit} pour cette période.`,
@@ -16,5 +16,5 @@ export default {
   saved: "Clé enregistrée.",
   remove: "Retirer la clé",
   removeTitle: "Retirer la clé DeepL ?",
-  removeHelp: "Les noms en anglais se taperont à la main, dans toutes les entreprises.",
+  removeHelp: "Ces noms se taperont à la main, dans toutes les entreprises.",
 };

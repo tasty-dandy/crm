@@ -43,18 +43,44 @@ export function englishName(
   ];
 }
 
+/** A name that can be proposed from another one: their languages, and their keys. */
+export interface Proposable {
+  from: Language;
+  to: Language;
+  name: string;
+  other: string;
+}
+
 /**
- * Where the name of each name in English that is asked for something new is. A translation is never
- * required: that tells them apart.
+ * What can be proposed in a grid. For something new (`making`), all the names in other languages.
+ * Otherwise only those in English that make a key: a translation is never required, which tells
+ * them apart.
  */
-export const namesAskedIn = (tenant: Languages, properties: Property[]) =>
-  properties.flatMap((property) => {
-    if (property.type !== "text" || !property.required || property.readOnly) return [];
-    const [own] = languagesOf(tenant);
-    if (own === ENGLISH || !property.key.endsWith(`.${ENGLISH}`)) return [];
-    const name = property.key.slice(0, -ENGLISH.length) + own;
-    return properties.some(({ key }) => key === name) ? [{ name, english: property.key }] : [];
+export function proposable(
+  tenant: Languages,
+  properties: Property[],
+  making: boolean,
+): Proposable[] {
+  const [own, ...others] = languagesOf(tenant);
+  const typed = new Map(
+    properties.flatMap((one) => (one.type === "text" && !one.readOnly ? [[one.key, one]] : [])),
+  );
+  return [...typed.keys()].flatMap((name) => {
+    if (!name.endsWith(`.${own}`)) return [];
+    const prefix = name.slice(0, -own.length);
+    const pairs = [...new Set([ENGLISH, ...others])].flatMap((to) => {
+      const other = prefix + to;
+      const there = to === own ? undefined : typed.get(other);
+      const wanted = there && (making || (to === ENGLISH && there.required));
+      return wanted ? [{ from: own, to, name, other }] : [];
+    });
+    // Whoever does not think in English starts with their own language.
+    const first = own === ENGLISH ? pairs[0] : undefined;
+    return first
+      ? [...pairs, { from: first.to, to: own, name: first.other, other: name }]
+      : pairs;
   });
+}
 
 /** Whether a proposal can go there: what someone typed by hand is never replaced. */
 export const canPropose = (english: string, proposed: string | null) =>

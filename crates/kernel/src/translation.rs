@@ -1,4 +1,4 @@
-//! Proposes names in English, with DeepL. Only the names of what people build in the
+//! Proposes names in another language, with DeepL. Only the names of what people build in the
 //! modules go there, never anything of their records.
 //!
 //! Whoever administers the CRM gives its key, once for all the tenants. It is encrypted,
@@ -138,6 +138,14 @@ async fn forget_key(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// For DeepL, English is that of a country once it is what is asked.
+fn target(language: Language) -> String {
+    match language {
+        Language::En => "EN-US".to_owned(),
+        other => other.code().to_uppercase(),
+    }
+}
+
 /// The address of DeepL depends on the key: those of its free plan end with `:fx`.
 fn address(caller: &Caller, key: &Secret, path: &str) -> String {
     let site = match caller.translator() {
@@ -189,17 +197,18 @@ struct Translation {
     text: String,
 }
 
-/// The name in English, if the CRM has a key. Whoever asks has checked the right to
+/// The name in the language `to`, if the CRM has a key. Whoever asks has checked the right to
 /// build, and has no transaction open.
-pub async fn to_english(
+pub async fn translate(
     db: &Db,
     ctx: &Context,
     caller: &Caller,
     from: Language,
+    to: Language,
     name: String,
 ) -> Result<Option<String>> {
     let name = required("name", name)?;
-    if from == Language::En {
+    if from == to {
         return Ok(Some(name));
     }
     let Some((key, _)) = known_key(db).await? else {
@@ -208,7 +217,7 @@ pub async fn to_english(
     let body = json!({
         "text": [name],
         "source_lang": from.code().to_uppercase(),
-        "target_lang": "EN-US",
+        "target_lang": target(to),
         "context": ABOUT,
     });
     let body = serde_json::to_vec(&body)?;
