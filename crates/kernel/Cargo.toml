@@ -24,6 +24,7 @@ hex.workspace = true
 openidconnect.workspace = true
 percent-encoding.workspace = true
 rand.workspace = true
+rusty-s3.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha1.workspace = true

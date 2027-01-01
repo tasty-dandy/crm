@@ -16,9 +16,9 @@ source_id: string | null, source: string | null,
  */
 restored_at: string | null, restored_id: string | null, 
 /**
- * Number of the version.
+ * Number of the version, that a backup may not have.
  */
-version: number, 
+version: number | null, 
 /**
  * Who asked for it, if a person did.
  */

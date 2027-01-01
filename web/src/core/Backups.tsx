@@ -11,7 +11,7 @@ import { numberOf, versionName } from "./environments.ts";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
-/** On the page of the production: how it was before each update. */
+/** On the page of the production: how it was each night, and before each update. */
 export function Backups({ all }: { all: Environments }) {
   const texts = t.environments;
   const { tenant, api } = useTenant();
@@ -60,8 +60,9 @@ export function Backups({ all }: { all: Environments }) {
   );
 }
 
-function reasonOf({ before, before_backup }: Backup): string | null {
+function reasonOf({ nightly, before, before_backup }: Backup): string | null {
   const texts = t.environments;
+  if (nightly) return texts.nightly;
   if (before) return texts.beforeVersion(before.number, versionName(before));
   return before_backup && texts.beforeReturn(moment(before_backup));
 }
@@ -117,9 +118,9 @@ function Confirm({ id, onClose }: { id: string; onClose: () => void }) {
           )}
           <ul className="steps">
             <li>
-              {data.from && data.from.number !== data.to.number
+              {data.from && data.to && data.from.number !== data.to.number
                 ? texts.settingsBack(data.from.number, data.to.number)
-                : texts.settingsStay}
+                : texts.settingsThen}
             </li>
             {texts.goBackSteps.map((step) => (
               <li key={step}>{step}</li>

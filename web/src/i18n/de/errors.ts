@@ -160,6 +160,7 @@ export const reasons: ReasonTexts = {
   invalid_address: "Erwartet wird eine vollständige Adresse, die mit https:// beginnt, ohne Passwort und Parameter.",
   no_general_address: "Das CRM kennt seine eigene Adresse nicht: Es kann keinen Link senden.",
   no_mailer: "Das CRM sendet zurzeit keine E-Mails.",
+  storage_taken: "Ein anderes CRM bewahrt hier schon seine Sicherungen auf. Wählen Sie einen Bucket nur für dieses.",
   invalid_color: "Erwartet wird eine Farbe, zum Beispiel #1b7a43.",
   not_a_picture: "Erwartet wird ein PNG- oder JPEG-Bild.",
   file_too_large: ({ max }) => `Dieses Bild ist zu groß: höchstens ${max / 1000} KB.`,
