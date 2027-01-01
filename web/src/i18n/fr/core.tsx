@@ -176,9 +176,11 @@ export default {
 
   countries: "Pays",
   countriesHelp: "Commun à toutes les entreprises. Les comptes et les adresses choisissent leur pays dans cette liste.",
-  searchCountries: "Pays, code, culture, langue ou LCID",
+  searchCountries: "Pays, devise, culture, langue ou code",
   countryCount: (count: number) => plural(count, "pays", "pays"),
   noCountry: "Aucun pays ne correspond.",
+  currencies: "Devises",
+  noCurrency: "Aucune",
   cultures: "Cultures",
   cultureCount: (count: number) => plural(count, "culture", "cultures"),
   noCulture: "Aucune",
