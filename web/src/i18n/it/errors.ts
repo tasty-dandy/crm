@@ -426,6 +426,14 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `«${named(name)}» ha bisogno di un modulo mancante, con chiave «${needed}». Lo aggiunga, oppure lo deselezioni nell'ambiente di prova.`,
 
+  not_approvable: "Questo campo non può essere approvato da un'altra persona.",
+  changes_wait: ({ count }) =>
+    `${count} ${Number(count) === 1 ? "modifica di questo campo attende" : "modifiche di questo campo attendono"} un'approvazione: indichi se accettare o annullare.`,
+  not_author: "Solo la persona che ha richiesto questa modifica può ritirarla.",
+  own_change: "Nessuno approva la propria modifica.",
+  not_approver: "Il suo ruolo non permette di approvare questa modifica.",
+  change_decided: "Questa modifica non è più in attesa: qualcuno ha già risposto.",
+  own_change_alone: "Lei è l'unica persona dell'azienda: confermi che approva la propria modifica.",
   not_maskable: "Si può mascherare solo un campo di testo aggiunto a una scheda, con un solo valore.",
   masked_in_reference: "Un campo mascherato non può stare nei dati di riferimento.",
   unmasking: "I valori di questo campo non saranno più mascherati: da confermare.",

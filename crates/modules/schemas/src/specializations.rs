@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::linked::{self, Kind, OWNER, OwnTable};
 use crate::routes::Tables;
-use crate::{Definition, Reason, Table, WRITE, links, own, values};
+use crate::{Definition, Reason, Table, WRITE, links, own};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -240,10 +240,18 @@ struct One {
 }
 
 impl One {
-    fn changes(&self) -> bool {
-        self.given
-            .as_ref()
-            .is_some_and(|given| *given != self.current)
+    /// Keys of the fields that someone wants to change, each with whether it waits for
+    /// someone else.
+    fn changes(&self) -> impl Iterator<Item = bool> {
+        let given = self.given.iter();
+        given.flat_map(|given| {
+            let keys = given.keys().chain(self.current.keys());
+            let changed = keys.filter(|key| given.get(*key) != self.current.get(*key));
+            changed.map(|key| {
+                let mut fields = self.definition.iter().flat_map(Definition::active_fields);
+                fields.any(|field| field.key == *key && field.needs_approval)
+            })
+        })
     }
 }
 
@@ -310,14 +318,19 @@ impl Specializations {
         })
     }
 
-    /// Saving them would change something.
+    /// Saving them would change something at once.
     pub fn change(&self) -> bool {
-        self.all.iter().any(One::changes)
+        self.all.iter().any(|one| one.changes().any(|waits| !waits))
+    }
+
+    /// The same once someone else accepts it.
+    pub fn waits(&self) -> bool {
+        self.all.iter().any(|one| one.changes().any(|waits| waits))
     }
 
     /// Keys of those that saving them would change.
     pub fn changed(&self) -> Vec<String> {
-        let changed = self.all.iter().filter(|one| one.changes());
+        let changed = self.all.iter().filter(|one| one.changes().next().is_some());
         changed.map(|one| key(one.own).to_owned()).collect()
     }
 
@@ -331,16 +344,19 @@ impl Specializations {
             let own = one.own;
             let at = format!("{SPECIALIZATIONS}.{}", key(own));
             if !is_active(tx, &record, own, Subject::Saved(id)).await? {
-                if one.changes() {
+                if one.changes().next().is_some() {
                     return Err(inactive(tx, &record, own).await?.on(at));
                 }
                 continue;
             }
             // What it requires is asked each time the record changes, as for the object.
             let given = one.given.as_ref().unwrap_or(&one.current);
-            let extended = values::validate(one.definition.as_ref(), given, &one.current)
+            let definition = one.definition.as_ref();
+            let given = (own.table)
+                .given(tx, one.row, definition, given, &one.current)
+                .await
                 .map_err(|error| inside(error, &at))?;
-            if extended == one.current {
+            if *given.now() == one.current && !given.waits() {
                 continue;
             }
             let row = match one.row {
@@ -358,11 +374,29 @@ impl Specializations {
                     row
                 }
             };
-            let definition = one.definition.as_ref();
-            let saved = own.table.save(tx, row, definition, &extended, &one.current);
+            let saved = own.table.save(tx, row, definition, &given, &one.current);
             saved.await.map_err(|error| inside(error, &at))?;
         }
         Ok(())
+    }
+}
+
+/// Refuses to change what a record has in one of them, if it no longer meets its guard. Any
+/// other table is fine.
+pub(crate) async fn check_active(
+    tx: &mut TenantTx,
+    object: &Table,
+    table: &Table,
+    id: Uuid,
+) -> Result<()> {
+    let all = all(tx, object).await?;
+    let Some(own) = all.iter().find(|own| own.table.target == table.target) else {
+        return Ok(());
+    };
+    let record = record_type(tx, object.name).await?;
+    match is_active(tx, &record, own, Subject::Saved(id)).await? {
+        true => Ok(()),
+        false => Err(inactive(tx, &record, own).await?),
     }
 }
 

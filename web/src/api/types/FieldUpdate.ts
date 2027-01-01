@@ -2,6 +2,7 @@
 import type { FieldFormat } from "./FieldFormat";
 import type { FieldType } from "./FieldType";
 import type { Labels } from "./Labels";
+import type { SettledChanges } from "./SettledChanges";
 import type { ValueListInput } from "./ValueListInput";
 import type { JsonValue } from "./serde_json/JsonValue";
 
@@ -25,7 +26,11 @@ personal?: boolean | null,
 /**
  * As they are by default, as the two below.
  */
-masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<string> | null, 
+masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<string> | null, needs_approval?: boolean | null, approvers?: Array<string> | null, 
+/**
+ * What becomes of the changes that wait, once none has to be accepted any more.
+ */
+waiting_changes?: SettledChanges | null, 
 /**
  * With a type: as for a new field.
  */

@@ -279,7 +279,10 @@ impl Channel {
         self.types.check(tx, &input.kind, None).await?;
         self.check_new(tx, contact_id, &value, None).await?;
         let definition = self.table.definition(tx).await?;
-        let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+        let given = self
+            .table
+            .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
+            .await?;
         let reach: Reach = sqlx::query_as(AssertSqlSafe(format!(
             "INSERT INTO {} (id, contact_id, kind, value) VALUES ($1, $2, $3, $4)
              RETURNING id, kind, value",
@@ -292,9 +295,9 @@ impl Channel {
         .fetch_one(tx.conn())
         .await?;
         self.table
-            .save(tx, reach.id, definition.as_ref(), &extended, &Map::new())
+            .save(tx, reach.id, definition.as_ref(), &given, &Map::new())
             .await?;
-        let extended = crm_schemas::told(definition.as_ref(), extended);
+        let extended = crm_schemas::told(definition.as_ref(), given.into_now());
         Ok(ExtendedReach { reach, extended })
     }
 
@@ -335,9 +338,18 @@ impl Channel {
         let table = &self.table;
         let definition = table.definition(tx).await?;
         let known = table.read(tx, id, definition.as_ref()).await?;
-        let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &known)?;
-        if current.kind == input.kind && current.value == value && extended == known {
-            let reach = current;
+        let given = table
+            .given(tx, Some(id), definition.as_ref(), &input.extended, &known)
+            .await?;
+        if current.kind == input.kind && current.value == value && *given.now() == known {
+            if given.waits() {
+                // All that changes waits.
+                acts::check_rows(tx, CONTACT, contact_id, self.field).await?;
+                table
+                    .save(tx, id, definition.as_ref(), &given, &known)
+                    .await?;
+            }
+            let (reach, extended) = (current, known);
             return Ok(ExtendedReach { reach, extended });
         }
         self.check_new(tx, contact_id, &value, Some(id)).await?;
@@ -352,10 +364,10 @@ impl Channel {
         .fetch_one(tx.conn())
         .await?;
         table
-            .save(tx, id, definition.as_ref(), &extended, &known)
+            .save(tx, id, definition.as_ref(), &given, &known)
             .await?;
         events::record(tx, self.updated, contact_id).await?;
-        let extended = crm_schemas::told(definition.as_ref(), extended);
+        let extended = crm_schemas::told(definition.as_ref(), given.into_now());
         Ok(ExtendedReach { reach, extended })
     }
 
@@ -374,6 +386,7 @@ impl Channel {
         if removed == 0 {
             return Err(Error::NotFound);
         }
+        crm_schemas::rows_removed(tx, &[id]).await?;
         events::record(tx, self.removed, contact_id).await
     }
 

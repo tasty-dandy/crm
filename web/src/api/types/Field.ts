@@ -43,6 +43,14 @@ visible_characters: number,
  */
 seen_by: Array<string>, 
 /**
+ * A change only counts once someone else accepts it: see [`crate::approvals`].
+ */
+needs_approval: boolean, 
+/**
+ * The roles that can accept it. An administrator always can, but for their own.
+ */
+approvers: Array<string>, 
+/**
  * The value is a list.
  */
 multiple: boolean, required: boolean, 

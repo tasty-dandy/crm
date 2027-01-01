@@ -98,6 +98,18 @@ pub async fn asks(
                 None => true,
             };
             fields.retain(|field| active(&field.key));
+            // What waits for someone to accept it is not asked again.
+            let of_record = object.map(|object| object.target);
+            for (target, key) in crm_schemas::coming(tx, one.id).await? {
+                let key = match all.iter().find(|one| one.table == target) {
+                    Some(one) => format!("{SPECIALIZATIONS}.{}.{key}", one.key),
+                    None if of_record == Some(target.as_str()) => format!("{EXTENDED}.{key}"),
+                    None => continue,
+                };
+                for field in fields.iter_mut().filter(|field| field.key == key) {
+                    field.required = false;
+                }
+            }
             for one in all.iter().filter(|one| one.active) {
                 let values = one.extended.iter();
                 start.extend(values.map(|(key, value)| {

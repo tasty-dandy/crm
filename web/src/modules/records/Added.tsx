@@ -7,6 +7,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { MaskedRow } from "../schemas/Masked.tsx";
+import { Pending, usePendingIn } from "../schemas/Pending.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, type Values, valuesOf, valueText, withdrawnIn } from "../schemas/values.ts";
@@ -46,14 +47,14 @@ export function AddedInputs({
   /** Answer of the server. */
   error: unknown;
 }) {
-  if (bare) return <ExtendedInput {...props} path="extended" />;
-  return (
-    props.fields.length > 0 && (
-      <Section>
-        <ExtendedInput {...props} path="extended" />
-      </Section>
-    )
+  // What waits for another row is not about this one.
+  const inputs = (
+    <MaskedRow value={null}>
+      <ExtendedInput {...props} path="extended" />
+    </MaskedRow>
   );
+  if (bare) return inputs;
+  return props.fields.length > 0 && <Section>{inputs}</Section>;
 }
 
 function Section({ children }: { children: React.ReactNode }) {
@@ -90,13 +91,19 @@ export function AddedLines({
   /** Its id, for its masked values to be shown on demand. */
   row?: string | null;
 }) {
-  const filled = fields.filter(({ key }) => values[key] !== undefined);
+  const pendingFor = usePendingIn(row);
+  const filled = fields.filter((field) => values[field.key] !== undefined || pendingFor(field));
   return (
     <MaskedRow value={row}>
       {filled.map((field) => (
         <span key={field.id} className="added-line">
           <span className="muted">{named(field.labels)}</span>{" "}
-          <Filled {...{ field, values, schemas }} />
+          {values[field.key] === undefined ? (
+            <span className="muted">{t.common.notFilled}</span>
+          ) : (
+            <Filled {...{ field, values, schemas }} />
+          )}
+          <Pending field={field} schemas={schemas} />
         </span>
       ))}
     </MaskedRow>

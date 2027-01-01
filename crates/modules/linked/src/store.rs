@@ -159,7 +159,9 @@ pub async fn put(
 ) -> Result<Map<String, Value>> {
     let table = place.table;
     let definition = table.definition(tx).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), extended, &Map::new())?;
+    let given = table
+        .given(tx, None, definition.as_ref(), extended, &Map::new())
+        .await?;
     check(tx, place, record).await?;
     sqlx::query(AssertSqlSafe(format!(
         "INSERT INTO {} (id, {OWNER}) VALUES ($1, $2)",
@@ -170,9 +172,9 @@ pub async fn put(
     .execute(tx.conn())
     .await?;
     table
-        .save(tx, id, definition.as_ref(), &extended, &Map::new())
+        .save(tx, id, definition.as_ref(), &given, &Map::new())
         .await?;
-    Ok(crm_schemas::told(definition.as_ref(), extended))
+    Ok(crm_schemas::told(definition.as_ref(), given.into_now()))
 }
 
 pub async fn update(
@@ -224,15 +226,21 @@ async fn replace(
     let definition = table.definition(tx).await?;
     let current = table.read(tx, id, definition.as_ref()).await?;
     let input = input(current.clone());
-    let extended = crm_schemas::validate(definition.as_ref(), &input, &current)?;
-    if extended == current {
-        return Ok((extended, false));
+    let given = table
+        .given(tx, Some(id), definition.as_ref(), &input, &current)
+        .await?;
+    let same = *given.now() == current;
+    if same && !given.waits() {
+        return Ok((current, false));
     }
     check(tx, place, record).await?;
     table
-        .save(tx, id, definition.as_ref(), &extended, &current)
+        .save(tx, id, definition.as_ref(), &given, &current)
         .await?;
-    Ok((crm_schemas::told(definition.as_ref(), extended), true))
+    Ok((
+        crm_schemas::told(definition.as_ref(), given.into_now()),
+        !same,
+    ))
 }
 
 pub async fn remove(tx: &mut TenantTx, place: &Place, (record, id): (Uuid, Uuid)) -> Result<()> {
@@ -254,7 +262,7 @@ pub async fn take_out(tx: &mut TenantTx, place: &Place, record: Uuid, rows: &[Uu
     .await?
     .rows_affected();
     match usize::try_from(removed) == Ok(rows.len()) {
-        true => Ok(()),
+        true => crm_schemas::rows_removed(tx, rows).await,
         false => Err(Error::NotFound),
     }
 }

@@ -20,6 +20,7 @@ import { type Color, IconTile } from "../../ui/tiles.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { MaskedIn } from "../schemas/Masked.tsx";
+import { RefusedChanges, WithChanges } from "../schemas/Pending.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { InThePast } from "../schemas/Withdrawn.tsx";
 import { ChooseAnother } from "./ChooseAnother.tsx";
@@ -69,7 +70,9 @@ export function RecordPage<Detail extends AnyRecord>({
       {record.data && schemas.data && listing.data && actions.data ? (
         <InThePast value={at !== null}>
           <MaskedIn value={at === null ? { kind, id, reveal: actionOf(actions.data, "reveal") } : null}>
-            {children({ record: record.data, at, schemas: schemas.data, head: listing.data.head })}
+            <WithChanges kind={kind} id={id} now={at === null}>
+              {children({ record: record.data, at, schemas: schemas.data, head: listing.data.head })}
+            </WithChanges>
           </MaskedIn>
         </InThePast>
       ) : unknown ? (
@@ -175,6 +178,7 @@ export function RecordNotices({
         </LockNote>
       )}
       {isRefused(archiving.error, "duplicate") && <strong>{t.duplicates.notRestored}</strong>}
+      <RefusedChanges />
       <Refusal kind={kind} error={error ?? archiving.error} fields={propertiesOf(kind, schemas)} />
     </>
   );

@@ -428,6 +428,14 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `“${named(name)}” needs a module that is missing, with the key “${needed}”. Add it too, or untick it in the test environment.`,
 
+  not_approvable: "This field cannot be approved by someone else.",
+  changes_wait: ({ count }) =>
+    `${count} ${Number(count) === 1 ? "change of this field is waiting" : "changes of this field are waiting"} for approval: say whether to accept or cancel.`,
+  not_author: "Only the person who requested this change can withdraw it.",
+  own_change: "Nobody approves their own change.",
+  not_approver: "Your role does not allow you to approve this change.",
+  change_decided: "This change is no longer waiting: someone has already answered.",
+  own_change_alone: "You are the only person in the company: confirm that you approve your own change.",
   not_maskable: "Only a text field added to a record, with a single value, can be masked.",
   masked_in_reference: "A masked field cannot be in reference data.",
   unmasking: "The values of this field will no longer be masked: to be confirmed.",

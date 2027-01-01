@@ -909,6 +909,9 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
         let usual = crate::model::visible_characters();
         field.entry("visible_characters").or_insert(usual.into());
         field.entry("seen_by").or_insert(Value::Array(Vec::new()));
+        field.entry("needs_approval").or_insert(false.into());
+        let nobody = Value::Array(Vec::new());
+        field.entry("approvers").or_insert(nobody);
     }
     for row in state.get_mut(linked::LINKED).into_iter().flatten() {
         if let Some(linked) = row.as_object_mut() {

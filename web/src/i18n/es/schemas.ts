@@ -55,6 +55,43 @@ const schemas: Texts["schemas"] = {
   deletedType: "Tipo eliminado",
 
   /** Fields that only tell the end of their values. */
+  approvals: {
+    title: "Por aprobar",
+    waitingFor: (field: string) => `Cambio pendiente: ${field}`,
+    newValue: (field: string) => `${field}: nuevo valor pendiente`,
+    /** After the name of a person, before the value. */
+    proposes: "propone",
+    oldStays: "El valor anterior se sigue usando hasta la aprobación.",
+    together: (fields: string) => `${fields} van juntos: la respuesta vale para todos.`,
+    alone: "Usted es la única persona de la empresa: puede aprobar su propio cambio.",
+    /** Before the names of roles, or what follows. */
+    approvedBy: "Puede aprobarlo",
+    administrator: "un administrador",
+    nobody: "Nadie más tiene este rol: un administrador puede aprobar, o añadir un rol.",
+    emptied: "vaciar este campo",
+    aloneTitle: "¿Aprobar su propio cambio?",
+    aloneHelp: "Nadie más puede hacerlo por ahora. El historial dirá que lo aprobó usted solo.",
+    refuseTitle: "¿Rechazar este cambio?",
+    reason: "Motivo",
+    refuseHelp: (author: string) => `El valor anterior se conserva. ${author} ve el motivo.`,
+    refused: (field: string, by: string | null, at: string | null) =>
+      `Cambio rechazado: ${field}${by ? `, por ${by}` : ""}${at ? `, ${at}` : ""}.`,
+    alreadyAsked: "Un nuevo valor ya espera una aprobación.",
+    nothing: "Nada por aprobar",
+    nothingHelp: "Los cambios que deba aprobar aparecerán aquí.",
+    record: "Ficha",
+    change: "Cambio",
+    askedBy: "Solicitado por",
+    /** In the history of a record, after the name of a person. */
+    history: {
+      created: (field: string) => `solicitó un cambio por aprobar: ${field}`,
+      accepted: (field: string) => `aceptó el cambio: ${field}`,
+      refused: (field: string) => `rechazó el cambio: ${field}`,
+      withdrawn: (field: string) => `retiró su solicitud de cambio: ${field}`,
+      cancelled: (field: string) => `anuló la solicitud de cambio: ${field}`,
+      alone: "Aprobado por su autor, único usuario de la empresa.",
+    },
+  },
   masked: {
     hide: "Ocultar",
     copy: "Copiar",

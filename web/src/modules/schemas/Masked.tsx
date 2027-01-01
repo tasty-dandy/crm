@@ -28,13 +28,13 @@ export function Masked({ field, text }: { field: Field; text: string }) {
   const record = useContext(MaskedIn);
   const row = useContext(MaskedRow);
   return record?.reveal && row !== null ? (
-    <Shown {...{ field, text, record, row }} reveal={record.reveal} />
+    <OfRecord {...{ field, text, record, row }} reveal={record.reveal} />
   ) : (
     text
   );
 }
 
-function Shown({
+function OfRecord({
   field,
   text,
   record,
@@ -48,26 +48,45 @@ function Shown({
   row: string | undefined;
 }) {
   const { tenant, api, perform } = useTenant();
-  const queryClient = useQueryClient();
-  const [whole, setWhole] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const seen = useQuery({
     queryKey: [tenant.id, "masked", "seen", tenant.permissions],
     queryFn: () => api<string[]>("GET", "/schemas/masked/seen"),
   });
   const { kind, id } = record;
+  if (!seen.data?.includes(field.id)) return text;
+  const show = () => {
+    const asked: ValueToShow = { field: field.id, ...(row && { row }) };
+    const path = `/schemas/masked/${encodeURIComponent(kind.one)}/${id}/reveal`;
+    return perform<WholeValue>(reveal, "POST", path, asked);
+  };
+  return <OnDemand {...{ text, reveal, show }} name={named(field.labels)} told={[kind.name, id, "history"]} />;
+}
+
+/** With a button that asks for the whole value. */
+export function OnDemand({
+  text,
+  name,
+  reveal,
+  show: ask,
+  told,
+}: {
+  text: string;
+  /** Of the field. */
+  name: string;
+  reveal: ScreenAction;
+  show: () => Promise<WholeValue>;
+  /** What tells that someone had it, as it is read. */
+  told: string[];
+}) {
+  const { tenant } = useTenant();
+  const queryClient = useQueryClient();
+  const [whole, setWhole] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const show = useMutation({
     // Not kept with the answers of the server.
-    mutationFn: async () => {
-      const asked: ValueToShow = { field: field.id, ...(row && { row }) };
-      const path = `/schemas/masked/${encodeURIComponent(kind.one)}/${id}/reveal`;
-      setWhole((await perform<WholeValue>(reveal, "POST", path, asked)).value);
-    },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name, id, "history"] }),
+    mutationFn: async () => setWhole((await ask()).value),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [tenant.id, ...told] }),
   });
-  if (!seen.data?.includes(field.id)) return text;
-  const name = named(field.labels);
   const words = t.schemas.masked;
   const button = (label: string, onClick: () => void) => (
     <button type="button" className="link" aria-label={`${label} · ${name}`} onClick={onClick}>

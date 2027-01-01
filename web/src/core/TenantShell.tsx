@@ -223,6 +223,7 @@ function Entry({ item }: { item: MenuItem }) {
     <NavLink to={path(item.path)}>
       <IconTile icon={item.icon} color={item.color} />
       {item.label}
+      {Boolean(item.count) && <span className="menu-count">{item.count}</span>}
     </NavLink>
   );
 }

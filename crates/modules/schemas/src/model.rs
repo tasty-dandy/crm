@@ -91,6 +91,12 @@ pub struct Field {
     /// The roles that can see the whole value. An administrator always can.
     #[serde(default)]
     pub seen_by: Vec<Uuid>,
+    /// A change only counts once someone else accepts it: see [`crate::approvals`].
+    #[serde(default)]
+    pub needs_approval: bool,
+    /// The roles that can accept it. An administrator always can, but for their own.
+    #[serde(default)]
+    pub approvers: Vec<Uuid>,
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
@@ -194,6 +200,10 @@ pub struct FieldInput {
     pub visible_characters: Option<i32>,
     #[ts(optional = nullable)]
     pub seen_by: Option<Vec<Uuid>>,
+    #[ts(optional = nullable)]
+    pub needs_approval: Option<bool>,
+    #[ts(optional = nullable)]
+    pub approvers: Option<Vec<Uuid>>,
     #[serde(default)]
     pub multiple: bool,
     #[serde(default)]
@@ -363,6 +373,15 @@ pub fn check_multiple(field_type: FieldType, multiple: bool) -> Result<()> {
     Ok(())
 }
 
+/// What becomes of the changes that wait for a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "SettledChanges")]
+pub enum Settled {
+    Accept,
+    Cancel,
+}
+
 /// What may change once a field exists. Its key may not. Its type, with its list
 /// or its object, only does while nothing has a value for it.
 #[derive(Debug, Deserialize, TS)]
@@ -387,6 +406,13 @@ pub struct FieldUpdate {
     pub visible_characters: Option<i32>,
     #[ts(optional = nullable)]
     pub seen_by: Option<Vec<Uuid>>,
+    #[ts(optional = nullable)]
+    pub needs_approval: Option<bool>,
+    #[ts(optional = nullable)]
+    pub approvers: Option<Vec<Uuid>>,
+    /// What becomes of the changes that wait, once none has to be accepted any more.
+    #[ts(optional = nullable)]
+    pub waiting_changes: Option<Settled>,
     /// With a type: as for a new field.
     #[ts(optional = nullable)]
     pub list: Option<String>,
