@@ -64,7 +64,7 @@ fn versioned(state: &mut SettingsState) {
                 "id": id, "service_id": id, "name": "v1", "exposed": exposed,
                 "contract_id": had("contract_id"), "personal": had("personal"),
                 "identifiers": had("identifiers").unwrap_or_else(|| json!({})),
-                "removed": false,
+                "removed": false, "transactions_from": null, "copied_contract": null,
             }));
         }
         for (key, usual) in [
@@ -75,6 +75,13 @@ fn versioned(state: &mut SettingsState) {
             ("retention_action", json!("anonymise")),
         ] {
             service.entry(key).or_insert(usual);
+        }
+    }
+    for version in state.get_mut(VERSIONS).into_iter().flatten() {
+        if let Some(version) = version.as_object_mut() {
+            for key in ["transactions_from", "copied_contract"] {
+                version.entry(key).or_insert(Value::Null);
+            }
         }
     }
     if !versions.is_empty() {
@@ -170,7 +177,8 @@ mod tests {
         let versions = state[VERSIONS].clone();
         let first = json!({ "id": services[0]["id"], "service_id": services[0]["id"],
             "name": "v1", "contract_id": "c", "exposed": ["commande.creee"], "personal": {},
-            "identifiers": {}, "removed": false });
+            "identifiers": {}, "removed": false, "transactions_from": null,
+            "copied_contract": null });
         assert_eq!(versions[0], first);
         upgrade(&mut state);
         assert_eq!(state[SERVICES], services);
@@ -181,8 +189,11 @@ mod tests {
         let one = state.get_mut(SERVICES).unwrap()[0].as_object_mut().unwrap();
         one.remove("unknown_version");
         one.insert("sender".to_owned(), json!("paris"));
+        let one = state.get_mut(VERSIONS).unwrap()[0].as_object_mut().unwrap();
+        one.remove("copied_contract");
         upgrade(&mut state);
         assert_eq!(state[SERVICES][0]["unknown_version"], "error");
         assert_eq!(state[SERVICES][0]["sender"], "paris");
+        assert_eq!(state[VERSIONS], versions);
     }
 }

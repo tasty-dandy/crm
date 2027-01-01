@@ -104,8 +104,8 @@ pub use modules::{
 };
 pub use norms::{NORM, check as check_norm, find as norms};
 pub use own::{
-    MAX_LENGTH as MAX_OBJECT_KEY, Own, all as own_objects, in_all_languages, lasting, module_of,
-    rows_in_modules, tables,
+    MAX_LENGTH as MAX_OBJECT_KEY, Own, add_text, all as own_objects, in_all_languages, lasting,
+    module_of, rows_in_modules, tables,
 };
 pub use personal::Personal;
 pub use reach::{BASE, block_of, link, told as rows_told};

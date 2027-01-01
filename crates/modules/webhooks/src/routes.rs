@@ -17,6 +17,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::changing::{self, Versions};
+use crate::copying;
 use crate::identifiers::{self, Checked, Identifiers, Typed};
 use crate::receiving::MAX_METHOD;
 use crate::retention::{self, Before, Limit, RetentionInput};
@@ -45,6 +46,13 @@ pub fn routes(uses: Uses) -> Router<Db> {
         .route("/contracts", post(put_contract))
         .route("/contracts/{id}", get(contract).delete(delete_contract))
         .route("/services", post(create))
+        .route("/recognise", post(copying::recognise))
+        .route("/copies", post(copying::copy))
+        .route("/waiting", get(copying::waiting))
+        .route(
+            "/services/{id}/transactions",
+            post(copying::copy_transactions),
+        )
         .route("/services/{id}", get(detail).put(update).delete(delete))
         .route("/services/{id}/identifier", post(try_identifier))
         .route("/services/{id}/receiver", get(receiver))

@@ -183,6 +183,51 @@ export default {
     saveAnyway: "Enregistrer quand même",
   },
 
+  /** A contract that another service has already. */
+  copies: {
+    title: "Contrat déjà utilisé",
+    used: (service: string) => `Ce contrat est déjà utilisé par « ${service} ».`,
+    otherVersion: (service: string) => `« ${service} » utilise une autre version de ce contrat.`,
+    usedBySeveral: "Plusieurs services utilisent déjà ce contrat.",
+    proposes: "Vous pouvez copier les réglages déjà faits, ou partir de rien.",
+    which: "Service à copier",
+    sameContract: "Le même contrat",
+    anotherVersion: "Une autre version de ce contrat",
+    accept: (service: string) => `Copier les réglages de « ${service} »`,
+    refuse: "Partir de rien",
+
+    from: (service: string) => `Copie de « ${service} »`,
+    copied: "Ce qui est copié : méthodes exposées, marques RGPD, identifiants, réception et conservation des messages.",
+    notCopied: "Ce qui ne l'est pas : expéditeur, secret ou clé d'API, adresse de réception et messages reçus.",
+    apart: "Ensuite, chaque service a ses propres réglages : changer l'un ne change pas l'autre.",
+    version: (version: string) => `Ce service a deux versions du contrat. C'est ${version} qui est copiée.`,
+    changes: (service: string) => `Ce qui change par rapport au contrat de « ${service} »`,
+    reviewed: "Les transactions qui ne fonctionnent plus seront marquées « À revoir ».",
+    senderHelp: "Il distingue ce service de l'autre. Il est écrit dans chaque message reçu.",
+    withTransactions: (count: number) =>
+      count === 1 ? "Copier aussi sa transaction" : `Copier aussi ses ${number(count)} transactions`,
+    later: "Sinon, une personne qui a le droit « créer des modules » pourra les copier plus tard, depuis le nouveau service.",
+    withoutRight: (count: number) =>
+      `${count === 1 ? "Sa transaction ne sera pas copiée" : `Ses ${number(count)} transactions ne seront pas copiées`} : il faut le droit « créer des modules ». Une personne qui a ce droit pourra le faire ensuite, depuis le nouveau service.`,
+    secretAfter: "Une fois le service créé, son secret ou sa clé d'API vous sera demandé.",
+
+    mixed: "Deux expéditeurs pourraient modifier la même fiche",
+    overwrites: "Les deux services écrivent dans les mêmes tables. Si chacun a une commande C-1042, l'une remplace l'autre, car ces clés ne disent pas qui envoie :",
+    key: (table: string, fields: string) => `table ${table}, clé ${fields}`,
+    addSender: "Ajouter l'expéditeur (_sender) à ces clés",
+    newField: (field: string, table: string) => `Le champ « ${field} » est créé dans la table ${table}.`,
+    knownField: "Un champ de la table le contient déjà.",
+    byHand: "Ici, le CRM ne peut pas le faire à votre place. Ajoutez l'expéditeur dans la transaction, après la copie :",
+    otherToo: (service: string) =>
+      `« ${service} » garde ses clés. Ajoutez-y aussi l'expéditeur : sinon, ses messages peuvent modifier les fiches du nouveau service, ou se mettre en erreur.`,
+
+    waiting: (service: string) => `Les transactions de « ${service} » restent à copier`,
+    waitingHelp: (service: string) => `Sans elles, les messages de « ${service} » arrivent mais n'enregistrent rien pour ces méthodes :`,
+    toCopy: (count: number) => plural(count, "transaction à copier", "transactions à copier"),
+    nothingWaits: "Aucune transaction à copier pour ce service.",
+    onlyTransactions: "Les autres réglages de ce service sont réservés aux administrateurs.",
+  },
+
   /** While the sender goes from a version of its contract to the next one. */
   versions: {
     one: "Version du contrat",

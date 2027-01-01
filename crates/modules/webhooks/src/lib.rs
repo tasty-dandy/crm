@@ -23,6 +23,7 @@
 //! the kind [`METHOD`]: it stays exposed.
 
 mod changing;
+mod copying;
 mod gate;
 mod identifiers;
 mod keys;
@@ -37,11 +38,14 @@ mod store;
 mod versions;
 
 use axum::Router;
+use crm_kernel::culture::Labels;
 use crm_kernel::events::{BoxFuture, Checked, Former, MessagesTouched, ObjectType};
 use crm_kernel::people::Person;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx};
+use serde::Serialize;
+use ts_rs::TS;
 use uuid::Uuid;
 
 pub use crm_openapi::compare::{Fate, fate, is_same};
@@ -68,6 +72,79 @@ const CONTRACTS: &str = "webhooks.contracts";
 const LIMITS: &str = "webhooks.limits";
 const FORMER_KEYS: &str = "webhooks.former_keys";
 
+/// The field of a message that tells who sent it.
+pub const SENDER: &str = "_sender";
+
+/// What is done with the messages of a method, that another service can get a copy of.
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export, rename = "WebhookCopied")]
+pub struct Copied {
+    #[serde(skip)]
+    pub id: Uuid,
+    /// As it was read.
+    #[serde(skip)]
+    pub version: i32,
+    pub method: String,
+    /// The module that does it, for both services.
+    pub module: String,
+    pub module_names: Labels,
+    /// The steps where nothing tells the records of a sender from those of another one.
+    pub loose: Vec<Loose>,
+}
+
+/// A step that finds its record by a key that does not tell who sends it.
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export, rename = "WebhookLooseKey")]
+pub struct Loose {
+    /// The first one is 1.
+    pub step: usize,
+    /// Where it writes.
+    pub table: Labels,
+    /// The fields of its key.
+    pub key: Vec<Labels>,
+    /// How to add the sender to it. `null`: someone has to do it, as the script is not one
+    /// that the CRM can change.
+    pub sender: Option<SenderField>,
+}
+
+/// The field that has the sender, in the key of a step.
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export, rename = "WebhookSenderField")]
+pub struct SenderField {
+    pub names: Labels,
+    /// The table does not have it yet.
+    pub new: bool,
+    #[serde(skip)]
+    pub key: String,
+    /// The script, that gives it.
+    #[serde(skip)]
+    pub script: String,
+}
+
+/// What another service can get.
+#[derive(Clone, Copy)]
+pub struct Offering<'a> {
+    /// The one that has it, and the version of its contract.
+    pub service: Uuid,
+    pub version: &'a str,
+    pub methods: &'a [String],
+    /// Those whose identifier tells who sends the message.
+    pub told_apart: &'a [String],
+    /// The version that gets it, if it is there already: what it has stays.
+    pub to: Option<(Uuid, &'a str)>,
+}
+
+/// Where a copy goes.
+#[derive(Clone, Copy)]
+pub struct Adopting<'a> {
+    pub service: Uuid,
+    pub version: &'a str,
+    /// Its contract is not the same: someone looks at the copies.
+    pub other_contract: bool,
+    /// The keys that do not tell who sends a message get it, where the CRM can do it.
+    pub with_sender: bool,
+}
+
 /// What does something with the messages of a service, for each version of its contract. It
 /// is asked when someone adds a version, or takes one away.
 pub trait VersionUses: Send + Sync {
@@ -87,6 +164,23 @@ pub trait VersionUses: Send + Sync {
         tx: &'a mut TenantTx,
         service: Uuid,
         version: &'a str,
+    ) -> BoxFuture<'a, Result<()>>;
+
+    /// What it does with the messages of a service, that another one can get.
+    fn offered<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        offering: Offering<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Copied>>>;
+
+    /// Does the same with the messages of another service, as it was offered: a copy, that
+    /// lives its own life.
+    fn adopt<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        copied: &'a [Copied],
+        adopting: Adopting<'a>,
     ) -> BoxFuture<'a, Result<()>>;
 }
 
@@ -124,6 +218,10 @@ impl Module for Webhooks {
             Migration {
                 version: 5,
                 sql: include_str!("../migrations/0005_retention.sql"),
+            },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_copies.sql"),
             },
         ]
     }

@@ -4,6 +4,7 @@ import type { WebhookContractView } from "../../api/types/WebhookContractView.ts
 import type { WebhookExposed } from "../../api/types/WebhookExposed.ts";
 import type { Webhooks } from "../../api/types/Webhooks.ts";
 import type { WebhookServiceView } from "../../api/types/WebhookServiceView.ts";
+import type { WebhookWaiting } from "../../api/types/WebhookWaiting.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { KEY as TRANSACTIONS_KEY } from "../transactions/queries.ts";
@@ -12,6 +13,8 @@ const KEY = "webhooks";
 /** Of a contract, with all its files. The server says it too. */
 export const MAX_SIZE = 1024 * 1024;
 
+/** The right to change what the modules do. */
+export const CREATE_MODULES = "schemas.create_modules";
 export const PAGE = "reglages/services-webhook";
 export const servicePage = (id: string) => `${PAGE}/${id}`;
 /** In the address: which version of the contract is on the screen. */
@@ -80,6 +83,33 @@ export function useVersionChange<Input = void, Output = unknown>(
       return client.invalidateQueries({ queryKey: [tenant.id, TRANSACTIONS_KEY] });
     },
     onDone,
+  });
+}
+
+/** The services that lack the transactions of the one that they were copied from. */
+export function useWaiting() {
+  const { tenant, api, can } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "waiting"],
+    queryFn: () => api<WebhookWaiting[]>("GET", "/webhooks/waiting"),
+    enabled: can(CREATE_MODULES),
+  });
+}
+
+/** What another service has is copied: the transactions follow, and the fields that they need. */
+export function useServiceCopy<Input, Output>(
+  copy: (input: Input) => Promise<Output>,
+  { onSaved, onDone }: { onSaved?: () => void; onDone?: (output: Output) => void },
+) {
+  const { tenant } = useTenant();
+  const client = useQueryClient();
+  return useAction<Output, Input>({
+    mutationFn: copy,
+    onSuccess: () => {
+      onSaved?.();
+      return client.invalidateQueries({ queryKey: [tenant.id] });
+    },
+    ...(onDone && { onDone }),
   });
 }
 
