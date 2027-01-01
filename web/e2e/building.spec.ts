@@ -270,7 +270,7 @@ test("un widget placé mène à ses réglages, puis revient à la fiche", async 
   await set(page, "Équipe");
   await press(grid(page), "Changer ce qu'il montre, dans « Modules »");
   // The same settings are also where it is placed.
-  await expect(grid(page).getByText("Enregistrer et revenir à la fiche")).toBeVisible(SLOW);
+  await expect(page.getByRole("button", { name: "Enregistrer et revenir à la fiche" })).toBeVisible(SLOW);
   await line(page, "Sous-titre").selectOption("Fonction", SLOW);
   await press(page, "Enregistrer et revenir à la fiche");
   await expect(card(page, "Équipe")).toContainText("Comptable", SLOW);
@@ -281,7 +281,7 @@ test("un widget placé mène à ses réglages, puis revient à la fiche", async 
 
   await press(grid(page), "Changer ce qu'il montre, dans « Modules »");
   // The same settings are also where it is placed.
-  await expect(grid(page).getByText("Enregistrer et revenir à la fiche")).toBeVisible(SLOW);
+  await expect(page.getByRole("button", { name: "Enregistrer et revenir à la fiche" })).toBeVisible(SLOW);
   await line(page, "Sous-titre").selectOption("Rien", SLOW);
   await grid(page).getByRole("link", { name: "Annuler" }).click();
   await press(page.getByRole("dialog"), "Quitter sans enregistrer");
