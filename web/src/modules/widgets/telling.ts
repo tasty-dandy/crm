@@ -149,7 +149,7 @@ export function tellWidget(
   /** Its form and its type of record, when they are known. */
   { component, object }: ReturnType<typeof widgetIn> = {},
 ): string {
-  const { places = {}, guard, sort, limit, opens, steps, button } = definition;
+  const { places = {}, guard, sort, limit, opens, adds, steps, button } = definition;
   // Nothing always says whose information it is: then, that of the object that has it all.
   const wanted = readBy(definition);
   const found =
@@ -203,6 +203,7 @@ export function tellWidget(
     ...(sort ? [line(t.arrange.sort, order(sort.information, sort.descending))] : []),
     ...(limit ? [line(t.arrange.limit, number(limit))] : []),
     ...(opens ? [line(t.arrange.onClick, t.arrange.openRecord)] : []),
+    ...(adds ? [line(t.arrange.adds, named(adds.labels))] : []),
     ...(button ? tellButton(button, names) : []),
   ].join(" ; ");
 }

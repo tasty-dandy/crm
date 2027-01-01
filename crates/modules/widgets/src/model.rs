@@ -86,11 +86,23 @@ pub struct Definition {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>")]
     pub opens: bool,
+    /// A button above its records makes one more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adds: Option<Adds>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steps: Option<Steps>,
     /// What a click does, for a button.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub button: Option<Button>,
+}
+
+/// The button that makes a record of the type of the widget.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WidgetAdds")]
+pub struct Adds {
+    /// Its text: « Nouveau ticket ».
+    pub labels: Labels,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]

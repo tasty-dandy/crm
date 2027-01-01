@@ -9,7 +9,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, type Values } from "../schemas/values.ts";
 import { FillSearch } from "../services/FillSearch.tsx";
 import { useAvailable } from "./queries.ts";
-import { chosen, type Content, filledBy, propertyKey, restarted, startWith, typedIn } from "./start.ts";
+import { chosen, type Content, filledBy, propertyKey, restarted, startWith, typedIn, withGiven } from "./start.ts";
 
 /** Those that someone can use for new rows of a table. `target`: its name in the schemas. */
 export const presetsFor = (presets: AvailablePreset[] | undefined, target: string) =>
@@ -66,6 +66,8 @@ export function WithPresets({
   return available.isPending ? <Loading /> : children(presetsFor(available.data, target));
 }
 
+const NONE: Values = {};
+
 interface State<Key extends string> {
   preset: AvailablePreset | null;
   now: Content<Key>;
@@ -79,7 +81,8 @@ interface State<Key extends string> {
  * What a form contains, from a preset if there is one.
  *
  * `usual`: what its fields have without any. `presets`: none to change something
- * that exists already, with its properties in `saved`.
+ * that exists already, with its properties in `saved`. `given`: the properties that are
+ * known from where someone asked for it. They win over those of a preset.
  */
 export function useStart<Key extends string>({
   target,
@@ -87,6 +90,7 @@ export function useStart<Key extends string>({
   usual,
   presets,
   saved,
+  given = NONE,
   label = t.presets.one,
 }: {
   target: string;
@@ -94,6 +98,7 @@ export function useStart<Key extends string>({
   usual: Record<Key, string>;
   presets: AvailablePreset[];
   saved?: Values;
+  given?: Values;
   /** Of the choice of a preset. */
   label?: string;
 }) {
@@ -102,7 +107,7 @@ export function useStart<Key extends string>({
   const [offered] = useState(presets);
   const [bare] = useState(() => ({ fields: usual, extended: draftsOf(properties, saved ?? {}, schemas) }));
   const startOf = (preset: AvailablePreset | null) =>
-    startWith(bare, preset, properties, schemas);
+    withGiven(startWith(bare, preset, properties, schemas), given, properties, schemas);
   const [state, setState] = useState<State<Key>>(() => {
     const preset = defaultOf(offered);
     return { preset, now: startOf(preset), filled: new Set(filledBy(preset)), found: null };
@@ -125,7 +130,9 @@ export function useStart<Key extends string>({
     /** Whether a form that asks for little must show this field too. */
     shows: (key: Key) => filled.has(key),
     /** The properties that such a form asks for. */
-    asked: properties.filter(({ key, required }) => required || filled.has(propertyKey(key))),
+    asked: properties.filter(
+      ({ key, required }) => required || filled.has(propertyKey(key)) || given[key] !== undefined,
+    ),
     properties,
     /** Whether something would be lost. */
     typed: typed.length > 0,

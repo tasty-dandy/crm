@@ -16,6 +16,7 @@ import type { Choice, Property, Value } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import {
+  canAdd,
   codeOf,
   type GuardPlace,
   MAX_STEPS,
@@ -34,6 +35,7 @@ import { nameValues, renamed } from "../../schemas/objects/Grid.tsx";
 const PLACES = "definition.places.";
 const STEPS = "definition.steps";
 const BUTTON = "definition.button.";
+const ADDS = "definition.adds";
 const PER_GUARD = "guards";
 
 export interface Filling {
@@ -123,9 +125,37 @@ export function definitionProperties(filling: Filling): Property[] {
           } satisfies Property,
         ]
       : []),
+    ...addsProperties(filling),
     ...(rail ? stepsProperties(filling) : []),
   ];
   return readOnly ? properties.flatMap(shown) : properties;
+}
+
+/** The button that makes one more record, for the objects of the modules of the company. */
+function addsProperties({ component, settings, languages }: Filling): Property[] {
+  if (!canAdd(component, settings.object)) return [];
+  return [
+    {
+      key: ADDS,
+      label: t.arrange.adds,
+      group: "what",
+      type: "boolean",
+      required: true,
+      help: t.arrange.addsHelp,
+    },
+    ...(settings.definition.adds
+      ? languages.map(
+          (language, index): Property => ({
+            key: `${ADDS}.labels.${language}`,
+            label: index === 0 ? t.arrange.addsText : capital(languageName(language)),
+            group: "what",
+            type: "text",
+            required: index === 0,
+            ...(index === 0 && { help: t.arrange.addsExample }),
+          }),
+        )
+      : []),
+  ];
 }
 
 /** Told as a text when it has an input of its own. Its value is there for that. */
@@ -157,7 +187,7 @@ function guardOf(
 
 export function definitionValues(filling: Filling): Record<string, Value> {
   const { component, information, settings, guards, languages } = filling;
-  const { places, guard, opens, sort, limit, steps, button } = settings.definition;
+  const { places, guard, opens, adds, sort, limit, steps, button } = settings.definition;
   if (component.reading === "button" && button) {
     return {
       [`${BUTTON}event`]: button.event || null,
@@ -170,6 +200,8 @@ export function definitionValues(filling: Filling): Record<string, Value> {
   const values: Record<string, Value> = {
     "definition.guard": guard ? nameOfGuard(guards, guard) : t.arrange.all,
     "definition.opens": opens ? "opens" : "nothing",
+    [ADDS]: Boolean(adds),
+    ...nameValues(adds?.labels ?? {}, `${ADDS}.labels.`),
     [SORT]: sort?.information ?? "",
     [DIRECTION]: sort?.descending ? "descending" : "ascending",
     "definition.limit": limit ?? null,
@@ -204,7 +236,7 @@ export function definitionValues(filling: Filling): Record<string, Value> {
 
 /** The settings once a property is changed. */
 export function redefined(settings: Settings, name: string, value: Value): Settings {
-  const { places, sort, steps, button } = settings.definition;
+  const { places, sort, steps, button, adds } = settings.definition;
   const text = String(value ?? "");
   if (button && name === `${BUTTON}event`) {
     // Nothing of what the other one was given means anything.
@@ -213,7 +245,11 @@ export function redefined(settings: Settings, name: string, value: Value): Setti
   }
   const otherwise = button && renamed(button.otherwise ?? {}, name, value, `${BUTTON}otherwise.`);
   if (otherwise) return withButton(settings, { ...button, otherwise });
+  const labels = adds && renamed(adds.labels, name, value, `${ADDS}.labels.`);
+  if (labels) return defined(settings, { adds: { labels } });
   switch (name) {
+    case ADDS:
+      return defined(settings, { adds: value === true ? { labels: {} } : undefined });
     case "definition.opens":
       return defined(settings, { opens: value === "opens" || undefined });
     case SORT:
