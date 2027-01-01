@@ -155,8 +155,8 @@ async fn everything_moves_goes_and_comes_back(pool: PgPool) {
         "contacts.accounts",
         "contacts.reaches",
         "companies",
-        "relations.contact",
         "workflows.contact",
+        "relations.contact",
     ];
     // Every contact is shown that way.
     for contact in [&first, &other] {

@@ -13,6 +13,7 @@ import { rowText } from "../records/changes.ts";
 import { fieldsOf, type RecordKind } from "../records/kind.ts";
 import { RemoveRow } from "../records/Rows.tsx";
 import { ToRecord } from "../schemas/FieldText.tsx";
+import { useOwnModules } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import {
   addressOf,
@@ -43,15 +44,17 @@ export function RecordRelations({ kind, record, at, schemas, frozen }: Props) {
   const here: Here = { kind, id: record.id };
   const relations = useRelations(here, at);
   const types = useRelationTypes();
+  const modules = useOwnModules();
   const { add, edit, remove } = useRowActions(kind, record.id, "relation");
   const objects = useObjects();
   const title = useBlockTitle(t.relations.title);
   const [open, setOpen] = useState<Opened | null>(null);
   const close = () => setOpen(null);
   const texts = t.relations;
-  if (!relations.data || !types.data) {
-    const error = relations.error ?? types.error;
-    const retry = () => void Promise.all([relations.refetch(), types.refetch()]);
+  if (!relations.data || !types.data || !modules.data) {
+    const error = relations.error ?? types.error ?? modules.error;
+    const retry = () =>
+      void Promise.all([relations.refetch(), types.refetch(), modules.refetch()]);
     return (
       <section className="card stack">
         <h2>{title}</h2>
@@ -60,8 +63,8 @@ export function RecordRelations({ kind, record, at, schemas, frozen }: Props) {
     );
   }
   const all = relations.data;
-  /** Whoever sets the types makes the first one from here. */
-  const makes = types.data.add.off === null;
+  /** Whoever sets the types makes the first one from here, if a module can keep it. */
+  const makes = types.data.add.off === null && modules.data.length > 0;
   // Most companies relate nothing this way.
   if (all.length === 0 && !add && !makes) return null;
   const locked = add ? add.off !== null : false;

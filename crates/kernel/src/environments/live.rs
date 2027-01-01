@@ -24,7 +24,8 @@ impl Settings {
             return Ok(());
         }
         let mut now = self.read(tx).await?;
-        for table in live {
+        let asked = after.clone();
+        for table in &live {
             let now = now.remove(table.name()).unwrap_or_default();
             let was = before.insert(table.name().to_owned(), now.clone());
             let wanted = after.entry(table.name().to_owned()).or_default();
@@ -35,10 +36,16 @@ impl Settings {
                 table.unique,
             );
         }
-        // What the production added may be in something that the version takes away.
-        for whole in (self.removals(before, after).into_iter()).filter_map(|one| one.whole) {
-            for module in self.modules() {
-                module.take_away(after, &whole);
+        // What the production added may be in something that the version takes away. Nothing
+        // else goes: the version may bring something else under the same name.
+        let wholes = self.removals(before, after).into_iter();
+        for whole in wholes.filter_map(|one| one.whole) {
+            let left = self.without(after, &whole);
+            for name in live.iter().map(|table| table.name()) {
+                let (left, asked) = (rows(&left, name), rows(&asked, name));
+                if let Some(all) = after.get_mut(name) {
+                    all.retain(|row| has(left, "id", row) || has(asked, "id", row));
+                }
             }
         }
         Ok(())

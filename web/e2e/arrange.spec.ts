@@ -551,7 +551,7 @@ test("un composant se déplace à la souris et se supprime au bouton droit", asy
   page,
 }) => {
   await simple(company, page);
-  await page.setViewportSize({ width: 1280, height: 1600 });
+  await page.setViewportSize({ width: 1280, height: 1900 });
   await customize(page);
   const card = page.locator(".arrange-widget", { hasText: "Équipe" });
   const menu = page.getByRole("menu");
