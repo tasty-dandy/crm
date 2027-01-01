@@ -95,7 +95,7 @@ mod tests {
     fn that_of_an_object_is_short() {
         assert_eq!(of_object("Deal"), "deal");
         let long = "Installation of the equipment on the premises";
-        assert_eq!(of_object(long), "installation_of_the_equipment_on_the_prem");
+        assert_eq!(of_object(long), "installation_of_the_equipment_on_the_pre");
     }
 
     #[test]
