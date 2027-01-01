@@ -22,6 +22,7 @@ crm-transactions.workspace = true
 crm-views.workspace = true
 crm-webhooks.workspace = true
 crm-widgets.workspace = true
+crm-refusals.workspace = true
 crm-relations.workspace = true
 crm-workflows.workspace = true
 crm-presets.workspace = true

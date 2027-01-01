@@ -42,6 +42,7 @@ mod routes;
 mod store;
 
 use axum::Router;
+use crm_kernel::culture::Labels;
 use crm_kernel::deeds::{Asks, Deed, Done, Place as DeedPlace};
 use crm_kernel::elements::Element;
 use crm_kernel::events::{BoxFuture, ObjectType};
@@ -218,6 +219,14 @@ impl Module for Widgets {
 
     fn code(&self, settings: &SettingsState) -> Result<Vec<Code>> {
         forms::code(settings)
+    }
+
+    fn acts<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<(String, Labels)>>> {
+        Box::pin(does::acts(tx, object))
     }
 
     fn uses<'a>(

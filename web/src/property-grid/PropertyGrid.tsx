@@ -187,6 +187,13 @@ function Section({
             ))}
           </ul>
         )}
+        {rows?.add && (
+          <p className="pg-add">
+            <button type="button" className="pg-link" onClick={rows.add.onClick}>
+              {rows.add.label}
+            </button>
+          </p>
+        )}
       </div>
     </>
   );

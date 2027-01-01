@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crm_kernel::culture::Labels;
 use crm_kernel::uses::Usage;
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,22 @@ pub struct Guard {
     pub labels: Labels,
     #[ts(as = "Group")]
     pub definition: Json<Group>,
+}
+
+impl Guard {
+    /// What it looks at on the record itself: its fields, and the relations that start from it.
+    pub fn looks_at(&self) -> (BTreeSet<&str>, BTreeSet<&str>) {
+        let mut found = (BTreeSet::new(), BTreeSet::new());
+        let mut left: Vec<&Condition> = self.definition.conditions.iter().collect();
+        while let Some(condition) = left.pop() {
+            match condition {
+                Condition::Field { field, .. } => drop(found.0.insert(field.as_str())),
+                Condition::Group { conditions, .. } => left.extend(conditions),
+                Condition::Related { relation, .. } => drop(found.1.insert(relation.as_str())),
+            }
+        }
+        found
+    }
 }
 
 /// A guard for the screens.

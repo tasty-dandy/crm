@@ -6,6 +6,7 @@ import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property } from "../../../property-grid/index.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { Button, LinkButton } from "../../../ui/controls.tsx";
+import { useRefusalsGroup } from "../../refusals/useRefusalsGroup.ts";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { useDuplicateRules, useOwnModules } from "../queries.ts";
 import { Grid, useFieldLock } from "./Grid.tsx";
@@ -83,6 +84,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
   const readOnly = { readOnly: true, type: "text" } as const;
   const fill = useFillGroup(table);
   const rules = useDuplicateRules().data;
+  const refusals = useRefusalsGroup(table);
   const properties: Property[] = [
     ...fill.properties,
     { key: "key", label: t.objects.key, group: "general", ...readOnly },
@@ -113,6 +115,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
         { key: "fields", label: t.objects.fields },
         ...linksGroup(scope, table, open),
         ...rulesGroup(rules, table, open),
+        ...refusals,
         ...archivedGroup(scope, table, open),
         ...fill.groups,
       ]}

@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::HeaderMap;
@@ -22,6 +22,11 @@ const TENANT_HEADER: &str = "x-tenant";
 
 /// Header of whoever accepts what a change does to the views that programs read.
 const ACCEPTS_HEADER: &str = "x-accept-broken-views";
+/// Why the person goes on in spite of a rule that refuses what they do, in the form of a part
+/// of an address.
+const OVERRIDE_HEADER: &str = "x-override-reason";
+/// How its errors name it.
+const OVERRIDE_REASON: &str = "override_reason";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Permission {
@@ -83,6 +88,17 @@ pub struct Context {
     /// program that has not every right.
     pub(crate) role: Option<Uuid>,
     pub(crate) sight: Sight,
+    /// Why they go on in spite of a rule that refuses what they do: see
+    /// [`Context::overriding`].
+    pub(crate) overrides: Option<Arc<Override>>,
+}
+
+/// Why someone goes on in spite of a rule, for the first thing that they do and nothing else.
+#[derive(Debug)]
+pub(crate) struct Override {
+    reason: String,
+    /// The record and what was done to it, once it served.
+    used: Mutex<Option<(Uuid, String)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -120,7 +136,40 @@ impl Context {
             rights: Rights::Everything,
             role: None,
             sight: Sight::default(),
+            overrides: None,
         }
+    }
+
+    /// The same person or program, with every right here. Only to read.
+    pub(crate) fn seeing_all(&self) -> Self {
+        Self {
+            rights: Rights::Everything,
+            sight: Sight::default(),
+            overrides: None,
+            ..self.clone()
+        }
+    }
+
+    /// The same, who goes on in spite of a rule that refuses what they do, and says why.
+    /// For a single thing that they do. Whoever keeps the rule says if they can.
+    pub fn overriding(self, reason: String) -> Result<Self> {
+        let reason = crate::text::required(OVERRIDE_REASON, reason)?;
+        Ok(Self {
+            overrides: Some(Arc::new(Override {
+                reason,
+                used: Mutex::new(None),
+            })),
+            ..self
+        })
+    }
+
+    /// Why they go on in spite of a rule that refuses this, if they asked to. It serves once:
+    /// nothing else that the same request does goes through.
+    pub fn overrides(&self, record: Uuid, act: &str) -> Option<&str> {
+        let asked = self.overrides.as_deref()?;
+        let mut used = asked.used.lock().unwrap_or_else(PoisonError::into_inner);
+        let (of, what) = used.get_or_insert_with(|| (record, act.to_owned()));
+        (*of == record && what == act).then_some(&asked.reason)
     }
 
     /// The same person or program, with every right in another tenant.
@@ -234,6 +283,11 @@ pub(crate) async fn authenticate(
     if request.headers().contains_key(ACCEPTS_HEADER) {
         context.is_warned = false;
     }
+    if let Some(reason) = request.headers().get(OVERRIDE_HEADER) {
+        // In the form of an address: a header only has plain letters.
+        let reason = percent_encoding::percent_decode(reason.as_bytes()).decode_utf8_lossy();
+        context = context.overriding(reason.into_owned())?;
+    }
     if !by_agents {
         check_entry(&db, context.tenant_id, request.method()).await?;
     }
@@ -346,6 +400,7 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
         is_warned: true,
         role,
         rights,
+        overrides: None,
     })
 }
 

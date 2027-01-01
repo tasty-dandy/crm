@@ -1,9 +1,11 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::events::EventType;
 use crm_kernel::records::{self, Values};
-use crm_kernel::{Context, Error, Reason, Result, TenantTx, check_in_charge, events, history};
+use crm_kernel::{
+    Context, Error, Reason, Result, TenantTx, acts, check_in_charge, events, history,
+};
 use crm_schemas::{Own, Specializations};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
@@ -220,6 +222,7 @@ async fn create_as(
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
     specializations.save(tx, id).await?;
+    acts::check_new(tx, own.object.object.name, id).await?;
     tell(tx, own, What::Created, id).await?;
     told(tx, own, record, extended).await
 }
@@ -253,6 +256,9 @@ pub async fn update(
     if input.matches(&before) && extended == current && !specializations.change() {
         return told(tx, own, before, extended).await;
     }
+    let (had, has) = ((&before, &current), (&input, &extended));
+    let parts = specializations.changed();
+    acts::check_fields(tx, own.object.object.name, id, had, has, &parts).await?;
     let (name, owner) = (input.name, input.assigned_user_id);
     let record = write(tx, own, (id, version), &name, owner).await?;
     own.table
@@ -331,6 +337,13 @@ pub async fn take_back(
         return told(tx, own, before, current).await;
     }
     let owner = before.assigned_user_id;
+    let (had, has) = (
+        json!({ "name": before.name }),
+        json!({ "name": delivered.name }),
+    );
+    let parts: Vec<_> = delivered.changed_tables.iter().cloned().collect();
+    let (had, has) = ((&had, &current), (&has, &delivered.extended));
+    acts::check_fields(tx, own.object.object.name, id, had, has, &parts).await?;
     let record = write(tx, own, (id, version), &delivered.name, owner).await?;
     let extended = delivered.extended;
     own.table
@@ -372,6 +385,11 @@ pub async fn set_archived(
     id: Uuid,
     archived: bool,
 ) -> Result<Record> {
+    let before = get(tx, own, id).await?;
+    if before.archived_at.is_some() == archived {
+        return Ok(before);
+    }
+    acts::check_archiving(tx, own.object.object.name, id, archived).await?;
     let owners = owners(tx, own);
     let changed = sqlx::query_as(AssertSqlSafe(format!(
         "UPDATE {}

@@ -314,6 +314,12 @@ impl Specializations {
         self.all.iter().any(One::changes)
     }
 
+    /// Keys of those that saving them would change.
+    pub fn changed(&self) -> Vec<String> {
+        let changed = self.all.iter().filter(|one| one.changes());
+        changed.map(|one| key(one.own).to_owned()).collect()
+    }
+
     /// To call once the record itself is written, before its event.
     pub async fn save(self, tx: &mut TenantTx, id: Uuid) -> Result<()> {
         if self.all.is_empty() {

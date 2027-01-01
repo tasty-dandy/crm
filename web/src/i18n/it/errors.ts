@@ -601,6 +601,12 @@ export const reasons: ReasonTexts = {
   exit_returns: "Così si torna indietro senza fine. Scelga una casella che non vi ritorna.",
   box_done_after: ({ rank }) => `Questo valore viene dalla casella ${rank}, che si fa sempre dopo questa.`,
 
+  // Each rule tells it in the words of the company.
+  refused_by_rules: ({ rules }) => rules.map(({ message }) => named(message)).join(" "),
+  refusal_rule_exists: ({ name }) => `Una regola si chiama già «${name}». Scelga un altro nome.`,
+  unknown_refused_action: "Questo tipo di scheda non ha, o non ha più, quest'azione.",
+  unknown_refused_field: "Questo tipo di scheda non ha, o non ha più, questo campo.",
+  refusal_guard_missing: ({ name }) => `La regola «${named(name)}» usa un guard che non esiste.`,
   relation_type_exists: ({ name }) => `Questo modulo ha già un tipo di relazione «${name}» tra questi oggetti.`,
   relation_type_used: "Ci sono schede collegate con questo tipo, o ce ne sono state. Lo archivi, invece.",
   relation_objects_fixed: "Ci sono schede collegate con questo tipo, o ce ne sono state: i suoi oggetti non cambiano più.",

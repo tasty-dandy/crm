@@ -13,6 +13,7 @@ import type { GuardsReason } from "../api/types/GuardsReason.ts";
 import type { FillingReason } from "../api/types/FillingReason.ts";
 import type { KernelReason } from "../api/types/KernelReason.ts";
 import type { PresetsReason } from "../api/types/PresetsReason.ts";
+import type { RefusalsReason } from "../api/types/RefusalsReason.ts";
 import type { RelationsReason } from "../api/types/RelationsReason.ts";
 import type { SchemasReason } from "../api/types/SchemasReason.ts";
 import type { ServiceFailure } from "../api/types/ServiceFailure.ts";
@@ -37,7 +38,7 @@ export function plural(count: number, one: string, several: string): string {
 }
 
 /** Why the server refuses something. */
-export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ContractReason | WebhookReason | TransactionReason | WorkflowsReason | RelationsReason | AgendaReason | FillingReason | ExportReason | ServiceFailure;
+export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ContractReason | WebhookReason | TransactionReason | WorkflowsReason | RefusalsReason | RelationsReason | AgendaReason | FillingReason | ExportReason | ServiceFailure;
 
 type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
 
