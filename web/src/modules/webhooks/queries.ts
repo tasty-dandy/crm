@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReceiverView } from "../../api/types/ReceiverView.ts";
 import type { WebhookContractView } from "../../api/types/WebhookContractView.ts";
+import type { WebhookExposed } from "../../api/types/WebhookExposed.ts";
 import type { Webhooks } from "../../api/types/Webhooks.ts";
 import type { WebhookServiceView } from "../../api/types/WebhookServiceView.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -28,6 +30,26 @@ export function useWebhookService(id: string) {
     queryFn: () => api<WebhookServiceView>("GET", `/webhooks/services/${id}`),
     // Gone: trying again would only make someone wait.
     retry: false,
+  });
+}
+
+/** The address of a service in this environment, and what came there that was refused. */
+export function useReceiver(id: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "receiver", id],
+    queryFn: () => api<ReceiverView>("GET", `/webhooks/services/${id}/receiver`),
+    // Messages come while nobody does anything here.
+    refetchOnMount: "always",
+  });
+}
+
+/** The exposed methods of each service, with what their messages hold. */
+export function useExposedMethods() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "exposed"],
+    queryFn: () => api<WebhookExposed[]>("GET", "/webhooks/exposed"),
   });
 }
 

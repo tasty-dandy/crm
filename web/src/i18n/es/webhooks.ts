@@ -29,6 +29,70 @@ export default {
   unused: "Ningún servicio lo utiliza",
   deleteContract: "Eliminar el contrato",
 
+  here: "Dirección de este entorno",
+  inProduction: "Está en producción. Un entorno de prueba tiene su propia dirección y su propio secreto.",
+  inCopy: "Está en un entorno de prueba. La producción tiene su propia dirección y su propio secreto.",
+  receivingAddress: "Dirección de recepción",
+  secrets: { hmac: "Secreto", api_key: "Clave de API" },
+  savedOn: {
+    hmac: (day: string) => `Guardado: ${day}`,
+    api_key: (day: string) => `Guardada: ${day}`,
+  },
+  noSecret: { hmac: "Ningún secreto guardado", api_key: "Ninguna clave guardada" },
+  replace: "Sustituir",
+  refusedWithoutSecret: "Todos los mensajes se rechazan mientras no haya nada guardado aquí.",
+  secretForOther:
+    "La prueba de identidad ha cambiado: lo que estaba guardado ya no sirve. Mientras tanto, todos los mensajes se rechazan.",
+  giving: { hmac: "Guardar el secreto", api_key: "Guardar la clave de API" },
+  replacing: { hmac: "Sustituir el secreto", api_key: "Sustituir la clave de API" },
+  replaces: "El anterior deja de funcionar al momento. El remitente sigue siendo el mismo.",
+  secretHelp: "El mismo que tiene el remitente. No se volverá a mostrar nunca.",
+  refusedToday: (count: number, time: string) =>
+    `${plural(count, "mensaje rechazado", "mensajes rechazados")} hoy, el último a las ${time}`,
+  refusedLately: (count: number, when: string) =>
+    `${plural(count, "mensaje rechazado", "mensajes rechazados")} en los últimos 30 días. El último: ${when}`,
+  refusedBecause: (told: string, why: string | null) =>
+    why ? `${told}. Motivo del último rechazo: ${why}` : `${told}.`,
+  refusals: {
+    proof: "firma o clave errónea o ausente. Compruebe estos ajustes.",
+    time: "marca de tiempo ausente, o a más de 5 minutos de la hora del CRM.",
+    no_secret: "no había nada guardado para comprobar al remitente.",
+    unreadable: "el mensaje no es un objeto JSON legible.",
+    too_large: "el mensaje supera 1 MB.",
+    not_exposed: "el método no está expuesto.",
+    too_many: "demasiados mensajes en el mismo minuto.",
+  },
+
+  reception: "Recepción",
+  sender: "Remitente",
+  senderOfName: "Se escribe en cada mensaje recibido. Si se deja vacío, se forma con el nombre del servicio.",
+  senderHelp: "Se escribe en cada mensaje recibido. Los ya recibidos conservan el anterior.",
+  contractKey: "Identificador del contrato",
+  contractKeyHelp: "Se escribe en cada mensaje recibido. No cambia nunca.",
+  methodIn: "Método leído en",
+  methodSources: { field: "Un campo del mensaje", header: "Un encabezado" },
+  methodField: "Nombre del campo",
+  methodHeader: "Nombre del encabezado",
+  identity: "Prueba de identidad",
+  proofs: { hmac: "Firma HMAC", api_key: "Clave de API" },
+  hmacHelp: "Cada mensaje se firma con un secreto que nunca se envía.",
+  apiKeyHelp: "Menos segura que una firma: la clave viaja en cada mensaje.",
+  algorithm: "Algoritmo",
+  weak: (name: string) => `${name} (débil)`,
+  weakHelp: "SHA-1 es un algoritmo débil. Consérvelo solo si el remitente no ofrece otro.",
+  encoding: "Escritura de la firma",
+  encodings: { hex: "Hexadecimal" },
+  signatureHeader: "Encabezado de la firma",
+  prefix: "Prefijo",
+  signed: "Lo que se firma",
+  signedParts: { body: "Solo el cuerpo", timestamp_body: "La marca de tiempo y el cuerpo" },
+  timestampHeader: "Encabezado de la marca de tiempo",
+  separator: "Separador",
+  margin: "Un mensaje firmado a más de 5 minutos de la hora del CRM se rechaza.",
+  headerNotSigned:
+    "La firma no protege los encabezados: quien intercepte un mensaje podría cambiar su método.",
+  keyHeader: "Encabezado de la clave",
+
   methods: "Métodos que exponer",
   expose: (method: string) => `Exponer ${method}`,
   count: (exposed: number, all: number) =>
@@ -84,5 +148,6 @@ export default {
 
   askDeletion: "Eliminar el servicio…",
   delete: "Eliminar el servicio",
-  deletes: "Sus métodos expuestos y sus marcas RGPD se eliminarán con él. No se podrá deshacer.",
+  deletes:
+    "Sus ajustes, su dirección y su secreto se eliminarán con él, en este entorno. Sus mensajes se rechazarán; los ya recibidos siguen en el registro. No se podrá deshacer.",
 };

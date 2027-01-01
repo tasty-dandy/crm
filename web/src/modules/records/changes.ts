@@ -459,6 +459,8 @@ export function originOf(event: Pick<Event, "origin" | "origin_name">): string |
 export function actorName(actor: string, name: string | null): string {
   if (name) return name;
   if (actor.startsWith("token:")) return actor.slice("token:".length);
+  // Another program, that sends to a webhook service.
+  if (actor.startsWith("sender:")) return actor.slice("sender:".length);
   if (actor === "migration") return t.records.byUpdate;
   if (actor === "system" || actor.startsWith("system:")) return t.records.bySystem;
   return t.records.bySupport;

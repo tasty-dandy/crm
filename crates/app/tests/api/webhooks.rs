@@ -31,7 +31,7 @@ const CONTRACTS: &str = "/webhooks/contracts";
 const CLIENT: &str = "#/components/schemas/Client";
 const ORDER: &str = "#/components/schemas/Commande";
 
-const SHOP: &str = r##"openapi: 3.1.0
+pub const SHOP: &str = r##"openapi: 3.1.0
 info: { title: Boutique, version: "4" }
 webhooks:
   commande.creee:

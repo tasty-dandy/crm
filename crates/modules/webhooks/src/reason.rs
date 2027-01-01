@@ -1,5 +1,5 @@
 use crm_kernel::uses::Usage;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Why this module refuses something, besides [`crm_kernel::Reason`] and
@@ -66,4 +66,51 @@ pub enum Reason {
     },
     /// Someone else saved it since it was read.
     WebhookServiceChanged,
+    /// The key of a sender has small letters, figures and dashes between them.
+    SenderFormat {
+        max: usize,
+    },
+    /// Another service has this key, or had it: it is never given again.
+    SenderTaken,
+    /// Not the name of an HTTP header.
+    HeaderFormat,
+    /// Anyone could guess such a secret.
+    SecretTooShort {
+        min: usize,
+    },
+}
+
+/// Why a message was refused, for the administrators only. Whoever sends it is told much
+/// less.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "WebhookRefusal")]
+pub enum Refusal {
+    /// The signature or the key is wrong, or is not there.
+    Proof,
+    /// The time that is signed is too far from now.
+    Time,
+    /// Nobody gave a secret to this environment, or it was for another way.
+    NoSecret,
+    /// Not an object in JSON, or too deep.
+    Unreadable,
+    TooLarge,
+    /// The contract has this method, that nobody exposed.
+    NotExposed,
+    /// Too many in the same minute.
+    TooMany,
+}
+
+impl Refusal {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Proof => "proof",
+            Self::Time => "time",
+            Self::NoSecret => "no_secret",
+            Self::Unreadable => "unreadable",
+            Self::TooLarge => "too_large",
+            Self::NotExposed => "not_exposed",
+            Self::TooMany => "too_many",
+        }
+    }
 }

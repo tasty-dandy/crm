@@ -40,7 +40,10 @@ pub use copied::{CopiedTable, Mask};
 pub(crate) use copies::{check_production, fill, keep_locked, locks, place, production_of, unlock};
 pub use deletions::{finish_all as finish_deletions, keep_finishing as keep_finishing_deletions};
 pub use deliveries::{Delivered, DeliveredField, DeliveredWidget, Delivery, WidgetDelivery};
-pub(crate) use objects::{OBJECTS, SERVICE_CHANGED, SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN};
+pub(crate) use objects::{
+    OBJECTS, RECEIVER_CREATED, RECEIVER_FORGOTTEN, RECEIVER_SECRET_GIVEN, SERVICE_CHANGED,
+    SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN,
+};
 pub use removed::{Correction, Emptied, Held, Kept, Removal, quoted};
 pub(crate) use settings::Settings;
 pub use settings::{SettingsState, SettingsTable};

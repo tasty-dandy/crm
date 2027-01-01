@@ -776,7 +776,7 @@ Un évènement d'une société peut partir à une date de ses fiches : « 30 jou
 
 ### Services webhook
 
-Un service webhook reçoit les données d'un autre logiciel. Un administrateur le déclare dans « Réglages », « Services webhook » : son nom, son contrat, les méthodes que les modules peuvent utiliser, et ce qui est personnel (RGPD). Rien n'est encore reçu.
+Un service webhook reçoit les données d'un autre logiciel. Un administrateur le déclare dans « Réglages », « Services webhook » : son nom, son contrat, les méthodes que les modules peuvent utiliser, ce qui est personnel (RGPD), et comment vérifier l'expéditeur. Il donne ensuite à l'autre logiciel l'adresse où envoyer ses messages. Chaque message reçu devient un évènement.
 
 | Appel | Effet |
 |---|---|
@@ -784,9 +784,12 @@ Un service webhook reçoit les données d'un autre logiciel. Un administrateur l
 | `POST /api/webhooks/read` | Lit le contrat publié à une adresse. N'enregistre rien : rend les fichiers lus, à renvoyer en enregistrant |
 | `POST /api/webhooks/contracts`, `GET …/{id}`, `DELETE …/{id}` | Les fichiers de l'espace. Un fichier utilisé ne se supprime pas (`contract_used`) |
 | `POST /api/webhooks/services`, `GET …/{id}`, `PUT …/{id}`, `DELETE …/{id}` | Un service, avec ce que dit son contrat |
+| `GET /api/webhooks/services/{id}/receiver` | L'adresse du service dans cet environnement, la date de son secret, et les messages refusés : combien, quand, pourquoi |
+| `PUT /api/webhooks/services/{id}/secret` | Donne ou remplace le secret, ou la clé. Il ne se relit jamais |
+| `POST /api/incoming/webhooks/{adresse}` | Pour l'autre logiciel, sans connexion au CRM : envoie un message. Rend l'id de l'évènement (`event_id`) |
 | `GET /api/webhooks/exposed` | Pour qui crée des modules (`schemas.create_modules`) : les méthodes exposées seulement, et leurs modèles |
 
-Les autres appels demandent d'être administrateur. Un service est un réglage : il se change dans un lot, et part en production avec lui.
+Les autres appels demandent d'être administrateur. Un service est un réglage : il se change dans un lot, et part en production avec lui. Son adresse et son secret n'en sont pas : chaque environnement a les siens, même quand ses réglages sont verrouillés. Ils ne sont ni dans git, ni dans une copie.
 
 - **Un contrat est du OpenAPI 3.1**, en JSON ou en YAML. Seule sa section `webhooks` est lue. Une méthode est un webhook ; si elle a plusieurs opérations, seule la première compte, `post` d'abord. Seul le JSON est décrit.
 - **Le CRM garde sa copie**, avec les fichiers vers lesquels le contrat renvoie. Un contrat qui change ailleurs ne change rien ici, jusqu'à ce que quelqu'un le relise et enregistre. L'écran nomme alors ce que le nouveau contrat n'a plus.
@@ -794,6 +797,25 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 - **Un modèle est décrit une seule fois** (`contract.rs`), même s'il se contient lui-même. Sa clé est sa place dans le contrat (`#/components/schemas/Client`).
 - **Les marques RGPD sont à côté du contrat**, jamais dedans, par modèle : elles valent pour toutes les méthodes qui l'utilisent. Un modèle marqué sans propriété est traité comme entièrement personnel.
 - **Ce qui utilise un service** le dit dans `Module::uses`, pour un réglage de type `webhook_service` dont la clé est l'id. Il ne peut alors pas être supprimé.
+
+**Recevoir un message** (`receiving.rs`)
+
+| Réponse | Quand |
+|---|---|
+| 200 | Le message est gardé, même s'il n'est pas conforme au contrat : il est alors en erreur dans le journal |
+| 401 | L'adresse, la signature ou la clé ne va pas. La réponse est la même dans tous les cas, et part après le même temps |
+| 400 `message_unreadable` | Ce n'est pas un objet JSON, ou il dépasse 64 niveaux ou 200 000 valeurs |
+| 413 `message_too_large` | Plus de 1 Mio |
+| 422 `method_not_exposed` | Le contrat a cette méthode, mais personne ne l'a exposée |
+| 408, 429, 503 | Le message met plus de 10 secondes à arriver ; trop de messages ou de refus ; le CRM ne peut rien garder pour l'instant (mise en production en cours). À renvoyer, après `Retry-After` s'il est là |
+
+- **L'expéditeur se prouve** (`proof.rs`) par une signature HMAC (SHA-256, SHA-512 ou SHA-1, en hexadécimal ou en base64) ou par une clé d'API dans un en-tête. La signature se calcule sur les octets reçus : le corps seul, ou l'horodatage, un séparateur, puis le corps. L'horodatage est en secondes, en millisecondes ou en RFC 3339, à 5 minutes près. Le secret a 16 caractères au minimum. Il sert à une seule de ces deux preuves : en changer demande un nouveau secret.
+- **Un expéditeur ne ralentit pas les autres** (`gate.rs`) : 2 messages à la fois par service, 3 par entreprise, et 1 200 par minute et par service. Après 10 refus de suite à une même adresse, depuis un même endroit du réseau, il faut attendre de 1 à 60 secondes. Ces limites sont dans la mémoire de chaque programme. Derrière un proxy, réglez `CRM_CLIENT_ADDRESS_HEADER` : sinon, tous les expéditeurs comptent comme un seul endroit.
+- **Le CRM ajoute à la racine du message** `_event_id`, `_integrated_at`, `_sender`, `_contract_id`, `_contract_version`, `_method` et `_source`. Ce que l'expéditeur a écrit sous ces noms est remplacé. `_external_id` et `_external_id_full` sont réservés aussi.
+- **Ce qui est vérifié** (`contract/check.rs`) : la présence des champs obligatoires et le type des valeurs. Un champ en trop n'est pas une erreur. Les formats, les valeurs permises et les limites ne sont pas vérifiés.
+- **Un identifiant ne sert qu'une fois** : ceux d'un service supprimé, et les anciens expéditeurs, restent dans `webhooks.former_keys`.
+- **Le contenu est à part** (`kernel.incoming`) : il peut être effacé sans toucher à l'évènement. Il n'est montré qu'aux administrateurs.
+- **Rien de ce qui réagit au CRM** (workflows, automatismes, règles de date) n'est averti d'un message reçu : la base ne le donne à aucun `Listener`.
 
 ### Scripts JSLT
 
@@ -833,10 +855,11 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 
 | Requête | Effet |
 |---|---|
-| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`. Page suivante avec `before` |
+| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`, et pour les messages reçus (`object=incoming`) `sender`, `contract`, `version`, `method`. Page suivante avec `before` |
 | `GET /api/events/{id}` | Un évènement : ce qui a changé, sa cause, ce qu'il a déclenché, les lignes suivies en base |
 | `GET /api/events/coming` | Ce qui partira tout seul, du plus proche au plus lointain : les départs des règles de date et les attentes des automatismes, avec leurs raisons. Filtres `object` et `event`. Page suivante avec `after`, à qui on donne le `next` reçu |
 | `GET /api/events/coming/choices` | Les types de fiches et les évènements qui ont quelque chose de prévu, pour ces filtres |
+| `GET /api/events/incoming` | Les expéditeurs, contrats, versions et méthodes à proposer dans les filtres |
 | `GET /api/events/authors` | Les auteurs à proposer dans le filtre |
 | `GET /api/events/counts` | Combien de fois chaque évènement est arrivé en 30 jours |
 | `GET /api/events/catalogue` | Les types d'objets, leurs champs et leurs évènements, avec leur nom dans chaque langue |

@@ -31,6 +31,7 @@ pub(crate) fn routes(catalogue: Catalogue, listeners: Vec<Arc<dyn Listener>>) ->
         .route("/events/{id}", get(journal::detail))
         .route("/events/authors", get(journal::authors))
         .route("/events/counts", get(journal::counts))
+        .route("/events/incoming", get(journal::incoming))
         .route("/events/coming", get(coming::list))
         .route("/events/coming/choices", get(coming::choices))
         .route("/events/catalogue", get(list))

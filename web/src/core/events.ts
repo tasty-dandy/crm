@@ -83,10 +83,15 @@ export function eventName(
   event: Pick<
     JournalEvent,
     "event" | "event_names" | "event_labels" | "object_type" | "object_names"
-  >,
+  > &
+    Partial<Pick<JournalEvent, "incoming">>,
 ): string {
   // The company made it: it is about nothing else than itself.
   if (event.event_labels) return named(event.event_labels);
+  if (event.incoming) {
+    const { method } = event.incoming;
+    return method ? t.journal.received(method) : t.journal.receivedUnknown;
+  }
   const object = nameOr(event.object_names, event.object_type);
   return `${object}${t.common.colon}${nameOr(event.event_names, event.event)}`;
 }

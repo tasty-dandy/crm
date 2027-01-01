@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crm_kernel::culture::Language;
 use crm_kernel::events::{self, EventType};
@@ -10,7 +10,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::reading::File;
-use crate::{CONTRACT, Contract, Reason, SERVICE, objects};
+use crate::{CONTRACT, Contract, Proof, Reason, SERVICE, keys, objects};
 
 /// What is about people: the properties, by the key of their model. Without any, the
 /// whole model is.
@@ -45,7 +45,27 @@ pub struct Service {
     pub contract_id: Uuid,
     pub exposed: Json<Vec<String>>,
     pub personal: Json<Marks>,
+    pub sender: String,
+    pub contract_key: String,
+    pub method_source: MethodSource,
+    pub method_name: String,
+    pub proof: Json<Proof>,
     pub version: i32,
+}
+
+/// A contract has a single version for now.
+pub const VERSION: &str = "v1";
+
+/// Where the messages of a service say which method they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[ts(export, rename = "WebhookMethodSource")]
+pub enum MethodSource {
+    /// A field at the top of the message.
+    Field,
+    /// A header of the request.
+    Header,
 }
 
 #[derive(sqlx::FromRow)]
@@ -62,6 +82,9 @@ pub struct Stored {
 pub struct Exposed {
     pub id: Uuid,
     pub name: String,
+    /// Names the contract in each message, with its version.
+    pub contract_key: String,
+    pub contract_version: &'static str,
     /// With the exposed methods only.
     pub contract: Contract,
     #[ts(type = "Record<string, Array<string>>")]
@@ -89,6 +112,26 @@ pub struct Wanted {
     pub contract: Uuid,
     pub exposed: Vec<String>,
     pub personal: Marks,
+    /// What is not said stays, or is the usual for a new one.
+    pub sender: Option<String>,
+    pub reception: Option<Reception>,
+}
+
+/// How the messages of a service say what they are, and who sends them.
+pub struct Reception {
+    pub method_source: MethodSource,
+    pub method_name: String,
+    pub proof: Proof,
+}
+
+impl Default for Reception {
+    fn default() -> Self {
+        Self {
+            method_source: MethodSource::Field,
+            method_name: "_type".to_owned(),
+            proof: Proof::default(),
+        }
+    }
 }
 
 pub async fn services(tx: &mut TenantTx) -> Result<Vec<ServiceRow>> {
@@ -115,7 +158,8 @@ pub async fn contracts(tx: &mut TenantTx) -> Result<Vec<ContractRow>> {
 
 pub async fn service(tx: &mut TenantTx, id: Uuid) -> Result<Service> {
     sqlx::query_as(
-        "SELECT name, contract_id, exposed, personal, version
+        "SELECT name, contract_id, exposed, personal, sender, contract_key, method_source,
+                method_name, proof, version
          FROM webhooks.services WHERE id = $1",
     )
     .bind(id)
@@ -193,17 +237,102 @@ async fn relied_on(tx: &mut TenantTx, kind: &str, id: Uuid) -> Result<Vec<Usage>
     uses::of(tx, setting).await
 }
 
-pub async fn create(tx: &mut TenantTx, wanted: &Wanted) -> Result<Uuid> {
+/// What a key names.
+#[derive(Clone, Copy)]
+enum Named {
+    Sender,
+    Contract,
+}
+
+impl Named {
+    /// As it is in the database, with the column of the services that has it.
+    fn told(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Sender => ("sender", "sender"),
+            Self::Contract => ("contract", "contract_key"),
+        }
+    }
+}
+
+/// The keys that a service cannot have: those of the others, even long ago.
+async fn taken_keys(tx: &mut TenantTx, named: Named, service: Uuid) -> Result<HashSet<String>> {
+    let (kind, column) = named.told();
+    let query = format!(
+        "SELECT {column} FROM webhooks.services WHERE id <> $1
+         UNION SELECT key FROM webhooks.former_keys WHERE kind = $2 AND service_id <> $1"
+    );
+    let keys: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+        .bind(service)
+        .bind(kind)
+        .fetch_all(tx.conn())
+        .await?;
+    Ok(keys.into_iter().collect())
+}
+
+/// A service no longer has this key: nobody else ever gets it.
+async fn put_aside(tx: &mut TenantTx, named: Named, key: &str, service: Uuid) -> Result<()> {
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO webhooks.services (id, name, contract_id, exposed, personal, version)
-         VALUES ($1, $2, $3, $4, $5, 1)",
+        "INSERT INTO webhooks.former_keys (id, kind, key, service_id) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(named.told().0)
+    .bind(key)
+    .bind(service)
+    .execute(tx.conn())
+    .await?;
+    record(tx, objects::KEY_KEPT, id).await
+}
+
+/// A service has again a key that it had.
+async fn take_back(tx: &mut TenantTx, named: Named, key: &str) -> Result<()> {
+    let had: Option<Uuid> = sqlx::query_scalar(
+        "DELETE FROM webhooks.former_keys WHERE kind = $1 AND key = $2 RETURNING id",
+    )
+    .bind(named.told().0)
+    .bind(key)
+    .fetch_optional(tx.conn())
+    .await?;
+    match had {
+        Some(id) => record(tx, objects::KEY_GIVEN_BACK, id).await,
+        None => Ok(()),
+    }
+}
+
+/// The key that someone chose, if this service can have it.
+async fn sender(tx: &mut TenantTx, typed: &str, service: Uuid) -> Result<String> {
+    let key = keys::sender(typed)?;
+    if taken_keys(tx, Named::Sender, service).await?.contains(&key) {
+        return Err(Error::conflict(Reason::SenderTaken).on("sender"));
+    }
+    Ok(key)
+}
+
+pub async fn create(tx: &mut TenantTx, wanted: Wanted) -> Result<Uuid> {
+    let id = Uuid::now_v7();
+    // Two services made at the same time do not get the same keys.
+    uses::lock(tx).await?;
+    let contracts = taken_keys(tx, Named::Contract, id).await?;
+    let sender = match &wanted.sender {
+        Some(typed) => sender(tx, typed, id).await?,
+        None => keys::free(&wanted.name, &taken_keys(tx, Named::Sender, id).await?),
+    };
+    let reception = wanted.reception.unwrap_or_default();
+    sqlx::query(
+        "INSERT INTO webhooks.services (id, name, contract_id, exposed, personal, sender,
+                                        contract_key, method_source, method_name, proof, version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1)",
     )
     .bind(id)
     .bind(&wanted.name)
     .bind(wanted.contract)
     .bind(Json(&wanted.exposed))
     .bind(Json(&wanted.personal))
+    .bind(sender)
+    .bind(keys::free(&wanted.name, &contracts))
+    .bind(reception.method_source)
+    .bind(reception.method_name)
+    .bind(Json(reception.proof))
     .execute(tx.conn())
     .await
     .map_err(|error| taken(error, Reason::WebhookNameTaken))?;
@@ -212,11 +341,22 @@ pub async fn create(tx: &mut TenantTx, wanted: &Wanted) -> Result<Uuid> {
 }
 
 /// `version`: the one that was read.
-pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: &Wanted) -> Result<()> {
+pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: Wanted) -> Result<()> {
+    uses::lock(tx).await?;
     let before = service(tx, id).await?;
+    let sender = match &wanted.sender {
+        Some(typed) => sender(tx, typed, id).await?,
+        None => before.sender.clone(),
+    };
+    let reception = wanted.reception.unwrap_or(Reception {
+        method_source: before.method_source,
+        method_name: before.method_name,
+        proof: before.proof.0,
+    });
     let done = sqlx::query(
         "UPDATE webhooks.services
-         SET name = $3, contract_id = $4, exposed = $5, personal = $6, version = version + 1
+         SET name = $3, contract_id = $4, exposed = $5, personal = $6, sender = $7,
+             method_source = $8, method_name = $9, proof = $10, version = version + 1
          WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -225,6 +365,10 @@ pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: &Wanted) 
     .bind(wanted.contract)
     .bind(Json(&wanted.exposed))
     .bind(Json(&wanted.personal))
+    .bind(&sender)
+    .bind(reception.method_source)
+    .bind(reception.method_name)
+    .bind(Json(reception.proof))
     .execute(tx.conn())
     .await
     .map_err(|error| taken(error, Reason::WebhookNameTaken))?;
@@ -232,6 +376,10 @@ pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: &Wanted) 
         return Err(Error::conflict(Reason::WebhookServiceChanged));
     }
     record(tx, objects::SERVICE_UPDATED, id).await?;
+    if before.sender != sender {
+        put_aside(tx, Named::Sender, &before.sender, id).await?;
+        take_back(tx, Named::Sender, &sender).await?;
+    }
     if before.contract_id != wanted.contract {
         forget_its_own(tx, before.contract_id).await?;
     }
@@ -249,6 +397,8 @@ pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         .execute(tx.conn())
         .await?;
     record(tx, objects::SERVICE_DELETED, id).await?;
+    put_aside(tx, Named::Sender, &service.sender, id).await?;
+    put_aside(tx, Named::Contract, &service.contract_key, id).await?;
     forget_its_own(tx, service.contract_id).await
 }
 
@@ -276,6 +426,7 @@ fn taken(error: sqlx::Error, reason: Reason) -> Error {
 type ExposedRow = (
     Uuid,
     String,
+    String,
     Json<Vec<String>>,
     Json<Marks>,
     Json<Vec<File>>,
@@ -284,20 +435,22 @@ type ExposedRow = (
 /// What the modules of the tenant can use: of each service, its exposed methods.
 pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
     let rows: Vec<ExposedRow> = sqlx::query_as(
-        "SELECT s.id, s.name, s.exposed, s.personal, c.files
+        "SELECT s.id, s.name, s.contract_key, s.exposed, s.personal, c.files
              FROM webhooks.services s JOIN webhooks.contracts c ON c.id = s.contract_id
              WHERE s.exposed <> '[]' ORDER BY lower(s.name), s.id",
     )
     .fetch_all(tx.conn())
     .await?;
     let mut all = Vec::with_capacity(rows.len());
-    for (id, name, Json(exposed), Json(mut personal), Json(files)) in rows {
+    for (id, name, contract_key, Json(exposed), Json(mut personal), Json(files)) in rows {
         let (_, contract) = crate::reading::again(files).await?;
         let contract = contract.only(&exposed);
         personal.retain(|key, _| contract.models.iter().any(|model| model.key == *key));
         all.push(Exposed {
             id,
             name,
+            contract_key,
+            contract_version: VERSION,
             contract,
             personal,
         });

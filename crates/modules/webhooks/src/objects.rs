@@ -4,7 +4,7 @@ use crm_kernel::culture::Names;
 use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 
-use crate::{CONTRACT, CONTRACTS, SERVICE, SERVICES};
+use crate::{CONTRACT, CONTRACTS, FORMER_KEYS, SERVICE, SERVICES};
 
 crm_kernel::declare_events! { SERVICE_EVENTS:
     SERVICE_CREATED = "webhook_service.created", CREATED;
@@ -17,7 +17,24 @@ crm_kernel::declare_events! { CONTRACT_EVENTS:
     CONTRACT_DELETED = "webhook_contract.deleted", DELETED;
 }
 
-pub static OBJECTS: [ObjectType; 2] = [
+crm_kernel::declare_events! { KEY_EVENTS:
+    KEY_KEPT = "webhook_key.kept", Names::new(
+        "Identifiant mis de côté",
+        "Identifier put aside",
+        "Identificador apartado",
+        "Kennung zurückgelegt",
+        "Identificativo messo da parte",
+    );
+    KEY_GIVEN_BACK = "webhook_key.given_back", Names::new(
+        "Identifiant rendu à son service",
+        "Identifier given back to its service",
+        "Identificador devuelto a su servicio",
+        "Kennung an ihren Dienst zurückgegeben",
+        "Identificativo restituito al suo servizio",
+    );
+}
+
+pub static OBJECTS: [ObjectType; 3] = [
     ObjectType {
         name: SERVICE,
         names: Names::new(
@@ -61,11 +78,84 @@ pub static OBJECTS: [ObjectType; 2] = [
                     "Dati personali",
                 ),
             },
+            Column {
+                key: "sender",
+                names: Names::new("Expéditeur", "Sender", "Remitente", "Absender", "Mittente"),
+            },
+            Column {
+                key: "contract_key",
+                names: Names::new(
+                    "Identifiant du contrat",
+                    "Contract identifier",
+                    "Identificador del contrato",
+                    "Kennung des Vertrags",
+                    "Identificativo del contratto",
+                ),
+            },
+            Column {
+                key: "method_source",
+                names: Names::new(
+                    "Méthode lue dans",
+                    "Method read in",
+                    "Método leído en",
+                    "Methode gelesen in",
+                    "Metodo letto in",
+                ),
+            },
+            Column {
+                key: "method_name",
+                names: Names::new(
+                    "Nom du champ ou de l'en-tête de la méthode",
+                    "Name of the field or header of the method",
+                    "Nombre del campo o encabezado del método",
+                    "Name des Feldes oder Headers der Methode",
+                    "Nome del campo o dell'intestazione del metodo",
+                ),
+            },
+            Column {
+                key: "proof",
+                names: Names::new(
+                    "Preuve d'identité",
+                    "Proof of identity",
+                    "Prueba de identidad",
+                    "Identitätsnachweis",
+                    "Prova d'identità",
+                ),
+            },
         ],
         archivable: false,
         parts: &[],
         properties: None,
         events: SERVICE_EVENTS,
+    },
+    ObjectType {
+        name: "webhook_key",
+        names: Names::new(
+            "Ancien identifiant d'un service webhook",
+            "Former identifier of a webhook service",
+            "Antiguo identificador de un servicio webhook",
+            "Frühere Kennung eines Webhook-Dienstes",
+            "Vecchio identificativo di un servizio webhook",
+        ),
+        table: FORMER_KEYS,
+        list: None,
+        id: "id",
+        title: &["key"],
+        links: &[],
+        fields: &[Column {
+            key: "key",
+            names: Names::new(
+                "Identifiant",
+                "Identifier",
+                "Identificador",
+                "Kennung",
+                "Identificativo",
+            ),
+        }],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: KEY_EVENTS,
     },
     // Its files are not told: they never change, and can be long.
     ObjectType {

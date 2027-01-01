@@ -13,7 +13,7 @@ use super::copies::{self, Environments, check_production};
 use super::{tools, updates, versions};
 use crate::db::SystemTx;
 use crate::http::{Json, Path};
-use crate::{Context, Db, Error, Permission, Result, TenantTx};
+use crate::{Context, Db, Error, Permission, Result, TenantTx, events};
 
 /// Backups kept for each tenant.
 const KEPT: usize = 5;
@@ -182,10 +182,16 @@ pub(super) async fn preview(
         .collect();
     let lost = sqlx::query_as(
         "SELECT object_type, count(DISTINCT entity_id) AS count FROM kernel.events
-         WHERE id > $1 AND object_type = ANY ($2) GROUP BY object_type ORDER BY object_type",
+         WHERE id > $1 AND object_type = ANY ($2) GROUP BY object_type
+         UNION ALL
+         -- The messages received are about no record.
+         SELECT object_type, count(*) FROM kernel.events
+         WHERE id > $1 AND object_type = $3 GROUP BY object_type
+         ORDER BY object_type",
     )
     .bind(since)
     .bind(&records)
+    .bind(events::INCOMING)
     .fetch_all(company.conn())
     .await?;
     let people = sqlx::query_scalar(

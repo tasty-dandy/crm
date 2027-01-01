@@ -9,6 +9,7 @@
 //! - An event can be asked for later: see [`remind`], and [`plan`] for the rules that a
 //!   tenant sets.
 //! - A tenant makes events of its own, with fields: see [`send`].
+//! - What other programs send makes one too, that nothing reacts to: see [`receive`].
 
 mod business;
 mod catalogue;
@@ -16,6 +17,7 @@ mod coming;
 mod dispatch;
 mod failures;
 mod history;
+mod incoming;
 mod journal;
 mod looks;
 mod occurrence;
@@ -38,6 +40,9 @@ pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
 pub use history::{Change, Event, Origin, changes, history, origins};
+pub use incoming::{
+    FIELDS, Fault, INCOMING, IncomingError, Known, Message, Wrong, is_unreadable, receive,
+};
 pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};
 pub(crate) use looks::Looks;

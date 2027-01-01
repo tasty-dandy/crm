@@ -242,7 +242,12 @@ impl Secret {
         Err(Error::invalid(refused).on(field))
     }
 
-    /// To put it in a request, and nowhere else.
+    /// As it was kept: it was checked then.
+    pub(crate) fn stored(secret: String) -> Self {
+        Self(secret)
+    }
+
+    /// To put it in a request, or to check one, and nowhere else.
     pub fn reveal(&self) -> &str {
         &self.0
     }
@@ -347,7 +352,7 @@ pub async fn open(db: &Db, ctx: &Context, service: Uuid, site: &str) -> Result<O
     .fetch_optional(tx.conn())
     .await?;
     let key = match key {
-        Some((id, key)) => Some(Secret(db.secret_key()?.decrypt(id, &key)?)),
+        Some((id, key)) => Some(Secret::stored(db.secret_key()?.decrypt(id, &key)?)),
         None => None,
     };
     Ok(Opened { copy, access, key })

@@ -173,6 +173,7 @@ const environments: Texts["environments"] = {
   lostRecords: {
     account: (count) => plural(count, "cuenta", "cuentas"),
     contact: (count) => plural(count, "contacto", "contactos"),
+    incoming: (count) => plural(count, "mensaje recibido", "mensajes recibidos"),
   },
   otherRecords: (count) => plural(count, "ficha", "fichas"),
   lostDetail: (records, people) => `${records}. Trabajo de ${plural(people, "persona", "personas")}.`,

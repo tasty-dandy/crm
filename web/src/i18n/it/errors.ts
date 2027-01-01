@@ -589,6 +589,11 @@ export const reasons: ReasonTexts = {
   contract_used: ({ used_by }) => `Questo contratto è usato da ${uses(used_by)}.`,
   webhook_service_used: ({ used_by }) => `Questo servizio è usato da ${uses(used_by)}. Lo tolga prima da lì.`,
   webhook_service_changed: "Qualcuno ha appena cambiato questo servizio. Ricarichi la pagina.",
+  sender_format: ({ max }) =>
+    `Questa chiave può avere lettere minuscole senza accenti, cifre e trattini: al massimo ${number(max)} caratteri.`,
+  sender_taken: "Un altro servizio ha questo mittente, o l'ha avuto. Ne scelga un altro.",
+  header_format: "Non è un nome di intestazione: lettere, cifre e trattini, senza spazi.",
+  secret_too_short: ({ min }) => `Troppo corto: almeno ${number(min)} caratteri.`,
   only_in_automations: "Solo un automatismo può attendere. In un workflow, usi il termine di una freccia.",
   unknown_automation: "Questo automatismo non esiste più. Ne scelga un altro.",
   automation_loop: ({ automation, with: others }) =>
