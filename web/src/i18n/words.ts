@@ -1,4 +1,5 @@
 /** What the texts of every language are made with. */
+import type { ExportReason } from "../api/types/ExportReason.ts";
 import type { AccountsReason } from "../api/types/AccountsReason.ts";
 import type { PERMISSIONS } from "../api/types/catalogue.ts";
 import type { ContactsReason } from "../api/types/ContactsReason.ts";
@@ -35,7 +36,7 @@ export function plural(count: number, one: string, several: string): string {
 }
 
 /** Why the server refuses something. */
-export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ContractReason | WebhookReason | TransactionReason | WorkflowsReason | AgendaReason | FillingReason | ServiceFailure;
+export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ContractReason | WebhookReason | TransactionReason | WorkflowsReason | AgendaReason | FillingReason | ExportReason | ServiceFailure;
 
 type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
 

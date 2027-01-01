@@ -58,6 +58,11 @@ pub struct Column {
     /// The same, for the program.
     #[serde(skip)]
     pub of_choices: &'static [Choice],
+    /// What it is made of: see [`crm_kernel::views::Column`].
+    #[serde(skip)]
+    pub about: Vec<(String, String)>,
+    #[serde(skip)]
+    pub added: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -142,6 +147,8 @@ impl Plugged<'_> {
             kind,
             list: information.and_then(|offer| offer.list.clone()),
             of_choices: choices,
+            about: information.map(Offer::about).unwrap_or_default(),
+            added: information.and_then(|offer| Some(offer.property.as_ref()?.id)),
             choices: choices
                 .iter()
                 .map(|choice| ChoiceView {

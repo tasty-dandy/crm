@@ -48,6 +48,15 @@ impl Words {
         })
     }
 
+    /// For what stays, whoever reads it later: in the language of the tenant.
+    pub fn for_all(&self, labels: &Labels) -> String {
+        let all = Self {
+            language: self.reference,
+            reference: self.reference,
+        };
+        all.text(labels)
+    }
+
     pub fn text(&self, labels: &Labels) -> String {
         let name = labels
             .get(self.language)

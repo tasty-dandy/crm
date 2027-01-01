@@ -16,6 +16,7 @@ export const PERMISSIONS = [
   "contacts.read",
   "contacts.write",
   "contacts.archive",
+  "views.export",
   "api.connect_agent",
   "api.create_key",
   "api.manage_connections"

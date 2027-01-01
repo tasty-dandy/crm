@@ -19,6 +19,15 @@ export default {
 
   sort: "Trier",
   clearFilters: "Effacer les filtres",
+  export: {
+    title: (name: string) => `Exporter « ${name} »`,
+    personal: (count: number) =>
+      `${plural(count, "colonne est marquée « RGPD »", "colonnes sont marquées « RGPD »")}. Une fois exporté, le fichier ne suit plus vos droits.`,
+    keep: (name: string) => `Garder « ${name} »`,
+    download: "Télécharger",
+    making: "Préparation…",
+    tooManyHelp: "Ajoutez un filtre, ou demandez une clé d'API pour lire les données.",
+  },
   pages: "Pages",
   page: (page: number, pages: number) => `Page ${page} sur ${pages}`,
   previous: "Précédent",

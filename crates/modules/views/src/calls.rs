@@ -65,7 +65,7 @@ pub async fn records(
     let view = menu::find(views, view)?;
     let object = view.record.object.name;
     let listing = listing::listing(tx, object, view.columns.as_deref()).await?;
-    let asked = listing::asked(tx, teller, &view, &listing, parameters).await?;
+    let asked = listing::asked(tx, teller, &view.record, &listing, parameters).await?;
     let lines = views::lines(tx, object, &asked).await?;
     let (total, page) = (lines.total, asked.page);
     let records = teller.lines(tx, &listing.columns, lines).await?;

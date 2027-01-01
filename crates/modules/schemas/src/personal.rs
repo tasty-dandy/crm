@@ -13,7 +13,9 @@ use crm_kernel::actions::Action;
 use crm_kernel::culture::Names;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::people::MEMBER;
+use crm_kernel::records::RecordType;
 use crm_kernel::structure::{self, Supplied};
+use crm_kernel::views::{Column, Kind};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, events};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -69,6 +71,23 @@ impl Personal {
     pub fn has(&self, table: &str, key: &str) -> bool {
         let fields = self.supplied.get(table);
         fields.is_some_and(|fields| fields.contains(key))
+    }
+
+    /// Of anything that a list or a page shows, the names of people and of records included.
+    pub fn tells(&self, column: &Column, records: &[RecordType]) -> bool {
+        let named = match &column.kind {
+            Kind::Group(columns) => columns.iter().any(|one| self.tells(one, records)),
+            Kind::Person => MEMBER.iter().any(|(table, key)| self.has(table, key)),
+            Kind::Record(object) => {
+                let mut records = records.iter().map(|record| record.object);
+                let named = records.find(|one| one.name == object);
+                named.is_some_and(|one| one.title.iter().any(|key| self.has(one.table, key)))
+            }
+            _ => false,
+        };
+        named
+            || column.added.is_some_and(|field| self.has_added(field))
+            || (column.about.iter()).any(|(table, key)| self.has(table, key))
     }
 
     /// Of one that the tenant added, itself or through the group that it is in.

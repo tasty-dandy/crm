@@ -30,6 +30,8 @@ pub struct Offer {
     pub archived: bool,
     /// Of the tenant.
     pub property: Option<Property>,
+    /// Full name of the table of the records.
+    table: &'static str,
     source: Source,
 }
 
@@ -51,6 +53,18 @@ enum Source {
 }
 
 impl Offer {
+    /// The fields of the program that it is: see [`crm_kernel::views::Column::about`].
+    pub fn about(&self) -> Vec<(String, String)> {
+        let own = |key: &str| (self.table.to_owned(), key.to_owned());
+        match &self.source {
+            _ if self.property.is_some() => Vec::new(),
+            Source::Column(column) => vec![own(column)],
+            Source::Name(columns) => columns.iter().map(|column| own(column)).collect(),
+            Source::Day(column) => vec![own(column)],
+            Source::Rows { table, column, .. } => vec![(table.clone(), column.clone())],
+        }
+    }
+
     /// There can be several values.
     pub fn several(&self) -> bool {
         matches!(self.source, Source::Rows { .. })
@@ -156,6 +170,7 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
         choices: &[],
         archived: false,
         property: None,
+        table: record.object.table,
         source,
     };
     let mut offers = Vec::new();
@@ -171,7 +186,7 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
         offers.push(own(NAME, names, Kind::Text, Source::Name(title)));
     }
     let information = catalogue.all_of(object).iter();
-    offers.extend(information.filter_map(|one| offered(one, None)));
+    offers.extend(information.filter_map(|one| offered(one, record.object.table, None)));
     for link in catalogue.links(object) {
         let (table, owner, links) = match link.via {
             Via::Rows { table, owner } => (table, owner, false),
@@ -189,7 +204,8 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
             links,
         };
         let information = link.information.iter().filter(|one| one.of_link == links);
-        offers.extend(information.filter_map(|one| offered(one, Some(&within))));
+        offers
+            .extend(information.filter_map(|one| offered(one, record.object.table, Some(&within))));
     }
     let names = Names::new(
         "Ajouté le",
@@ -211,7 +227,11 @@ struct Within<'a> {
     links: bool,
 }
 
-fn offered(information: &Information, within: Option<&Within>) -> Option<Offer> {
+fn offered(
+    information: &Information,
+    record: &'static str,
+    within: Option<&Within>,
+) -> Option<Offer> {
     // Whether there are rows is not something to show.
     if information.kind == Kind::Rows {
         return None;
@@ -267,6 +287,7 @@ fn offered(information: &Information, within: Option<&Within>) -> Option<Offer> 
         choices: information.choices,
         archived: information.archived,
         property: information.property.clone(),
+        table: record,
         source,
     })
 }

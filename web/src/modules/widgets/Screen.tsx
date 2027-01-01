@@ -15,6 +15,7 @@ import { named } from "../../i18n/names.ts";
 import { Button, LinkButton, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { ButtonLook, WidgetButton } from "../buttons/WidgetButton.tsx";
+import { Exporter } from "../records/Exporter.tsx";
 import { addressFrom } from "../records/linked.ts";
 import { usePause } from "../records/lock.tsx";
 import { type Linked, pageAt } from "./address.ts";
@@ -224,6 +225,9 @@ function Add({
   );
 }
 
+/** Those that show records in lines. */
+const EXPORTED = ["list", "table"];
+
 /** A widget with what it shows, once this is read. */
 export function WidgetCard({
   widget,
@@ -258,6 +262,8 @@ export function WidgetCard({
   // One that a company wrote draws itself, apart from the page.
   const Drawing = widget.form ? FormDrawing : COMPONENTS[widget.component];
   const steps = data.data?.type === "steps" ? data.data.steps : [];
+  // While it is being arranged or tried, nobody works with it.
+  const exported = shown !== null && !arranging && EXPORTED.includes(widget.component);
   const done = steps.filter(({ state }) => state === "done").length;
   return (
     <section
@@ -269,8 +275,14 @@ export function WidgetCard({
         {steps.length > 0 && (
           <span className="muted">{t.widgets.stepsDone(done, steps.length)}</span>
         )}
-        {(widget.adds || arranging?.columns) && (
+        {(widget.adds || arranging?.columns || exported) && (
           <span className="row">
+            {exported && (
+              <Exporter
+                address={`/views/screens/${shown.screen}/widgets/${widget.key}/export${shown.record ? `?${new URLSearchParams({ record: shown.record })}` : ""}`}
+                name={named(widget.labels)}
+              />
+            )}
             {widget.adds && (
               <Still>
                 <Add adds={widget.adds} object={widget.object} shown={shown} />

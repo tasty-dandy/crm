@@ -225,7 +225,16 @@ impl Reader<'_> {
     ) -> Result<Section> {
         let (ctx, page) = (self.ctx, self.wanted.page);
         let (components, screen) = (self.components, self.screen);
-        let table = reading::table(tx, ctx, components, screen, &named.name, self.id, page).await;
+        let table = reading::table(
+            tx,
+            ctx,
+            components,
+            screen,
+            &named.name,
+            Some(self.id),
+            page,
+        )
+        .await;
         match table {
             Ok(table) => {
                 let table = table.unwrap_or_default();

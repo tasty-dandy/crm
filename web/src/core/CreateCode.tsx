@@ -10,6 +10,7 @@ import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 import { Button, ErrorNote, Loading, PasswordInput, TextInput } from "../ui/controls.tsx";
+import { saveFile } from "../ui/files.ts";
 
 /**
  * Gives a key to the phone, then shows the codes to keep for the day it is lost. `onDone` only
@@ -193,11 +194,7 @@ function ToKeep({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   };
   const download = () => {
     const file = new Blob([`${texts.fileTitle}\n\n${codes.join("\n")}\n`], { type: "text/plain" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(file);
-    link.download = texts.fileName;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    saveFile(file, texts.fileName);
   };
   return (
     <section className="stack tight" aria-labelledby="to-keep">

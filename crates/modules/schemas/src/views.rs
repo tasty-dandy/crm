@@ -97,7 +97,10 @@ fn column(definition: &Definition, field: &Field, objects: &HashMap<&str, &str>)
             )
         }
     };
-    let column = Column::new(&field.key, field.labels.clone(), kind);
+    let column = Column {
+        added: Some(field.id),
+        ..Column::new(&field.key, field.labels.clone(), kind)
+    };
     match field.multiple {
         true => column.many(),
         false => column,
