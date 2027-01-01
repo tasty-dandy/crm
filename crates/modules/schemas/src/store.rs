@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::model::{
     Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_choice,
-    check_link_guards, check_multiple,
+    check_format, check_link_guards, check_multiple, check_norm,
 };
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
@@ -328,8 +328,8 @@ pub async fn add_field(
         "INSERT INTO schemas.fields
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
               column_name, norm, minimum, maximum, target, guard, search_guard,
-              position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, COALESCE($10,
+              format, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
          ON CONFLICT (schema_id, key) DO NOTHING RETURNING *",
@@ -351,6 +351,7 @@ pub async fn add_field(
     .bind(&input.target)
     .bind(&input.guard)
     .bind(&input.search_guard)
+    .bind(input.format)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -880,9 +881,12 @@ pub async fn update_field(
         .map_or(before.field_type, |kind| kind.field_type);
     check_multiple(field_type, input.multiple)?;
     let (norm, mut minimum, mut maximum) = (input.norm, input.minimum, input.maximum);
-    if norm.is_some() && field_type != FieldType::Text {
-        return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
-    }
+    let format = match field_type == before.field_type {
+        true => input.format.or(before.format),
+        false => input.format.or(field_type.formats().first().copied()),
+    };
+    check_format(field_type, format)?;
+    check_norm(field_type, format, &norm)?;
     norms::check(tx, norm.as_deref()).await?;
     rules::clean_limits(field_type, &mut minimum, &mut maximum)?;
     // A day to come when it was set may be over: the rest can still be changed.
@@ -915,7 +919,7 @@ pub async fn update_field(
          SET labels = $2, required = $3, position = $4, multiple = $5,
              norm = $6, minimum = $7, maximum = $8,
              type = $9, list = $10, target = $11, column_name = $12,
-             guard = $13, search_guard = $14
+             guard = $13, search_guard = $14, format = $15
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -932,6 +936,7 @@ pub async fn update_field(
     .bind(&now.column_name)
     .bind(&input.guard)
     .bind(&input.search_guard)
+    .bind(format)
     .fetch_one(tx.conn())
     .await?;
     if !input.multiple {

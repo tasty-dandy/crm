@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Field } from "../../../api/types/Field.ts";
+import type { FieldFormat } from "../../../api/types/FieldFormat.ts";
 import type { FieldInput } from "../../../api/types/FieldInput.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
 import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
@@ -19,7 +20,7 @@ import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, Dialog, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { keyFor } from "../keys.ts";
 import { useNorms, useSchemaChange } from "../queries.ts";
-import { typeOptions } from "../types.ts";
+import { firstFormat, typeOptions } from "../types.ts";
 import { activeOnly, listOf, nestedFields } from "../values.ts";
 import {
   Deletion,
@@ -45,7 +46,7 @@ import {
   schemaOf,
   tableOf,
 } from "./model.ts";
-import { answersProperty, type KindDraft, kindOf, useKind } from "./kind.ts";
+import { answersProperty, formatProperties, type KindDraft, kindOf, useKind } from "./kind.ts";
 import { NO_GUARDS, useLinkGuards, useResumed } from "./linkGuards.ts";
 import { keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
@@ -129,6 +130,12 @@ interface Draft extends Rules, KindDraft {
   /** What comes before it. */
   after: string;
 }
+
+/** The text of a diagram respects no norm. */
+const formatted = (value: Value) => {
+  const format = value as FieldFormat;
+  return { format, ...(format === "mermaid" && NO_RULES) };
+};
 
 /** A field added by the tenant. */
 export function AddedFieldGrid({
@@ -215,6 +222,7 @@ export function AddedFieldGrid({
         entered.target !== saved.target;
       const input: FieldUpdate = {
         labels,
+        format: entered.format,
         required,
         confirmed: entered.confirmed ?? false,
         multiple,
@@ -229,6 +237,7 @@ export function AddedFieldGrid({
         labels !== saved.labels ||
         required !== saved.required ||
         multiple !== saved.multiple ||
+        entered.format !== saved.format ||
         rules.guard !== saved.guard ||
         rules.search_guard !== saved.search_guard ||
         rules.norm !== saved.norm ||
@@ -286,6 +295,7 @@ export function AddedFieldGrid({
       ...(field.type !== "object" &&
         !frozen && !event && { help: used ? t.schemas.typeInUse : t.schemas.typeHelp }),
     },
+    ...formatProperties(draft, frozen),
     // Once chosen, a list opens from here.
     ...(draft.type !== field.type || (draft.type === "link" && canTurn) ? kind.properties : []),
     ...(list && draft.type === "list"
@@ -359,14 +369,16 @@ export function AddedFieldGrid({
             help: field.type === "object" ? t.schemas.repeatable : t.schemas.several,
           } as const,
         ]),
-    ...ruleProperties({
-      type: draft.type,
-      rules: draft,
-      readOnly: frozen,
-      norms,
-      name: (production ?? tenant).name,
-      onOpen: (norm) => open({ kind: "norm", norm }),
-    }),
+    ...(draft.format === "mermaid"
+      ? []
+      : ruleProperties({
+          type: draft.type,
+          rules: draft,
+          readOnly: frozen,
+          norms,
+          name: (production ?? tenant).name,
+          onOpen: (norm) => open({ kind: "norm", norm }),
+        })),
     ...tried.properties,
     ...(event
       ? []
@@ -426,9 +438,10 @@ export function AddedFieldGrid({
       change(
         type === field.type
           ? { ...kindOf(field), ...rulesOf(field) }
-          : { type, multiple: false, ...NO_RULES, ...NO_GUARDS },
+          : { type, format: firstFormat(type), multiple: false, ...NO_RULES, ...NO_GUARDS },
       );
-    } else kind.onChange(key, value);
+    } else if (key === "format") change(formatted(value));
+    else kind.onChange(key, value);
   };
   const deleteButton = !used && (
     <Button danger locked={locked} onClick={() => setDeleting(true)}>
@@ -451,6 +464,7 @@ export function AddedFieldGrid({
           ...nameValues(draft.labels),
           key: field.key,
           type: draft.type,
+          format: draft.format,
           ...kind.values,
           ...guards.values,
           home: group ? named(group.labels) : ownName(table.names),
@@ -588,6 +602,7 @@ export function NewFieldGrid({
   const empty: NewDraft = {
     labels: {},
     type: "text",
+    format: firstFormat("text"),
     multiple: false,
     required: false,
     list: "",
@@ -639,6 +654,7 @@ export function NewFieldGrid({
         key,
         labels: namesToSend(tenant, entered.labels, LABELS),
         ...kind.sent(entered),
+        format: entered.format,
         multiple: entered.multiple,
         required: entered.required,
         confirmed: entered.confirmed ?? false,
@@ -689,6 +705,7 @@ export function NewFieldGrid({
         help: draft.type === "object" ? t.schemas.groupExample : t.schemas.typeHelp,
       }),
     },
+    ...formatProperties(draft, locked),
     ...kind.properties,
     {
       key: "after",
@@ -721,14 +738,16 @@ export function NewFieldGrid({
             help: draft.type === "object" ? t.schemas.repeatable : t.schemas.several,
           } as const,
         ]),
-    ...ruleProperties({
-      type: draft.type,
-      rules: draft,
-      readOnly: locked,
-      norms,
-      name: (production ?? tenant).name,
-      onOpen: () => {},
-    }),
+    ...(draft.format === "mermaid"
+      ? []
+      : ruleProperties({
+          type: draft.type,
+          rules: draft,
+          readOnly: locked,
+          norms,
+          name: (production ?? tenant).name,
+          onOpen: () => {},
+        })),
     ...tried.properties,
   ];
   return (
@@ -752,6 +771,7 @@ export function NewFieldGrid({
           ...nameValues(draft.labels),
           key,
           type: draft.type,
+          format: draft.format,
           after: draft.after,
           required: draft.required,
           ...ruleValues(draft),
@@ -774,8 +794,16 @@ export function NewFieldGrid({
           else if (rules) change(rules);
           // What is asked of a text means nothing for a date.
           else if (property === "type") {
-            change({ type: value as FieldType, multiple: false, ...NO_RULES, ...NO_GUARDS });
+            const type = value as FieldType;
+            change({
+              type,
+              format: firstFormat(type),
+              multiple: false,
+              ...NO_RULES,
+              ...NO_GUARDS,
+            });
           }
+          else if (property === "format") change(formatted(value));
           else if (!kind.onChange(property, value)) change({ [property]: value });
         }}
         errors={unfilled ? {} : errorsOf(add.error, properties)}

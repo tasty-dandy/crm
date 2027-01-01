@@ -197,6 +197,10 @@ impl Module for Schemas {
                 version: 18,
                 sql: include_str!("../migrations/0018_business_events.sql"),
             },
+            Migration {
+                version: 19,
+                sql: include_str!("../migrations/0019_formats.sql"),
+            },
         ]
     }
 

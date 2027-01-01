@@ -1,9 +1,11 @@
 import { type ComponentType, lazy, Suspense } from "react";
+import type { FieldFormat } from "../../api/types/FieldFormat.ts";
 import type { FieldType } from "../../api/types/FieldType.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, tableName } from "../../i18n/names.ts";
-import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Loading } from "../../ui/controls.tsx";
+import { missingScreen } from "../../ui/outdated.tsx";
 import { isEventTarget, isOwnTarget, ownObjectOf, ownTableName } from "./keys.ts";
 import { useApplicationEvents } from "../events/queries.ts";
 import { useStructure } from "./objects/queries.ts";
@@ -13,12 +15,8 @@ import { isObject, valueText } from "./values.ts";
 
 /** The diagram is heavy: it only comes with the screen that shows it. */
 const load = () => import("./objects/ObjectsPage.tsx");
-/** The program may have changed since this page was opened. */
-const failed = (error: unknown) => ({
-  default: () => <LoadFailure error={error} retry={() => location.reload()} />,
-});
-const Objects = lazy(() => load().then((page) => ({ default: page.ObjectsPage }), failed));
-const OldProperties = lazy(() => load().then((page) => ({ default: page.OldProperties }), failed));
+const Objects = lazy(() => load().then((page) => ({ default: page.ObjectsPage }), missingScreen));
+const OldProperties = lazy(() => load().then((page) => ({ default: page.OldProperties }), missingScreen));
 
 const shown = (Page: ComponentType) => (
   <Suspense fallback={<Loading />}>
@@ -34,6 +32,8 @@ const looks: Record<string, ObjectLook> = {
     value: (field, value) =>
       field === "type"
         ? t.schemas.types[value as FieldType]
+        : field === "format"
+          ? t.schemas.formats[value as FieldFormat]
         : (field === "minimum" || field === "maximum") && value === "today"
           ? t.norms.entryDay
           : undefined,

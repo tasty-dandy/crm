@@ -11,6 +11,24 @@ const schemas: Texts["schemas"] = {
     link: "Enlace a un objeto",
     object: "Grupo de campos",
   },
+  format: "Formato",
+  formats: {
+    single_line: "Una línea",
+    multiline: "Varias líneas",
+    mermaid: "Diagrama Mermaid",
+  },
+  formatHelp: {
+    single_line: "Un campo de una sola línea.",
+    multiline: "Un campo grande, a todo el ancho.",
+    mermaid: "Se escribe el texto del diagrama y el diagrama aparece debajo, a todo el ancho.",
+  },
+  diagram: "Diagrama",
+  diagramOf: (name: string) => `Diagrama: ${name}`,
+  diagramExample: "Ejemplo: flowchart LR y, en otra línea, A[Presupuesto] --> B[Pedido]",
+  /** `line`: where to look, if it is known. */
+  notDrawn: (line: number | null): string =>
+    line === null ? "No se puede dibujar este diagrama." : `No se puede dibujar este diagrama: compruebe la línea ${line}.`,
+  keptAnyway: "El texto se guardará tal cual.",
 
   groupDeletedToo: "También se eliminarán los campos de este grupo.",
 

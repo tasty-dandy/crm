@@ -497,6 +497,10 @@ const SCHEMA: ObjectType = ObjectType {
                 names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
             },
             Column {
+                key: "format",
+                names: Names::new("Format", "Format", "Formato", "Format", "Formato"),
+            },
+            Column {
                 key: "multiple",
                 names: Names::new(
                     "Plusieurs valeurs",
