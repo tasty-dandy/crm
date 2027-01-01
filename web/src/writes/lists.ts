@@ -6,6 +6,7 @@ type Calls = Record<string, string[]>;
 
 /** They change neither data nor settings: to propose, to try, or to arrange what is looked at. */
 export const SCREEN_ONLY: Calls = {
+  "core/Emails.tsx": ['POST "/emails/preview"'],
   "modules/schemas/objects/EditableDiagram.tsx": ['POST "/schemas/translation"'],
   "modules/schemas/objects/proposals.ts": ['POST "/schemas/translation"'],
   "modules/schemas/objects/queries.ts": [
@@ -44,10 +45,18 @@ export const PEOPLE_ONLY: Calls = {
   "core/Connections.tsx": ["DELETE `/connections/${connection.id}`", 'POST "/connections"'],
   "core/CustomerAdmins.tsx": [
     "DELETE `/auth/customers/${customer.id}/invitations/${invitation.id}`",
+    "POST `/auth/customers/${customer.id}/invitations/${invitation.id}/renew`",
     "POST `/auth/customers/${customer.id}/invitations`",
     "DELETE `/auth/customers/${customer.id}/admins/${admin.id}`",
   ],
   "core/CustomerPage.tsx": ["PUT `/auth/customers/${customer.id}/resources`"],
+  // They go with links that open accesses.
+  "core/Emails.tsx": [
+    "PUT address",
+    "DELETE address",
+    'POST "/emails/trial"',
+    'PUT "/emails/look"',
+  ],
   "core/EnvironmentPage.tsx": ["DELETE `/environments/${copy.id}`", 'POST "/environments"'],
   "core/Environments.tsx": [
     "POST `/environments/${copy.id}/retry`",
@@ -56,10 +65,22 @@ export const PEOPLE_ONLY: Calls = {
     'PUT "/environments/repository"',
     'POST "/environments/repository/branches"',
   ],
+  "core/ForgottenPassword.tsx": [
+    'POST "/auth/password/forgotten"',
+    'POST "/auth/password/reset/preview"',
+    'POST "/auth/password/reset"',
+  ],
   "core/Invitation.tsx": ["POST `${path}/preview`", "POST path"],
   "core/LanguageChoice.tsx": ['PUT "/auth/culture"'],
+  "core/Mailer.tsx": [
+    "PUT PATH",
+    "POST `${PATH}/trial`",
+    "DELETE PATH",
+    "POST `${PATH}/unsent/retry`",
+  ],
   "core/Members.tsx": [
     "DELETE `/users/invitations/${invitation.id}`",
+    "POST `/users/invitations/${invitation.id}/renew`",
     "POST `/users/${member.id}/restore`",
     'POST "/users/invitations"',
     "PUT `/users/${member.id}`",

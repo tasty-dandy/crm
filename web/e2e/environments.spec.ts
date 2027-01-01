@@ -199,7 +199,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
   await page.goto(`${HOME}/norelia-recette/reglages`);
   await expect(page.getByText("Recette, une copie de Norélia.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Connexion" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Connexion", exact: true })).toHaveCount(0);
 
   // Its settings change while its accounts wait.
   await page.getByRole("link", { name: "Rôles" }).click();

@@ -15,6 +15,7 @@ mod customer_admins;
 mod customers;
 mod deletion;
 mod external;
+mod forgotten;
 mod handoff;
 mod members;
 mod moves;
@@ -49,6 +50,9 @@ pub(crate) use moves::{bring_up, drop_spares, make_room, settle};
 pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
 pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};
 pub(crate) use new_tenant::{address_of, is_being_made};
+pub(crate) use objects::{
+    EMAIL_LOOK_UPDATED, EMAIL_TEXT_CREATED, EMAIL_TEXT_DELETED, EMAIL_TEXT_UPDATED,
+};
 pub(crate) use objects::{OBJECTS, ROLE_UPDATED, TENANT_CLOSED, TENANT_VERSION_CHANGED};
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
@@ -62,6 +66,7 @@ pub(crate) use servers::{probe, sizes_by_server};
 pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
 pub(crate) use sign_in::{Services, SignedIn};
+pub(crate) use sign_up::count as count_attempt;
 pub(crate) use site::check_right;
 pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};

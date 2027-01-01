@@ -207,6 +207,22 @@ crate::declare_events! { TOKEN_EVENTS:
     TOKEN_REVOKED = "token.revoked", REVOKED;
 }
 
+crate::declare_events! { EMAIL_TEXT_EVENTS:
+    EMAIL_TEXT_CREATED = "email_text.created", CREATED;
+    EMAIL_TEXT_UPDATED = "email_text.updated", UPDATED;
+    EMAIL_TEXT_DELETED = "email_text.deleted", Names::new(
+        "Retour au texte du CRM",
+        "Back to the text of the CRM",
+        "Vuelta al texto del CRM",
+        "Zurück zum Text des CRM",
+        "Ritorno al testo del CRM",
+    );
+}
+
+crate::declare_events! { EMAIL_LOOK_EVENTS:
+    EMAIL_LOOK_UPDATED = "email_look.updated", UPDATED;
+}
+
 crate::declare_events! { PROVIDER_EVENTS:
     PROVIDER_CREATED = "oidc_provider.created", CREATED;
     PROVIDER_UPDATED = "oidc_provider.updated", UPDATED;
@@ -351,6 +367,36 @@ const CLIENT_ID: Column = Column {
         "ID client",
     ),
 };
+const LANGUAGE: Column = Column {
+    key: "language",
+    names: Names::new("Langue", "Language", "Idioma", "Sprache", "Lingua"),
+};
+const SUBJECT: Column = Column {
+    key: "subject",
+    names: Names::new("Objet", "Subject", "Asunto", "Betreff", "Oggetto"),
+};
+const BODY: Column = Column {
+    key: "body",
+    names: Names::new("Texte", "Text", "Texto", "Text", "Testo"),
+};
+const BUTTON: Column = Column {
+    key: "button",
+    names: Names::new(
+        "Texte du bouton",
+        "Button text",
+        "Texto del botón",
+        "Text der Schaltfläche",
+        "Testo del pulsante",
+    ),
+};
+const COLOR: Column = Column {
+    key: "color",
+    names: Names::new("Couleur", "Color", "Color", "Farbe", "Colore"),
+};
+const LOGO: Column = Column {
+    key: "logo_id",
+    names: Names::new("Logo", "Logo", "Logotipo", "Logo", "Logo"),
+};
 const IDENTITIES: Column = Column {
     key: "identities",
     names: Names::new(
@@ -374,7 +420,7 @@ const REVOKED_AT: Column = Column {
 
 /// The first ones are in the database of each tenant, the others in the system
 /// one.
-pub(crate) static OBJECTS: [ObjectType; 13] = [
+pub(crate) static OBJECTS: [ObjectType; 15] = [
     ObjectType {
         name: "user",
         names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
@@ -592,6 +638,46 @@ pub(crate) static OBJECTS: [ObjectType; 13] = [
         parts: &[],
         properties: None,
         events: TOKEN_EVENTS,
+    },
+    ObjectType {
+        name: "email_text",
+        names: Names::new(
+            "Texte d'un e-mail",
+            "Text of an email",
+            "Texto de un correo",
+            "Text einer E-Mail",
+            "Testo di un'e-mail",
+        ),
+        table: "system.email_texts",
+        list: None,
+        id: "id",
+        title: &["subject"],
+        links: &[],
+        fields: &[LANGUAGE, SUBJECT, BODY, BUTTON],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: EMAIL_TEXT_EVENTS,
+    },
+    ObjectType {
+        name: "email_look",
+        names: Names::new(
+            "Apparence des e-mails",
+            "Look of the emails",
+            "Apariencia de los correos",
+            "Aussehen der E-Mails",
+            "Aspetto delle e-mail",
+        ),
+        table: "system.email_looks",
+        list: None,
+        id: "id",
+        title: &[],
+        links: &[],
+        fields: &[COLOR, LOGO],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: EMAIL_LOOK_EVENTS,
     },
     ObjectType {
         name: "oidc_provider",

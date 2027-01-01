@@ -177,6 +177,10 @@ async fn start() -> anyhow::Result<()> {
                 tokio::spawn(crm_kernel::keep_sending_branches(db.clone(), oidc.clone()));
             let host = tokio::spawn(auth::keep_checking_host(db.clone(), oidc.clone()));
             let measures = tokio::spawn(auth::keep_measuring(db.clone()));
+            let emails = tokio::spawn(crm_kernel::emails::keep_sending_emails(
+                db.clone(),
+                oidc.clone(),
+            ));
             let router = crm_app::router(&registry, db, oidc);
             let router = auth::with_client_address(router, client_address_header);
             let service = router.into_make_service_with_connect_info::<SocketAddr>();
@@ -190,6 +194,7 @@ async fn start() -> anyhow::Result<()> {
             branches.abort();
             host.abort();
             measures.abort();
+            emails.abort();
             events.stop().await;
         }
         Command::CreateTenant {

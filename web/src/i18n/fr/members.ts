@@ -32,4 +32,18 @@ export default {
   linkHelp: "Il sert une seule fois, pendant 7 jours. Il ne sera plus affiché après cette page : si vous le perdez, annulez l'invitation et recommencez.",
   copy: "Copier le lien",
   copied: "Lien copié.",
+
+  /** When the CRM sends it. */
+  sent: (until: string) => `Invitation envoyée, valable jusqu'au ${until}`,
+  sending: "Envoi en cours…",
+  notSent: "L'e-mail n'est pas parti.",
+  retrying: "Le CRM réessaie tout seul pendant une heure.",
+  resend: "Renvoyer",
+  resendLabel: (email: string) => `Renvoyer l'invitation à ${email}`,
+  byHand: "Remettre un lien moi-même",
+  byHandLabel: (email: string) => `Remettre moi-même un lien à ${email}`,
+  renewHelp: "Renvoyer fait un nouveau lien. L'ancien ne sert plus.",
+  sentHelp: "Le CRM lui envoie le lien d'invitation, valable 7 jours.",
+  send: "Envoyer l'invitation",
+  emailLanguage: "Langue de l'e-mail",
 };

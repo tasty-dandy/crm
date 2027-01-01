@@ -25,8 +25,8 @@ use super::sign_up::Customer;
 use super::space::{self, TenantSpace};
 use super::tenant::{Identity, identity};
 use super::{
-    Context, Permission, connections, customer_admins, customers, external, handoff, hash_secret,
-    new_secret, new_tenant, objects, password, servers, sign_up, site,
+    Context, Permission, connections, customer_admins, customers, external, forgotten, handoff,
+    hash_secret, new_secret, new_tenant, objects, password, servers, sign_up, site,
 };
 use crate::culture::Culture;
 use crate::db::SystemTx;
@@ -34,7 +34,7 @@ use crate::events::EventType;
 use crate::http::{Json, Path};
 use crate::text::normalized_email;
 use crate::text::required;
-use crate::{Db, Error, Reason, Result, TenantTx, environments, events, translation};
+use crate::{Db, Error, Reason, Result, TenantTx, emails, environments, events, translation};
 
 #[derive(Clone, FromRef)]
 pub struct Services {
@@ -74,6 +74,8 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .merge(customer_admins::routes())
         .merge(sign_up::routes())
         .merge(translation::routes())
+        .merge(forgotten::routes())
+        .merge(emails::routes())
         .with_state(Services { db, oidc })
 }
 
@@ -533,10 +535,12 @@ async fn change_password(
         .bind(signed_in.group_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM system.oidc_flows WHERE link_user_id = $1")
-        .bind(user.id)
-        .execute(&mut *tx)
-        .await?;
+    for query in [
+        "DELETE FROM system.oidc_flows WHERE link_user_id = $1",
+        "DELETE FROM system.password_resets WHERE user_id = $1",
+    ] {
+        sqlx::query(query).bind(user.id).execute(&mut *tx).await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -628,6 +632,7 @@ pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<U
     insert_member(&mut tx, &user, profile_id).await?;
     tx.commit().await?;
     grant(&mut system, user.id).await?;
+    emails::forget(system.conn(), invitation.id).await?;
     system.commit().await?;
     Ok(user)
 }

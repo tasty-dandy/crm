@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::new_tenant::{Creation, NewTenant};
 use super::profiles::{self, BuiltinProfile};
-use super::{Context, Permission, hash_secret, members, new_secret, objects, password};
+use super::{Context, Permission, forgotten, hash_secret, members, new_secret, objects, password};
 use crate::culture::Culture;
 use crate::db::SystemTx;
 use crate::text::{normalized_email, required};
@@ -72,7 +72,7 @@ pub async fn invite_administrator(db: &Db, tenant_id: Uuid, email: &str) -> Resu
     let mut tx = db.begin(&context, Permission::Admin).await?;
     let profile_id = profiles::builtin(&mut tx, BuiltinProfile::Admin).await?;
     drop(tx);
-    let invitation = members::invite(db, &context, email, profile_id).await?;
+    let invitation = members::invite(db, &context, email, profile_id, None).await?;
     Ok(invitation.token)
 }
 
@@ -138,12 +138,7 @@ pub async fn reset_password(db: &Db, email: &str) -> Result<String> {
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::NotFound)?;
-    for query in [
-        "DELETE FROM system.sessions WHERE user_id = $1",
-        "DELETE FROM system.oidc_flows WHERE link_user_id = $1",
-    ] {
-        sqlx::query(query).bind(user_id).execute(&mut *tx).await?;
-    }
+    forgotten::close_everything(&mut tx, user_id).await?;
     tx.commit().await?;
     Ok(new_password)
 }
