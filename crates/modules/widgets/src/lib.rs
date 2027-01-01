@@ -23,6 +23,7 @@ mod component;
 mod data;
 mod delivered;
 mod does;
+mod elements;
 mod forms;
 mod layout;
 mod model;
@@ -40,6 +41,7 @@ mod store;
 
 use axum::Router;
 use crm_kernel::deeds::{Asks, Deed, Done, Place as DeedPlace};
+use crm_kernel::elements::Element;
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
@@ -222,6 +224,10 @@ impl Module for Widgets {
             uses.extend(forms::relying_on(tx, setting).await?);
             Ok(uses)
         })
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(elements::all(tx))
     }
 
     fn routes(&self) -> Router<Db> {

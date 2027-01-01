@@ -11,6 +11,7 @@ pub mod countries;
 pub mod culture;
 pub mod db;
 pub mod deeds;
+pub mod elements;
 pub mod emails;
 mod environments;
 mod error;

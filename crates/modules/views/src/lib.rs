@@ -12,6 +12,7 @@ mod deeds;
 mod listing;
 mod mcp;
 mod menu;
+mod modules;
 mod openapi;
 mod reason;
 mod requests;

@@ -16,7 +16,7 @@ use crate::menu::{self, Listed};
 use crate::requests::{self, Request};
 use crate::sheet::{self, Wanted};
 use crate::teller::{self, Teller, Words};
-use crate::{Program, listing, reason, telling};
+use crate::{Program, listing, modules, reason, telling};
 
 /// Of a call: a program must not keep the database from the people.
 const LONGEST: Duration = Duration::from_secs(10);
@@ -36,13 +36,19 @@ async fn begin(
 }
 
 pub async fn all(db: &Db, ctx: &Context, headers: &HeaderMap) -> Result<Views> {
-    let (_, views, _) = begin(db, ctx, headers).await?;
-    let views = views.into_iter().map(|view| view.summary).collect();
+    let (_, views, teller) = begin(db, ctx, headers).await?;
+    let last = views.len() + 1;
+    let mut views: Vec<_> = views.into_iter().map(|view| view.summary).collect();
+    views.extend(modules::is_seen(ctx).then(|| modules::summary(&teller, last)));
     Ok(Views { views })
 }
 
 pub async fn describe(db: &Db, ctx: &Context, headers: &HeaderMap, view: &str) -> Result<View> {
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
+    if modules::is_it(ctx, view) {
+        let summary = modules::summary(&teller, views.len() + 1);
+        return modules::describe(&mut tx, &mut teller, summary).await;
+    }
     let view = menu::find(views, view)?;
     let mut told = listing::describe(&mut tx, &mut teller, &view).await?;
     let place = Place::of(&mut tx, view.record.object.name, None).await?;
@@ -62,10 +68,13 @@ pub async fn records(
 ) -> Result<Records> {
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let (tx, teller) = (&mut tx, &mut teller);
+    if modules::is_it(ctx, view) {
+        return modules::records(tx, teller, parameters).await;
+    }
     let view = menu::find(views, view)?;
     let object = view.record.object.name;
     let listing = listing::listing(tx, object, view.columns.as_deref()).await?;
-    let asked = listing::asked(tx, teller, &view, &listing, parameters).await?;
+    let asked = listing::asked(tx, teller, view.record.table.read, &listing, parameters).await?;
     let lines = views::lines(tx, object, &asked).await?;
     let (total, page) = (lines.total, asked.page);
     let records = teller.lines(tx, &listing.columns, lines).await?;
@@ -97,7 +106,6 @@ pub async fn open(
     opening: Opening,
 ) -> Result<Record> {
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
-    let view = menu::find(views, view)?;
     let Opening {
         section,
         limit,
@@ -109,8 +117,12 @@ pub async fn open(
         section,
         page: chosen.then_some(page),
     };
-    let id = teller::id(key)?;
     let (tx, teller) = (&mut tx, &mut teller);
+    if modules::is_it(ctx, view) {
+        return modules::open(tx, ctx, teller, teller::id(key)?, &wanted).await;
+    }
+    let view = menu::find(views, view)?;
+    let id = teller::id(key)?;
     let components = program.components;
     let mut opened = sheet::open(tx, ctx, teller, components, &view, id, &wanted).await?;
     let place = Place::of(tx, view.record.object.name, Some(id)).await?;
@@ -160,6 +172,9 @@ pub async fn describe_action(
     given: &Map<String, Value>,
 ) -> Result<Action> {
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
+    if modules::is_it(ctx, chosen.view) {
+        return Err(reason::unknown_action(chosen.action, &[]));
+    }
     let view = menu::find(views, chosen.view)?;
     let (tx, teller) = (&mut tx, &mut teller);
     let place = chosen.place(tx, &view).await?;
@@ -183,6 +198,9 @@ pub async fn act(
     let Doing { values, request } = doing;
     let request = request.as_deref().map(Request::read).transpose()?;
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
+    if modules::is_it(ctx, chosen.view) {
+        return Err(reason::unknown_action(chosen.action, &[]));
+    }
     let view = menu::find(views, chosen.view)?;
     let object = view.record.object.name;
     if let Some(request) = &request {

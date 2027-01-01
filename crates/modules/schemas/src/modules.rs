@@ -48,22 +48,22 @@ pub fn routes() -> Router<Db> {
 /// A module that the tenant made.
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export, rename = "OwnModule")]
-struct Module {
+pub struct Module {
     #[serde(skip_serializing)]
     #[ts(skip)]
-    id: Uuid,
-    key: String,
+    pub id: Uuid,
+    pub key: String,
     #[sqlx(json)]
-    labels: Labels,
+    pub labels: Labels,
     #[sqlx(json)]
-    descriptions: Labels,
+    pub descriptions: Labels,
     /// Keys of the modules whose objects it can use, sorted: others of the
     /// tenant, or a block of the program.
-    needs: Vec<String>,
+    pub needs: Vec<String>,
     /// It is put aside: see `wholes`. Nothing changes in it, and it is told apart
     /// from the others.
     #[serde(skip)]
-    archived_at: Option<DateTime<Utc>>,
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 /// Everyone sees them: their objects are for everyone.
@@ -76,6 +76,11 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Module>>> {
 fn present(all: &[Module]) -> Vec<Module> {
     let all = all.iter().filter(|module| module.archived_at.is_none());
     all.cloned().collect()
+}
+
+/// With those that are archived.
+pub async fn every(tx: &mut TenantTx) -> Result<Vec<Module>> {
+    find_all(tx).await
 }
 
 async fn find_all(tx: &mut TenantTx) -> Result<Vec<Module>> {

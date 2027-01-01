@@ -4,13 +4,13 @@ use std::collections::BTreeMap;
 
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::views::{self, Asked, Column, Kind, Listing};
-use crm_kernel::{Error, Reason, Result, TenantTx};
+use crm_kernel::{Error, Permission, Reason, Result, TenantTx};
 use crm_schemas::record_names;
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::contract::{FieldType, Filter, FilterValue, Sort, View};
+use crate::contract::{FieldType, Filter, FilterValue, Sort, View, ViewSummary};
 use crate::menu::Listed;
 use crate::reason;
 use crate::teller::Teller;
@@ -120,9 +120,20 @@ fn choose(columns: Vec<Column>, chosen: &[String]) -> Vec<Column> {
 pub async fn describe(tx: &mut TenantTx, teller: &mut Teller, view: &Listed) -> Result<View> {
     let object = view.record.object.name;
     let listing = listing(tx, object, view.columns.as_deref()).await?;
+    tell(tx, teller, &view.summary, view.record.table.read, &listing).await
+}
+
+/// `read`: what it takes to see its records.
+pub async fn tell(
+    tx: &mut TenantTx,
+    teller: &mut Teller,
+    summary: &ViewSummary,
+    read: Permission,
+    listing: &Listing,
+) -> Result<View> {
     let mut filters = Vec::new();
-    for column in with_standard(&listing) {
-        let values = values_of(tx, teller, view, &column).await?;
+    for column in with_standard(listing) {
+        let values = values_of(tx, teller, read, &column).await?;
         filters.push(Filter {
             label: teller.words.text(&column.labels),
             kind: FieldType::of(&column.kind),
@@ -139,7 +150,7 @@ pub async fn describe(tx: &mut TenantTx, teller: &mut Teller, view: &Listed) -> 
         label: teller.words.text(&sort.labels),
     });
     Ok(View {
-        summary: view.summary.clone(),
+        summary: summary.clone(),
         columns: teller.fields(&listing.columns),
         filters,
         sorts: sorts.collect(),
@@ -159,7 +170,7 @@ fn with_standard(listing: &Listing) -> Vec<Column> {
 async fn values_of(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    view: &Listed,
+    read: Permission,
     filter: &Column,
 ) -> Result<Option<Vec<FilterValue>>> {
     let language = teller.words.language;
@@ -175,7 +186,7 @@ async fn values_of(
             .collect(),
         Kind::List(key) => teller.active(tx, key).await?,
         Kind::Person => {
-            let people = people(tx, view).await?.into_iter();
+            let people = people(tx, read).await?.into_iter();
             people
                 .map(|(id, name)| plain(&id.to_string(), &name))
                 .collect()
@@ -185,8 +196,8 @@ async fn values_of(
 }
 
 /// Those who can be in charge of the records that the person sees.
-async fn people(tx: &mut TenantTx, view: &Listed) -> Result<Vec<(Uuid, String)>> {
-    let seen = tx.owners_seen(view.record.table.read);
+async fn people(tx: &mut TenantTx, read: Permission) -> Result<Vec<(Uuid, String)>> {
+    let seen = tx.owners_seen(read);
     Ok(sqlx::query_as(
         "SELECT user_id, name FROM kernel.members
          WHERE $1::uuid[] IS NULL OR user_id = ANY ($1) ORDER BY lower(name), user_id",
@@ -196,11 +207,12 @@ async fn people(tx: &mut TenantTx, view: &Listed) -> Result<Vec<(Uuid, String)>>
     .await?)
 }
 
-/// What the address of a call asks for, checked with what the view has.
+/// What the address of a call asks for, checked with what the view has. `read`: what it
+/// takes to see its records.
 pub async fn asked(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    view: &Listed,
+    read: Permission,
     listing: &Listing,
     parameters: Vec<(String, String)>,
 ) -> Result<Asked> {
@@ -237,7 +249,7 @@ pub async fn asked(
                 asked.archived = value.parse().map_err(refused)?;
             }
             _ => {
-                check_value(tx, teller, view, filter, &value).await?;
+                check_value(tx, teller, read, filter, &value).await?;
                 asked.filters.insert(name, value);
             }
         }
@@ -270,7 +282,7 @@ pub fn page(limit: Option<String>, offset: Option<String>) -> Result<views::Page
 async fn check_value(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    view: &Listed,
+    read: Permission,
     filter: &Column,
     value: &str,
 ) -> Result<()> {
@@ -297,7 +309,7 @@ async fn check_value(
             }
         }
         _ => {
-            let known = values_of(tx, teller, view, filter).await?;
+            let known = values_of(tx, teller, read, filter).await?;
             let Some(known) = known else {
                 let kind = format!("the filter {} has no check", filter.key);
                 return Err(Error::Internal(kind));

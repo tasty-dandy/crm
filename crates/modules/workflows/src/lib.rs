@@ -59,6 +59,7 @@ use std::sync::Arc;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
+use crm_kernel::elements::{self, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Told};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
@@ -425,6 +426,19 @@ impl Module for Workflows {
 
     fn listeners(&self) -> Vec<Arc<dyn Listener>> {
         following::listeners()
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(async {
+            let row = Row {
+                archived_at: "coalesce(schemas.archived_at('m_' || module || '.'),
+                                       schemas.archived_at(object))",
+                ..elements::IN_A_MODULE
+            };
+            let mut all = elements::rows(tx, Kind::Workflow, WORKFLOWS, row).await?;
+            all.extend(elements::rows(tx, Kind::Automation, AUTOMATIONS, row).await?);
+            Ok(all)
+        })
     }
 
     fn routes(&self) -> Router<Db> {

@@ -173,16 +173,16 @@ pub enum FieldKind {
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "Structure")]
-pub(crate) struct View {
-    blocks: Vec<Block>,
-    tables: Vec<TableView>,
-    links: Vec<LinkView>,
+pub struct View {
+    pub blocks: Vec<Block>,
+    pub tables: Vec<TableView>,
+    pub links: Vec<LinkView>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
-enum TableKind {
+pub enum TableKind {
     /// The standard of what exists on its own.
     Object,
     /// The standard of what is always inside a record.
@@ -195,40 +195,40 @@ enum TableKind {
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "StructureTable")]
-struct TableView {
+pub struct TableView {
     /// Never changes: the key of a list, or the full name of a table.
-    key: &'static str,
-    kind: TableKind,
+    pub key: &'static str,
+    pub kind: TableKind,
     /// Key of its block.
-    block: &'static str,
+    pub block: &'static str,
     /// Type of object that it holds, or that its rows belong to.
-    object: &'static str,
-    names: Names,
+    pub object: &'static str,
+    pub names: Names,
     /// One of its rows.
-    one: Names,
+    pub one: Names,
     /// Permission needed to see its rows.
-    read: &'static str,
+    pub read: &'static str,
     /// Its name in the schemas, when tenants add fields to it.
-    target: Option<&'static str>,
-    values: Option<Values>,
-    fields: Vec<FieldView>,
+    pub target: Option<&'static str>,
+    pub values: Option<Values>,
+    pub fields: Vec<FieldView>,
 }
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "NativeField")]
-struct FieldView {
-    key: &'static str,
-    names: Names,
-    kind: FieldKind,
-    required: bool,
+pub struct FieldView {
+    pub key: &'static str,
+    pub names: Names,
+    pub kind: FieldKind,
+    pub required: bool,
     /// One of what it leads to.
-    target: Option<Names>,
+    pub target: Option<Names>,
 }
 
 #[derive(Clone, Copy, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
-enum LinkKind {
+pub enum LinkKind {
     /// Each row has one at most of the other table.
     Column,
     /// Each row belongs to one of the other table.
@@ -239,15 +239,15 @@ enum LinkKind {
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "StructureLink")]
-struct LinkView {
-    key: String,
-    kind: LinkKind,
+pub struct LinkView {
+    pub key: String,
+    pub kind: LinkKind,
     /// Keys of the tables.
-    from: &'static str,
-    to: &'static str,
+    pub from: &'static str,
+    pub to: &'static str,
     /// Column of the first one. None for a relation.
-    field: Option<&'static str>,
-    required: bool,
+    pub field: Option<&'static str>,
+    pub required: bool,
 }
 
 fn key_of(object: &ObjectType) -> &'static str {
