@@ -38,6 +38,8 @@ pub struct ObjectTable {
     pub object: &'static str,
     /// Several of them, as shown to people.
     pub names: Names,
+    /// The button that adds one: « Nouveau compte ». Any record has a usual one.
+    pub adds: Option<Names>,
     /// Needed to see them.
     pub read: Permission,
     pub fields: &'static [Shown],
@@ -79,6 +81,11 @@ pub struct Shown {
     pub key: &'static str,
     pub kind: FieldKind,
     required: bool,
+    /// Whether someone who adds a record is asked for it. The others are filled in later,
+    /// on its page.
+    asked: bool,
+    /// What it has then, until the person says something else.
+    usual: Option<&'static str>,
     /// For a [`FieldKind::Choice`]: what the column can have.
     pub choices: &'static [Choice],
 }
@@ -96,6 +103,8 @@ impl Shown {
             key,
             kind,
             required: false,
+            asked: false,
+            usual: None,
             choices: &[],
         }
     }
@@ -123,6 +132,24 @@ impl Shown {
 
     pub const fn is_required(&self) -> bool {
         self.required
+    }
+
+    pub const fn asked(mut self) -> Self {
+        self.asked = true;
+        self
+    }
+
+    pub const fn is_asked(&self) -> bool {
+        self.asked
+    }
+
+    pub const fn usually(mut self, value: &'static str) -> Self {
+        self.usual = Some(value);
+        self
+    }
+
+    pub const fn usual(&self) -> Option<&'static str> {
+        self.usual
     }
 }
 

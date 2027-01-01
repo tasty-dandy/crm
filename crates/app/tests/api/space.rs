@@ -139,6 +139,18 @@ async fn entries_stop_and_start_again_with_the_space(pool: PgPool) {
     let asked = json!({ "view": "accounts" });
     let read = mcp::done(&software, "read_view", asked).await;
     assert_eq!(read["total"], 3);
+    // It reads what it could do, and cannot do it.
+    let asked = json!({ "view": "accounts", "action": "create" });
+    let create = mcp::done(&software, "call_action", asked.clone()).await;
+    assert_eq!(create["label"], "Nouveau compte");
+    let path = "/v1/views/accounts/actions/create";
+    assert_eq!(software.get(path).await.0, 200);
+    let mut asked = asked;
+    asked["values"] = json!({ "name": "New" });
+    let error = mcp::refused(&software, "call_action", asked).await;
+    assert_eq!(error["reason"], "entry_blocked");
+    let values = json!({ "values": { "name": "New" } });
+    assert_eq!(software.status("POST", path, values).await, 403);
     // Deleting still works: what follows is about the type, not the space.
     let nothing = format!("/address-types/{}", Uuid::nil());
     assert_eq!(claire.status("DELETE", &nothing, Value::Null).await, 404);

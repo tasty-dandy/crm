@@ -41,8 +41,6 @@ const accounts: Texts["accounts"] = {
   restLater: "Il resto si completa dopo, dalla scheda.",
 
   progress: "Avanzamento",
-  makeCustomer: "Rendi cliente",
-  makeCustomerAgain: "Rendi di nuovo cliente",
   bravo: "Complimenti!",
   nowCustomer: (name) => `${name} è ora un Suo cliente.`,
   customerAgain: (name) => `${name} è di nuovo un Suo cliente.`,

@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode, useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { Status } from "../../api/types/Status.ts";
 import { useCountryName } from "../../core/countries.ts";
 import { useSupplied } from "../../core/module.ts";
@@ -53,13 +54,14 @@ function Account({ record: account, at, schemas, head }: PageProps<AccountDetail
   const archiving = useRecordState(ACCOUNTS, account, at);
   const state = {
     ...archiving,
-    archive: (archived: boolean) => {
+    turn: () => {
       save.reset();
       setStatusBefore(null);
-      archiving.archive(archived);
+      archiving.turn();
     },
   };
   const { frozen, locked } = state;
+  const makeCustomer = state.actions.of("make_customer");
   const { labels } = ACCOUNTS;
   const supplied = useSupplied({
     object: ACCOUNTS.one,
@@ -69,11 +71,12 @@ function Account({ record: account, at, schemas, head }: PageProps<AccountDetail
     at,
   });
 
-  function changeStatus(status: Status, undo = false) {
+  /** `as`: what does it. Going back is a change like another. */
+  function changeStatus(status: Status, as?: ScreenAction) {
     state.archiving.reset();
     save.mutate(
-      { version: account.version, input: inputOf(account, { status }) },
-      { onSuccess: () => setStatusBefore(undo ? null : account.status) },
+      { version: account.version, input: inputOf(account, { status }), ...(as && { as }) },
+      { onSuccess: () => setStatusBefore(as ? account.status : null) },
     );
   }
 
@@ -182,16 +185,16 @@ function Account({ record: account, at, schemas, head }: PageProps<AccountDetail
           ) : (
             <Path status={account.status} />
           )}
-          {!frozen && account.status !== "customer" && (
+          {!frozen && makeCustomer && (
             <Button
               writes
               primary
-              locked={locked}
+              locked={makeCustomer.off !== null}
               busy={save.isPending}
-              onClick={() => changeStatus("customer")}
+              onClick={() => changeStatus("customer", makeCustomer)}
             >
               <Icon name="check" />
-              {account.status === "inactive" ? t.accounts.makeCustomerAgain : t.accounts.makeCustomer}
+              {named(makeCustomer.names)}
             </Button>
           )}
         </div>
@@ -208,7 +211,7 @@ function Account({ record: account, at, schemas, head }: PageProps<AccountDetail
                   t.accounts.customerAgain(account.name)
                 )}
               </span>
-              <Button writes busy={save.isPending} onClick={() => changeStatus(statusBefore, true)}>
+              <Button writes busy={save.isPending} onClick={() => changeStatus(statusBefore)}>
                 {t.common.cancel}
               </Button>
             </output>

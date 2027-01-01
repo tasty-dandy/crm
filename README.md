@@ -351,7 +351,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 
 ### API des programmes
 
-Ce qu'une application lit avec une clé d'API. Elle voit ce que la personne voit à l'écran, ni plus ni moins.
+Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que la personne voit et fait à l'écran, ni plus ni moins.
 
 | Appel | Effet |
 |---|---|
@@ -360,7 +360,15 @@ Ce qu'une application lit avec une clé d'API. Elle voit ce que la personne voit
 | `GET /api/v1/views/{vue}` | Ses colonnes, ses filtres et leurs valeurs, ses tris |
 | `GET /api/v1/views/{vue}/records` | Ses fiches, par pages : `limit` (50, au plus 200), `offset`, `sort`, `search`, `archived`, et ses filtres. Sans rien, ce que montre la page quand on l'ouvre |
 | `GET /api/v1/views/{vue}/records/{clé}` | Une fiche, avec les sections de sa page. Chaque section donne ses premières lignes et leur total ; `section`, `limit` et `offset` donnent la suite |
+| `GET /api/v1/views/{vue}/actions/{action}` | Ce que demande une action de la liste, comme « Nouveau compte » : ses paramètres et leur valeur de départ. Ne change rien |
+| `POST /api/v1/views/{vue}/actions/{action}` | La fait, avec `values` et le `request` de la description. Rend la vue et la clé de la fiche à ouvrir |
+| `GET` ou `POST /api/v1/views/{vue}/records/{clé}/actions/{action}` | Pareil pour une action d'une fiche |
 
+- **Les actions** sont les boutons de l'écran. Une vue et une fiche disent les leurs (`actions`), avec `unavailable` et sa raison quand un bouton est gris. Sans le droit, l'action n'existe pas.
+  - **Où elles sont écrites** : celles de toute fiche dans `crates/modules/views/src/deeds.rs`, celles d'un module dans son `deeds()` (modèle : `crates/modules/accounts/src/deeds.rs`). L'écran dessine les mêmes : `GET /api/views/{objet}/actions` et `/records/{id}/actions`, lus par `web/src/modules/records/actions.tsx`.
+  - **Refus** : toutes les erreurs des champs d'un coup (`errors`), avec l'action décrite de nouveau (`action`). Rien n'est enregistré.
+  - **Ce qui n'est pas envoyé** garde sa valeur de départ.
+  - **Le numéro `request`** : renvoyé après une coupure, il ne refait rien et rend la même fiche, pendant 30 jours. « Modifier » l'exige : si la fiche a changé depuis la description, l'appel est refusé avec ses valeurs actuelles.
 - **Une seule définition** : chaque module dit ses colonnes, ses filtres, ses tris et le haut de ses fiches dans `listing()`. L'API et les écrans la lisent tous les deux (`GET /api/views/{objet}` pour les écrans, qui ne gardent que le dessin de chaque colonne). En ajouter une ici l'ajoute aux deux.
 - **Seulement à l'écran** : les filtres `guard` et `off_rule`, où mènent des liens des réglages, et la colonne qui dit ce qui part en production.
 - **Un widget écrit en TypeScript** donne ses données : les lignes et les valeurs que le CRM lui remet. Ce que son code calcule ou dessine n'y est pas.
@@ -385,7 +393,7 @@ npx @redocly/cli lint crates/modules/views/contract/v1.json
 
 #### Pour un agent, par MCP
 
-Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une personne (ci-dessous) ou avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve quatre outils, les mêmes appels que ci-dessus :
+Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une personne (ci-dessous) ou avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve cinq outils, les mêmes appels que ci-dessus :
 
 | Outil | Effet |
 |---|---|
@@ -393,11 +401,12 @@ Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une
 | `describe_view` | Les colonnes, les filtres et les tris d'une vue (`view`) |
 | `read_view` | Ses fiches : `view`, `filters` (`{"status": "customer"}`), `sort`, `limit`, `offset` |
 | `open_record` | Une fiche : `view`, `key`, et `section`, `limit`, `offset` pour la suite d'une section |
+| `call_action` | Une action : `view`, `key` pour une fiche, `action`. Sans `values`, la décrit et ne change rien. Avec `values`, même vides, la fait |
 
 - **Aucune règle propre au MCP** : les deux passent par `crates/modules/views/src/calls.rs`, avec les mêmes droits. La vue est un paramètre : rien n'est à écrire pour un objet de plus. La bibliothèque est `rmcp`, celle du protocole.
 - **Un refus** est un résultat (`isError`), avec ce qui existe : l'agent se corrige seul. Une clé absente, coupée ou finie reçoit 401.
 - **Chaque demande est indépendante** : pas de session, et les droits sont relus à chaque fois.
-- **Entreprise pleine** : le MCP envoie tout en `POST`, même pour lire. Le contrôle d'espace laisse donc passer cette adresse. Un outil qui change quelque chose doit le faire lui-même (`check_entry`).
+- **Entreprise pleine** : le MCP envoie tout en `POST`, même pour lire. Le contrôle d'espace laisse donc passer cette adresse. Un outil qui change quelque chose doit le faire lui-même : `call_action` le fait (`check_change`).
 - **Le contenu des fiches** ne va jamais dans la description des outils, où l'agent lit ce qu'il doit faire.
 
 Pour l'essayer avec un client du commerce :
@@ -1253,6 +1262,7 @@ Règles à respecter :
 - <a id="boutons-et-actions"></a>**Boutons et actions** : une action n'est écrite qu'à un seul endroit, sur le serveur. Il donne sa clé, son nom dans chaque langue, et la raison quand elle n'est pas possible (`Action`, dans `crates/kernel/src/actions.rs`). L'écran la dessine, l'API la rend : rien n'est à reporter de l'un vers l'autre.
   - Modèle : `menus.rs`, dans le module `schemas`, décide des menus du diagramme de « Modules », et `diagramMenu.ts` ne dit que ce que chaque action ouvre.
   - Ce que demande une action vient aussi du serveur (`Parameter`, dans `crates/kernel/src/parameters.rs`). Modèle : `asked.rs` décrit les grilles d'un module, d'un objet, d'une table liée et d'une liste, et `parameters.ts` les dessine.
+  - Les boutons des listes et des fiches viennent de `deeds()` : voir « API des programmes ».
   - Un appel qui modifie quelque chose passe par `perform(action, …)` au lieu de `api(…)`. `web/src/writes/writes.test.ts` échoue sinon, et dit lequel.
   - `web/src/writes/lists.ts` garde les exceptions : ce qui ne sert qu'à l'écran, ce qui est réservé aux personnes, et ce qui ne suit pas encore la règle. Cette dernière liste ne fait que raccourcir.
 - **Sans le droit** : un bouton reste visible, avec `locked`.

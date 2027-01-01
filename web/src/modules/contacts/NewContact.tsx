@@ -21,7 +21,8 @@ import { IconTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { useAccount } from "../accounts/queries.ts";
 import { fieldsOf, readOf } from "../records/kind.ts";
-import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
+import { type New, WithNew } from "../records/actions.tsx";
+import { RecordLockNote } from "../records/lock.tsx";
 import { useOwnerOptions } from "../records/owner.tsx";
 import type { Choice } from "../records/Picker.tsx";
 import { useRecordChange } from "../records/queries.ts";
@@ -87,13 +88,18 @@ function Page({ account }: { account: Choice | null }) {
         <h1>{t.contacts.list.create}</h1>
       </div>
       {schemas.data && emails.data && phones.data && !presets.isPending ? (
-        <Form
-          schemas={schemas.data}
-          types={{ emails: emails.data, phones: phones.data }}
-          presets={presets.data ?? []}
-          from={account}
-          back={back}
-        />
+        <WithNew kind={CONTACTS}>
+          {(made) => (
+            <Form
+              schemas={schemas.data}
+              types={{ emails: emails.data, phones: phones.data }}
+              presets={presets.data ?? []}
+              made={made}
+              from={account}
+              back={back}
+            />
+          )}
+        </WithNew>
       ) : error ? (
         <LoadFailure
           error={error}
@@ -112,24 +118,26 @@ function Form({
   schemas,
   types,
   presets,
+  made: { create: action, usual },
   from,
   back,
 }: {
   schemas: ExtendedSchema[];
   types: Types;
   presets: AvailablePreset[];
+  made: New;
   from: Choice | null;
   back: string;
 }) {
-  const { tenant, user, api, can, path } = useTenant();
+  const { tenant, user, perform, can, path } = useTenant();
   const start = useStart({
     target: CONTACTS.name,
     schemas,
     presets: presetsFor(presets, CONTACTS.name),
-    usual: { first_name: "", last_name: "" },
+    usual: { first_name: usual("first_name"), last_name: usual("last_name") },
   });
   const { draft, asked } = start;
-  const [owner, setOwner] = useState(user.id);
+  const [owner, setOwner] = useState(usual("assigned_user_id"));
   const owners = useOwnerOptions(CONTACTS, user.id);
   // Like the other fields, their rows start the same while someone types.
   const [rowKinds] = useState(() => {
@@ -164,14 +172,14 @@ function Form({
   const adding = useAdding(CONTACTS.one);
   const create = useRecordChange(
     CONTACTS,
-    (body: Body) => adding.create(() => api<ExtendedContact>("POST", "/contacts", body)),
+    (body: Body) => adding.create(() => perform<ExtendedContact>(action, "POST", "/contacts", body)),
     // Back where the contact was missing, or on to complete it.
     (contact) =>
       unsaved.leave(adding.back ?? (from ? back : path(`contacts/${contact.id}`)), { replace: true }),
     unsaved.release,
   );
   useFocusOnRefusal(create.error, form);
-  const locked = useRecordLock(CONTACTS);
+  const locked = action.off !== null;
   return (
     <form
       ref={form}

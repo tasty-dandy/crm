@@ -41,8 +41,6 @@ const accounts: Texts["accounts"] = {
   restLater: "The rest is filled in later, from the record.",
 
   progress: "Progress",
-  makeCustomer: "Mark as customer",
-  makeCustomerAgain: "Mark as customer again",
   bravo: "Well done!",
   nowCustomer: (name) => `${name} is now your customer.`,
   customerAgain: (name) => `${name} is your customer again.`,

@@ -186,17 +186,12 @@ impl Within {
             _ => Some((IN_CHARGE.key.to_owned(), MEMBER)),
         };
         let Some((field, from)) = target else {
-            let mut values = Values::new();
-            let mut extended = Map::new();
-            for (key, value) in given {
-                match property(key) {
-                    Some(key) => extended.insert(key.to_owned(), value.clone()),
-                    None => values.insert(key.clone(), value.clone()),
-                };
+            let mut values = record_values(given);
+            if let Some(Value::Object(extended)) = values.get_mut(EXTENDED) {
+                let checked =
+                    crm_schemas::validate(self.definition.as_ref(), extended, &Map::new());
+                *extended = checked.map_err(|error| error.within("inputs"))?;
             }
-            let checked = crm_schemas::validate(self.definition.as_ref(), &extended, &Map::new());
-            let extended = checked.map_err(|error| error.within("inputs"))?;
-            values.insert(EXTENDED.to_owned(), Value::Object(extended));
             return Ok(Act {
                 record: self.record,
                 id: None,
@@ -234,6 +229,31 @@ impl Within {
             from: Some((field, from)),
         })
     }
+}
+
+/// What a type of record has, as fields to fill in, with the schema of its properties.
+pub async fn record_fields(
+    tx: &mut TenantTx,
+    record: &RecordType,
+) -> Result<(Vec<Field>, Option<Definition>)> {
+    let definition = crm_schemas::definition_of(tx, record).await?;
+    let records = tx.records().await?;
+    let fields = fields_of(&records, record, definition.as_ref());
+    Ok((fields, definition))
+}
+
+/// What was given for such fields, as the record takes it: see [`Values`].
+pub fn record_values(given: &Map<String, Value>) -> Values {
+    let mut values = Values::new();
+    let mut extended = Map::new();
+    for (key, value) in given {
+        match property(key) {
+            Some(key) => extended.insert(key.to_owned(), value.clone()),
+            None => values.insert(key.clone(), value.clone()),
+        };
+    }
+    values.insert(EXTENDED.to_owned(), Value::Object(extended));
+    values
 }
 
 /// The key of a property, among its schema.

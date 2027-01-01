@@ -103,7 +103,6 @@ export const titleOf = ({ name, made }: RecordKind<string>) => made?.title ?? ta
 
 export const readOf = (kind: RecordKind<string>) => `${kind.name}.read`;
 export const writeOf = (kind: Pick<RecordKind<string>, "name">) => `${kind.name}.write`;
-export const archiveOf = (kind: RecordKind<string>) => `${kind.name}.archive`;
 
 export function menuItemOf(kind: RecordKind<string>): MenuItem {
   const { one, path, icon, color } = kind;

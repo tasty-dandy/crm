@@ -8,7 +8,6 @@ const SOURCES = resolve(import.meta.dirname, "..");
 const EDITED_FROM_ITS_PAGE = [
   "core/Environments.tsx",
   "core/ServerPage.tsx",
-  "modules/records/RecordPage.tsx",
 ];
 
 test("a line of a list opens with a click, not with a button to edit it", () => {

@@ -79,7 +79,12 @@ export function useTenant() {
     }
   }
   /** For an action that the server told: see « Boutons et actions » in the README. */
-  function perform<T>(action: Action<unknown>, method: string, path: string, body?: unknown) {
+  function perform<T>(
+    action: Pick<Action<unknown>, "key" | "off">,
+    method: string,
+    path: string,
+    body?: unknown,
+  ) {
     // As the server would refuse it: its reason is told the same way.
     if (action.off) throw new ApiError(409, "conflict", null, action.off as Reason);
     return api<T>(method, path, body);
