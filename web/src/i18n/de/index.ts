@@ -26,6 +26,7 @@ import { failures, permissionHelp, permissions, reasons } from "./errors.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
 import guards from "./guards.ts";
+import imports from "./imports.ts";
 import journal from "./journal.ts";
 import linked from "./linked.ts";
 import links from "./links.ts";
@@ -55,5 +56,5 @@ import webhooks from "./webhooks.ts";
 import widgets from "./widgets.ts";
 import workflows from "./workflows.ts";
 
-const texts: Texts = { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, readers, reasons, records, reference, relations, removal, reports, roles, schemas, servers, services, teams, transactions, translation, webhooks, widgets, workflows };
+const texts: Texts = { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, formats, forms, guards, imports, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, readers, reasons, records, reference, relations, removal, reports, roles, schemas, servers, services, teams, transactions, translation, webhooks, widgets, workflows };
 export default texts;

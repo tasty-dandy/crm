@@ -4,6 +4,7 @@ import type { ErrorCode } from "./types/ErrorCode.ts";
 import { currentToken, signOut } from "./session.ts";
 
 interface Options {
+  /** A file is sent as it is. */
   body?: unknown;
   /** Tenant the request is about. */
   tenant?: string;
@@ -25,14 +26,17 @@ export async function request<T>(
   if (token) headers.set("authorization", `Bearer ${token}`);
   if (tenant) headers.set("x-tenant", tenant);
   if (accepted) headers.set("x-accept-broken-views", "true");
-  if (body !== undefined) headers.set("content-type", "application/json");
+  const isFile = body instanceof Blob;
+  if (body !== undefined) {
+    headers.set("content-type", isFile ? "application/octet-stream" : "application/json");
+  }
 
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method,
       headers,
-      body: body === undefined ? null : JSON.stringify(body),
+      body: body === undefined ? null : isFile ? body : JSON.stringify(body),
       keepalive,
     });
   } catch {

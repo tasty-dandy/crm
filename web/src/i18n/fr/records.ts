@@ -54,6 +54,7 @@ export default {
   through: (name: string, connection: string) => `${name}, via ${connection}`,
   bySystem: "Le système",
   following: (person: string) => `À la suite d'une action de ${person}`,
+  broughtBy: (name: string) => `De l'import « ${name} »`,
   empty: "vide",
   fieldChanged: "modifié",
   contentChanged: "contenu modifié",

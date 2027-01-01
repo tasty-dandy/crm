@@ -8,6 +8,7 @@ type Calls = Record<string, string[]>;
 export const SCREEN_ONLY: Calls = {
   "core/AuthorizeAgent.tsx": ['POST "/auth/agents/preview"'],
   "core/Emails.tsx": ['POST "/emails/preview"'],
+  "modules/imports/ImportSettings.tsx": ["POST `${IMPORTS}/read?${query}`"],
   "modules/records/specializations.tsx": ["POST `/schemas/specializations/${target}/active`"],
   "modules/schemas/objects/EditableDiagram.tsx": ['POST "/schemas/translation"'],
   "modules/schemas/objects/proposals.ts": ['POST "/schemas/translation"'],

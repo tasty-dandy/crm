@@ -1,0 +1,100 @@
+.import-head {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.import-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.import-drop.over {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.import-columns :is(th, td) {
+  vertical-align: top;
+}
+.import-columns td:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+.import-target {
+  display: grid;
+  gap: 12px;
+  min-width: min(100%, 260px);
+}
+.import-words {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.import-words legend {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.import-words label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.import-words span {
+  overflow-wrap: anywhere;
+}
+.import-progress {
+  width: 100%;
+  height: 12px;
+  accent-color: var(--blue);
+}
+.import-refusals {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.import-refusals :is(th, td) {
+  overflow-wrap: anywhere;
+}
+.import-refusals thead th:first-child {
+  width: 90px;
+}
+/* On a phone, the titles of the columns are not there. */
+.import-row {
+  display: none;
+}
+.import-undoing,
+.import-names {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.import-names {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.import-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+}
+.import-ways > div {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+@media (max-width: 800px) {
+  .import-columns td {
+    flex-basis: 100%;
+    width: 100%;
+  }
+  .import-row {
+    display: inline;
+  }
+}

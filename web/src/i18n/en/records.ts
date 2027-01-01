@@ -52,6 +52,7 @@ const records: Texts["records"] = {
   through: (name, connection) => `${name}, via ${connection}`,
   bySystem: "The system",
   following: (person) => `Following an action by ${person}`,
+  broughtBy: (name) => `From the import “${name}”`,
   empty: "empty",
   fieldChanged: "changed",
   contentChanged: "content changed",
