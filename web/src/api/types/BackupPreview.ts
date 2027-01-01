@@ -9,7 +9,11 @@ export type BackupPreview = { made_at: string,
 /**
  * The version of now, and that of then.
  */
-from: SettingsVersion | null, to: SettingsVersion, 
+from: SettingsVersion | null, 
+/**
+ * `None` if no version was known then.
+ */
+to: SettingsVersion | null, 
 /**
  * Records added or changed since, by type of object. They go back to what
  * they were.

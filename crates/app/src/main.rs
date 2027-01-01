@@ -7,8 +7,9 @@ use anyhow::Context as _;
 use axum::http::HeaderName;
 use clap::{Parser, Subcommand};
 use crm_kernel::auth::{self, Oidc, OidcConfig};
+use crm_kernel::backups::{self, Outcome, StorageLogin};
 use crm_kernel::culture::Culture;
-use crm_kernel::services::Url;
+use crm_kernel::services::{Secret, Url};
 use crm_kernel::{Db, SecretKey};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -46,7 +47,7 @@ enum Command {
         /// par exemple CF-Connecting-IP. À ne régler que derrière un proxy
         #[arg(long, env = "CRM_CLIENT_ADDRESS_HEADER")]
         client_address_header: Option<HeaderName>,
-        /// Dossier des sauvegardes faites avant chaque mise en production de réglages
+        /// Dossier des sauvegardes des bases
         #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
         backups: PathBuf,
         /// Nombre maximum de connexions à un même serveur PostgreSQL. À garder sous
@@ -59,6 +60,31 @@ enum Command {
         #[arg(long, env = "CRM_API_CALLS", default_value_t = 600,
               value_parser = clap::value_parser!(u32).range(1..=1_000_000))]
         api_calls: u32,
+    },
+    /// Remet le CRM entier sur une machine neuve, à partir du second emplacement des
+    /// sauvegardes. À lancer quand le CRM est arrêté. Peut être relancé : une base déjà là
+    /// n'est jamais touchée
+    Rebuild {
+        /// Adresse du stockage, par exemple https://s3.exemple.eu
+        #[arg(long)]
+        storage: Url,
+        /// Espace où sont les sauvegardes
+        #[arg(long)]
+        bucket: String,
+        #[arg(long)]
+        region: String,
+        /// Identifiant de la clé du stockage
+        #[arg(long)]
+        key_id: String,
+        /// Secret de cette clé
+        #[arg(long, env = "CRM_STORAGE_SECRET", hide_env_values = true)]
+        storage_secret: String,
+        /// Autorise un stockage situé sur le réseau interne
+        #[arg(long)]
+        allow_private_network: bool,
+        /// Dossier des sauvegardes des bases
+        #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
+        backups: PathBuf,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -140,6 +166,33 @@ async fn start() -> anyhow::Result<()> {
         .context("connexion à la base impossible")?;
     let secret_key = (cli.secret_key.as_deref().map(SecretKey::new).transpose())
         .context("CRM_SECRET_KEY invalide")?;
+    if let Command::Rebuild {
+        storage,
+        bucket,
+        region,
+        key_id,
+        storage_secret,
+        allow_private_network,
+        backups,
+    } = cli.command
+    {
+        let login = StorageLogin {
+            address: storage,
+            bucket,
+            region,
+            key_id,
+            secret: Secret::new("storage_secret", &storage_secret)?,
+        };
+        let registry = registry.with_backups(backups);
+        let private = allow_private_network;
+        let rebuilt = backups::rebuild(&registry, pool, secret_key, &login, private).await?;
+        let failed = show_rebuilt(&rebuilt);
+        anyhow::ensure!(
+            failed == 0,
+            "entreprises qui ne sont pas revenues : {failed}"
+        );
+        return Ok(());
+    }
     let db = registry.open(pool, secret_key.clone()).await?;
 
     match cli.command {
@@ -181,6 +234,7 @@ async fn start() -> anyhow::Result<()> {
                 db.clone(),
                 oidc.clone(),
             ));
+            let nights = tokio::spawn(backups::keep_backing_up(db.clone(), oidc.clone()));
             let router = crm_app::router(&registry, db, oidc);
             let router = auth::with_client_address(router, client_address_header);
             let service = router.into_make_service_with_connect_info::<SocketAddr>();
@@ -195,8 +249,10 @@ async fn start() -> anyhow::Result<()> {
             host.abort();
             measures.abort();
             emails.abort();
+            nights.abort();
             events.stop().await;
         }
+        Command::Rebuild { .. } => unreachable!("done before the database is opened"),
         Command::CreateTenant {
             name,
             slug,
@@ -232,6 +288,25 @@ async fn start() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Returns how many did not come back.
+fn show_rebuilt(rebuilt: &[backups::Rebuilt]) -> usize {
+    for tenant in rebuilt {
+        let outcome = match &tenant.outcome {
+            Outcome::Restored(at) => {
+                format!("remise comme le {} (UTC)", at.format("%d/%m/%Y à %H:%M"))
+            }
+            Outcome::StillThere => "déjà là, rien n'a changé".to_owned(),
+            Outcome::CopyLost => "copie perdue : elles ne sont pas sauvegardées".to_owned(),
+            Outcome::NoBackup => "ÉCHEC : aucune sauvegarde au second emplacement".to_owned(),
+            Outcome::Failed(error) => format!("ÉCHEC : {error:?}"),
+        };
+        println!("{}\n    {outcome}", tenant.name);
+    }
+    let failed =
+        |one: &&backups::Rebuilt| matches!(one.outcome, Outcome::NoBackup | Outcome::Failed(_));
+    rebuilt.iter().filter(failed).count()
 }
 
 /// Returns how many are not up to date.

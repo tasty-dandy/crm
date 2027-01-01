@@ -17,9 +17,9 @@ mod profiles;
 mod removed;
 mod repository;
 mod settings;
-mod tools;
+pub(crate) mod tools;
 mod updates;
-mod versions;
+pub(crate) mod versions;
 mod wholes;
 
 use std::sync::Arc;
@@ -38,6 +38,7 @@ pub use changes::{Action as SettingAction, Change as SettingChange};
 pub use code::{Code, CodeRight, Sends, check_code};
 pub use copied::{CopiedTable, Mask};
 pub(crate) use copies::{check_production, fill, keep_locked, locks, place, production_of, unlock};
+pub(crate) use deletions::close as close_copy;
 pub use deletions::{finish_all as finish_deletions, keep_finishing as keep_finishing_deletions};
 pub use deliveries::{Delivered, DeliveredField, DeliveredWidget, Delivery, WidgetDelivery};
 pub(crate) use objects::{

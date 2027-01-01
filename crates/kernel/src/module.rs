@@ -751,6 +751,10 @@ impl Registry {
         self
     }
 
+    pub(crate) fn backups(&self) -> &std::path::Path {
+        &self.backups
+    }
+
     /// Most connections to one server, with those to the system database. Those
     /// that make, copy or measure a database, a few at most, come on top.
     pub fn with_connections(mut self, most: u32) -> Self {

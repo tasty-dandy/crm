@@ -73,7 +73,7 @@ pub use site::{check_waiting_host, keep_checking_host, set_host};
 pub(crate) use space::{Share, SpaceLevel, check_entry, use_of};
 pub use space::{keep_measuring, measure_tenants};
 pub use tenant::{Identity, identity};
-pub(crate) use tenant_database::lock_names;
+pub(crate) use tenant_database::{database_exists, drop_again, lock_names, make_again};
 
 use sha2::{Digest, Sha256};
 
