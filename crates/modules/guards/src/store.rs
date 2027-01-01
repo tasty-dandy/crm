@@ -50,6 +50,12 @@ async fn find(tx: &mut TenantTx, key: &str) -> Result<Option<Guard>> {
     .await?)
 }
 
+/// What the guards are called, by key.
+pub async fn names(tx: &mut TenantTx) -> Result<HashMap<String, Labels>> {
+    let all = all(tx).await?.into_iter();
+    Ok(all.map(|guard| (guard.key, guard.labels)).collect())
+}
+
 /// What a guard is about: a type of record, or an event of the tenant. None for one that is
 /// not there.
 pub async fn object_of(tx: &mut TenantTx, key: &str) -> Result<Option<String>> {

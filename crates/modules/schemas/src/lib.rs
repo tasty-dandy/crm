@@ -53,7 +53,7 @@ use crm_kernel::{
 
 pub use business::{
     BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, depart, event_in,
-    event_with_fields, events_in, key_of, send, send_as,
+    event_with_fields, events_in, key_of, listening_to, send, send_as,
 };
 pub use definition::{Definition, MAX_TEXT};
 pub use linked::{OWNER as LINKED_OWNER, OwnTable, all as linked_tables, linked_to};

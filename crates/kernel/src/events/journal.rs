@@ -27,7 +27,7 @@ use crate::http::{Json, Path, Query};
 use crate::structure::{Block, MODULE};
 use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx};
 
-const MAX_PAGE: i64 = 100;
+pub(super) const MAX_PAGE: i64 = 100;
 /// Most events told as the consequences of one.
 const MAX_LED_TO: i64 = 50;
 
@@ -217,7 +217,7 @@ pub(super) async fn list(
     Ok(Json(journal.told(rows).await?))
 }
 
-fn out_of_range(max: i64) -> Error {
+pub(super) fn out_of_range(max: i64) -> Error {
     Error::invalid(Reason::OutOfRange { min: 1, max })
 }
 
@@ -474,15 +474,15 @@ fn select(
     query
 }
 
-struct Journal {
-    company: TenantTx,
+pub(super) struct Journal {
+    pub company: TenantTx,
     system: SystemTx,
     /// With the types of record of the tenant.
-    catalogue: Catalogue,
+    pub catalogue: Catalogue,
 }
 
 impl Journal {
-    async fn open(db: &Db, ctx: &Context, catalogue: &Catalogue) -> Result<Self> {
+    pub async fn open(db: &Db, ctx: &Context, catalogue: &Catalogue) -> Result<Self> {
         let mut company = db.begin(ctx, Permission::Admin).await?;
         Ok(Self {
             catalogue: catalogue.with_former(&mut company).await?,
@@ -623,7 +623,7 @@ impl Journal {
     }
 
     /// Latest names of some objects, those that no longer exist included.
-    async fn titles(&mut self, mut asked: HashSet<Named>) -> Result<HashMap<Named, Title>> {
+    pub async fn titles(&mut self, mut asked: HashSet<Named>) -> Result<HashMap<Named, Title>> {
         let mut titles = HashMap::new();
         // Named by another object, itself never named by a third one.
         let mut same_as: Vec<(Named, Named)> = Vec::new();

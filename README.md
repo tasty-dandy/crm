@@ -782,6 +782,8 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 |---|---|
 | `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`. Page suivante avec `before` |
 | `GET /api/events/{id}` | Un évènement : ce qui a changé, sa cause, ce qu'il a déclenché, les lignes suivies en base |
+| `GET /api/events/coming` | Ce qui partira tout seul, du plus proche au plus lointain : les départs des règles de date et les attentes des automatismes, avec leurs raisons. Filtres `object` et `event`. Page suivante avec `after`, à qui on donne le `next` reçu |
+| `GET /api/events/coming/choices` | Les types de fiches et les évènements qui ont quelque chose de prévu, pour ces filtres |
 | `GET /api/events/authors` | Les auteurs à proposer dans le filtre |
 | `GET /api/events/counts` | Combien de fois chaque évènement est arrivé en 30 jours |
 | `GET /api/events/catalogue` | Les types d'objets, leurs champs et leurs évènements, avec leur nom dans chaque langue |
@@ -880,6 +882,7 @@ Règles à respecter :
 - **Réagir** : écrire un `events::Listener` et le donner dans `listeners()`. Il reçoit l'objet tel que l'évènement l'a laissé, les champs changés et les objets liés. Par défaut, il ne reçoit pas les évènements d'avant son installation (`wants_past`). Pour un effet hors de la base, comme un e-mail, transmettre l'identifiant de l'évènement : après une panne, il peut être présenté deux fois.
 - **Plus tard** : `events::remind` demande un évènement à une date, `events::cancel_reminder` l'annule. Il arrive au plus tôt à cette date, au redémarrage si le programme était arrêté. Ses données restent dans le journal : y mettre des identifiants, jamais de données personnelles.
 - **À une date que l'entreprise règle** : `events::plan` prévoit l'évènement d'une règle sur une fiche, ou le déplace, et `events::unplan` l'annule. À l'échéance, le noyau appelle `depart()` du module, qui l'écrit avec `events::depart` ou y renonce. Voir `agenda`.
+- **Ce qui est prévu se lit** : le noyau trie l'agenda, sans savoir ce que les modules y mettent. Chaque module décrit ses propres lignes dans `coming()` : leur nom, leur fuseau, le réglage d'où elles viennent, et des détails que seul son écran sait dire (`coming` d'un `ScreenModule`). Ce qu'aucun module ne reconnaît n'est pas montré. L'écran est dans « Réglages › Évènements › À venir ».
 - **Ce qui se calcule** : une table qui ne garde que le résultat d'un calcul n'est ni suivie, ni verrouillée, ni copiée : le module la donne dans `derived()`, et la remplit par petits morceaux dans `work()`.
 - **Une adresse sur ses fiches** : la déclarer dans `located()`, pour que les règles en tirent un fuseau horaire.
 - **Anciennes versions** : une colonne ajoutée plus tard est absente des historiques plus anciens, le code qui les relit doit l'accepter.

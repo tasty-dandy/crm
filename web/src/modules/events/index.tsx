@@ -8,6 +8,7 @@ import { objectsOf } from "../schemas/objects/model.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
 import { eventPath, eventsPath } from "./address.ts";
+import { dateComing } from "./coming.ts";
 import { useApplicationEvents } from "./queries.ts";
 
 /** They only come when someone looks at the events. */
@@ -57,6 +58,7 @@ export const events: ScreenModule = {
   ],
   // One that was sent is an « event », when it is about no record.
   objects: { business_event, date_rule, event: { icon: "bolt", color: "orange" } },
+  coming: { date_rule: dateComing },
   useObjects: () => {
     const modules = useOwnModules().data;
     const structure = useStructure().data;

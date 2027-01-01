@@ -15,6 +15,7 @@ import { useStructure } from "../schemas/objects/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
 import { workflowPath, WORKFLOWS_PATH } from "./address.ts";
 import { automationPath, AUTOMATIONS_PATH } from "./automations/address.ts";
+import { waitComing } from "./automations/coming.ts";
 import { byText } from "./automations/runs.ts";
 import { useWorkflowEvents } from "./queries.ts";
 import { whyText } from "./refused.ts";
@@ -89,6 +90,7 @@ export const workflows: ScreenModule = {
     workflow_refusal: refusal,
     automation_run: run,
   },
+  coming: { automation: waitComing },
   useObjects: () => {
     const modules = useOwnModules().data;
     const structure = useStructure().data;

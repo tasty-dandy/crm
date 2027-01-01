@@ -85,6 +85,13 @@ export function wholeDate(date: string): string {
   return capital(ordinal(wholeDay().format(localDay(date))));
 }
 
+/** « Demain, vendredi 1er janvier 2027 ». `today`: as the clocks of the same place show it. */
+export function nearDate(date: string, today: string): string {
+  const days = Math.round((localDay(date).getTime() - localDay(today).getTime()) / 86_400_000);
+  const near = { [-1]: t.common.yesterday, 0: t.common.today, 1: t.coming.tomorrow }[days];
+  return near ? t.coming.near(near, ordinal(wholeDay().format(localDay(date)))) : wholeDate(date);
+}
+
 /** « mercredi 14 juillet », when the year is known. */
 export function weekdayAndDate(date: string): string {
   return ordinal(weekdayAndDay().format(localDay(date)));

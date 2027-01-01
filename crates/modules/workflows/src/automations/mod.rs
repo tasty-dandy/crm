@@ -18,6 +18,7 @@
 //! [`Automation::as_steps`]: model::Automation::as_steps
 
 mod calls;
+mod coming;
 mod engine;
 mod model;
 mod routes;
@@ -26,6 +27,7 @@ mod shown;
 mod store;
 
 pub(crate) use calls::call_next;
+pub(crate) use coming::told as coming;
 pub(crate) use routes::routes;
 pub(crate) use running::{Launched, begin, go_on, held, launch, wake};
 pub(crate) use store::{Automation, as_workflows, kept, name_of, process, started_by};

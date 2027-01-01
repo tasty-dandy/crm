@@ -12,6 +12,17 @@ export function offsetOf(zone: string, now = new Date()): string {
   return offset.replace("GMT", "UTC").replace("-", "−");
 }
 
+/** « 2027-01-04 »: the day that it is there. */
+export function todayIn(zone: string, now: Date): string {
+  const day = (timeZone?: string) => new Intl.DateTimeFormat("sv-SE", { timeZone }).format(now);
+  try {
+    return day(zone);
+  } catch {
+    // The browser is older than this one.
+    return day();
+  }
+}
+
 export function zoneText(zone: string, now = new Date()): string {
   try {
     return `${cityOf(zone)} (${offsetOf(zone, now)})`;
