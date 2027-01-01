@@ -357,6 +357,15 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "der verknüpfte Datensatz ist archiviert",
             "la scheda collegata è archiviata",
         ],
+        // The rules of the company, in its own words.
+        "refused_by_rules" if has("rules") => ["{said}"; 5],
+        "refused_by_rules" => [
+            "refusée par une règle de l'entreprise",
+            "refused by a rule of the company",
+            "rechazada por una regla de la empresa",
+            "durch eine Regel des Unternehmens abgelehnt",
+            "rifiutata da una regola della società",
+        ],
         "unsaved" => [
             "cette ligne n'a pas pu être enregistrée",
             "this row could not be saved",
@@ -393,7 +402,9 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
     };
     let guard = refusal.get("guard").map(named).unwrap_or_default();
     let messages = refusal.get("messages").map(named).unwrap_or_default();
+    let said_by_rules = list("rules").filter_map(|rule| rule.get("message").map(named));
     let filled = [
+        ("said", said_by_rules.collect::<Vec<_>>().join(". ")),
         ("rules", names("rules")),
         ("records", records),
         ("record", name("record")),
@@ -453,6 +464,26 @@ mod tests {
         assert_eq!(same.reason(), "same_row");
         let unknown = Problem::new(None, json!({ "reason": "anything" }));
         assert_eq!(unknown.text(Language::En), "This value is refused");
+    }
+
+    #[test]
+    fn the_rules_of_the_company_speak_for_themselves() {
+        let rule = |text| json!({ "key": "k", "message": { "fr": text } });
+        let rules = [rule("Client bloqué."), rule("Voir avec Claire.")];
+        let refused = Problem::new(
+            None,
+            json!({ "reason": "refused_by_rules", "rules": rules }),
+        );
+        assert_eq!(
+            refused.text(Language::Fr),
+            "Client bloqué. Voir avec Claire"
+        );
+        // Once what it said is no longer kept.
+        let later = Problem::new(None, json!({ "reason": "refused_by_rules" }));
+        assert_eq!(
+            later.text(Language::Fr),
+            "Refusée par une règle de l'entreprise"
+        );
     }
 
     #[test]

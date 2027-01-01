@@ -211,8 +211,13 @@ pub struct Holder {
 
 impl Holder {
     pub fn new(table: &Table, schema: Uuid) -> Self {
+        Self::of(table.name, schema)
+    }
+
+    /// `record` is the full name of the table.
+    pub fn of(record: &'static str, schema: Uuid) -> Self {
         Self {
-            record: table.name,
+            record,
             inner: Vec::new(),
             path: Vec::new(),
             schema,

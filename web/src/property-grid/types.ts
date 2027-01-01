@@ -81,6 +81,8 @@ export interface Group {
     /** Shown when there are none. */
     empty: string;
     onOpen: (key: string) => void;
+    /** Adds one, under them. */
+    add?: { label: string; onClick: () => void };
   };
 }
 

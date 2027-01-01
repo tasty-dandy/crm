@@ -35,6 +35,7 @@ use super::access_profiles::{self, CONNECT_AGENT};
 use super::sign_in::{Services, SignedIn, Tenant, profile};
 use super::{
     ClientAddress, Context, Oidc, Permission, connections, count_attempt, hash_secret, new_secret,
+    reports,
 };
 use crate::db::SystemTx;
 use crate::http::Json;
@@ -126,8 +127,17 @@ async fn server(State(oidc): State<Arc<Oidc>>) -> Result<Json<Value>> {
 }
 
 /// Tells an agent that is not let in where to start. Around what is under `/api`.
-pub async fn tell_where(State(oidc): State<Arc<Oidc>>, request: Request, next: Next) -> Response {
+pub async fn tell_where(
+    State(oidc): State<Arc<Oidc>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     let by_agents = request.uri().path() == BY_AGENTS;
+    let for_reports = reports::is_for_reports(request.uri().path());
+    if for_reports {
+        let called = reports::CalledAt::read(oidc.general_origin(), &request);
+        request.extensions_mut().insert(called);
+    }
     let mut response = next.run(request).await;
     if by_agents
         && response.status() == StatusCode::UNAUTHORIZED
@@ -137,6 +147,11 @@ pub async fn tell_where(State(oidc): State<Arc<Oidc>>, request: Request, next: N
         if let Ok(told) = HeaderValue::from_str(&told) {
             response.headers_mut().insert(WWW_AUTHENTICATE, told);
         }
+    }
+    // A spreadsheet only asks for the key once it is told how.
+    if for_reports && response.status() == StatusCode::UNAUTHORIZED {
+        let told = HeaderValue::from_static("Basic realm=\"CRM\", charset=\"UTF-8\"");
+        response.headers_mut().insert(WWW_AUTHENTICATE, told);
     }
     response
 }

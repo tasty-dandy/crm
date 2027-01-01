@@ -40,9 +40,12 @@ pub enum ModuleAction {
     AddList,
     AddField,
     AddValues,
+    AddReference,
+    AddPage,
     Withdraw,
     PutBack,
     Archive,
+    Restore,
     Delete,
 }
 
@@ -120,6 +123,20 @@ impl ModuleAction {
                 "Werte hinzufügen",
                 "Aggiungi valori",
             ),
+            Self::AddReference => Names::new(
+                "Ajouter une donnée de référence",
+                "Add reference data",
+                "Añadir un dato de referencia",
+                "Referenzdatensatz hinzufügen",
+                "Aggiungi un dato di riferimento",
+            ),
+            Self::AddPage => Names::new(
+                "Ajouter une page",
+                "Add a page",
+                "Añadir una página",
+                "Seite hinzufügen",
+                "Aggiungi una pagina",
+            ),
             Self::Withdraw => {
                 Names::new("Retirer", "Withdraw", "Retirar", "Zurückziehen", "Ritira")
             }
@@ -133,6 +150,13 @@ impl ModuleAction {
             Self::Archive => {
                 Names::new("Archiver", "Archive", "Archivar", "Archivieren", "Archivia")
             }
+            Self::Restore => Names::new(
+                "Restaurer",
+                "Restore",
+                "Restaurar",
+                "Wiederherstellen",
+                "Ripristina",
+            ),
             Self::Delete => Names::new("Supprimer", "Delete", "Eliminar", "Löschen", "Elimina"),
         }
     }
@@ -158,6 +182,8 @@ pub struct ModuleActions {
     pub fields: BTreeMap<Uuid, Vec<Told>>,
     /// Of every field that the program supplies.
     pub supplied_field: Vec<Told>,
+    /// Of every record that comes with an object of the tenant.
+    pub reference: Vec<Told>,
 }
 
 /// What would refuse each kind of change, whatever it is about.
@@ -212,8 +238,8 @@ struct Table {
 impl Table {
     fn actions(&self, locks: &Locks) -> Vec<Told> {
         use ModuleAction::{
-            AddDuplicateRule, AddField, AddLinkedTable, AddSpecialization, AddValues, Delete,
-            SeeRecords, Update,
+            AddDuplicateRule, AddField, AddLinkedTable, AddReference, AddSpecialization, AddValues,
+            Delete, SeeRecords, Update,
         };
         let mut all = Vec::new();
         if matches!(self.kind, TableKind::Object) && self.readable {
@@ -251,6 +277,9 @@ impl Table {
             }
             all.push(AddDuplicateRule.told(locks.fields.as_ref()));
         }
+        if self.own && matches!(self.kind, TableKind::Object) {
+            all.push(AddReference.told(locks.modules.as_ref()));
+        }
         let held = (!self.own).then(supplied);
         all.push(Delete.told(held.as_ref().or(locks.modules.as_ref())));
         all
@@ -270,17 +299,36 @@ fn of_background(own: bool, locks: &Locks) -> Vec<Told> {
     all
 }
 
-/// `used`: some records have a value.
-fn of_field(elsewhere: bool, used: bool, locks: &Locks) -> Vec<Told> {
-    use ModuleAction::{Archive, Delete};
-    let lock = locks.fields.as_ref();
-    if elsewhere {
-        vec![Delete.told(Some(&Error::conflict(Reason::OfAnotherModule)))]
-    } else if used {
-        let off = Error::conflict(Reason::FieldHasValues);
-        vec![Archive.told(lock), Delete.told(Some(lock.unwrap_or(&off)))]
-    } else {
-        vec![Delete.told(lock)]
+/// What decides of the actions on a field that the tenant added.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AddedField {
+    /// It is shown in the module, but belongs to another one.
+    pub elsewhere: bool,
+    /// Some records have a value.
+    pub used: bool,
+    pub archived: bool,
+    /// It has fields of its own.
+    pub group: bool,
+}
+
+impl AddedField {
+    /// `lock`: what would refuse a change of any field.
+    pub fn actions(self, lock: Option<&Error>) -> Vec<Told> {
+        use ModuleAction::{AddField, Archive, Delete, Restore, Update};
+        if self.elsewhere {
+            return vec![Delete.told(Some(&Error::conflict(Reason::OfAnotherModule)))];
+        }
+        let mut all = Vec::new();
+        if self.archived {
+            all.push(Restore.told(lock));
+        } else {
+            all.push(Update.told(lock));
+            all.extend(self.group.then(|| AddField.told(lock)));
+            all.extend(self.used.then(|| Archive.told(lock)));
+        }
+        let held = self.used.then(|| Error::conflict(Reason::FieldHasValues));
+        all.push(Delete.told(lock.or(held.as_ref())));
+        all
     }
 }
 
@@ -309,6 +357,12 @@ pub fn of_value(own: bool, state: ValueState, locks: &Locks) -> Vec<Told> {
         ValueState::Withdrawn => vec![PutBack.told(lock)],
         ValueState::WithdrawnAbove => Vec::new(),
     }
+}
+
+/// Those of a record that comes with an object of the tenant.
+pub fn of_reference(locks: &Locks) -> Vec<Told> {
+    let all = [ModuleAction::Update, ModuleAction::Withdraw];
+    all.map(|one| one.told(locks.modules.as_ref())).into()
 }
 
 /// How many fields have each list, archived ones and those of the groups included.
@@ -415,12 +469,19 @@ pub async fn all(
     }
     let fields = properties.fields.iter().filter_map(|field| {
         let here = schemas.get(&field.schema_id)?;
-        Some((field.id, of_field(!here, used.contains(&field.id), &locks)))
+        let added = AddedField {
+            elsewhere: !here,
+            used: used.contains(&field.id),
+            archived: field.archived_at.is_some(),
+            group: field.nested_schema_id.is_some(),
+        };
+        Some((field.id, added.actions(locks.fields.as_ref())))
     });
     Ok(ModuleActions {
         module: of_background(own, &locks),
         fields: fields.collect(),
         tables,
+        reference: of_reference(&locks),
         supplied_field: vec![
             ModuleAction::Delete.told(Some(&Error::conflict(Reason::SuppliedByCrm))),
         ],
@@ -479,6 +540,7 @@ mod tests {
             "add_linked_table",
             "add_specialization",
             "add_duplicate_rule",
+            "add_reference",
             "delete",
         ];
         assert_eq!(told(&object.actions(&OPEN)), all);
@@ -489,6 +551,7 @@ mod tests {
             "add_linked_table: settings_locked",
             "add_specialization: settings_locked",
             "add_duplicate_rule: settings_locked",
+            "add_reference: settings_locked",
             "delete: settings_locked",
         ];
         assert_eq!(told(&object.actions(&locked())), off);
@@ -546,11 +609,34 @@ mod tests {
 
     #[test]
     fn a_field_with_values_is_archived() {
-        assert_eq!(told(&of_field(false, false, &OPEN)), ["delete"]);
-        let used = ["archive", "delete: field_has_values"];
-        assert_eq!(told(&of_field(false, true, &OPEN)), used);
-        let elsewhere = ["delete: of_another_module"];
-        assert_eq!(told(&of_field(true, true, &OPEN)), elsewhere);
+        let field = AddedField::default();
+        assert_eq!(told(&field.actions(None)), ["update", "delete"]);
+        let used = AddedField {
+            used: true,
+            ..field
+        };
+        let all = ["update", "archive", "delete: field_has_values"];
+        assert_eq!(told(&used.actions(None)), all);
+        let archived = AddedField {
+            archived: true,
+            ..used
+        };
+        let all = ["restore", "delete: field_has_values"];
+        assert_eq!(told(&archived.actions(None)), all);
+        let group = AddedField {
+            group: true,
+            ..field
+        };
+        let all = ["update", "add_field", "delete"];
+        assert_eq!(told(&group.actions(None)), all);
+        let elsewhere = AddedField {
+            elsewhere: true,
+            ..used
+        };
+        assert_eq!(
+            told(&elsewhere.actions(None)),
+            ["delete: of_another_module"]
+        );
     }
 
     #[test]

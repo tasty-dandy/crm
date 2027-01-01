@@ -34,6 +34,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "personalizzare le proprietà delle schede",
   "schemas.create_modules": "creare moduli",
   "guards.write": "creare e modificare i guard",
+  "feed.read": "leggere i dati per i report",
   "views.export": "esportare in un foglio di calcolo",
   "imports.run": "importare un file Excel o CSV",
   "relations.write": "aggiungere e modificare i tipi di relazione",
@@ -57,6 +58,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "Può anche aprire e chiudere un lotto in un ambiente di prova. Applicare in produzione resta compito dell'amministratore.",
+  "feed.read":
+    "Può dare a un programma come Excel una chiave che legge ciò che un amministratore ha scelto di esporre, tra le schede che vede lui stesso.",
   "views.export":
     "Può portare via in un file Excel ciò che gli elenchi e le tabelle mostrano. Un file non segue più alcun diritto.",
   "imports.run":
@@ -153,6 +156,16 @@ export const reasons: ReasonTexts = {
   last_access_profile: "È il Suo ultimo profilo di accesso, e alcune connessioni lo usano. Ne crei un altro, o le interrompa prima.",
   unknown_access_profile: "Questo profilo di accesso non esiste più. Ne scelga un altro.",
   last_day_over: "Scelga oggi o un giorno futuro.",
+  reports_for_a_year: ({ latest }) => `Una chiave che legge i dati per i report dura al massimo un anno: scelga una fine non oltre il ${calendarDate(latest)}.`,
+  reports_need_key: "Questi dati si leggono solo con una chiave API.",
+  unknown_exposed_object: "Questo oggetto non esiste o non può essere esposto.",
+  unknown_exposed_column: ({ name }) => `La colonna «${name}» non esiste più. Ricarichi la pagina.`,
+  view_key_format: "Usi lettere minuscole senza accenti, cifre e «_», iniziando con una lettera.",
+  view_key_taken: ({ key }) => `Il nome tecnico «${key}» è già usato da un oggetto o da un'altra vista.`,
+  report_view_exists: ({ name }) => `Un'altra vista si chiama già «${name}».`,
+  view_guard_about_me:
+    "Questo guard contiene «sono io»: ciò che esce cambierebbe secondo il proprietario della chiave. Ne scelga un altro.",
+  view_guard_missing: ({ name }) => `La vista «${named(name)}» usa un guard che non c'è.`,
   invalid_agent_request: "Questa richiesta non è valida. Nulla è stato autorizzato. Ricominci dall'applicazione.",
   key_in_address: "Una chiave non si scrive mai in un indirizzo: la invii nell'intestazione Authorization. Interrompa questa, e ne crei un'altra.",
   for_screens: () => "Questo indirizzo è riservato alle schermate del CRM. Un'applicazione chiama quelli che iniziano con /api/v1.",
@@ -640,6 +653,12 @@ export const reasons: ReasonTexts = {
   exit_returns: "Così si torna indietro senza fine. Scelga una casella che non vi ritorna.",
   box_done_after: ({ rank }) => `Questo valore viene dalla casella ${rank}, che si fa sempre dopo questa.`,
 
+  // Each rule tells it in the words of the company.
+  refused_by_rules: ({ rules }) => rules.map(({ message }) => named(message)).join(" "),
+  refusal_rule_exists: ({ name }) => `Una regola si chiama già «${name}». Scelga un altro nome.`,
+  unknown_refused_action: "Questo tipo di scheda non ha, o non ha più, quest'azione.",
+  unknown_refused_field: "Questo tipo di scheda non ha, o non ha più, questo campo.",
+  refusal_guard_missing: ({ name }) => `La regola «${named(name)}» usa un guard che non esiste.`,
   relation_type_exists: ({ name }) => `Questo modulo ha già un tipo di relazione «${name}» tra questi oggetti.`,
   relation_type_used: "Ci sono schede collegate con questo tipo, o ce ne sono state. Lo archivi, invece.",
   relation_objects_fixed: "Ci sono schede collegate con questo tipo, o ce ne sono state: i suoi oggetti non cambiano più.",

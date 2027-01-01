@@ -31,6 +31,7 @@ mod model;
 mod objects;
 mod offer;
 mod page;
+mod page_building;
 mod pages;
 mod path;
 mod rail;
@@ -42,8 +43,10 @@ mod routes;
 mod store;
 
 use axum::Router;
+use crm_kernel::building::{Built, Form, Site};
+use crm_kernel::culture::Labels;
 use crm_kernel::deeds::{Asks, Deed, Done, Place as DeedPlace};
-use crm_kernel::elements::Element;
+use crm_kernel::elements::{Detail, Element};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::records::Values;
 use crm_kernel::screens::Screen;
@@ -220,6 +223,14 @@ impl Module for Widgets {
         forms::code(settings)
     }
 
+    fn acts<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<(String, Labels)>>> {
+        Box::pin(does::acts(tx, object))
+    }
+
     fn uses<'a>(
         &'a self,
         tx: &'a mut TenantTx,
@@ -236,6 +247,51 @@ impl Module for Widgets {
 
     fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
         Box::pin(elements::all(tx))
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(page_building::detail(tx, element))
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(page_building::deeds(tx, site))
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(page_building::form(tx, site, key, given))
+    }
+
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Labels>>> {
+        Box::pin(page_building::confirmation(tx, site, key))
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
+        Box::pin(page_building::build(tx, site, key, values))
     }
 
     fn routes(&self) -> Router<Db> {

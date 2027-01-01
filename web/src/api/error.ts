@@ -9,6 +9,10 @@ export class ApiError extends Error {
   readonly field: string | null;
   /** Told by the server, when it can be more precise. */
   readonly reason: Reason | null;
+  /** What was asked of the server. */
+  call: { method: string; path: string } | null = null;
+  /** Asks the same again in spite of the rules that refused it. Given by `overrides`. */
+  insist: ((why: string) => void) | null = null;
 
   constructor(
     status: number,

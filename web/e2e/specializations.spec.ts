@@ -40,7 +40,7 @@ const button = (page: Page, name: string) =>
 const shows = (page: Page, name: string) =>
   expect(gridOf(page).getByRole("heading", { name, exact: true })).toBeVisible(SLOW);
 const partOf = (page: Page, name: string | RegExp) =>
-  page.locator("section.card", { has: page.getByRole("heading", { name }) });
+  page.locator("section.card", { has: page.getByRole("heading", { name, exact: true }) });
 
 async function shot(page: Page, name: string) {
   const folder = process.env["SHOTS"];

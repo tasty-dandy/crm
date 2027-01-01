@@ -33,15 +33,16 @@ mod versions;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::acts::Acts;
 use crate::db::SystemTx;
 use crate::{Context, Error, Reason, Result, TenantTx};
 
 pub use business::{BUSINESS, ModuleTold, Sent, SentEvent, SentField, is_sent, send, sent};
+pub(crate) use catalogue::link_of;
 pub use catalogue::{
-    BoxFuture, Catalogue, Column, EventType, ListKey, ObjectType, Part, Properties,
+    BoxFuture, Catalogue, Column, EventType, Links, ListKey, ObjectType, Part, Properties,
     PropertyColumns, names,
 };
-pub(crate) use catalogue::{Links, link_of};
 pub use coming::{Coming, Told};
 pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
@@ -173,6 +174,7 @@ pub struct Asking {
     ctx: Context,
     actor: Option<String>,
     cause: Option<String>,
+    acts: Acts,
 }
 
 /// What this transaction does from now on is a reaction to the last event of this object,
@@ -197,7 +199,13 @@ pub async fn react(tx: &mut TenantTx, listener: &str, object: Uuid) -> Result<As
     .await?;
     let system = Context::unrestricted(tx.tenant_id(), as_system);
     let ctx = tx.asked_by(system);
-    Ok(Asking { ctx, actor, cause })
+    let acts = std::mem::take(&mut tx.acts);
+    Ok(Asking {
+        ctx,
+        actor,
+        cause,
+        acts,
+    })
 }
 
 impl Asking {
@@ -205,6 +213,7 @@ impl Asking {
     /// transaction that failed go away with it.
     pub async fn again<T>(self, tx: &mut TenantTx, done: Result<T>) -> Result<T> {
         tx.asked_by(self.ctx);
+        tx.acts = self.acts;
         let done = done?;
         sqlx::query(
             "SELECT set_config('app.actor', $1, true), set_config('app.cause_id', $2, true)",
@@ -260,6 +269,13 @@ pub struct Looking(Context);
 pub fn look(tx: &mut TenantTx, listener: &str) -> Looking {
     let system = Context::unrestricted(tx.tenant_id(), format!("{SYSTEM}:{listener}"));
     Looking(tx.asked_by(system))
+}
+
+/// The same for what depends on who asks, but not on what they can see: whoever reads stays
+/// them, with every right.
+pub fn look_as_them(tx: &mut TenantTx) -> Looking {
+    let them = tx.context().seeing_all();
+    Looking(tx.asked_by(them))
 }
 
 impl Looking {

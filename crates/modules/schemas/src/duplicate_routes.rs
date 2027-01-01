@@ -64,18 +64,17 @@ struct DuplicateRuleForm {
 
 /// The fields of a table that a rule can compare: those with a single value.
 fn comparable(table: &Table, properties: &Properties) -> Vec<ParameterChoice> {
-    let own = table.columns.iter().map(|column| ParameterChoice {
-        value: column.key.to_owned(),
-        names: column.names.into(),
-    });
+    let own = table
+        .columns
+        .iter()
+        .map(|column| ParameterChoice::new(column.key, column.names));
     let root = properties.root(table);
     let mut added = root.map_or_else(Vec::new, |root| properties.fields_of(root.schema));
     added.retain(|field| field.archived_at.is_none() && Storage::of(field) == Storage::Column);
     added.sort_by_key(|field| (field.position, field.id));
-    let added = added.into_iter().map(|field| ParameterChoice {
-        value: format!("extended.{}", field.key),
-        names: field.labels.clone(),
-    });
+    let added = added
+        .into_iter()
+        .map(|field| ParameterChoice::new(format!("extended.{}", field.key), field.labels.clone()));
     own.chain(added).collect()
 }
 

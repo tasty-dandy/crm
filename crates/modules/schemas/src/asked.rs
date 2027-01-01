@@ -17,7 +17,7 @@ use crate::menus::{Locks, ModuleAction, Told};
 use crate::modules::{self, Needable};
 use crate::reach::block_of;
 use crate::routes::Tables;
-use crate::{linked, lists, own};
+use crate::{field_building, linked, lists, own};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -38,6 +38,7 @@ pub fn routes() -> Router<Db> {
             "/tables/{target}/new-specialization/form",
             get(new_specialization),
         )
+        .merge(field_building::routes())
         .route("/new-list/form", get(new_list))
         .route("/lists/{list}/form", get(list))
 }
@@ -45,7 +46,7 @@ pub fn routes() -> Router<Db> {
 /// What an action needs to know.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
-struct ActionForm {
+pub struct ActionForm {
     action: Told,
     groups: Vec<ParameterGroup>,
     parameters: Vec<Parameter>,
@@ -53,11 +54,24 @@ struct ActionForm {
 
 impl ActionForm {
     fn new(action: Told, parameters: Vec<Parameter>) -> Json<Self> {
-        Json(Self {
+        Json(Self::of(action, parameters))
+    }
+
+    /// With groups that only its own module knows.
+    pub fn with(action: Told, groups: Vec<ParameterGroup>, parameters: Vec<Parameter>) -> Self {
+        Self {
+            action,
+            groups,
+            parameters,
+        }
+    }
+
+    pub fn of(action: Told, parameters: Vec<Parameter>) -> Self {
+        Self {
             action,
             groups: groups(&parameters),
             parameters,
-        })
+        }
     }
 }
 
@@ -65,6 +79,8 @@ pub const GENERAL: &str = "general";
 /// What only some records have.
 const RULES: &str = "conditions";
 pub const NEEDS: &str = "needs";
+/// What can be typed in a field.
+pub const ENTRY: &str = "entry";
 const TRANSLATIONS: &str = "translations";
 
 async fn new_module(State(db): State<Db>, ctx: Context) -> Result<Json<ActionForm>> {
@@ -141,12 +157,17 @@ async fn of_object(tx: &mut TenantTx, action: ModuleAction) -> Result<Json<Actio
     let locks = Locks::of(tx).await?;
     let languages = culture::languages(tx).await?;
     let new = action != ModuleAction::Update;
-    let mut parameters = with_plurals(names(&languages, new), &languages);
-    parameters.push(key(new));
     Ok(ActionForm::new(
         action.told(locks.modules.as_ref()),
-        parameters,
+        for_object(&languages, new),
     ))
+}
+
+/// What an object is made with, but its fields.
+pub fn for_object(languages: &[Language], new: bool) -> Vec<Parameter> {
+    let mut parameters = with_plurals(names(languages, new), languages);
+    parameters.push(key(new));
+    parameters
 }
 
 async fn linked_table(
@@ -166,7 +187,7 @@ async fn linked_table(
 }
 
 /// Those that a specialization of this object can have.
-async fn guards(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {
+pub async fn guards(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {
     let records = tx.records().await?;
     let mut records = records.iter();
     let record = records.find(|record| {
@@ -211,11 +232,7 @@ async fn new_linked(
     {
         return Err(Error::NotFound);
     }
-    // Never in another module of the tenant than that of the object.
-    let homes = match own::module_of(&object) {
-        Some(_) => None,
-        None => Some(modules::needing(&mut tx, block_of(&object)).await?),
-    };
+    let homes = homes(&mut tx, &object).await?;
     let (action, guards) = match kind {
         Kind::Lines => (ModuleAction::AddLinkedTable, None),
         Kind::Specialization => {
@@ -226,8 +243,30 @@ async fn new_linked(
     of_linked(&mut tx, action, homes, guards).await
 }
 
-/// `homes`: the modules where it can be, when there is a choice. `guards`: those that it can
-/// have, for a specialization.
+/// The modules where a table linked to this object can be, when there is a choice: never in
+/// another module of the tenant than that of the object.
+pub async fn homes(tx: &mut TenantTx, object: &str) -> Result<Option<Vec<(String, Labels)>>> {
+    Ok(match own::module_of(object) {
+        Some(_) => None,
+        None => Some(modules::needing(tx, block_of(object)).await?),
+    })
+}
+
+/// What a linked table is made with, but its fields. `homes`: the modules where it can be,
+/// when there is a choice. `guards`: those that it can have, for a specialization.
+pub fn for_linked(
+    languages: &[Language],
+    new: bool,
+    homes: Option<Vec<(String, Labels)>>,
+    guards: Option<Vec<(String, Labels)>>,
+) -> Vec<Parameter> {
+    let mut parameters = names(languages, new);
+    parameters.push(key(new));
+    parameters.extend(guards.map(guard));
+    parameters.extend(homes.map(home));
+    parameters
+}
+
 async fn of_linked(
     tx: &mut TenantTx,
     action: ModuleAction,
@@ -237,13 +276,9 @@ async fn of_linked(
     let locks = Locks::of(tx).await?;
     let languages = culture::languages(tx).await?;
     let new = action != ModuleAction::Update;
-    let mut parameters = names(&languages, new);
-    parameters.push(key(new));
-    parameters.extend(guards.map(guard));
-    parameters.extend(homes.map(home));
     Ok(ActionForm::new(
         action.told(locks.modules.as_ref()),
-        parameters,
+        for_linked(&languages, new, homes, guards),
     ))
 }
 
@@ -320,6 +355,11 @@ pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
                 "Übersetzungen",
                 "Traduzioni",
             ),
+            help: None,
+        },
+        ParameterGroup {
+            key: ENTRY,
+            names: Names::new("Saisie", "Entry", "Entrada", "Eingabe", "Inserimento"),
             help: None,
         },
     ];
@@ -519,7 +559,7 @@ fn of_list_named(names: Vec<Parameter>, new: bool) -> Vec<Parameter> {
 fn home(homes: Vec<(String, Labels)>) -> Parameter {
     let names = Names::new("Module", "Module", "Módulo", "Modul", "Modulo");
     let choices = homes.into_iter();
-    let choices = choices.map(|(value, names)| ParameterChoice { value, names });
+    let choices = choices.map(|(value, names)| ParameterChoice::new(value, names));
     Parameter::new("module", names, GENERAL, ParameterKind::Choice)
         .required()
         .choices(choices.collect())
@@ -536,7 +576,7 @@ fn home(homes: Vec<(String, Labels)>) -> Parameter {
 fn guard(guards: Vec<(String, Labels)>) -> Parameter {
     let names = Names::new("Guard", "Guard", "Guard", "Guard", "Guard");
     let choices = guards.into_iter();
-    let choices = choices.map(|(value, names)| ParameterChoice { value, names });
+    let choices = choices.map(|(value, names)| ParameterChoice::new(value, names));
     Parameter::new("guard", names, RULES, ParameterKind::Choice)
         .choices(choices.collect())
         .help(Names::new(

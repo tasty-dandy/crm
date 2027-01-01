@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crm_guards::{Catalogue, way_back_from};
-use crm_kernel::culture::{self, Labels, Language};
+use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::screens::Screen;
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
@@ -14,7 +14,7 @@ use crm_kernel::{
     Context, Error, OWN_PREFIX, OwnPage, Permission, Reason as Common, Result, SettingsState,
     TenantTx, Whole, auth, events, revoke_permissions,
 };
-use crm_schemas::{MAX_OBJECT_KEY as MAX_LENGTH, is_key};
+use crm_schemas::{MAX_OBJECT_KEY as MAX_LENGTH, ModuleAction, ToldAction, is_key};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::types::Json;
@@ -45,7 +45,7 @@ pub enum Kind {
 
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Page {
-    id: Uuid,
+    pub id: Uuid,
     pub module: String,
     pub key: String,
     #[sqlx(json)]
@@ -65,7 +65,7 @@ const COLUMNS: &str = "id, module, key, labels, kind, in_menu, under, follows,
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "OwnPage")]
 pub struct PageView {
-    id: Uuid,
+    pub id: Uuid,
     module: String,
     key: String,
     labels: Labels,
@@ -85,6 +85,8 @@ pub struct PageView {
     read: &'static str,
     /// What it is now, to give back when it is saved.
     version: String,
+    /// What can be done with it, but what is arranged on it.
+    actions: Vec<ToldAction>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -92,13 +94,13 @@ pub struct PageView {
 #[ts(export, rename = "OwnPageInput")]
 pub struct PageInput {
     /// Made from its name in English. It never changes.
-    key: String,
-    labels: Labels,
+    pub key: String,
+    pub labels: Labels,
     #[serde(default)]
-    kind: Kind,
+    pub kind: Kind,
     /// Not unless someone asks for it. A title always is.
     #[serde(default)]
-    in_menu: bool,
+    pub in_menu: bool,
 }
 
 /// What may change once it exists, all at once or not at all.
@@ -119,6 +121,43 @@ pub struct PageUpdate {
     #[serde(default)]
     layout: Option<LayoutInput>,
 }
+
+/// What someone sets of a page, but what is on it.
+pub struct Settings {
+    pub labels: Labels,
+    pub in_menu: bool,
+    pub under: Option<String>,
+    pub follows: Option<String>,
+    /// Those that see it, besides the administrator.
+    pub roles: Vec<Uuid>,
+}
+
+/// To set it, then to delete it. `lock`: what would refuse both.
+pub fn actions(kind: Kind, lock: Option<&Error>) -> [ToldAction; 2] {
+    let names = match kind {
+        Kind::Widgets => DELETES,
+        Kind::Title => DELETES_TITLE,
+    };
+    [
+        ModuleAction::Update.told(lock),
+        ToldAction::new(ModuleAction::Delete, names, lock),
+    ]
+}
+
+const DELETES: Names = Names::new(
+    "Supprimer la page",
+    "Delete the page",
+    "Eliminar la página",
+    "Seite löschen",
+    "Eliminare la pagina",
+);
+const DELETES_TITLE: Names = Names::new(
+    "Supprimer le titre",
+    "Delete the title",
+    "Eliminar el título",
+    "Titel löschen",
+    "Eliminare il titolo",
+);
 
 /// Those told so far, by screen and names: see `own` in the schemas.
 static TOLD: LazyLock<Mutex<HashMap<Known, &'static OwnPage>>> = LazyLock::new(Mutex::default);
@@ -175,10 +214,23 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<&'static OwnPage>> {
     Ok(pages.iter().map(|page| page.told(reference)).collect())
 }
 
-async fn view(tx: &mut TenantTx, page: Page, reference: Language) -> Result<PageView> {
-    let told = page.told(reference);
-    let roles = auth::roles_with(tx, told.read.name()).await?;
+/// The roles that see it, besides the administrator, and what it is now.
+pub async fn seen_by(tx: &mut TenantTx, page: &Page) -> Result<(Vec<Uuid>, String)> {
+    let reference = culture::reference(tx).await?.language();
+    let roles = auth::roles_with(tx, page.told(reference).read.name()).await?;
     let version = version(&page.version, &roles);
+    Ok((roles, version))
+}
+
+/// `lock`: what would refuse to change it.
+async fn view(
+    tx: &mut TenantTx,
+    page: Page,
+    reference: Language,
+    lock: Option<&Error>,
+) -> Result<PageView> {
+    let told = page.told(reference);
+    let (roles, version) = seen_by(tx, &page).await?;
     Ok(PageView {
         id: page.id,
         module: page.module,
@@ -192,6 +244,7 @@ async fn view(tx: &mut TenantTx, page: Page, reference: Language) -> Result<Page
         screen: told.screen.key,
         read: told.read.name(),
         version,
+        actions: actions(page.kind, lock).into(),
     })
 }
 
@@ -205,6 +258,7 @@ fn version(page: &str, roles: &[Uuid]) -> String {
 /// them for whoever arranges screens.
 pub async fn views(tx: &mut TenantTx, ctx: &Context) -> Result<Vec<PageView>> {
     let reference = culture::reference(tx).await?.language();
+    let lock = crm_schemas::module_lock(tx).await?;
     let all = find_all(tx).await?;
     let opened = |page: &&Page| page.kind != Kind::Title && is_known(ctx, page.told(reference));
     let under: BTreeSet<_> = (all.iter().filter(opened))
@@ -217,7 +271,7 @@ pub async fn views(tx: &mut TenantTx, ctx: &Context) -> Result<Vec<PageView>> {
             Kind::Widgets => is_known(ctx, page.told(reference)),
         };
         if known {
-            views.push(view(tx, page, reference).await?);
+            views.push(view(tx, page, reference, lock.as_ref()).await?);
         }
     }
     Ok(views)
@@ -247,10 +301,10 @@ pub async fn create(tx: &mut TenantTx, module: String, input: PageInput) -> Resu
     .fetch_one(tx.conn())
     .await?;
     events::record(tx, PAGE_CREATED, page.id).await?;
-    view(tx, page, reference).await
+    view(tx, page, reference, None).await
 }
 
-async fn find(tx: &mut TenantTx, module: &str, key: &str) -> Result<Page> {
+pub async fn find(tx: &mut TenantTx, module: &str, key: &str) -> Result<Page> {
     let mut all = find_all(tx).await?.into_iter();
     let found = all.find(|page| page.module == module && page.key == key);
     found.ok_or(Error::NotFound)
@@ -267,9 +321,8 @@ pub async fn update(
     // Nobody puts something under it, nor deletes what it is under, meanwhile.
     uses::lock(tx).await?;
     let before = find(tx, module, key).await?;
-    let told = before.told(reference);
-    let roles = auth::roles_with(tx, told.read.name()).await?;
-    if version(&before.version, &roles) != input.version {
+    let (_, now) = seen_by(tx, &before).await?;
+    if now != input.version {
         // Whoever changed a role is not told by the page.
         let by = match input.version.starts_with(&before.version) {
             true => None,
@@ -277,24 +330,43 @@ pub async fn update(
         };
         return Err(Error::conflict(Reason::LayoutChanged { by }));
     }
-    let labels = input.labels.validated("labels", reference)?;
-    check_names(tx, module, &labels, Some(before.id)).await?;
-    if let Some(follows) = input
-        .follows
-        .as_deref()
-        .filter(|key| before.follows.as_deref() != Some(key))
-    {
-        check_follows(tx, &before, follows).await?;
+    let settings = Settings {
+        labels: input.labels,
+        in_menu: input.in_menu,
+        under: input.under,
+        follows: input.follows,
+        roles: input.roles,
+    };
+    let page = set(tx, &before, settings).await?;
+    match (before.kind, input.layout) {
+        (Kind::Widgets, Some(layout)) => {
+            let screens = tx.screens().await?;
+            let screen = layout::screen(&screens, before.told(reference).screen.key)?;
+            let layout = layout::save(tx, components, screen, layout).await;
+            layout.map_err(|error| error.within("layout"))?;
+        }
+        (Kind::Widgets, None) => return Err(Error::invalid(Common::Required).on("layout")),
+        (_, Some(_)) => return Err(Error::invalid(Reason::UnsuitedSetting).on("layout")),
+        (_, None) => {}
     }
-    if let Some(under) = input
-        .under
-        .as_deref()
-        .filter(|key| before.under.as_deref() != Some(key))
-    {
-        check_under(tx, &before, under).await?;
+    view(tx, page, reference, None).await
+}
+
+/// To call once [`uses::lock`] is held, with the page as it is.
+pub async fn set(tx: &mut TenantTx, before: &Page, settings: Settings) -> Result<Page> {
+    let reference = culture::reference(tx).await?.language();
+    let labels = settings.labels.validated("labels", reference)?;
+    check_names(tx, &before.module, &labels, Some(before.id)).await?;
+    let follows = settings.follows.as_deref();
+    if let Some(follows) = follows.filter(|key| before.follows.as_deref() != Some(key)) {
+        check_follows(tx, before, follows).await?;
+    }
+    let under = settings.under.as_deref();
+    if let Some(under) = under.filter(|key| before.under.as_deref() != Some(key)) {
+        check_under(tx, before, under).await?;
     }
     let is_title = before.kind == Kind::Title;
-    if is_title && !input.roles.is_empty() {
+    if is_title && !settings.roles.is_empty() {
         return Err(Error::invalid(Reason::UnsuitedSetting).on("roles"));
     }
     let changed: Option<Page> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -305,30 +377,19 @@ pub async fn update(
     )))
     .bind(before.id)
     .bind(Json(labels))
-    .bind(input.in_menu || is_title)
-    .bind(input.follows)
-    .bind(input.under)
+    .bind(settings.in_menu || is_title)
+    .bind(settings.follows)
+    .bind(settings.under)
     .fetch_optional(tx.conn())
     .await?;
     if changed.is_some() {
         events::record(tx, PAGE_UPDATED, before.id).await?;
     }
     if !is_title {
-        let roles: Vec<_> = BTreeSet::from_iter(input.roles).into_iter().collect();
-        auth::give(tx, told.read, &roles).await?;
+        let roles: Vec<_> = BTreeSet::from_iter(settings.roles).into_iter().collect();
+        auth::give(tx, before.told(reference).read, &roles).await?;
     }
-    match (before.kind, input.layout) {
-        (Kind::Widgets, Some(layout)) => {
-            let screens = tx.screens().await?;
-            let screen = layout::screen(&screens, told.screen.key)?;
-            let layout = layout::save(tx, components, screen, layout).await;
-            layout.map_err(|error| error.within("layout"))?;
-        }
-        (Kind::Widgets, None) => return Err(Error::invalid(Common::Required).on("layout")),
-        (_, Some(_)) => return Err(Error::invalid(Reason::UnsuitedSetting).on("layout")),
-        (_, None) => {}
-    }
-    view(tx, changed.unwrap_or(before), reference).await
+    Ok(changed.unwrap_or_else(|| before.clone()))
 }
 
 /// Its widgets stay, and nobody has the right to open it any more. Refuses if

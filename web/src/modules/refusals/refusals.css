@@ -1,0 +1,5 @@
+.refusal-choices {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}

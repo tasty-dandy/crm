@@ -13,6 +13,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/openapi` | La lecture des contrats OpenAPI : ce qu'un logiciel envoie, et ce qu'on peut lui demander. Pas un module |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
+| `crates/modules/refusals` | Les règles « Refuser une action » : ce qu'une entreprise refuse de faire sur les fiches qui remplissent un guard |
 | `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/filling` | Ce que les réglages ont en commun pour remplir et demander : copies d'une fiche, textes composés, boutons. Pas un module : il ne garde rien |
@@ -27,6 +28,8 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
 | `crates/modules/views` | L'API des programmes : les vues du menu, leurs fiches, et le contrat qui les décrit. Il ne garde rien |
+| `crates/modules/feed` | Les données pour les rapports : ce qu'Excel, Power BI ou un autre logiciel lit dans le CRM, par OData V4. Un administrateur choisit ce qui sort |
+| `crates/odata-params` | La lecture des filtres OData. Notre copie d'une bibliothèque qui n'est plus suivie, que nous maintenons. Pas un module. Voir son `README.md` |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
 | `web/src/property-grid` | La grille de propriétés, qui ne connaît rien du CRM et en sortira. Voir son `README.md` |
@@ -361,7 +364,7 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
 | `GET /api/v1/views/{vue}` | Ses colonnes, ses filtres et leurs valeurs, ses tris |
 | `GET /api/v1/views/{vue}/records` | Ses fiches, par pages : `limit` (50, au plus 200), `offset`, `sort`, `search`, `archived`, et ses filtres. Sans rien, ce que montre la page quand on l'ouvre |
 | `GET /api/v1/views/{vue}/records/{clé}` | Une fiche, avec les sections de sa page. Chaque section donne ses premières lignes et leur total ; `section`, `limit` et `offset` donnent la suite |
-| `GET /api/v1/views/{vue}/actions/{action}` | Ce que demande une action de la liste, comme « Nouveau compte » : ses paramètres et leur valeur de départ. Ne change rien |
+| `GET /api/v1/views/{vue}/actions/{action}` | Ce que demande une action de la liste, comme « Nouveau compte » : ses paramètres et leur valeur de départ. Avec `given` (des valeurs, en JSON), les paramètres qui en dépendent : `{"type": "link"}` pour un champ. Ne change rien |
 | `POST /api/v1/views/{vue}/actions/{action}` | La fait, avec `values` et le `request` de la description. Rend la vue et la clé de la fiche à ouvrir |
 | `GET` ou `POST /api/v1/views/{vue}/records/{clé}/actions/{action}` | Pareil pour une action d'une fiche |
 
@@ -382,6 +385,10 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
   - **Modifier les réglages d'une copie** (`batch.rs`) : la description de la vue dit dans `batch` si une modification est ouverte, par qui, depuis quand, et ce qui a changé. Un programme peut l'ouvrir avec `change_settings`, jamais la terminer ni l'abandonner : une personne le fait, à l'écran. En production, l'action n'existe pas (`only_in_copy`).
   - **Menus** (`crates/modules/schemas/src/menus.rs`) : le clic droit du schéma et les actions d'un programme sont la même liste. Une entrée ajoutée là est dans les deux. Tant qu'un programme ne sait pas la faire, `is_built()` la rend grisée (`only_on_screen`).
   - **Plusieurs lignes à la fois** (`list_building.rs`) : une liste se crée avec ses valeurs et se modifie en renvoyant le tout. Une ligne se reconnaît à sa clé. Une ligne absente est gardée : retirer est toujours une action à part. La réponse dit ce qui est ajouté, modifié et gardé (`parts`), ou tout ce qui est refusé d'un coup.
+  - **Un objet ou une table liée avec ses champs** (`table_building.rs`, `field_lines.rs`) : même principe, les lignes sont les champs (`fields`), dans l'ordre voulu. Ceux que le CRM fournit n'y sont pas. Chaque réglage d'une ligne dit pour quels types il est (`detail`).
+  - **Les données de référence d'un objet** (`reference_building.rs`) : section `reference` de l'objet. Plusieurs s'ajoutent en un appel (`records`), en tout ou rien. Leurs paramètres sont ceux d'une fiche (`name`, `extended.…`, `linked.…`), sans responsable. Retirer une donnée ne retire pas sa fiche en production : la réponse le dit dans `note`.
+  - **Les pages d'un module** (`crates/modules/widgets/src/page_building.rs`) : « Ajouter une page » est une action du module. Une page ouverte donne son contenu dans l'ordre (sections, onglets, widgets) et ses réglages : menu, place, rôles (`roles.<id>`). Une nouvelle page n'est vue que par l'administrateur, et `note` le dit. La page d'une fiche ne se supprime pas : elle revient à son départ avec `reset_layout`.
+  - **Un champ** (`field_building.rs`) : ses réglages dépendent de son type. Le serveur les dit tous, avec quand chacun est demandé (`when`) : la grille de l'écran les montre ou les cache, un programme ne reçoit que ceux du type donné. Une liaison vers un objet qui existe est un champ de type `link` ; des lignes propres à l'objet sont une table liée.
   - **Construire** (`crates/modules/views/src/building.rs`) : créer et modifier un module (`add_module`, `update_module`). Les paramètres sont les lignes de la grille de l'écran : les deux lisent `asked.rs`, dans `schemas`. Un programme n'envoie que ce qui change. Chaque module du programme donne ses actions dans `build_deeds()`, `build_form()` et `build()` (modèle : `crates/modules/schemas/src/building.rs`).
   - **Ajouter un type d'élément** : un `Kind` dans `crates/kernel/src/elements.rs`, puis `elements()` dans le module qui l'a, et `element()` pour ce qu'il contient.
 - **Une seule définition** : chaque module dit ses colonnes, ses filtres, ses tris et le haut de ses fiches dans `listing()`. L'API et les écrans la lisent tous les deux (`GET /api/views/{objet}` pour les écrans, qui ne gardent que le dessin de chaque colonne). En ajouter une ici l'ajoute aux deux.
@@ -445,6 +452,32 @@ On donne à l'agent l'adresse `{CRM_PUBLIC_URL}/api/v1/mcp`, la même pour toute
 - **Deux jetons** : `crmagent_…` ouvre le MCP, et lui seul, pendant 1 heure. `crmrenew_…` en obtient de nouveaux, et change à chaque fois. Un ancien présenté plus d'une minute après son remplacement coupe la connexion : quelqu'un d'autre l'a. Seules les empreintes sont gardées, dans la base système (`system.agent_tokens`).
 - **Droit retiré** : l'agent reçoit 403 (`missing_permission`), et reprend sans se reconnecter quand le droit revient. Connexion coupée : 401, et plus rien ne se renouvelle.
 - **Une demande incorrecte** (agent ou adresse de retour inconnus) ne renvoie personne nulle part : le message s'affiche dans le CRM.
+
+### Données pour les rapports
+
+Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM par OData V4, un standard. Il ne peut rien modifier. Un administrateur choisit ce qui sort dans « Réglages », « Données pour les rapports ».
+
+| Appel | Effet |
+|---|---|
+| `GET /api/v1/data` | Les tables que cette clé peut lire |
+| `GET /api/v1/data/$metadata` | Leurs colonnes et leurs liens, en XML |
+| `GET /api/v1/data/{table}` | Ses lignes, 5 000 par page au plus. `@odata.nextLink` mène à la suite. Options : `$select`, `$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$expand` |
+| `GET /api/v1/data/{table}({id})`, `GET /api/v1/data/{table}/$count` | Une ligne, et le nombre de lignes |
+| `GET` et `PUT /api/feed/exposure` | Pour les administrateurs : ce qui est exposé |
+| `GET` et `POST /api/feed/views`, `PUT` et `DELETE /api/feed/views/{id}` | Pour les administrateurs : les vues préparées |
+| `GET /api/feed/views/preview` | Leurs premières lignes, et leur nombre de fiches, avant de publier |
+| `GET /api/feed/copies/{objet}` | Les connexions qui lisent cet objet, pour le rappel affiché avant d'anonymiser |
+
+- **Rien ne sort au départ.** Cocher un objet fait sortir ses lignes liées (adresses, e-mails…), ses tables liées et ses listes de valeurs. Une colonne « RGPD » reste décochée tant que personne ne l'a choisie. Une autre colonne ajoutée plus tard sort d'elle-même.
+- **La clé d'API** demande le droit `feed.read` dans son profil d'accès, et dure un an au plus. Elle se donne en `Bearer`, ou comme mot de passe avec n'importe quel nom, ce que demandent Excel et Power BI. Elle ne lit que ce que son profil et la personne à qui elle est permettent.
+- **Les noms techniques** (`account`, `m_ventes__deal`) viennent des clés, jamais des noms affichés : renommer un objet ou un champ ne casse aucun rapport.
+- **Aucun objet n'est écrit dans ce module** : les tables viennent de ce que chaque module dit de ses fiches (`tables.rs`). Un objet, un champ ou une table liée de plus y est d'office.
+- **Une vue préparée** (`views.rs`) est une table de plus : un objet, un guard, des colonnes, et celles d'une fiche liée quand elle est seule (`parent_id__name`). Elle sort même si son objet n'est pas exposé, mais demande le droit de le lire.
+  - Les fiches archivées n'y sont pas.
+  - Un guard qui contient « est moi » est refusé (`view_guard_about_me`) : le résultat changerait avec la clé. S'il le devient après coup, la vue ne sort plus et la page la montre « À corriger ».
+  - Un guard ou un champ dont une vue a besoin ne se supprime pas : le refus dit laquelle.
+- **Ce sont des réglages** : ils vont en production avec les autres. Une clé, elle, reste dans son environnement.
+- **Limites** : 3 lectures à la fois par entreprise, 20 secondes chacune. Une page commence après la dernière ligne de la précédente : une fiche ajoutée entre-temps ne décale rien.
 
 ### API des écrans
 
@@ -667,6 +700,23 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 - **Fiches de l'équipe ou les siennes** : quand un rôle limite les fiches vues, les autres n'existent pas pour un guard : ni dans les fiches reliées, ni dans les totaux, ni à l'essai, ni comme autre fiche à comparer. Un même guard peut donc répondre différemment selon la personne. `crm_guards::filter` ne donne que la condition du guard : la requête du module respecte elle-même `tx.owners_seen`.
 - **Ce qu'un guard utilise** : une propriété s'archive, mais ne se supprime pas. Une valeur de liste se retire, et le guard la compte toujours.
 - **Écrans** : dans « Modules » (`objets/guards`). Changer un guard utilisé demande d'abord une confirmation, avec le nombre de fiches qui le remplissaient et qui le rempliront.
+
+### Refuser une action
+
+Une règle refuse une action sur les fiches qui remplissent un guard : « on ne crée plus de commande pour un client bloqué ». Elle se règle dans « Modules », sur la page d'un objet, et part en production avec son module.
+
+| Appel | Effet |
+|---|---|
+| `GET` et `POST /api/refusals/rules` | Les règles, et en ajouter une : `object`, `labels`, `action` (`create`, `edit`, `archive`, `restore` ou un bouton), `fields` (seulement pour `edit`, vide : tous), `guard`, `message`, `roles`. Demande `schemas.write` |
+| `GET /api/refusals/rules/form?object=&action=&fields=&guard=` | Ce qu'il faut remplir, et dans `stuck` les champs que plus personne ne pourrait corriger. `GET …/{id}/form` pour une règle qui existe |
+| `PUT` et `DELETE /api/refusals/rules/{id}` | La changer, la supprimer |
+
+- **Une seule porte** : chaque module demande `crm_kernel::acts::check…` juste avant d'écrire. La règle vaut donc pour les écrans, l'API, les agents, les messages reçus et les workflows. Un nouveau module qui enregistre des fiches doit l'appeler aussi.
+- **Ce que regarde le guard** : toutes les fiches, même celles que la personne ne voit pas. Le refus ne montre que le message de la règle. « Modifier » regarde la fiche avant le changement, « créer » ce qui est saisi.
+- **Le refus** : 409 `refused_by_rules`, avec toutes les règles qui refusent. Rien n'est enregistré, et la saisie reste à l'écran. Un guard qui ne se lit plus refuse aussi, et la règle est signalée « à corriger » (`broken`).
+- **Passer outre** : seuls les rôles de la règle le peuvent, pour une action à la fois et avec un motif. Sans rôle, personne, administrateurs compris. L'en-tête `x-override-reason` porte le motif, encodé comme une adresse ; l'API des programmes prend `override_reason`. L'historique de la fiche garde la règle, la personne et le motif. Un workflow ne passe jamais outre.
+- **À l'écran** : rien à écrire dans un nouveau formulaire. `ErrorNote` dessine le refus, et `web/src/api/overrides.ts` redemande la même action avec le motif.
+- **Ne sont pas concernés** : l'anonymisation, la durée de conservation, la reprise des fiches d'un membre qui part, les liaisons entre fiches, et les boutons des workflows, qui ont leur propre guard.
 
 ### Presets
 

@@ -106,6 +106,8 @@ export function settingAddresses({
       if (!table || !id) return undefined;
       return ofObject(table.object, { kind: "rule", table: table.key, rule: id });
     },
+    refusal_rule: ({ object, id }) =>
+      id ? ofObject(object, { kind: "refusal", refusal: id }) : undefined,
     object: ({ module, key }) =>
       module && key ? ofObject(ownObjectName({ module, key })) : undefined,
     reference_record: ({ id, object_id }) => {

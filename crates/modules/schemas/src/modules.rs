@@ -83,7 +83,7 @@ pub async fn every(tx: &mut TenantTx) -> Result<Vec<Module>> {
     find_all(tx).await
 }
 
-async fn find_all(tx: &mut TenantTx) -> Result<Vec<Module>> {
+pub async fn find_all(tx: &mut TenantTx) -> Result<Vec<Module>> {
     Ok(sqlx::query_as("SELECT * FROM schemas.modules ORDER BY key")
         .fetch_all(tx.conn())
         .await?)

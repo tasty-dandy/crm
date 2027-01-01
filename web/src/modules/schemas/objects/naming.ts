@@ -8,7 +8,7 @@ import type { Language } from "../../../api/types/Language.ts";
 import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { t } from "../../../i18n/index.ts";
-import type { Property } from "../../../property-grid/index.ts";
+import type { Property, Value } from "../../../property-grid/index.ts";
 
 type Languages = Pick<TenantAccess, "culture" | "cultures">;
 
@@ -106,4 +106,21 @@ export function namesToSend(tenant: Languages, labels: Labels, prefix: string): 
   return Object.fromEntries(
     Object.entries(labels).filter(([language]) => languages.includes(language as Language)),
   );
+}
+
+/** Of the names, in the words of the server. */
+export const LABELS = "labels.";
+
+export const nameValues = (labels: Labels, prefix = LABELS): Record<string, Value> =>
+  Object.fromEntries(Object.entries(labels).map(([language, name]) => [prefix + language, name]));
+
+/** The names once this property is changed. `null` when it is not one of them. */
+export function renamed(
+  labels: Labels,
+  key: string,
+  value: Value,
+  prefix = LABELS,
+): Labels | null {
+  if (!key.startsWith(prefix)) return null;
+  return { ...labels, [key.slice(prefix.length)]: String(value ?? "") };
 }

@@ -5,6 +5,8 @@
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
+use crate::own;
+
 const LONGEST: usize = 50;
 
 fn plain(name: &str) -> String {
@@ -32,6 +34,14 @@ pub fn of_module(name: &str) -> String {
     }
 }
 
+/// The same for an object of a module or a linked table, whose names are shorter in the
+/// database.
+pub fn of_object(name: &str) -> String {
+    let key = of_module(name);
+    let key = key.get(..own::MAX_LENGTH).unwrap_or(&key);
+    key.trim_end_matches('_').to_owned()
+}
+
 fn free(base: String, taken: &[String]) -> String {
     let is_free = |key: &String| !taken.contains(key);
     if is_free(&base) {
@@ -47,6 +57,15 @@ fn or(key: String, default: &str) -> String {
     } else {
         key
     }
+}
+
+pub fn of_field(name: &str, taken: &[String]) -> String {
+    let key = plain(name);
+    let key = match key.chars().next() {
+        Some('a'..='z') => key,
+        _ => format!("p_{key}").trim_end_matches('_').to_owned(),
+    };
+    free(key, taken)
 }
 
 pub fn of_list(name: &str, taken: &[String]) -> String {
@@ -73,11 +92,20 @@ mod tests {
     }
 
     #[test]
+    fn that_of_an_object_is_short() {
+        assert_eq!(of_object("Deal"), "deal");
+        let long = "Installation of the equipment on the premises";
+        assert_eq!(of_object(long), "installation_of_the_equipment_on_the_pre");
+    }
+
+    #[test]
     fn one_that_is_taken_gets_a_number() {
         let taken = ["high".to_owned(), "high_2".to_owned()];
         assert_eq!(of_value("Low", &taken), "low");
         assert_eq!(of_value("High!", &taken), "high_3");
         assert_eq!(of_value("€", &taken), "value");
         assert_eq!(of_list("2027", &taken), "2027");
+        assert_eq!(of_field("2027", &taken), "p_2027");
+        assert_eq!(of_field("€", &taken), "p");
     }
 }

@@ -204,30 +204,6 @@ button.workflow-pill[aria-pressed="true"] {
 .workflow-missing {
   color: var(--orange);
 }
-/* The choice of a guard comes from the grid, whose colors it needs elsewhere. */
-.workflow-guard {
-  --accent: var(--blue);
-  --accent-soft: var(--blue-soft);
-  display: grid;
-  gap: 6px;
-  justify-items: start;
-}
-.workflow-guard .guard-choice {
-  width: 100%;
-}
-.workflow-guard .guard-new {
-  width: 48px;
-  border-radius: 14px;
-}
-.workflow-guard .pg-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--blue);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
 
 /* What a step does, under its name. */
 .workflow-does {

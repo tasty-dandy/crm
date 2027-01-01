@@ -40,8 +40,17 @@ fn asking(name: &str, profile: &Value, end: Value) -> Value {
 
 /// A key without end, and the program that has it.
 pub async fn key(client: &Client, name: &str, profile: &Value) -> (Client, Value) {
-    let made = asking(name, profile, json!("never"));
-    let made = client.ok("POST", PATH, made).await;
+    made(client, asking(name, profile, json!("never"))).await
+}
+
+/// The same, for less than a year.
+pub async fn key_for_now(client: &Client, name: &str, profile: &Value) -> (Client, Value) {
+    let day = chrono::Utc::now().date_naive() + chrono::Duration::days(300);
+    made(client, asking(name, profile, json!({ "last_day": day }))).await
+}
+
+async fn made(client: &Client, asked: Value) -> (Client, Value) {
+    let made = client.ok("POST", PATH, asked).await;
     let program = Client {
         app: client.app.clone(),
         token: made["key"].as_str().unwrap().to_owned(),
@@ -173,7 +182,8 @@ async fn that_of_an_administrator_administers_nothing(pool: PgPool) {
     let all = ada.ok("GET", PROFILES, Value::Null).await["available"].clone();
     let everything = json!({ "name": "Everything", "permissions": all });
     let everything = ada.ok("POST", PROFILES, everything).await;
-    let (program, _) = key(&ada, "All", &everything).await;
+    // One that reads for reports lasts a year at most.
+    let (program, _) = key_for_now(&ada, "All", &everything).await;
     assert_eq!(program.get(CONTACTS).await.0, 200);
     for (method, path, body) in [
         ("GET", "/users/invitations", Value::Null),

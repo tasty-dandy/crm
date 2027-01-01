@@ -197,7 +197,7 @@ pub async fn form(
         parameters,
         start,
         version,
-        records: None,
+        ..Form::default()
     }))
 }
 
@@ -302,11 +302,12 @@ pub async fn build(
     }))
 }
 
-fn built(id: Uuid, (parts, wrong): (Parts, Vec<Wrong>)) -> Built {
+pub fn built(id: Uuid, (parts, wrong): (Parts, Vec<Wrong>)) -> Built {
     if wrong.is_empty() {
         Built::Done {
             id,
             parts: Some(parts),
+            note: None,
         }
     } else {
         Built::Wrong(wrong)
@@ -314,7 +315,7 @@ fn built(id: Uuid, (parts, wrong): (Parts, Vec<Wrong>)) -> Built {
 }
 
 /// Goes on after a refusal that tells its field, to hear about the others.
-fn kept_in(wrong: &mut Vec<Wrong>, done: Result<()>) -> Result<()> {
+pub fn kept_in(wrong: &mut Vec<Wrong>, done: Result<()>) -> Result<()> {
     match done {
         Err(error) if error.field().is_some() && error.reason().is_some() => {
             wrong.push(Wrong {
@@ -327,8 +328,8 @@ fn kept_in(wrong: &mut Vec<Wrong>, done: Result<()>) -> Result<()> {
     }
 }
 
-/// What became of a value.
-enum Became {
+/// What became of a line.
+pub enum Became {
     Added(Uuid),
     Changed(Uuid),
     Kept(Uuid),
@@ -453,7 +454,7 @@ fn turns(lines: &[Given], tree: &Tree) -> Vec<usize> {
 
 /// All of them, those that were given in their order. Each of the others stays after the one
 /// that it followed.
-fn sorted(now: &[Uuid], given: &[Uuid]) -> Vec<Uuid> {
+pub fn sorted(now: &[Uuid], given: &[Uuid]) -> Vec<Uuid> {
     let mut all = given.to_vec();
     let mut last = None;
     for id in now {
@@ -467,7 +468,7 @@ fn sorted(now: &[Uuid], given: &[Uuid]) -> Vec<Uuid> {
 }
 
 /// Those that are no longer at the same rank among those that were already there.
-fn moved(now: &[Uuid], wanted: &[Uuid], added: &HashSet<Uuid>) -> Vec<Uuid> {
+pub fn moved(now: &[Uuid], wanted: &[Uuid], added: &HashSet<Uuid>) -> Vec<Uuid> {
     let now = now.iter().filter(|id| !added.contains(id));
     let wanted = wanted.iter().filter(|id| !added.contains(id));
     let pairs = now.zip(wanted).filter(|(one, other)| one != other);

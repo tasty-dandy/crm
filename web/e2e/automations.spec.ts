@@ -117,7 +117,7 @@ test("a company draws an automation, with a way back", async ({ browser }) => {
   await expect(page.getByText("Sans départ, il ne partira que si un workflow ou un autre automatisme le lance.")).toBeVisible();
   await page.getByRole("button", { name: "Ajouter un départ" }).click();
   await page.getByLabel("Évènement", { exact: true }).selectOption({ value: "account.created" });
-  await page.locator(".workflow-guard select").selectOption("C'est un compte client");
+  await page.locator(".guard-field select").selectOption("C'est un compte client");
 
   // The boxes come from the services. One is enough, and needs no chart.
   await addTicket(page, "Appeler le client");
@@ -363,7 +363,7 @@ test("it starts from the button of a contact, for its account", async ({ browser
   await page.getByLabel("Information", { exact: true }).selectOption("Date souhaitée");
   await page.getByLabel("Comparaison").selectOption("est rempli");
   await page.getByRole("button", { name: "Créer et revenir" }).click();
-  await expect(starts.locator(".workflow-guard select")).toHaveValue(/.+/, SLOW);
+  await expect(starts.locator(".guard-field select")).toHaveValue(/.+/, SLOW);
   await expect(link).toHaveValue("record.extended.main_account");
   await button(page, "Créer l'automatisme").click();
   await expect(gridOf(page).getByText("L'automatisme est créé.")).toBeVisible(SLOW);

@@ -205,37 +205,8 @@ pub async fn view_of(tx: &mut TenantTx, teller: &Teller, object: &str) -> Result
     Ok(name_in_settings(record.ok_or(Error::NotFound)?).to_owned())
 }
 
-/// Each entry that names another one comes just after it. The screens do the same: see
-/// `web/src/core/menu.ts`.
 fn in_order(entries: Vec<Entry>) -> Vec<Entry> {
-    fn add(entries: &[Entry], i: usize, order: &mut Vec<usize>) {
-        if order.contains(&i) {
-            return;
-        }
-        order.push(i);
-        for (next, entry) in entries.iter().enumerate() {
-            if entry.follows.as_ref() == Some(&entries[i].name) {
-                add(entries, next, order);
-            }
-        }
-    }
-    let known: HashSet<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
-    let mut order = Vec::new();
-    for (i, entry) in entries.iter().enumerate() {
-        let follows = entry.follows.as_deref();
-        if follows.is_none_or(|name| !known.contains(name)) {
-            add(&entries, i, &mut order);
-        }
-    }
-    // Those that only follow each other.
-    for i in 0..entries.len() {
-        add(&entries, i, &mut order);
-    }
-    let mut entries: Vec<_> = entries.into_iter().map(Some).collect();
-    order
-        .into_iter()
-        .filter_map(|i| entries[i].take())
-        .collect()
+    reading::in_order(entries, |one| &one.name, |one| one.follows.as_deref())
 }
 
 /// The entries that the person sees as they read them, each with the name of the one that

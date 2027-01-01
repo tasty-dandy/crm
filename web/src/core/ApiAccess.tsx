@@ -6,6 +6,7 @@ import type { Grant } from "../api/types/Grant.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
+import { READ_FOR_REPORTS } from "../modules/feed/exposure.ts";
 import {
   Button,
   Checkbox,
@@ -245,6 +246,14 @@ function Form({
           onChange={setDraft}
           error={save.error}
         />
+        {profile &&
+          profile.too_long.length > 0 &&
+          permissions.includes(READ_FOR_REPORTS) &&
+          !before.permissions.includes(READ_FOR_REPORTS) && (
+            <output className="banner warm"><span>
+              {t.feed.longKeys(profile.too_long.length, list(profile.too_long))}
+            </span></output>
+          )}
         <div className="row apart">
           <div className="row">
             <Button type="submit" primary writes busy={save.isPending}>

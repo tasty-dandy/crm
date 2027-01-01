@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use crm_kernel::{Assignment, Error, Result, TenantTx, events};
+use crm_kernel::{Assignment, Error, Result, TenantTx, acts, events};
 use crm_schemas::{LINKED_OWNER as OWNER, LinkedKind, OwnTable, Reason, Table};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -21,6 +21,14 @@ pub struct Place {
     pub table: &'static Table,
     /// Who may see and change the records, and what tells that one changed.
     pub assignment: &'static Assignment,
+    /// Type of its records, and its key among their linked tables.
+    object: &'static str,
+    field: &'static str,
+}
+
+/// To call before anything is done to its rows.
+async fn check(tx: &mut TenantTx, place: &Place, record: Uuid) -> Result<()> {
+    acts::check_rows(tx, place.object, record, place.field).await
 }
 
 /// The same for those that have lines. A specialization has none to add: its values are saved
@@ -43,10 +51,16 @@ pub async fn find(tx: &mut TenantTx, known: &'static [Table], name: &str) -> Res
     let records = tx.records().await?;
     let mut records = records.iter();
     let record = records.find(|record| record.object.table == table.object);
-    let assignment = record.and_then(|record| record.in_charge);
-    let assignment = assignment
-        .ok_or_else(|| Error::Internal(format!("nobody is in charge of {}", table.object)))?;
-    Ok(Place { table, assignment })
+    let nobody = || Error::Internal(format!("nobody is in charge of {}", table.object));
+    let record = record.ok_or_else(nobody)?;
+    let mut parts = record.object.parts.iter();
+    let part = parts.find(|part| part.table == table.name);
+    Ok(Place {
+        table,
+        assignment: record.in_charge.ok_or_else(nobody)?,
+        object: record.object.name,
+        field: part.ok_or(Error::NotFound)?.field,
+    })
 }
 
 /// Whether the record is archived. Not found if the person does not see it. It
@@ -146,6 +160,7 @@ pub async fn put(
     let table = place.table;
     let definition = table.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), extended, &Map::new())?;
+    check(tx, place, record).await?;
     sqlx::query(AssertSqlSafe(format!(
         "INSERT INTO {} (id, {OWNER}) VALUES ($1, $2)",
         table.name
@@ -213,6 +228,7 @@ async fn replace(
     if extended == current {
         return Ok((extended, false));
     }
+    check(tx, place, record).await?;
     table
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
@@ -227,6 +243,7 @@ pub async fn remove(tx: &mut TenantTx, place: &Place, (record, id): (Uuid, Uuid)
 /// Removes these rows of a record for good, without telling it: see [`tell`]. The history
 /// keeps what they held. Not found if one of them is not there.
 pub async fn take_out(tx: &mut TenantTx, place: &Place, record: Uuid, rows: &[Uuid]) -> Result<()> {
+    check(tx, place, record).await?;
     let removed = sqlx::query(AssertSqlSafe(format!(
         "DELETE FROM {} WHERE id = ANY ($1) AND {OWNER} = $2",
         place.table.name

@@ -126,6 +126,7 @@ export function useDiagramMenu() {
       ...(key === main.key && {
         add_linked_table: () => open({ kind: "newTable" }),
         add_specialization: () => open({ kind: "newSpecialization" }),
+        add_reference: () => open({ kind: "newReference" }),
       }),
       add_duplicate_rule: () => open({ kind: "newRule", table: key }),
       add_values: () => open({ kind: "newValue", table: key, parent: null }),
@@ -148,6 +149,8 @@ export function useDiagramMenu() {
     const { field } = added;
     const url = `/schemas/${field.schema_id}/fields/${field.id}`;
     const doing: Doing = {
+      // Only told for a group.
+      add_field: () => open({ kind: "newField", table: key, group: id }),
       // Its grid tells that it is archived, and how to have it back.
       archive: (action) => archive.mutate({ action, url, place }, { onSuccess: () => open(place) }),
       delete: remove(place),

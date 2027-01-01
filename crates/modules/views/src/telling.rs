@@ -79,6 +79,27 @@ fn text_of(reason: &str) -> Option<Names> {
             "Einige Einträge haben schon einen Wert: Dieses Feld wird archiviert, nicht gelöscht.",
             "Alcune schede hanno già un valore: questo campo si archivia, non si elimina.",
         ),
+        "type_in_use" => Names::new(
+            "Des fiches ont déjà une valeur dans ce champ : elle serait perdue avec un autre type. Archivez ce champ et créez-en un autre.",
+            "Some records already have a value for this field: another type would lose it. Archive this field and create another one.",
+            "Hay fichas que ya tienen un valor en este campo: se perdería con otro tipo. Archive este campo y cree otro.",
+            "Einträge haben bereits einen Wert in diesem Feld: Mit einem anderen Typ ginge er verloren. Archivieren Sie dieses Feld und erstellen Sie ein neues.",
+            "Alcune schede hanno già un valore in questo campo: con un altro tipo andrebbe perso. Archivi questo campo e ne crei un altro.",
+        ),
+        "group_stays" => Names::new(
+            "Un groupe de champs ne change pas de type, et aucun autre champ ne devient un groupe.",
+            "A group of fields keeps its type, and no other field becomes a group.",
+            "Un grupo de campos no cambia de tipo, y ningún otro campo se convierte en grupo.",
+            "Eine Feldgruppe behält ihren Typ, und kein anderes Feld wird zu einer Gruppe.",
+            "Un gruppo di campi non cambia tipo, e nessun altro campo diventa un gruppo.",
+        ),
+        "last_value" => Names::new(
+            "Il faut garder au moins une valeur.",
+            "At least one value must remain.",
+            "Debe quedar al menos un valor.",
+            "Mindestens ein Wert muss bleiben.",
+            "Deve restare almeno un valore.",
+        ),
         "list_has_fields" => Names::new(
             "La liste reste tant que des champs l'utilisent, même archivés. Champs : {count}.",
             "The list stays as long as fields use it, even archived. Fields: {count}.",
@@ -140,7 +161,7 @@ pub async fn action(
     deed: &Deed,
     asks: &Asks,
 ) -> Result<Action> {
-    let parameters = parameters(tx, teller, place, &asks.fields, &asks.start).await?;
+    let parameters = parameters(tx, teller, Some(place), &asks.fields, &asks.start).await?;
     Ok(Action {
         summary: summary(&teller.words, deed),
         parameters,
@@ -152,10 +173,11 @@ pub async fn action(
     })
 }
 
-async fn parameters(
+/// `place`: none for what comes with a module.
+pub async fn parameters(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    place: &Place,
+    place: Option<&Place>,
     fields: &[Field],
     start: &Map<String, Value>,
 ) -> Result<Vec<Parameter>> {
@@ -180,7 +202,9 @@ async fn parameters(
             view: (field.object.as_ref()).and_then(|object| teller.view_of(object)),
             fields: inside,
             group: None,
-            help: None,
+            help: (field.help.as_ref())
+                .and_then(|help| help.get(teller.words.language))
+                .map(str::to_owned),
             detail: Vec::new(),
             read_only: false,
             unavailable: None,
@@ -192,7 +216,7 @@ async fn parameters(
 async fn values_of(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    place: &Place,
+    place: Option<&Place>,
     field: &Field,
 ) -> Result<Option<Vec<FilterValue>>> {
     Ok(Some(match (field.kind, &field.list) {
@@ -206,6 +230,9 @@ async fn values_of(
         }
         (Kind::List, Some(list)) => teller.active(tx, list).await?,
         (Kind::Member, _) => {
+            let Some(place) = place else {
+                return Ok(None);
+            };
             let seen = tx.owners_seen(place.record.table.read);
             let people: Vec<(Uuid, String)> = sqlx::query_as(
                 "SELECT user_id, name FROM kernel.members

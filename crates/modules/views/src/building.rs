@@ -10,14 +10,14 @@ use crm_kernel::culture::Names;
 use crm_kernel::deeds::{self, Asks, Deed};
 use crm_kernel::fields::{self, Field};
 use crm_kernel::parameters::{self, ParameterKind};
-use crm_kernel::{Batch, CHANGE_SETTINGS, Context, Db, Error, Result, TenantTx};
-use crm_schemas::lock_structure;
+use crm_kernel::{Batch, CHANGE_SETTINGS, Context, Db, Error, Reason, Result, TenantTx};
+use crm_schemas::{Norm, lock_structure};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::calls::{Chosen, begin};
 use crate::contract::{Action, ActionSummary, Done, DoneParts, FieldType, FilterValue, Parameter};
-use crate::deeds::{check, checked, wrongs_told};
+use crate::deeds::{check, checked, norms_of, wrongs_told};
 use crate::modules::{self, VIEW};
 use crate::requests::{self, Request};
 use crate::teller::{self, Teller, Words};
@@ -103,7 +103,7 @@ pub async fn describe(
     chosen: &Chosen<'_>,
     given: &Map<String, Value>,
 ) -> Result<Action> {
-    let (mut tx, _, teller) = begin(db, ctx, headers).await?;
+    let (mut tx, _, mut teller) = begin(db, ctx, headers).await?;
     let site = site_of(&mut tx, ctx, chosen).await?;
     let deed = deed_of(&mut tx, db, &site, chosen).await?;
     let form = building::form(&mut tx, &site, &deed.key, given).await?;
@@ -114,7 +114,7 @@ pub async fn describe(
     };
     Ok(Action {
         confirmation: confirmation.map(|asked| teller.words.text(&asked)),
-        ..told(&teller.words, &deed, &form)
+        ..told(&mut tx, &mut teller, &deed, &form).await?
     })
 }
 
@@ -127,7 +127,7 @@ pub async fn act(
     values: &Map<String, Value>,
     request: Option<Request>,
 ) -> Result<Done> {
-    let (mut tx, _, teller) = begin(db, ctx, headers).await?;
+    let (mut tx, _, mut teller) = begin(db, ctx, headers).await?;
     if let Some(request) = &request {
         let asked = json!([VIEW, chosen.key, chosen.action, values]);
         if let Some(done) = requests::already_done(&mut tx, ctx, request.id, &asked).await? {
@@ -156,22 +156,39 @@ pub async fn act(
         let seen = request.as_ref().and_then(|request| request.version.clone());
         let seen = seen.ok_or_else(reason::describe_first)?;
         if form.version != Some(seen) {
-            return Err(reason::changed_since(told(&teller.words, &deed, &form)));
+            let now = told(&mut tx, &mut teller, &deed, &form).await?;
+            return Err(reason::changed_since(now));
         }
     }
+    let start = form.start.clone();
+    let (groups, single): (Vec<Field>, Vec<Field>) =
+        (form.fields.into_iter()).partition(|one| one.kind == fields::Kind::Group && one.multiple);
+    let norms = norms_of(&single).into_iter().chain(norms_of(&groups));
+    let norms = crm_schemas::norms(&mut tx, &norms.collect::<Vec<_>>()).await?;
+    let mut fields = fields_of(&form.parameters);
+    fields.extend(single);
     let asks = Asks {
-        fields: fields_of(&form),
+        fields,
         start: form.start,
         ..Asks::default()
     };
-    let (mut kept, mut wrong) = checked(&asks, &[], values);
+    let (mut kept, mut wrong) = checked(&asks, &norms, values);
     for lines in form.parameters.iter().filter(|one| is_lines(one)) {
-        let (given, more) = checked_lines(lines, values.get(&lines.key));
+        let (given, more) = checked_lines(lines, start.get(&lines.key), values.get(&lines.key));
         kept.insert(lines.key.clone(), given);
         wrong.extend(more);
     }
+    for group in &groups {
+        let (given, more) = checked_records(group, &norms, values.get(&group.key));
+        kept.extend(given.map(|given| (group.key.clone(), given)));
+        wrong.extend(more);
+    }
     let known = form.parameters.iter().filter(|one| !one.read_only);
-    let known: Vec<_> = known.map(|one| one.key.clone()).collect();
+    let known = known.map(|one| &one.key);
+    let of_record = asks.fields.iter().chain(&groups).map(|one| &one.key);
+    let mut known: Vec<String> = known.chain(of_record).cloned().collect();
+    let mut seen = std::collections::HashSet::new();
+    known.retain(|key| seen.insert(key.clone()));
     wrong.extend(
         values
             .keys()
@@ -184,12 +201,13 @@ pub async fn act(
     if wrong.is_empty() {
         match building::build(&mut tx, &site, &deed.key, &kept).await {
             Ok(Some(Built::Wrong(more))) => wrong.extend(more),
-            Ok(Some(Built::Done { id, parts })) => {
+            Ok(Some(Built::Done { id, parts, note })) => {
                 if let Some(request) = request {
                     let object = VIEW.to_owned();
                     requests::note(&mut tx, request.id, &deeds::Done { object, id }).await?;
                 }
                 let done = Done {
+                    note: note.map(|note| note.get(teller.words.language).to_owned()),
                     parts: parts.map(|parts| DoneParts {
                         added: parts.added,
                         changed: parts.changed,
@@ -221,14 +239,14 @@ async fn done_at(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Done> {
         key: id,
         name: modules::name_of(tx, ctx, id).await?,
         parts: None,
+        note: None,
         archived_duplicates: Vec::new(),
     })
 }
 
 /// Those that can be given, to check them as the others.
-fn fields_of(form: &Form) -> Vec<Field> {
-    let asked = form.parameters.iter();
-    let asked = asked.filter(|one| !one.read_only && !is_lines(one));
+fn fields_of(asked: &[parameters::Parameter]) -> Vec<Field> {
+    let asked = asked.iter().filter(|one| !one.read_only && !is_lines(one));
     asked.map(field_of).collect()
 }
 
@@ -236,9 +254,81 @@ fn is_lines(one: &parameters::Parameter) -> bool {
     one.kind == ParameterKind::Lines
 }
 
+/// Several groups of fields at once, such as the records that come with an object: what each
+/// was given, with everything wrong in them. Nothing if it was not given.
+fn checked_records(
+    asked: &Field,
+    norms: &[Norm],
+    given: Option<&Value>,
+) -> (Option<Value>, Vec<Wrong>) {
+    let wrong = |error| {
+        let field = asked.key.clone();
+        (None, vec![Wrong { field, error }])
+    };
+    let lines = match given {
+        None | Some(Value::Null) => &[],
+        Some(Value::Array(lines)) => lines.as_slice(),
+        Some(_) => return wrong(Error::invalid(crm_schemas::Reason::ListExpected)),
+    };
+    if lines.is_empty() {
+        return match asked.required {
+            true => wrong(Error::invalid(Reason::Required)),
+            false => (None, Vec::new()),
+        };
+    }
+    let asks = Asks {
+        fields: asked.fields.clone(),
+        ..Asks::default()
+    };
+    let known: Vec<_> = asked.fields.iter().map(|one| one.key.clone()).collect();
+    let (mut all, mut wrong) = (Vec::with_capacity(lines.len()), Vec::new());
+    for (at, line) in lines.iter().enumerate() {
+        let within = format!("{}[{at}]", asked.key);
+        let Some(line) = line.as_object() else {
+            let error = Error::invalid(crm_schemas::Reason::GroupExpected);
+            let field = within;
+            wrong.push(Wrong { field, error });
+            continue;
+        };
+        let (kept, more) = checked(&asks, norms, line);
+        let unknown = line.keys().filter(|key| !known.contains(key));
+        let unknown = unknown.map(|key| Wrong {
+            field: key.clone(),
+            error: reason::unknown_parameter(&known),
+        });
+        wrong.extend(more.into_iter().chain(unknown).map(|one| Wrong {
+            field: format!("{within}.{}", one.field),
+            ..one
+        }));
+        all.push(Value::Object(kept));
+    }
+    (Some(Value::Array(all)), wrong)
+}
+
+/// The column for what a line says. When several have this name, it is the one that suits the
+/// other settings of the line best.
+fn column_for<'a>(
+    columns: &'a [parameters::Parameter],
+    name: &str,
+    line: &Map<String, Value>,
+) -> Option<&'a parameters::Parameter> {
+    let said = |when: &&parameters::When| {
+        let value = line.get(when.key).and_then(Value::as_str);
+        value.is_some_and(|value| when.values.contains(&value))
+    };
+    let all = columns.iter().filter(|one| one.key == name);
+    // The first one of those that suit as well.
+    all.rev()
+        .max_by_key(|one| one.when.iter().filter(said).count())
+}
+
 /// What each line was given, with everything wrong in them. What is emptied stays there as
-/// null: it is not the same as what is left out.
-fn checked_lines(asked: &parameters::Parameter, given: Option<&Value>) -> (Value, Vec<Wrong>) {
+/// null: it is not the same as what is left out. `start`: the lines that are there.
+fn checked_lines(
+    asked: &parameters::Parameter,
+    start: Option<&Value>,
+    given: Option<&Value>,
+) -> (Value, Vec<Wrong>) {
     let given = given.cloned().unwrap_or_default();
     // Only that they are lines: what is in them is told all at once below.
     let given = Map::from_iter([(asked.key.clone(), given)]);
@@ -256,22 +346,36 @@ fn checked_lines(asked: &parameters::Parameter, given: Option<&Value>) -> (Value
         Some(Value::Array(lines)) => lines,
         _ => Vec::new(),
     };
-    let fields: Vec<_> = asked.columns.iter().map(field_of).collect();
-    let known: Vec<_> = fields.iter().map(|field| field.key.clone()).collect();
+    let mut known: Vec<String> = Vec::new();
+    for column in &asked.columns {
+        if !known.contains(&column.key) {
+            known.push(column.key.clone());
+        }
+    }
+    let there = |line: &Map<String, Value>| {
+        let key = line.get("key").filter(|key| !key.is_null())?;
+        let mut start = start?.as_array()?.iter();
+        start.find(|one| one["key"] == *key)?.as_object().cloned()
+    };
     let mut wrong = Vec::new();
     let mut all = Vec::with_capacity(lines.len());
     for (at, line) in lines.iter().enumerate() {
         let mut kept = Map::new();
-        for (key, value) in line.as_object().into_iter().flatten() {
+        let Some(line) = line.as_object() else {
+            continue;
+        };
+        let mut now = there(line).unwrap_or_default();
+        now.extend(line.clone());
+        for (key, value) in line {
             let at = format!("{}[{at}]", asked.key);
-            let Some(field) = fields.iter().find(|field| field.key == *key) else {
+            let Some(column) = column_for(&asked.columns, key, &now) else {
                 wrong.push(Wrong {
                     field: format!("{at}.{key}"),
                     error: reason::unknown_parameter(&known),
                 });
                 continue;
             };
-            match check(field, &[], value.clone()) {
+            match check(&field_of(column), &[], value.clone()) {
                 Ok(value) => {
                     kept.insert(key.clone(), value);
                 }
@@ -291,6 +395,8 @@ fn field_of(one: &parameters::Parameter) -> Field {
         ParameterKind::Text | ParameterKind::LongText => fields::Kind::Text,
         ParameterKind::Check | ParameterKind::YesNo => fields::Kind::Boolean,
         ParameterKind::Choice => fields::Kind::Choice,
+        ParameterKind::Number => fields::Kind::Number,
+        ParameterKind::Date => fields::Kind::Date,
         ParameterKind::Lines => fields::Kind::Group,
     };
     let choices = one.choices.iter().map(|choice| fields::Choice {
@@ -305,7 +411,9 @@ fn field_of(one: &parameters::Parameter) -> Field {
     }
 }
 
-fn told(words: &Words, deed: &Deed, form: &Form) -> Action {
+async fn told(tx: &mut TenantTx, teller: &mut Teller, deed: &Deed, form: &Form) -> Result<Action> {
+    let fields = telling::parameters(tx, teller, None, &form.fields, &form.start).await?;
+    let words = &teller.words;
     let groups = form.groups.iter();
     let groups: HashMap<&str, String> = groups
         .map(|group| (group.key, group.names.get(words.language).to_owned()))
@@ -314,12 +422,12 @@ fn told(words: &Words, deed: &Deed, form: &Form) -> Action {
         let value = form.start.get(&one.key).cloned().unwrap_or_default();
         parameter(words, one, groups.get(one.group).cloned(), value)
     });
-    Action {
+    Ok(Action {
         summary: summary(words, deed),
-        parameters: parameters.collect(),
+        parameters: parameters.chain(fields).collect(),
         confirmation: None,
         request: Request::new(form.version.clone()).text(),
-    }
+    })
 }
 
 fn parameter(
@@ -343,6 +451,8 @@ fn parameter(
             ParameterKind::Text | ParameterKind::LongText => FieldType::Text,
             ParameterKind::Check | ParameterKind::YesNo => FieldType::Boolean,
             ParameterKind::Choice => FieldType::Choice,
+            ParameterKind::Number => FieldType::Number,
+            ParameterKind::Date => FieldType::Date,
             ParameterKind::Lines => FieldType::Group,
         },
         multiple: is_lines(one),

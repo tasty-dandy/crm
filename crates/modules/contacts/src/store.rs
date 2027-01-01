@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::records::{self, Values};
 use crm_kernel::text::optional;
 use crm_kernel::{
-    Context, Error, Reason as Common, Result, TenantTx, check_in_charge, events, history,
+    Context, Error, Reason as Common, Result, TenantTx, acts, check_in_charge, events, history,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crm_schemas::Specializations;
 
+use crate::anonymising::CONTACT;
 use crate::model::{
     Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, LinkUpdate,
     NewContact,
@@ -22,6 +23,9 @@ use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, Reason, TABLE, objects};
 /// Columns of a [`Contact`]. Never `*`: tenants add columns to the table.
 const COLUMNS: &str = "id, first_name, last_name, assigned_user_id, version, created_at,
     updated_at, archived_at, anonymised_at";
+
+/// The linked table of the accounts of a contact, for [`acts`].
+const LINKS_FIELD: &str = "accounts";
 
 /// Type of the other object given with some events.
 const ACCOUNT: &str = "account";
@@ -246,6 +250,7 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
             .await
             .map_err(|error| error.within("account"))?;
     }
+    acts::check_new(tx, CONTACT, id).await?;
     events::record_about(tx, objects::CONTACT_CREATED, id, &related).await?;
     Ok(ExtendedContact { contact, extended })
 }
@@ -275,6 +280,9 @@ pub async fn update(
             extended,
         });
     }
+    let (had, has) = ((&before, &current), (&input, &extended));
+    let parts = specializations.changed();
+    acts::check_fields(tx, CONTACT, id, had, has, &parts).await?;
     // The version is checked again: someone else may have saved meanwhile.
     let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE contacts.contacts
@@ -324,6 +332,11 @@ pub async fn write(tx: &mut TenantTx, id: Option<Uuid>, values: &Values) -> Resu
 
 /// Archives or restores a contact. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Contact> {
+    let before = get(tx, id).await?;
+    if before.archived_at.is_some() == archived {
+        return Ok(before);
+    }
+    acts::check_archiving(tx, CONTACT, id, archived).await?;
     let owners = tx.owners_seen(READ);
     let changed: Option<Contact> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE contacts.contacts
@@ -396,6 +409,7 @@ pub async fn has_contacts(tx: &mut TenantTx, account_id: Uuid) -> Result<bool> {
 /// Links a contact to one more account.
 pub async fn link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
     get(tx, id).await?;
+    acts::check_rows(tx, CONTACT, id, LINKS_FIELD).await?;
     let account = (ACCOUNT, input.account_id);
     insert_link(tx, id, input).await?;
     events::record_about(tx, objects::ACCOUNT_ADDED, id, &[account]).await
@@ -458,6 +472,7 @@ pub async fn update_link(
     if before == job_title && extended == current {
         return Ok(());
     }
+    acts::check_rows(tx, CONTACT, id, LINKS_FIELD).await?;
     sqlx::query("UPDATE contacts.links SET job_title = $2 WHERE id = $1")
         .bind(link_id)
         .bind(job_title)
@@ -471,6 +486,7 @@ pub async fn update_link(
 
 pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()> {
     check_link(tx, id, account_id).await?;
+    acts::check_rows(tx, CONTACT, id, LINKS_FIELD).await?;
     let removed =
         sqlx::query("DELETE FROM contacts.links WHERE contact_id = $1 AND account_id = $2")
             .bind(id)

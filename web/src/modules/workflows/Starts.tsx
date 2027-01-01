@@ -110,7 +110,7 @@ export function Starts({
             )}
             <Labeled label={texts.condition} error={problem(`${at}.guard`)}>
               {(attributes) => (
-                <div className="workflow-guard">
+                <div className="guard-field">
                   <GuardChoice
                     control={{ ...attributes, "aria-labelledby": title }}
                     value={guard ?? undefined}

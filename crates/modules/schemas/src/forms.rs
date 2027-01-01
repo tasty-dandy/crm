@@ -186,7 +186,7 @@ fn fields_of(
     own.chain(properties(records, definition)).collect()
 }
 
-fn properties(
+pub(crate) fn properties(
     records: &[RecordType],
     definition: Option<&Definition>,
 ) -> impl Iterator<Item = Field> {

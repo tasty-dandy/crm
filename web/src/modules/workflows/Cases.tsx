@@ -52,7 +52,7 @@ export function Cases({
           <legend id={`${title}-${rank}`}>{texts.caseNumber(rank + 1)}</legend>
           <Labeled label={texts.if} error={problem(`.cases[${rank}].guard`)}>
             {(attributes) => (
-              <div className="workflow-guard">
+              <div className="guard-field">
                 <GuardChoice
                   control={{ ...attributes, "aria-labelledby": `${title}-${rank}` }}
                   value={guard || undefined}

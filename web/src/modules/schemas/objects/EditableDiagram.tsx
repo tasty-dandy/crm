@@ -1,12 +1,14 @@
 /** The diagram of an object, where fields are added and named in their place. */
 import { useCallback, useMemo } from "react";
 import { useNavigate } from "react-router";
+import type { Action } from "../../../api/types/Action.ts";
 import type { Field } from "../../../api/types/Field.ts";
 import type { FieldInput } from "../../../api/types/FieldInput.ts";
 import type { FieldUpdate } from "../../../api/types/FieldUpdate.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { Language } from "../../../api/types/Language.ts";
 import type { LinkedTableUpdate } from "../../../api/types/LinkedTableUpdate.ts";
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { NameToTranslate } from "../../../api/types/NameToTranslate.ts";
 import type { OwnObjectUpdate } from "../../../api/types/OwnObjectUpdate.ts";
 import type { ProposedName } from "../../../api/types/ProposedName.ts";
@@ -25,14 +27,12 @@ import { ErrorNote } from "../../../ui/controls.tsx";
 import { keyFor, ownTableName } from "../keys.ts";
 import { useLinkedTables, useOwnObjects, useSchemaChange } from "../queries.ts";
 import { newDraft } from "./FieldGrid.tsx";
-import { useElsewhere } from "./ListGrid.tsx";
 import { useDiagramMenu } from "./diagramMenu.ts";
-import { useFieldLock } from "./Grid.tsx";
-import { addedFields, isElsewhere, schemaOf, tableOf } from "./model.ts";
-import { useModuleLock } from "./ModuleGrid.tsx";
+import { addedFields, schemaOf, tableOf } from "./model.ts";
 import { namesToSend } from "./naming.ts";
 import { pathTo, type Place } from "./place.ts";
 import { pluralOf } from "./plurals.ts";
+import { useModuleActions } from "./queries.ts";
 import { type Arrival, useObject } from "./scope.ts";
 
 /** A name that the tenant gave, and how it is changed. */
@@ -42,6 +42,12 @@ interface Given {
   save: (labels: Labels, name: string) => Promise<unknown>;
 }
 
+type Told = Action<ModuleAction>;
+
+/** One that can be done now. */
+const possible = (told: Told[] | undefined, action: ModuleAction) =>
+  told?.find(({ key, off }) => key === action && !off);
+
 const lineOf = (table: string, field = "") => `${table} ${field}`;
 
 /** In the language of reference, which is the one of the names here. */
@@ -49,31 +55,29 @@ export function EditableDiagram({
   tables,
   ...props
 }: Omit<DiagramProps, "menuOf" | "onAdd" | "onRename">) {
-  const { tenant, path, api } = useTenant();
+  const { tenant, path, api, perform } = useTenant();
   const { scope } = useObject();
   const navigate = useNavigate();
   const objects = useOwnObjects().data;
   const linked = useLinkedTables().data;
-  const fieldsLocked = Boolean(useFieldLock());
-  const listsLocked = Boolean(useElsewhere()) || fieldsLocked;
-  const moduleLocked = useModuleLock() !== null;
+  const actions = useModuleActions(scope.main.block).data;
   const [reference, ...others] = languagesOf(tenant);
 
   const given = useMemo(() => {
     const all = new Map<string, Given>();
     for (const table of scope.tables) {
-      if (isElsewhere(scope, table)) continue;
+      const update = possible(actions?.tables[table.key], "update");
       const list = scope.ownLists.find(({ key }) => key === table.key);
       const object = objects?.find((one) => ownTableName(one) === table.key);
       const link = linked?.find((one) => one.table === table.key);
-      if (list && !listsLocked) {
+      if (list && update) {
         all.set(lineOf(table.key), {
           labels: list.labels,
           label: t.common.name,
-          save: (labels) => api("PUT", `/schemas/lists/${list.key}`, { labels }),
+          save: (labels) => perform(update, "PUT", `/schemas/lists/${list.key}`, { labels }),
         });
       }
-      if (object && !moduleLocked) {
+      if (object && update) {
         all.set(lineOf(table.key), {
           labels: object.labels,
           label: t.objects.singularName,
@@ -82,23 +86,24 @@ export function EditableDiagram({
             const plural = pluralOf(name, reference) || name;
             const plurals = { ...object.plurals, [reference]: plural };
             const input: OwnObjectUpdate = { labels, plurals };
-            return api("PUT", `/schemas/modules/${object.module}/objects/${object.key}`, input);
+            return perform(update, "PUT", `/schemas/modules/${object.module}/objects/${object.key}`, input);
           },
         });
       }
-      if (link && !moduleLocked) {
+      if (link && update) {
         all.set(lineOf(table.key), {
           labels: link.labels,
           label: t.common.name,
           save(labels) {
             const { module, object, key, guard } = link;
             const input: LinkedTableUpdate = { labels, guard };
-            return api("PUT", `/schemas/modules/${module}/linked_tables/${object}/${key}`, input);
+            return perform(update, "PUT", `/schemas/modules/${module}/linked_tables/${object}/${key}`, input);
           },
         });
       }
-      if (fieldsLocked) continue;
       for (const field of addedFields(scope, table)) {
+        const change = possible(actions?.fields[field.id], "update");
+        if (!change) continue;
         all.set(lineOf(table.key, field.id), {
           labels: field.labels,
           label: t.common.name,
@@ -115,13 +120,13 @@ export function EditableDiagram({
               search_guard,
               position: field.position,
             };
-            return api("PUT", `/schemas/${field.schema_id}/fields/${field.id}`, input);
+            return perform(change, "PUT", `/schemas/${field.schema_id}/fields/${field.id}`, input);
           },
         });
       }
     }
     return all;
-  }, [scope, objects, linked, listsLocked, moduleLocked, fieldsLocked, reference, api]);
+  }, [scope, objects, linked, actions, reference, perform]);
 
   const shown = useMemo(
     () =>
@@ -132,7 +137,7 @@ export function EditableDiagram({
           const name = found && (found.labels[reference] ?? named(found.labels));
           return found && { renaming: { name: name!, label: found.label } };
         };
-        const adds = table?.target && !isElsewhere(scope, table) && !fieldsLocked;
+        const adds = table?.target && possible(actions?.tables[one.key], "add_field");
         return {
           ...one,
           ...renaming(),
@@ -140,7 +145,7 @@ export function EditableDiagram({
           fields: one.fields.map((field) => ({ ...field, ...renaming(field.key) })),
         };
       }),
-    [tables, scope, given, fieldsLocked, reference],
+    [tables, scope, given, actions, reference],
   );
 
   const rename = useSchemaChange(({ one, name }: { one: Given; name: string }) =>
@@ -165,6 +170,7 @@ export function EditableDiagram({
     const labels = await translated(name);
     // The key comes from it: whoever adds the field gives it, in the grid.
     if (!labels.en) return { table: key, labels, field: null };
+    const adding = possible(actions?.tables[key], "add_field")!;
     const schema = schemaOf(scope, table);
     const input: FieldInput = {
       key: keyFor(labels.en, schema?.fields.map((field) => field.key) ?? []),
@@ -175,8 +181,8 @@ export function EditableDiagram({
       nested_schema_id: null,
       position: null,
     };
-    const id = schema?.id ?? (await api<Schema>("PUT", `/schemas/tables/${table.target}`)).id;
-    const field = await api<Field>("POST", `/schemas/${id}/fields`, input);
+    const id = schema?.id ?? (await perform<Schema>(adding, "PUT", `/schemas/tables/${table.target}`)).id;
+    const field = await perform<Field>(adding, "POST", `/schemas/${id}/fields`, input);
     return { table: key, labels, field };
   });
 

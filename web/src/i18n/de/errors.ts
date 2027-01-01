@@ -34,6 +34,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "Eigenschaften der Datensätze anpassen",
   "schemas.create_modules": "Module anlegen",
   "guards.write": "Guards anlegen und ändern",
+  "feed.read": "die Daten für Berichte lesen",
   "views.export": "in eine Tabellenkalkulation exportieren",
   "imports.run": "eine Excel- oder CSV-Datei importieren",
   "relations.write": "Beziehungstypen hinzufügen und ändern",
@@ -57,6 +58,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "Diese Rolle kann in einer Testumgebung auch ein Änderungspaket öffnen und schließen. In die Produktion übernimmt es weiterhin der Administrator.",
+  "feed.read":
+    "Die Person kann einem Programm wie Excel einen Schlüssel geben, der liest, was ein Administrator freigegeben hat, unter den Datensätzen, die sie selbst sieht.",
   "views.export":
     "Damit lässt sich in einer Excel-Datei mitnehmen, was Listen und Tabellen zeigen. Für eine Datei gilt keine Berechtigung mehr.",
   "imports.run":
@@ -153,6 +156,16 @@ export const reasons: ReasonTexts = {
   last_access_profile: "Das ist Ihr letztes Zugriffsprofil, und Verbindungen verwenden es. Erstellen Sie ein anderes, oder trennen Sie diese zuerst.",
   unknown_access_profile: "Dieses Zugriffsprofil gibt es nicht mehr. Wählen Sie ein anderes.",
   last_day_over: "Wählen Sie heute oder einen späteren Tag.",
+  reports_for_a_year: ({ latest }) => `Ein Schlüssel, der die Daten für Berichte liest, gilt höchstens ein Jahr: Wählen Sie ein Ende spätestens am ${calendarDate(latest)}.`,
+  reports_need_key: "Diese Daten werden nur mit einem API-Schlüssel gelesen.",
+  unknown_exposed_object: "Dieses Objekt gibt es nicht, oder es kann nicht freigegeben werden.",
+  unknown_exposed_column: ({ name }) => `Die Spalte „${name}“ gibt es nicht mehr. Laden Sie die Seite neu.`,
+  view_key_format: "Verwenden Sie Kleinbuchstaben ohne Akzente, Ziffern und „_“, beginnend mit einem Buchstaben.",
+  view_key_taken: ({ key }) => `Der technische Name „${key}“ wird schon von einem Objekt oder einer anderen Ansicht verwendet.`,
+  report_view_exists: ({ name }) => `Eine andere Ansicht heißt schon „${name}“.`,
+  view_guard_about_me:
+    "Dieser Guard enthält „bin ich“: Was ausgegeben wird, hinge vom Eigentümer des Schlüssels ab. Wählen Sie einen anderen.",
+  view_guard_missing: ({ name }) => `Die Ansicht „${named(name)}“ verwendet einen Guard, der nicht da ist.`,
   invalid_agent_request: "Diese Anfrage ist ungültig. Es wurde nichts zugelassen. Beginnen Sie in der Anwendung von vorn.",
   key_in_address: "Ein Schlüssel gehört nie in eine Adresse: Senden Sie ihn im Header Authorization. Trennen Sie diesen, und erstellen Sie einen neuen.",
   for_screens: () => "Diese Adresse ist nur für die Bildschirme des CRM. Eine Anwendung ruft die auf, die mit /api/v1 beginnen.",
@@ -646,6 +659,12 @@ export const reasons: ReasonTexts = {
   exit_returns: "Das führt endlos wieder zurück. Wählen Sie ein Kästchen, das nicht zurückführt.",
   box_done_after: ({ rank }) => `Dieser Wert kommt aus Kästchen ${rank}, das immer nach diesem ausgeführt wird.`,
 
+  // Each rule tells it in the words of the company.
+  refused_by_rules: ({ rules }) => rules.map(({ message }) => named(message)).join(" "),
+  refusal_rule_exists: ({ name }) => `Eine Regel heißt schon „${name}“. Wählen Sie einen anderen Namen.`,
+  unknown_refused_action: "Diese Art von Eintrag hat diese Aktion nicht oder nicht mehr.",
+  unknown_refused_field: "Diese Art von Eintrag hat dieses Feld nicht oder nicht mehr.",
+  refusal_guard_missing: ({ name }) => `Die Regel „${named(name)}“ nutzt einen Guard, den es nicht gibt.`,
   relation_type_exists: ({ name }) => `Dieses Modul hat zwischen diesen Objekten schon einen Beziehungstyp „${name}“.`,
   relation_type_used: "Einträge sind oder waren mit diesem Typ verbunden. Archivieren Sie ihn stattdessen.",
   relation_objects_fixed: "Einträge sind oder waren mit diesem Typ verbunden: Seine Objekte ändern sich nicht mehr.",

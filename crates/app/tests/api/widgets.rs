@@ -322,8 +322,9 @@ async fn a_screen_that_nobody_arranged_stays_as_it_was(pool: PgPool) {
     // As it was at some time, without what cannot tell.
     let path = format!("{ACCOUNT}/page?record={}&past=true", id(&quai));
     let past = client.ok("GET", &path, Value::Null).await;
-    let first = &past["sections"][0]["content"][0]["key"];
-    assert_eq!(first, "accounts.properties");
+    let first = past["sections"][0]["content"].as_array().unwrap().iter();
+    let first: Vec<_> = first.map(|one| one["key"].as_str().unwrap()).collect();
+    assert_eq!(first[..2], ["relations.account", "accounts.properties"]);
 
     // What nobody placed is at the end.
     let supplied = json!([{ "type": "supplied", "key": "accounts.history" }]);

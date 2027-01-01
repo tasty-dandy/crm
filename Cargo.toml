@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/kernel", "crates/scripts", "crates/openapi", "crates/app", "crates/modules/*"]
+members = ["crates/kernel", "crates/scripts", "crates/openapi", "crates/odata-params", "crates/app", "crates/modules/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,7 @@ crm-contacts = { path = "crates/modules/contacts" }
 crm-filling = { path = "crates/modules/filling" }
 crm-guards = { path = "crates/modules/guards" }
 crm-presets = { path = "crates/modules/presets" }
+crm-feed = { path = "crates/modules/feed" }
 crm-imports = { path = "crates/modules/imports" }
 crm-linked = { path = "crates/modules/linked" }
 crm-records = { path = "crates/modules/records" }
@@ -28,13 +29,16 @@ crm-transactions = { path = "crates/modules/transactions" }
 crm-views = { path = "crates/modules/views" }
 crm-webhooks = { path = "crates/modules/webhooks" }
 crm-widgets = { path = "crates/modules/widgets" }
+crm-refusals = { path = "crates/modules/refusals" }
 crm-relations = { path = "crates/modules/relations" }
 crm-workflows = { path = "crates/modules/workflows" }
+odata-params = { path = "crates/odata-params" }
 anyhow = "1"
 argon2 = "0.6"
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
 chacha20poly1305 = "0.11"
+bigdecimal = "0.4"
 calendarium = { version = "0.6", default-features = false }
 calamine = { version = "0.41", features = ["chrono"] }
 chrono = { version = "0.4", features = ["serde"] }
@@ -57,6 +61,7 @@ oxc_parser = "0.139"
 oxc_semantic = "0.139"
 oxc_span = "0.139"
 oxc_transformer = "0.139"
+peg = "0.8"
 percent-encoding = "2"
 rand = "0.10"
 regex = "1"

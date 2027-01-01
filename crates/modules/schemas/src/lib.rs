@@ -23,6 +23,8 @@ mod definition;
 mod duplicate_routes;
 mod duplicates;
 mod elements;
+mod field_building;
+mod field_lines;
 pub mod formats;
 mod forms;
 mod keys;
@@ -44,14 +46,17 @@ mod personal;
 mod reach;
 mod reason;
 mod reference;
+mod reference_building;
 mod reference_routes;
 mod routes;
 mod rows;
 mod rules;
 mod specializations;
 mod store;
+mod stored;
 mod structure;
 mod table;
+mod table_building;
 mod values;
 mod views;
 mod wholes;
@@ -74,7 +79,11 @@ use crm_kernel::{
 };
 use uuid::Uuid;
 
-pub use asked::{GENERAL, groups as asked_groups, names as asked_names, texts as asked_texts};
+pub use asked::{
+    ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
+    texts as asked_texts,
+};
+pub use building::{deed_of as module_deed, labels_told, texts as given_texts};
 pub use business::{
     BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, depart, event_in,
     event_with_fields, events_in, key_of, listening_to, send, send_as,
@@ -88,6 +97,7 @@ pub use forms::{
     new_record, property_key, record_fields, record_values, row_fields, schema_fields,
     specialization_key, usual,
 };
+pub use keys::of_object as object_key;
 pub use linked::{
     Kind as LinkedKind, OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to,
     linked_to,
@@ -97,17 +107,19 @@ pub use links::{
     names as record_names, seen_of as records_seen,
 };
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
+pub use menus::{ModuleAction, Told as ToldAction};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
     MODULES, Module as OwnModule, begin as begin_module, check_exists as check_module,
-    every as every_module, lock as module_lock, names as module_names, needs_in, needs_of,
+    enter as enter_module, every as every_module, lock as module_lock, names as module_names,
+    needs_in, needs_of,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
 pub use own::{
     MAX_LENGTH as MAX_OBJECT_KEY, Own, add_text, all as own_objects, in_all_languages, lasting,
     module_of, rows_in_modules, tables,
 };
-pub use personal::Personal;
+pub use personal::{NAMES as PERSONAL_NAMES, Personal};
 pub use reach::{BASE, block_of, link, told as rows_told};
 pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
@@ -118,6 +130,7 @@ pub use specializations::{
     read_at as specializations_at,
 };
 pub use store::{fields_by_target, lock_structure, off_rule};
+pub use stored::{Stored, StoredFields, StoredIn};
 pub use table::{Inner, Table};
 pub use values::{definition_of, validate, values_of};
 pub use views::{columns, named_values, property_name, tracked};

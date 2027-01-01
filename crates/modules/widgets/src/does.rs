@@ -16,14 +16,14 @@ use crate::component::Component;
 use crate::data::Data;
 use crate::model::{Layout, LayoutInput};
 use crate::page::{ItemView, SectionView, WidgetView};
-use crate::{Reason, button, forms, layout, model, page, routes};
+use crate::{Reason, button, forms, layout, model, page, routes, store};
 
 /// Starts the key of a button, before its own on the screen.
 const BUTTON: &str = "button_";
 /// Starts that of what adds a record from a widget, before its own.
 const NEW: &str = "new_";
 const CUSTOMIZE: &str = "customize";
-const RESET: &str = "reset_layout";
+pub const RESET: &str = "reset_layout";
 
 const CUSTOMIZES: Names = Names::new(
     "Personnaliser la fiche",
@@ -39,7 +39,7 @@ const RESETS: Names = Names::new(
     "Zurück zur ursprünglichen Seite",
     "Tornare alla scheda iniziale",
 );
-const RESETS_ALL: Names = Names::new(
+pub const RESETS_ALL: Names = Names::new(
     "La fiche reprend tout de suite son rangement d'origine, pour toute l'entreprise. Aucun widget n'est supprimé.",
     "The page goes back to its original layout at once, for the whole company. No widget is deleted.",
     "La ficha recupera de inmediato su disposición original, para toda la empresa. No se elimina ningún widget.",
@@ -61,6 +61,20 @@ const WIDGETS: Names = Names::new(
     "Widgets zum Anlegen oder Ändern",
     "Widget da creare o modificare",
 );
+
+/// How the rules of the company name a press on this widget, wherever it is placed: see
+/// [`crm_kernel::acts`].
+pub fn act_of(widget: &str) -> String {
+    format!("{BUTTON}{widget}")
+}
+
+/// The buttons that can be pressed from a type of record.
+pub async fn acts(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {
+    let mut widgets = store::all(tx).await?;
+    widgets.retain(|widget| widget.object == object && widget.definition.button.is_some());
+    let told = widgets.into_iter();
+    Ok(told.map(|one| (act_of(&one.key), one.labels)).collect())
+}
 
 /// Whether the record lets it be pressed now is not in it. `widget`: its key on the screen.
 pub fn press(widget: &str, names: &Labels, pause: Option<&Common>) -> Deed {

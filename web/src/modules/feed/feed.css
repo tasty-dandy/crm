@@ -1,0 +1,52 @@
+/* What is exposed to reports. */
+.feed-module {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.feed-module legend {
+  padding: 0 0 8px;
+  font-weight: 600;
+}
+.feed-object {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.feed-columns {
+  display: grid;
+  gap: 8px 24px;
+  padding-left: 28px;
+}
+.feed-columns h3 {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+@media (min-width: 700px) {
+  .feed-columns {
+    grid-template-columns: 1fr 1fr;
+  }
+  .feed-columns h3 {
+    grid-column: 1 / -1;
+  }
+}
+.feed-open[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+.feed-columns.flush {
+  padding-left: 0;
+}
+fieldset.guard-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* What goes with an object wraps, rather than pushing its columns to the next line. */
+.feed-object > .row > :first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+}

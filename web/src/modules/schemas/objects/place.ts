@@ -11,6 +11,9 @@ export type Place =
   /** `rule`: the id of one that refuses duplicates. */
   | { kind: "rule"; table: string; rule: string }
   | { kind: "newRule"; table: string }
+  /** `refusal`: the id of a rule that refuses an action on the records of the object. */
+  | { kind: "refusal"; refusal: string }
+  | { kind: "newRefusal" }
   | { kind: "link"; link: string }
   /** `norm`: its key. It belongs to no table: any object can show it. */
   | { kind: "norm"; norm: string }
@@ -56,6 +59,8 @@ function partsOf(place: Place): string[] {
   if (place.kind === "link") return ["liaisons", place.link];
   if (place.kind === "norm") return ["normes", place.norm];
   if (place.kind === "newNorm") return ["nouvelle-norme"];
+  if (place.kind === "refusal") return ["refus", place.refusal];
+  if (place.kind === "newRefusal") return ["nouveau-refus"];
   if (place.kind === "newTable") return ["nouvelle-table"];
   if (place.kind === "newSpecialization") return ["nouvelle-specialisation"];
   if (place.kind === "newList") return ["nouvelle-liste"];
@@ -89,6 +94,8 @@ export function placeOf(rest: string, main: string): Place | null {
   if (what === "liaisons" && key && after.length === 0) return { kind: "link", link: key };
   if (what === "normes" && key && after.length === 0) return { kind: "norm", norm: key };
   if (what === "nouvelle-norme" && !key) return { kind: "newNorm" };
+  if (what === "refus" && key && after.length === 0) return { kind: "refusal", refusal: key };
+  if (what === "nouveau-refus" && !key) return { kind: "newRefusal" };
   if (what === "nouvelle-table" && !key) return { kind: "newTable" };
   if (what === "nouvelle-specialisation" && !key) return { kind: "newSpecialization" };
   if (what === "nouvelle-liste" && !key) return { kind: "newList" };

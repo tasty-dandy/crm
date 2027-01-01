@@ -29,6 +29,7 @@ mod operator;
 mod password;
 mod profiles;
 mod providers;
+mod reports;
 mod servers;
 mod setup;
 mod sight;
@@ -54,7 +55,9 @@ pub(crate) use connections::{Reading, note_reading, readings};
 pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;
 pub(crate) use members::routes as member_routes;
-pub use members::{ROLE, check_roles, give, is_active_member, roles_with};
+pub use members::{
+    ROLE, RoleName, check_roles, give, is_active_member, own_role, role_names, roles_with,
+};
 pub(crate) use moves::{bring_up, drop_spares, make_room, settle};
 pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
 pub use new_tenant::{NewTenant, finish_creations, keep_finishing_creations};
@@ -73,6 +76,7 @@ pub use operator::{
 pub use profiles::{Person, actor_name, check_profile, own_profile, person};
 pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
+pub use reports::{CalledAt, READ_FOR_REPORTS, Reader, check_reader, readers};
 pub(crate) use servers::{probe, sizes_by_server};
 pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;

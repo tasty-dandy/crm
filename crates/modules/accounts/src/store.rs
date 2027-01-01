@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use crm_kernel::records::{self, Values};
 use crm_kernel::{
-    Context, Error, Reason as Common, Result, TenantTx, check_in_charge, countries, events, history,
+    Context, Error, Reason as Common, Result, TenantTx, acts, check_in_charge, countries, events,
+    history,
 };
 use crm_schemas::Specializations;
 use crm_schemas::formats::{Kind, Written};
@@ -14,6 +15,10 @@ use crate::model::{
     Account, AccountInput, Address, AddressInput, ExtendedAccount, ExtendedAddress,
 };
 use crate::{ADDRESS_TYPES, ADDRESSES, INDUSTRIES, READ, Reason, Status, TABLE, objects};
+
+/// Type of record, and the linked table of its addresses, for [`acts`].
+const OBJECT: &str = "account";
+const ADDRESSES_FIELD: &str = "addresses";
 
 /// Columns of an [`Account`]. Never `*`: tenants add columns to the table.
 const COLUMNS: &str =
@@ -220,6 +225,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
     specializations.save(tx, id).await?;
+    acts::check_new(tx, OBJECT, id).await?;
     events::record(tx, objects::ACCOUNT_CREATED, id).await?;
     Ok(ExtendedAccount::new(account, extended))
 }
@@ -253,6 +259,9 @@ pub async fn update(
     if input.matches(&before) && extended == current && !specializations.change() {
         return Ok(ExtendedAccount::new(before, extended));
     }
+    let (had, has) = ((&before, &current), (&input, &extended));
+    let parts = specializations.changed();
+    acts::check_fields(tx, OBJECT, id, had, has, &parts).await?;
     // The version is checked again: someone else may have saved meanwhile.
     let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.accounts
@@ -312,6 +321,11 @@ pub async fn write(tx: &mut TenantTx, id: Option<Uuid>, values: &Values) -> Resu
 
 /// Archives or restores an account. Does nothing if already in that state.
 pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result<Account> {
+    let before = get(tx, id).await?;
+    if before.archived_at.is_some() == archived {
+        return Ok(before);
+    }
+    acts::check_archiving(tx, OBJECT, id, archived).await?;
     let owners = tx.owners_seen(READ);
     let changed: Option<Account> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.accounts
@@ -455,6 +469,7 @@ pub async fn add_address(
     let postal_code = formatted(Kind::PostalCode, code, Some(&input.country), None)?;
     let definition = ADDRESSES.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
     let id = Uuid::now_v7();
     if input.is_primary {
         make_way(tx, account_id, id).await?;
@@ -516,6 +531,7 @@ pub async fn update_address(
     let definition = ADDRESSES.definition(tx).await?;
     let current = ADDRESSES.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
     if input.is_primary {
         make_way(tx, account_id, id).await?;
     }
@@ -546,6 +562,7 @@ pub async fn update_address(
 
 pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Result<()> {
     get(tx, account_id).await?;
+    acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
     let removed = sqlx::query("DELETE FROM accounts.addresses WHERE id = $1 AND account_id = $2")
         .bind(id)
         .bind(account_id)

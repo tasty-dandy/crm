@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Parameter } from "../../../api/types/Parameter.ts";
-import { propertyOf } from "./parameters.ts";
+import { isAsked, propertyOf } from "./parameters.ts";
 
 const parameter = (changes: Partial<Parameter>): Parameter => ({
   key: "labels.fr",
@@ -12,6 +12,7 @@ const parameter = (changes: Partial<Parameter>): Parameter => ({
   help: null,
   detail: [],
   choices: [],
+  when: [],
   off: null,
   ...changes,
 });
@@ -30,10 +31,30 @@ test("a text to type", () => {
 });
 
 test("a choice", () => {
-  const choices = [{ value: "sales", names: { fr: "Ventes" } }];
+  const help = { fr: "Tout ce qui se vend." };
+  const choices = [
+    { value: "sales", names: { fr: "Ventes" }, group: null, help },
+    { value: "support", names: { fr: "Support" }, group: { fr: "Services" }, help: null },
+  ];
   const asked = parameter({ kind: "choice", choices });
-  const shown = { type: "choice", choices: [{ value: "sales", label: "Ventes" }] };
+  const shown = {
+    type: "choice",
+    choices: [
+      { value: "sales", label: "Ventes" },
+      { value: "support", label: "Support", group: "Services" },
+    ],
+  };
   expect(propertyOf(asked)).toMatchObject(shown);
+  // The one that is chosen tells what it is.
+  expect(propertyOf(asked, false, "sales")).toMatchObject({ help: help.fr });
+  expect(propertyOf(asked, false, "support")).not.toHaveProperty("help");
+  // It cannot be changed, and tells why.
+  const off = { reason: "type_in_use" };
+  expect(propertyOf({ ...asked, off }, false, "sales")).toMatchObject({
+    readOnly: true,
+    help: expect.stringContaining("Archivez ce champ"),
+  });
+  expect(propertyOf({ ...asked, off }, true)).not.toHaveProperty("help");
 });
 
 test("a box that cannot be ticked tells why", () => {
@@ -47,4 +68,17 @@ test("a box that cannot be ticked tells why", () => {
     disabled: true,
     help: expect.stringContaining("autre module"),
   });
+});
+
+test("a setting is asked when the others say so", () => {
+  const day = parameter({
+    when: [
+      { key: "type", values: ["date"] },
+      { key: "minimum.kind", values: ["fixed"] },
+    ],
+  });
+  expect(isAsked(day, { type: "date", "minimum.kind": "fixed" })).toBe(true);
+  expect(isAsked(day, { type: "date", "minimum.kind": "none" })).toBe(false);
+  expect(isAsked(day, {})).toBe(false);
+  expect(isAsked(parameter({}), {})).toBe(true);
 });

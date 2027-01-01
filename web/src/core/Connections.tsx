@@ -6,6 +6,7 @@ import type { NewKey as Made } from "../api/types/NewKey.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
+import { READ_FOR_REPORTS } from "../modules/feed/exposure.ts";
 import { CopyField } from "../ui/CopyField.tsx";
 import {
   Button,
@@ -19,10 +20,11 @@ import {
   TextInput,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
-import { calendarDate, moment } from "../ui/format.ts";
+import { calendarDate, list, moment } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { AGENTS_ADDRESS, API_ACCESS_PAGE, CONTRACT, isCuttable, type KeyEndChoice, lastDayOf, NEW_KEY_PAGE } from "./apiAccess.ts";
-import { useAccessProfiles, useConnections, useRefresh, useRefreshAccess } from "./queries.ts";
+import { useAccessProfiles, useConnections, useGrants, useRefresh, useRefreshAccess } from "./queries.ts";
+import { labelsOf, useRights } from "./roles.ts";
 import { usePlace } from "./site.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -204,6 +206,7 @@ export function NewKey() {
   const { api, can, path, tenant } = useTenant();
   const refresh = useRefreshAccess();
   const access = useAccessProfiles();
+  const rights = useRights(useGrants().data ?? []);
   const [name, setName] = useState("");
   const [profile, setProfile] = useState("");
   const [end, setEnd] = useState<KeyEndChoice>("year");
@@ -270,6 +273,12 @@ export function NewKey() {
     );
   }
   const chosen = profiles.find(({ id }) => id === profile) ?? profiles[0]!;
+  const forReports = chosen.permissions.includes(READ_FOR_REPORTS);
+  // The reports only have the records that the person sees.
+  const partly = labelsOf(
+    chosen.permissions.filter((one) => one in tenant.owners_seen),
+    rights,
+  );
   const lastDay = lastDayOf(end, date, tenant.timezone);
   const problems = {
     name: problemOf(create.error, "name"),
@@ -327,6 +336,14 @@ export function NewKey() {
             onChange={setDate}
             error={problems.end}
           />
+        )}
+        {forReports && (
+          <output className="banner info">
+            <div>
+              {t.feed.aYear}
+              {partly.length > 0 && <p>{t.feed.onlyYours(list(partly))}</p>}
+            </div>
+          </output>
         )}
         {!Object.values(problems).some(Boolean) && <ErrorNote error={create.error} />}
         <div className="row">

@@ -8,6 +8,7 @@ use crm_scripts::Runner;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::acts::Act;
 use crate::auth::{self, Calls, Oidc};
 use crate::building::{Built, Form, Site};
 use crate::conditions::{Asked, Condition};
@@ -197,6 +198,29 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<Option<Done>>> {
         let _ = (tx, place, key, values);
         Box::pin(async { Ok(None) })
+    }
+
+    /// Refuses what is about to be done to a record, whoever asks for it: see
+    /// [`crate::acts`].
+    fn check_act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        act: &'a Act<'a>,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, act);
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Key and name of what it lets people do to any record of this type, besides changing
+    /// it, archiving it and restoring it: its buttons. It tells each one to
+    /// [`crate::acts::check`].
+    fn acts<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Vec<(String, Labels)>>> {
+        let _ = (tx, object);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Keeps the others from changing what it has on a record, until the end of the

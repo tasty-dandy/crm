@@ -152,10 +152,13 @@ pub struct Done {
     /// Technical name of what was made or changed in the view `modules`. It never changes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// What became of what it contains, by technical name, when this was given too. Not there
+    /// What became of what it contains, by technical name or by key, when this was given too. Not there
     /// when the same `request` is given again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parts: Option<DoneParts>,
+    /// What to tell the person about it. Not there when the same `request` is given again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// It was just added, and these archived records have the same values, for a duplicate
     /// rule. The last one archived comes first. Not there if there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -188,6 +191,9 @@ pub struct Doing {
     pub values: Map<String, Value>,
     /// The one that the description told. It is needed to change a record.
     pub request: Option<String>,
+    /// Why the action is done in spite of a rule of the company that refuses it. Only once it
+    /// was refused, and for someone who may: the history keeps it with their name.
+    pub override_reason: Option<String>,
 }
 
 /// How to read a value.

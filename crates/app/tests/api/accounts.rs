@@ -221,12 +221,14 @@ async fn access_requires_a_live_token(pool: PgPool) {
                 "agenda",
                 "workflows",
                 "relations",
+                "refusals",
                 "records",
                 "linked",
                 "transactions",
                 "imports",
                 "accounts",
                 "contacts",
+                "feed",
                 "views"
             ])
         )

@@ -11,8 +11,9 @@ import { textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
 import type { Reason } from "../../i18n/words.ts";
 import { Button, Dialog, ErrorNote } from "../../ui/controls.tsx";
-import { dayAndYearOf, moment } from "../../ui/format.ts";
+import { dayAndYearOf, list, moment } from "../../ui/format.ts";
 import { MenuButton } from "../../ui/Menu.tsx";
+import { useCopies } from "../feed/queries.ts";
 import { actionOf, useRecordActions } from "../records/actions.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { CONTACTS } from "./kind.ts";
@@ -62,6 +63,7 @@ function Asking({
     refetchOnMount: "always",
     gcTime: 0,
   });
+  const copies = useCopies("contact");
   const anonymise = useRecordChange(
     CONTACTS,
     () => perform<void>(action, "POST", address),
@@ -92,19 +94,27 @@ function Asking({
           </div>
         </div>
       )}
+      {copies.data && copies.data.length > 0 && (
+        <div className="banner warm">
+          <span>
+            <strong>{t.feed.copies}</strong>{" "}
+            {t.feed.copiesHelp(copies.data.length, list(copies.data))}
+          </span>
+        </div>
+      )}
       <div className="banner grave">
         <span>
           <strong>{texts.final}</strong> {texts.finalHelp}
         </span>
       </div>
-      <ErrorNote error={coming.error ?? anonymise.error} />
+      <ErrorNote error={coming.error ?? copies.error ?? anonymise.error} />
       <div className="row">
         <Button onClick={onClose}>{t.common.cancel}</Button>
         <Button
           danger
           writes
           // Not before they can read what goes with it.
-          idle={!coming.data}
+          idle={!coming.data || !copies.data}
           busy={anonymise.isPending}
           onClick={() => anonymise.mutate()}
         >

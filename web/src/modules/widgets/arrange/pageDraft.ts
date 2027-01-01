@@ -1,4 +1,5 @@
 /** What is set about a page that the tenant made, besides what is on it. */
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { OwnPage } from "../../../api/types/OwnPage.ts";
 import { same } from "../definition.ts";
@@ -34,3 +35,7 @@ export const isPageChanged = (draft: PageDraft, page: OwnPage) =>
     { ...draft, roles: draft.roles.toSorted() },
     { ...pageDraftOf(page), roles: page.roles.toSorted() },
   );
+
+/** What can be done with it, as the server tells it. */
+export const actionOf = (page: OwnPage, key: ModuleAction) =>
+  page.actions.find((one) => one.key === key)!;

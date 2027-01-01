@@ -444,6 +444,51 @@ async fn a_trial_tells_all_and_saves_nothing_then_the_good_rows_enter(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
+async fn what_the_company_refuses_is_refused_to_a_file_too(pool: PgPool) {
+    let shop = Shop::open(&pool).await;
+    let claire = &shop.claire;
+    let red = json!({ "labels": { "fr": "Est rouge" }, "object": PRODUCT, "definition": {
+        "matching": "all", "conditions": [
+            { "type": "field", "field": "extended.color", "is": "is", "value": "red" }] } });
+    let red = claire.ok("POST", "/guards", red).await;
+    let red = red["key"].as_str().unwrap();
+    for (name, action) in [("ne change plus", "edit"), ("ne s'archive pas", "archive")] {
+        let rule = crate::refusals::rule(PRODUCT, name, action, red);
+        claire.ok("POST", "/refusals/rules", rule).await;
+    }
+    ended_batch(claire).await;
+    let import = json!({
+        "name": "Couleurs", "object": PRODUCT, "sheet": null, "on_existing": "update",
+        "version": null, "columns": [
+            column("Nom", "name", json!({})),
+            column("Référence", "extended.reference", json!({})),
+            column("Couleur", "extended.color", json!({})),
+        ],
+    });
+    let import = claire.ok("POST", IMPORTS, import).await;
+    for (reference, color) in [("CH-1", "red"), ("TA-1", "blue")] {
+        let product = json!({ "name": "Avant", "extended": {
+            "reference": reference, "color": color } });
+        claire.ok("POST", PRODUCTS, product).await;
+    }
+    let file = "Nom;Référence;Couleur\nChaise;CH-1;blue\nTable;TA-1;green\nLampe;LA-1;red";
+    for trial in [true, false] {
+        let run = shop.send(&import, trial, file.into()).await;
+        assert_eq!(counts(&run), [1, 1, 0, 1], "{run}");
+        let refused = [row(2, &["Non : ne change plus"])];
+        assert_eq!(shop.refused(&run).await, refused);
+        if !trial {
+            // The lamp is red: the company does not let it be archived either.
+            let undone = shop.undo(&run).await;
+            assert_eq!(
+                [&undone["archived"], &undone["restored"], &undone["kept"]],
+                [0, 1, 1]
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_empty_cell_leaves_the_value_unless_it_is_asked_otherwise(pool: PgPool) {
     let (shop, import) = Shop::ready(&pool).await;
     let claire = &shop.claire;

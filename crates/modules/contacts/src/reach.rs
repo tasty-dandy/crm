@@ -12,7 +12,9 @@ use crm_kernel::culture::Names;
 use crm_kernel::events::EventType;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::text::{normalized_email, required};
-use crm_kernel::{Context, Db, Error, Held, Removal, Result, SettingsState, TenantTx, events};
+use crm_kernel::{
+    Context, Db, Error, Held, Removal, Result, SettingsState, TenantTx, acts, events,
+};
 use crm_schemas::{Table, ValueList, value_events};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -20,6 +22,7 @@ use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::anonymising::CONTACT;
 use crate::{EMAIL_TABLE, PHONE_TABLE, READ, Reason, WRITE, objects, store};
 
 /// E-mails or phones. Both work the same way.
@@ -27,6 +30,8 @@ pub struct Channel {
     pub table: Table,
     /// One of them in the requests, in the deeds, and in several words with an `s`.
     pub name: &'static str,
+    /// Its linked table among those of a contact.
+    field: &'static str,
     /// Something was added to a contact, changed, removed from it.
     added: EventType,
     updated: EventType,
@@ -40,6 +45,7 @@ pub struct Channel {
 pub static EMAILS: Channel = Channel {
     table: EMAIL_TABLE,
     name: "email",
+    field: "emails",
     added: objects::EMAIL_ADDED,
     updated: objects::EMAIL_UPDATED,
     removed: objects::EMAIL_REMOVED,
@@ -82,6 +88,7 @@ pub static EMAILS: Channel = Channel {
 pub static PHONES: Channel = Channel {
     table: PHONE_TABLE,
     name: "phone",
+    field: "phones",
     added: objects::PHONE_ADDED,
     updated: objects::PHONE_UPDATED,
     removed: objects::PHONE_REMOVED,
@@ -298,6 +305,7 @@ impl Channel {
         input: ReachInput,
     ) -> Result<ExtendedReach> {
         store::lock(tx, contact_id).await?;
+        acts::check_rows(tx, CONTACT, contact_id, self.field).await?;
         let reach = self.insert(tx, contact_id, input).await?;
         events::record(tx, self.added, contact_id).await?;
         Ok(reach)
@@ -332,6 +340,7 @@ impl Channel {
             return Ok(ExtendedReach { reach, extended });
         }
         self.check_new(tx, contact_id, &value, Some(id)).await?;
+        acts::check_rows(tx, CONTACT, contact_id, self.field).await?;
         let reach = sqlx::query_as(AssertSqlSafe(format!(
             "UPDATE {} SET kind = $2, value = $3 WHERE id = $1 RETURNING id, kind, value",
             table.name
@@ -350,6 +359,7 @@ impl Channel {
 
     pub async fn remove(&self, tx: &mut TenantTx, (contact_id, id): (Uuid, Uuid)) -> Result<()> {
         store::lock(tx, contact_id).await?;
+        acts::check_rows(tx, CONTACT, contact_id, self.field).await?;
         let removed = sqlx::query(AssertSqlSafe(format!(
             "DELETE FROM {} WHERE id = $1 AND contact_id = $2",
             self.table.name
