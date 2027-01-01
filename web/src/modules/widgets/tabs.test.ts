@@ -5,6 +5,7 @@ import { openTab, withTab } from "./tabs.ts";
 
 const section = (key: string, tabs: TabView[], content: SectionView[] = []): SectionView => ({
   key,
+  labels: null,
   width: "full",
   arrangement: tabs.length ? "tabs" : "top",
   content: content.map((one) => ({ type: "section", ...one })),

@@ -516,6 +516,61 @@ async fn a_list_is_placed_on_a_page(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_list_shows_the_columns_that_people_choose(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy, recette) = ready(&db).await;
+    recette.ok("POST", SALES, new("follow_up", "Suivi")).await;
+    let deals = "/schemas/tables/m_sales.deal";
+    let deals = recette.ok("PUT", deals, Value::Null).await;
+    let fields = format!("/schemas/{}/fields", id(&deals));
+    let mut made = Vec::new();
+    for key in ["amount", "stage"] {
+        let field = json!({ "key": key, "labels": { "fr": key }, "type": "text",
+                            "multiple": false });
+        made.push(recette.ok("POST", &fields, field).await);
+    }
+    let with = |columns: &[&str]| {
+        let mut list = list(DEAL);
+        list[0]["content"][0]["columns"] = json!(columns);
+        json!({ "sections": list })
+    };
+    let refused = async |columns: &[&str], at: usize, reason: &str| {
+        let input = changed(&recette, with(columns)).await;
+        let answer = recette.send("PUT", FOLLOW_UP, input).await;
+        let field = format!("layout.sections[0].content[0].columns[{at}]");
+        assert_eq!(why(&answer), refusal(422, &field, reason));
+    };
+    refused(&["stage", "nothing"], 1, "unknown_information").await;
+    refused(&["record.name"], 0, "unknown_information").await;
+    refused(&["stage", "amount", "stage"], 2, "element_twice").await;
+
+    let shown = async |client: &Client| {
+        let path = format!("{SCREEN}/page");
+        let page = client.ok("GET", &path, Value::Null).await;
+        page["sections"][0]["content"][0]["columns"].clone()
+    };
+    save(&recette, json!({ "sections": list(DEAL) })).await;
+    assert_eq!(shown(&recette).await, Value::Null, "all of them");
+    save(&recette, with(&[])).await;
+    assert_eq!(shown(&recette).await, json!([]), "only the name");
+    let chosen = ["stage", "record.created_at"];
+    save(&recette, with(&chosen)).await;
+    assert_eq!(shown(&recette).await, json!(chosen));
+
+    // One that is shown stays. The other one can go.
+    let gone = |field: &Value| format!("{fields}/{}", id(field));
+    let answer = recette.send("DELETE", &gone(&made[1]), Value::Null).await;
+    assert_eq!(why(&answer).2, "setting_used");
+    recette.ok("DELETE", &gone(&made[0]), Value::Null).await;
+
+    // They go to production with the page.
+    close(&recette).await;
+    let base = copy["version"]["number"].as_i64().unwrap();
+    put(&norelia.client, &copy, base + 1).await;
+    assert_eq!(shown(&norelia.client).await, json!(chosen));
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_list_comes_back_with_its_object(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, copy, recette) = ready(&db).await;
@@ -671,6 +726,7 @@ async fn the_menu_has_one_more_level(pool: PgPool) {
 async fn kept(pool: &PgPool) -> SettingsState {
     let mut state = SettingsState::new();
     for table in [
+        "kernel.settings",
         "schemas.modules",
         "schemas.objects",
         "widgets.pages",
@@ -748,4 +804,54 @@ async fn a_page_that_was_a_list_has_it_now(pool: PgPool) {
     assert_eq!(shown("deals").await, DEAL);
     assert_eq!(shown("quotes").await, Value::Null, "its place waits for it");
     assert_eq!(now["widgets.layouts"].len(), 2);
+}
+
+/// The name of a section had no language. The tables and the versions that were kept
+/// become the same.
+#[sqlx::test(migrations = false)]
+async fn the_name_of_a_section_gets_the_language_of_the_tenant(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    recette.ok("POST", SALES, new("deals", "Affaires")).await;
+    let inside = inside(&pool, "Recette").await;
+    let change = async |sql: &'static str| {
+        let mut tx = inside.begin().await.unwrap();
+        for sql in [
+            "SELECT set_config('app.operation_id', gen_random_uuid()::text, true),
+                    set_config('app.actor', 'migration', true)",
+            sql,
+        ] {
+            sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    };
+    change(
+        r#"INSERT INTO widgets.layouts (id, screen, definition)
+           VALUES (gen_random_uuid(), 'm_sales:page:deals', '[
+               {"key": "outer", "name": "Ventes", "width": "full", "arrangement": "top",
+                "content": [
+                   {"type": "section", "key": "inner", "name": "En cours", "width": "half",
+                    "arrangement": "top",
+                    "content": [{"type": "list", "key": "list", "object": "m_sales:deal"}]}]},
+               {"key": "unnamed", "width": "full", "arrangement": "top"}]')"#,
+    )
+    .await;
+
+    let mut former = kept(&inside).await;
+    for _ in 0..2 {
+        change(include_str!(
+            "../../../modules/widgets/migrations/0006_section_names.sql"
+        ))
+        .await;
+    }
+    for module in crm_app::modules() {
+        module.upgrade_settings(&mut former);
+    }
+    let now = kept(&inside).await;
+    assert_eq!(former["widgets.layouts"], now["widgets.layouts"]);
+    let path = "/widgets/screens/m_sales:page:deals/page";
+    let page = recette.ok("GET", path, Value::Null).await;
+    let outer = &page["sections"][0];
+    assert_eq!(outer["labels"], json!({ "fr": "Ventes" }));
+    assert_eq!(outer["content"][0]["labels"], json!({ "fr": "En cours" }));
 }

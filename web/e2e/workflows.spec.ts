@@ -72,17 +72,20 @@ test("a workflow is set in its module, then changed under the records that follo
   await expect(typed(page, "Nom")).toHaveAttribute("aria-invalid", "true");
   await typed(page, "Nom").fill("Installation");
   await button(page, "Créer le workflow").click();
-  await expect(typed(page, "Clé")).toHaveAttribute("aria-invalid", "true");
-  await typed(page, "Clé").fill("Mise en route");
+  await expect(typed(page, "Nom en anglais")).toHaveAttribute("aria-invalid", "true");
   await typed(page, "Porte sur").selectOption("Compte");
   await typed(page, "Première étape").fill("À préparer");
-  await typed(page, "Sa clé").fill("ready");
   await starts.getByLabel("Évènement").selectOption({ label: "Création" });
   await starts.getByLabel("Si (facultatif)").selectOption("Client");
   await button(page, "Créer le workflow").click();
-  await says(page, "Clé : une lettre, puis des lettres sans accent, des chiffres ou des tirets bas.");
   expect(await claire<unknown[]>(copy.id, "GET", "/workflows")).toEqual([]);
-  await typed(page, "Clé").fill("installation");
+  // Nobody types a key: both come from the names in English.
+  await typed(page, "Nom en anglais").fill("Installation");
+  await button(page, "Créer le workflow").click();
+  await expect(typed(page, "Première étape en anglais")).toHaveAttribute("aria-invalid", "true");
+  await typed(page, "Première étape en anglais").fill("Ready");
+  await expect(gridOf(page)).toContainText("installation");
+  await expect(gridOf(page)).toContainText("ready");
   await button(page, "Créer le workflow").click();
   await says(page, "Le workflow est créé. Ajoutez ses autres étapes.");
   await expect(its(page).getByRole("link", { name: "Installation" })).toBeVisible();
@@ -92,11 +95,13 @@ test("a workflow is set in its module, then changed under the records that follo
   await page.getByRole("button", { name: "Ajouter une étape" }).click();
   await shows(page, "Nouvelle étape");
   await typed(page, "Nom").fill("Clôturé");
-  await typed(page, "Clé").fill("ready");
   await typed(page, "Bouton pour y aller").fill("Clôturer");
   await button(page, "Ajouter l'étape").click();
-  await says(page, "La clé « ready » est déjà celle d'une autre étape.");
-  await typed(page, "Clé").fill("closed");
+  await expect(typed(page, "Nom en anglais")).toHaveAttribute("aria-invalid", "true");
+  // Two steps never have the same key.
+  await typed(page, "Nom en anglais").fill("Ready");
+  await expect(gridOf(page)).toContainText("ready_2");
+  await typed(page, "Nom en anglais").fill("Closed");
   await button(page, "Ajouter l'étape").click();
   await shows(page, "Clôturé");
   await expect(steps(page)).toContainText("On clique sur « Clôturer »");
@@ -196,10 +201,10 @@ test("a workflow is set in its module, then changed under the records that follo
   // Another one listens to a field that goes from a value to another.
   await page.goto(`${recette}/objets/workflows/nouveau?module=sales`);
   await typed(page, "Nom").fill("Bienvenue", SLOW);
-  await typed(page, "Clé").fill("welcome");
+  await typed(page, "Nom en anglais").fill("Welcome");
   await typed(page, "Porte sur").selectOption("Compte");
   await typed(page, "Première étape").fill("À accueillir");
-  await typed(page, "Sa clé").fill("greet");
+  await typed(page, "Première étape en anglais").fill("Greet");
   await starts.getByLabel("Évènement").selectOption({ label: "Création" });
   await expect(starts.getByLabel("Quel champ change")).toHaveCount(0);
   await starts.getByLabel("Évènement").selectOption({ label: "Modification" });
@@ -216,7 +221,7 @@ test("a workflow is set in its module, then changed under the records that follo
   // The same between two steps.
   await page.getByRole("button", { name: "Ajouter une étape" }).click();
   await typed(page, "Nom").fill("Accueilli");
-  await typed(page, "Clé").fill("greeted");
+  await typed(page, "Nom en anglais").fill("Greeted");
   await typed(page, "Bouton pour y aller").fill("Accueillir");
   await button(page, "Ajouter l'étape").click();
   await steps(page).getByRole("button", { name: /Accueillir/ }).click();

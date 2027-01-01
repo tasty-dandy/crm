@@ -54,7 +54,7 @@ const arrange: Texts["arrange"] = {
   section: "Section",
   unnamed: "Unnamed section",
   name: "Name",
-  nameHelp: "The name is not shown on the page.",
+  nameHelp: "It is shown above the section. Without a name, nothing is shown.",
   arrangement: "Arrangement",
   content: "Content",
   arrangements: { left: "From the left", top: "From the top", tabs: "In tabs" },

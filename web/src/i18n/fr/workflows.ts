@@ -23,7 +23,6 @@ export default {
   inProgress: "Fiches en cours",
   onVersion: (version: number, count: string) => `${count} sur la version ${version}`,
   notSeen: "Vous ne voyez pas ces fiches",
-  keyHelp: "En anglais : minuscules sans accent, chiffres et « _ ». Ne change plus ensuite.",
 
   startsWhen: "Démarre quand",
   start: (when: string) => `Départ : ${when}`,
@@ -129,6 +128,7 @@ export default {
   multipleHelp: "Sinon, il ne redémarre qu'une fois fini.",
 
   firstStep: "Première étape",
+  firstStepEnglish: "Première étape en anglais",
   firstStepKey: "Sa clé",
   newStep: "Nouvelle étape",
   addStep: "Ajouter une étape",

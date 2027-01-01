@@ -523,7 +523,14 @@ async fn wait(
     let time = TimeDelta::from_std(time).ok();
     let due = time.and_then(|time| from.checked_add_signed(time));
     let due = due.ok_or_else(|| Error::Internal("no such date".to_owned()))?;
-    events::pause(tx, pending.passage_id, run.record_id, WAITING, due).await?;
+    events::pause(
+        tx,
+        pending.passage_id,
+        (&run.object, run.record_id),
+        WAITING,
+        due,
+    )
+    .await?;
     sqlx::query("UPDATE workflows.passages SET due_at = $2 WHERE id = $1")
         .bind(pending.passage_id)
         .bind(due)

@@ -538,7 +538,7 @@ function Editing({
                     <LinkButton to={path(trip?.back ?? origin ?? "objets")}>{t.common.cancel}</LinkButton>
                   )}
                   {widget && !trip && (
-                    <Button onClick={() => setQuestion({ type: "delete" })}>
+                    <Button danger onClick={() => setQuestion({ type: "delete" })}>
                       {t.common.delete}
                     </Button>
                   )}

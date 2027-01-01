@@ -35,6 +35,14 @@ export default {
   listOf: (records: string) => `La liste « ${records} »`,
   listHelp:
     "Les fiches s'y cherchent, se trient, se filtrent et se créent. Chacun n'y voit que celles auxquelles il a droit.",
+  /** What a list on a page shows of each record. */
+  columns: "Colonnes",
+  columnsHelp:
+    "« Nom » reste en premier : il ouvre la fiche. « Toutes » montre aussi les champs ajoutés plus tard. Ce choix ne vaut que pour cette page.",
+  whichColumns: "Montrer",
+  columnChoices: { all: "Toutes", chosen: "Un choix" },
+  afterName: "Après « Nom »",
+  addColumn: "Ajouter une colonne",
   titleHelp: "Un titre range d'autres pages sous lui, dans le menu. Il ne s'ouvre pas.",
   titleOf: (module: string) => `Titre du menu, module « ${module} »`,
   createdTitle: "Le titre est créé. Pour ranger une page dessous, ouvrez-la et choisissez « Placée sous ».",
@@ -79,7 +87,6 @@ export default {
   arrange: {
     leavingLoses: "Vos changements sur la page seront perdus.",
     changedBy: (name: string | null) => `${name ?? "Quelqu'un"} vient de changer cette page`,
-    nameHelp: "Le nom ne se voit pas sur la page.",
     directly: "Directement sur la page",
     emptySection: "Section vide : elle ne se voit pas sur la page.",
     emptyTab: "Onglet vide : il ne se voit pas sur la page.",

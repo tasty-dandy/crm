@@ -13,7 +13,7 @@ import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import type { Section } from "../../../api/types/Section.ts";
 import type { SectionWidth } from "../../../api/types/SectionWidth.ts";
 import type { SectionTab } from "../../../api/types/SectionTab.ts";
-import { t } from "../../../i18n/index.ts";
+import { languageOf, reference, t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { Icon } from "../../../ui/Icon.tsx";
 import { type Shown } from "../queries.ts";
@@ -77,7 +77,7 @@ const useDrag = () => useContext(Drag)!;
 export function nameOf(element: Element, { data }: Pick<Mode, "data">): string {
   switch (element.type) {
     case "section":
-      return element.section.name || t.arrange.unnamed;
+      return named(element.section.labels ?? {}) || t.arrange.unnamed;
     case "tab":
       return named(element.tab.labels) || t.arrange.tab;
     case "widget": {
@@ -325,8 +325,11 @@ const clicked = (key: string, select: Mode["select"]) => ({
 /** Its name, written in its place. */
 function NameInput({ section, onDone }: { section: Section; onDone: () => void }) {
   const { draft, setDraft } = useMode();
-  const { key, name = "" } = section;
-  const [text, setText] = useState(name ?? "");
+  const { key, labels = {} } = section;
+  // That of the company: the other languages are in the grid.
+  const language = languageOf(reference);
+  const name = labels[language] ?? "";
+  const [text, setText] = useState(name);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.select(), []);
   /** Leaving the field after Enter or Escape must not write it again. */
@@ -335,9 +338,9 @@ function NameInput({ section, onDone }: { section: Section; onDone: () => void }
     if (over.current) return;
     over.current = true;
     const next = text.trim();
-    if (kept && next !== (name ?? "")) {
+    if (kept && next !== name) {
       const sections = edit(draft.sections, key, (element) => {
-        if (element.type === "section") element.section.name = next;
+        if (element.type === "section") element.section.labels = { ...labels, [language]: next };
       });
       setDraft({ ...draft, sections });
     }
@@ -366,7 +369,7 @@ function NameInput({ section, onDone }: { section: Section; onDone: () => void }
 function SectionTools({ section }: { section: Section }) {
   const { draft, setDraft, select, addWidget } = useMode();
   const { key, width, arrangement } = section;
-  const name = section.name || t.arrange.unnamed;
+  const name = named(section.labels ?? {}) || t.arrange.unnamed;
   return (
     // What is pressed here is not the section itself.
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
@@ -409,7 +412,8 @@ function SectionTools({ section }: { section: Section }) {
 function SectionFrame({ section }: { section: Section }) {
   const { data, selected, select } = useMode();
   const [naming, setNaming] = useState(false);
-  const { key, arrangement, name, content = [] } = section;
+  const { key, arrangement, labels = {}, content = [] } = section;
+  const name = named(labels);
   const chosen = selected === key;
   return (
     <div className={`arrange-frame${chosen ? " selected" : ""}`} {...clicked(key, select)}>
@@ -609,7 +613,7 @@ function ListFrame({ list }: { list: Listing }) {
       </Handle>
       {known ? (
         <div className="arrange-list" inert>
-          <ListOnPage list={list} page={named(data.screen.names)} />
+          <ListOnPage list={list} page={named(data.screen.names)} arranged />
         </div>
       ) : (
         <section className="card stack">

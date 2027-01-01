@@ -410,7 +410,7 @@ function Deletion({
       )}
       <div className="row">
         <Button onClick={onClose}>{t.common.cancel}</Button>
-        <Button primary busy={remove.isPending} onClick={() => remove.mutate()}>
+        <Button danger primary busy={remove.isPending} onClick={() => remove.mutate()}>
           {texts.delete}
         </Button>
       </div>

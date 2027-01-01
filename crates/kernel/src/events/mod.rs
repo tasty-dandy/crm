@@ -12,6 +12,7 @@
 
 mod business;
 mod catalogue;
+mod coming;
 mod dispatch;
 mod failures;
 mod history;
@@ -32,6 +33,7 @@ pub use catalogue::{
     PropertyColumns, names,
 };
 pub(crate) use catalogue::{Links, link_of};
+pub use coming::{Coming, Told};
 pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;

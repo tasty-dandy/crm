@@ -45,7 +45,7 @@ pub use information::{
 pub use query::{Filter, Subject};
 pub use reason::Reason;
 pub use store::{
-    Conditions, check, check_all, check_among, filter, is_met, is_met_among, object_of,
+    Conditions, check, check_all, check_among, filter, is_met, is_met_among, names, object_of,
 };
 
 /// Kind of a guard among the settings that others use.

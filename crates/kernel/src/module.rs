@@ -11,7 +11,9 @@ use crate::auth::{self, Oidc};
 use crate::conditions::{Asked, Condition};
 use crate::db::Content;
 use crate::environments::Settings;
-use crate::events::{BoxFuture, CalledOut, Catalogue, Dispatcher, Due, Listener, ObjectType};
+use crate::events::{
+    BoxFuture, CalledOut, Catalogue, Coming, Dispatcher, Due, Listener, ObjectType, Told,
+};
 use crate::{
     Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
     Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery, countries,
@@ -226,6 +228,18 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<bool>> {
         let _ = (tx, due);
         Box::pin(async { Ok(false) })
+    }
+
+    /// Describes what it planned or paused, among all that will leave by itself, for those
+    /// who look at what comes. Says nothing of what is not its own, nor of what it will let
+    /// go by: nobody is shown these.
+    fn coming<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        planned: &'a [Coming],
+    ) -> BoxFuture<'a, crate::Result<Vec<Told>>> {
+        let _ = (tx, planned);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// What it can start under this full name: see [`crate::processes`].

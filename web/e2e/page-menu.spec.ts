@@ -56,6 +56,17 @@ test("the list of an object, a title of the menu, and a link from a page to anot
     labels: { fr: "Opportunité", en: "Deal" },
     plurals: { fr: "Opportunités", en: "Deals" },
   });
+  const deals = await inCopy<{ id: string }>("PUT", "/schemas/tables/m_sales.deal");
+  await inCopy("POST", `/schemas/${deals.id}/fields`, {
+    key: "stage",
+    labels: { fr: "Étape", en: "Stage" },
+    type: "text",
+    multiple: false,
+  });
+  // Without any record, the list has no columns to show. A copy that changes takes none.
+  await inCopy("POST", "/environments/batch/close", { name: "Objet" });
+  await inCopy("POST", "/records/sales/deal", { name: "Atelier", assigned_user_id: null });
+  await inCopy("POST", "/environments/batch");
   await inCopy("POST", "/widgets/pages/sales", {
     key: "follow_up",
     labels: { fr: "Suivi" },
@@ -78,6 +89,23 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   await gridOf(page).getByRole("button", { name: /^La liste « Opportunités »/ }).click();
   await shows(page, "La liste « Opportunités »");
   await expect(page.locator(".arrange-screen").getByText("Nouvelle fiche").first()).toBeVisible(SLOW);
+  // What is told to those who use the page would only be in the way here.
+  await expect(page.locator(".arrange-list .banner")).toHaveCount(0);
+  await expect(page.locator(".arrange-list").getByText("Saisie en pause.")).toHaveCount(0);
+  // It shows everything, until people choose its columns, and their order.
+  const columns = (one: Page) => one.getByRole("columnheader");
+  await expect(columns(page)).toHaveText(
+    ["Nom", "Étape", "Origine", "Responsable", "Créée le", "Modifiée le"],
+    SLOW,
+  );
+  await typed(page, "Montrer").selectOption("Un choix");
+  await expect(columns(page)).toHaveText(["Nom", "Étape", "Responsable", "Créée le", "Modifiée le"]);
+  await button(page, "Retirer Étape").click();
+  await button(page, "Retirer Modifiée le").click();
+  await button(page, "Monter Créée le").click();
+  await expect(columns(page)).toHaveText(["Nom", "Créée le", "Responsable"]);
+  await gridOf(page).getByRole("combobox", { name: "Après « Nom »" }).selectOption("Étape");
+  await expect(columns(page)).toHaveText(["Nom", "Créée le", "Responsable", "Étape"]);
   await bar(page, "Enregistrer").click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await expect(menu(page).getByRole("link", { name: "Opportunités" })).toHaveCount(0);
@@ -127,6 +155,8 @@ test("the list of an object, a title of the menu, and a link from a page to anot
   await page.goto(`${recette}/pages/sales/follow_up`);
   await page.getByRole("link", { name: "Toutes les affaires" }).click(SLOW);
   await expect(page.getByRole("heading", { name: "Opportunités", level: 1 })).toBeVisible(SLOW);
+  await expect(page.getByText("Saisie en pause.")).toBeVisible(SLOW);
+  await expect(columns(page)).toHaveText(["Nom", "Créée le", "Responsable", "Étape"]);
   await page.getByRole("link", { name: "Retour", exact: true }).click();
   await expect(page).toHaveURL(/follow_up$/);
 

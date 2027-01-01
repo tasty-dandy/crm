@@ -16,6 +16,7 @@ export function PropertyGrid({
   onChange,
   errors,
   onSubmit,
+  startsAt,
   form,
   footer,
   texts,
@@ -47,6 +48,14 @@ export function PropertyGrid({
     shown.current = subject;
     if (inside.current && document.activeElement === document.body) heading.current?.focus();
   }, [subject]);
+
+  // After the title took it, if it did.
+  const grid = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!startsAt) return;
+    const line = grid.current?.querySelector(`[data-property="${CSS.escape(startsAt)}"]`);
+    line?.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
+  }, [subject, startsAt]);
 
   const content = (
     <>
@@ -103,6 +112,7 @@ export function PropertyGrid({
     // Only watches where the focus is.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <section
+      ref={grid}
       className="pg"
       aria-labelledby={id}
       onFocus={() => {
@@ -121,7 +131,8 @@ export function PropertyGrid({
           className="pg-content"
           onSubmit={(event) => {
             event.preventDefault();
-            onSubmit();
+            const { submitter } = event.nativeEvent as SubmitEvent;
+            onSubmit((submitter as HTMLButtonElement | null)?.value || undefined);
           }}
         >
           {content}

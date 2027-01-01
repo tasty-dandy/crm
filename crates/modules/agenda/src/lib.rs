@@ -9,6 +9,7 @@
 //! - The guard and the values are read when the event leaves, never before.
 
 mod choices;
+mod coming;
 mod departures;
 mod objects;
 mod reason;
@@ -19,7 +20,7 @@ mod store;
 use std::sync::Arc;
 
 use axum::Router;
-use crm_kernel::events::{BoxFuture, Due, Listener, ObjectType};
+use crm_kernel::events::{BoxFuture, Coming, Due, Listener, ObjectType, Told};
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole};
@@ -43,10 +44,16 @@ impl Module for Agenda {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_agenda.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_agenda.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_coming.sql"),
+            },
+        ]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -71,6 +78,14 @@ impl Module for Agenda {
 
     fn depart<'a>(&'a self, tx: &'a mut TenantTx, due: &'a Due) -> BoxFuture<'a, Result<bool>> {
         Box::pin(departures::depart(tx, due))
+    }
+
+    fn coming<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        planned: &'a [Coming],
+    ) -> BoxFuture<'a, Result<Vec<Told>>> {
+        Box::pin(coming::told(tx, planned))
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {

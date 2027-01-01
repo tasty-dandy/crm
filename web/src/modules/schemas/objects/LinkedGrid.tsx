@@ -288,6 +288,7 @@ function Form({ homes, own }: { homes: OwnModule[]; own: boolean }) {
       <Grid
         form={toSave}
         subject="new table"
+        making
         kind={ownName(main.one)}
         title={t.linked.newTable}
         groups={[

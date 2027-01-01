@@ -50,6 +50,8 @@ test("a section is set on the page itself, and a mistake is undone", async ({ br
     labels: { fr: "Opportunité" },
     plurals: { fr: "Opportunités" },
   });
+  const cultures = { cultures: ["fr-FR", "en-GB"], culture: "fr-FR" };
+  await inCopy("PUT", "/tenant/cultures", cultures);
   const page = await pageOf(browser, all.token);
   await page.goto(`${HOME}/${copy.slug}/objets/nos-modules/sales/nouvelle-page`);
   await shows(page, "Nouvelle page");
@@ -153,8 +155,21 @@ test("a section is set on the page itself, and a mistake is undone", async ({ br
   await frame.getByRole("button", { name: "Ajouter un widget dans « Chiffres »" }).click();
   await gridOf(page).getByRole("button", { name: /^Total/ }).click();
   await expect(page.locator(".arrange-widget")).toHaveCount(2);
+
+  // Its name in the other language is in the grid.
+  await frame.getByRole("button", { name: "Régler « Chiffres »" }).click();
+  await gridOf(page).getByLabel("Anglais", { exact: true }).fill("Figures");
   await save.click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await page.keyboard.press("Control+z");
   await expect(page.locator(".arrange-widget")).toHaveCount(2);
+
+  // Everyone sees it above the section, in their language.
+  await page.getByRole("link", { name: "Voir la page" }).click();
+  const section = (name: string) => page.getByRole("region", { name, exact: true });
+  await expect(section("Chiffres").getByRole("heading", { name: "Chiffres" })).toBeVisible(SLOW);
+  await expect(section("Chiffres").locator(".widget")).toHaveCount(2);
+  await inCopy("PUT", "/auth/culture", { tenant_id: copy.id, culture: "en-GB" });
+  await page.reload();
+  await expect(section("Figures").locator(".widget")).toHaveCount(2, SLOW);
 });

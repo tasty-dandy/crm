@@ -358,7 +358,7 @@ fn put_back(sections: &mut Vec<Section>, mut item: Item, spot: &Spot) {
     let Some((key, _)) = found.or(open.first()) else {
         sections.push(Section {
             key: free("section", &keys),
-            name: None,
+            labels: None,
             width: Width::Full,
             arrangement: Arrangement::Top,
             content: vec![item],

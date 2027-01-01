@@ -139,7 +139,7 @@ test("records are typed with a module, delivered, then corrected without undoing
   });
   const list = `${recette}/fiches/shop/product`;
   await page.goto(list);
-  await expect(page.getByText("ne partent pas en production")).toBeVisible(SLOW);
+  await expect(page.getByText("Ce que vous faites ici ne change rien en production.")).toBeVisible(SLOW);
   await expect(lineOf(page, "Essai de Claire").getByText("Test", { exact: true })).toBeVisible();
   await lineOf(page, "Formation").click();
   await expect(page.getByText("Fiche livrée par le module « Boutique ».")).toBeVisible();

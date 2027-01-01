@@ -10,6 +10,7 @@ import { CHANGES_PAGE } from "./core/environments.ts";
 import { EnvironmentPage, NewCopyPage } from "./core/EnvironmentPage.tsx";
 import { UpdatePage } from "./core/UpdatePage.tsx";
 import { EnvironmentsPage, RepositoryPage } from "./core/Environments.tsx";
+import { Coming } from "./core/Coming.tsx";
 import { EventCatalogue } from "./core/EventCatalogue.tsx";
 import { Home } from "./core/Home.tsx";
 import { Invitation } from "./core/Invitation.tsx";
@@ -70,6 +71,7 @@ const tenantPages = {
         { path: "environnements/:id/production", element: <UpdatePage /> },
         { path: "evenements", element: <Journal /> },
         { path: "evenements/possibles", element: <EventCatalogue /> },
+        { path: "evenements/a-venir", element: <Coming /> },
         { path: "evenements/:id", element: <JournalEntry /> },
       ])],
     },

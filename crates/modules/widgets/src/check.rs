@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use crm_guards::{Catalogue, Kind};
-use crm_kernel::culture::Language;
+use crm_kernel::culture::{Labels, Language};
 use crm_kernel::screens::ScreenType;
-use crm_kernel::{Error, OWN_PREFIX, Reason as Common, Result, text};
-use crm_schemas::is_key;
+use crm_kernel::{Error, OWN_PREFIX, Reason as Common, Result};
+use crm_schemas::{Field, is_key};
 
 use crate::Reason;
 use crate::component::{Accepted, Component, Reading};
@@ -21,6 +21,13 @@ pub const MAX_LEVELS: usize = 4;
 /// Sections, tabs and widgets of a screen.
 const MAX_ELEMENTS: usize = 200;
 pub const MAX_RECORDS: u32 = 50;
+/// What a list can tell of any record, besides its name and its properties. The key
+/// of a property has no dot.
+pub const LISTED: [&str; 3] = [
+    "record.assigned_user_id",
+    "record.created_at",
+    "record.updated_at",
+];
 const MIN_STEPS: usize = 2;
 const MAX_STEPS: usize = 10;
 
@@ -249,6 +256,8 @@ pub struct Layout<'a> {
     pub widgets: &'a HashMap<String, Widget>,
     /// Keys of the screens of the pages that the tenant made.
     pub pages: &'a HashSet<&'a str>,
+    /// Those of the tenant, by target, archived ones included.
+    pub properties: &'a HashMap<String, Vec<Field>>,
     pub language: Language,
 }
 
@@ -317,8 +326,12 @@ impl Layout<'_> {
         }
         key(&section.key, &mut seen.keys).map_err(|error| error.within(path))?;
         seen.count()?;
-        section.name =
-            text::optional("name", section.name.take()).map_err(|error| error.within(path))?;
+        // Without any name, nothing is shown.
+        let named = |labels: &Labels| labels.iter().any(|(_, name)| !name.trim().is_empty());
+        if let Some(labels) = section.labels.take().filter(named) {
+            let labels = labels.validated("labels", self.language);
+            section.labels = Some(labels.map_err(|error| error.within(path))?);
+        }
         let unused = match section.arrangement {
             Arrangement::Tabs => section.content.is_empty(),
             Arrangement::Left | Arrangement::Top => section.tabs.is_empty(),
@@ -413,10 +426,27 @@ impl Layout<'_> {
         if self.screen.page.is_none() {
             return Err(Error::invalid(Reason::UnsuitedSetting).on(path));
         }
-        let known = self.catalogue.record(&list.object).is_ok();
-        if !known || !list.object.starts_with(OWN_PREFIX) {
+        let record = self.catalogue.record(&list.object).ok();
+        let Some(record) = record.filter(|_| list.object.starts_with(OWN_PREFIX)) else {
             let error = Error::invalid(crm_schemas::Reason::UnknownObject);
             return Err(error.on(format!("{path}.object")));
+        };
+        let target = record.object.properties.as_ref().map(|all| all.target);
+        let properties = target.and_then(|target| self.properties.get(target));
+        let mut met = HashSet::new();
+        for (i, column) in list.columns.iter().flatten().enumerate() {
+            let mut of_it = properties.into_iter().flatten();
+            let known =
+                LISTED.contains(&column.as_str()) || of_it.any(|field| field.key == *column);
+            let key = column.clone();
+            let refused = if !known {
+                Error::invalid(crm_guards::Reason::UnknownInformation { key })
+            } else if !met.insert(column) {
+                Error::invalid(Reason::ElementTwice { key })
+            } else {
+                continue;
+            };
+            return Err(refused.on(format!("{path}.columns[{i}]")));
         }
         Ok(())
     }

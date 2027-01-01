@@ -1,5 +1,6 @@
 import { type ComponentType, createContext, createElement, type ReactNode, useContext } from "react";
 import type { RouteObject } from "react-router";
+import type { ComingEvent } from "../api/types/ComingEvent.ts";
 import type { SettingChange } from "../api/types/SettingChange.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { IconName } from "../ui/Icon.tsx";
@@ -27,6 +28,8 @@ export interface ScreenModule {
   useObjects?: (changes: SettingChange[]) => Record<string, ObjectLook>;
   /** The widgets that it supplies to the screens of other blocks, by key on the server. */
   supplied?: Record<string, ComponentType<SuppliedProps>>;
+  /** How to tell what it planned, by type of the setting that had it planned. */
+  coming?: Record<string, Foreseen>;
   /** What depends on the tenant, such as the objects that it made: it replaces what is above. */
   useTenantPart?: () => TenantPart;
 }
@@ -63,6 +66,26 @@ export interface ObjectLook {
   title?: (key: string) => string | undefined;
   /** A value of a field, when it is not shown as it is. `whole`: the change that has it. */
   value?: (field: string, value: JsonValue, whole: Changed) => string | undefined;
+}
+
+export interface Foreseen {
+  tell: (event: ComingEvent) => ComingTold;
+  /** Names of what leaves, by its name on the server, when the company does not name it. */
+  events?: () => Record<string, string>;
+}
+
+/** What will leave by itself, in the language of the moment. */
+export interface ComingTold {
+  title: string;
+  /** « Date : Installation le », then « 3 jours avant ». */
+  source: string;
+  delay: string;
+  because: string;
+  /** What is looked at then. Nothing for what always leaves. */
+  onlyIf?: string;
+  launches: string[];
+  /** Where it is set. */
+  setIn: string;
 }
 
 export interface RecordPageTexts {

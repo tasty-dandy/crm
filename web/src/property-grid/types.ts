@@ -106,8 +106,10 @@ export interface PropertyGridProps {
   onChange?: (key: string, value: Value) => void;
   /** By key of property. */
   errors?: Record<string, string>;
-  /** With a submit button in the footer. */
-  onSubmit?: () => void;
+  /** With a submit button in the footer. `by`: the value of the one pressed, if it has one. */
+  onSubmit?: (by?: string) => void;
+  /** Key of the property where the cursor is as soon as the subject is shown. */
+  startsAt?: string;
   /** The form itself, when there is `onSubmit`. */
   form?: Ref<HTMLFormElement>;
   /** The buttons. */

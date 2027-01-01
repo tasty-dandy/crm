@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 
 use crm_guards::{Catalogue, GUARD, Via};
+use crm_kernel::culture::{self, Culture};
 use crm_kernel::records::RELATION;
 use crm_kernel::screens::ScreenType;
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
-use crm_kernel::{Error, Result, TenantTx, culture, events};
-use serde_json::Value;
+use crm_kernel::{Error, Result, SettingsState, TenantTx, events};
+use serde_json::{Value, json};
 use sqlx::types::Json;
 use uuid::Uuid;
 
@@ -72,6 +73,40 @@ pub async fn saved(tx: &mut TenantTx, screen: &str) -> Result<Option<Saved>> {
     .await?)
 }
 
+/// The name of a section was a single text, in the language of the tenant: see the
+/// migration `0006_section_names.sql`, that does the same.
+pub fn upgrade(state: &mut SettingsState) {
+    let company = state.get("kernel.settings").and_then(|rows| rows.first());
+    let culture = company.and_then(|row| row["culture"].as_str()?.parse().ok());
+    let language = culture.unwrap_or(Culture::DEFAULT).language().code();
+    for layout in state.get_mut("widgets.layouts").into_iter().flatten() {
+        with_labels(&mut layout["definition"], language);
+    }
+}
+
+fn with_labels(part: &mut Value, language: &str) {
+    match part {
+        Value::Array(parts) => {
+            for part in parts {
+                with_labels(part, language);
+            }
+        }
+        Value::Object(part) => {
+            for (_, part) in part.iter_mut() {
+                with_labels(part, language);
+            }
+            // Nothing else is arranged and has a width.
+            if part.contains_key("width")
+                && part.contains_key("arrangement")
+                && let Some(name) = part.remove("name")
+            {
+                part.insert("labels".to_owned(), json!({ language: name }));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The layout of a screen, if someone arranged it.
 pub fn id_of(layouts: &[Saved], screen: &str) -> Option<Uuid> {
     let mut layouts = layouts.iter();
@@ -126,7 +161,7 @@ pub fn original(screen: &ScreenType) -> Vec<Section> {
     }
     let column = |key: &str, width, aside| Section {
         key: key.to_owned(),
-        name: None,
+        labels: None,
         width,
         arrangement: Arrangement::Top,
         content: (screen.supplied.iter())
@@ -423,8 +458,10 @@ async fn check_sections(
     let screens = tx.screens().await?;
     let pages = screens.iter().filter(|screen| screen.page.is_some());
     let pages = pages.map(|page| page.screen.key).collect();
+    let properties = crm_schemas::fields_by_target(tx).await?;
     let layout = check::Layout {
         catalogue: &catalogue,
+        properties: &properties,
         components,
         screen,
         widgets: &widgets,
@@ -513,8 +550,8 @@ fn using(
     layouts.iter().filter_map(usage).collect()
 }
 
-/// The screens that rely on a widget, a guard, a relation of a type of record or a
-/// link between two, those that lead to a page, and those of the objects of a module
+/// The screens that rely on a widget, a guard, a relation of a type of record, a link
+/// between two or a property that a list shows, those that lead to a page, and those of the objects of a module
 /// that use one it needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if !matches!(
@@ -549,13 +586,31 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         _ => {
             let catalogue = Catalogue::load(tx).await?;
             using(&layouts, &screens, |screen, sections| {
-                placed(sections).into_iter().any(|placed| {
+                let follows = placed(sections).into_iter().any(|placed| {
                     let start = check::start(screen.screen.object, placed);
                     start.is_ok_and(|start| follows(&catalogue, start, &placed.path, setting))
-                })
+                });
+                follows || tells(&catalogue, sections, setting)
             })
         }
     })
+}
+
+/// Whether the columns chosen for a list have a property.
+fn tells(catalogue: &Catalogue, sections: &[Section], property: &Setting<'_>) -> bool {
+    let mut told = false;
+    check::each(sections, &mut |element, _| {
+        if let Element::List(list) = element
+            && property.kind == PROPERTY
+            && let Ok(record) = catalogue.record(&list.object)
+            && let Some(properties) = &record.object.properties
+        {
+            let mut columns = list.columns.iter().flatten();
+            told |= properties.target == property.within
+                && columns.any(|column| column == property.key);
+        }
+    });
+    told
 }
 
 /// Whether a path goes through a relation, or a link in the records of the tenant.
@@ -581,4 +636,47 @@ fn follows(catalogue: &Catalogue, start: &str, path: &[String], relation: &Setti
         object = to;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_of_a_section_gets_a_language() {
+        let section = |more: Value| {
+            let mut section = json!({ "key": "a", "width": "full", "arrangement": "top" });
+            let more = more.as_object().unwrap().clone();
+            section.as_object_mut().unwrap().extend(more);
+            section
+        };
+        let layout = |name: Value| {
+            let inner = section(name.clone());
+            let tabs = json!([{ "key": "t", "labels": { "de": "T" }, "sections": [inner] }]);
+            let mut outer = section(name);
+            outer["tabs"] = tabs;
+            let item = json!({ "type": "supplied", "key": "name" });
+            json!([outer, section(json!({ "content": [item] }))])
+        };
+        let of = |definition: Value| {
+            SettingsState::from([
+                (
+                    "kernel.settings".to_owned(),
+                    vec![json!({ "culture": "de-DE" })],
+                ),
+                (
+                    "widgets.layouts".to_owned(),
+                    vec![json!({ "definition": definition })],
+                ),
+            ])
+        };
+        let now = of(layout(json!({ "labels": { "de": "Zahlen" } })));
+        let mut state = of(layout(json!({ "name": "Zahlen" })));
+        upgrade(&mut state);
+        assert_eq!(state, now);
+        upgrade(&mut state);
+        assert_eq!(state, now, "nothing is left to do");
+        let sections = now["widgets.layouts"][0]["definition"].clone();
+        assert!(serde_json::from_value::<Vec<Section>>(sections).is_ok());
+    }
 }

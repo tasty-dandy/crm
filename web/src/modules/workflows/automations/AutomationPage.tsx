@@ -32,12 +32,12 @@ import type { Known as Values } from "../../guards/definition.ts";
 import { useKnown } from "../../guards/queries.ts";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { objectKeyFor } from "../../schemas/keys.ts";
-import { Deletion, Grid, LABELS, nameValues, renamed, translations } from "../../schemas/objects/Grid.tsx";
+import { Deletion, Grid, LABELS, nameValues, newNameProperties, renamed, translations } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { objectsOf } from "../../schemas/objects/model.ts";
 import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
-import { keyOf } from "../../schemas/objects/naming.ts";
+import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
 import { reachOf } from "../../schemas/objects/needs.ts";
 import { pathToModule } from "../../schemas/objects/place.ts";
 import type { Arrival } from "../../schemas/objects/scope.ts";
@@ -171,7 +171,6 @@ interface Kept {
   draft: Draft;
   version: number;
   object: string;
-  key: string | null;
   subject: Subject;
   target: GuardPlace;
 }
@@ -213,16 +212,14 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
       (possible.find(({ block }) => block === module.key) ?? possible[0])?.object ??
       "",
   );
-  /** `null` as long as nobody typed one: it comes from the name in English, if there is one. */
-  const [typedKey, setTypedKey] = useState(resumed?.key ?? null);
   const [subject, setSubject] = useState<Subject>(resumed?.subject ?? { type: "automation" });
   const [view, setView] = useState<"chart" | "list">(() => (isNarrow() ? "list" : "chart"));
   const [question, setQuestion] = useState<"conflict" | "delete" | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const changed = !same(draft, first) || typedKey !== null;
+  const changed = !same(draft, first);
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(changed, toSave);
-  const key = automation?.key ?? typedKey ?? keyOf(draft.labels, [], objectKeyFor);
+  const key = automation?.key ?? keyOf(draft.labels, [], objectKeyFor);
   const name = named(draft.labels) || texts.create;
   usePageTitle(name);
 
@@ -258,7 +255,13 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         const update: AutomationUpdate = { version, labels, definition, places };
         return api("PUT", addressOf(automation), update);
       }
-      const input: AutomationInput = { key, labels, object, definition, places };
+      const input: AutomationInput = {
+        key,
+        labels: namesToSend(tenant, labels, LABELS),
+        object,
+        definition,
+        places,
+      };
       return api("POST", `${AUTOMATIONS}/${module.key}`, input);
     },
     {
@@ -313,7 +316,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
     query,
   );
   const toGuard = (to: string, target: GuardPlace) => {
-    const stash: Kept = { first, draft, version, object, key: typedKey, subject, target };
+    const stash: Kept = { first, draft, version, object, subject, target };
     keep(tenant.id, stashOf(automation?.id ?? null), stash);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", addressWith(location.pathname, query));
@@ -438,16 +441,17 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
       return isFixed ? texts.aboutKept : texts.aboutHelp;
     };
     const properties: Property[] = [
-      ...textProperties(tenant, readOnly, LABELS, t.common.name),
+      ...(automation
+        ? textProperties(tenant, readOnly, LABELS, t.common.name)
+        : newNameProperties(tenant, readOnly)),
       {
         key: "key",
         label: t.objects.key,
         group: "general",
         type: "text",
         code: true,
-        required: !automation,
-        readOnly: readOnly || automation !== null,
-        ...(!automation && { help: t.workflows.keyHelp }),
+        readOnly: true,
+        ...(!automation && { help: t.objects.keyHelp }),
       },
       {
         key: "object",
@@ -468,6 +472,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
       <Grid
         {...common}
         subject="automation"
+        making={!automation}
         kind={texts.kind(named(module.labels))}
         title={name}
         groups={[{ key: "general", label: t.objects.general }, ...translations(tenant)]}
@@ -482,15 +487,11 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
             // The events and the guards are about the other one.
             return change({ starts: [newStart([])] });
           }
-          if (property === "key") {
-            setTypedKey(String(value ?? ""));
-            change({});
-          }
         }}
         footer={footer(
           others,
           automation ? (
-            <Button onClick={() => setQuestion("delete")}>{texts.delete}</Button>
+            <Button danger onClick={() => setQuestion("delete")}>{texts.delete}</Button>
           ) : (
             <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),

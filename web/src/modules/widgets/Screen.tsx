@@ -1,5 +1,5 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { ItemView } from "../../api/types/ItemView.ts";
 import type { LinkView } from "../../api/types/LinkView.ts";
@@ -86,9 +86,17 @@ function Sections({ sections, whole }: { sections: SectionView[]; whole: Whole }
 }
 
 function Section({ section, whole }: { section: SectionView; whole: Whole }) {
-  const { arrangement, content, tabs, width } = section;
+  const { arrangement, content, labels, tabs, width } = section;
+  const id = useId();
+  const name = labels && named(labels);
+  const Part = name ? "section" : "div";
   return (
-    <div className={`arranged width-${width}`}>
+    <Part className={`arranged width-${width}`} aria-labelledby={name ? id : undefined}>
+      {name && (
+        <h2 id={id} className="section-name">
+          {name}
+        </h2>
+      )}
       {arrangement === "tabs" ? (
         <Tabs tabs={tabs} whole={whole} />
       ) : (
@@ -98,7 +106,7 @@ function Section({ section, whole }: { section: SectionView; whole: Whole }) {
           ))}
         </div>
       )}
-    </div>
+    </Part>
   );
 }
 

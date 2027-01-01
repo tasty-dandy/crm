@@ -34,6 +34,14 @@ const pages: Texts["pages"] = {
   listOf: (records) => `The list “${records}”`,
   listHelp:
     "Records can be searched, sorted, filtered and created there. People only see those that they have access to.",
+  /** What a list on a page shows of each record. */
+  columns: "Columns",
+  columnsHelp:
+    "“Name” stays first: it opens the record. “All” also shows fields added later. This choice is only for this page.",
+  whichColumns: "Show",
+  columnChoices: { all: "All", chosen: "A selection" },
+  afterName: "After “Name”",
+  addColumn: "Add a column",
   titleHelp: "A title groups other pages under it, in the menu. It does not open.",
   titleOf: (module) => `Menu title, module “${module}”`,
   createdTitle: "The title is created. To put a page under it, open the page and choose “Placed under”.",
@@ -76,7 +84,6 @@ const pages: Texts["pages"] = {
   arrange: {
     leavingLoses: arrange.leavingLoses,
     changedBy: arrange.changedBy,
-    nameHelp: arrange.nameHelp,
     directly: arrange.directly,
     emptySection: arrange.emptySection,
     emptyTab: arrange.emptyTab,

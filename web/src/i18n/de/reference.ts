@@ -17,7 +17,6 @@ const reference: Texts["reference"] = {
   elsewhere: "Referenzdaten werden in einer Testumgebung hinzugefügt und geändert und dann mit ihrem Modul in die Produktion übernommen.",
 
   /** In the list of the records. */
-  stays: "hier angelegte oder geänderte Einträge kommen nicht in die Produktion.",
   origin: "Herkunft",
   module: "Modul",
   changedInTest: "Im Test geändert",

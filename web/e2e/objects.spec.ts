@@ -334,7 +334,7 @@ test("the menu and the list of objects are hidden, and stay so", async ({ page, 
   await expect(menu).toBeHidden();
   await expect(choices).toBeHidden();
 
-  // On a phone both are above the rest, and always there.
+  // On a phone both are above the rest, and there on the page of a module.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(menu).toBeVisible();
   await expect(choices).toBeVisible();
