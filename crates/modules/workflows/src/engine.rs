@@ -235,7 +235,13 @@ pub fn evaluate(
     Ok(contexts.map_err(failed)?.pop())
 }
 
-fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> Result<Move> {
+/// `None` if it stays where it is. It can also leave its step for the same one.
+fn run(
+    definition: &Definition,
+    at: Option<&str>,
+    name: &str,
+    met: &[usize],
+) -> Result<Option<Move>> {
     let rules = RuleRegistry::new()
         .with(MET, [RULE], |context, asked| {
             let met = context.incoming_event.extended_datas.get(MET);
@@ -248,6 +254,8 @@ fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> 
     let context = evaluate(&script(definition), rules, at.map(state), name, told)?;
     let context = context.as_ref();
     let now = context.and_then(|context| context.workflow.current_state().strip_prefix("s_"));
+    // The engine notes each step that it enters.
+    let entered = context.and_then(|context| context.workflow.states.last());
     let done = context.into_iter().flat_map(|context| &context.actions);
     let done = done.filter(|done| ![EXPIRED_EVENT, CANCEL_REMINDER_ACTION].contains(&&*done.name));
     let done = done.map(|done| {
@@ -261,10 +269,11 @@ fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> 
         });
         known.ok_or_else(|| Error::Internal(format!("workflow engine: action {}", done.name)))
     });
-    Ok(Move {
-        to: now.or(at).unwrap_or_default().to_owned(),
-        actions: done.collect::<Result<_>>()?,
-    })
+    let actions = done.collect::<Result<_>>()?;
+    Ok(entered.zip(now).map(|(_, now)| Move {
+        to: now.to_owned(),
+        actions,
+    }))
 }
 
 /// How it came to the step where it is: the engine asks nothing more of the past.
@@ -285,7 +294,8 @@ fn entered(state: &str) -> urban_workflow::Event {
 
 /// The step where a record starts.
 pub fn start(definition: &Definition) -> Result<Move> {
-    run(definition, None, START, &[])
+    let first = run(definition, None, START, &[])?;
+    first.ok_or_else(|| Error::Internal("workflow engine: no first step".to_owned()))
 }
 
 /// The step where a record at `step` goes, if it goes anywhere. `met`: the ranks of
@@ -308,8 +318,7 @@ pub fn advance(
     let Some(name) = name else {
         return Ok(None);
     };
-    let now = run(definition, Some(step), &name, met)?;
-    Ok((now.to != step).then_some(now))
+    run(definition, Some(step), &name, met)
 }
 
 /// The same by one of the transitions of this step, by its rank, whatever it expects.
@@ -474,6 +483,29 @@ mod tests {
         assert_eq!(force(&definition, "on", 0).unwrap().unwrap().to, "end_2");
         let never = advance(&definition, "state", Trigger::Expired, &[]);
         assert_eq!(never.unwrap(), None);
+    }
+
+    #[test]
+    fn a_record_can_leave_a_step_for_the_same_one() {
+        let mut definition = serde_json::to_value(definition()).unwrap();
+        let action = |key| json!([{ "key": key, "service": "crm:fill_field" }]);
+        definition["steps"][1]["actions"] = action("a");
+        definition["steps"][1]["exit_actions"] = action("b");
+        for rank in [0, 2] {
+            definition["steps"][1]["transitions"][rank]["to"] = json!("on");
+        }
+        let definition: Definition = serde_json::from_value(definition).unwrap();
+        let again = Some(Move {
+            to: "on".to_owned(),
+            actions: vec![(Moment::Exit, 0), (Moment::Enter, 0)],
+        });
+        let made = Trigger::Event("m_x:deal.created");
+        assert_eq!(advance(&definition, "on", made, &[]).unwrap(), again);
+        let updated = Trigger::Event("account.updated");
+        assert_eq!(advance(&definition, "on", updated, &[0]).unwrap(), again);
+        assert_eq!(force(&definition, "on", 0).unwrap(), again);
+        // Nothing is met: it stays, and nothing is done.
+        assert_eq!(advance(&definition, "on", updated, &[]).unwrap(), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
-import { opened } from "./families.ts";
+import { listed, opened } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -111,6 +111,7 @@ test("entering a step makes a delivery, then a ticket linked to it", async ({ br
   await page.goto(`${recette}/objets/nos-modules/support`);
   const its = await opened(page, "Workflows");
   await its.getByRole("link", { name: "Installation", exact: true }).click(SLOW);
+  await listed(page);
   await steps(page).getByRole("button", { name: /^En cours/ }).click(SLOW);
 
   // A ticket. What it needs is told before anything is saved.
@@ -159,6 +160,7 @@ test("entering a step makes a delivery, then a ticket linked to it", async ({ br
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await page.reload();
+  await listed(page);
   await expect(running).toContainText("2. Créer une fiche : Ticket « Livrer la tireuse »", SLOW);
   await claire(copy.id, "POST", "/environments/batch/close", { name: "Installation" });
 

@@ -71,6 +71,7 @@ import { actionText, called, CREATE, objectText, placesAt, SEND, START } from ".
 import { useAutomations } from "./automations/queries.ts";
 import { startablesOf } from "./automations/starting.ts";
 import { ActionFields } from "./ActionFields.tsx";
+import { firstView, type View, Views } from "./Canvas.tsx";
 import { Diagram } from "./Diagram.tsx";
 import {
   addedCase,
@@ -86,7 +87,9 @@ import {
   type DraftStep,
   eventLike,
   inTime,
+  linked,
   LISTS,
+  losesWith,
   movedAction,
   neighbourOf,
   newAction,
@@ -99,9 +102,11 @@ import {
   type Subject,
   subjectOf,
   withoutStep,
+  withWay,
   type WorkflowDraft,
 } from "./draft.ts";
 import { actionPart, type CaseGuard, eventPart, guardOfCase, type Part, stepPart, textProperties } from "./grids.tsx";
+import { LinkDialog } from "./LinkDialog.tsx";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import {
   addressOf,
@@ -112,6 +117,7 @@ import {
   useWorkflows,
   WORKFLOWS,
 } from "./queries.ts";
+import { Missing, Schema } from "./Schema.tsx";
 import { isLike } from "./search.ts";
 import { sendablesOf, sendsIt } from "./sending.ts";
 import { SentEvent } from "./SentEvent.tsx";
@@ -196,13 +202,15 @@ type GuardPlace =
   | { start: number }
   | { step: number; event: number; case: number; which: CaseGuard }
   /** An event of the company is being made instead: what arrives at this step. */
-  | { arrival: number }
+  | { arrival: number; to?: number | undefined }
   | { step: number; moment: WorkflowMoment; action: number }
   /** A case of the text of a field. */
   | { step: number; moment: WorkflowMoment; action: number; field: string; rank: number };
 
 /** What is kept while someone makes a guard, or an event. */
 interface Kept {
+  /** The one that someone was looking at. */
+  view: View;
   first: WorkflowDraft;
   draft: WorkflowDraft;
   version: number;
@@ -242,16 +250,26 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
 }
 
 /** The step with one more thing that can arrive, and which one it is. */
-function withEvent(draft: WorkflowDraft, id: number, more: Partial<DraftEvent>) {
+function withEvent(
+  draft: WorkflowDraft,
+  id: number,
+  more: Partial<DraftEvent>,
+  /** Where it leads, if that is known already. */
+  to?: number,
+) {
   const step = draft.steps.find((one) => one.id === id);
   if (!step) return null;
   const added = newEvent(step.events, more);
   // Two at a step are never about the same thing.
   const there = eventLike(step, added);
-  const subject: Subject = { type: "event", step: id, event: (there ?? added).id };
+  const its = there ?? added;
+  const led = to === undefined ? its : { ...its, ...withWay(its, to, its.cases[0]?.records ?? null) };
+  const subject: Subject = { type: "event", step: id, event: its.id };
   return {
     subject,
-    draft: there ? draft : changedStep(draft, id, { events: [...step.events, added] }),
+    draft: there
+      ? changedEvent(draft, step, there.id, led)
+      : changedStep(draft, id, { events: [...step.events, led] }),
   };
 }
 
@@ -265,6 +283,7 @@ const EMPTY: WorkflowDraft = {
   multiple: false,
   starts: [newStart([])],
   steps: [newStep([])],
+  places: {},
 };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -302,7 +321,7 @@ function Editing({
   const [arrived] = useState(() => {
     const event = (state as Back | null)?.event;
     return resumed && event && "arrival" in resumed.target
-      ? withEvent(resumed.draft, resumed.target.arrival, { event })
+      ? withEvent(resumed.draft, resumed.target.arrival, { event }, resumed.target.to)
       : null;
   });
   const [draft, setDraft] = useState(() => {
@@ -326,9 +345,14 @@ function Editing({
   const [search, setSearch] = useState("");
   /** The record that texts are tried on. */
   const [example, setExample] = useState<Choice | null>(null);
-  const [question, setQuestion] = useState<"conflict" | "delete" | null>(null);
+  const [view, setView] = useState<View>(() => resumed?.view ?? firstView());
+  /** The steps between which someone just drew an arrow. */
+  const [link, setLink] = useState<{ from: number; to: number } | null>(null);
+  const [question, setQuestion] = useState<"conflict" | "delete" | "delete step" | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const changed = !same(draft, first);
+  /** Moving a step changes nothing for the records. */
+  const isNewVersion = !same({ ...draft, places: {} }, { ...first, places: {} });
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(changed, toSave);
   const key = workflow?.key ?? keyOf(draft.labels, [], objectKeyFor);
@@ -381,15 +405,15 @@ function Editing({
   const save = useWorkflowChange<void, Workflow>(
     (api) => {
       if (workflow) {
-        const { labels } = draft;
-        const update: WorkflowUpdate = { version, labels, definition: definitionOf(draft) };
+        const { labels, places } = draft;
+        const update: WorkflowUpdate = { version, labels, definition: definitionOf(draft), places };
         return api("PUT", addressOf(workflow), update);
       }
       const labels = namesToSend(tenant, draft.labels, LABELS);
       const step = draft.steps[0]!;
       const named = { labels: namesToSend(tenant, step.labels, FIRST_LABELS) };
       const definition = definitionOf(changedStep(draft, step.id, named));
-      const input: WorkflowInput = { key, labels, object, definition };
+      const input: WorkflowInput = { key, labels, object, definition, places: {} };
       return api("POST", `${WORKFLOWS}/${module.key}`, input);
     },
     {
@@ -432,6 +456,11 @@ function Editing({
     if (save.error) save.reset();
   };
 
+  const removeStep = (gone: DraftStep) => {
+    change(withoutStep(draft, gone.id));
+    setSubject({ type: "step", step: draft.steps[0]!.id });
+  };
+
   const refusal = question === null && save.error instanceof ApiError ? save.error : null;
   const unreachable = refusal?.reason?.reason === "step_out_of_reach";
 
@@ -441,7 +470,7 @@ function Editing({
   query.set(RESUMED, "1");
   const back = addressWith(workflow ? workflowPath(workflow.id) : `${WORKFLOWS_PATH}/nouveau`, query);
   const toMake = (to: string, target: GuardPlace) => {
-    const stash: Kept = { first, draft, version, object, subject, target };
+    const stash: Kept = { first, draft, version, object, subject, target, view };
     keep(tenant.id, stashOf(workflow?.id ?? null), stash);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", addressWith(location.pathname, query));
@@ -676,20 +705,25 @@ function Editing({
     }
     if (step && subject.type === "new event") {
       const open = (more: Partial<DraftEvent> & Pick<DraftEvent, "by">) => {
-        const next = withEvent(draft, step.id, more);
+        const next = withEvent(draft, step.id, more, subject.to);
         if (!next) return;
-        if (next.draft !== draft) change(next.draft);
+        if (!same(next.draft, draft)) change(next.draft);
         setSubject(next.subject);
         setSearch("");
       };
       const there = { detail: texts.alreadyThere };
       const items: { key: string; label: string; detail?: string }[] = [
         { key: "button", label: texts.aButton },
-        {
-          key: "records",
-          label: texts.recordsReady,
-          ...(eventLike(step, { by: "records", event: "" }) && there),
-        },
+        // It would go round without end.
+        ...(subject.to === step.id
+          ? []
+          : [
+              {
+                key: "records",
+                label: texts.recordsReady,
+                ...(eventLike(step, { by: "records", event: "" }) && there),
+              },
+            ]),
       ];
       const rowsOf = (those: WorkflowEvent[]) =>
         those.map(({ name, object, labels }) => ({
@@ -737,7 +771,7 @@ function Editing({
           {...common}
           subject={`${at} new event`}
           kind={texts.canHappenAt(nameOf(step.id))}
-          title={texts.addEvent}
+          title={subject.to === undefined ? texts.addEvent : texts.schema.towards(nameOf(subject.to))}
           groups={[
             { key: "search", label: texts.arriving.choose },
             ...sections
@@ -755,7 +789,7 @@ function Editing({
                     rows: {
                       items: [{ key: "create", label: `+ ${texts.arriving.create(wanted)}` }],
                       empty: "",
-                      onOpen: () => toMake(newEventPath(trip), { arrival: step.id }),
+                      onOpen: () => toMake(newEventPath(trip), { arrival: step.id, to: subject.to }),
                     },
                   },
                 ]
@@ -782,7 +816,13 @@ function Editing({
         step,
         event: happening,
         at: caseAt,
-        steps: stepsBut(step),
+        steps: [
+          ...stepsBut(step),
+          // By itself, it would go round without end.
+          ...(happening.by === "records"
+            ? []
+            : [{ id: step.id, name: texts.schema.itself(nameOf(step.id)) }]),
+        ],
         events: arrivals,
         object,
         objects: data.objects,
@@ -873,8 +913,8 @@ function Editing({
                 {!isFirst && (
                   <Button
                     onClick={() => {
-                      change(withoutStep(draft, step.id));
-                      setSubject({ type: "step", step: draft.steps[0]!.id });
+                      if (losesWith(draft, step)) setQuestion("delete step");
+                      else removeStep(step);
                     }}
                   >
                     {texts.deleteStep}
@@ -1000,6 +1040,68 @@ function Editing({
     );
   }
 
+  const linking = draft.steps.find(({ id }) => id === link?.from);
+  const isDrawn = workflow !== null && view === "chart";
+  /** What needs more room than the grid. Under the schema, that stays where it is at each click. */
+  const settings = workflow && (
+    <>
+      {isNewVersion && <OnSaving workflow={workflow} version={version} table={table} />}
+      {subject.type === "workflow" && !readOnly && starts}
+      {action?.service === SEND && action.context.event && reads && (
+        <SentEvent
+          target={action.context.event}
+          changed={{
+            object: "workflow",
+            id: workflow.id,
+            labels: draft.labels,
+            definition: definitionOf(draft),
+          }}
+        />
+      )}
+      {step && action && isReady && reads && relations.data && (
+        <ActionFields
+          // What is typed belongs to these fields.
+          key={`${step.id} ${moment} ${action.key} ${JSON.stringify(action.context)}`}
+          action={action}
+          moment={moment}
+          places={placesAt(
+            draft,
+            { step, moment, rank: turn },
+            object,
+            relations.data,
+            allEvents,
+            data.objects,
+          )}
+          objects={data.objects}
+          guards={{ guards: data.guards, trip: { object, back, from: name }, also }}
+          step={step.labels}
+          example={
+            table?.target
+              ? { object, target: table.target, chosen: example, onChoose: setExample }
+              : null
+          }
+          readOnly={readOnly}
+          problem={(field) => problem(`${actionAt}.values.${field}`)}
+          onLeave={(to, field, rank) =>
+            toMake(to, { step: step.id, moment, action: action.id, field, rank })
+          }
+          onChange={(values) =>
+            change(changedAction(draft, step, moment, action.id, { values }))
+          }
+        />
+      )}
+      {step && happening?.by === "button" && (
+        <ButtonRules
+          key={`${at} ${happening.id}`}
+          rules={happening}
+          insertables={insertablesOn(data.objects, object)}
+          readOnly={readOnly}
+          problem={(path) => problem(`${caseAt(0)}.button.${path}`)}
+          onChange={(more) => change(changedEvent(draft, step, happening.id, more))}
+        />
+      )}
+    </>
+  );
   return (
     <>
       <Layout
@@ -1008,8 +1110,15 @@ function Editing({
         }
         path={`${pathname} ${JSON.stringify(subject)}`}
         grid={grid}
+        wide={isDrawn}
       >
         <div className="building stack">
+          {workflow && (
+            <div className="row apart">
+              <h2>{name}</h2>
+              <Views view={view} onChange={setView} />
+            </div>
+          )}
           {refusal && unreachable && (
             <section role="alert" className="card stack tight">
               <h2>{texts.cannotSave}</h2>
@@ -1019,75 +1128,47 @@ function Editing({
           )}
           {workflow ? (
             <>
-              {changed && <OnSaving workflow={workflow} version={version} table={table} />}
-              {subject.type === "workflow" && !readOnly && starts}
-              {action?.service === SEND && action.context.event && reads && (
-                <SentEvent
-                  target={action.context.event}
-                  changed={{
-                    object: "workflow",
-                    id: workflow.id,
-                    labels: draft.labels,
-                    definition: definitionOf(draft),
-                  }}
-                />
-              )}
-              {step && action && isReady && reads && relations.data && (
-                <ActionFields
-                  // What is typed belongs to these fields.
-                  key={`${step.id} ${moment} ${action.key} ${JSON.stringify(action.context)}`}
-                  action={action}
-                  moment={moment}
-                  places={placesAt(
-                    draft,
-                    { step, moment, rank: turn },
-                    object,
-                    relations.data,
-                    allEvents,
-                    data.objects,
-                  )}
-                  objects={data.objects}
-                  guards={{ guards: data.guards, trip: { object, back, from: name }, also }}
-                  step={step.labels}
-                  example={
-                    table?.target
-                      ? { object, target: table.target, chosen: example, onChoose: setExample }
-                      : null
-                  }
+              {!isDrawn && settings}
+              {isDrawn ? (
+                <Schema
+                  name={name}
+                  draft={draft}
+                  known={known}
+                  subject={subject}
+                  unsent={unsent}
+                  nameOf={nameOf}
                   readOnly={readOnly}
-                  problem={(field) => problem(`${actionAt}.values.${field}`)}
-                  onLeave={(to, field, rank) =>
-                    toMake(to, { step: step.id, moment, action: action.id, field, rank })
-                  }
-                  onChange={(values) =>
-                    change(changedAction(draft, step, moment, action.id, { values }))
-                  }
+                  onOpen={setSubject}
+                  onMove={(places) => change({ ...draft, places })}
+                  onLink={(from, to) => setLink({ from, to })}
+                />
+              ) : (
+                <Diagram
+                  draft={draft}
+                  known={known}
+                  subject={subject}
+                  unsent={unsent}
+                  textOf={textOf}
+                  onOpen={setSubject}
                 />
               )}
-              {step && happening?.by === "button" && (
-                <ButtonRules
-                  key={`${at} ${happening.id}`}
-                  rules={happening}
-                  insertables={insertablesOn(data.objects, object)}
-                  readOnly={readOnly}
-                  problem={(path) => problem(`${caseAt(0)}.button.${path}`)}
-                  onChange={(more) => change(changedEvent(draft, step, happening.id, more))}
-                />
-              )}
-              <Diagram
-                draft={draft}
-                known={known}
-                subject={subject}
-                unsent={unsent}
-                textOf={textOf}
-                onOpen={setSubject}
-              />
               {!readOnly && (
-                <div>
+                <div className="row">
                   <Button onClick={() => setSubject({ type: "new step" })}>
                     <Icon name="plus" size={16} /> {texts.addStep}
                   </Button>
+                  {isDrawn && <span className="muted">{texts.schema.drag}</span>}
                 </div>
+              )}
+              {isDrawn && settings}
+              {isDrawn && (
+                <Missing
+                  draft={draft}
+                  known={known}
+                  unsent={unsent}
+                  nameOf={nameOf}
+                  onOpen={setSubject}
+                />
               )}
               <Versions workflow={workflow} table={table} />
             </>
@@ -1099,6 +1180,43 @@ function Editing({
           )}
         </div>
       </Layout>
+      {linking && link && (
+        <LinkDialog
+          from={linking}
+          to={link.to}
+          known={known}
+          nameOf={nameOf}
+          onLink={(cause) => {
+            const records = newRecords(possible[0]?.object ?? "");
+            const next = linked(draft, linking, link.to, cause, records);
+            change(next.draft);
+            setSubject(next.subject);
+            setLink(null);
+          }}
+          onOther={() => {
+            setSubject({ type: "new event", step: linking.id, to: link.to });
+            setLink(null);
+          }}
+          onClose={() => setLink(null)}
+        />
+      )}
+      {question === "delete step" && step && (
+        <Dialog title={texts.deleteStepSure(nameOf(step.id))} onClose={() => setQuestion(null)}>
+          <p>{texts.deleteStepHelp}</p>
+          <div className="row">
+            <Button
+              danger
+              onClick={() => {
+                setQuestion(null);
+                removeStep(step);
+              }}
+            >
+              {texts.deleteStep}
+            </Button>
+            <Button onClick={() => setQuestion(null)}>{t.common.cancel}</Button>
+          </div>
+        </Dialog>
+      )}
       {question === "conflict" && (
         <Dialog title={messageOf(save.error)} onClose={() => setQuestion(null)}>
           <p>{t.arrange.changedHelp}</p>

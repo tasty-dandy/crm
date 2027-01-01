@@ -5,12 +5,17 @@ import {
   addedCase,
   aloneIn,
   changedActions,
+  changedEvent,
   changedStep,
   definitionOf,
   type DraftRecords,
+  type DraftStep,
   draftOf,
   eventLike,
   inTime,
+  causesOf,
+  linked,
+  losesWith,
   movedAction,
   movedCase,
   newAction,
@@ -114,6 +119,43 @@ describe("a workflow that is being set", () => {
     const back = { ...button, cases: [newCase([], { to: other.id })] };
     const loop = { ...more, steps: [...draft.steps, { ...step, events: [back] }, other] };
     expect(aloneIn(loop).size).toBe(2);
+  });
+
+  it("gets another way out when an arrow is drawn", () => {
+    const [ready, closed] = draft.steps as [DraftStep, DraftStep];
+    const event = ready.events[0]!;
+    // What can already happen there: one more case, tried before « otherwise ».
+    const again = linked(draft, ready, ready.id, { by: "event", event: event.id }, null);
+    expect(again.subject).toEqual({ type: "event", step: ready.id, event: event.id });
+    expect(again.draft.steps[0]!.events[0]!.cases.map(({ to }) => to)).toEqual([closed.id, ready.id]);
+    // The one that led nowhere is used first.
+    const lost = withoutStep(again.draft, closed.id);
+    const held = changedEvent(lost, lost.steps[0]!, event.id, { cases: [newCase([])] });
+    const filled = linked(held, held.steps[0]!, ready.id, { by: "event", event: event.id }, null);
+    expect(filled.draft.steps[0]!.events[0]!.cases.map(({ to }) => to)).toEqual([ready.id]);
+
+    const labels = { fr: "Annuler" };
+    const button = linked(draft, ready, closed.id, { by: "button", button: labels }, null);
+    expect(definitionOf(button.draft).steps[0]!.transitions[1]).toMatchObject({
+      button: { labels },
+      to: "closed",
+    });
+    const after = { amount: 3, unit: "day" } as const;
+    const late = linked(draft, ready, closed.id, { by: "expiration", after }, null).draft;
+    expect(definitionOf(late).steps[0]!.expiration).toEqual({ after, to: "closed" });
+    // Once, and never to the same step.
+    expect(causesOf(ready, closed.id).expires).toBe(true);
+    expect(causesOf(ready, ready.id).expires).toBe(false);
+    expect(causesOf(late.steps[0]!, closed.id).expires).toBe(false);
+  });
+
+  it("only asks before removing a step when something is lost", () => {
+    const step = { ...newStep(draft.steps), key: "check" };
+    const more = { ...draft, steps: [...draft.steps, step] };
+    expect(losesWith(more, step)).toBe(false);
+    // Something leads there.
+    expect(losesWith(more, draft.steps[1]!)).toBe(true);
+    expect(losesWith(more, { ...step, fields: ["extended.size"] })).toBe(true);
   });
 
   it("loses a step with the cases that led there, and what happened then is to be set", () => {

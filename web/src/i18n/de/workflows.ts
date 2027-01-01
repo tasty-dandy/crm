@@ -168,6 +168,32 @@ const workflows: Texts["workflows"] = {
     last: "In allen anderen Fällen",
   },
 
+  schema: {
+    of: (name) => `Diagramm des Workflows „${name}“`,
+    help: "Eingabetaste zum Einstellen. Alt und Pfeiltasten zum Verschieben des Kästchens. Pfeile des Diagramms werden im Bereich des Schritts hinzugefügt.",
+    drag: "Ziehen Sie einen Punkt vom Rand eines Kästchens auf ein anderes, um einen Pfeil hinzuzufügen.",
+    tidy: "Kästchen anordnen",
+    does: {
+      enter: (count) => `${plural(count, "Aktion", "Aktionen")} beim Eintritt`,
+      during: (count) => `${plural(count, "Aktion", "Aktionen")} während des Schritts`,
+      exit: (count) => `${plural(count, "Aktion", "Aktionen")} beim Verlassen`,
+    },
+    alone: "Nichts führt dorthin",
+    missing: "Zu beheben",
+    arrow: (from, what, to) => `${from}, ${what}, zu ${to}`,
+    link: (from, to) => `Von „${from}“ zu „${to}“`,
+    cause: "Was löst es aus?",
+    there: (what) => `Ein vorhandenes Ereignis: ${what}`,
+    newButton: "Eine neue Schaltfläche",
+    otherEvent: "Ein anderes Ereignis",
+    choose: "Ereignis auswählen",
+    submit: "Pfeil hinzufügen",
+    itself: (step) => `${step} (derselbe Schritt)`,
+    towards: (step) => `Hinzufügen, was passieren kann, zu „${step}“`,
+  },
+  deleteStepSure: (step) => `„${step}“ löschen?`,
+  deleteStepHelp: "Seine Einstellungen gehen verloren, und alle seine Pfeile verschwinden: die abgehenden und die, die zu ihm führen.",
+
   expiration: {
     title: "Ablauf",
     after: "Dieser Schritt läuft ab nach",

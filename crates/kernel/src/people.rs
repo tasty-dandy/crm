@@ -215,6 +215,9 @@ pub(crate) async fn redo(db: &Db, tx: &mut TenantTx) -> Result<()> {
         .execute(tx.conn())
         .await?;
     let settings = tx.settings();
+    for module in settings.modules() {
+        module.brought_back(tx).await?;
+    }
     for done in &all {
         for module in settings.modules() {
             module.anonymise_again(tx, done).await?;

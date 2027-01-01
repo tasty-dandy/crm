@@ -1,72 +1,4 @@
 /* The boxes of an automation. Same sizes as in layout.ts. */
-.chart {
-  --dg-page: #fff;
-  flex: none;
-  height: clamp(440px, 64vh, 820px);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: #fff;
-}
-.chart-box {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  width: 100%;
-  min-height: 64px;
-  padding: 8px 16px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: #fff;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.chart .chart-box {
-  height: 100%;
-  font-size: 14px;
-  /* The chart itself receives no click. */
-  pointer-events: all;
-}
-.chart-box > strong,
-.chart-box > span {
-  overflow-wrap: anywhere;
-}
-.chart .chart-box > strong,
-.chart .chart-box > span {
-  overflow: hidden;
-  max-width: 100%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chart-box > span,
-.chart .chart-box > span {
-  color: var(--muted);
-}
-.chart-box:hover {
-  border-color: var(--blue);
-}
-.chart-start {
-  border-color: transparent;
-  background: var(--blue-soft);
-}
-.chart-box[aria-pressed="true"] {
-  border-color: var(--blue);
-  box-shadow: 0 0 0 1px var(--blue);
-}
-.chart-box.refused {
-  border-color: #a3211b;
-  box-shadow: 0 0 0 1px #a3211b;
-}
-.chart-box:focus-visible,
-.chart-label:focus-visible,
-.chart-way:focus-visible,
-.chart-views button:focus-visible {
-  outline: 3px solid var(--ink);
-  outline-offset: 2px;
-}
 .chart-end {
   display: grid;
   place-items: center;
@@ -77,20 +9,6 @@
   color: var(--muted);
   font-size: 14px;
   font-weight: 600;
-}
-/* Where an arrow is tied is told by the layout: these only have to be there. */
-.chart .react-flow__handle.chart-in {
-  top: 50%;
-  left: 50%;
-  opacity: 0;
-}
-.chart .react-flow__handle.chart-out {
-  bottom: -7px;
-  width: 14px;
-  height: 14px;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  opacity: 0;
 }
 .chart .chart-out.started {
   left: 25%;
@@ -104,41 +22,9 @@
   left: 75%;
   background: #a3211b;
 }
-.chart .react-flow__handle.chart-out.shown {
-  opacity: 1;
-  pointer-events: all;
-  cursor: crosshair;
-}
-.chart .react-flow__connection-path {
-  stroke: var(--blue);
-  stroke-width: 2;
-}
-.chart .react-flow__edge-path.chart-line {
-  stroke: #7f89a3;
-  stroke-width: 2;
-}
 .chart .react-flow__edge-path.returns {
   stroke: var(--blue);
   stroke-width: 3;
-}
-.chart .react-flow__edge-path.refused {
-  stroke: #a3211b;
-  stroke-width: 3;
-}
-.chart-label {
-  position: absolute;
-  min-height: 24px;
-  padding: 2px 10px;
-  border: 2px solid transparent;
-  border-radius: 12px;
-  background: #eceff6;
-  color: #3b4359;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  pointer-events: all;
-  cursor: pointer;
 }
 .chart-label.succeeded {
   background: #ddf3e5;
@@ -153,9 +39,9 @@
   background: var(--blue-soft);
   color: var(--blue-dark);
 }
-.chart-label:hover,
-.chart-label[aria-pressed="true"] {
-  border-color: currentColor;
+.chart .react-flow__edge-path.refused {
+  stroke: #a3211b;
+  stroke-width: 3;
 }
 .chart-label.refused {
   border-color: #a3211b;
@@ -170,8 +56,7 @@
   max-width: 720px;
 }
 .box-list ol,
-.box-list ul,
-.chart-remarks {
+.box-list ul {
   display: grid;
   margin: 0;
   padding: 0;
@@ -189,31 +74,6 @@
 .box-list ul {
   margin-top: 8px;
 }
-.chart-way {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  width: 100%;
-  min-height: 34px;
-  padding: 4px 16px;
-  border: 2px solid transparent;
-  border-radius: 10px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.chart-way:hover,
-.chart-way[aria-pressed="true"] {
-  background: var(--blue-soft);
-}
-.chart-way.refused {
-  border-color: #a3211b;
-  color: #a3211b;
-}
 .chart-dot {
   flex: none;
   width: 10px;
@@ -227,47 +87,11 @@
 .chart-dot.failed {
   background: #a3211b;
 }
-.chart-warning {
-  color: var(--orange);
-  font-weight: 600;
-}
 .box-list p.chart-warning {
   padding: 4px 18px;
 }
-.chart-remarks > li {
-  overflow-wrap: anywhere;
-}
-.chart-remarks .chart-way {
-  padding: 4px 0;
-  color: var(--blue);
-  font-weight: 600;
-}
 .chart-note {
   display: block;
-}
-
-/* Chart or list. */
-.chart-views {
-  flex: none;
-  flex-direction: row;
-  gap: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-.chart-views button {
-  min-height: 38px;
-  padding: 4px 18px;
-  border: 0;
-  border-radius: 11px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.chart-views button[aria-pressed="true"] {
-  background: var(--blue-soft);
-  color: var(--blue-dark);
-  font-weight: 600;
 }
 
 /* A field in the grid, which already gives its name. */

@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
+import { HEIGHT, WIDTH } from "../drawing.ts";
 import { linked, limited, newBox } from "./graph.ts";
-import { drawingOf, HEIGHT, placesOf, WIDTH } from "./layout.ts";
+import { drawingOf, placesOf } from "./layout.ts";
 
 const call = { service: "crm:create_record", context: {}, values: {} };
 

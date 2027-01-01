@@ -168,6 +168,32 @@ const workflows: Texts["workflows"] = {
     last: "In all other cases",
   },
 
+  schema: {
+    of: (name) => `Diagram of the workflow “${name}”`,
+    help: "Enter to set it. Alt and the arrow keys to move the box. Arrows of the diagram are added from the panel of the step.",
+    drag: "Drag a dot from the edge of a box to another box to add an arrow.",
+    tidy: "Tidy the boxes",
+    does: {
+      enter: (count) => `${plural(count, "action", "actions")} on entering`,
+      during: (count) => `${plural(count, "action", "actions")} during the step`,
+      exit: (count) => `${plural(count, "action", "actions")} on leaving`,
+    },
+    alone: "Nothing leads to it",
+    missing: "To be fixed",
+    arrow: (from, what, to) => `${from}, ${what}, to ${to}`,
+    link: (from, to) => `From “${from}” to “${to}”`,
+    cause: "What causes it?",
+    there: (what) => `An event already there: ${what}`,
+    newButton: "A new button",
+    otherEvent: "Another event",
+    choose: "Choose the event",
+    submit: "Add the arrow",
+    itself: (step) => `${step} (the same step)`,
+    towards: (step) => `Add something that can happen, to “${step}”`,
+  },
+  deleteStepSure: (step) => `Delete “${step}”?`,
+  deleteStepHelp: "Its settings are lost, and all its arrows go away: those that leave it and those that lead to it.",
+
   expiration: {
     title: "Expiry",
     after: "This step expires after",

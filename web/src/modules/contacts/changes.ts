@@ -58,6 +58,8 @@ export function describe(
   switch (event.kind) {
     case "contact.anonymised":
       return { icon: "lock", color: "orange", verb: t.contacts.anonymising.told, details: [] };
+    case "contact.kept":
+      return { icon: "check", color: "green", verb: t.contacts.retention.kept, details: [] };
     case "contact.account_added":
       return line(t.contacts.accountAdded, linked);
     case "contact.account_removed":

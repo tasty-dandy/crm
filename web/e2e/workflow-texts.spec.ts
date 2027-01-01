@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
+import { listed } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -92,6 +93,7 @@ test("a text is composed, tried on a record, then chosen by a guard", async ({ b
   const recette = `${HOME}/${copy.slug}`;
   const open = async () => {
     await page.goto(`${recette}/objets/workflows/${workflow}`);
+    await listed(page);
     const steps = page.getByRole("list", { name: "Étapes" });
     await steps.getByRole("button", { name: /^En cours/ }).click(SLOW);
     await gridOf(page).getByRole("button", { name: /Créer une fiche : Ticket/ }).click();
