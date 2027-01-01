@@ -310,6 +310,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
 | `GET /api/structure` | Ce que montre l'écran « Modules » : modules, tables, champs du CRM et liens, avec leur nom dans chaque langue. Les champs ajoutés par l'entreprise sont dans `/api/schemas` |
+| `GET /api/schemas/modules/{module}/actions` | Ce qu'on peut faire dans un module (`base` pour celui du CRM) : sur son diagramme (`module`), sur chaque table et chaque liste (`tables`), sur chaque champ ajouté (`fields`) et sur ceux du CRM (`supplied_field`). Une action a une clé, un nom dans chaque langue, et `off` : la raison quand elle n'est pas possible, la même que dans un refus |
 | `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry` : la clé d'un secteur (avec ses sous-secteurs), `off_rule` : l'identifiant d'une propriété (seulement les comptes dont une valeur ne respecte pas sa norme ou ses limites), `guard`, `archived`, `limit`, `offset` |
 | `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur. `parent_id` : le compte auquel il est rattaché, jamais lui-même ni un de ceux qui en dépendent. `country` : le code ISO2 de son pays, qui décide du [format de ses numéros](#pays-cultures-et-langues) |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
@@ -1032,6 +1033,10 @@ Règles à respecter :
 - **Textes** : aucun dans les composants. Ils sont dans `web/src/i18n/<langue>/`, le français servant de modèle : une traduction oubliée, ou une raison d'erreur sans texte, bloque la compilation. Une langue de plus : `culture.rs` et un dossier.
 - **Types** : ajouter `#[derive(ts_rs::TS)]` et `#[ts(export)]` aux données échangées. `cargo test` écrit leurs types TypeScript dans `web/src/api/types`, à enregistrer avec le reste. L'intégration continue refuse des types qui ne sont plus à jour.
 - **Changements** : passer par `useAction`, qui ignore un double clic.
+- <a id="boutons-et-actions"></a>**Boutons et actions** : une action n'est écrite qu'à un seul endroit, sur le serveur. Il donne sa clé, son nom dans chaque langue, et la raison quand elle n'est pas possible (`Action`, dans `crates/kernel/src/actions.rs`). L'écran la dessine, l'API la rend : rien n'est à reporter de l'un vers l'autre.
+  - Modèle : `menus.rs`, dans le module `schemas`, décide des menus du diagramme de « Modules », et `diagramMenu.ts` ne dit que ce que chaque action ouvre.
+  - Un appel qui modifie quelque chose passe par `perform(action, …)` au lieu de `api(…)`. `web/src/writes/writes.test.ts` échoue sinon, et dit lequel.
+  - `web/src/writes/lists.ts` garde les exceptions : ce qui ne sert qu'à l'écran, ce qui est réservé aux personnes, et ce qui ne suit pas encore la règle. Cette dernière liste ne fait que raccourcir.
 - **Sans le droit** : un bouton reste visible, avec `locked`.
 - **Enregistrer sans quitter l'écran** : `SaveButton`. Il est bleu tant qu'il y a quelque chose à enregistrer, puis vert avec « ✓ Enregistré ».
 - **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe.

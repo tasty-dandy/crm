@@ -267,7 +267,6 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
                 onMove={shared ? arrange.mutate : () => setUnkept(object)}
                 {...(shared && { onTidy: () => setTidying(true) })}
                 legend={<Legend />}
-                used={used}
                 texts={texts}
                 locale={culture}
               />

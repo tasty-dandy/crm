@@ -98,15 +98,39 @@ pub(crate) fn may_change(db: &Db, allowed: impl Fn(Permission) -> bool) -> bool 
 /// other settings can be changed in its production until then.
 pub async fn check_batch(tx: &mut TenantTx) -> Result<()> {
     // Whoever ends the batch waits for this change.
-    let (locked, open): (bool, bool) =
+    let lock =
         sqlx::query_as("SELECT locked, batch IS NOT NULL FROM kernel.settings_lock FOR SHARE")
             .fetch_one(tx.conn())
             .await?;
+    in_batch(lock)
+}
+
+fn in_batch((locked, open): (bool, bool)) -> Result<()> {
     match (open, locked) {
         (true, _) => Ok(()),
         (false, true) => Err(Error::conflict(Reason::SettingsLocked)),
         (false, false) => Err(Error::conflict(Reason::OnlyInCopy)),
     }
+}
+
+/// What would refuse a change of the settings now, to tell it before anyone tries.
+/// Nobody waits for it.
+pub struct SettingsLock {
+    /// For those that [`check_batch`] protects.
+    pub in_batch: Option<Error>,
+    /// For the others.
+    pub any: Option<Error>,
+}
+
+pub async fn settings_lock(tx: &mut TenantTx) -> Result<SettingsLock> {
+    let lock: (bool, bool) =
+        sqlx::query_as("SELECT locked, batch IS NOT NULL FROM kernel.settings_lock")
+            .fetch_one(tx.conn())
+            .await?;
+    Ok(SettingsLock {
+        in_batch: in_batch(lock).err(),
+        any: lock.0.then(|| Error::conflict(Reason::SettingsLocked)),
+    })
 }
 
 /// Both transactions of a change to a batch, one at a time for a production.
