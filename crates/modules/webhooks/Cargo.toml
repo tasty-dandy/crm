@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 crm-kernel.workspace = true
+crm-openapi.workspace = true
 crm-schemas.workspace = true
 crm-scripts.workspace = true
 axum.workspace = true
@@ -22,7 +23,6 @@ hmac.workspace = true
 indexmap.workspace = true
 rand.workspace = true
 serde.workspace = true
-serde-saphyr.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
 sha2.workspace = true

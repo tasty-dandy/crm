@@ -73,6 +73,12 @@ pub enum Reason {
         /// Key of the one that it lacks.
         module: String,
     },
+    /// Another contract of the module has this name.
+    ExternalContractNameTaken,
+    /// Someone saved it since it was read.
+    ExternalContractChanged,
+    /// The contract does not name this site.
+    SiteUnknown,
     /// Presets and services fill nothing there.
     UnknownFillTarget,
     FieldFilledTwice,

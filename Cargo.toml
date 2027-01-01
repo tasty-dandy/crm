@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/kernel", "crates/scripts", "crates/app", "crates/modules/*"]
+members = ["crates/kernel", "crates/scripts", "crates/openapi", "crates/app", "crates/modules/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,6 +20,7 @@ crm-presets = { path = "crates/modules/presets" }
 crm-linked = { path = "crates/modules/linked" }
 crm-records = { path = "crates/modules/records" }
 crm-services = { path = "crates/modules/services" }
+crm-openapi = { path = "crates/openapi" }
 crm-scripts = { path = "crates/scripts" }
 crm-schemas = { path = "crates/modules/schemas" }
 crm-transactions = { path = "crates/modules/transactions" }

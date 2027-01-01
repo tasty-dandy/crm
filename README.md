@@ -10,6 +10,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 |---|---|
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
 | `crates/scripts` | L'exécution des scripts JSLT écrits par une entreprise, chacun dans un processus à part. Pas un module. Moteur : `urban-json` |
+| `crates/openapi` | La lecture des contrats OpenAPI : ce qu'un logiciel envoie, et ce qu'on peut lui demander. Pas un module |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
 | `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
@@ -616,6 +617,24 @@ Tout service a la même base, qu'il soit proposé par le CRM ou par un module de
 Un service du CRM ne contrôle pas les droits de la personne : `call.needs()` dit la permission qu'il faudrait pour le faire à la main, et celui qui appelle décide. Pour écrire, il demande au module de l'objet (`Module::write_record`), qui applique ses propres règles.
 
 `GET /api/services/offers?module=` liste les services et qui les propose, `GET /api/services/offers/{nom}/fields?object=…&field=…&event=…` leurs champs. Les deux demandent `schemas.write`.
+
+### Contrats externes
+
+Un contrat externe dit, au format OpenAPI (3.0 ou 3.1, en JSON ou en YAML), ce qu'on peut demander à un autre logiciel. Il se range dans un module, sous « Automatismes ». Toutes ses méthodes sont disponibles pour les services.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/services/contracts`, `GET …/{id}` | Les contrats, puis un seul avec ses méthodes. Demande `schemas.write` |
+| `GET /api/services/contracts/{id}/method?key=POST /messages` | Ce qu'une méthode demande et répond, champ par champ |
+| `POST /api/services/contracts/read` | Lire un contrat, d'une adresse (`url`) ou d'un fichier (`text`). N'enregistre rien. Demande aussi `schemas.create_modules`, dans une copie et un lot ouvert, comme les suivants |
+| `POST /api/services/contracts` | Ajouter celui qui vient d'être lu : `module`, `name`, `site`, `files` |
+| `POST /api/services/contracts/{id}/read` | Le relire : `same`, ou ce qui a changé (`changes`). N'enregistre rien |
+| `PUT /api/services/contracts/{id}`, `DELETE …` | Changer son nom, son site ou ses fichiers ; le supprimer si rien ne l'utilise |
+
+- **Le CRM garde sa propre copie** du contrat. Un changement chez l'autre logiciel ne change rien ici tant que personne ne relit le contrat et ne l'accepte.
+- **Un seul site est appelé**, choisi en ajoutant le contrat, le même dans tous les environnements. Un fichier doit donner l'adresse complète de son site.
+- **Aucune clé** n'est dans un contrat : elle se donne dans chaque service.
+- **3 Mo au maximum**, avec les fichiers vers lesquels il renvoie.
 
 ### Services extérieurs
 

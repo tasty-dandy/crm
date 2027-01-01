@@ -5,7 +5,13 @@ use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::MODULE;
 
-use crate::{FILL, FILLS, SERVICE, SERVICES};
+use crate::{CONTRACT, CONTRACTS, FILL, FILLS, SERVICE, SERVICES};
+
+crm_kernel::declare_events! { CONTRACT_EVENTS:
+    CONTRACT_CREATED = "service_contract.created", CREATED;
+    CONTRACT_UPDATED = "service_contract.updated", UPDATED;
+    CONTRACT_DELETED = "service_contract.deleted", DELETED;
+}
 
 crm_kernel::declare_events! { SERVICE_EVENTS:
     SERVICE_CREATED = "service.created", CREATED;
@@ -19,7 +25,59 @@ crm_kernel::declare_events! { FILL_EVENTS:
     FILL_DELETED = "service_fill.deleted", DELETED;
 }
 
-pub static OBJECTS: [ObjectType; 2] = [
+pub static OBJECTS: [ObjectType; 3] = [
+    // Its files are not told: they can be long. The date when they were read says enough.
+    ObjectType {
+        name: CONTRACT,
+        names: Names::new(
+            "Contrat externe",
+            "External contract",
+            "Contrato externo",
+            "Externer Vertrag",
+            "Contratto esterno",
+        ),
+        table: CONTRACTS,
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[("module", MODULE)],
+        fields: &[
+            Column {
+                key: "module",
+                names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+            },
+            Column {
+                key: "key",
+                names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+            },
+            Column {
+                key: "name",
+                names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+            },
+            Column {
+                key: "url",
+                names: Names::new("Adresse", "Address", "Dirección", "Adresse", "Indirizzo"),
+            },
+            Column {
+                key: "site",
+                names: Names::new(
+                    "Site appelé",
+                    "Site called",
+                    "Sitio llamado",
+                    "Aufgerufene Website",
+                    "Sito chiamato",
+                ),
+            },
+            Column {
+                key: "read_at",
+                names: Names::new("Lu le", "Read on", "Leído el", "Gelesen am", "Letto il"),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: CONTRACT_EVENTS,
+    },
     ObjectType {
         name: SERVICE,
         names: Names::new(

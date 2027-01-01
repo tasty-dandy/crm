@@ -5,6 +5,8 @@
 //! A module proposes outside services: a site that a tenant describes in it, without any
 //! code, so that the CRM asks it something and keeps what it says.
 //!
+//! - What can be asked of a site is told by its contract, that a module has: see
+//!   `contracts`. The CRM works with its own copy.
 //! - A service is a setting: where to ask, what is sent, what is kept. It goes with its
 //!   module, and is changed in a copy only.
 //! - Its key is not: each environment has its own. See [`crm_kernel::services`], which
@@ -19,6 +21,7 @@
 
 mod base;
 mod call;
+mod contracts;
 mod fills;
 mod lasting;
 mod model;
@@ -53,6 +56,10 @@ pub use store::{all, check_reach, kept, named, out_of_reach, relies};
 pub const SERVICE: &str = "service";
 const FILL: &str = "service_fill";
 
+/// The same for a contract of another program, within its module.
+pub const CONTRACT: &str = "service_contract";
+
+const CONTRACTS: &str = "services.contracts";
 const SERVICES: &str = "services.services";
 const FILLS: &str = "services.fills";
 
@@ -71,10 +78,16 @@ impl Module for Services {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_services.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_services.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_contracts.sql"),
+            },
+        ]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -84,6 +97,9 @@ impl Module for Services {
     fn settings(&self) -> &'static [SettingsTable] {
         const {
             &[
+                SettingsTable::new(CONTRACTS)
+                    .named_by(&["module", "key"])
+                    .in_modules(|all| crm_schemas::rows_told(all, CONTRACTS, "module")),
                 SettingsTable::new(SERVICES)
                     .named_by(&["module", "key"])
                     .in_modules(|all| crm_schemas::rows_told(all, SERVICES, "module")),
@@ -97,8 +113,10 @@ impl Module for Services {
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
         let text =
             |row: &serde_json::Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
-        if let Some(rows) = state.get_mut(SERVICES) {
-            rows.retain(|row| !whole.is_module(&text(row, "module")));
+        for table in [CONTRACTS, SERVICES] {
+            if let Some(rows) = state.get_mut(table) {
+                rows.retain(|row| !whole.is_module(&text(row, "module")));
+            }
         }
         if let Some(rows) = state.get_mut(FILLS) {
             rows.retain(|row| {
@@ -116,6 +134,7 @@ impl Module for Services {
     }
 
     fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        contracts::check_settings(settings)?;
         store::check_settings(settings)?;
         fills::check_settings(settings)
     }

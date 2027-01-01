@@ -227,7 +227,7 @@ fn without_lists(wraps: &[Wrap]) -> &[Wrap] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contract::{Field, Method, Model};
+    use crate::{Field, Method, Model};
 
     fn of(models: &[&str], wraps: &[Wrap]) -> Shape {
         Shape {

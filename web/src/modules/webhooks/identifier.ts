@@ -2,7 +2,7 @@
 import type { Identifying } from "../../api/types/Identifying.ts";
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
 import type { WebhookIdentifierInput } from "../../api/types/WebhookIdentifierInput.ts";
-import type { WebhookShape } from "../../api/types/WebhookShape.ts";
+import type { ContractShape } from "../../api/types/ContractShape.ts";
 import type { Marks } from "./structure.ts";
 
 /** Not at all, from fields of the message, or as someone writes it. */
@@ -120,7 +120,7 @@ export function choicesOf(contract: WebhookContract, method: string, marks: Mark
   const body = contract.methods.find(({ name }) => name === method)?.body;
   const models = new Map(contract.models.map((model) => [model.key, model]));
   const found = new Map<string, Choice>();
-  const visit = (shape: WebhookShape, names: string[], above: string[]) => {
+  const visit = (shape: ContractShape, names: string[], above: string[]) => {
     if (shape.wraps.length || names.length >= MAX_DEPTH) return;
     for (const key of shape.models) {
       const model = models.get(key);

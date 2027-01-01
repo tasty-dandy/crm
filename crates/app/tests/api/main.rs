@@ -26,6 +26,7 @@ mod dates;
 mod deletions;
 mod environments;
 mod events;
+mod external_contracts;
 mod formats;
 mod forms;
 mod git;

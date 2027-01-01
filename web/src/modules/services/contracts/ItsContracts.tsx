@@ -1,0 +1,26 @@
+import { useTenant } from "../../../core/tenant.ts";
+import { t } from "../../../i18n/index.ts";
+import { Family } from "../../schemas/objects/Family.tsx";
+import { contractPath, newContractPath } from "../address.ts";
+import { useExternalContracts } from "./queries.ts";
+
+/** In « Modules »: what the services of one of them can ask other programs. */
+export function ItsContracts({ module }: { module: string }) {
+  const { can } = useTenant();
+  const reads = can("schemas.write");
+  const { data, error } = useExternalContracts(reads);
+  if (!reads) return null;
+  const its = data?.filter((contract) => contract.module === module);
+  return (
+    <Family
+      id="external-contracts"
+      title={t.contracts.title}
+      intro={t.contracts.intro}
+      error={error}
+      items={its?.map(({ id, name }) => ({ key: id, label: name, to: contractPath(id) }))}
+      add={
+        can("schemas.create_modules") && { label: t.contracts.create, to: newContractPath(module) }
+      }
+    />
+  );
+}

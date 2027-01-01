@@ -596,6 +596,15 @@ export const reasons: ReasonTexts = {
       ? "Questo non è un contratto OpenAPI. Serve un contratto OpenAPI 3.1."
       : `Questo contratto è in versione ${found}. Serve un contratto OpenAPI 3.1.`,
   contract_without_webhook: "Questo contratto non descrive alcun webhook.",
+  calls_version: ({ found }) =>
+    found === null
+      ? "Questo non è un contratto OpenAPI. Serve un contratto OpenAPI 3.0 o 3.1."
+      : `Questo contratto è in versione ${found}. Serve un contratto OpenAPI 3.0 o 3.1.`,
+  contract_without_method: "Questo non è un contratto OpenAPI utilizzabile: non descrive alcun metodo da chiamare.",
+  contract_without_site: "Questo contratto non nomina alcun sito che il CRM possa chiamare. Serve un indirizzo completo, in https.",
+  external_contract_name_taken: "Un contratto con questo nome è già in questo modulo.",
+  external_contract_changed: "Qualcuno ha salvato questo contratto nel frattempo.",
+  site_unknown: "Scelga uno dei siti del contratto.",
   contract_part_missing: ({ part }) => `Questo contratto rimanda a una parte introvabile: ${part}.`,
   contract_too_scattered: ({ max }) => `Questo contratto rimanda a troppi file: al massimo ${number(max)}.`,
   unknown_contract: "Questo contratto non è più in «Contratti in entrata».",

@@ -13,4 +13,4 @@ by: string,
 /**
  * Key of the one that it lacks.
  */
-module: string, } | { "reason": "unknown_fill_target" } | { "reason": "field_filled_twice" };
+module: string, } | { "reason": "external_contract_name_taken" } | { "reason": "external_contract_changed" } | { "reason": "site_unknown" } | { "reason": "unknown_fill_target" } | { "reason": "field_filled_twice" };

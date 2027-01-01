@@ -1,6 +1,6 @@
 /** What to propose while someone writes the script of a step. */
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
-import type { WebhookShape } from "../../api/types/WebhookShape.ts";
+import type { ContractShape } from "../../api/types/ContractShape.ts";
 import type { Proposal, Proposals } from "../../ui/code/index.tsx";
 import { typeOf } from "../webhooks/structure.ts";
 import { pathPart } from "./steps.ts";
@@ -18,7 +18,7 @@ export interface Readable {
 /** What a message of this method has, as its contract tells. */
 export function readableOf(contract: WebhookContract, method: string): Readable[] {
   const models = new Map(contract.models.map((model) => [model.key, model]));
-  const inside = (shape: WebhookShape, above: string[] = []): Readable[] => {
+  const inside = (shape: ContractShape, above: string[] = []): Readable[] => {
     const all = shape.models.flatMap((key) => {
       const model = models.get(key);
       if (!model || above.includes(key)) return [];

@@ -22,6 +22,40 @@ pub fn optional(field: &str, value: Option<String>) -> Result<Option<String>> {
     Ok((!value.is_empty()).then(|| value.to_owned()))
 }
 
+/// A key made from a name: « Boutique Paris » gives `boutique-paris`. None if no letter of
+/// it can be in a key. `joint` is ASCII.
+pub fn key_of(name: &str, joint: char, max: usize) -> Option<String> {
+    let mut key = String::new();
+    for letter in name.to_lowercase().chars() {
+        let plain = match letter {
+            'a'..='z' | '0'..='9' => {
+                key.push(letter);
+                continue;
+            }
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => "a",
+            'ç' => "c",
+            'è' | 'é' | 'ê' | 'ë' => "e",
+            'ì' | 'í' | 'î' | 'ï' => "i",
+            'ñ' => "n",
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => "o",
+            'ù' | 'ú' | 'û' | 'ü' => "u",
+            'ý' | 'ÿ' => "y",
+            'œ' => "oe",
+            'æ' => "ae",
+            'ß' => "ss",
+            _ => {
+                if !key.is_empty() && !key.ends_with(joint) {
+                    key.push(joint);
+                }
+                continue;
+            }
+        };
+        key.push_str(plain);
+    }
+    let cut: String = key.trim_matches(joint).chars().take(max).collect();
+    Some(cut.trim_matches(joint).to_owned()).filter(|key| !key.is_empty())
+}
+
 /// An e-mail address, in lowercase.
 pub fn normalized_email(email: &str) -> Result<String> {
     let email = email.trim().to_lowercase();

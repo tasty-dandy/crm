@@ -27,15 +27,15 @@ use crm_kernel::auth::ClientAddress;
 use crm_kernel::events::{self, IncomingError, Known, Message};
 use crm_kernel::receivers::{self, Receiver};
 use crm_kernel::{Db, Error, Result, TenantTx};
+use crm_openapi::document::{self, Node};
+use crm_openapi::{Source, check, reading};
 use futures_util::StreamExt;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::contract::{Source, check};
-use crate::document::{self, Node};
 use crate::gate::{Gate, Sender};
 use crate::store::{self, MethodSource, Service, VERSION};
-use crate::{Refusal, proof, reading};
+use crate::{Refusal, proof};
 
 /// Of a message. Scripts read no more either.
 const MAX_BODY: usize = 1024 * 1024;
