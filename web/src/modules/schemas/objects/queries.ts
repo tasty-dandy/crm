@@ -7,6 +7,7 @@ import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
 import type { ValueUse } from "../../../api/types/ValueUse.ts";
+import type { SpecializationConcerned } from "../../../api/types/SpecializationConcerned.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { useAction } from "../../../api/useAction.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -158,5 +159,23 @@ export function useArrange(object: string) {
         void queryClient.invalidateQueries({ queryKey });
       }
     },
+  });
+}
+
+/**
+ * How many records have a specialization with this guard. `key`: the one that is there, `null` for
+ * one to come. Nothing until the object is known.
+ */
+export function useConcerned(target: string | null, key: string | null, guard: string | null) {
+  const { tenant, api } = useTenant();
+  const query = new URLSearchParams({ ...(key && { key }), ...(guard && { guard }) }).toString();
+  return useQuery({
+    // Read again with the guards, and each time: the records change meanwhile.
+    queryKey: [tenant.id, "guards", "concerned", target, query],
+    queryFn: () =>
+      api<SpecializationConcerned>("GET", `/schemas/specializations/${target}/concerned?${query}`),
+    enabled: target !== null,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
   });
 }

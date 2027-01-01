@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Extended, Input, Record};
+use crate::model::{Detail, Extended, Input, Record};
 use crate::store::{self, Sort};
 
 pub fn routes() -> Router<Db> {
@@ -135,11 +135,21 @@ async fn detail(
     ctx: Context,
     Path((module, object, id)): Path<One>,
     Query(query): Query<DetailQuery>,
-) -> Result<Json<Extended>> {
+) -> Result<Json<Detail>> {
     let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Read).await?;
-    Ok(Json(match query.at {
-        Some(at) => store::get_at(&mut tx, own, id, at).await?,
-        None => store::get_extended(&mut tx, own, id).await?,
+    let (record, specializations) = match query.at {
+        Some(at) => (
+            store::get_at(&mut tx, own, id, at).await?,
+            crm_schemas::specializations_at(&mut tx, &own.table, id, at).await?,
+        ),
+        None => (
+            store::get_extended(&mut tx, own, id).await?,
+            crm_schemas::specializations(&mut tx, &own.table, id).await?,
+        ),
+    };
+    Ok(Json(Detail {
+        record,
+        specializations,
     }))
 }
 

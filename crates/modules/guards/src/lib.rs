@@ -32,6 +32,7 @@ mod store;
 
 use axum::Router;
 use crm_kernel::conditions::{Asked, Condition};
+use crm_kernel::culture::Labels;
 use crm_kernel::elements::{self, Element, Row};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
@@ -113,6 +114,18 @@ impl Module for Guards {
         asked: &'a Asked<'a>,
     ) -> BoxFuture<'a, Result<Option<Condition>>> {
         Box::pin(async { store::condition(tx, asked).await.map(Some) })
+    }
+
+    fn conditions_about<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<(String, Labels)>>> {
+        Box::pin(async move {
+            let mut all = store::all(tx).await?;
+            all.retain(|guard| guard.object == object && guard.other.is_none());
+            Ok(all.into_iter().map(|one| (one.key, one.labels)).collect())
+        })
     }
 
     fn uses<'a>(

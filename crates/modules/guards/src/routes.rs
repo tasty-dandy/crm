@@ -19,6 +19,7 @@ pub fn routes() -> Router<Db> {
         .route("/records", get(records))
         .route("/count", get(count))
         .route("/try", get(try_on))
+        .route("/{id}/leaving", get(leaving))
         .route("/{id}", get(detail).put(update).delete(delete))
 }
 
@@ -95,13 +96,18 @@ struct Asked {
     record: Option<Uuid>,
 }
 
-impl Asked {
-    fn definition(&self) -> Result<Group> {
-        serde_json::from_str(&self.definition).map_err(|error| Error::BadRequest {
-            status: StatusCode::BAD_REQUEST,
-            detail: error.to_string(),
-        })
-    }
+/// Those that a guard would have instead of its own.
+#[derive(Deserialize)]
+struct Next {
+    /// In JSON.
+    definition: String,
+}
+
+fn parsed(definition: &str) -> Result<Group> {
+    serde_json::from_str(definition).map_err(|error| Error::BadRequest {
+        status: StatusCode::BAD_REQUEST,
+        detail: error.to_string(),
+    })
 }
 
 /// How many records meet the conditions, for the person who asks.
@@ -110,11 +116,31 @@ async fn count(
     ctx: Context,
     Query(asked): Query<Asked>,
 ) -> Result<Json<Count>> {
-    let definition = asked.definition()?;
+    let definition = parsed(&asked.definition)?;
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let (catalogue, guard) = store::checked(&mut tx, asked.object, asked.other, definition).await?;
     let count = store::count(&mut tx, &ctx, &catalogue, &guard, asked.other_id).await?;
     Ok(Json(count))
+}
+
+/// How many records a guard would leave out with other conditions, among those it lets in.
+/// Only for one that needs no other record.
+async fn leaving(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Query(next): Query<Next>,
+) -> Result<Json<i64>> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    let guard = store::get(&mut tx, id).await?;
+    if guard.other.is_some() {
+        return Err(Error::invalid(crate::Reason::OtherRecordNeeded));
+    }
+    let definition = parsed(&next.definition)?;
+    let object = guard.object.clone();
+    let (catalogue, next) = store::checked(&mut tx, object, None, definition).await?;
+    let leaving = store::leaving(&mut tx, &ctx, &catalogue, &guard, &next).await?;
+    Ok(Json(leaving))
 }
 
 /// Whether a record meets the conditions, one by one.
@@ -123,7 +149,7 @@ async fn try_on(
     ctx: Context,
     Query(asked): Query<Asked>,
 ) -> Result<Json<Outcome>> {
-    let definition = asked.definition()?;
+    let definition = parsed(&asked.definition)?;
     let id = asked.record;
     let id = id.ok_or_else(|| Error::invalid(Reason::Required).on("record"))?;
     let mut tx = db.begin(&ctx, Permission::Member).await?;

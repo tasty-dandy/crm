@@ -4,6 +4,10 @@
   container-type: inline-size;
   min-width: 0;
 }
+/* Nothing to show for this record: no hole. */
+.arranged [class*="size-"]:empty {
+  display: none;
+}
 .section-name {
   margin-bottom: 14px;
 }

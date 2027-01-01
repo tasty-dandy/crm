@@ -3,15 +3,16 @@
 //! program, each one under `extended.` and its key.
 
 use crm_kernel::auth::identity;
+use crm_kernel::culture::Labels;
 use crm_kernel::deeds::Asks;
 use crm_kernel::events::Column;
 use crm_kernel::fields::{Choice, Field, Kind};
-use crm_kernel::records::{EXTENDED, RecordType, Values};
-use crm_kernel::structure::{FieldKind, Shown};
+use crm_kernel::records::{EXTENDED, RecordType, SPECIALIZATIONS, Values};
+use crm_kernel::structure::{FieldKind, PartLook, Shown};
 use crm_kernel::{IN_CHARGE, Result, TenantTx};
 use serde_json::{Map, Value, json};
 
-use crate::{Definition, FieldType, Table, definition_of};
+use crate::{Definition, FieldType, Table, definition_of, store};
 
 /// Type of object of the people of the company.
 const USER: &str = "user";
@@ -23,7 +24,8 @@ pub async fn record_fields(
 ) -> Result<(Vec<Field>, Option<Definition>)> {
     let definition = definition_of(tx, record).await?;
     let records = tx.records().await?;
-    let fields = fields_of(&records, record, definition.as_ref());
+    let mut fields = fields_of(&records, record, definition.as_ref());
+    fields.extend(of_specializations(tx, &records, record).await?);
     Ok((fields, definition))
 }
 
@@ -31,14 +33,74 @@ pub async fn record_fields(
 pub fn record_values(given: &Map<String, Value>) -> Values {
     let mut values = Values::new();
     let mut extended = Map::new();
+    let mut specializations = Map::new();
     for (key, value) in given {
+        if let Some((one, key)) = specialization_key(key) {
+            let all = specializations
+                .entry(one)
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Value::Object(all) = all {
+                all.insert(key.to_owned(), value.clone());
+            }
+            continue;
+        }
         match property_key(key) {
             Some(key) => extended.insert(key.to_owned(), value.clone()),
             None => values.insert(key.clone(), value.clone()),
         };
     }
     values.insert(EXTENDED.to_owned(), Value::Object(extended));
+    if !specializations.is_empty() {
+        let all = Value::Object(specializations);
+        values.insert(SPECIALIZATIONS.to_owned(), all);
+    }
     values
+}
+
+/// The specialization of a field of a record, and the key of the property there.
+pub fn specialization_key(key: &str) -> Option<(&str, &str)> {
+    let key = key.strip_prefix(SPECIALIZATIONS)?.strip_prefix('.')?;
+    key.split_once('.')
+}
+
+/// The fields of the specializations of a type of record. Which ones a record has is only
+/// known once it is there: none is required.
+async fn of_specializations(
+    tx: &mut TenantTx,
+    records: &[RecordType],
+    record: &RecordType,
+) -> Result<Vec<Field>> {
+    let mut all = Vec::new();
+    for shown in record.table.parts {
+        let PartLook::Specialization(names) = shown.look else {
+            continue;
+        };
+        let mut parts = record.object.parts.iter();
+        let part = parts.find(|part| part.field == shown.field);
+        let Some(target) = part.and_then(|part| part.properties) else {
+            continue;
+        };
+        let definition = store::for_target(tx, target.target).await?;
+        for field in definition.iter().flat_map(Definition::active_fields) {
+            let Some(told) = definition
+                .as_ref()
+                .map(|definition| property_field(records, definition, field))
+            else {
+                continue;
+            };
+            let labels = Labels::in_each(|language| {
+                let name = told.labels.get(language).unwrap_or(&field.key);
+                format!("{} – {name}", names.get(language))
+            });
+            all.push(Field {
+                key: format!("{SPECIALIZATIONS}.{}.{}", shown.field, field.key),
+                labels,
+                required: false,
+                ..told
+            });
+        }
+    }
+    Ok(all)
 }
 
 /// The key of a property, among its schema.

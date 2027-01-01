@@ -60,7 +60,8 @@ export function linksGroup(
           key: link.key,
           label: linkLabel(scope, table, link.from === table.key ? link.to : link.from, link.field),
           detail:
-            link.from === table.key && !isMany(scope, link) ? t.objects.one : t.objects.manyShort,
+            link.kind === "specialization" || (link.from === table.key && !isMany(scope, link))
+              ? t.objects.one : t.objects.manyShort,
         })),
         empty: "",
         onOpen: (link) => open({ kind: "link", link }),

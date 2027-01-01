@@ -8,4 +8,9 @@ export type OwnRecordInput = { name: string, assigned_user_id: string | null,
 /**
  * Values of the properties, by key.
  */
-extended: { [key in string]: JsonValue }, };
+extended: { [key in string]: JsonValue }, 
+/**
+ * Values of the specializations, by key then by property. Those that are not there stay
+ * as they are.
+ */
+specializations: { [key in string]: JsonValue }, };

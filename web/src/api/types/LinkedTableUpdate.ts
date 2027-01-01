@@ -4,4 +4,8 @@ import type { Labels } from "./Labels";
 /**
  * What may change once it exists: neither its object nor its key.
  */
-export type LinkedTableUpdate = { labels: Labels, };
+export type LinkedTableUpdate = { labels: Labels, 
+/**
+ * As in [`Input`].
+ */
+guard: string | null, };

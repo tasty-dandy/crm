@@ -9,7 +9,9 @@ use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::fields::{Field, Kind};
 use crm_kernel::records::{EXTENDED, Values};
 use crm_kernel::{Error, IN_CHARGE, Result, TenantTx, views};
-use crm_schemas::{Doing, Line, Rows, edited, line_of, property_key, row_fields, row_input};
+use crm_schemas::{
+    Doing, Line, Rows, edited, line_of, property_key, row_fields, row_input, specialization_key,
+};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -398,8 +400,12 @@ async fn create(tx: &mut TenantTx, values: &Values, account: Option<Uuid>) -> Re
         all.map(row_input).collect()
     };
     let (emails, phones) = (reaches(&EMAILS)?, reaches(&PHONES)?);
-    let own =
-        |key: &str| NAMES.contains(&key) || key == IN_CHARGE.key || property_key(key).is_some();
+    let own = |key: &str| {
+        NAMES.contains(&key)
+            || key == IN_CHARGE.key
+            || property_key(key).is_some()
+            || specialization_key(key).is_some()
+    };
     let person: Values = values
         .iter()
         .filter(|(key, _)| own(key))

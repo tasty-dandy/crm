@@ -81,6 +81,7 @@ mod setup;
 mod sign_up;
 mod site;
 mod space;
+mod specializations;
 mod standards;
 mod structure;
 mod transactions;

@@ -163,7 +163,8 @@ async fn a_table_is_linked_to_any_object_within_reach(pool: PgPool) {
     assert_eq!(
         all[1],
         json!({ "module": "sales", "object": "accounts", "key": "contracts",
-                "labels": { "fr": "Contrats" }, "table": CONTRACTS })
+                "labels": { "fr": "Contrats" }, "table": CONTRACTS,
+                "kind": "lines", "guard": null })
     );
 
     for (object, key, name, status, field, reason) in [

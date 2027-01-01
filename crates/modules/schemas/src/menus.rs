@@ -34,6 +34,7 @@ pub enum ModuleAction {
     SeeRecords,
     AddTable,
     AddLinkedTable,
+    AddSpecialization,
     AddDuplicateRule,
     AddList,
     AddField,
@@ -73,6 +74,13 @@ impl ModuleAction {
                 "Añadir una tabla vinculada",
                 "Verknüpfte Tabelle hinzufügen",
                 "Aggiungi una tabella collegata",
+            ),
+            Self::AddSpecialization => Names::new(
+                "Ajouter une spécialisation",
+                "Add a specialization",
+                "Añadir una especialización",
+                "Spezialisierung hinzufügen",
+                "Aggiungi una specializzazione",
             ),
             Self::AddDuplicateRule => Names::new(
                 "Nouvelle règle de dédoublonnage",
@@ -184,7 +192,8 @@ struct Table {
 impl Table {
     fn actions(&self, locks: &Locks) -> Vec<Told> {
         use ModuleAction::{
-            AddDuplicateRule, AddField, AddLinkedTable, AddValues, Delete, SeeRecords, Update,
+            AddDuplicateRule, AddField, AddLinkedTable, AddSpecialization, AddValues, Delete,
+            SeeRecords, Update,
         };
         let mut all = Vec::new();
         if matches!(self.kind, TableKind::Object) && self.readable {
@@ -218,6 +227,7 @@ impl Table {
             all.push(AddField.told(locks.fields.as_ref()));
             if matches!(self.kind, TableKind::Object) {
                 all.push(AddLinkedTable.told(locks.modules.as_ref()));
+                all.push(AddSpecialization.told(locks.modules.as_ref()));
             }
             all.push(AddDuplicateRule.told(locks.fields.as_ref()));
         }
@@ -411,6 +421,7 @@ mod tests {
             "update",
             "add_field",
             "add_linked_table",
+            "add_specialization",
             "add_duplicate_rule",
             "delete",
         ];
@@ -420,6 +431,7 @@ mod tests {
             "update: settings_locked",
             "add_field: settings_locked",
             "add_linked_table: settings_locked",
+            "add_specialization: settings_locked",
             "add_duplicate_rule: settings_locked",
             "delete: settings_locked",
         ];

@@ -21,6 +21,8 @@ export interface FamilyItem extends Omit<Leading, "to"> {
   key: string;
   /** Without it, there is nothing to open. */
   to?: string;
+  /** Part of the one above. */
+  under?: boolean;
   /** In small, beside its name. */
   detail?: string | undefined;
 }
@@ -92,6 +94,7 @@ export function Family({
     setChosen(choice);
     setClosedOn(open ? shown : undefined);
   };
+  const count = items?.filter(({ under }) => !under).length ?? 0;
   const marked = (current: boolean) => (current ? "true" : undefined);
 
   return (
@@ -101,8 +104,8 @@ export function Family({
           <button type="button" aria-expanded={open} aria-controls={list} onClick={toggle}>
             <Icon name={open ? "down" : "right"} size={16} />
             <span className="grow">{title}</span>
-            {items && items.length > 0 && (
-              <span className="family-count">{number(items.length)}</span>
+            {count > 0 && (
+              <span className="family-count">{number(count)}</span>
             )}
           </button>
         </h3>
@@ -138,7 +141,7 @@ export function Family({
               </>
             );
             return (
-              <li key={key}>
+              <li key={key} {...(item.under && { className: "under" })}>
                 {to === undefined ? (
                   <span>{told}</span>
                 ) : (

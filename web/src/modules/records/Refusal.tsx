@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from "react";
 import { Link } from "react-router";
 import { ApiError, isRefused } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
+import type { Labels } from "../../api/types/Labels.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { ErrorNote } from "../../ui/controls.tsx";
 import { useTarget } from "../schemas/FieldText.tsx";
@@ -18,6 +19,7 @@ export function Refusal({
   fields,
   record = {},
   parts = {},
+  specializations = [],
 }: {
   kind: RecordKind<string>;
   error: unknown;
@@ -26,6 +28,8 @@ export function Refusal({
   record?: Values;
   /** What was sent with the record, by its name there: its table, and its properties. */
   parts?: Record<string, { target: TableName; fields: Field[] }>;
+  /** Those of its object. */
+  specializations?: { key: string; labels: Labels; fields: Field[] }[];
 }) {
   const field = error instanceof ApiError ? error.field : null;
   // Asked in a dialog: see `ArchivedTwins`.
@@ -44,6 +48,14 @@ export function Refusal({
   // `emails[0].value`: something in a list.
   const [column = field] = /^\w+/.exec(field) ?? [];
   const part = parts[column];
+  // `specializations.failure.serial_number`: it has its own name besides that of its field.
+  const [, within] = /^specializations\.(\w+)/.exec(field) ?? [];
+  const specialization = specializations.find(({ key }) => key === within);
+  if (specialization) {
+    const key = field.split(".")[2]?.replace(/\[.*/, "");
+    const its = specialization.fields.find((one) => one.key === key);
+    return <Told label={[specialization, ...(its ? [its] : [])].map(({ labels }) => named(labels)).join(", ")} error={error} />;
+  }
   const inside = part ? field.replace(/^\w+(\[\d+\])?\./, "") : field;
   const key = /^extended\.(\w+)/.exec(inside)?.[1];
   const property = (part?.fields ?? fields).find((field) => field.key === key);
@@ -52,16 +64,18 @@ export function Refusal({
     : (labelOf(kind, column, record) ??
       (kind.made ? undefined : columnName(kind.name, column)) ??
       (part && columnName(part.target, inside)));
-  return (
-    <p role="alert" className="banner alert">
-      <span>
-        <strong>{label ?? field}</strong>
-        {t.common.colon}
-        {messageOf(error)}
-      </span>
-    </p>
-  );
+  return <Told label={label ?? field} error={error} />;
 }
+
+const Told = ({ label, error }: { label: string; error: unknown }) => (
+  <p role="alert" className="banner alert">
+    <span>
+      <strong>{label}</strong>
+      {t.common.colon}
+      {messageOf(error)}
+    </span>
+  </p>
+);
 
 /** Opens a record beside what is being typed, for whoever can see it. */
 function OpenRecord({ target, id }: { target: string; id: string }) {
