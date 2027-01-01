@@ -62,6 +62,16 @@ pub enum Reason {
     },
     /// A property has it, maybe archived or in a group.
     ListUsed,
+    /// The same, told before anyone tries.
+    ListHasFields {
+        count: usize,
+    },
+    /// What the program supplies stays.
+    SuppliedByCrm,
+    /// It belongs to an object of another module, and is changed there.
+    OfAnotherModule,
+    /// Some records have a value: the field is archived instead.
+    FieldHasValues,
     NestedOnlyInGroups,
     /// This type of property needs an object, and no other has any.
     LinkMismatch,

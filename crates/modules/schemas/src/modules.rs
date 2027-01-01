@@ -232,6 +232,63 @@ pub async fn check_exists(tx: &mut TenantTx, key: &str) -> Result<()> {
     }
 }
 
+/// What a module can need, in the order shown: the blocks of the program that have
+/// objects, then the other modules by name.
+pub struct Needable {
+    pub key: String,
+    pub names: Labels,
+    /// Why it cannot be needed, if it cannot.
+    pub off: Option<Error>,
+}
+
+/// `module`: none for a new one.
+pub async fn needable(
+    tx: &mut TenantTx,
+    blocks: &[Block],
+    module: Option<&str>,
+) -> Result<Vec<Needable>> {
+    let all = present(&find_all(tx).await?);
+    let module = match module {
+        None => None,
+        Some(key) => {
+            check_exists(tx, key).await?;
+            all.iter().find(|one| one.key == key)
+        }
+    };
+    let modules = Modules::new(&all, blocks);
+    let order: Vec<String> = sqlx::query_scalar(
+        "SELECT key FROM schemas.modules WHERE archived_at IS NULL
+         ORDER BY schemas.plain_label(labels ->> (SELECT split_part(culture::text, '-', 1)
+                                                  FROM kernel.settings)), key",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let blocks = blocks.iter().map(|block| Needable {
+        key: block.key.to_owned(),
+        names: block.names.into(),
+        off: None,
+    });
+    let others = order.into_iter().filter_map(|key| {
+        let one = modules.own.get(key.as_str())?;
+        if module.is_some_and(|module| module.key == key) {
+            return None;
+        }
+        // One that is needed can always be given up.
+        let asked = module.filter(|module| !module.needs.contains(&key));
+        let needs = [key.clone()];
+        let off = asked.and_then(|module| {
+            let refused = modules.check_needs(&module.key, &module.labels, &needs);
+            refused.err()
+        });
+        Some(Needable {
+            names: one.labels.clone(),
+            off,
+            key,
+        })
+    });
+    Ok(blocks.chain(others).collect())
+}
+
 /// What the modules of the tenant are called, by key.
 pub async fn names(tx: &mut TenantTx) -> Result<HashMap<String, Labels>> {
     let all = find_all(tx).await?.into_iter();

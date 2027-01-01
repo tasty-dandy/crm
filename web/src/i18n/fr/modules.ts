@@ -5,14 +5,10 @@ export default {
   created: "Le module est créé.",
   oneOf: (tenant: string) => `Module de ${tenant}`,
   testEnvironment: (name: string) => `Environnement de test « ${name} »`,
-  description: "Description",
-  descriptionIn: (language: string) => `Description (${language})`,
 
   needs: "A besoin de",
-  needsHelp: "Vous ne pourrez utiliser que les objets, les listes et les formes des modules cochés.",
   neededBy: "Sert à",
   none: "Aucun module",
-  noObjectYet: "Aucun objet",
 
   empty: "Ce module n'a pas encore d'objet.",
   emptyHelp: "Un objet a sa page et sa liste, comme un compte.",

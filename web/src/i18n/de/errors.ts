@@ -7,6 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import links from "./links.ts";
+import objects from "./objects.ts";
 import workflows from "./workflows.ts";
 import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -290,6 +292,10 @@ export const reasons: ReasonTexts = {
   list_mismatch: "Wählen Sie eine Werteliste.",
   list_exists: ({ name }) => `Die Liste „${name}“ gibt es bereits: Wählen Sie sie aus oder ändern Sie den Namen.`,
   list_used: "Ein Feld verwendet diese Liste: Sie kann nicht gelöscht werden.",
+  list_has_fields: ({ count }) => objects.listStays(count),
+  supplied_by_crm: "Vom CRM vorgegeben: Es lässt sich nicht löschen.",
+  of_another_module: links.elsewhere,
+  field_has_values: "Einige Einträge haben schon einen Wert: Dieses Feld wird archiviert, nicht gelöscht.",
   duplicate_value: "Dieser Wert ist bereits ausgewählt.",
   unknown_value: "Diesen Wert gibt es nicht.",
   value_archived: "Dieser Wert wurde aus der Liste zurückgezogen, allein oder mit dem Wert, zu dem er gehört.",

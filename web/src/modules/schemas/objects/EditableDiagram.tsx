@@ -47,12 +47,8 @@ const lineOf = (table: string, field = "") => `${table} ${field}`;
 /** In the language of reference, which is the one of the names here. */
 export function EditableDiagram({
   tables,
-  used,
   ...props
-}: Omit<DiagramProps, "menuOf" | "onAdd" | "onRename"> & {
-  /** Ids of the fields that have values. */
-  used: string[];
-}) {
+}: Omit<DiagramProps, "menuOf" | "onAdd" | "onRename">) {
   const { tenant, path, api } = useTenant();
   const { scope } = useObject();
   const navigate = useNavigate();
@@ -184,7 +180,7 @@ export function EditableDiagram({
     return { table: key, labels, field };
   });
 
-  const menu = useDiagramMenu(used);
+  const menu = useDiagramMenu();
   const { object } = scope.main;
   const { mutateAsync: renameIt, reset: forgetRename } = rename;
   const { mutateAsync: addIt, reset: forgetAdd } = add;
