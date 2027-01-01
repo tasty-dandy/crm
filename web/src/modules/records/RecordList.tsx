@@ -50,8 +50,6 @@ interface Props<Item> {
   /** There can be more columns than the page has room for. */
   wide?: boolean;
   within?: Within;
-  /** To know about all of them. */
-  notice?: ReactNode;
   texts: {
     search: string;
     create: string;
@@ -77,10 +75,9 @@ export function RecordList<Item extends { id: string }>({
   sorts = [],
   wide = false,
   within,
-  notice,
   texts,
 }: Props<Item>) {
-  const { path } = useTenant();
+  const { tenant, path } = useTenant();
   const [params, setParams] = useSearchParams();
   const names = { recherche: "search", [OFF_RULE]: "off_rule", guard: "guard", ...filters };
   // Several lists can be on a page: each one has its own names in the address.
@@ -151,11 +148,12 @@ export function RecordList<Item extends { id: string }>({
       )}
     </div>
   );
-  const note = (
-    <>
-      {notice}
-      {locked && <RecordLockNote what={kind.texts.toEdit} />}
-    </>
+  const quiet = within && tenant.records_locked && !tenant.updating;
+  const note = locked && (
+    // The band of the page says it already, and so would each list of it.
+    <div className={quiet ? "visually-hidden" : undefined}>
+      <RecordLockNote what={kind.texts.toEdit} />
+    </div>
   );
   const otherList = archived ? (
     <Link to={`?${whole(false)}`}>{texts.seeAll}</Link>

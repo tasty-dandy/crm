@@ -28,6 +28,8 @@ export const EntryBlocked = createContext(false);
 
 interface Look {
   primary?: boolean;
+  /** Takes something away for good. */
+  danger?: boolean;
   /** Shown, but the person may not use it. The page explains why. */
   locked?: boolean;
 }
@@ -46,8 +48,9 @@ function useLock(locked: boolean | undefined, writes: boolean | undefined) {
   return locked ? LOCK_NOTE : blocked && writes ? ENTRY_NOTE : undefined;
 }
 
-function look({ primary, locked }: Look) {
-  return `button ${locked ? "locked" : primary ? "primary" : "secondary"}`;
+function look({ primary, danger, locked }: Look) {
+  if (locked) return "button locked";
+  return `button ${primary ? "primary" : "secondary"}${danger ? " danger" : ""}`;
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
@@ -60,6 +63,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
 
 export function Button({
   primary,
+  danger,
   locked,
   writes,
   busy,
@@ -74,7 +78,7 @@ export function Button({
     <button
       type="button"
       {...rest}
-      className={`${look({ primary, locked: Boolean(lock) || idle })} ${className ?? ""}`}
+      className={`${look({ primary, danger, locked: Boolean(lock) || idle })} ${className ?? ""}`}
       aria-disabled={inactive ? true : undefined}
       aria-busy={busy || undefined}
       aria-describedby={lock ?? rest["aria-describedby"]}

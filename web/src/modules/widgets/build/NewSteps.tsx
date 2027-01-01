@@ -126,7 +126,9 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
     if (step.type === "form") {
       setAsked(false);
       const all = homes(component);
-      const only = all.length === 1 ? all[0]!.key : module;
+      // The one of the page that asks is chosen already: it can be changed.
+      const usual = module ?? all.find(({ key }) => key === home)?.key ?? null;
+      const only = all.length === 1 ? all[0]!.key : usual;
       return go({
         type: "object",
         component: component.key,

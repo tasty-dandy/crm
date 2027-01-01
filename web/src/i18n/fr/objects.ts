@@ -116,6 +116,7 @@ export default {
   addField: "Ajouter un champ",
   newField: "Nouveau champ",
   createField: "Créer le champ",
+  createFieldAndAnother: "Créer et ajouter un autre",
   fieldCreated: (name: string) => `Le champ « ${name} » est créé.`,
   fieldDeleted: (name: string) => `Le champ « ${name} » est supprimé.`,
   deleteField: "Supprimer le champ",

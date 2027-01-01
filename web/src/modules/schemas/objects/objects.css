@@ -251,6 +251,12 @@
   .objects-grid[hidden] {
     display: none;
   }
+  /* Always there: on a low screen they must leave room for the properties. */
+  .objects-grid .pg-footer .button {
+    min-height: 38px;
+    padding: 6px 14px;
+    font-size: 14px;
+  }
 }
 @media (min-width: 1151px) {
   .objects-choices[hidden] {

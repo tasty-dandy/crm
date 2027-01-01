@@ -351,7 +351,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
                 {t.objects.addValue}
               </Button>
               {users.length === 0 && (
-                <Button locked={locked} onClick={() => setDeleting(true)}>
+                <Button danger locked={locked} onClick={() => setDeleting(true)}>
                   {t.common.delete}
                 </Button>
               )}
@@ -761,6 +761,7 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
       <Grid
         form={toSave}
         subject="new"
+        making
         kind={ownName(table.names)}
         title={t.objects.newValue}
         lock={lock}

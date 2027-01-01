@@ -116,6 +116,7 @@ const objects: Texts["objects"] = {
   addField: "Añadir un campo",
   newField: "Nuevo campo",
   createField: "Crear el campo",
+  createFieldAndAnother: "Crear y añadir otro",
   fieldCreated: (name) => `El campo «${name}» se ha creado.`,
   fieldDeleted: (name) => `El campo «${name}» se ha eliminado.`,
   deleteField: "Eliminar el campo",

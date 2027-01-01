@@ -17,7 +17,6 @@ const reference: Texts["reference"] = {
   elsewhere: "Un dato de referencia se añade y se cambia en un entorno de prueba, y después se aplica en producción con su módulo.",
 
   /** In the list of the records. */
-  stays: "las fichas creadas o modificadas aquí no pasan a producción.",
   origin: "Origen",
   module: "Módulo",
   changedInTest: "Modificada en prueba",

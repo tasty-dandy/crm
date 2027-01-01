@@ -371,7 +371,7 @@ function Form({
               <LinkButton to={path((!preset && origin) || PRESETS)}>{t.common.cancel}</LinkButton>
             </div>
             {preset && (
-              <Button writes locked={locked} onClick={() => setDeleting(true)}>
+              <Button danger writes locked={locked} onClick={() => setDeleting(true)}>
                 {t.common.delete}
               </Button>
             )}

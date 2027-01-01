@@ -22,7 +22,7 @@ export function OwnList({
   kind: OwnKind;
   within?: Within;
 }) {
-  const { tenant, production, path } = useTenant();
+  const { production, path } = useTenant();
   const schemas = useSchemas();
   const { labels } = kind;
   if (!schemas.data) {
@@ -39,17 +39,6 @@ export function OwnList({
       kind={kind}
       wide
       {...(within && { within })}
-      notice={
-        production && (
-          <p className="banner warm">
-            <span>
-              <strong>{t.modules.testEnvironment(tenant.name)}</strong>
-              {t.common.colon}
-              {t.reference.stays}
-            </span>
-          </p>
-        )
-      }
       filters={{ responsable: "assigned_user_id" }}
       controls={({ value, set }) => (
         <OwnerFilter

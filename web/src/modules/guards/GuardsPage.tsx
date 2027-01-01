@@ -466,7 +466,7 @@ function Edit({
         buttons={
           <>
             <SaveButton changed={touched} busy={save.isPending} />
-            <Button onClick={() => setAsking("delete")}>{t.common.delete}</Button>
+            <Button danger onClick={() => setAsking("delete")}>{t.common.delete}</Button>
           </>
         }
       />

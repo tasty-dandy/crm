@@ -185,6 +185,7 @@ function Making({ modules, structure, first }: Data & { first: string }) {
           <Grid
             form={toSave}
             subject="new"
+            making
             kind={t.events.event}
             title={t.events.create}
             lock={lock?.why}
@@ -490,7 +491,7 @@ function Settings({
             <>
               <OtherError error={save.error} properties={properties} />
               <SaveButton changed={typed !== null} busy={save.isPending} />
-              <Button onClick={() => setDeleting(true)}>{t.common.delete}</Button>
+              <Button danger onClick={() => setDeleting(true)}>{t.common.delete}</Button>
             </>
           )
         }

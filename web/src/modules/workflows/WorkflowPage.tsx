@@ -765,6 +765,7 @@ function Editing({
       <Grid
         {...common}
         subject="workflow"
+        making={!workflow}
         kind={texts.kind(named(module.labels))}
         title={name}
         groups={[{ key: "general", label: t.objects.general }, ...(workflow ? translations : newTranslations)(tenant)]}
@@ -796,7 +797,7 @@ function Editing({
         footer={footer(
           others,
           workflow ? (
-            <Button onClick={() => setQuestion("delete")}>{texts.delete}</Button>
+            <Button danger onClick={() => setQuestion("delete")}>{texts.delete}</Button>
           ) : (
             <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),
