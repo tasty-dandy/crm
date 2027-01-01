@@ -88,6 +88,7 @@ mod workflow_actions;
 mod workflow_arrivals;
 mod workflow_cases;
 mod workflow_events;
+mod workflow_expiry;
 mod workflow_origins;
 mod workflow_records;
 mod workflow_rescue;

@@ -18,6 +18,8 @@
 //! - A step can wait for the records of the workflow: those that its actions made, and
 //!   those that people added. See [`counting`]. It then goes on by a button, an event, or
 //!   by itself.
+//! - A step can expire: a record that stays there too long goes elsewhere by itself. See
+//!   [`timing`].
 //! - An event that the tenant made does not say which record follows a workflow: each start
 //!   does. See [`origin`].
 //! - Two ways out for a record that is stuck: someone with the right to do so has it go on
@@ -33,6 +35,7 @@ mod automations;
 mod calling;
 mod composing;
 mod counting;
+mod delay;
 mod engine;
 mod following;
 mod forcing;
@@ -45,6 +48,7 @@ mod routes;
 mod sending;
 mod sources;
 mod store;
+mod timing;
 mod versions;
 mod views;
 
@@ -163,6 +167,10 @@ impl Module for Workflows {
                 version: 10,
                 sql: include_str!("../migrations/0010_coming.sql"),
             },
+            Migration {
+                version: 11,
+                sql: include_str!("../migrations/0011_timers.sql"),
+            },
         ]
     }
 
@@ -217,6 +225,7 @@ impl Module for Workflows {
 
     fn derived(&self) -> &'static [&'static str] {
         &[
+            "workflows.timers",
             "workflows.waiting_calls",
             "workflows.passages",
             "workflows.progress",
@@ -245,9 +254,9 @@ impl Module for Workflows {
         Box::pin(automations::go_on(tx))
     }
 
-    /// Only the waits of the automations are in the agenda.
+    /// The waits of the automations, and the steps that expire.
     fn depart<'a>(&'a self, tx: &'a mut TenantTx, due: &'a Due) -> BoxFuture<'a, Result<bool>> {
-        Box::pin(automations::wake(tx, due))
+        Box::pin(async { Ok(automations::wake(tx, due).await? || timing::wake(tx, due).await?) })
     }
 
     fn coming<'a>(
@@ -255,7 +264,11 @@ impl Module for Workflows {
         tx: &'a mut TenantTx,
         planned: &'a [Coming],
     ) -> BoxFuture<'a, Result<Vec<Told>>> {
-        Box::pin(automations::coming(tx, planned))
+        Box::pin(async {
+            let mut told = automations::coming(tx, planned).await?;
+            told.extend(timing::coming(tx, planned).await?);
+            Ok(told)
+        })
     }
 
     fn process<'a>(

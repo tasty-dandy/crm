@@ -388,6 +388,7 @@ impl Automation {
                     to: to.to_owned(),
                 })
                 .collect(),
+            expiration: None,
         });
         Definition {
             multiple: true,

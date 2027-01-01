@@ -1,6 +1,7 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
 import { enumeration, number, plural } from "../words.ts";
+import { after } from "./coming.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -166,6 +167,20 @@ const workflows: Texts["workflows"] = {
     condition: "Falls",
     chooseGuard: "Einen Guard wählen",
     last: "In allen anderen Fällen",
+  },
+
+  expiration: {
+    title: "Ablauf",
+    after: "Dieser Schritt läuft ab nach",
+    unit: "Einheit",
+    units: { minute: "Minuten", hour: "Stunden", day: "Tagen" },
+    help: "Gezählt ab dem Eintritt in den Schritt. Leer: Er läuft nie ab.",
+    badge: (amount, unit) => `läuft nach ${after(amount, unit)} ab`,
+    line: "Der Schritt läuft ab",
+    only: "Nichts außer seinem Ablauf.",
+    on: (when, step) => `Dieser Schritt läuft ab: ${when}. Der Eintrag geht dann zu „${step}“.`,
+    fromNow: (when) => `Die Frist beginnt jetzt von vorn. Dieser Schritt läuft ab: ${when}.`,
+    told: (amount, unit) => `Der Schritt ist nach ${after(amount, unit)} abgelaufen`,
   },
 
   moments: { enter: "Beim Eintritt in den Schritt", exit: "Beim Verlassen des Schritts" },
