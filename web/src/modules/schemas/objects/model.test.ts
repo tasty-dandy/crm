@@ -265,8 +265,14 @@ test("a list of the tenant is found whatever uses it", () => {
   // Where each one opens: only what shows it can.
   const homes = lists.map(({ key }) => objectOf(account, key));
   expect(homes).toEqual(["account", "contact", "account", "contact"]);
-  const { tables, links } = diagramOf(scopeFor(account, "alone"));
-  expect(tables.map(({ title, column }) => [title, column])).toEqual([["alone", "left"]]);
+  // One that no field has is beside the object, ready to be given to one.
+  expect(scopeFor(account, "alone")).toBe(account);
+  expect(account.tables.map(({ key }) => key)).toContain("alone");
+  const elsewhere = lists.map((one) => ({ ...one, module: "sales" }));
+  const { tables: shown } = scopeOf(STRUCTURE, schemas, elsewhere, "account", () => true)!;
+  expect(shown.map(({ key }) => key)).not.toContain("alone");
+  const { tables, links } = diagramOf(scopeFor(account, "theirs"));
+  expect(tables.map(({ title, column }) => [title, column])).toEqual([["theirs", "left"]]);
   expect(links).toEqual([]);
   expect(scopeFor(account, "deep")).toBe(account);
   expect(scopeFor(account, "unknown")).toBe(account);

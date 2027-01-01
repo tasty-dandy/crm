@@ -131,6 +131,8 @@ const objects: Texts["objects"] = {
   menu: {
     background: "Hintergrund des Diagramms",
     addTable: "Tabelle hinzufügen",
+    addList: "Referenzliste hinzufügen (Werteliste)",
+    addValues: "Werte hinzufügen",
     supplied: "Vom CRM vorgegeben: Es lässt sich nicht löschen.",
     fieldUsed: "Einige Einträge haben schon einen Wert: Dieses Feld wird archiviert, nicht gelöscht.",
   },
@@ -175,6 +177,8 @@ const objects: Texts["objects"] = {
   /** One of a list. */
   oneValue: "Wert",
   newList: "Neue Liste",
+  createList: "Liste erstellen",
+  listMade: "Die Liste ist erstellt. Fügen Sie jetzt ihre Werte hinzu.",
   listName: "Name der Liste",
   listExample: "Beispiel: Herkunft des Kontakts",
   treeHelp: "Ein Wert kann zu einem anderen gehören.",

@@ -10,6 +10,7 @@ import type { DiagramLink, DiagramTable,
   DiagramTexts, Selection } from "../../../diagram/index.ts";
 import { culture, languageOf, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
+import { isOwnTarget } from "../keys.ts";
 import { activeFields } from "../values.ts";
 import { isOwn, withOwnLists } from "./ownLists.ts";
 import type { Place } from "./place.ts";
@@ -69,6 +70,8 @@ export function scopeOf(
       ...linked(part, "object"),
     ]),
     ...linked(main, "list"),
+    // Those of its module that no field has yet, to be given to one.
+    ...all.filter(({ key }) => ownLists.some((list) => list.key === key && isFree(list))),
   ]);
   const shown = (key: string) => [...tables].some((table) => table.key === key);
   const links = structure.links.filter(
@@ -85,6 +88,11 @@ export function scopeOf(
       (table) => table.kind === "relation" && links.some(({ key }) => key === table.key),
     ),
   };
+
+  function isFree({ key, module }: ValueList) {
+    const home = isOwnTarget(main!.target ?? "") ? main!.block : null;
+    return module === home && !schemas.some(({ fields }) => fields.some(({ list }) => list === key));
+  }
 
   /** Not the links that another object has with itself. */
   function isAbout(key: string) {
@@ -103,7 +111,7 @@ export const linkOf = ({ links }: Scope, { kind, key }: StructureTable) =>
 const relationsOf = (scope: Scope, { key }: StructureTable) =>
   scope.relations.filter((relation) => linkOf(scope, relation)!.from === key);
 
-/** What to show for one of its tables: a list that no field of the object uses is alone. */
+/** What to show for one of its tables: a list that only other objects use is alone. */
 export function scopeFor(scope: Scope, key: string): Scope {
   if (tableOf(scope, key)) return scope;
   const list = scope.structure.tables.find((table) => table.key === key && isOwn(table));
