@@ -423,8 +423,10 @@ async fn check_sections(
     let screens = tx.screens().await?;
     let pages = screens.iter().filter(|screen| screen.page.is_some());
     let pages = pages.map(|page| page.screen.key).collect();
+    let properties = crm_schemas::fields_by_target(tx).await?;
     let layout = check::Layout {
         catalogue: &catalogue,
+        properties: &properties,
         components,
         screen,
         widgets: &widgets,
@@ -513,8 +515,8 @@ fn using(
     layouts.iter().filter_map(usage).collect()
 }
 
-/// The screens that rely on a widget, a guard, a relation of a type of record or a
-/// link between two, those that lead to a page, and those of the objects of a module
+/// The screens that rely on a widget, a guard, a relation of a type of record, a link
+/// between two or a property that a list shows, those that lead to a page, and those of the objects of a module
 /// that use one it needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if !matches!(
@@ -549,13 +551,31 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         _ => {
             let catalogue = Catalogue::load(tx).await?;
             using(&layouts, &screens, |screen, sections| {
-                placed(sections).into_iter().any(|placed| {
+                let follows = placed(sections).into_iter().any(|placed| {
                     let start = check::start(screen.screen.object, placed);
                     start.is_ok_and(|start| follows(&catalogue, start, &placed.path, setting))
-                })
+                });
+                follows || tells(&catalogue, sections, setting)
             })
         }
     })
+}
+
+/// Whether the columns chosen for a list have a property.
+fn tells(catalogue: &Catalogue, sections: &[Section], property: &Setting<'_>) -> bool {
+    let mut told = false;
+    check::each(sections, &mut |element, _| {
+        if let Element::List(list) = element
+            && property.kind == PROPERTY
+            && let Ok(record) = catalogue.record(&list.object)
+            && let Some(properties) = &record.object.properties
+        {
+            let mut columns = list.columns.iter().flatten();
+            told |= properties.target == property.within
+                && columns.any(|column| column == property.key);
+        }
+    });
+    told
 }
 
 /// Whether a path goes through a relation, or a link in the records of the tenant.

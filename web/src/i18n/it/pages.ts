@@ -35,6 +35,14 @@ const pages: Texts["pages"] = {
   listOf: (records) => `L'elenco «${records}»`,
   listHelp:
     "Le schede vi si cercano, si ordinano, si filtrano e si creano. Ognuno vede solo quelle a cui ha diritto.",
+  /** What a list on a page shows of each record. */
+  columns: "Colonne",
+  columnsHelp:
+    "«Nome» resta la prima: apre la scheda. «Tutte» mostra anche i campi aggiunti in seguito. Questa scelta vale solo per questa pagina.",
+  whichColumns: "Mostrare",
+  columnChoices: { all: "Tutte", chosen: "Una selezione" },
+  afterName: "Dopo «Nome»",
+  addColumn: "Aggiungere una colonna",
   titleHelp: "Un titolo raggruppa altre pagine sotto di sé, nel menu. Non si apre.",
   titleOf: (module) => `Titolo del menu, modulo «${module}»`,
   createdTitle:

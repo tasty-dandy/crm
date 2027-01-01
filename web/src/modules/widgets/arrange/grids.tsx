@@ -33,7 +33,6 @@ import {
   type Found,
   inside,
   type Linking,
-  type Listing,
   nudge,
   placesFor,
   type Supplied,
@@ -373,32 +372,6 @@ export function SuppliedGrid({ supplied, found }: { supplied: Supplied; found: F
         else resize(editor, key, value as WidgetSize);
       }}
       footer={<Moves of={key} />}
-    />
-  );
-}
-
-/** What it shows is the same everywhere: only its place is set. */
-export function ListedGrid({ list, found }: { list: Listing; found: Found }) {
-  const editor = useEditor();
-  const { key } = list;
-  const properties = [withinProperty(editor, key)];
-  const { placed, others } = sorted(editor.errors, properties);
-  return (
-    <Grid
-      subject={key}
-      kind={t.pages.list}
-      title={nameOf({ type: "list", list }, editor)}
-      groups={[{ key: "position", label: t.arrange.position, help: t.pages.listHelp }]}
-      properties={properties}
-      values={{ within: found.within ?? "" }}
-      errors={placed}
-      onChange={(_, value) => moveInto(editor, key, value)}
-      footer={
-        <>
-          <Others texts={others} />
-          <Moves of={key} />
-        </>
-      }
     />
   );
 }

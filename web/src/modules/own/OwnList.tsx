@@ -1,26 +1,28 @@
 import type { ExtendedOwnRecord } from "../../api/types/ExtendedOwnRecord.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
-import { named } from "../../i18n/names.ts";
 import { LoadFailure, Loading, Opener } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
-import { propertiesOf } from "../records/kind.ts";
 import { Owner, OwnerFilter } from "../records/owner.tsx";
 import { RecordList, type Within } from "../records/RecordList.tsx";
 import { FieldText } from "../schemas/FieldText.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { activeOnly } from "../schemas/values.ts";
+import { columnsOf, CREATED, type ListColumn, OWNER, shownOf } from "./columns.ts";
 import { Origin } from "./Delivered.tsx";
 import type { OwnKind } from "./kind.ts";
 
-/** With all the fields: nobody chooses the columns yet. */
+const ORIGIN = "origin";
+
+/** `chosen`: keys of its columns. With all of them otherwise. */
 export function OwnList({
   kind,
   within,
+  chosen,
 }: {
   kind: OwnKind;
   within?: Within;
+  chosen?: string[] | undefined;
 }) {
   const { tenant, production, path } = useTenant();
   const schemas = useSchemas();
@@ -32,8 +34,43 @@ export function OwnList({
       <Loading />
     );
   }
-  const added = activeOnly(propertiesOf(kind, schemas.data));
+  const shown = shownOf(columnsOf(kind, schemas.data), chosen);
+  const origin = { key: ORIGIN, label: t.reference.origin };
+  const properties = shown.filter(({ field }) => field).length;
+  // What goes to production, and what does not. What was chosen is as it will be there.
+  const columns = production && !chosen ? shown.toSpliced(properties, 0, origin) : shown;
   const texts = t.own;
+  const cell = ({ key, label, field }: ListColumn, record: ExtendedOwnRecord) => {
+    if (field) {
+      const value = record.extended[key];
+      return (
+        <td key={key} data-label={label}>
+          {value !== undefined && value !== null && (
+            <FieldText {...{ field, value }} schemas={schemas.data} />
+          )}
+        </td>
+      );
+    }
+    if (key === ORIGIN) {
+      return (
+        <td key={key} data-label={label}>
+          <Origin record={record} />
+        </td>
+      );
+    }
+    if (key === OWNER) {
+      return (
+        <td key={key}>
+          <Owner id={record.assigned_user_id} />
+        </td>
+      );
+    }
+    return (
+      <td key={key} className="muted" data-label={label}>
+        {moment(key === CREATED ? record.created_at : record.updated_at)}
+      </td>
+    );
+  };
   return (
     <RecordList<ExtendedOwnRecord>
       kind={kind}
@@ -66,15 +103,7 @@ export function OwnList({
         { value: "created_at", label: texts.sorts.firstCreated },
         { value: "-updated_at", label: texts.sorts.lastUpdated },
       ]}
-      columns={[
-        labels.name,
-        ...added.map((field) => named(field.labels)),
-        // What goes to production, and what does not.
-        ...(production ? [t.reference.origin] : []),
-        labels.assigned_user_id,
-        texts.createdAt,
-        texts.updatedAt,
-      ]}
+      columns={[labels.name, ...columns.map(({ label }) => label)]}
       row={(record) => (
         <>
           <th scope="row">
@@ -83,30 +112,7 @@ export function OwnList({
               <Opener to={path(`${kind.path}/${record.id}`)}>{record.name}</Opener>
             </span>
           </th>
-          {added.map((field) => {
-            const value = record.extended[field.key];
-            return (
-              <td key={field.id} data-label={named(field.labels)}>
-                {value !== undefined && value !== null && (
-                  <FieldText {...{ field, value }} schemas={schemas.data} />
-                )}
-              </td>
-            );
-          })}
-          {production && (
-            <td data-label={t.reference.origin}>
-              <Origin record={record} />
-            </td>
-          )}
-          <td>
-            <Owner id={record.assigned_user_id} />
-          </td>
-          <td className="muted" data-label={texts.createdAt}>
-            {moment(record.created_at)}
-          </td>
-          <td className="muted" data-label={texts.updatedAt}>
-            {moment(record.updated_at)}
-          </td>
+          {columns.map((column) => cell(column, record))}
         </>
       )}
       texts={{ ...texts.list, archived: texts.archivedOf(kind.made!.title) }}

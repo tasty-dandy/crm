@@ -35,6 +35,14 @@ const pages: Texts["pages"] = {
   listOf: (records) => `La lista «${records}»`,
   listHelp:
     "Las fichas se buscan, se ordenan, se filtran y se crean en ella. Cada uno solo ve aquellas a las que tiene derecho.",
+  /** What a list on a page shows of each record. */
+  columns: "Columnas",
+  columnsHelp:
+    "«Nombre» se queda la primera: abre la ficha. «Todas» muestra también los campos añadidos más tarde. Esta elección solo vale para esta página.",
+  whichColumns: "Mostrar",
+  columnChoices: { all: "Todas", chosen: "Una selección" },
+  afterName: "Después de «Nombre»",
+  addColumn: "Añadir una columna",
   titleHelp: "Un título agrupa otras páginas debajo de él, en el menú. No se abre.",
   titleOf: (module) => `Título del menú, módulo «${module}»`,
   createdTitle: "El título se ha creado. Para poner una página debajo, ábrala y elija «Situada bajo».",
