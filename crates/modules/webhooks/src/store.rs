@@ -94,6 +94,8 @@ pub struct Exposed {
     /// How the identifier of what its messages are about is worked out, by method. One
     /// that is not there has none.
     pub identifiers: Identifiers,
+    /// The field of its messages that says which method they are. `null`: a header does.
+    pub method_field: Option<String>,
 }
 
 /// Which contract a service has.
@@ -458,22 +460,24 @@ type ExposedRow = (
     Json<Marks>,
     Json<Identifiers>,
     Json<Vec<File>>,
+    Option<String>,
 );
 
 /// What the modules of the tenant can use: of each service, its exposed methods.
 pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
     let rows: Vec<ExposedRow> = sqlx::query_as(
-        "SELECT s.id, s.name, s.contract_key, s.exposed, s.personal, s.identifiers, c.files
+        "SELECT s.id, s.name, s.contract_key, s.exposed, s.personal, s.identifiers, c.files,
+                    CASE WHEN s.method_source = 'field' THEN s.method_name END
              FROM webhooks.services s JOIN webhooks.contracts c ON c.id = s.contract_id
              WHERE s.exposed <> '[]' ORDER BY lower(s.name), s.id",
     )
     .fetch_all(tx.conn())
     .await?;
     let mut all = Vec::with_capacity(rows.len());
-    for (id, name, contract_key, Json(exposed), Json(personal), Json(identifiers), Json(files)) in
-        rows
-    {
-        let (mut personal, mut identifiers) = (personal, identifiers);
+    for row in rows {
+        let (id, name, contract_key, Json(exposed), personal, identifiers, files, method) = row;
+        let (Json(mut personal), Json(mut identifiers), Json(files)) =
+            (personal, identifiers, files);
         let (_, contract): (_, Contract) = reading::again(files).await?;
         let contract = contract.only(&exposed);
         personal.retain(|key, _| contract.models.iter().any(|model| model.key == *key));
@@ -486,6 +490,7 @@ pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
             contract,
             personal,
             identifiers,
+            method_field: method,
         });
     }
     Ok(all)

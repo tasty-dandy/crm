@@ -9,12 +9,25 @@
 mod apart;
 mod blame;
 mod reads;
+mod rows;
 mod runner;
 mod script;
 
 pub use apart::run_apart;
-pub use reads::Reads;
+pub use reads::{Reads, Rows};
 pub use runner::Runner;
+
+/// What is asked of a script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// What it reads, without running it.
+    Reads,
+    /// What it gives.
+    Value,
+    /// The same, for rows to write in records: a member that only reads a path, when the
+    /// data have nothing there, is left out instead of being `null`.
+    Rows,
+}
 
 /// The command that makes the program run one script, and nothing else.
 pub const COMMAND: &str = "run-script";

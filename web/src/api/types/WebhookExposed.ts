@@ -18,4 +18,8 @@ contract: WebhookContract, personal: Record<string, Array<string>>,
  * How the identifier of what its messages are about is worked out, by method. One
  * that is not there has none.
  */
-identifiers: { [key in string]: Identifying }, };
+identifiers: { [key in string]: Identifying }, 
+/**
+ * The field of its messages that says which method they are. `null`: a header does.
+ */
+method_field: string | null, };

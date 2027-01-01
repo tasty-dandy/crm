@@ -7,6 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import links from "./links.ts";
+import objects from "./objects.ts";
 import workflows from "./workflows.ts";
 import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -287,6 +289,10 @@ export const reasons: ReasonTexts = {
   list_mismatch: "Scelga un elenco di valori.",
   list_exists: ({ name }) => `L'elenco «${name}» esiste già: lo scelga, o cambi il nome.`,
   list_used: "Un campo usa questo elenco: non si può eliminare.",
+  list_has_fields: ({ count }) => objects.listStays(count),
+  supplied_by_crm: "Fornito dal CRM: non si può eliminare.",
+  of_another_module: links.elsewhere,
+  field_has_values: "Alcune schede hanno già un valore: questo campo si archivia, non si elimina.",
   duplicate_value: "Questo valore è già scelto.",
   unknown_value: "Questo valore non esiste.",
   value_archived: "Questo valore è stato ritirato dall'elenco, da solo o con quello che lo contiene.",
@@ -625,6 +631,10 @@ export const reasons: ReasonTexts = {
   transaction_too_long: ({ max }) => `Troppe fasi: ${number(max)} al massimo.`,
   transaction_table: "Scelga una tabella di questo modulo.",
   transaction_parent: ({ object }) => `Prima serve una fase che salvi la scheda «${named(object)}».`,
+  transaction_message: "Questo testo non è un messaggio: serve un oggetto JSON, tra parentesi graffe.",
+  transaction_message_too_large: ({ max }) => `Questo messaggio è troppo grande: al massimo ${number(max / 1_048_576)} MB.`,
+  transaction_message_other: ({ method }) => `Questo messaggio è di un altro metodo: «${method}».`,
+  transaction_missing: "Possono mancare solo le righe di una tabella collegata: scelga una tabella collegata, oppure le tenga.",
   transaction_key: "Questo campo non può fare da chiave. Scelga un campo con un solo valore, che esista ancora.",
   transaction_script: ({ line, column }) => `Script errato${line === null ? "" : `: errore alla riga ${number(line)}${column === null ? "" : `, colonna ${number(column)}`}`}.`,
   transaction_reads: ({ name }) => `Lo script legge «${name}», che qui non esiste. Può leggere event e le fasi precedenti.`,

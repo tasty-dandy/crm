@@ -26,3 +26,10 @@ environnements dev et uat (procédure) ».
 - sans base : à côté du code, dans `src/` (`#[cfg(test)]`), ou en `*.test.ts` pour les écrans ;
 - avec une base : dans `crates/app/tests/api/` ;
 - dans le navigateur : dans `web/e2e/`.
+
+### Écrans et API
+**Une action (bouton, entrée de menu, champ d'une grille) n'est écrite qu'à un seul endroit, sur le
+serveur.** L'écran la dessine, l'API la rend. Ce qui modifie quelque chose passe par
+`perform(action, …)`, avec une action donnée par le serveur : un test échoue sinon
+(`web/src/writes/`). N'ajoute jamais rien à sa liste d'attente. Détail : « Boutons et actions »
+dans le README.

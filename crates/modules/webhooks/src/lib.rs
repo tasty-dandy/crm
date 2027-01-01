@@ -39,6 +39,7 @@ use uuid::Uuid;
 pub use crm_openapi::{Contract, Field, Kind, Method, Model, Shape, Wrap};
 pub use proof::Proof;
 pub use reason::{Reason, Refusal};
+pub use receiving::{MAX_BODY as MAX_MESSAGE, Rehearsal, Rehearsed};
 pub use store::{Exposed, Marks, Methods, VERSION, exposed, methods, methods_in};
 
 /// Kind of a service among the settings that others use.

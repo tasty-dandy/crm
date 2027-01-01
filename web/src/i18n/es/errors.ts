@@ -7,6 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import links from "./links.ts";
+import objects from "./objects.ts";
 import workflows from "./workflows.ts";
 import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -289,6 +291,10 @@ export const reasons: ReasonTexts = {
   list_mismatch: "Elija una lista de valores.",
   list_exists: ({ name }) => `La lista «${name}» ya existe: elíjala o cambie el nombre.`,
   list_used: "Un campo usa esta lista: no se puede eliminar.",
+  list_has_fields: ({ count }) => objects.listStays(count),
+  supplied_by_crm: "Incluido en el CRM: no se puede eliminar.",
+  of_another_module: links.elsewhere,
+  field_has_values: "Hay fichas que ya tienen un valor: este campo se archiva, no se elimina.",
   duplicate_value: "Este valor ya está elegido.",
   unknown_value: "Este valor no existe.",
   value_archived: "Este valor se retiró de la lista, solo o con el que lo contiene.",
@@ -628,6 +634,10 @@ export const reasons: ReasonTexts = {
   transaction_too_long: ({ max }) => `Demasiadas etapas: ${number(max)} como máximo.`,
   transaction_table: "Elija una tabla de este módulo.",
   transaction_parent: ({ object }) => `Antes hace falta una etapa que guarde la ficha «${named(object)}».`,
+  transaction_message: "Este texto no es un mensaje: debe ser un objeto JSON, entre llaves.",
+  transaction_message_too_large: ({ max }) => `Este mensaje es demasiado grande: ${number(max / 1_048_576)} MB como máximo.`,
+  transaction_message_other: ({ method }) => `Este mensaje es de otro método: «${method}».`,
+  transaction_missing: "Solo pueden faltar las líneas de una tabla vinculada: elija una tabla vinculada, o consérvelas.",
   transaction_key: "Este campo no puede servir de clave. Elija un campo de valor único que aún exista.",
   transaction_script: ({ line, column }) => `Script incorrecto${line === null ? "" : `: error en la línea ${number(line)}${column === null ? "" : `, columna ${number(column)}`}`}.`,
   transaction_reads: ({ name }) => `El script lee «${name}», que no existe aquí. Puede leer event y las etapas anteriores.`,

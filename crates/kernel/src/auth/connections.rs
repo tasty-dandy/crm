@@ -9,16 +9,17 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{delete, get};
+use axum::routing::get;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::access::{Rights, Standing, begin_reading, has_access};
-use super::access_profiles::{self, CONNECT_AGENT, CREATE_KEY};
+use super::access::{Rights, Standing, begin_reading, has_access, role_of};
+use super::access_profiles::{self, CONNECT_AGENT, CREATE_KEY, MANAGE_CONNECTIONS};
+use super::sight::Scopes;
 use super::{Context, Permission, hash_secret, new_secret, objects};
-use crate::http::{Json, Path};
+use crate::http::{Json, Path, Query};
 use crate::text::required;
 use crate::{Db, Error, Reason, Result, TenantTx, events};
 
@@ -46,10 +47,11 @@ pub fn has_key(address: &str) -> bool {
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/connections", get(list).post(create))
-        .route("/connections/{id}", delete(cut))
+        .route("/connections/all", get(list_all))
+        .route("/connections/{id}", get(detail).delete(cut))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, sqlx::Type, TS)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 #[ts(export, rename = "ConnectionKind")]
@@ -68,8 +70,9 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
 #[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 #[ts(export, rename = "ConnectionState")]
 enum Situation {
     Active,
@@ -80,7 +83,7 @@ enum Situation {
     Cut,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
 struct Connection {
     id: Uuid,
@@ -92,38 +95,8 @@ struct Connection {
     last_day: Option<NaiveDate>,
     /// To the minute.
     last_used_at: Option<DateTime<Utc>>,
-}
-
-#[derive(sqlx::FromRow)]
-struct Row {
-    id: Uuid,
-    name: String,
-    kind: Kind,
-    access_profile: Option<String>,
-    last_day: Option<NaiveDate>,
-    last_used_at: Option<DateTime<Utc>>,
-    is_cut: bool,
-    is_over: bool,
-}
-
-impl Row {
-    fn shown(self, ctx: &Context) -> Connection {
-        let state = match (self.is_cut, self.is_over) {
-            (true, _) => Situation::Cut,
-            (_, true) => Situation::Ended,
-            _ if ctx.allows(self.kind.permission()) => Situation::Active,
-            _ => Situation::Suspended,
-        };
-        Connection {
-            id: self.id,
-            name: self.name,
-            kind: self.kind,
-            state,
-            access_profile: self.access_profile,
-            last_day: self.last_day,
-            last_used_at: self.last_used_at,
-        }
-    }
+    /// Name of who cut it off, if this is known.
+    cut_by: Option<String>,
 }
 
 /// Today, where the tenant is.
@@ -140,18 +113,43 @@ pub(super) fn by_themselves(ctx: &Context) -> Result<Uuid> {
     person.ok_or_else(|| Error::forbidden(Reason::AccessesForPeople))
 }
 
-/// Those of a person, or one of them, the last made first.
-async fn read(tx: &mut TenantTx, person: Uuid, only: Option<Uuid>) -> Result<Vec<Row>> {
-    let query = format!(
-        "SELECT c.id, c.name, c.kind, a.name AS access_profile, c.last_day,
-                u.last_at AS last_used_at, c.cut_at IS NOT NULL AS is_cut,
-                NOT {} AS is_over
+/// In what situation a connection `c` is, from what its owner may do now.
+fn state() -> String {
+    format!(
+        "CASE WHEN c.cut_at IS NOT NULL THEN 'cut'
+              WHEN c.last_day < {TODAY} THEN 'ended'
+              WHEN EXISTS (
+                  SELECT FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
+                       JOIN kernel.roles r ON r.id = p.role_id
+                  WHERE m.user_id = c.user_id AND m.active
+                    AND (r.is_admin OR r.permissions @> ARRAY[
+                         CASE c.kind WHEN 'key' THEN '{}' ELSE '{}' END]))
+              THEN 'active' ELSE 'suspended' END",
+        Kind::Key.permission().name(),
+        Kind::Agent.permission().name(),
+    )
+}
+
+/// The connections, with what a [`Connection`] and its [details](ConnectionDetail) show.
+fn connections() -> String {
+    format!(
+        "SELECT c.id, c.name, c.kind, {} AS state, a.name AS access_profile, c.last_day,
+                u.last_at AS last_used_at, b.name AS cut_by, c.user_id, o.name AS owner,
+                c.created_at, c.cut_at, a.permissions
          FROM kernel.connections c
+              JOIN kernel.members o ON o.user_id = c.user_id
               LEFT JOIN kernel.access_profiles a ON a.id = c.access_profile_id
               LEFT JOIN kernel.connection_uses u ON u.connection_id = c.id
-         WHERE c.user_id = $1 AND ($2::uuid IS NULL OR c.id = $2)
-         ORDER BY c.id DESC",
-        lasts(),
+              LEFT JOIN kernel.members b ON c.cut_by = 'user:' || b.user_id",
+        state(),
+    )
+}
+
+/// Those of a person, or one of them, the last made first.
+async fn read(tx: &mut TenantTx, person: Uuid, only: Option<Uuid>) -> Result<Vec<Connection>> {
+    let query = format!(
+        "{} WHERE c.user_id = $1 AND ($2::uuid IS NULL OR c.id = $2) ORDER BY c.id DESC",
+        connections(),
     );
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(person)
@@ -164,8 +162,148 @@ async fn read(tx: &mut TenantTx, person: Uuid, only: Option<Uuid>) -> Result<Vec
 async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Connection>>> {
     let person = by_themselves(&ctx)?;
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let rows = read(&mut tx, person, None).await?;
-    Ok(Json(rows.into_iter().map(|row| row.shown(&ctx)).collect()))
+    Ok(Json(read(&mut tx, person, None).await?))
+}
+
+#[derive(Deserialize)]
+struct Filters {
+    /// Part of its name, or of that of its owner.
+    search: Option<String>,
+    kind: Option<Kind>,
+    state: Option<Situation>,
+    limit: Option<i64>,
+    #[serde(default)]
+    offset: i64,
+}
+
+/// Seen by whoever manages those of everyone.
+#[derive(Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+struct OwnedConnection {
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    connection: Connection,
+    /// Name of the person.
+    owner: String,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct ConnectionPage {
+    items: Vec<OwnedConnection>,
+    total: i64,
+    /// Whether the tenant has some, whatever is asked for.
+    has_any: bool,
+}
+
+/// Those of everyone in the tenant, the last made first.
+async fn list_all(
+    State(db): State<Db>,
+    ctx: Context,
+    Query(filters): Query<Filters>,
+) -> Result<Json<ConnectionPage>> {
+    by_themselves(&ctx)?;
+    let mut tx = db.begin(&ctx, MANAGE_CONNECTIONS).await?;
+    let limit = filters.limit.unwrap_or(50);
+    if !(1..=200).contains(&limit) || filters.offset < 0 {
+        return Err(Error::invalid(Reason::OutOfRange { min: 1, max: 200 }).on("limit"));
+    }
+    let search = filters.search.map(|text| text.trim().to_owned());
+    if search.as_ref().is_some_and(|text| text.contains('\0')) {
+        return Err(Error::invalid(Reason::ForbiddenCharacter).on("search"));
+    }
+    let matches = format!(
+        "FROM ({}) c
+         WHERE ($1::text IS NULL OR strpos(lower(name), lower($1)) > 0
+                OR strpos(lower(owner), lower($1)) > 0)
+           AND ($2::text IS NULL OR kind = $2)
+           AND ($3::text IS NULL OR state = $3)",
+        connections(),
+    );
+    let counting = format!("SELECT count(*), EXISTS (SELECT FROM kernel.connections) {matches}");
+    let (total, has_any) = sqlx::query_as(sqlx::AssertSqlSafe(counting))
+        .bind(&search)
+        .bind(filters.kind)
+        .bind(filters.state)
+        .fetch_one(tx.conn())
+        .await?;
+    let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT * {matches} ORDER BY id DESC LIMIT $4 OFFSET $5"
+    )))
+    .bind(&search)
+    .bind(filters.kind)
+    .bind(filters.state)
+    .bind(limit)
+    .bind(filters.offset)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(Json(ConnectionPage {
+        items,
+        total,
+        has_any,
+    }))
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+struct ConnectionDetail {
+    #[serde(flatten)]
+    connection: OwnedConnection,
+    created_at: DateTime<Utc>,
+    cut_at: Option<DateTime<Utc>>,
+    /// What its access profile allows and its owner may do now. Nothing once it is over.
+    permissions: Vec<String>,
+    /// Which records its owner is limited to, by permission. All of them without.
+    scopes: Scopes,
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    #[sqlx(flatten)]
+    connection: OwnedConnection,
+    user_id: Uuid,
+    created_at: DateTime<Utc>,
+    cut_at: Option<DateTime<Utc>>,
+    permissions: Option<Vec<String>>,
+}
+
+/// One that the person has, or any for whoever manages those of everyone. The others are
+/// not found.
+async fn one(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Row> {
+    let person = by_themselves(ctx)?;
+    let query = format!("{} WHERE c.id = $1", connections());
+    let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?;
+    row.filter(|row| row.user_id == person || ctx.allows(MANAGE_CONNECTIONS))
+        .ok_or(Error::NotFound)
+}
+
+async fn detail(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ConnectionDetail>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let row = one(&mut tx, &ctx, id).await?;
+    let is_over = matches!(
+        row.connection.connection.state,
+        Situation::Ended | Situation::Cut
+    );
+    let (mut permissions, mut scopes) = (Vec::new(), Scopes::new());
+    if !is_over && let Some((_, owned, limits)) = role_of(&mut tx, row.user_id).await? {
+        permissions = allowed(row.permissions.unwrap_or_default(), &owned);
+        scopes = limits;
+        scopes.retain(|name, _| permissions.contains(name));
+    }
+    Ok(Json(ConnectionDetail {
+        connection: row.connection,
+        created_at: row.created_at,
+        cut_at: row.cut_at,
+        permissions,
+        scopes,
+    }))
 }
 
 /// Whether a person has some, working or not.
@@ -254,7 +392,7 @@ async fn create(
     .await?;
     events::record(&mut tx, objects::CONNECTION_CREATED, id).await?;
     let row = read(&mut tx, person, Some(id)).await?.pop();
-    let connection = row.ok_or(Error::NotFound)?.shown(&ctx);
+    let connection = row.ok_or(Error::NotFound)?;
     // First: alone, a hash opens nothing.
     let mut system = db.begin_system(&ctx, Permission::Member).await?;
     sqlx::query("INSERT INTO system.connection_keys (id, user_id, key_hash) VALUES ($1, $2, $3)")
@@ -268,18 +406,19 @@ async fn create(
     Ok((StatusCode::CREATED, Json(NewKey { connection, key })))
 }
 
-/// For good. Cutting it off again changes nothing. Works even when the space is full.
+/// For good, by its owner or by whoever manages those of everyone. Cutting it off again
+/// changes nothing. Works even when the space is full.
 async fn cut(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
-    let person = by_themselves(&ctx)?;
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    if read(&mut tx, person, Some(id)).await?.is_empty() {
-        return Err(Error::NotFound);
-    }
-    sqlx::query("UPDATE kernel.connections SET cut_at = now() WHERE id = $1 AND cut_at IS NULL")
-        .bind(id)
-        .execute(tx.conn())
-        .await?;
-    events::record(&mut tx, objects::CONNECTION_CUT, id).await?;
+    one(&mut tx, &ctx, id).await?;
+    let done: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE kernel.connections SET cut_at = now(), cut_by = kernel.current_actor()
+         WHERE id = $1 AND cut_at IS NULL RETURNING id",
+    )
+    .bind(id)
+    .fetch_all(tx.conn())
+    .await?;
+    events::record_all(&mut tx, objects::CONNECTION_CUT, &done).await?;
     // First: whatever fails in between, it opens nothing any more.
     let mut system = db.begin_system(&ctx, Permission::Member).await?;
     sqlx::query("DELETE FROM system.connection_keys WHERE id = $1")
@@ -294,7 +433,7 @@ async fn cut(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result
 /// Shows as cut off those of a person who leaves. Their keys went with their access.
 pub async fn cut_all(tx: &mut TenantTx, person: Uuid) -> Result<()> {
     let gone: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE kernel.connections SET cut_at = now()
+        "UPDATE kernel.connections SET cut_at = now(), cut_by = kernel.current_actor()
          WHERE user_id = $1 AND cut_at IS NULL RETURNING id",
     )
     .bind(person)
@@ -349,14 +488,20 @@ pub async fn replace_profile(
     events::record_all(tx, objects::CONNECTION_UPDATED, &working).await
 }
 
-/// What a connection may do. Never every right: what is for administrators has no name that
-/// an access profile could hold.
-fn rights(allowed: Vec<String>, owner: &Rights) -> Rights {
-    let owned = allowed.into_iter().filter(|name| {
+/// What an access profile lets do in the name of its owner.
+fn allowed(mut names: Vec<String>, owner: &Rights) -> Vec<String> {
+    names.retain(|name| {
         let itself = access_profiles::PERMISSIONS.iter();
         !itself.map(Permission::name).any(|one| one == name) && owner.has(name)
     });
-    Rights::Granted(Arc::new(owned.collect::<HashSet<_>>()))
+    names
+}
+
+/// What a connection may do. Never every right: what is for administrators has no name that
+/// an access profile could hold.
+fn rights(names: Vec<String>, owner: &Rights) -> Rights {
+    let allowed = allowed(names, owner).into_iter();
+    Rights::Granted(Arc::new(allowed.collect::<HashSet<_>>()))
 }
 
 /// Lets in a program with its key. Whatever is wrong with this one, the answer is the same:
@@ -390,7 +535,7 @@ pub async fn authenticate(db: &Db, key: &str, requested: Option<Uuid>) -> Result
          WHERE c.id = $1 AND c.user_id = $2 AND {}",
         lasts(),
     );
-    let (kind, allowed): (Kind, Vec<String>) = sqlx::query_as(sqlx::AssertSqlSafe(query))
+    let (kind, permissions): (Kind, Vec<String>) = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(id)
         .bind(owner)
         .fetch_optional(tx.conn())
@@ -412,7 +557,7 @@ pub async fn authenticate(db: &Db, key: &str, requested: Option<Uuid>) -> Result
         tenant_id,
         actor: format!("user:{owner}"),
         connection: Some(id),
-        rights: rights(allowed, &standing.rights),
+        rights: rights(permissions, &standing.rights),
         role: standing.role,
         sight: standing.sight,
     })

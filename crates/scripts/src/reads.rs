@@ -1,7 +1,8 @@
 //! What a script reads, and whether it gives the same thing twice, without running it.
 
 use serde::{Deserialize, Serialize};
-use urban_json::ast::{Node, NodeKind};
+use serde_json::Value;
+use urban_json::ast::{Node, NodeKind, PathNode};
 use urban_json::jsonpath::{JsonPath, PathFunction, Segment, Selector};
 
 /// The functions of the engine that give another result each time.
@@ -17,6 +18,74 @@ pub struct Reads {
     pub unknown: bool,
     /// The same data can give another result: it reads a clock, or draws at random.
     pub changes: bool,
+    #[serde(default)]
+    pub rows: Rows,
+}
+
+/// Where the rows that a script gives come from. The engine gives an empty list for one
+/// that is not there: only this tells them apart.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rows {
+    /// Names from the top of what it goes through with `$source`, or of all that it reads
+    /// when it goes through nothing. Up to what only the data can tell.
+    pub from: Vec<Vec<String>>,
+    /// It goes through something.
+    pub loops: bool,
+    /// Something else may count.
+    pub unknown: bool,
+}
+
+impl Rows {
+    /// Whether a row that is not in the result is really missing from these data. Not
+    /// when a list is absent, or `null`. `empty`: the result has no row at all.
+    pub fn are_told(&self, data: &Value, empty: bool) -> bool {
+        if !empty && !self.loops {
+            return true;
+        }
+        let told = self.from.iter().all(|names| is_there(data, names));
+        told && !(empty && self.unknown)
+    }
+
+    fn add(&mut self, path: &PathNode) {
+        if path.variable.is_some() {
+            self.unknown = true;
+            return;
+        }
+        let (names, whole) = names(&path.path);
+        self.unknown |= !whole && names.is_empty();
+        if !self.from.contains(&names) {
+            self.from.push(names);
+        }
+    }
+
+    /// What is inside a row says nothing of the other ones.
+    fn look(&mut self, node: &Node) {
+        let NodeKind::Object(object) = &node.kind else {
+            return node.children().into_iter().for_each(|one| self.look(one));
+        };
+        let Some(source) = &object.source else {
+            return;
+        };
+        self.loops = true;
+        source.walk(&mut |node| match &node.kind {
+            NodeKind::Path(path) => self.add(path),
+            NodeKind::Variable(_) => self.unknown = true,
+            _ => {}
+        });
+    }
+}
+
+/// In each element, for what is inside a list.
+fn is_there(data: &Value, names: &[String]) -> bool {
+    match (data, names) {
+        (Value::Null, _) => false,
+        (_, []) => true,
+        (Value::Array(all), names) => all.iter().all(|one| is_there(one, names)),
+        (Value::Object(all), [name, names @ ..]) => {
+            all.get(name).is_some_and(|one| is_there(one, names))
+        }
+        _ => false,
+    }
 }
 
 pub fn of(script: &Node) -> Reads {
@@ -25,9 +94,9 @@ pub fn of(script: &Node) -> Reads {
         // What a variable has is read where it is declared, with all that is under it.
         NodeKind::Path(path) if path.variable.is_some() => {}
         NodeKind::Path(path) => match names(&path.path) {
-            Some(names) if !reads.paths.contains(&names) => reads.paths.push(names),
-            Some(_) => {}
-            None => reads.unknown = true,
+            (names, true) if !reads.paths.contains(&names) => reads.paths.push(names),
+            (_, true) => {}
+            (_, false) => reads.unknown = true,
         },
         // `$` is something else inside.
         NodeKind::Object(object) if object.source.is_some() => reads.unknown = true,
@@ -37,11 +106,20 @@ pub fn of(script: &Node) -> Reads {
         }
         _ => {}
     });
+    reads.rows.look(script);
+    if !reads.rows.loops {
+        script.walk(&mut |node| match &node.kind {
+            // What a variable has is read where it is declared.
+            NodeKind::Path(path) if path.variable.is_none() => reads.rows.add(path),
+            _ => {}
+        });
+    }
     reads
 }
 
-/// `None` when only the data say where it leads.
-fn names(path: &JsonPath) -> Option<Vec<String>> {
+/// The names that it goes through, and whether they are all of it: only the data say
+/// where the rest leads.
+fn names(path: &JsonPath) -> (Vec<String>, bool) {
     let mut names = Vec::new();
     for Segment {
         selector,
@@ -49,14 +127,14 @@ fn names(path: &JsonPath) -> Option<Vec<String>> {
     } in path.segments()
     {
         match selector {
-            _ if *recursive => return None,
+            _ if *recursive => return (names, false),
             Selector::Name(name) => names.push(name.to_string()),
             Selector::Index(_) | Selector::Slice { .. } => {}
             Selector::Function(PathFunction::Length | PathFunction::Value) => {}
-            Selector::Wildcard | Selector::Filter(_) => return None,
+            Selector::Wildcard | Selector::Filter(_) => return (names, false),
         }
     }
-    Some(names)
+    (names, true)
 }
 
 #[cfg(test)]
@@ -97,6 +175,39 @@ mod tests {
             r#"[ { "$source": $.lignes, "a": $.article } ]"#,
         ] {
             assert!(read(script).unknown, "{script}");
+        }
+    }
+
+    #[test]
+    fn a_list_that_is_absent_is_not_an_empty_one() {
+        let told = |script: &str, data: &str, empty| {
+            let data = serde_json::from_str(data).unwrap();
+            read(script).rows.are_told(&data, empty)
+        };
+        let each = r#"[ { "$source": $.lines, "a": $.article, "b": [ { "$source": $.tags } ] } ]"#;
+        for script in [each, "$.lines", "$.lines[?(@.a == 1)]", "sort($.lines)"] {
+            assert!(told(script, r#"{ "lines": [] }"#, true), "{script}");
+            assert!(!told(script, r#"{ "lines": null }"#, true), "{script}");
+            assert!(!told(script, "{}", true), "{script}");
+        }
+        assert!(told(each, r#"{ "lines": [{ "article": "x" }] }"#, false));
+        // One of two is not there: nobody knows what it would have given.
+        let two = r#"concat([ { "$source": $.a } ], [ { "$source": $.b } ])"#;
+        assert!(!told(two, r#"{ "a": [1] }"#, false));
+        assert!(told(two, r#"{ "a": [1], "b": [] }"#, false));
+        // In one of the boxes.
+        let boxes = r#"[ { "$source": $.boxes.lines } ]"#;
+        let some = r#"{ "boxes": [{ "lines": [] }, {}] }"#;
+        assert!(!told(boxes, some, true));
+        // What is written by hand may lack a field.
+        let one = r#"[ { "article": $.article, "note": $.note } ]"#;
+        assert!(told(one, r#"{ "article": "x" }"#, false));
+        // Nobody can tell.
+        for script in ["$..lines", r#"{ "x:": $.a, "$source": x: }"#] {
+            assert!(
+                !told(script, r#"{ "a": [], "lines": [] }"#, true),
+                "{script}"
+            );
         }
     }
 

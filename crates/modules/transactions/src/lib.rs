@@ -9,7 +9,13 @@
 //!   its record, in `$.step_1`, `$.step_2`…
 //! - The **key** of a step tells which record is meant. What a script does not give is
 //!   left as it is, and what it gives as `null` is emptied.
+//! - A step can also **delete**: a record is archived, a row of a linked table is removed.
+//!   The rows that a record has and that its message does not give are kept, unless the step
+//!   says otherwise ([`model::Missing`]).
 //! - The rows of a linked table go to the record of the last step before on its object.
+//!
+//! Before it is saved, a transaction can be tried with a message, that leaves nothing: see
+//! [`trial`].
 //!
 //! Nothing waits for a script inside a transaction of the database: see [`playing`]. What
 //! is written goes the same way as on the screens: same norms, same lists, same events,
@@ -21,6 +27,7 @@ mod playing;
 mod reason;
 mod routes;
 mod store;
+mod trial;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, Known, ObjectType, Processing, Received};

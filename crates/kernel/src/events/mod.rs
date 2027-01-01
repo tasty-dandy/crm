@@ -44,7 +44,7 @@ pub(crate) use failures::routes;
 pub use history::{Change, Event, Origin, changes, history, origins};
 pub use identifiers::{
     Identifier, MAX_FULL_IDENTIFIER, MAX_IDENTIFIER, NotNow, identify, last_received,
-    methods_received,
+    methods_received, rehearse,
 };
 pub use incoming::{
     FIELDS, FIELDS as MESSAGE_FIELDS, Fault, INCOMING, Identifying, IncomingError, Known, Message,
