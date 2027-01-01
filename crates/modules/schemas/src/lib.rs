@@ -17,7 +17,10 @@
 
 mod asked;
 mod business;
+mod copying;
 mod definition;
+mod duplicate_routes;
+mod duplicates;
 mod elements;
 pub mod formats;
 mod forms;
@@ -51,6 +54,7 @@ mod wholes;
 mod wholes_routes;
 
 use axum::Router;
+use crm_kernel::duplicates::Duplicates;
 use crm_kernel::elements::{Detail, Element};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::people::Person;
@@ -60,12 +64,14 @@ use crm_kernel::{
     CopiedTable, Correction, Db, Delivery, Migration, Module, OwnObject, OwnPart, Permission,
     Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
+use uuid::Uuid;
 
 pub use business::{
     BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, depart, event_in,
     event_with_fields, events_in, key_of, listening_to, send, send_as,
 };
 pub use definition::{Definition, MAX_TEXT};
+pub use duplicates::{Creating, Twin, created, refuse as refuse_duplicates, twins_of};
 pub use forms::{
     new_record, property_key, record_fields, record_values, row_fields, schema_fields, usual,
 };
@@ -113,7 +119,7 @@ pub struct Schemas {
 
 /// What makes a module of the tenant is told apart: see `reach`. The
 /// norms are for all of them.
-const SETTINGS: [SettingsTable; 11] = [
+const SETTINGS: [SettingsTable; 12] = [
     SettingsTable::new(modules::MODULES)
         .named_by(&["key"])
         .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
@@ -136,6 +142,10 @@ const SETTINGS: [SettingsTable; 11] = [
     SettingsTable::new(norms::NORMS).only_rows("module IS NULL"),
     SettingsTable::new("schemas.fields").also_in_modules(reach::fields_in),
     SettingsTable::of_lists(VALUES).also_in_modules(reach::values_in),
+    // On the tables of the program, they are for everyone, like the fields there.
+    SettingsTable::new(duplicates::RULES)
+        .named_by(&["target", "key"])
+        .also_in_modules(duplicates::in_modules),
     SettingsTable::new(personal::PERSONAL)
         .named_by(&["table_name", "key"])
         .also_in_modules(|settings| {
@@ -237,7 +247,11 @@ impl Module for Schemas {
             },
             Migration {
                 version: 22,
-                sql: include_str!("../migrations/0022_archived_at.sql"),
+                sql: include_str!("../migrations/0022_duplicate_rules.sql"),
+            },
+            Migration {
+                version: 23,
+                sql: include_str!("../migrations/0023_archived_at.sql"),
             },
         ]
     }
@@ -336,8 +350,23 @@ impl Module for Schemas {
         structure::corrections(self.tables, before, after)
     }
 
+    fn derived(&self) -> &'static [&'static str] {
+        // Made again from the records: see `Watch`.
+        &["schemas.compared"]
+    }
+
+    fn duplicates<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<Vec<(Uuid, Duplicates)>>> {
+        Box::pin(duplicates::between(tx, self.tables, before, after))
+    }
+
     fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> Result<()> {
         modules::check(self.tables, settings, blocks)?;
+        duplicates::check(self.tables, settings)?;
         business::check(settings)
     }
 
@@ -346,7 +375,11 @@ impl Module for Schemas {
         tx: &'a mut TenantTx,
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
-        Box::pin(links::relying_on(tx, setting))
+        Box::pin(async {
+            let mut uses = links::relying_on(tx, setting).await?;
+            uses.extend(duplicates::relying_on(tx, setting).await?);
+            Ok(uses)
+        })
     }
 
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {

@@ -16,6 +16,7 @@ import contracts from "./contracts.ts";
 import core from "./core.tsx";
 import customers from "./customers.ts";
 import dates from "./dates.ts";
+import duplicates from "./duplicates.ts";
 import emails from "./emails.ts";
 import entrance from "./entrance.ts";
 import environments from "./environments.ts";
@@ -51,4 +52,4 @@ import webhooks from "./webhooks.ts";
 import widgets from "./widgets.ts";
 import workflows from "./workflows.ts";
 
-export default { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, emails, entrance, environments, events, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, readers, reasons, records, reference, removal, roles, schemas, servers, services, teams, transactions, translation, webhooks, widgets, workflows };
+export default { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, readers, reasons, records, reference, removal, roles, schemas, servers, services, teams, transactions, translation, webhooks, widgets, workflows };

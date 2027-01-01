@@ -4,7 +4,7 @@ import { t } from "../../i18n/index.ts";
 import type { Field } from "../../api/types/Field.ts";
 import { filledBy, propertyKey, restarted, startWith, typedIn } from "../presets/start.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
-import { type DraftObject, valuesOf } from "../schemas/values.ts";
+import { type DraftObject, draftsOf, type Values, valuesOf } from "../schemas/values.ts";
 import type { TypeListKind } from "../schemas/typeLists.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
@@ -110,6 +110,33 @@ export const isTyped = (rows: RowKind, row: ReachRow) =>
 /** Asked under a row. The others are filled afterwards, on the page of the contact. */
 export const askedIn = ({ properties }: RowKind, { filled }: ReachRow) =>
   properties.filter(({ key, required }) => required || filled.includes(propertyKey(key)));
+
+/** What was typed, then what another contact has that is not there. */
+export function completedRows(
+  rows: RowKind,
+  typed: ReachRow[],
+  others: { kind: string; value: string; extended: Values }[],
+  offered: string[],
+): ReachRow[] {
+  const there = filledRows(typed);
+  const known = new Set(there.map(({ value }) => value.trim().toLowerCase()));
+  const added = others
+    .filter(({ value }) => !known.has(value.toLowerCase()))
+    .map(({ kind, value, extended }): ReachRow => {
+      const row = newRow(rows);
+      const has = rows.properties.filter(({ key }) => extended[key] !== undefined);
+      return {
+        ...row,
+        // Withdrawn from its list since: the usual one.
+        kind: offered.includes(kind) ? kind : row.kind,
+        value,
+        extended: { ...row.extended, ...draftsOf(has, extended, rows.schemas) },
+        filled: [...row.filled, ...has.map(({ key }) => propertyKey(key))],
+      };
+    });
+  const all = [...there, ...added];
+  return all.length > 0 ? all : typed;
+}
 
 /** Without the rows left empty. */
 export const filledRows = (rows: ReachRow[]) => rows.filter(({ value }) => value.trim());

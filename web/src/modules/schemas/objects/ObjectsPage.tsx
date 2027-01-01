@@ -28,7 +28,7 @@ import {
   usePageTitle,
 } from "../../../ui/controls.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
-import { useLinkedTables, useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
+import { useDuplicateRules, useLinkedTables, useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { ArchivePage } from "./Archives.tsx";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { EditableDiagram } from "./EditableDiagram.tsx";
@@ -62,6 +62,7 @@ import { ObjectGrid } from "./ObjectGrid.tsx";
 import { ARCHIVES, NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
 import { References, ReferenceOf, Tabs } from "./References.tsx";
 import { useArrange, useLayouts, usePersonalFields, useStructure, useValues } from "./queries.ts";
+import { NewRuleGrid, RuleGrid } from "./RuleGrid.tsx";
 import { type Arrival, CurrentObject, type Picking, useObject } from "./scope.ts";
 import { useFieldLock } from "./Grid.tsx";
 import { TableGrid } from "./TableGrid.tsx";
@@ -409,10 +410,23 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
       if (!table.target || (place.group && !group?.nested_schema_id)) return <UnknownPage />;
       return <NewFieldGrid table={added?.table ?? table} group={group} />;
     }
+    case "rule":
+      return <RuleOf table={table} id={place.rule} />;
+    case "newRule":
+      return table.target ? <NewRuleGrid table={table} /> : <UnknownPage />;
     case "value":
     case "newValue":
       return table.kind === "list" ? <Values table={table} place={place} onShown={onShown} /> : <UnknownPage />;
   }
+}
+
+function RuleOf({ table, id }: { table: StructureTable; id: string }) {
+  const { data, error, refetch } = useDuplicateRules();
+  if (!data) {
+    return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
+  }
+  const rule = data.find((one) => one.id === id && one.target === table.target);
+  return rule ? <RuleGrid key={rule.id} table={table} rule={rule} /> : <UnknownPage />;
 }
 
 /** An object can be named again when the tenant made it, and so can a table that it linked. */

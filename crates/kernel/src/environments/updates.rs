@@ -36,6 +36,7 @@ use super::{batches, objects, repository, tools, versions};
 use crate::auth::{self, Oidc};
 use crate::backups;
 use crate::db::SystemTx;
+use crate::duplicates::Duplicates;
 use crate::http::{Json, Path};
 use crate::view_reads::{self, ReadView};
 use crate::{
@@ -165,6 +166,9 @@ struct PlannedChange {
     /// have only one. Nothing can be done until they are corrected.
     #[ts(type = "number | null")]
     several: Option<i64>,
+    /// The records of the production that are the same one twice for this rule. Nothing
+    /// can be done either.
+    duplicates: Option<Duplicates>,
     /// What comes back to the production, for a module or an object that was
     /// archived.
     back: Vec<HeldRows>,
@@ -303,6 +307,22 @@ async fn several(
     Ok(found)
 }
 
+/// The records of the production that are the same one twice for what the changes ask, by the
+/// id of the setting.
+async fn duplicates(
+    db: &Db,
+    company: &mut TenantTx,
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Result<HashMap<String, Duplicates>> {
+    let mut found = HashMap::new();
+    for module in db.settings().modules() {
+        let all = module.duplicates(company, before, after).await?;
+        found.extend(all.into_iter().map(|(id, one)| (id.to_string(), one)));
+    }
+    Ok(found)
+}
+
 /// Refuses such changes, naming the first one, and those that take away what records
 /// still need.
 async fn check_several(
@@ -313,10 +333,20 @@ async fn check_several(
 ) -> Result<()> {
     check_held(company, before, after).await?;
     let found = several(db, company, before, after).await?;
-    if found.is_empty() {
+    let mut twice = duplicates(db, company, before, after).await?;
+    if found.is_empty() && twice.is_empty() {
         return Ok(());
     }
     let changes = changes::describe(db.settings(), before, after)?;
+    if found.is_empty() {
+        let first = changes.into_iter().find_map(|change| {
+            let duplicates = twice.remove(change.row.as_str()?)?;
+            Some((change.title?, duplicates))
+        });
+        let (name, duplicates) =
+            first.ok_or_else(|| Error::Internal("nothing tells what refuses them".to_owned()))?;
+        return Err(Error::conflict(Reason::DuplicatesOf { name, duplicates }));
+    }
     let first = changes.into_iter().find_map(|change| {
         let count = *found.get(change.row.as_str()?)?;
         Some((change.title?, count))
@@ -339,6 +369,7 @@ pub(super) async fn preview(
     let Source { before, after, .. } = &source;
     let mut used = used(&db, &mut system, &mut company, before, after).await?;
     let several = several(&db, &mut company, before, after).await?;
+    let mut twice = duplicates(&db, &mut company, before, after).await?;
     let code = code::to_accept(&mut system, db.settings(), before, after).await?;
     let keys = code::missing_keys(&db, &mut system, after).await?;
     let deliveries = db
@@ -357,6 +388,7 @@ pub(super) async fn preview(
         let used = place.map(|place| used.swap_remove(place));
         PlannedChange {
             several: change.row.as_str().and_then(|id| several.get(id).copied()),
+            duplicates: change.row.as_str().and_then(|id| twice.remove(id)),
             used: used.map(|used| UsedSetting {
                 id: used.removal.id,
                 count: used.count,

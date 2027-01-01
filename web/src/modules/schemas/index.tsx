@@ -49,6 +49,7 @@ const looks: Record<string, ObjectLook> = {
   module: { icon: "box", color: "orange", path: () => "objets" },
   norm: { icon: "check", color: "orange", path: () => "objets" },
   personal_field: { icon: "sliders", color: "purple", path: () => "objets" },
+  duplicate_rule: { icon: "check", color: "orange", path: () => "objets" },
   list_value: { icon: "tree", color: "orange", path: () => "objets" },
   object: { icon: "box", color: "orange", path: () => "objets" },
   reference_record: { icon: "box", color: "orange", path: () => "objets" },

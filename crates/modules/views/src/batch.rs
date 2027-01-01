@@ -286,5 +286,6 @@ pub async fn act(
     Ok(Done {
         view: Some(VIEW.to_owned()),
         key: start_batch(db, ctx).await?,
+        archived_duplicates: Vec::new(),
     })
 }

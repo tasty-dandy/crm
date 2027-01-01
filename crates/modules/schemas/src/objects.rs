@@ -13,7 +13,7 @@ use crate::modules::MODULES;
 use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
 use crate::personal::{self, PERSONAL};
-use crate::{business, linked, reference};
+use crate::{business, duplicates, linked, reference};
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -45,10 +45,11 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 11] = [
+pub static OBJECTS: [ObjectType; 12] = [
     MODULE,
     OBJECT,
     LINKED,
+    DUPLICATE_RULE,
     REFERENCE,
     BUSINESS_EVENT,
     SCHEMA,
@@ -236,6 +237,55 @@ const LINKED: ObjectType = ObjectType {
     parts: &[],
     properties: None,
     events: LINKED_EVENTS,
+};
+
+crm_kernel::declare_events! { DUPLICATE_RULE_EVENTS:
+    RULE_CREATED = "duplicate_rule.created", CREATED;
+    RULE_UPDATED = "duplicate_rule.updated", UPDATED;
+    RULE_DELETED = "duplicate_rule.deleted", DELETED;
+}
+
+/// What makes a record the duplicate of another one.
+const DUPLICATE_RULE: ObjectType = ObjectType {
+    name: duplicates::RULE,
+    names: Names::new(
+        "Règle de dédoublonnage",
+        "Duplicate rule",
+        "Regla de duplicados",
+        "Dublettenregel",
+        "Regola sui duplicati",
+    ),
+    table: duplicates::RULES,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "target",
+            names: Names::new("Table", "Table", "Tabla", "Tabelle", "Tabella"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "fields",
+            names: duplicates::FIELDS_TOGETHER,
+        },
+        Column {
+            key: "loose",
+            names: duplicates::LOOSE,
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: DUPLICATE_RULE_EVENTS,
 };
 
 /// A record that a module of the tenant brings with it.

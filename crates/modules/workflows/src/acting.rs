@@ -53,15 +53,30 @@ pub struct Made {
     pub labels: Labels,
     /// Name of its table in the schemas: where the screens read what it is called.
     pub target: Option<String>,
+    /// The last one archived with the same values, for a duplicate rule: it could have been
+    /// restored instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub archived_duplicate: Option<Uuid>,
 }
 
 impl Made {
+    /// The same for one that was just added.
+    pub async fn added(tx: &mut TenantTx, kind: &RecordType, id: Uuid) -> Result<Self> {
+        let twins = crm_schemas::twins_of(tx, kind.object.name, id).await?;
+        Ok(Self {
+            archived_duplicate: twins.first().map(|twin| twin.id),
+            ..Self::new(kind, id)
+        })
+    }
+
     pub fn new(kind: &RecordType, id: Uuid) -> Self {
         Self {
             object: kind.object.name.to_owned(),
             id,
             labels: kind.object.names.into(),
             target: (kind.object.properties.as_ref()).map(|one| one.target.to_owned()),
+            archived_duplicate: None,
         }
     }
 }
@@ -165,7 +180,7 @@ impl Going<'_> {
             if let (Some(object), Some(id)) = (action.makes(), id) {
                 let record = self.catalogue.record(object).map_err(Error::conflict)?;
                 made.insert(action.key.clone(), id);
-                added.push(Made::new(record, id));
+                added.push(Made::added(tx, record, id).await?);
             }
         }
         calling::ask(tx, self, calls).await?;

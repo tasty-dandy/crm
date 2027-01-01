@@ -91,12 +91,14 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `die Automatisierung „${named(use.automation)}“`;
   if ("transaction" in use) return `die Transaktion „${named(use.transaction)}“`;
   if ("date_rule" in use) return `das Datum „${named(use.date_rule)}“ eines Ereignisses`;
+  if ("duplicate_rule" in use) return `die Dublettenregel „${named(use.duplicate_rule)}“`;
   if ("service" in use) return `den Dienst „${named(use.service)}“`;
   return `das Widget „${named(use.widget)}“`;
 }
 
 const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `„${named(labels)}“`));
 const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+const quotedAll = (all: Labels[]) => enumeration(all.map((one) => `„${named(one)}“`));
 
 /** Without a name, that of the program. */
 const owner = (by: Labels | null) => (by ? `das Modul „${named(by)}“` : "das Basismodul");
@@ -260,6 +262,9 @@ export const reasons: ReasonTexts = {
     `${plural(count, "Eintrag hat", "Einträge haben")} mehrere Werte: Korrigieren Sie sie zuerst.`,
   several_values_of: ({ name, count }) =>
     `„${titleText(name)}“: ${plural(count, "Eintrag hat", "Einträge haben")} mehrere Werte. Korrigieren Sie sie zuerst.`,
+  duplicates_of: ({ name, duplicates }) =>
+    `„${titleText(name)}“: ${plural(duplicates.count, "Eintrag ist", "Einträge sind")} doppelt. Korrigieren Sie sie zuerst.`,
+  value_taken: "Ein anderer Eintrag hat diesen Wert gerade übernommen.",
   copy_refuses: "Das geschieht nicht in einer Kopie, sondern in der Produktion.",
   no_repository: "Für eine Kopie ist ein Git-Repository nötig: Es bewahrt jede Version Ihrer Einstellungen auf.",
   no_copy_resources: "Ihrem Kundenkonto stehen noch keine Kopien zu. Der Administrator des CRM kann ihm welche zuteilen.",
@@ -386,6 +391,14 @@ export const reasons: ReasonTexts = {
       : `Der Schlüssel „${key}“ ist dem CRM vorbehalten. Ändern Sie den englischen Namen.`,
   table_exists: ({ name }) => `Eine Tabelle dieses Objekts heißt bereits „${name}“: Wählen Sie einen anderen Namen.`,
   archived_record: "Dieser Eintrag ist archiviert: Stellen Sie ihn wieder her, um ihn zu ändern.",
+  duplicate: ({ fields, record }) =>
+    `Ein anderer Eintrag hat schon ${fields.length === 1 ? "denselben Wert" : "dieselben Werte"} in ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
+  archived_twins: () => "Ein archivierter Eintrag hat diese Werte schon.",
+  duplicates_exist: ({ duplicates }) =>
+    `Diese Einstellungen passen noch nicht: ${plural(duplicates.count, "Eintrag ist", "Einträge sind")} doppelt.`,
+  not_comparable: "Dieses Feld kann nicht verglichen werden.",
+  duplicate_rule_exists: ({ name }) => `Eine Regel heißt schon „${name}“. Wählen Sie einen anderen Namen.`,
+  rule_field_missing: ({ rule }) => `Die Regel „${named(rule)}“ vergleicht ein Feld, das es nicht gibt.`,
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Das Feld „${named(name)}“ verwendet eine Liste des Basismoduls: Kreuzen Sie es unter „Benötigt“ an.`

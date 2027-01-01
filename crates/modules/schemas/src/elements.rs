@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::business::EVENTS;
+use crate::duplicates::{self, DuplicateRule};
 use crate::linked::{self, LINKED, Linked};
 use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType};
@@ -422,6 +423,9 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
     fields.extend(added.active);
 
     let links = links_of(&tables, table, &all, schema);
+    let rules = duplicates::rules_of(tx, name_of(table)).await?;
+    let mut rows = rows_of(tx, added.schemas).await?;
+    rows.extend(rules.iter().map(|rule| (duplicates::RULES, rule.id)));
     let mut columns = vec![
         Column::new(
             "standard",
@@ -486,10 +490,35 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
                 links,
             )
             .opening(),
+            rules_section(&rules),
             section("archived_fields", archived, field_columns(), added.archived).on_request(),
         ],
-        rows: rows_of(tx, added.schemas).await?,
+        rows,
     })
+}
+
+/// What makes two records of a table the same one.
+fn rules_section(rules: &[DuplicateRule]) -> Section {
+    let lines = rules.iter().map(|rule| {
+        let values = json!({
+            "key": rule.key, "name": rule.labels, "fields": rule.fields, "loose": rule.loose,
+        });
+        line(None, values)
+    });
+    let columns = vec![
+        Column::new("key", KEY, Kind::Text),
+        Column::new("name", NAME, Kind::Labels),
+        Column::new("fields", duplicates::FIELDS_TOGETHER, Kind::Raw),
+        Column::new("loose", duplicates::LOOSE, Kind::Boolean),
+    ];
+    let names = Names::new(
+        "Règles de dédoublonnage",
+        "Duplicate rules",
+        "Reglas de duplicados",
+        "Dublettenregeln",
+        "Regole sui duplicati",
+    );
+    section("duplicate_rules", names, columns, lines.collect())
 }
 
 /// The fields of some schemas, those that are gone included.

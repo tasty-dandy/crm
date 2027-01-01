@@ -328,6 +328,7 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
         objects::ACCOUNT_RESTORED
     };
     events::record(tx, kind, id).await?;
+    crm_schemas::refuse_duplicates(tx, TABLE.name, None, id).await?;
     Ok(account)
 }
 

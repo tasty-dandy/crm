@@ -10,7 +10,7 @@ use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, note_view_rea
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::contract::{Action, Doing, Done, Record, Records, View, Views};
+use crate::contract::{Action, ArchivedDuplicate, Doing, Done, Record, Records, View, Views};
 use crate::deeds::{self, Outcome, Wrong};
 use crate::menu::{self, Listed};
 use crate::requests::{self, Request};
@@ -217,7 +217,7 @@ pub async fn act(
     if let Some(request) = &request {
         let asked = json!([object, chosen.key, chosen.action, values]);
         if let Some(done) = requests::already_done(&mut tx, ctx, request.id, &asked).await? {
-            return Ok(told(&view, &teller, done));
+            return told(&mut tx, &view, &teller, chosen.key, done).await;
         }
     }
     if let Some(key) = chosen.key {
@@ -260,8 +260,9 @@ pub async fn act(
     if let Some(request) = request {
         requests::note(&mut tx, request.id, &done).await?;
     }
+    let told = told(&mut tx, &view, &teller, chosen.key, done).await?;
     tx.commit().await?;
-    Ok(told(&view, &teller, done))
+    Ok(told)
 }
 
 /// Everything that is wrong, with what the action takes. What was tried is already undone.
@@ -283,14 +284,32 @@ async fn refused(
 }
 
 /// The same view if it shows such records.
-fn told(view: &Listed, teller: &Teller, done: crm_kernel::deeds::Done) -> Done {
-    let same = view.record.object.name == done.object;
-    Done {
-        view: if same {
-            Some(view.summary.name.clone())
-        } else {
-            teller.view_of(&done.object)
-        },
+/// `on`: the record that the action was on.
+async fn told(
+    tx: &mut TenantTx,
+    view: &Listed,
+    teller: &Teller,
+    on: Option<&str>,
+    done: crm_kernel::deeds::Done,
+) -> Result<Done> {
+    let view = match view.record.object.name == done.object {
+        true => Some(view.summary.name.clone()),
+        false => teller.view_of(&done.object),
+    };
+    let on = on.map(teller::id).transpose()?;
+    let twins = match on == Some(done.id) {
+        true => Vec::new(),
+        false => crm_schemas::twins_of(tx, &done.object, done.id).await?,
+    };
+    let archived = twins.into_iter().map(|twin| ArchivedDuplicate {
+        view: view.clone(),
+        key: twin.id,
+        name: twin.name,
+        archived_at: twin.archived_at,
+    });
+    Ok(Done {
+        archived_duplicates: archived.collect(),
+        view,
         key: done.id,
-    }
+    })
 }

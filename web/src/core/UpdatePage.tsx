@@ -130,10 +130,26 @@ function Update({ copy }: { copy: Environment }) {
             <h2>{texts.whatChanges}</h2>
             <SettingChanges
               changes={changes}
-              below={({ used, several, back }) => (
+              below={({ used, several, duplicates, back }) => (
                 <>
                   {several !== null && (
                     <p className="error">{textOf({ reason: "several_values", count: several })}</p>
+                  )}
+                  {duplicates && (
+                    <div className="stack tight">
+                      <p className="error">{t.duplicates.some(duplicates.count)}</p>
+                      <ul>
+                        {duplicates.groups.map(({ records, hidden }) => (
+                          <li key={records.map(({ id }) => id).join(" ")}>
+                            {[
+                              ...records.map(({ name }) => name),
+                              ...(hidden > 0 ? [t.duplicates.hidden(hidden)] : []),
+                            ].join(", ")}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="muted">{t.duplicates.correctThere}</p>
+                    </div>
                   )}
                   {back.length > 0 && (
                     <p className="banner info">

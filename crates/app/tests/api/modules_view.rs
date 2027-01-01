@@ -189,6 +189,20 @@ async fn a_program_reads_the_fields_and_the_links_of_an_object(pool: PgPool) {
     let delivery = opened(&claude, link).await;
     assert_eq!(delivery["name"], "Livraison");
 
+    // What makes two of them the same one.
+    let rule = json!({ "key": "same_name", "labels": { "fr": "Même nom" }, "fields": ["name"],
+                       "loose": true });
+    let rules = "/schemas/tables/m_support.ticket/duplicate_rules";
+    recette.ok("POST", rules, rule).await;
+    let with_rule = opened(&claude, &ticket).await;
+    let rule = &line(section(&with_rule, "duplicate_rules"), "Même nom")["values"];
+    assert_eq!(
+        (&rule["fields"], &rule["loose"]),
+        (&json!(["name"]), &json!(true))
+    );
+    assert_ne!(with_rule["version"], record["version"]);
+    let record = with_rule;
+
     // Each change gives it another version.
     let before = record["version"].clone();
     let tickets = schema_of(&recette, "m_support.ticket").await;

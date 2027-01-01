@@ -12,6 +12,7 @@ use crate::auth::{self, Calls, Oidc};
 use crate::conditions::{Asked, Condition};
 use crate::db::Content;
 use crate::deeds::{Asks, Deed, Done, Place};
+use crate::duplicates::Duplicates;
 use crate::elements::{Detail, Element};
 use crate::emails;
 use crate::environments::Settings;
@@ -500,6 +501,18 @@ pub trait Module: Send + Sync {
     fn corrections(&self, before: &SettingsState, after: &SettingsState) -> Vec<Correction> {
         let _ = (before, after);
         Vec::new()
+    }
+
+    /// The records of the tenant that are the same one twice for what such a change asks,
+    /// by the id of the setting that asks it. It is refused until someone corrects them.
+    fn duplicates<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<(Uuid, Duplicates)>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Refuses such a change as long as records need what goes away: nothing can be

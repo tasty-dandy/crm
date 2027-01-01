@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use crm_kernel::culture::Labels;
 use crm_kernel::{Error, Reason as Common, Result};
 use serde_json::{Map, Number, Value};
 use uuid::Uuid;
@@ -88,6 +89,32 @@ impl Definition {
         self.fields_of(self.schema.id)
             .iter()
             .filter(|field| field.archived_at.is_none())
+    }
+
+    /// The archived ones too.
+    pub(crate) fn every_field(&self) -> impl Iterator<Item = &Field> {
+        self.fields_of(self.schema.id).iter()
+    }
+
+    /// Those of these values that a new record can have, and the names of the fields of the
+    /// others.
+    pub(crate) fn fitting(&self, values: &Map<String, Value>) -> (Map<String, Value>, Vec<Labels>) {
+        let nothing = Map::new();
+        let mut checks = self.checks(&nothing);
+        let (mut kept, mut left) = (Map::new(), Vec::new());
+        for field in self.active_fields() {
+            let Some(value) = values.get(&field.key) else {
+                continue;
+            };
+            match self.check(field, Some(value), &field.key, &mut checks) {
+                Ok(Some(value)) => {
+                    kept.insert(field.key.clone(), value);
+                }
+                Ok(None) => {}
+                Err(_) => left.push(field.labels.clone()),
+            }
+        }
+        (kept, left)
     }
 
     /// Whether another schema is nested in this one, at any depth.
