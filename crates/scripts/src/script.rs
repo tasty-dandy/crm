@@ -3,34 +3,45 @@
 
 use serde::de::IgnoredAny;
 use urban_json::ast::{Node, NodeKind, ObjectNode, Operator};
-use urban_json::{Error, FunctionKind, Options, Template, Value};
+use urban_json::{Error, FunctionKind, FunctionRegistry, Options, Template, Value};
 
-use crate::{Ask, Big, Failure, MAX_JSON, Place, Warnings, blame, checks, rows};
+use crate::{Ask, Big, Failure, MAX_JSON, Place, Warnings, blame, checks, records, rows};
 
 /// Reads a script, and refuses what can be seen without running it: the engine
-/// only looks for a function when it calls it.
-pub fn read(text: &str) -> Result<Template, Failure> {
+/// only looks for a function when it calls it. `functions`: those that it can call.
+pub fn read(text: &str, functions: &FunctionRegistry) -> Result<Template, Failure> {
     let template = Template::parse(text).map_err(|error| invalid(&error))?;
-    check(template.ast())?;
+    check(template.ast(), functions)?;
     Ok(template)
 }
 
 /// Runs a script on data, both as they were given. What it warned about is told even if it
 /// gave nothing.
-pub fn run(script: &str, data: &str, ask: Ask) -> (Result<String, Failure>, Warnings) {
-    checks::listen(|| transform(script, data, ask))
+pub fn run(
+    script: &str,
+    data: &str,
+    ask: Ask,
+    functions: &FunctionRegistry,
+) -> (Result<String, Failure>, Warnings) {
+    checks::listen(|| transform(script, data, ask, functions))
 }
 
-fn transform(script: &str, data: &str, ask: Ask) -> Result<String, Failure> {
-    let template = read(script)?;
+fn transform(
+    script: &str,
+    data: &str,
+    ask: Ask,
+    functions: &FunctionRegistry,
+) -> Result<String, Failure> {
+    let template = read(script, functions)?;
     let data = Value::parse(data).map_err(|error| Failure::Data {
         detail: error.to_string(),
     })?;
     let result = match ask {
         Ask::Rows => rows::transform(script, &template, &data),
         Ask::Reads | Ask::Value => {
+            let functions = Some(functions);
             let options = Options {
-                functions: Some(&checks::FUNCTIONS),
+                functions,
                 ..Options::default()
             };
             template.transform_with(&data, options)
@@ -80,7 +91,7 @@ pub fn place_of(node: &Node) -> Place {
 
 /// Every function exists, and is given as many arguments as it can take. Nothing
 /// is divided by a zero that is written there.
-fn check(node: &Node) -> Result<(), Failure> {
+fn check(node: &Node, functions: &FunctionRegistry) -> Result<(), Failure> {
     let refuse = |detail: String| Failure::Invalid {
         at: place_of(node),
         detail,
@@ -95,7 +106,7 @@ fn check(node: &Node) -> Result<(), Failure> {
         return Err(refuse("division par zéro".to_owned()));
     }
     if let NodeKind::Call(call) = &node.kind {
-        let Some(function) = checks::FUNCTIONS.describe(&call.name) else {
+        let Some(function) = functions.describe(&call.name) else {
             return Err(refuse(format!("fonction inconnue : {}", call.name)));
         };
         let given = call.arguments.len();
@@ -103,6 +114,9 @@ fn check(node: &Node) -> Result<(), Failure> {
         let extra = given > function.parameters.len() && !function.accepts_varargs();
         if function.kind == FunctionKind::Output || missing || extra {
             return Err(refuse(format!("utilisation : {}", function.signature())));
+        }
+        if let Some(Err(usage)) = records::object_in(call) {
+            return Err(refuse(usage));
         }
     }
     // What `$directives` asks is not part of the result, and the engine has checked it.
@@ -115,22 +129,21 @@ fn check(node: &Node) -> Result<(), Failure> {
     };
     (node.children().into_iter())
         .filter(|child| !directives.is_some_and(|directives| std::ptr::eq(*child, directives)))
-        .try_for_each(check)
+        .try_for_each(|child| check(child, functions))
 }
 
 #[cfg(test)]
 mod tests {
-    use urban_json::FunctionRegistry;
 
     use super::*;
     use crate::Origin;
 
     fn run(script: &str, data: &str) -> Result<String, Failure> {
-        super::run(script, data, Ask::Value).0
+        super::run(script, data, Ask::Value, &checks::FUNCTIONS).0
     }
 
     fn refusal(script: &str) -> Place {
-        match read(script) {
+        match read(script, &records::KNOWN) {
             Err(Failure::Invalid { at, detail }) if !detail.is_empty() => at,
             other => panic!("{script}: {other:?}"),
         }
@@ -175,8 +188,25 @@ mod tests {
     }
 
     #[test]
+    fn a_record_is_only_read_where_it_can_be() {
+        let script = r#"record("account", $.account)"#;
+        assert!(read(script, &records::KNOWN).is_ok());
+        // What is in it is read by its name.
+        let named = r#"{ "a:": record("account", $.account), "b": a:$.folder }"#;
+        assert!(read(named, &records::KNOWN).is_ok());
+        assert!(read(script, &checks::FUNCTIONS).is_err());
+        for script in [
+            "record($.type, $.account)",
+            r#"record("account")"#,
+            "record()",
+        ] {
+            refusal(script);
+        }
+    }
+
+    #[test]
     fn no_function_reads_anything_outside() {
-        let mut names = FunctionRegistry::builtin().names();
+        let mut names = checks::FUNCTIONS.names();
         names.retain(|name| {
             let name = name.to_lowercase();
             [

@@ -1,0 +1,102 @@
+import { number, plural } from "../words.ts";
+import type { Texts } from "../index.ts";
+
+/** What other programs can be asked, as they tell it in OpenAPI. */
+const texts: Texts["contracts"] = {
+  title: "External contracts",
+  intro: "An external contract describes what another program can do. Add one to call it from your services.",
+  create: "New external contract",
+  kind: (module: string) => `External contract of the module “${module}”`,
+  createHelp: "The OpenAPI contract of a program says what it can be asked, and what it answers.",
+  from: "Where is the contract?",
+  fromUrl: "An address",
+  fromFile: "A file",
+  url: "Address of the contract",
+  read: "Read the contract",
+  chooseFile: "Choose a file",
+  fileHelp: "A JSON or YAML file.",
+  unreadable: "Unreadable contract.",
+  nothingSaved: "Nothing is saved. If this site publishes no contract, write one and upload it.",
+  nothingChanged: "The contract has not changed.",
+  wasRead: "Contract read",
+  /** « Messagerie, version 2.1 : 4 méthodes. » */
+  summary: (title: string | null, version: string | null, methods: number) =>
+    `${title ?? "Untitled contract"}${version === null ? "" : `, version ${version}`}: ${plural(methods, "method", "methods")}.`,
+  name: "Name",
+  nameHelp: "Your services find it by this name.",
+  site: "Site called",
+  siteHelp: "The same in all your environments.",
+  sitesHelp: "This contract names several sites. This one will be called in all your environments.",
+  added: "The contract is added. All its methods are available to your services.",
+  version: "Contract version",
+  noVersion: "Not specified",
+  origin: "Origin",
+  comes: "Comes from",
+  readAt: "Read on",
+  called: "Call",
+  access: "Access required",
+  accessHelp: "The key is given in each service, never here.",
+  noAccess: "None",
+  accesses: {
+    bearer: "Key in the Authorization header (Bearer)",
+    basic: "Name and password",
+    header: (name: string) => `Key in the ${name} header`,
+    query: (name: string) => `Key in the ${name} parameter`,
+    unknown: (name: string) => `${name}, which the CRM cannot use`,
+  },
+  optionalAccess: (access: string) => `${access}, optional`,
+
+  methods: "Methods",
+  methodsHelp: "All of them are available to your services. Open one to see what it asks for and what it answers.",
+  search: "Search for a method",
+  count: (methods: number) => plural(methods, "method", "methods"),
+  found: (found: number, all: number) => `${number(found)} of ${number(all)}`,
+  method: "Method",
+  does: "What it does",
+  usedBy: "Used by",
+  byNone: "No service",
+  unsaid: "The contract does not say",
+  deprecated: "(old, to be avoided)",
+  more: (shown: number) => `The first ${number(shown)} are shown. Search to see the others.`,
+
+  asks: "What it asks for",
+  asksNothing: "Nothing.",
+  parameters: "Parameters",
+  places: {
+    path: "In the address",
+    query: "As address parameters",
+    header: "As headers",
+  },
+  body: "Body",
+  optionalBody: "Body (optional)",
+  otherBody: (media: string) => `A ${media} content, which the CRM cannot write.`,
+  bodyUnsaid: "The contract does not say what it contains.",
+  answers: "What it answers",
+  answerUnsaid: "The contract describes no JSON answer.",
+  otherSite: (site: string) => `This method is on another site: ${site}.`,
+
+  again: "Read the contract again",
+  same: "The contract has not changed.",
+  hasChanged: "The contract has changed",
+  versions: (before: string, now: string) =>
+    `You use version ${before}. The site publishes version ${now}.`,
+  sameVersion: "The version number is the same, but the content is different.",
+  noMethodChanged: "No method is affected.",
+  changes: {
+    changed: (count: number) => plural(count, "method changed", "methods changed"),
+    gone: (count: number) => plural(count, "method removed", "methods removed"),
+    new: (count: number) => plural(count, "method added", "methods added"),
+  },
+  touches: "used by",
+  siteGone: (site: string, next: string) =>
+    `The site ${site} is no longer in the contract. The CRM will call ${next}.`,
+  move: (version: string) => `Switch to ${version}`,
+  keep: (version: string) => `Keep ${version}`,
+  moveOn: "Switch to the new contract",
+  keepOld: "Keep the old one",
+  moved: (version: string | null) =>
+    version === null ? "You now use the new contract." : `You now use version ${version}.`,
+  deleteHelp: "No service uses it.",
+};
+
+export default texts;

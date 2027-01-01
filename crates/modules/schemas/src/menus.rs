@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::reach::{self, BASE, block_of};
 use crate::routes::Tables;
 use crate::structure::Properties;
-use crate::{CREATE_MODULES, Reason, WRITE, business, linked, modules, own, store};
+use crate::{Reason, WRITE, business, linked, modules, own, store};
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/modules/{module}/actions", get(of_module))
@@ -135,12 +135,12 @@ pub struct Locks {
 
 impl Locks {
     pub async fn of(tx: &mut TenantTx) -> Result<Self> {
+        let modules = modules::lock(tx).await?;
         let lock = settings_lock(tx).await?;
         let any = || lock.any.as_ref().map(again);
         let without = |permission| tx.context().require(permission).err();
         Ok(Self {
-            modules: (without(WRITE).or_else(|| without(CREATE_MODULES)))
-                .or_else(|| lock.in_batch.as_ref().map(again)),
+            modules,
             fields: without(WRITE).or_else(any),
             supplied_lists: without(Permission::Admin).or_else(any),
         })

@@ -37,7 +37,7 @@ test("signing in with the service of the company", async ({ page, browser }) => 
   await expect(page.getByRole("heading", { name: "Réglages" })).toBeVisible({ timeout: 20_000 });
 
   // Declared with a wrong secret: said beside it, and nobody saw it.
-  await page.getByRole("link", { name: "Connexion" }).click();
+  await page.getByRole("link", { name: "Connexion", exact: true }).click();
   await expect(page.getByText("Toujours là")).toBeVisible();
   await page.getByRole("link", { name: "Ajouter un service" }).click();
   await expect(page.getByLabel("ID de l'annuaire (locataire)")).toBeVisible();

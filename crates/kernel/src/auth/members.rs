@@ -8,24 +8,31 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use super::access::{grant, has_access, withdraw};
-use super::profiles::{self, check_profile};
+use super::oidc::Oidc;
+use super::profiles::{self, actor_name, check_profile};
 use super::sight::Scopes;
+use super::sign_up::count as count_attempt;
 use super::{
     Context, Permission, access_profiles, connections, hash_secret, new_secret, objects, teams,
     tenant,
 };
 use crate::assignment::{self, Assigned, Assignment};
+use crate::culture::{self, Language};
 use crate::db::SystemTx;
+use crate::emails::{self, Company, Message, Outgoing, SENDING, Sending, day};
+use crate::environments::production_of;
 use crate::http::{Json, Path, Query};
 use crate::text::normalized_email;
 use crate::text::required;
 use crate::uses::{self, Setting};
-use crate::{Db, Error, Reason, Result, TenantTx, events, own};
+use crate::{Db, Error, Reason, Result, TenantTx, events, own, timezone};
 
 /// Kind of a role among the settings that others use. The key is its id.
 pub const ROLE: &str = "role";
@@ -33,7 +40,11 @@ pub const ROLE: &str = "role";
 pub type Permissions = Extension<Arc<[Permission]>>;
 pub type Assignments = Extension<Arc<[&'static Assignment]>>;
 
-pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment>) -> Router<Db> {
+pub fn routes(
+    permissions: Vec<Permission>,
+    assignments: Vec<&'static Assignment>,
+    oidc: Arc<Oidc>,
+) -> Router<Db> {
     Router::new()
         .route("/users", get(list_members))
         .route("/users/{id}", put(update_member).delete(remove_member))
@@ -44,6 +55,7 @@ pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment
             get(list_invitations).post(create_invitation),
         )
         .route("/users/invitations/{id}", delete(revoke_invitation))
+        .route("/users/invitations/{id}/renew", post(renew_invitation))
         .route("/roles", get(list_roles).post(create_role))
         .route("/roles/{id}", put(update_role).delete(delete_role))
         .merge(profiles::routes())
@@ -56,6 +68,7 @@ pub fn routes(permissions: Vec<Permission>, assignments: Vec<&'static Assignment
         .route("/tenant/timezone", put(tenant::update_timezone))
         .layer(Extension(Arc::<[Permission]>::from(permissions)))
         .layer(Extension(Arc::<[&'static Assignment]>::from(assignments)))
+        .layer(Extension(oidc))
 }
 
 /// Whether a person currently has access to the tenant.
@@ -297,9 +310,106 @@ pub async fn lock_invitations(tx: &mut SystemTx) -> Result<()> {
 #[ts(export)]
 pub struct NewInvitation {
     pub id: Uuid,
-    /// To give to the person. Shown once: only its hash is stored.
-    pub token: String,
+    /// To give to the person, when no e-mail does it. Shown once: only its hash is stored.
+    pub token: Option<String>,
     pub expires_at: DateTime<Utc>,
+}
+
+/// A link that was just made. What becomes of it is for the caller.
+pub struct Invited {
+    id: Uuid,
+    pub token: String,
+    expires_at: DateTime<Utc>,
+    sent: bool,
+}
+
+impl From<Invited> for NewInvitation {
+    fn from(invited: Invited) -> Self {
+        Self {
+            id: invited.id,
+            token: (!invited.sent).then_some(invited.token),
+            expires_at: invited.expires_at,
+        }
+    }
+}
+
+/// An invitation that leaves by e-mail, in the language that its company chose or had.
+pub struct ByEmail<'a> {
+    origin: String,
+    language: Language,
+    zone: Tz,
+    inviter: Option<String>,
+    db: &'a Db,
+}
+
+impl<'a> ByEmail<'a> {
+    /// `None` if the link has to be handed over: nothing sends it, or this is a copy.
+    async fn ready(
+        db: &'a Db,
+        oidc: &Oidc,
+        ctx: &Context,
+        language: Option<Language>,
+    ) -> Result<Option<Self>> {
+        let mut tx = db.begin(ctx, Permission::Admin).await?;
+        let open = culture::languages(&mut tx).await?;
+        if language.is_some_and(|language| !open.contains(&language)) {
+            return Err(Error::invalid(Reason::ClosedCulture).on("language"));
+        }
+        let Some(origin) = oidc.general_origin() else {
+            return Ok(None);
+        };
+        if !emails::is_ready(db, oidc).await? || production_of(db, ctx.tenant_id).await?.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            origin,
+            language: language.unwrap_or(open[0]),
+            zone: timezone::of_company(&mut tx).await?,
+            inviter: actor_name(&mut tx, &ctx.actor).await?,
+            db,
+        }))
+    }
+
+    async fn queue(
+        self,
+        tx: &mut SystemTx,
+        id: Uuid,
+        email: &str,
+        token: &str,
+        expires_at: DateTime<Utc>,
+    ) -> Result<()> {
+        let (message, language) = (Message::Invitation, self.language);
+        let company = Company::find(tx, &self.origin, message, language).await?;
+        let inviter = self.inviter.unwrap_or_else(|| company.name.clone());
+        let letter = company.letter(
+            message,
+            language,
+            inviter,
+            day(expires_at, self.zone, language),
+        );
+        let outgoing = Outgoing {
+            tenant_id: Some(tx.tenant_id()),
+            about: Some(id),
+            message,
+            language,
+            to: email,
+            letter: &letter,
+            link: &format!("{}/invitation#{token}", self.origin),
+            useful_until: expires_at,
+        };
+        outgoing.queue(self.db, tx.conn()).await
+    }
+}
+
+/// Invitations sent to the same address in a quarter of an hour, and by the same person.
+const MAX_TO_SOMEONE: i32 = 5;
+const MAX_BY_SOMEONE: i32 = 100;
+
+/// Nobody must receive a flood of e-mails because someone else asks for them.
+pub async fn count_invitation(db: &Db, by: &str, email: &str) -> Result<()> {
+    let pool = db.system();
+    count_attempt(pool, &format!("invited-by:{by}"), MAX_BY_SOMEONE).await?;
+    count_attempt(pool, &format!("invited:{email}"), MAX_TO_SOMEONE).await
 }
 
 pub async fn invite(
@@ -307,7 +417,8 @@ pub async fn invite(
     ctx: &Context,
     email: &str,
     profile_id: Uuid,
-) -> Result<NewInvitation> {
+    by_email: Option<ByEmail<'_>>,
+) -> Result<Invited> {
     let email = normalized_email(email)?;
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
     lock_invitations(&mut tx).await?;
@@ -326,21 +437,30 @@ pub async fn invite(
     let id = Uuid::now_v7();
     let token = new_secret("inv");
     let expires_at = sqlx::query_scalar(
-        "INSERT INTO system.invitations (id, email, profile_id, token_hash, expires_at)
-         VALUES ($1, $2, $3, $4, now() + interval '7 days') RETURNING expires_at",
+        "INSERT INTO system.invitations (id, email, profile_id, token_hash, language, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + interval '7 days') RETURNING expires_at",
     )
     .bind(id)
-    .bind(email)
+    .bind(&email)
     .bind(profile_id)
     .bind(hash_secret(&token))
+    .bind(by_email.as_ref().map(|by_email| by_email.language.code()))
     .fetch_one(tx.conn())
     .await?;
+    let sent = by_email.is_some();
+    if let Some(by_email) = by_email {
+        count_invitation(db, &ctx.actor, &email).await?;
+        by_email
+            .queue(&mut tx, id, &email, &token, expires_at)
+            .await?;
+    }
     events::record_system(&mut tx, objects::INVITATION_CREATED, id).await?;
     tx.commit().await?;
-    Ok(NewInvitation {
+    Ok(Invited {
         id,
         token,
         expires_at,
+        sent,
     })
 }
 
@@ -350,10 +470,13 @@ pub async fn invite(
 struct InvitationInput {
     email: String,
     profile_id: Uuid,
+    /// Of the e-mail: one of those of the company, its own one if absent.
+    language: Option<Language>,
 }
 
 async fn create_invitation(
     State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
     ctx: Context,
     Json(input): Json<InvitationInput>,
 ) -> Result<(StatusCode, Json<NewInvitation>)> {
@@ -370,8 +493,63 @@ async fn create_invitation(
     if invited {
         return Err(Error::conflict(Reason::AlreadyInvited).on("email"));
     }
-    let invitation = invite(&db, &ctx, &input.email, input.profile_id).await?;
-    Ok((StatusCode::CREATED, Json(invitation)))
+    let by_email = ByEmail::ready(&db, &oidc, &ctx, input.language).await?;
+    let invited = invite(&db, &ctx, &input.email, input.profile_id, by_email).await?;
+    Ok((StatusCode::CREATED, Json(invited.into())))
+}
+
+/// How a new link goes to someone who is already invited.
+#[derive(Deserialize, TS)]
+#[ts(export)]
+#[serde(deny_unknown_fields)]
+pub struct InvitationRenewal {
+    /// Otherwise whoever asks hands it over themselves.
+    pub by_email: bool,
+}
+
+/// Makes another link, good for 7 days again. The former one opens nothing any more.
+async fn renew_invitation(
+    State(db): State<Db>,
+    Extension(oidc): Extension<Arc<Oidc>>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<InvitationRenewal>,
+) -> Result<Json<NewInvitation>> {
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
+    let token = new_secret("inv");
+    let renewed: Option<(String, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+        "UPDATE system.invitations
+         SET token_hash = $2, expires_at = now() + interval '7 days'
+         WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+         RETURNING email, language, expires_at",
+    )
+    .bind(id)
+    .bind(hash_secret(&token))
+    .fetch_optional(tx.conn())
+    .await?;
+    let (email, language, expires_at) = renewed.ok_or(Error::NotFound)?;
+    emails::forget(tx.conn(), id).await?;
+    if input.by_email {
+        // It may have been closed since.
+        let language = language.and_then(|code| Language::coded(&code));
+        let mut tenant = db.begin(&ctx, Permission::Admin).await?;
+        let open = culture::languages(&mut tenant).await?;
+        drop(tenant);
+        let language = language.filter(|language| open.contains(language));
+        let by_email = ByEmail::ready(&db, &oidc, &ctx, language).await?;
+        let by_email = by_email.ok_or(Error::conflict(Reason::NoMailer))?;
+        count_invitation(&db, &ctx.actor, &email).await?;
+        by_email
+            .queue(&mut tx, id, &email, &token, expires_at)
+            .await?;
+    }
+    events::record_system(&mut tx, objects::INVITATION_UPDATED, id).await?;
+    tx.commit().await?;
+    Ok(Json(NewInvitation {
+        id,
+        token: (!input.by_email).then_some(token),
+        expires_at,
+    }))
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -382,6 +560,9 @@ struct PendingInvitation {
     profile_id: Uuid,
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
+    /// What became of its e-mail. Nothing if its link was handed over.
+    #[sqlx(json(nullable))]
+    sending: Option<Sending>,
 }
 
 async fn list_invitations(
@@ -389,10 +570,12 @@ async fn list_invitations(
     ctx: Context,
 ) -> Result<Json<Vec<PendingInvitation>>> {
     let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
-    let invitations = sqlx::query_as(
-        "SELECT id, email, profile_id, created_at, expires_at FROM system.invitations
-         WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now() ORDER BY id",
-    )
+    let invitations = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT i.id, i.email, i.profile_id, i.created_at, i.expires_at, {SENDING}
+         FROM system.invitations i
+         WHERE i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+         ORDER BY i.id",
+    )))
     .fetch_all(tx.conn())
     .await?;
     Ok(Json(invitations))
@@ -415,6 +598,7 @@ async fn revoke_invitation(
     if revoked == 0 {
         return Err(Error::NotFound);
     }
+    emails::forget(tx.conn(), id).await?;
     events::record_system(&mut tx, objects::INVITATION_REVOKED, id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

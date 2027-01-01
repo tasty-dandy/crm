@@ -1040,7 +1040,9 @@ async fn a_key_is_nowhere_but_in_its_environment(pool: PgPool) {
         .await;
     let mut seen = String::new();
     for file in files.lines().filter(|file| file.contains("/services.")) {
-        assert!(file.starts_with("modules/postal/"), "{file}");
+        // The categories are of the whole company.
+        let is_category = file == "settings/services.categories.json";
+        assert!(is_category || file.starts_with("modules/postal/"), "{file}");
         seen += &git.git("norelia", &["show", &format!("crm:{file}")]).await;
     }
     assert!(

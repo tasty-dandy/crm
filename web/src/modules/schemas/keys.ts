@@ -34,6 +34,15 @@ export function moduleKeyFor(label: string): string {
   return (/^[a-z]/.test(name) ? name : `m_${name}`).slice(0, 50).replace(/_+$/, "");
 }
 
+/**
+ * The same for a category of services. Never made up to be free either: it is the same category in
+ * every company.
+ */
+export function categoryKeyFor(label: string): string {
+  const name = plain(label);
+  return (name === "" || /^[a-z]/.test(name) ? name : `category_${name}`).slice(0, 50).replace(/_+$/, "");
+}
+
 /** The same for an object of a module, whose names on the server are longer. */
 export const objectKeyFor = (label: string) => moduleKeyFor(label).slice(0, 40).replace(/_+$/, "");
 

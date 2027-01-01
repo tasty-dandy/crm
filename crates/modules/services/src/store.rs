@@ -260,7 +260,7 @@ pub fn kept(settings: &SettingsState) -> Result<Vec<Service>> {
 }
 
 /// Names of the modules by key, and whether each one is archived.
-fn modules(settings: &SettingsState) -> HashMap<String, (Labels, bool)> {
+pub fn modules(settings: &SettingsState) -> HashMap<String, (Labels, bool)> {
     let rows = settings.get(crm_schemas::MODULES).into_iter().flatten();
     rows.filter_map(|row| {
         let labels = serde_json::from_value(row["labels"].clone()).ok()?;

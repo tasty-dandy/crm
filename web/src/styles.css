@@ -1743,3 +1743,57 @@ dialog::backdrop {
     display: none;
   }
 }
+
+/* An e-mail as it will be received: see « Réglages › E-mails » */
+.letter {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--page);
+  overflow: hidden;
+}
+.letter-subject {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.letter-page {
+  display: grid;
+  gap: 16px;
+  margin: 16px;
+  padding: 20px;
+  border-radius: 14px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.letter-page p {
+  white-space: pre-line;
+}
+.letter-page img,
+.email-logo {
+  height: 40px;
+  max-width: 240px;
+  object-fit: contain;
+  object-position: left;
+}
+.letter-name {
+  font-size: 20px;
+  font-weight: 700;
+}
+.letter-button {
+  display: inline-block;
+  padding: 10px 20px;
+  border-radius: 20px;
+  font-weight: 700;
+}
+.letter-footer {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+input[type="color"].color {
+  width: 56px;
+  height: 44px;
+  padding: 4px;
+}

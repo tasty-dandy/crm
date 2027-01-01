@@ -200,4 +200,6 @@ Trois niveaux, reliés par un même numéro d'opération :
 - **Deux personnes sur la même fiche** : la seconde voit ce qui a changé et garde sa saisie, rien n'est écrasé.
 - **Compte parent** : il se cherche par son nom en modifiant un compte. Un compte ne peut être rattaché ni à lui-même, ni à un compte qui dépend déjà de lui.
 
-**Pas encore étudié** : l'envoi d'e-mails (invitations, mot de passe oublié), la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique, l'hébergement et les sauvegardes.
+**Envoi d'e-mails** : avec un seul Listmonk et un seul expéditeur pour tout le CRM. Chaque entreprise change les textes, son logo et sa couleur. Une invitation dure 7 jours, un lien de mot de passe oublié 1 heure. Sans Listmonk, on remet les liens soi-même.
+
+**Pas encore étudié** : la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique, l'hébergement et les sauvegardes.
