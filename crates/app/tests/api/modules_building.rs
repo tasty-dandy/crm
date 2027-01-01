@@ -15,15 +15,21 @@ const VIEW: &str = "/v1/views/modules";
 const RIGHTS: [&str; 2] = ["schemas.write", "schemas.create_modules"];
 
 /// The address of an action. `on`: what it changes.
-fn at(on: Option<&Value>, action: &str) -> String {
+pub fn at(on: Option<&Value>, action: &str) -> String {
     match on {
         None => format!("{VIEW}/actions/{action}"),
         Some(on) => format!("{VIEW}/records/{}/actions/{action}", on.as_str().unwrap()),
     }
 }
 
-async fn asked(client: &Client, on: Option<&Value>, action: &str) -> Value {
+pub async fn asked(client: &Client, on: Option<&Value>, action: &str) -> Value {
     client.ok("GET", &at(on, action), Value::Null).await
+}
+
+fn names(all: &Value, key: &str) -> Vec<String> {
+    let all = all.as_array().unwrap().iter();
+    all.map(|one| one[key].as_str().unwrap().to_owned())
+        .collect()
 }
 
 fn parameter<'a>(action: &'a Value, name: &str) -> &'a Value {
@@ -32,7 +38,7 @@ fn parameter<'a>(action: &'a Value, name: &str) -> &'a Value {
     found.unwrap_or_else(|| panic!("{name} in {action}"))
 }
 
-async fn start(client: &Client) {
+pub async fn start(client: &Client) {
     let path = at(None, "change_settings");
     client.ok("POST", &path, json!({ "values": {} })).await;
 }
@@ -92,11 +98,10 @@ async fn a_program_makes_a_module(pool: PgPool) {
     let grid = recette
         .ok("GET", "/schemas/new-module/form", Value::Null)
         .await;
-    let names = |all: &Value, key: &str| -> Vec<Value> {
-        let all = all["parameters"].as_array().unwrap().iter();
-        all.map(|one| one[key].clone()).collect()
-    };
-    assert_eq!(names(&form, "name"), names(&grid, "key"));
+    assert_eq!(
+        names(&form["parameters"], "name"),
+        names(&grid["parameters"], "key")
+    );
     assert_eq!(parameter(&form, "labels.fr")["required"], true);
     assert_eq!(parameter(&form, "labels.en")["required"], true);
     let key = parameter(&form, "key");
@@ -264,7 +269,10 @@ async fn a_program_changes_only_what_it_gives(pool: PgPool) {
     // A module of the program is not changed, and nothing is once a person ended it.
     let base = found(&claude, "", "Module de base").await;
     let base = opened(&claude, &base).await;
-    assert_eq!(base["actions"], json!([]));
+    assert_eq!(
+        names(&base["actions"], "name"),
+        ["add_linked_table", "add_list"]
+    );
     let form = asked(&claude, Some(sales), "update_module").await;
     recette.ok("POST", CLOSE, json!({ "name": "Ventes" })).await;
     let late = json!({ "values": { "labels.fr": "Ventes" }, "request": form["request"] });

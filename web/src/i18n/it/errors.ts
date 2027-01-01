@@ -329,6 +329,7 @@ export const reasons: ReasonTexts = {
   personal_by_module: "Impostato dal modulo: questo contrassegno non si può togliere.",
   of_another_module: links.elsewhere,
   field_has_values: "Alcune schede hanno già un valore: questo campo si archivia, non si elimina.",
+  only_on_screen: "Per ora può farlo solo una persona, sullo schermo.",
   duplicate_value: "Questo valore è già scelto.",
   unknown_value: "Questo valore non esiste.",
   value_archived: "Questo valore è stato ritirato dall'elenco, da solo o con quello che lo contiene.",

@@ -959,16 +959,23 @@ async fn rename(
 /// archived or in a group.
 async fn remove(State(db): State<Db>, ctx: Context, list: Asked) -> Result<StatusCode> {
     let mut tx = list.begin(&db, &ctx, WRITE).await?;
+    delete(&mut tx, &list.key).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// For one of the tenant. Returns how many values went with it.
+pub async fn delete(tx: &mut TenantTx, list: &str) -> Result<usize> {
     // Nobody makes a property with it meanwhile.
-    store::lock_structure(&mut tx).await?;
+    store::lock_structure(tx).await?;
     let id: Uuid = sqlx::query_scalar("SELECT id FROM schemas.lists WHERE key = $1 FOR UPDATE")
-        .bind(&list.key)
+        .bind(list)
         .fetch_optional(tx.conn())
         .await?
         .ok_or(Error::NotFound)?;
     let used: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.fields WHERE list = $1)")
-            .bind(&list.key)
+            .bind(list)
             .fetch_one(tx.conn())
             .await?;
     if used {
@@ -976,7 +983,7 @@ async fn remove(State(db): State<Db>, ctx: Context, list: Asked) -> Result<Statu
     }
     let values: Vec<Uuid> =
         sqlx::query_scalar("DELETE FROM schemas.list_values WHERE list = $1 RETURNING id")
-            .bind(&list.key)
+            .bind(list)
             .fetch_all(tx.conn())
             .await?;
     sqlx::query("DELETE FROM schemas.lists WHERE id = $1")
@@ -984,10 +991,9 @@ async fn remove(State(db): State<Db>, ctx: Context, list: Asked) -> Result<Statu
         .execute(tx.conn())
         .await?;
     let deleted = objects::VALUE_EVENTS[What::Deleted as usize];
-    events::record_all(&mut tx, deleted, &values).await?;
-    events::record(&mut tx, objects::LIST_DELETED, id).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    events::record_all(tx, deleted, &values).await?;
+    events::record(tx, objects::LIST_DELETED, id).await?;
+    Ok(values.len())
 }
 
 async fn list(

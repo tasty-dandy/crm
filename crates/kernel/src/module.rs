@@ -292,6 +292,16 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// One of those that are inside others, by its id: see [`crate::elements::inner`].
+    fn inner_element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        id: Uuid,
+    ) -> BoxFuture<'a, crate::Result<Option<Element>>> {
+        let _ = (tx, id);
+        Box::pin(async { Ok(None) })
+    }
+
     /// What one of them has. `None` from the modules that did not tell it, and for a kind
     /// that has nothing more to tell.
     fn element<'a>(
@@ -322,6 +332,18 @@ pub trait Module: Send + Sync {
         given: &'a Values,
     ) -> BoxFuture<'a, crate::Result<Option<Form>>> {
         let _ = (tx, site, key, given);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// What the screen asks before one of these, with what goes with it. It can try it: what
+    /// was changed is always undone.
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Option<Labels>>> {
+        let _ = (tx, site, key);
         Box::pin(async { Ok(None) })
     }
 
