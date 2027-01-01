@@ -611,6 +611,7 @@ export const reasons: ReasonTexts = {
   transaction_too_long: ({ max }) => `Troppe fasi: ${number(max)} al massimo.`,
   transaction_table: "Scelga una tabella di questo modulo.",
   transaction_parent: ({ object }) => `Prima serve una fase che salvi la scheda «${named(object)}».`,
+  transaction_missing: "Possono mancare solo le righe di una tabella collegata: scelga una tabella collegata, oppure le tenga.",
   transaction_key: "Questo campo non può fare da chiave. Scelga un campo con un solo valore, che esista ancora.",
   transaction_script: ({ line, column }) => `Script errato${line === null ? "" : `: errore alla riga ${number(line)}${column === null ? "" : `, colonna ${number(column)}`}`}.`,
   transaction_reads: ({ name }) => `Lo script legge «${name}», che qui non esiste. Può leggere event e le fasi precedenti.`,

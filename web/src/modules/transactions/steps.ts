@@ -38,10 +38,13 @@ export function targetsOf(module: string, objects: OwnObject[], linked: LinkedTa
     });
 }
 
-/** The step before that makes or finds the record of these rows: the last one on its object. */
+/**
+ * The step before that makes or finds the record of these rows: the last one on its object. One
+ * that deletes gives its record to nobody.
+ */
 export function parentStep(steps: TransactionStep[], index: number, parent: string | null) {
   if (parent === null) return null;
-  const found = steps.slice(0, index).findLastIndex((step) => step.table === parent);
+  const found = steps.slice(0, index).findLastIndex((step) => step.table === parent && step.action !== "delete");
   return found < 0 ? null : found;
 }
 
@@ -69,18 +72,20 @@ export function starter(target: Target, list: string | undefined): string {
 
 /** The first object, then a table linked to it: what most messages need. */
 export function nextTarget(steps: TransactionStep[], targets: Target[]): Target | undefined {
-  const written = new Set(steps.map(({ table }) => table));
+  const written = new Set(steps.filter(({ action }) => action !== "delete").map(({ table }) => table));
   const ready = targets.filter(({ parent }) => parent === null || written.has(parent));
   return ready.find(({ table }) => !written.has(table)) ?? ready.at(-1);
 }
 
 /** As the server has them. */
 export const toSend = (steps: Draft[]): TransactionStep[] =>
-  steps.map(({ table, action, key, script }) => ({
+  steps.map(({ table, action, key, script, missing }) => ({
     table,
     action,
     key: action === "add" ? [] : key,
     script,
+    // What is usual is not said, as in the steps that were set before.
+    ...(missing === "delete" && action !== "delete" && { missing }),
   }));
 
 export const draftsOf = (steps: TransactionStep[]): Draft[] =>

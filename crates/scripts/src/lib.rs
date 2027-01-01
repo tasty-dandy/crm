@@ -13,7 +13,7 @@ mod runner;
 mod script;
 
 pub use apart::run_apart;
-pub use reads::Reads;
+pub use reads::{Reads, Rows};
 pub use runner::Runner;
 
 /// The command that makes the program run one script, and nothing else.

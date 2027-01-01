@@ -48,11 +48,13 @@ export const transactions: ScreenModule = {
             return services?.find((one) => one.service_id === value)?.service ?? undefined;
           }
           if (field !== "steps") return undefined;
-          const steps = (value as unknown as TransactionStep[]).map(({ table, action, key, script }) => {
+          const steps = (value as unknown as TransactionStep[]).map(({ table, action, key, script, missing }) => {
             const its = structure?.tables.find(({ target }) => target === table);
             const name = its ? ownName(its.names) : table;
             const keys = key.length > 0 ? ` (${key.join(" + ")})` : "";
-            return `${name}${keys}, ${t.transactions.actions[action]}\n${script}`;
+            const { actions, missing: ifMissing, missings } = t.transactions;
+            const rows = missing ? `, ${ifMissing}${t.common.colon}${missings[missing]}` : "";
+            return `${name}${keys}, ${actions[action]}${rows}\n${script}`;
           });
           return steps.join("\n\n");
         },

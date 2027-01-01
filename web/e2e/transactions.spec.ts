@@ -253,4 +253,58 @@ test.describe("a module saves what another program sends", () => {
     await paul.context().close();
     await page.context().close();
   });
+
+  test("a line that is no longer sent goes away, if the step says so", async ({ browser }) => {
+    test.slow();
+    const all = await norelia();
+    const address = await ready(all);
+    const { claire, copy, token } = all;
+    const page = await pageOf(browser, token);
+    await page.goto(`${HOME}/${copy.slug}/objets/nos-modules/sales`);
+    await page.getByRole("link", { name: "Nouvelle transaction" }).click();
+    await page.getByLabel("Évènement reçu").selectOption({ label: "commande.creee" });
+    const first = page.getByRole("region", { name: "Étape 1 · Commande" });
+    await first.getByLabel("Clé").selectOption({ label: "Numéro" });
+    await write(page, 1, ORDER_SCRIPT);
+    // Nothing can be missing from an object: a step that deletes archives its record.
+    await expect(first.getByLabel("Si une ligne manque")).toHaveCount(0);
+    await first.getByLabel("Action").selectOption({ label: "Supprimer" });
+    await expect(first).toContainText(/est archivée\s: elle peut être restaurée/);
+    await first.getByLabel("Action").selectOption("upsert");
+
+    await button(page, "Ajouter une étape").click();
+    const second = page.getByRole("region", { name: "Étape 2 · Lignes" });
+    await second.getByLabel("Clé").selectOption({ label: "Article" });
+    await write(page, 2, LINES_SCRIPT);
+    const missing = second.getByLabel("Si une ligne manque");
+    await expect(missing).toHaveValue("keep");
+    await missing.selectOption({ label: "La supprimer" });
+    await expect(second).toContainText("Seules les lignes de cette fiche peuvent être supprimées.");
+    await button(page, "Créer la transaction").click();
+    await expect(page.getByText("La transaction est créée. Elle s'applique aux prochains messages.")).toBeVisible();
+    await expect(missing).toHaveValue("delete");
+    await expect(button(page, "Enregistrer")).toHaveCount(0);
+    await shot(page, "1-missing-line");
+    await page.setViewportSize({ width: 375, height: 800 });
+    await shot(page, "2-missing-line-phone");
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    await claire(copy.id, "POST", "/environments/batch/close", { name: "Lignes retirées" });
+    const sent = order("C-2026-120", [["Cadre en chêne", 1], ["Lampe de bureau", 2], ["Vase bleu", 1]]);
+    await send(address, sent);
+    type Orders = { items: { id: string }[] };
+    const orders = async () => (await claire<Orders>(copy.id, "GET", "/records/sales/order")).items;
+    await expect.poll(async () => (await orders()).length).toBe(1);
+    await send(address, { ...sent, lignes: sent.lignes.slice(1) });
+    const [made] = await orders();
+    const lines = async () =>
+      (await claire<unknown[]>(copy.id, "GET", `/linked/m_sales.order__lines/${made!.id}`)).length;
+    await expect.poll(lines).toBe(2);
+    await page.goto(`${HOME}/${copy.slug}/fiches/sales/order/${made!.id}`);
+    await expect(page.getByRole("main")).toContainText("Lampe de bureau");
+    // The history says what it was.
+    await expect(page.getByRole("main")).toContainText("Cadre en chêne");
+    await shot(page, "3-removed-history");
+    await page.context().close();
+  });
 });

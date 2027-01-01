@@ -28,6 +28,8 @@ pub enum Reason {
     TransactionParent {
         object: Labels,
     },
+    /// Only the rows of a linked table can be missing from a message.
+    TransactionMissing,
     /// A key is made of fields of the table that have a single value.
     TransactionKey,
     /// The script of a step is badly written. `detail`: in the words of the engine, in

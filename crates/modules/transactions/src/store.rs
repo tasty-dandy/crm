@@ -12,7 +12,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Action, MAX_STEPS, Step};
+use crate::model::{Action, MAX_STEPS, Missing, Step};
 use crate::objects::{TRANSACTION_CREATED, TRANSACTION_DELETED, TRANSACTION_UPDATED};
 use crate::{Reason, TRANSACTION, TRANSACTIONS};
 
@@ -298,11 +298,22 @@ pub async fn checked(
         let Some(found) = found.find(|one| one.table.target == step.table) else {
             return Err(Error::invalid(Reason::TransactionTable).on(at("table")));
         };
-        if let Some((parent, object)) = &found.object
-            && !before.iter().any(|before| before.table == *parent)
-        {
-            let object = object.clone();
-            return Err(Error::invalid(Reason::TransactionParent { object }).on(at("table")));
+        match &found.object {
+            // A record that was just archived gets no row.
+            Some((parent, object))
+                if !(before.iter())
+                    .any(|one| one.table == *parent && one.action != Action::Delete) =>
+            {
+                let object = object.clone();
+                return Err(Error::invalid(Reason::TransactionParent { object }).on(at("table")));
+            }
+            None if step.missing == Missing::Delete => {
+                return Err(Error::invalid(Reason::TransactionMissing).on(at("missing")));
+            }
+            _ => {}
+        }
+        if step.action == Action::Delete {
+            step.missing = Missing::Keep;
         }
         check_key(tx, found.table, step)
             .await

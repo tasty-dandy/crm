@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { ApiError } from "../../api/error.ts";
 import type { TransactionAction } from "../../api/types/TransactionAction.ts";
+import type { TransactionMissing } from "../../api/types/TransactionMissing.ts";
 import { t } from "../../i18n/index.ts";
 import { messageOf } from "../../i18n/messages.ts";
 import { columnName, named } from "../../i18n/names.ts";
@@ -32,7 +33,8 @@ interface Props {
   restart: (table: string) => string;
 }
 
-const ACTIONS: TransactionAction[] = ["upsert", "add", "modify"];
+const ACTIONS: TransactionAction[] = ["upsert", "add", "modify", "delete"];
+const MISSING: TransactionMissing[] = ["keep", "delete"];
 /** The member in charge, that the records of every object have. */
 const IN_CHARGE = "assigned_user_id";
 
@@ -59,6 +61,9 @@ export function StepCard({
     const found = targets.find((one) => one.table === table);
     return found ? named(found.labels) : table;
   };
+  const inRecord = Boolean(target?.parent);
+  const deletes = step.action === "delete";
+  const missing = (inRecord && !deletes && step.missing) || "keep";
   const fields = fieldsOf(schemas, step.table, target?.parent === null);
   const keys = fields.filter((field) => field.key);
   const wrong = (what: string) =>
@@ -118,7 +123,7 @@ export function StepCard({
           onChange={(table) => {
             // What was written stays: only what the CRM proposed is proposed again.
             const untouched = step.script === restart(step.table);
-            onChange({ table, key: [], ...(untouched && { script: restart(table) }) });
+            onChange({ table, key: [], missing: "keep", ...(untouched && { script: restart(table) }) });
           }}
           options={[
             ...(target ? [] : [{ value: step.table, label: step.table }]),
@@ -128,7 +133,7 @@ export function StepCard({
         />
         <Select
           label={texts.action}
-          help={texts.actionHelp[step.action]}
+          help={deletes && inRecord ? texts.removeRowHelp : texts.actionHelp[step.action]}
           value={step.action}
           disabled={readOnly}
           onChange={(action) => onChange({ action: action as TransactionAction })}
@@ -178,6 +183,17 @@ export function StepCard({
             )}
           </div>
         )}
+        {inRecord && !deletes && (
+          <Select
+            label={texts.missing}
+            help={missing === "delete" ? texts.missingHelp : undefined}
+            value={missing}
+            disabled={readOnly}
+            onChange={(chosen) => onChange({ missing: chosen as TransactionMissing })}
+            options={MISSING.map((value) => ({ value, label: texts.missings[value] }))}
+            error={wrong("missing")}
+          />
+        )}
       </div>
       <Code
         // Another one only when it is not someone who writes it.
@@ -202,8 +218,14 @@ export function StepCard({
         </p>
       )}
       <p className="muted">
-        {parent === null ? texts.gives : texts.givesRows(parent + 1)}
-        {!readOnly && ` ${texts.absent}`}
+        {[
+          parent !== null && texts.givesRows(parent + 1),
+          missing === "delete" && texts.onlyIts,
+          parent === null && !deletes && texts.gives,
+          !readOnly && (deletes ? texts.onlyKey : texts.absent),
+        ]
+          .filter(Boolean)
+          .join(" ")}
       </p>
       {!readOnly && (
         <p className="muted">

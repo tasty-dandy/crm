@@ -39,6 +39,13 @@ fn both() -> Value {
     ])
 }
 
+/// The same, where the lines that a message does not give are deleted.
+fn exact() -> Value {
+    let mut steps = both();
+    steps[1]["missing"] = json!("delete");
+    steps
+}
+
 fn input(service: &Value, steps: &Value) -> Value {
     json!({ "service_id": service["id"], "contract_version": "v1", "method": CREATED,
             "steps": steps })
@@ -499,6 +506,27 @@ async fn only_what_can_be_done_is_saved(pool: PgPool) {
             "steps[0].key",
             "transaction_key",
         ),
+        // Deleting needs to know which one, and gives its record to no row.
+        (
+            json!([step(ORDER, "delete", &[], "{}")]),
+            "steps[0].key",
+            "required",
+        ),
+        (
+            json!([
+                step(ORDER, "delete", &["number"], "{}"),
+                step(LINES, "add", &[], "{}")
+            ]),
+            "steps[1].table",
+            "transaction_parent",
+        ),
+        // Only the rows of a record can be missing from its message.
+        (
+            json!([{ "table": ORDER, "action": "upsert", "key": ["number"], "script": FIRST,
+                     "missing": "delete" }]),
+            "steps[0].missing",
+            "transaction_missing",
+        ),
         (
             json!([step(ORDER, "add", &[], "  ")]),
             "steps[0].script",
@@ -672,4 +700,173 @@ async fn a_module_put_aside_does_nothing(pool: PgPool) {
     assert_eq!(get(claire, SETTINGS).await, json!([]));
     let inside = inside(&pool, "Norélia").await;
     assert_eq!(count(&inside, "transactions.transactions").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_missing_line_is_kept_unless_the_step_deletes_it(pool: PgPool) {
+    let sales = Sales::ready(&pool).await;
+    let made = sales.saved(&both()).await;
+    // What is usual is not said: the steps set before say the same.
+    assert_eq!(made["steps"], both());
+    ended_batch(&sales.recette).await;
+    let three = [("Cadre", 1.0), ("Lampe", 2.0), ("Vase", 3.0)];
+    let two = [("Lampe", 5.0), ("Vase", 3.0)];
+    sales.done(&order("C-1", &three)).await;
+    sales.done(&order("C-2", &three)).await;
+    sales.done(&order("C-1", &two)).await;
+    let orders = sales.orders().await;
+    let of = |number: &str| {
+        let mut all = orders.iter();
+        let found = all.find(|one| one["extended"]["number"] == number);
+        found.unwrap().clone()
+    };
+    let (first, second) = (of("C-1"), of("C-2"));
+    let kept = owned(&[("Cadre", 1.0), ("Lampe", 5.0), ("Vase", 3.0)]);
+    assert_eq!(articles(&sales.lines(&first).await), kept);
+    assert_eq!(articles(&sales.lines(&second).await), owned(&three));
+
+    open(&sales.recette).await;
+    let path = format!("{SALES}/{}", id(&made));
+    let change = json!({ "version": 1, "steps": exact() });
+    let saved = sales.recette.ok("PUT", &path, change).await;
+    assert_eq!(saved["steps"], exact());
+    ended_batch(&sales.recette).await;
+    sales.done(&order("C-1", &two)).await;
+    assert_eq!(articles(&sales.lines(&first).await), owned(&two));
+    assert_eq!(articles(&sales.lines(&second).await), owned(&three));
+    // Really removed, and the history keeps what it held.
+    let history = format!("{ORDERS}/{}/history", id(&first));
+    let history = get(&sales.recette, &history).await;
+    let changes = history[0]["changes"].as_array().unwrap();
+    let mut removed = changes.iter().filter(|one| one["action"] == "delete");
+    let removed = removed.next().unwrap_or_else(|| panic!("{history}"));
+    assert_eq!(removed["before"]["x_article"], "Cadre", "{history}");
+    assert_eq!(history[0]["actor"], "sender:boutique-en-ligne");
+
+    // The same message again changes nothing more.
+    sales.done(&order("C-1", &two)).await;
+    assert_eq!(articles(&sales.lines(&first).await), owned(&two));
+
+    // Nothing says what the lines are: absent, or null.
+    let mut silent = order("C-1", &[]);
+    silent.as_object_mut().unwrap().remove("lignes");
+    sales.done(&silent).await;
+    silent["lignes"] = Value::Null;
+    sales.done(&silent).await;
+    assert_eq!(articles(&sales.lines(&first).await), owned(&two));
+    // An empty list says that there is none.
+    sales.done(&order("C-1", &[])).await;
+    assert!(sales.lines(&first).await.is_empty());
+    assert_eq!(articles(&sales.lines(&second).await), owned(&three));
+}
+
+#[sqlx::test(migrations = false)]
+async fn no_line_is_deleted_without_its_record(pool: PgPool) {
+    // The record comes from a step that gives none when its number is missing.
+    let first = r#"[ { "$source": $.event.commandes, "name": "Commande", "number": $.numero } ]"#;
+    let mut steps = exact();
+    steps[0]["script"] = json!(first);
+    let sales = Sales::working(&pool, &steps).await;
+    let body = |orders: Value, lines: &[(&str, f64)]| {
+        let mut body = order("-", lines);
+        body["commandes"] = orders;
+        body
+    };
+    let one = json!([{ "numero": "C-1" }]);
+    sales.done(&body(one.clone(), &[("Lampe", 1.0)])).await;
+    let orders = sales.orders().await;
+    for lines in [&[][..], &[("Vase", 1.0)]] {
+        let error = sales.stuck(&body(json!([]), lines)).await;
+        let why = json!({ "why": "no_parent" });
+        assert_eq!(error, failed(2, Value::Null, &why));
+    }
+    let two = json!([{ "numero": "C-1" }, { "numero": "C-2" }]);
+    let error = sales.stuck(&body(two, &[])).await;
+    let why = json!({ "why": "several_parents" });
+    assert_eq!(error, failed(2, Value::Null, &why));
+    assert_eq!(sales.orders().await.len(), 1);
+    assert_eq!(sales.lines(&orders[0]).await.len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_message_deletes(pool: PgPool) {
+    let gone = r#"[ { "$source": $.event.retirees, "article": $.article } ]"#;
+    let steps = json!([
+        step(ORDER, "upsert", &["number"], FIRST),
+        step(LINES, "upsert", &["article"], SECOND),
+        step(LINES, "delete", &["article"], gone),
+        step(
+            ORDER,
+            "delete",
+            &["number"],
+            r#"[ { "$source": $.event.annulees, "number": $.numero } ]"#
+        )
+    ]);
+    let sales = Sales::working(&pool, &steps).await;
+    let body = |number: &str, removed: Value, cancelled: Value| {
+        let mut body = order(number, &[("Lampe", 1.0), ("Vase", 2.0)]);
+        body["retirees"] = removed;
+        body["annulees"] = cancelled;
+        body
+    };
+    sales.done(&body("C-1", Value::Null, Value::Null)).await;
+    let first = sales.orders().await.remove(0);
+    // One that is there, one that is not, and the same twice: no error.
+    let removed = json!([{ "article": "Vase" }, { "article": "Cadre" }, { "article": "Vase" }]);
+    sales.done(&body("C-1", removed, Value::Null)).await;
+    let left = articles(&sales.lines(&first).await);
+    assert_eq!(left, owned(&[("Lampe", 1.0)]));
+
+    // An object is archived, as on its screen: it can come back with its lines.
+    let cancelled = json!([{ "numero": "C-1" }, { "numero": "C-9" }]);
+    sales
+        .done(&body("C-2", Value::Null, cancelled.clone()))
+        .await;
+    let orders = sales.orders().await;
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0]["extended"]["number"], "C-2");
+    let path = format!("{ORDERS}/{}", id(&first));
+    let history = get(&sales.recette, &format!("{path}/history")).await;
+    let kind = &history[0]["event"];
+    assert_eq!(kind, "m_sales:order.archived", "{history}");
+    assert_eq!(history[0]["actor"], "sender:boutique-en-ligne");
+    // Already archived: nothing happens, and nothing more is told.
+    sales.done(&body("C-2", Value::Null, cancelled)).await;
+    let again = get(&sales.recette, &format!("{path}/history")).await;
+    assert_eq!(again, history);
+    let restore = format!("{path}/restore");
+    sales.recette.ok("POST", &restore, Value::Null).await;
+    assert_eq!(sales.orders().await.len(), 2);
+    assert_eq!(sales.lines(&first).await.len(), 1);
+
+    // Made and archived by one message.
+    let cancelled = json!([{ "numero": "C-3" }]);
+    sales.done(&body("C-3", Value::Null, cancelled)).await;
+    assert_eq!(sales.orders().await.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_next_steps_see_what_was_deleted(pool: PgPool) {
+    let again = r#"[ { "$source": $.event.encore, "article": $.article, "quantity": 9 } ]"#;
+    let mut steps = exact().as_array().unwrap().clone();
+    steps.push(step(LINES, "modify", &["article"], again));
+    let sales = Sales::working(&pool, &json!(steps)).await;
+    let body = |lines: &[(&str, f64)], again: Value| {
+        let mut body = order("C-1", lines);
+        body["encore"] = again;
+        body
+    };
+    let two = [("Lampe", 1.0), ("Vase", 2.0)];
+    sales.done(&body(&two, Value::Null)).await;
+    let first = sales.orders().await.remove(0);
+    // It was deleted by the step before: it is not there any more. And as this step fails,
+    // nothing is deleted.
+    let gone = json!([{ "article": "Vase" }]);
+    let error = sales.stuck(&body(&[("Lampe", 4.0)], gone)).await;
+    assert_eq!(error, failed(3, json!(1), &json!({ "why": "missing" })));
+    assert_eq!(articles(&sales.lines(&first).await), owned(&two));
+    let lamp = json!([{ "article": "Lampe" }]);
+    sales.done(&body(&[("Lampe", 4.0)], lamp)).await;
+    let left = articles(&sales.lines(&first).await);
+    assert_eq!(left, owned(&[("Lampe", 9.0)]));
 }

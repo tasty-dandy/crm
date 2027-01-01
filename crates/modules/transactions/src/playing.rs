@@ -9,6 +9,8 @@
 //!   finds the same. If not, because someone made the record meanwhile, the plan is made
 //!   again. Two that write in the same table do it one after the other.
 //!
+//! A step that deletes changes what the next ones find: both know it.
+//!
 //! [`play`] gives the transaction back before it is saved: whoever asks saves it, or lets
 //! it go to only see what it does.
 
@@ -22,7 +24,7 @@ use crm_schemas::{Definition, Own, Reason as Schemas, Table};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::model::{Action, EVENT, Given, ID, Step, name_of, told};
+use crate::model::{Action, EVENT, Given, ID, Missing, Step, name_of, told};
 use crate::store::{self, NAME};
 
 /// The member in charge, that every record of an object has beside its name.
@@ -66,16 +68,29 @@ pub struct Planned {
     /// The script gave a list.
     listed: bool,
     pub rows: Vec<Row>,
+    /// The other rows of that record, to be removed. `None` when nobody looks for them.
+    pub missing: Option<Vec<Uuid>>,
 }
 
 #[derive(Debug)]
 pub struct Row {
-    pub id: Uuid,
-    /// It is added. It was there otherwise.
-    pub is_new: bool,
+    /// None for one to delete that is not there.
+    pub id: Option<Uuid>,
+    pub does: Does,
     /// What the script gave, by the key of the field.
     pub values: Map<String, Value>,
     key: Key,
+}
+
+/// What a row does to its record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Does {
+    Add,
+    Change,
+    /// Archives a record, or removes a row of a linked table.
+    Delete,
+    /// There is nothing left to delete.
+    Nothing,
 }
 
 /// The value of each field of a key, as the records have it.
@@ -213,15 +228,16 @@ pub async fn play(
     content: Option<&str>,
 ) -> std::result::Result<(TenantTx, Vec<Planned>), Stop> {
     for _ in 0..TRIES {
+        let mut planned = Vec::new();
         let done = async {
-            let planned = plan(db, tenant, opens, tables, steps, content).await?;
+            plan(db, tenant, opens, tables, steps, content, &mut planned).await?;
             let opened = opens.open().await;
             let mut tx = opened.map_err(|error| at(0, None, error))?;
             write(&mut tx, tables, &planned).await?;
-            Ok((tx, planned))
+            Ok(tx)
         };
         let Halted { step, row, why } = match done.await {
-            Ok(done) => return Ok(done),
+            Ok(tx) => return Ok((tx, planned)),
             Err(halted) => halted,
         };
         match why {
@@ -254,13 +270,21 @@ fn at(step: usize, row: Option<usize>, why: impl Into<Halt>) -> Halted {
     }
 }
 
-/// A record that the steps before made or found, as it will be.
+/// A record that the steps before made, found or deleted, as it will be.
 struct Touched {
     table: &'static str,
     parent: Option<Uuid>,
     id: Uuid,
     step: usize,
     values: Map<String, Value>,
+    is: Is,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Is {
+    There,
+    Archived,
+    Gone,
 }
 
 async fn plan(
@@ -270,11 +294,11 @@ async fn plan(
     tables: &'static [Table],
     steps: &[Step],
     content: Option<&str>,
-) -> std::result::Result<Vec<Planned>, Halted> {
+    planned: &mut Vec<Planned>,
+) -> std::result::Result<(), Halted> {
     let content = content.ok_or_else(|| at(0, None, StepFailure::TooHeavy))?;
     // As texts: the numbers of the message stay as they were written.
     let mut input = format!("{{\"{EVENT}\":{content}");
-    let mut planned: Vec<Planned> = Vec::new();
     let mut touched: Vec<Touched> = Vec::new();
     for (rank, step) in steps.iter().enumerate() {
         let data = format!("{input}}}");
@@ -285,14 +309,21 @@ async fn plan(
                 return Err(at(rank, None, why));
             }
         };
+        // Apart: no transaction waits for it.
+        let looks = match step.missing == Missing::Delete && !given.is_nothing() {
+            true => has_lists(db, tenant, step, &data, given.rows.is_empty()).await,
+            false => Ok(false),
+        };
+        let looks = looks.map_err(|why| at(rank, None, why))?;
         let opened = opens.open().await;
         let mut tx = opened.map_err(|error| at(rank, None, error))?;
         let target = Target::find(&mut tx, tables, step).await;
         let target = target.map_err(|error| at(rank, None, error))?;
         let parent = match &target {
-            Target::Linked(place) if !given.rows.is_empty() => {
-                let object = place.table.object;
-                Some(parent_of(&planned, object).map_err(|failure| at(rank, None, failure))?)
+            // An empty list says something of its record too.
+            Target::Linked(place) if !given.rows.is_empty() || looks => {
+                let parent = parent_of(planned, place.table.object, &touched);
+                Some(parent.map_err(|failure| at(rank, None, failure))?)
             }
             _ => None,
         };
@@ -312,27 +343,69 @@ async fn plan(
             let row = given.listed.then_some(row);
             rows.push(found.map_err(|why| at(rank, row, why))?);
         }
+        let missing = match looks {
+            true => Some(finder.missing(&mut touched).await),
+            false => None,
+        };
+        let missing = missing.transpose().map_err(|why| at(rank, None, why))?;
         let one = Planned {
             step: step.clone(),
             parent: parent.map(|(id, _)| id),
             listed: given.listed,
             rows,
+            missing,
         };
         input.push_str(&format!(",\"{}\":{}", name_of(rank), one.told()));
         planned.push(one);
     }
-    Ok(planned)
+    Ok(())
 }
 
-/// The record of the last step before on this object, and whether that step adds it.
-fn parent_of(planned: &[Planned], object: &str) -> std::result::Result<(Uuid, bool), StepFailure> {
+/// Whether the lists that a script goes through are in what it reads: a row that it does
+/// not give is then really missing. The engine gives an empty list for an absent one.
+async fn has_lists(
+    db: &Db,
+    tenant: Uuid,
+    step: &Step,
+    data: &str,
+    empty: bool,
+) -> std::result::Result<bool, Halt> {
+    let reads = db.scripts().reads(tenant, &step.script).await;
+    let reads = reads.map_err(|failure| told(&failure).map_or(Halt::Later, Halt::Failed))?;
+    let data = serde_json::from_str(data).map_err(|_| StepFailure::Data)?;
+    Ok(reads.rows.are_told(&data, empty))
+}
+
+/// The record of the last step before on this object, and whether that step adds it. One
+/// that deletes gives its record to nobody.
+fn parent_of(
+    planned: &[Planned],
+    object: &str,
+    touched: &[Touched],
+) -> std::result::Result<(Uuid, bool), StepFailure> {
     let mut before = planned.iter().rev();
-    let step = before.find(|one| one.step.table == object);
-    match step.map_or(&[][..], |step| &step.rows) {
-        [] => Err(StepFailure::NoParent),
-        [row] => Ok((row.id, row.is_new)),
-        _ => Err(StepFailure::SeveralParents),
+    let step = before.find(|one| one.step.table == object && one.step.action != Action::Delete);
+    let (id, is_new) = match step.map_or(&[][..], |step| &step.rows) {
+        [] => return Err(StepFailure::NoParent),
+        [row] => (row.id.ok_or(StepFailure::NoParent)?, row.does == Does::Add),
+        _ => return Err(StepFailure::SeveralParents),
+    };
+    match touched
+        .iter()
+        .any(|one| one.id == id && one.is == Is::Archived)
+    {
+        // By another step meanwhile.
+        true => Err(StepFailure::Archived {
+            object: object_of(object),
+            id,
+        }),
+        false => Ok((id, is_new)),
     }
+}
+
+/// Name of the type of record that is in this table of a module.
+fn object_of(table: &str) -> String {
+    table.replacen('.', ":", 1)
 }
 
 impl Planned {
@@ -340,7 +413,7 @@ impl Planned {
     fn told(&self) -> Value {
         let rows = self.rows.iter().map(|row| {
             let mut values = row.values.clone();
-            values.insert(ID.to_owned(), row.id.to_string().into());
+            values.insert(ID.to_owned(), row.id.map(|id| id.to_string()).into());
             Value::Object(values)
         });
         match self.listed {
@@ -366,7 +439,9 @@ impl Finder<'_> {
         values: Map<String, Value>,
         touched: &mut Vec<Touched>,
     ) -> std::result::Result<Row, Halt> {
-        let table = self.target.table();
+        if self.step.action == Action::Delete {
+            return self.deleted(values, touched).await;
+        }
         if let Target::Own(_) = self.target {
             check_own(&values)?;
         }
@@ -393,21 +468,81 @@ impl Finder<'_> {
         if !is_named && matches!(self.target, Target::Own(_)) {
             return Err(refused(NAME, Common::Required));
         }
-        let row = Row {
-            id: id.unwrap_or_else(Uuid::now_v7),
-            is_new: id.is_none(),
+        let does = if id.is_some() {
+            Does::Change
+        } else {
+            Does::Add
+        };
+        let id = id.unwrap_or_else(Uuid::now_v7);
+        self.touch(touched, id, whole, Is::There);
+        Ok(Row {
+            id: Some(id),
+            does,
             values,
             key,
-        };
-        touched.retain(|one| one.id != row.id);
+        })
+    }
+
+    /// The next steps find the record as this one leaves it.
+    fn touch(&self, touched: &mut Vec<Touched>, id: Uuid, values: Map<String, Value>, is: Is) {
+        touched.retain(|one| one.id != id);
         touched.push(Touched {
-            table: table.target,
+            table: self.target.table().target,
             parent: self.parent.map(|(id, _)| id),
-            id: row.id,
+            id,
             step: self.rank,
-            values: whole,
+            values,
+            is,
         });
-        Ok(row)
+    }
+
+    /// What is not there, or archived already, is no error: it is as the message says.
+    async fn deleted(
+        &mut self,
+        values: Map<String, Value>,
+        touched: &mut Vec<Touched>,
+    ) -> std::result::Result<Row, Halt> {
+        let key = self.key(&values)?;
+        let id = self.found(&key, touched).await?;
+        let mut does = Does::Nothing;
+        if let Some(id) = id {
+            let is = match self.target {
+                Target::Own(_) => Is::Archived,
+                Target::Linked(_) => Is::Gone,
+            };
+            match self.current(id, touched).await {
+                Ok(whole) => {
+                    self.touch(touched, id, whole, is);
+                    does = Does::Delete;
+                }
+                Err(Halt::Failed(StepFailure::Archived { .. })) => {}
+                Err(why) => return Err(why),
+            }
+        }
+        Ok(Row {
+            id,
+            does,
+            values,
+            key,
+        })
+    }
+
+    /// The rows of the record that neither this step nor those before gave. Those of the
+    /// other records are never looked at.
+    async fn missing(
+        &mut self,
+        touched: &mut Vec<Touched>,
+    ) -> std::result::Result<Vec<Uuid>, Halt> {
+        let (Target::Linked(place), Some((parent, false))) = (&self.target, self.parent) else {
+            // A new one had none.
+            return Ok(Vec::new());
+        };
+        let mut missing = crm_linked::ids(&mut self.tx, place, parent).await?;
+        missing.retain(|id| !touched.iter().any(|one| one.id == *id));
+        for id in &missing {
+            self.touch(touched, *id, Map::new(), Is::Gone);
+        }
+        Ok(missing)
     }
 
     fn key(&self, values: &Map<String, Value>) -> std::result::Result<Key, Halt> {
@@ -446,7 +581,7 @@ impl Finder<'_> {
             }
         };
         found.retain(|id| !others.iter().any(|one| one.id == *id));
-        for one in others {
+        for one in others.into_iter().filter(|one| one.is != Is::Gone) {
             let mut fields = key.iter();
             let has = |(field, wanted): &(String, String)| {
                 let value = one.values.get(field).unwrap_or(&Value::Null);
@@ -454,7 +589,7 @@ impl Finder<'_> {
                 value.is_ok_and(|value| value.as_ref() == Some(wanted))
             };
             if fields.all(has) {
-                if one.step == self.rank {
+                if one.step == self.rank && self.step.action != Action::Delete {
                     return Err(StepFailure::KeyRepeated.into());
                 }
                 found.push(one.id);
@@ -474,7 +609,10 @@ impl Finder<'_> {
         touched: &[Touched],
     ) -> std::result::Result<Map<String, Value>, Halt> {
         if let Some(one) = touched.iter().find(|one| one.id == id) {
-            return Ok(one.values.clone());
+            return match (one.is, &self.target) {
+                (Is::Archived, Target::Own(own)) => Err(archived(own, id).into()),
+                _ => Ok(one.values.clone()),
+            };
         }
         let definition = self.definition.as_ref();
         let mut values = self
@@ -552,7 +690,7 @@ async fn write(
             .map_err(|error| at(0, None, error))?;
     }
     for (rank, one) in planned.iter().enumerate() {
-        if one.rows.is_empty() {
+        if one.rows.is_empty() && one.missing.is_none() {
             continue;
         }
         let whole = |error| at(rank, None, Halt::from(error));
@@ -564,6 +702,12 @@ async fn write(
                 .map_err(whole)?;
         }
         let mut changed = false;
+        if let (Target::Linked(place), Some(parent), Some(missing)) =
+            (&target, one.parent, &one.missing)
+        {
+            let removed = remove_missing(tx, place, parent, &planned[..=rank], missing);
+            changed |= removed.await.map_err(|why| at(rank, None, why))?;
+        }
         for (row, values) in one.rows.iter().enumerate() {
             let row = one.listed.then_some(row);
             let written = write_row(tx, &target, definition.as_ref(), one.parent, values);
@@ -572,7 +716,7 @@ async fn write(
         if let (Target::Linked(place), Some(parent), true) = (&target, one.parent, changed) {
             // A record that is made here comes with its rows: its creation tells it all.
             let mut made = planned[..rank].iter().flat_map(|before| &before.rows);
-            if !made.any(|row| row.id == parent && row.is_new) {
+            if !made.any(|row| row.id == Some(parent) && row.does == Does::Add) {
                 crm_linked::tell(tx, place, parent).await.map_err(whole)?;
             }
         }
@@ -588,6 +732,29 @@ async fn write(
     Ok(())
 }
 
+/// Removes the rows that the record has and that its message does not give, if they are
+/// still the ones that were planned. Returns whether there was any.
+async fn remove_missing(
+    tx: &mut TenantTx,
+    place: &Place,
+    parent: Uuid,
+    planned: &[Planned],
+    missing: &[Uuid],
+) -> std::result::Result<bool, Halt> {
+    let given = planned.iter().flat_map(|one| &one.rows);
+    let given: BTreeSet<Uuid> = given.filter_map(|row| row.id).collect();
+    let mut now = crm_linked::ids(tx, place, parent).await?;
+    now.retain(|id| !given.contains(id));
+    if now != missing {
+        return Err(Halt::Moved);
+    }
+    if missing.is_empty() {
+        return Ok(false);
+    }
+    crm_linked::take_out(tx, place, parent, missing).await?;
+    Ok(true)
+}
+
 /// Returns whether anything changed.
 async fn write_row(
     tx: &mut TenantTx,
@@ -600,36 +767,52 @@ async fn write_row(
         let found = target
             .table()
             .with_values(tx, definition, parent, &row.key, 2);
-        let planned = (!row.is_new).then_some(row.id);
+        let planned = row.id.filter(|_| row.does != Does::Add);
         if found.await? != Vec::from_iter(planned) {
             return Err(Halt::Moved);
         }
     }
+    let Some(id) = row.id else {
+        return Ok(false);
+    };
     match target {
         Target::Own(own) => {
-            let values = own_values(&row.values);
-            if row.is_new {
-                crm_records::add_values(tx, own, row.id, &values).await?;
-                return Ok(true);
+            let is_archived = match row.does {
+                Does::Add => false,
+                _ => crm_records::get(tx, own, id).await?.archived_at.is_some(),
+            };
+            match row.does {
+                Does::Add => {
+                    crm_records::add_values(tx, own, id, &own_values(&row.values)).await?;
+                }
+                Does::Change if is_archived => return Err(archived(own, id).into()),
+                Does::Change => {
+                    crm_records::change_values(tx, own, id, &own_values(&row.values)).await?;
+                }
+                // Someone restored it meanwhile.
+                Does::Nothing if !is_archived => return Err(Halt::Moved),
+                Does::Nothing => {}
+                Does::Delete => {
+                    crm_records::set_archived(tx, own, id, true).await?;
+                }
             }
-            if crm_records::get(tx, own, row.id)
-                .await?
-                .archived_at
-                .is_some()
-            {
-                return Err(archived(own, row.id).into());
-            }
-            crm_records::change_values(tx, own, row.id, &values).await?;
             Ok(true)
         }
         Target::Linked(place) => {
             let parent = parent.ok_or(StepFailure::NoParent)?;
-            let at = (parent, row.id);
-            if row.is_new {
-                crm_linked::put(tx, place, at, &row.values).await?;
-                return Ok(true);
+            let at = (parent, id);
+            match row.does {
+                Does::Add => {
+                    crm_linked::put(tx, place, at, &row.values).await?;
+                    Ok(true)
+                }
+                Does::Change => Ok(crm_linked::change(tx, place, at, &row.values).await?),
+                Does::Delete => {
+                    crm_linked::take_out(tx, place, parent, &[id]).await?;
+                    Ok(true)
+                }
+                Does::Nothing => Ok(false),
             }
-            Ok(crm_linked::change(tx, place, at, &row.values).await?)
         }
     }
 }
@@ -658,8 +841,8 @@ mod tests {
 
     fn planned(table: &str, listed: bool, rows: &[(Uuid, Value)]) -> Planned {
         let row = |(id, values): &(Uuid, Value)| Row {
-            id: *id,
-            is_new: true,
+            id: Some(*id),
+            does: Does::Add,
             values: object(values.clone()),
             key: Key::new(),
         };
@@ -669,10 +852,12 @@ mod tests {
                 action: Action::Add,
                 key: Vec::new(),
                 script: "{}".to_owned(),
+                missing: Missing::Keep,
             },
             parent: None,
             listed,
             rows: rows.iter().map(row).collect(),
+            missing: None,
         }
     }
 
@@ -694,15 +879,33 @@ mod tests {
         let one = |id| [(id, json!({}))];
         let mut steps = vec![planned("m_sales.order", false, &one(id(1)))];
         steps.push(planned("m_sales.delivery", false, &one(id(2))));
-        assert_eq!(parent_of(&steps, "m_sales.order"), Ok((id(1), true)));
+        assert_eq!(parent_of(&steps, "m_sales.order", &[]), Ok((id(1), true)));
         steps.push(planned("m_sales.order", false, &one(id(3))));
-        assert_eq!(parent_of(&steps, "m_sales.order"), Ok((id(3), true)));
+        assert_eq!(parent_of(&steps, "m_sales.order", &[]), Ok((id(3), true)));
         steps.push(planned("m_sales.order", false, &[]));
-        let lost = parent_of(&steps, "m_sales.order");
+        let lost = parent_of(&steps, "m_sales.order", &[]);
         assert_eq!(lost, Err(StepFailure::NoParent));
+        // One that deletes gives its record to nobody.
+        let mut deletes = planned("m_sales.order", false, &one(id(5)));
+        deletes.step.action = Action::Delete;
+        let mut with = vec![planned("m_sales.order", false, &one(id(1)))];
+        with.push(deletes);
+        assert_eq!(parent_of(&with, "m_sales.order", &[]), Ok((id(1), true)));
+        // Nor does one that was archived since.
+        let touched = Touched {
+            table: "m_sales.order",
+            parent: None,
+            id: id(1),
+            step: 1,
+            values: Map::new(),
+            is: Is::Archived,
+        };
+        let lost = parent_of(&with, "m_sales.order", &[touched]);
+        let object = "m_sales:order".to_owned();
+        assert_eq!(lost, Err(StepFailure::Archived { object, id: id(1) }));
         let two = [(id(4), json!({})), (id(5), json!({}))];
         steps.push(planned("m_sales.order", true, &two));
-        let lost = parent_of(&steps, "m_sales.order");
+        let lost = parent_of(&steps, "m_sales.order", &[]);
         assert_eq!(lost, Err(StepFailure::SeveralParents));
     }
 

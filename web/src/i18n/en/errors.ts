@@ -614,6 +614,7 @@ export const reasons: ReasonTexts = {
   transaction_too_long: ({ max }) => `Too many steps: ${number(max)} at most.`,
   transaction_table: "Choose a table of this module.",
   transaction_parent: ({ object }) => `A step before has to save the record “${named(object)}”.`,
+  transaction_missing: "Only the rows of a linked table can be missing: choose a linked table, or keep them.",
   transaction_key: "This field cannot be a key. Choose a field with a single value that still exists.",
   transaction_script: ({ line, column }) => `The script is not correct${line === null ? "" : `: error on line ${number(line)}${column === null ? "" : `, column ${number(column)}`}`}.`,
   transaction_reads: ({ name }) => `The script reads “${name}”, which does not exist here. It can read event and the steps before.`,

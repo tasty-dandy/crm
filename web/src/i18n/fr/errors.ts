@@ -617,6 +617,7 @@ export const reasons: ReasonTexts = {
   transaction_too_long: ({ max }) => `Trop d'étapes : ${number(max)} au maximum.`,
   transaction_table: "Choisissez une table de ce module.",
   transaction_parent: ({ object }) => `Il faut avant une étape qui enregistre la fiche « ${named(object)} ».`,
+  transaction_missing: "Seules les lignes d'une table liée peuvent manquer : choisissez une table liée, ou gardez-les.",
   transaction_key: "Ce champ ne peut pas servir de clé. Choisissez un champ à valeur unique, qui existe encore.",
   transaction_script: ({ line, column }) => `Script incorrect${line === null ? "" : ` : erreur à la ligne ${number(line)}${column === null ? "" : `, colonne ${number(column)}`}`}.`,
   transaction_reads: ({ name }) => `Le script lit « ${name} », qui n'existe pas ici. Il peut lire event et les étapes précédentes.`,
