@@ -12,12 +12,19 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::structure::Storage;
-use crate::{Field, Table, business, store};
+use crate::{Field, Table, business, personal, store};
 
-/// The properties of a table, archived ones included.
-async fn fields(tx: &mut TenantTx, table: &Table) -> Result<Vec<Field>> {
-    let all = store::fields_by_target(tx).await?.remove(table.target);
-    Ok(all.unwrap_or_default())
+/// The properties of a table, archived ones included, each with whether it tells who
+/// someone is. A group is emptied as a whole: one field inside it is enough.
+async fn fields(tx: &mut TenantTx, table: &Table) -> Result<Vec<(Field, bool)>> {
+    let Some(schema) = store::id_for_target(tx, table.target).await? else {
+        return Ok(Vec::new());
+    };
+    let all = store::all_fields(tx).await?;
+    let own = all.iter().filter(|field| field.schema_id == schema);
+    Ok(own
+        .map(|field| (field.clone(), personal::tells(&all, field)))
+        .collect())
 }
 
 // The names of the tables and of the columns only come from the code, or were checked when
@@ -34,7 +41,7 @@ impl Table {
         let (name, owner) = (self.name, self.owner_key());
         let mut columns: Vec<String> = own.iter().map(|one| (*one).to_owned()).collect();
         let fields = fields(tx, self).await?.into_iter();
-        for field in fields.filter(|field| field.personal == Some(true)) {
+        for (field, _) in fields.filter(|(_, personal)| *personal) {
             let Some(column) = field.column_name.clone() else {
                 continue;
             };
@@ -85,9 +92,9 @@ impl Table {
         instead: &Map<String, Value>,
     ) -> Result<()> {
         let fields = fields(tx, self).await?.into_iter();
-        let fields = fields.filter(|field| field.personal == Some(false));
+        let fields = fields.filter(|(_, personal)| !personal);
         let kept: Vec<String> = fields
-            .filter_map(|field| field.column_name)
+            .filter_map(|(field, _)| field.column_name)
             .chain(own.iter().map(|one| (*one).to_owned()))
             .collect();
         sqlx::query("SELECT kernel.empty_past($1, $2, $3, $4, $5)")
@@ -168,7 +175,7 @@ fn emptied(
             return false;
         }
         let field = fields.iter().find(|field| field.key == **key);
-        speaking.contains(key) || field.is_none_or(|field| field.personal != Some(false))
+        speaking.contains(key) || field.is_none_or(|field| field.personal)
     });
     keys.map(|(key, _)| key.clone()).collect()
 }
@@ -189,7 +196,7 @@ mod tests {
             labels: Labels::default(),
             field_type: FieldType::Text,
             format: None,
-            personal: Some(personal),
+            personal,
             multiple: false,
             required: false,
             list: None,

@@ -9,13 +9,16 @@ import type { Usage } from "../../../api/types/Usage.ts";
 import { ApiError } from "../../../api/error.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { NativeField } from "../../../api/types/NativeField.ts";
+import type { PersonalInput } from "../../../api/types/PersonalInput.ts";
 import type { Schema } from "../../../api/types/Schema.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { Uses } from "../../../core/Uses.tsx";
 import { t } from "../../../i18n/index.ts";
+import { textOf } from "../../../i18n/messages.ts";
 import { named, ownName } from "../../../i18n/names.ts";
+import type { Reason } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, Dialog, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
 import { keyFor } from "../keys.ts";
@@ -54,7 +57,7 @@ import { keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { pathTo, pathToModule, type Place } from "./place.ts";
 import { useTableLock } from "./TableGrid.tsx";
-import { useFieldCounts } from "./queries.ts";
+import { useFieldCounts, usePersonalFields } from "./queries.ts";
 import { useOffRules } from "./offRules.tsx";
 import {
   changedRules,
@@ -69,17 +72,41 @@ import {
 import { type Arrival, useDeleting, useObject } from "./scope.ts";
 import { useTry } from "./useTry.ts";
 
-/** A field of the CRM: there is nothing to change. */
+/** A field of the CRM: only whether it tells who someone is can be changed. */
 export function NativeFieldGrid({
   table,
   field,
+  home,
   link,
 }: {
   table: StructureTable;
   field: NativeField;
+  /** Key of the table that has it: what a link holds is drawn in another one. */
+  home: string;
   link: StructureLink | undefined;
 }) {
+  const { perform } = useTenant();
   const { scope, open } = useObject();
+  // The values of a list say nothing of anyone.
+  const known = usePersonalFields().data?.supplied[home]?.[field.key];
+  const off = known?.change.off as Reason | null | undefined;
+  const byModule = off?.reason === "personal_by_module";
+  const tableLock = useTableLock(table);
+  const lock = known && !byModule ? tableLock : undefined;
+  const locked = Boolean(off || lock);
+  const [typed, setTyped] = useState<boolean | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
+  const save = useSchemaChange(
+    (input: PersonalInput) =>
+      perform(known!.change, "PUT", `/schemas/personal/${home}/${field.key}`, input),
+    () => {
+      setTyped(null);
+      setDone(t.objects.saved);
+    },
+  );
+  const personal = typed ?? known?.personal ?? false;
   const readOnly = { readOnly: true, type: "text" } as const;
   const properties: Property[] = [
     { ...readOnly, key: "key", label: t.objects.key, group: "general" },
@@ -93,6 +120,18 @@ export function NativeFieldGrid({
     },
     { ...readOnly, key: "required", label: t.common.required, group: "entry", type: "boolean" },
   ];
+  if (known) {
+    const help = byModule ? textOf(off) : t.schemas.personalHelp;
+    properties.push({
+      key: "personal",
+      label: t.schemas.personal,
+      group: "entry",
+      type: "boolean",
+      required: true,
+      readOnly: locked,
+      ...(help && { help }),
+    });
+  }
   if (link) {
     properties.splice(3, 0, {
       ...readOnly,
@@ -103,23 +142,45 @@ export function NativeFieldGrid({
     });
   }
   return (
-    <Grid
-      subject={`${table.key} ${field.key}`}
-      kind={t.objects.nativeField}
-      title={ownName(field.names)}
-      groups={[
-        { key: "general", label: t.objects.general },
-        { key: "entry", label: t.objects.entry },
-      ]}
-      properties={properties}
-      values={{
-        key: field.key,
-        type: nativeType(field),
-        table: ownName(table.names),
-        link: link ? linkName(scope, link) : null,
-        required: field.required,
-      }}
-    />
+    <>
+      <Grid
+        form={toSave}
+        subject={`${table.key} ${field.key}`}
+        kind={t.objects.nativeField}
+        title={ownName(field.names)}
+        lock={lock}
+        done={done}
+        groups={[
+          { key: "general", label: t.objects.general },
+          { key: "entry", label: t.objects.entry },
+        ]}
+        properties={properties}
+        values={{
+          key: field.key,
+          type: nativeType(field),
+          table: ownName(table.names),
+          link: link ? linkName(scope, link) : null,
+          required: field.required,
+          personal,
+        }}
+        onChange={(key, value) => {
+          if (key !== "personal") return;
+          setTyped(value === true);
+          setDone(null);
+        }}
+        errors={errorsOf(save.error, properties)}
+        {...(known && !locked && {
+          onSubmit: () => !save.isPending && save.mutate({ personal }),
+          footer: (
+            <>
+              <OtherError error={save.error} properties={properties} />
+              <SaveButton changed={typed !== null} busy={save.isPending} />
+            </>
+          ),
+        })}
+      />
+      {leaving.dialog}
+    </>
   );
 }
 
@@ -127,8 +188,8 @@ export function NativeFieldGrid({
 interface Draft extends Rules, KindDraft {
   labels: Labels;
   required: boolean;
-  /** `null`: nobody can be recognised by it. */
-  personal: boolean | null;
+  /** It tells who someone is. */
+  personal: boolean;
   /** What does not fill it in is known: see `Unfilled`. */
   confirmed?: boolean;
   /** What comes before it. */
@@ -166,6 +227,9 @@ export function AddedFieldGrid({
   const list = listOf(field, schemas);
   const target = objectsOf(scope.structure).find((one) => one.target === field.target);
   const norms = useNorms().data ?? [];
+  /** Whatever is said of it here: all that is in a personal group is personal. */
+  const { data: known } = usePersonalFields();
+  const byGroup = !field.personal && known?.added.includes(field.id) === true;
   const offRules = useOffRules([{ field, table }]);
 
   const saved: Draft = {
@@ -379,19 +443,15 @@ export function AddedFieldGrid({
             help: field.type === "object" ? t.schemas.repeatable : t.schemas.several,
           } as const,
         ]),
-    ...(field.personal === null
-      ? []
-      : [
-          {
-            key: "personal",
-            label: t.schemas.personal,
-            group: "entry",
-            type: "boolean",
-            required: true,
-            readOnly: frozen,
-            help: t.schemas.personalHelp,
-          } as const,
-        ]),
+    {
+      key: "personal",
+      label: t.schemas.personal,
+      group: "entry",
+      type: "boolean",
+      required: true,
+      readOnly: frozen || byGroup,
+      help: byGroup ? t.schemas.personalGroup : t.schemas.personalHelp,
+    },
     ...(draft.format === "mermaid"
       ? []
       : ruleProperties({
@@ -494,7 +554,7 @@ export function AddedFieldGrid({
           home: group ? named(group.labels) : ownName(table.names),
           after: draft.after,
           required: draft.required,
-          personal: draft.personal,
+          personal: draft.personal || byGroup,
           ...ruleValues(draft),
           ...tried.values,
           ...(list && draft.type === "list" && { list: named(list.labels) }),

@@ -39,9 +39,12 @@ const schemas: Texts["schemas"] = {
     "Esempio: delle sedi, con una città e una superficie. Sceglierà i campi subito dopo.",
   repeatable: "Ripetibile in una scheda",
   several: "Più valori possibili",
-  personal: "Dato personale",
+  personal: "Dato personale (GDPR)",
   personalHelp:
-    "Viene svuotato quando la persona viene anonimizzata. Sempre personali: il cognome, il nome, le e-mail e i telefoni. Una nuova proprietà di un contatto lo è all'inizio: può scegliere No.",
+    "Permette di riconoscere qualcuno. Nella scheda di un contatto, il valore viene svuotato quando la persona viene anonimizzata.",
+  personalGroup: "Sì, come il gruppo che contiene questo campo.",
+  /** In a diagram. */
+  personalShort: "GDPR",
 
   addTo: (name) => `Aggiungi: ${name}`,
   addRow: "Aggiungi una riga",

@@ -488,7 +488,7 @@ Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droi
 
 On n'efface pas une personne : sa fiche reste, archivée, avec ses comptes, mais plus rien ne dit qui c'était. Tout se fait d'un coup ou pas du tout.
 
-- **Ce qui est vidé** : le nom, les e-mails, les téléphones, les fonctions et les propriétés marquées « Donnée personnelle », dans la fiche et dans tout son historique. Une nouvelle propriété d'un contact est personnelle au départ (`personal` dans son schéma).
+- **Ce qui est vidé** : le nom, les e-mails, les téléphones, les fonctions et les propriétés marquées « Donnée personnelle (RGPD) », dans la fiche et dans tout son historique. Un groupe est vidé en entier dès qu'un de ses champs est marqué. Une nouvelle propriété d'un contact est personnelle au départ (`personal` dans son schéma).
 - **Les évènements** gardent leur date et leur fiche, sans les valeurs qui parlent d'elle.
 - **Les messages reçus** sont trouvés par ce qu'ils ont créé ou modifié, et par ses e-mails et téléphones, même anciens. Jamais par son nom seul : d'autres portent le même. Dans ceux-là, partent les champs marqués RGPD, ceux que le contrat ne décrit pas, et toute valeur qui cite son e-mail, son téléphone, son nom ou son prénom. Ces messages ne sont plus traités ensuite.
 - **L'historique ne se modifie pas**, sauf par les fonctions `kernel.empty_past` et `kernel.empty_event`, faites pour cela et qui ne savent que vider.
@@ -537,6 +537,8 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `POST /api/schemas/norms` | Créer une norme : `labels`, `pattern` (une regex pour toute la valeur), `example`, `messages` par langue, `key` facultative. Demande le droit sur les propriétés, comme les trois lignes suivantes |
 | `PUT /api/schemas/norms/{norme}` | Modifier une norme de l'entreprise : `labels`, `pattern`, `example`, `messages` |
 | `DELETE /api/schemas/norms/{norme}` | La supprimer. Refusé (`norm_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
+| `GET /api/schemas/personal` | Quels champs sont des données personnelles (RGPD) : ceux du CRM (`supplied`, par table puis par clé, chacun avec son action `change`), et les identifiants des champs ajoutés qui le sont, par eux-mêmes ou par leur groupe (`added`). Ouvert à chaque membre |
+| `PUT /api/schemas/personal/{table}/{champ}` | Marquer un champ du CRM, comme `accounts.accounts/industry`, ou retirer la marque : `{ "personal": true }`. Demande le droit sur les propriétés. Retirer une marque posée par le module est refusé (`personal_by_module`). Un champ ajouté se change avec le reste du champ (`personal`) |
 | `POST /api/schemas/norms/try` | Essayer une valeur : `{ "norm": "schemas.siret", "value": "…" }`, ou `pattern` au lieu de `norm`. Répond `{ "accepted": true }` |
 | `GET /api/schemas/tables/{table}/off_rule/{id}` | Combien de fiches non archivées ne respectent pas la norme ou les limites d'une propriété : `count`, et `partial` si le compte s'est arrêté avant la fin |
 | `GET /api/schemas/modules` | Les modules créés par l'entreprise : `key`, `labels`, `descriptions`, `needs`. Ouvert à chaque membre |
@@ -575,6 +577,11 @@ Un compte donne ses valeurs dans `extended` :
   - Celles du CRM (`schemas.email`, `schemas.website`, `schemas.siren`, `schemas.siret`, `schemas.iban`, `schemas.vat_number`) ne se modifient pas. Les espaces sont acceptés dans les quatre dernières, puis retirés. Le numéro de TVA est vérifié sur sa forme seulement.
   - Une norme de l'entreprise est une regex de 500 caractères au plus, sans retour arrière : ni « (?= », ni « \1 ». Elle ne peut donc pas bloquer le serveur. Une valeur soumise à une norme a 1 000 caractères au plus.
   - Une valeur déjà enregistrée qui ne respecte pas la règle reste, et sa fiche se modifie : seule une valeur changée est vérifiée. L'écran dit combien de fiches sont concernées et ouvre leur liste.
+- **Donnée personnelle (RGPD)** (`personal.rs`) : n'importe quel champ peut porter cette marque. Elle dit seulement qu'un champ permet de reconnaître quelqu'un : ce qu'on en fait dépend de chaque usage.
+  - Le code la pose sur les champs qu'il fournit, avec `.personal()` dans `structure()` : le prénom et le nom d'un contact, ses e-mails, ses téléphones. Le nom et l'e-mail d'un membre l'ont aussi. Personne ne la retire.
+  - L'entreprise l'ajoute sur les autres, et peut la retirer. C'est un réglage : elle suit les versions et apparaît dans l'historique. Si le code marque plus tard le même champ, celle de l'entreprise reste derrière.
+  - Un champ ajouté est à Non au départ, sauf sur un contact et dans un évènement, où il est à Oui. Un groupe marqué rend personnel tout ce qu'il contient.
+  - Un module lit les marques avec `crm_schemas::Personal::read(tx)`, sans connaître les champs à l'avance.
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
 - Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne ou sa sous-table disparaît.
 - **Une valeur retirée d'une liste** (`archived_at`, `archived_by`) n'est jamais effacée, même inutilisée, et garde sa clé. Seule la suppression d'une liste entière emporte ses valeurs.

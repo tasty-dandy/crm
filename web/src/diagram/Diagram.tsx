@@ -655,7 +655,7 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
         )}
         {ties("", ["left", "right"])}
       </div>
-      {table.fields.map(({ key, label, detail, added, renaming }) => {
+      {table.fields.map(({ key, label, detail, mark, added, renaming }) => {
         const selection: Selection = { kind: "field", table: table.key, field: key };
         return (
           <div key={key} className="dg-line">
@@ -676,6 +676,12 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
                 title={renaming ? `${label} – ${texts.rename}` : label}
               >
                 <span className="dg-name">{label}</span> <span className="dg-detail">{detail}</span>
+                {mark && (
+                  <>
+                    {" "}
+                    <span className="dg-mark">{mark}</span>
+                  </>
+                )}
               </button>
             )}
             {ties(key, ["left", "right"])}

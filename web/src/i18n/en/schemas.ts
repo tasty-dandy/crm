@@ -38,9 +38,12 @@ const schemas: Texts["schemas"] = {
   groupExample: "Example: sites, with a city and a floor area. You will choose its fields next.",
   repeatable: "Repeatable in a record",
   several: "Several values possible",
-  personal: "Personal data",
+  personal: "Personal data (GDPR)",
   personalHelp:
-    "Emptied when the person is anonymised. Always personal: the last name, first name, emails and phones. A new property of a contact starts as personal: you can choose No.",
+    "It can tell who someone is. In the record of a contact, the value is emptied when the person is anonymised.",
+  personalGroup: "Yes, like the group that has this field.",
+  /** In a diagram. */
+  personalShort: "GDPR",
 
   addTo: (name) => `Add: ${name}`,
   addRow: "Add a row",

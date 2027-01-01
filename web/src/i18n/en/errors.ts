@@ -318,6 +318,7 @@ export const reasons: ReasonTexts = {
   list_used: "A field uses this list: it cannot be deleted.",
   list_has_fields: ({ count }) => objects.listStays(count),
   supplied_by_crm: "Supplied by the CRM: it cannot be deleted.",
+  personal_by_module: "Set by the module: this mark cannot be removed.",
   of_another_module: links.elsewhere,
   field_has_values: "Some records already have a value: this field is archived, not deleted.",
   duplicate_value: "This value is already chosen.",

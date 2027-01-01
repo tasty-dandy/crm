@@ -38,9 +38,12 @@ export default {
     "Exemple : des sites, avec une ville et une surface. Vous choisirez ses champs juste après.",
   repeatable: "Répétable dans une fiche",
   several: "Plusieurs valeurs possibles",
-  personal: "Donnée personnelle",
+  personal: "Donnée personnelle (RGPD)",
   personalHelp:
-    "Vidée quand la personne est anonymisée. Toujours personnels : le nom, le prénom, les e-mails et les téléphones. Une nouvelle propriété d'un contact l'est au départ : vous pouvez choisir Non.",
+    "Permet de reconnaître quelqu'un. Dans la fiche d'un contact, la valeur est vidée quand la personne est anonymisée.",
+  personalGroup: "Oui, comme le groupe qui contient ce champ.",
+  /** In a diagram. */
+  personalShort: "RGPD",
 
   addTo: (name: string) => `Ajouter : ${name}`,
   addRow: "Ajouter une ligne",

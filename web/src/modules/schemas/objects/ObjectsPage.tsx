@@ -61,7 +61,7 @@ import { isOwn } from "./ownLists.ts";
 import { ObjectGrid } from "./ObjectGrid.tsx";
 import { ARCHIVES, NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
 import { References, ReferenceOf, Tabs } from "./References.tsx";
-import { useArrange, useLayouts, useStructure, useValues } from "./queries.ts";
+import { useArrange, useLayouts, usePersonalFields, useStructure, useValues } from "./queries.ts";
 import { type Arrival, CurrentObject, type Picking, useObject } from "./scope.ts";
 import { useFieldLock } from "./Grid.tsx";
 import { TableGrid } from "./TableGrid.tsx";
@@ -136,6 +136,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
   const arrange = useArrange(object);
   // Already read, for the menu.
   const own = useOwnObjects().data?.find((one) => ownObjectName(one) === object);
+  const personal = usePersonalFields();
   const [tidying, setTidying] = useState(false);
   /** The object whose tables were moved for nobody else. */
   const [unkept, setUnkept] = useState<string>();
@@ -162,8 +163,8 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
     [pathname],
   );
   const diagram = useMemo(
-    () => scope && diagramOf(picking ? withTargets(scope, picking.targets) : scope),
-    [scope, picking],
+    () => scope && diagramOf(picking ? withTargets(scope, picking.targets) : scope, personal.data),
+    [scope, picking, personal.data],
   );
   const pointed = useMemo(
     () =>
@@ -355,6 +356,9 @@ function Legend() {
       <span className="dg-key dg-linked">{t.objects.part}</span>
       <span className="dg-key dg-list">{t.objects.list}</span>
       <span className="dg-added">{t.objects.addedBy(tenant.name)}</span>
+      <span className="dg-sign">
+        <span className="dg-mark">{t.schemas.personalShort}</span> {t.schemas.personal}
+      </span>
     </>
   );
 }

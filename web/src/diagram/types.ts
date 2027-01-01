@@ -10,6 +10,8 @@ export interface TableField {
   label: string;
   /** At the end of the line, e.g. its type. */
   detail: string;
+  /** A short word after all that, e.g. "RGPD". */
+  mark?: string;
   /** Stands out from the others. */
   added?: boolean;
   /** Without it, its name does not change here. */

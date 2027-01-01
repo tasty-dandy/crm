@@ -70,6 +70,8 @@ pub enum Reason {
     },
     /// What the program supplies stays.
     SuppliedByCrm,
+    /// The module that supplies the field says that it tells who someone is.
+    PersonalByModule,
     /// It belongs to an object of another module, and is changed there.
     OfAnotherModule,
     /// Some records have a value: the field is archived instead.
