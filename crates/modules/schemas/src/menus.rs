@@ -44,7 +44,7 @@ pub enum ModuleAction {
 }
 
 impl ModuleAction {
-    const fn names(self) -> Names {
+    pub const fn names(self) -> Names {
         match self {
             Self::AddModule => Names::new(
                 "Nouveau module",

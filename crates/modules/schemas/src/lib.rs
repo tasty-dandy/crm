@@ -16,6 +16,7 @@
 //! properties like the others.
 
 mod asked;
+mod building;
 mod business;
 mod copying;
 mod definition;
@@ -24,6 +25,7 @@ mod duplicates;
 mod elements;
 pub mod formats;
 mod forms;
+mod keys;
 mod layouts;
 mod linked;
 mod linked_routes;
@@ -55,10 +57,13 @@ mod wholes;
 mod wholes_routes;
 
 use axum::Router;
+use crm_kernel::building::{Form, Site};
+use crm_kernel::deeds::Deed;
 use crm_kernel::duplicates::Duplicates;
 use crm_kernel::elements::{Detail, Element};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::people::Person;
+use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -103,7 +108,7 @@ pub use specializations::{
     Specialization, Specializations, given as specializations_given, read as specializations,
     read_at as specializations_at,
 };
-pub use store::{fields_by_target, off_rule};
+pub use store::{fields_by_target, lock_structure, off_rule};
 pub use table::{Inner, Table};
 pub use values::{definition_of, validate, values_of};
 pub use views::{columns, named_values, property_name, tracked};
@@ -426,6 +431,34 @@ impl Module for Schemas {
         element: &'a Element,
     ) -> BoxFuture<'a, Result<Option<Detail>>> {
         Box::pin(elements::detail(tx, self.tables, element))
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(building::deeds(tx, site))
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(building::form(tx, site, key, given))
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Uuid>>> {
+        Box::pin(building::build(tx, site, key, values))
     }
 
     fn routes(&self) -> Router<Db> {

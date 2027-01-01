@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::{self, Calls, Oidc};
+use crate::building::{Form, Site};
 use crate::conditions::{Asked, Condition};
 use crate::culture::Labels;
 use crate::db::Content;
@@ -299,6 +300,40 @@ pub trait Module: Send + Sync {
         element: &'a Element,
     ) -> BoxFuture<'a, crate::Result<Option<Detail>>> {
         let _ = (tx, element);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// What a program can do there to build modules: see [`crate::building`].
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, crate::Result<Vec<Deed>>> {
+        let _ = (tx, site);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// What one of these asks for. `None` for those of the others.
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, crate::Result<Option<Form>>> {
+        let _ = (tx, site, key, given);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Does one of these. `None` for those of the others.
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, crate::Result<Option<Uuid>>> {
+        let _ = (tx, site, key, values);
         Box::pin(async { Ok(None) })
     }
 

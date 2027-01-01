@@ -885,6 +885,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "ts-rs",
+ "unicode-normalization",
  "uuid",
 ]
 

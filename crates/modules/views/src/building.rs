@@ -1,0 +1,268 @@
+//! What programs do in « Modules »: the same as the grids of the screen, that the modules of
+//! the program tell ([`crm_kernel::building`]). An agent sends what changes, and the rest
+//! stays as it is.
+
+use std::collections::HashMap;
+
+use axum::http::HeaderMap;
+use crm_kernel::building::{self, Form, Site};
+use crm_kernel::culture::Names;
+use crm_kernel::deeds::{self, Asks, Deed};
+use crm_kernel::fields::{self, Field};
+use crm_kernel::parameters::{self, ParameterKind};
+use crm_kernel::{Batch, CHANGE_SETTINGS, Context, Db, Error, Result, TenantTx};
+use crm_schemas::lock_structure;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::calls::{Chosen, begin};
+use crate::contract::{Action, ActionSummary, Done, FieldType, FilterValue, Parameter};
+use crate::deeds::{Wrong, checked};
+use crate::modules::{self, VIEW};
+use crate::requests::{self, Request};
+use crate::teller::{self, Teller, Words};
+use crate::{batch, reason, telling};
+
+const SETTINGS_LOCKED: &str = "settings_locked";
+const ONLY_IN_COPY: &str = "only_in_copy";
+
+const LOCKED: Names = Names::new(
+    "Réglages verrouillés. Commencez par l'action « Modifier les réglages » de la vue « Modules ».",
+    "Settings locked. Start with the action “Change the settings” of the view “Modules”.",
+    "Ajustes bloqueados. Empiece por la acción «Modificar los ajustes» de la vista «Módulos».",
+    "Einstellungen gesperrt. Beginnen Sie mit der Aktion „Einstellungen ändern“ der Ansicht „Module“.",
+    "Impostazioni bloccate. Cominci con l'azione «Modificare le impostazioni» della vista «Moduli».",
+);
+
+/// Why it cannot be done now, as the screens tell it in a refusal.
+fn reason_of(error: &Error) -> &str {
+    let told = error.reason().and_then(|told| told["reason"].as_str());
+    told.unwrap_or_default()
+}
+
+fn summary(words: &Words, deed: &Deed) -> ActionSummary {
+    let mut summary = telling::summary(words, deed);
+    if let Some(unavailable) = &mut summary.unavailable {
+        let text = match unavailable.reason.as_str() {
+            SETTINGS_LOCKED => Some(LOCKED),
+            ONLY_IN_COPY => Some(batch::note(None)),
+            _ => None,
+        };
+        if let Some(text) = text {
+            unavailable.text = Some(text.get(words.language).to_owned());
+        }
+    }
+    summary
+}
+
+/// What is told to a program that tries anyway.
+fn refusal(off: Error) -> Error {
+    match reason_of(&off) {
+        SETTINGS_LOCKED => reason::settings_locked(),
+        ONLY_IN_COPY => reason::only_in_copy(),
+        _ => off,
+    }
+}
+
+pub async fn actions(
+    tx: &mut TenantTx,
+    teller: &Teller,
+    site: &Site,
+) -> Result<Vec<ActionSummary>> {
+    let all = building::deeds(tx, site).await?;
+    let allowed = all.iter().filter(|deed| deed.is_allowed);
+    Ok(allowed.map(|deed| summary(&teller.words, deed)).collect())
+}
+
+/// One that the person does not see is refused as if it did not exist.
+async fn deed_of(tx: &mut TenantTx, db: &Db, site: &Site, chosen: &Chosen<'_>) -> Result<Deed> {
+    let mut all = building::deeds(tx, site).await?;
+    all.retain(|deed| deed.is_allowed);
+    let mut known: Vec<_> = all.iter().map(|deed| deed.key.clone()).collect();
+    if let Some(deed) = all.into_iter().find(|deed| deed.key == chosen.action) {
+        return Ok(deed);
+    }
+    let ctx = tx.context().clone();
+    if chosen.key.is_none() && matches!(crm_kernel::batch(db, &ctx).await?, Some(Batch::Closed(_)))
+    {
+        known.insert(0, CHANGE_SETTINGS.key.to_owned());
+    }
+    Err(reason::unknown_action(chosen.action, &known))
+}
+
+async fn site_of(tx: &mut TenantTx, ctx: &Context, chosen: &Chosen<'_>) -> Result<Site> {
+    let id = chosen.key.map(teller::id).transpose()?;
+    modules::site(tx, ctx, id).await
+}
+
+/// Tells what an action takes. `given`: what the program has said so far.
+pub async fn describe(
+    db: &Db,
+    ctx: &Context,
+    headers: &HeaderMap,
+    chosen: &Chosen<'_>,
+    given: &Map<String, Value>,
+) -> Result<Action> {
+    let (mut tx, _, teller) = begin(db, ctx, headers).await?;
+    let site = site_of(&mut tx, ctx, chosen).await?;
+    let deed = deed_of(&mut tx, db, &site, chosen).await?;
+    let form = building::form(&mut tx, &site, &deed.key, given).await?;
+    Ok(told(&teller.words, &deed, &form))
+}
+
+/// As the person would from the grid of the screen.
+pub async fn act(
+    db: &Db,
+    ctx: &Context,
+    headers: &HeaderMap,
+    chosen: &Chosen<'_>,
+    values: &Map<String, Value>,
+    request: Option<Request>,
+) -> Result<Done> {
+    let (mut tx, _, teller) = begin(db, ctx, headers).await?;
+    if let Some(request) = &request {
+        let asked = json!([VIEW, chosen.key, chosen.action, values]);
+        if let Some(done) = requests::already_done(&mut tx, ctx, request.id, &asked).await? {
+            return done_at(&mut tx, ctx, done.id).await;
+        }
+    }
+    // Nobody changes it between what was told and what is done.
+    lock_structure(&mut tx).await?;
+    let site = site_of(&mut tx, ctx, chosen).await?;
+    let mut deed = deed_of(&mut tx, db, &site, chosen).await?;
+    if let Some(off) = deed.off.take() {
+        return Err(refusal(off));
+    }
+    let form = building::form(&mut tx, &site, &deed.key, values).await?;
+    if form.version.is_some() {
+        let seen = request.as_ref().and_then(|request| request.version.clone());
+        let seen = seen.ok_or_else(reason::describe_first)?;
+        if form.version != Some(seen) {
+            return Err(reason::changed_since(told(&teller.words, &deed, &form)));
+        }
+    }
+    let asks = Asks {
+        fields: fields_of(&form),
+        start: form.start,
+        ..Asks::default()
+    };
+    let (kept, mut wrong) = checked(&asks, &[], values);
+    let known: Vec<_> = asks.fields.iter().map(|field| field.key.clone()).collect();
+    wrong.extend(
+        values
+            .keys()
+            .filter(|key| !known.contains(key))
+            .map(|key| Wrong {
+                field: key.clone(),
+                error: reason::unknown_parameter(&known),
+            }),
+    );
+    if wrong.is_empty() {
+        match building::build(&mut tx, &site, &deed.key, &kept).await {
+            Ok(Some(id)) => {
+                if let Some(request) = request {
+                    let object = VIEW.to_owned();
+                    requests::note(&mut tx, request.id, &deeds::Done { object, id }).await?;
+                }
+                let done = done_at(&mut tx, ctx, id).await?;
+                tx.commit().await?;
+                return Ok(done);
+            }
+            Ok(None) => return Err(Error::Internal(format!("nobody does {}", deed.key))),
+            Err(error) => match (error.field(), error.reason()) {
+                (Some(field), Some(_)) => wrong.push(Wrong {
+                    field: field.to_owned(),
+                    error,
+                }),
+                _ => return Err(refusal(error)),
+            },
+        }
+    }
+    drop(tx);
+    let action = describe(db, ctx, headers, chosen, values).await?;
+    Err(reason::wrong_values(Wrong::told(wrong), action))
+}
+
+async fn done_at(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Done> {
+    Ok(Done {
+        view: Some(VIEW.to_owned()),
+        key: id,
+        name: modules::name_of(tx, ctx, id).await?,
+        archived_duplicates: Vec::new(),
+    })
+}
+
+/// Those that can be given, to check them as the others.
+fn fields_of(form: &Form) -> Vec<Field> {
+    let asked = form.parameters.iter().filter(|one| !one.read_only);
+    let fields = asked.map(|one| {
+        let kind = match one.kind {
+            ParameterKind::Text | ParameterKind::LongText => fields::Kind::Text,
+            ParameterKind::Check | ParameterKind::YesNo => fields::Kind::Boolean,
+            ParameterKind::Choice => fields::Kind::Choice,
+        };
+        let choices = one.choices.iter().map(|choice| fields::Choice {
+            key: choice.value.clone(),
+            labels: choice.names.clone(),
+        });
+        Field {
+            required: one.required,
+            choices: choices.collect(),
+            ..Field::new(one.key.clone(), one.names.clone(), kind)
+        }
+    });
+    fields.collect()
+}
+
+fn told(words: &Words, deed: &Deed, form: &Form) -> Action {
+    let groups = form.groups.iter();
+    let groups: HashMap<&str, String> = groups
+        .map(|group| (group.key, group.names.get(words.language).to_owned()))
+        .collect();
+    let parameters = form.parameters.iter().map(|one| {
+        let value = form.start.get(&one.key).cloned().unwrap_or_default();
+        parameter(words, one, groups.get(one.group).cloned(), value)
+    });
+    Action {
+        summary: summary(words, deed),
+        parameters: parameters.collect(),
+        confirmation: None,
+        request: Request::new(form.version.clone()).text(),
+    }
+}
+
+fn parameter(
+    words: &Words,
+    one: &parameters::Parameter,
+    group: Option<String>,
+    value: Value,
+) -> Parameter {
+    let choices = one.choices.iter().map(|choice| FilterValue {
+        key: choice.value.clone(),
+        text: words.text(&choice.names),
+        parent: None,
+    });
+    // It is not there in a language where it would say nothing new.
+    let help = one.help.as_ref().and_then(|help| help.get(words.language));
+    let off = one.off.as_ref().map(Error::conflict);
+    Parameter {
+        name: one.key.clone(),
+        label: words.text(&one.names),
+        kind: match one.kind {
+            ParameterKind::Text | ParameterKind::LongText => FieldType::Text,
+            ParameterKind::Check | ParameterKind::YesNo => FieldType::Boolean,
+            ParameterKind::Choice => FieldType::Choice,
+        },
+        multiple: false,
+        required: one.required,
+        value,
+        values: (one.kind == ParameterKind::Choice).then(|| choices.collect()),
+        view: None,
+        fields: None,
+        group,
+        help: help.map(str::to_owned),
+        detail: one.detail.iter().map(|one| words.text(one)).collect(),
+        read_only: one.read_only,
+        unavailable: off.map(|error| telling::unavailable(words, &error)),
+    }
+}

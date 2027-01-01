@@ -57,7 +57,7 @@ static ACTIONS: [Choice; 4] = [
 ];
 
 /// What to do, which depends on where this is.
-fn note(batch: Option<&Batch>) -> Names {
+pub fn note(batch: Option<&Batch>) -> Names {
     match batch {
         None => Names::new(
             "Ici, c'est la production : rien de tout cela ne s'y modifie. Il faut une connexion à une copie de test. S'il n'y en a pas, une personne doit la créer à l'écran.",
@@ -238,30 +238,16 @@ pub async fn open(
     })
 }
 
-/// The only action there is for now. Asked for once more, it starts nothing again.
-fn check(chosen: &Chosen<'_>, batch: Option<&Batch>) -> Result<()> {
-    if chosen.key.is_some() || chosen.action != CHANGE_SETTINGS.key {
-        let is_there = chosen.key.is_none() && matches!(batch, Some(Batch::Closed(_)));
-        let known: Vec<_> = is_there
-            .then(|| CHANGE_SETTINGS.key.to_owned())
-            .into_iter()
-            .collect();
-        return Err(reason::unknown_action(chosen.action, &known));
-    }
-    match batch {
-        None => Err(reason::only_in_copy()),
-        Some(_) => Ok(()),
-    }
+/// The others change something, once it is open: see [`crate::building`].
+pub fn is_it(chosen: &Chosen<'_>) -> bool {
+    chosen.key.is_none() && chosen.action == CHANGE_SETTINGS.key
 }
 
-pub async fn describe_action(
-    db: &Db,
-    ctx: &Context,
-    headers: &HeaderMap,
-    chosen: &Chosen<'_>,
-) -> Result<Action> {
+pub async fn describe_action(db: &Db, ctx: &Context, headers: &HeaderMap) -> Result<Action> {
     let batch = batch(db, ctx).await?;
-    check(chosen, batch.as_ref())?;
+    if batch.is_none() {
+        return Err(reason::only_in_copy());
+    }
     let (_, _, teller) = begin(db, ctx, headers).await?;
     let started = Deed::new(CHANGE_SETTINGS.key, CHANGE_SETTINGS.names, None);
     let deed = start_of(batch).unwrap_or(started);
@@ -273,19 +259,18 @@ pub async fn describe_action(
     })
 }
 
-pub async fn act(
-    db: &Db,
-    ctx: &Context,
-    chosen: &Chosen<'_>,
-    values: &Map<String, Value>,
-) -> Result<Done> {
-    check(chosen, batch(db, ctx).await?.as_ref())?;
+pub async fn act(db: &Db, ctx: &Context, values: &Map<String, Value>) -> Result<Done> {
+    // Asked for once more, it starts nothing again.
+    if batch(db, ctx).await?.is_none() {
+        return Err(reason::only_in_copy());
+    }
     if let Some(name) = values.keys().next() {
         return Err(reason::unknown_parameter(&[]).on(name.clone()));
     }
     Ok(Done {
         view: Some(VIEW.to_owned()),
         key: start_batch(db, ctx).await?,
+        name: None,
         archived_duplicates: Vec::new(),
     })
 }

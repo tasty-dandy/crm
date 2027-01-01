@@ -45,7 +45,8 @@ another, and change: do not guess their names.
 For who can make modules, the view `modules` has what the CRM is built from: a module has its \
 objects, pages, workflows and others, and each of them is opened with the same view. Read it \
 before you change any of them. They only change in a test copy, once `change_settings` was \
-called: `describe_view` tells where this stands in `batch`. Only a person ends these changes or \
+called: `describe_view` tells where this stands in `batch`. `add_module` makes a module, and \
+each one opened tells what changes it: give only what changes, the rest stays as it is. Only a person ends these changes or \
 gives them up, on the screen: tell them when your work is ready.
 
 `name` and `key` are what calls take. `label` and `text` are what people read: use these \

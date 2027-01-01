@@ -125,6 +125,21 @@ pub struct Parameter {
     /// What a `group` is made of.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fields: Option<Vec<Parameter>>,
+    /// The title that the screen shows above it, when its label says little without it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// What the screen explains below it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
+    /// What it stands for, such as the objects of a module.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub detail: Vec<String>,
+    /// Only told: it cannot be given. Not there if it can.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
+    /// Why it cannot be chosen now. Not there if it can.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<Unavailable>,
 }
 
 /// What an action led to: the record to open.
@@ -133,6 +148,9 @@ pub struct Done {
     /// The view to open it with. Null if none shows such records.
     pub view: Option<String>,
     pub key: Uuid,
+    /// Technical name of what was made or changed in the view `modules`. It never changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// It was just added, and these archived records have the same values, for a duplicate
     /// rule. The last one archived comes first. Not there if there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
