@@ -36,6 +36,7 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::menus::{self, Locks, Told, ValueState};
 use crate::model::{ListInput, ListUpdate, is_key};
 use crate::{Reason, WRITE, modules, objects, reference, store};
 
@@ -96,16 +97,16 @@ pub struct ValueList {
 #[derive(Debug, Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct ListValue {
-    id: Uuid,
+    pub(crate) id: Uuid,
     /// What the records have. Never changes, whatever its name.
-    key: String,
+    pub(crate) key: String,
     #[sqlx(json)]
-    labels: Labels,
+    pub(crate) labels: Labels,
     /// The one it is a part of.
-    parent_id: Option<Uuid>,
+    pub(crate) parent_id: Option<Uuid>,
     /// Among those of the same parent.
     position: i32,
-    archived_at: Option<DateTime<Utc>>,
+    pub(crate) archived_at: Option<DateTime<Utc>>,
 }
 
 /// The same for whoever changes the list.
@@ -116,6 +117,8 @@ pub struct ListValueDetail {
     value: ListValue,
     /// Name of who withdrew it, if a person did and it is known.
     archived_by: Option<String>,
+    /// What can be done with it, as programs are told.
+    actions: Vec<Told>,
 }
 
 /// The records of a table that have a value.
@@ -127,7 +130,7 @@ pub struct ValueUse {
     table: String,
     count: i64,
     /// With those that have a value below it.
-    with_parts: i64,
+    pub(crate) with_parts: i64,
 }
 
 #[derive(Deserialize, TS)]
@@ -136,10 +139,10 @@ pub struct ValueUse {
 pub struct ListValueInput {
     /// Made from its name by default.
     #[ts(optional)]
-    key: Option<String>,
-    labels: Labels,
+    pub(crate) key: Option<String>,
+    pub(crate) labels: Labels,
     #[ts(optional = nullable)]
-    parent_id: Option<Uuid>,
+    pub(crate) parent_id: Option<Uuid>,
 }
 
 /// What may change once it exists: its key may not.
@@ -147,9 +150,9 @@ pub struct ListValueInput {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ListValueUpdate {
-    labels: Labels,
+    pub(crate) labels: Labels,
     #[ts(optional = nullable)]
-    parent_id: Option<Uuid>,
+    pub(crate) parent_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, TS)]
@@ -436,8 +439,8 @@ pub fn gone(
 
 /// The list that a request is about: one of a module, or one of the tenant,
 /// whose key is in the address.
-struct Asked {
-    key: String,
+pub(crate) struct Asked {
+    pub(crate) key: String,
     module: Option<&'static ValueList>,
 }
 
@@ -470,6 +473,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Asked {
 }
 
 impl Asked {
+    /// One that the tenant made.
+    pub fn of_tenant(key: String) -> Self {
+        Self { key, module: None }
+    }
+
     async fn begin(&self, db: &Db, ctx: &Context, needed: Permission) -> Result<TenantTx> {
         let mut tx = db.begin(ctx, needed).await?;
         // Those of the modules have their own address, and their own rights.
@@ -493,32 +501,164 @@ impl Asked {
     async fn write(&self, db: &Db, ctx: &Context) -> Result<(TenantTx, Tree)> {
         let needed = self.module.map_or(WRITE, |_| Permission::Admin);
         let mut tx = self.begin(db, ctx, needed).await?;
+        let tree = self.hold(&mut tx).await?;
+        Ok((tx, tree))
+    }
+
+    /// The same, in a transaction that has begun.
+    pub async fn hold(&self, tx: &mut TenantTx) -> Result<Tree> {
         // It may have been deleted while this was waiting.
         let tree = sqlx::query_scalar("SELECT tree FROM schemas.lists WHERE key = $1 FOR UPDATE")
             .bind(&self.key)
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
-        let values = values(&mut tx, &self.key).await?;
-        Ok((tx, Tree { tree, values }))
+        let values = values(tx, &self.key).await?;
+        Ok(Tree { tree, values })
     }
 
     /// Ends a change, and answers with the list as it became.
-    async fn done(
-        &self,
-        mut tx: TenantTx,
-        what: What,
-        id: Uuid,
-    ) -> Result<Json<Vec<ListValueDetail>>> {
-        let events = self
-            .module
-            .map_or(&objects::VALUE_EVENTS, |list| &list.events);
-        events::record(&mut tx, events[what as usize], id).await?;
-        let values = details(&mut tx, &self.key).await?;
+    async fn done(&self, mut tx: TenantTx) -> Result<Json<Vec<ListValueDetail>>> {
+        let values = details(&mut tx, self).await?;
         tx.commit().await?;
         Ok(Json(values))
     }
 
+    async fn tell(&self, tx: &mut TenantTx, what: What, id: Uuid) -> Result<()> {
+        let events = self
+            .module
+            .map_or(&objects::VALUE_EVENTS, |list| &list.events);
+        events::record(tx, events[what as usize], id).await
+    }
+
+    /// One more, at the end.
+    pub async fn add(&self, tx: &mut TenantTx, tree: &Tree, input: ListValueInput) -> Result<Uuid> {
+        let language = culture::reference(tx).await?.language();
+        let labels = input.labels.validated("labels", language)?;
+        tree.check_parent(input.parent_id, None)?;
+        check_labels(tx, &self.key, &labels, input.parent_id, None).await?;
+        if let Some(key) = &input.key {
+            if !is_key(key) {
+                return Err(Error::invalid(Reason::ValueKeyFormat).on("key"));
+            }
+            if let Some(value) = tree.values.iter().find(|value| value.key == *key) {
+                let reason = match value.archived_at {
+                    Some(_) => Reason::ValueExists {
+                        name: value.labels.get(language).unwrap_or(key).to_owned(),
+                        withdrawn: Some(value.id),
+                    },
+                    None => Reason::KeyTaken { key: key.clone() },
+                };
+                return Err(Error::conflict(reason).on("key"));
+            }
+        }
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO schemas.list_values (id, list, key, parent_id, labels, position)
+         VALUES ($1, $2, COALESCE($3, schemas.new_key($2, $4)), $5, $6, $7)",
+        )
+        .bind(id)
+        .bind(&self.key)
+        .bind(&input.key)
+        .bind(labels.get(language))
+        .bind(input.parent_id)
+        .bind(Jsonb(&labels))
+        .bind(tree.end_of(input.parent_id))
+        .execute(tx.conn())
+        .await?;
+        self.tell(tx, What::Added, id).await?;
+        Ok(id)
+    }
+
+    /// Renames a value, or moves it elsewhere with everything below it.
+    pub async fn change(
+        &self,
+        tx: &mut TenantTx,
+        tree: &Tree,
+        id: Uuid,
+        input: ListValueUpdate,
+    ) -> Result<()> {
+        let language = culture::reference(tx).await?.language();
+        let labels = input.labels.validated("labels", language)?;
+        let before = tree.find(id)?;
+        let mut position = before.position;
+        if input.parent_id != before.parent_id {
+            tree.check_parent(input.parent_id, Some(id))?;
+            position = tree.end_of(input.parent_id);
+        }
+        check_labels(tx, &self.key, &labels, input.parent_id, Some(id)).await?;
+        sqlx::query(
+        "UPDATE schemas.list_values SET parent_id = $2, labels = $3, position = $4 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(input.parent_id)
+    .bind(Jsonb(labels))
+    .bind(position)
+    .execute(tx.conn())
+    .await?;
+        self.tell(tx, What::Updated, id).await
+    }
+
+    /// Puts the active values of a parent in the given order.
+    pub async fn put_in_order(
+        &self,
+        tx: &mut TenantTx,
+        tree: &Tree,
+        parent_id: Option<Uuid>,
+        values: &[Uuid],
+    ) -> Result<()> {
+        let mut expected: Vec<Uuid> = tree.active(parent_id).map(|value| value.id).collect();
+        let mut given = values.to_vec();
+        expected.sort();
+        given.sort();
+        if given != expected {
+            return Err(Error::conflict(Common::ListChanged));
+        }
+        let Some(first) = values.first() else {
+            return Ok(());
+        };
+        sqlx::query(
+            "UPDATE schemas.list_values v SET position = o.position::int - 1
+             FROM unnest($1::uuid[]) WITH ORDINALITY o (id, position)
+             WHERE v.id = o.id AND v.position <> o.position - 1",
+        )
+        .bind(values)
+        .execute(tx.conn())
+        .await?;
+        self.tell(tx, What::Reordered, *first).await
+    }
+
+    /// Withdraws a value, or puts it back. Nothing if it is so already.
+    pub async fn set_archived(
+        &self,
+        tx: &mut TenantTx,
+        tree: &Tree,
+        id: Uuid,
+        archived: bool,
+    ) -> Result<()> {
+        if tree.find(id)?.archived_at.is_some() == archived {
+            return Ok(());
+        }
+        if archived {
+            self.check_not_last(tree, id)?;
+        }
+        sqlx::query(
+            "UPDATE schemas.list_values
+             SET archived_at = CASE WHEN $2 THEN now() END,
+                 archived_by = CASE WHEN $2 THEN kernel.current_actor() END
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(archived)
+        .execute(tx.conn())
+        .await?;
+        let what = if archived {
+            What::Archived
+        } else {
+            What::Restored
+        };
+        self.tell(tx, what, id).await
+    }
     fn check_not_last(&self, all: &Tree, id: Uuid) -> Result<()> {
         let mut others = all.values.iter();
         if self.module.is_some_and(|list| list.never_empty)
@@ -562,7 +702,7 @@ async fn values(tx: &mut TenantTx, list: &str) -> Result<Vec<ListValue>> {
 
 /// The records that have each value of a list, in all the modules, native
 /// columns and custom properties alike.
-async fn used(tx: &mut TenantTx, list: &str) -> Result<HashMap<Uuid, Vec<ValueUse>>> {
+pub(crate) async fn used(tx: &mut TenantTx, list: &str) -> Result<HashMap<Uuid, Vec<ValueUse>>> {
     // Where each table of records is counted, with the column that has the id.
     let records = tx.records().await?;
     let counted: HashMap<&str, (&str, &str)> = (records.iter())
@@ -635,7 +775,8 @@ async fn used(tx: &mut TenantTx, list: &str) -> Result<HashMap<Uuid, Vec<ValueUs
     Ok(used)
 }
 
-async fn details(tx: &mut TenantTx, list: &str) -> Result<Vec<ListValueDetail>> {
+async fn details(tx: &mut TenantTx, asked: &Asked) -> Result<Vec<ListValueDetail>> {
+    let list = asked.key.as_str();
     let actors: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, archived_by FROM schemas.list_values
          WHERE list = $1 AND archived_at IS NOT NULL AND archived_by IS NOT NULL",
@@ -650,8 +791,15 @@ async fn details(tx: &mut TenantTx, list: &str) -> Result<Vec<ListValueDetail>> 
         }
     }
     let actors: HashMap<Uuid, &str> = actors.iter().map(|(id, by)| (*id, by.as_str())).collect();
-    let values = values(tx, list).await?.into_iter();
-    let details = values.map(|value| ListValueDetail {
+    let locks = Locks::of(tx).await?;
+    let all = asked.hold(tx).await?;
+    let own = asked.module.is_none();
+    let states: Vec<_> = (all.values.iter())
+        .map(|value| all.state(value, asked.module))
+        .collect();
+    let values = all.values.into_iter().zip(states);
+    let details = values.map(|(value, state)| ListValueDetail {
+        actions: menus::of_value(own, state, &locks),
         archived_by: (actors.get(&value.id)).and_then(|by| names.get(by).cloned().flatten()),
         value,
     });
@@ -659,13 +807,59 @@ async fn details(tx: &mut TenantTx, list: &str) -> Result<Vec<ListValueDetail>> 
 }
 
 /// The values of a list, before a change.
-struct Tree {
-    tree: bool,
-    values: Vec<ListValue>,
+pub(crate) struct Tree {
+    /// Its values can be parts of others.
+    pub(crate) tree: bool,
+    pub(crate) values: Vec<ListValue>,
 }
 
 impl Tree {
-    fn find(&self, id: Uuid) -> Result<&ListValue> {
+    /// `module`: for a list of the program.
+    pub fn state(&self, value: &ListValue, module: Option<&ValueList>) -> ValueState {
+        if value.archived_at.is_some() {
+            return ValueState::Withdrawn;
+        }
+        let above = self.path(value.id);
+        if above.iter().any(|one| one.archived_at.is_some()) {
+            return ValueState::WithdrawnAbove;
+        }
+        let mut others = self.values.iter();
+        let is_last = module.is_some_and(|list| list.never_empty)
+            && !others.any(|one| one.archived_at.is_none() && one.id != value.id);
+        if is_last {
+            ValueState::Last
+        } else {
+            ValueState::Offered
+        }
+    }
+
+    /// Those that are offered, of the same parent.
+    pub fn active(&self, parent_id: Option<Uuid>) -> impl Iterator<Item = &ListValue> {
+        let all = self.children(parent_id);
+        all.filter(|value| value.archived_at.is_none())
+    }
+
+    /// Those that are offered, each followed by what it contains.
+    pub fn in_order(&self) -> Vec<&ListValue> {
+        let mut all = Vec::new();
+        let mut waiting: Vec<_> = self.active(None).collect();
+        waiting.reverse();
+        while let Some(value) = waiting.pop() {
+            all.push(value);
+            let mut parts: Vec<_> = self.active(Some(value.id)).collect();
+            parts.reverse();
+            waiting.extend(parts);
+        }
+        all
+    }
+
+    /// How many of those that are offered it contains.
+    pub fn below(&self, id: Uuid) -> usize {
+        let parts = self.active(Some(id));
+        parts.map(|part| 1 + self.below(part.id)).sum()
+    }
+
+    pub fn find(&self, id: Uuid) -> Result<&ListValue> {
         let mut values = self.values.iter();
         values.find(|value| value.id == id).ok_or(Error::NotFound)
     }
@@ -932,43 +1126,83 @@ async fn rename(
     Json(input): Json<ListUpdate>,
 ) -> Result<StatusCode> {
     let mut tx = list.begin(&db, &ctx, WRITE).await?;
-    let language = culture::reference(&mut tx).await?.language();
-    let labels = input.labels.validated("labels", language)?;
     // Lists are also made with the properties.
     store::lock_structure(&mut tx).await?;
+    rename_to(&mut tx, &list.key, input.labels).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The same for one of the tenant, in a transaction that has begun.
+pub(crate) async fn rename_to(tx: &mut TenantTx, list: &str, labels: Labels) -> Result<()> {
+    let language = culture::reference(tx).await?.language();
+    let labels = labels.validated("labels", language)?;
     let (id, Jsonb(before)): (Uuid, Jsonb<Labels>) =
         sqlx::query_as("SELECT id, labels FROM schemas.lists WHERE key = $1 FOR UPDATE")
-            .bind(&list.key)
+            .bind(list)
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::NotFound)?;
     // One named before the CRM had the same list can still be translated.
     let changed = labels.changed_from(&before);
-    check_list_labels(&mut tx, &changed, Some(&list.key), "labels").await?;
+    check_list_labels(tx, &changed, Some(list), "labels").await?;
     sqlx::query("UPDATE schemas.lists SET labels = $2 WHERE id = $1")
         .bind(id)
         .bind(Jsonb(labels))
         .execute(tx.conn())
         .await?;
-    events::record(&mut tx, objects::LIST_RENAMED, id).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    events::record(tx, objects::LIST_RENAMED, id).await
+}
+
+/// The list of a value of the tenant.
+pub(crate) async fn list_with(tx: &mut TenantTx, value: Uuid) -> Result<Option<String>> {
+    let list = "SELECT v.list FROM schemas.list_values v JOIN schemas.lists l ON l.key = v.list
+                WHERE v.id = $1 AND l.module IS NULL";
+    Ok(sqlx::query_scalar(list)
+        .bind(value)
+        .fetch_optional(tx.conn())
+        .await?)
+}
+
+pub(crate) async fn id_of(tx: &mut TenantTx, list: &str) -> Result<Uuid> {
+    let id = sqlx::query_scalar("SELECT id FROM schemas.lists WHERE key = $1")
+        .bind(list)
+        .fetch_optional(tx.conn())
+        .await?;
+    id.ok_or(Error::NotFound)
+}
+
+/// Every value that it ever had.
+pub(crate) async fn rows_of(tx: &mut TenantTx, list: &str) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT row_id FROM schemas.list_values_history WHERE data ->> 'list' = $1",
+    )
+    .bind(list)
+    .fetch_all(tx.conn())
+    .await?)
 }
 
 /// Deletes a list of the tenant with its values, unless a property has it,
 /// archived or in a group.
 async fn remove(State(db): State<Db>, ctx: Context, list: Asked) -> Result<StatusCode> {
     let mut tx = list.begin(&db, &ctx, WRITE).await?;
+    delete(&mut tx, &list.key).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// For one of the tenant. Returns how many values went with it.
+pub async fn delete(tx: &mut TenantTx, list: &str) -> Result<usize> {
     // Nobody makes a property with it meanwhile.
-    store::lock_structure(&mut tx).await?;
+    store::lock_structure(tx).await?;
     let id: Uuid = sqlx::query_scalar("SELECT id FROM schemas.lists WHERE key = $1 FOR UPDATE")
-        .bind(&list.key)
+        .bind(list)
         .fetch_optional(tx.conn())
         .await?
         .ok_or(Error::NotFound)?;
     let used: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.fields WHERE list = $1)")
-            .bind(&list.key)
+            .bind(list)
             .fetch_one(tx.conn())
             .await?;
     if used {
@@ -976,7 +1210,7 @@ async fn remove(State(db): State<Db>, ctx: Context, list: Asked) -> Result<Statu
     }
     let values: Vec<Uuid> =
         sqlx::query_scalar("DELETE FROM schemas.list_values WHERE list = $1 RETURNING id")
-            .bind(&list.key)
+            .bind(list)
             .fetch_all(tx.conn())
             .await?;
     sqlx::query("DELETE FROM schemas.lists WHERE id = $1")
@@ -984,10 +1218,9 @@ async fn remove(State(db): State<Db>, ctx: Context, list: Asked) -> Result<Statu
         .execute(tx.conn())
         .await?;
     let deleted = objects::VALUE_EVENTS[What::Deleted as usize];
-    events::record_all(&mut tx, deleted, &values).await?;
-    events::record(&mut tx, objects::LIST_DELETED, id).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    events::record_all(tx, deleted, &values).await?;
+    events::record(tx, objects::LIST_DELETED, id).await?;
+    Ok(values.len())
 }
 
 async fn list(
@@ -996,7 +1229,7 @@ async fn list(
     list: Asked,
 ) -> Result<Json<Vec<ListValueDetail>>> {
     let mut tx = list.read(&db, &ctx).await?;
-    Ok(Json(details(&mut tx, &list.key).await?))
+    Ok(Json(details(&mut tx, &list).await?))
 }
 
 /// The records that have each value, by id. Those that nothing has are not there.
@@ -1016,44 +1249,10 @@ async fn add(
     Json(input): Json<ListValueInput>,
 ) -> Result<(StatusCode, Json<Vec<ListValueDetail>>)> {
     let (mut tx, tree) = list.write(&db, &ctx).await?;
-    let language = culture::reference(&mut tx).await?.language();
-    let labels = input.labels.validated("labels", language)?;
-    tree.check_parent(input.parent_id, None)?;
-    check_labels(&mut tx, &list.key, &labels, input.parent_id, None).await?;
-    if let Some(key) = &input.key {
-        if !is_key(key) {
-            return Err(Error::invalid(Reason::ValueKeyFormat).on("key"));
-        }
-        if let Some(value) = tree.values.iter().find(|value| value.key == *key) {
-            let reason = match value.archived_at {
-                Some(_) => Reason::ValueExists {
-                    name: value.labels.get(language).unwrap_or(key).to_owned(),
-                    withdrawn: Some(value.id),
-                },
-                None => Reason::KeyTaken { key: key.clone() },
-            };
-            return Err(Error::conflict(reason).on("key"));
-        }
-    }
-    let id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO schemas.list_values (id, list, key, parent_id, labels, position)
-         VALUES ($1, $2, COALESCE($3, schemas.new_key($2, $4)), $5, $6, $7)",
-    )
-    .bind(id)
-    .bind(&list.key)
-    .bind(&input.key)
-    .bind(labels.get(language))
-    .bind(input.parent_id)
-    .bind(Jsonb(&labels))
-    .bind(tree.end_of(input.parent_id))
-    .execute(tx.conn())
-    .await?;
-    let values = list.done(tx, What::Added, id).await?;
-    Ok((StatusCode::CREATED, values))
+    list.add(&mut tx, &tree, input).await?;
+    Ok((StatusCode::CREATED, list.done(tx).await?))
 }
 
-/// Renames a value, or moves it elsewhere with everything below it.
 async fn update(
     State(db): State<Db>,
     ctx: Context,
@@ -1062,56 +1261,20 @@ async fn update(
     Json(input): Json<ListValueUpdate>,
 ) -> Result<Json<Vec<ListValueDetail>>> {
     let (mut tx, tree) = list.write(&db, &ctx).await?;
-    let language = culture::reference(&mut tx).await?.language();
-    let labels = input.labels.validated("labels", language)?;
-    let before = tree.find(id)?;
-    let mut position = before.position;
-    if input.parent_id != before.parent_id {
-        tree.check_parent(input.parent_id, Some(id))?;
-        position = tree.end_of(input.parent_id);
-    }
-    check_labels(&mut tx, &list.key, &labels, input.parent_id, Some(id)).await?;
-    sqlx::query(
-        "UPDATE schemas.list_values SET parent_id = $2, labels = $3, position = $4 WHERE id = $1",
-    )
-    .bind(id)
-    .bind(input.parent_id)
-    .bind(Jsonb(labels))
-    .bind(position)
-    .execute(tx.conn())
-    .await?;
-    list.done(tx, What::Updated, id).await
+    list.change(&mut tx, &tree, id, input).await?;
+    list.done(tx).await
 }
 
-/// Puts the active values of a parent in the given order.
 async fn reorder(
     State(db): State<Db>,
     ctx: Context,
     list: Asked,
-    Json(order): Json<Order>,
+    Json(Order { parent_id, values }): Json<Order>,
 ) -> Result<Json<Vec<ListValueDetail>>> {
     let (mut tx, tree) = list.write(&db, &ctx).await?;
-    let siblings = tree.children(order.parent_id);
-    let active = siblings.filter(|value| value.archived_at.is_none());
-    let mut expected: Vec<Uuid> = active.map(|value| value.id).collect();
-    let mut given = order.values.clone();
-    expected.sort();
-    given.sort();
-    if given != expected {
-        return Err(Error::conflict(Common::ListChanged));
-    }
-    let Some(first) = order.values.first() else {
-        return Ok(Json(details(&mut tx, &list.key).await?));
-    };
-    sqlx::query(
-        "UPDATE schemas.list_values v SET position = o.position::int - 1
-         FROM unnest($1::uuid[]) WITH ORDINALITY o (id, position)
-         WHERE v.id = o.id AND v.position <> o.position - 1",
-    )
-    .bind(&order.values)
-    .execute(tx.conn())
-    .await?;
-    list.done(tx, What::Reordered, *first).await
+    list.put_in_order(&mut tx, &tree, parent_id, &values)
+        .await?;
+    list.done(tx).await
 }
 
 /// Withdraws a value, whether something has it or not.
@@ -1142,26 +1305,6 @@ async fn set_archived(
     archived: bool,
 ) -> Result<Json<Vec<ListValueDetail>>> {
     let (mut tx, tree) = list.write(&db, &ctx).await?;
-    if tree.find(id)?.archived_at.is_some() == archived {
-        return Ok(Json(details(&mut tx, &list.key).await?));
-    }
-    if archived {
-        list.check_not_last(&tree, id)?;
-    }
-    sqlx::query(
-        "UPDATE schemas.list_values
-         SET archived_at = CASE WHEN $2 THEN now() END,
-             archived_by = CASE WHEN $2 THEN kernel.current_actor() END
-         WHERE id = $1",
-    )
-    .bind(id)
-    .bind(archived)
-    .execute(tx.conn())
-    .await?;
-    let what = if archived {
-        What::Archived
-    } else {
-        What::Restored
-    };
-    list.done(tx, what, id).await
+    list.set_archived(&mut tx, &tree, id, archived).await?;
+    list.done(tx).await
 }

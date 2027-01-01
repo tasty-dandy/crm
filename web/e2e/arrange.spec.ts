@@ -416,14 +416,14 @@ test("un bloc qui ne montre rien se choisit quand même d'un clic", async ({ com
   const quai = await claire.account("Brasserie du Quai", { status: "customer" });
   await claire.open(page, `comptes/${quai.id}`);
   await customize(page);
-  // No workflow is about this record: the block is not on its page.
+  // No workflow is about this record, and nothing is related to it: they are not on its page.
   const empty = page
     .getByText("Vide pour l'instant : ce bloc ne se voit pas sur cette fiche.")
     .filter({ visible: true });
-  await expect(empty).toHaveCount(1, SLOW);
-  await empty.scrollIntoViewIfNeeded();
+  await expect(empty).toHaveCount(2, SLOW);
+  await empty.first().scrollIntoViewIfNeeded();
   // Nothing inside answers to a click: the block around does.
-  const box = (await empty.boundingBox())!;
+  const box = (await empty.first().boundingBox())!;
   await page.mouse.click(box.x + 5, box.y + 5);
   await expect(subject(page)).toHaveText("Workflows");
 });
@@ -551,7 +551,7 @@ test("un composant se déplace à la souris et se supprime au bouton droit", asy
   page,
 }) => {
   await simple(company, page);
-  await page.setViewportSize({ width: 1280, height: 1900 });
+  await page.setViewportSize({ width: 1280, height: 2400 });
   await customize(page);
   const card = page.locator(".arrange-widget", { hasText: "Équipe" });
   const menu = page.getByRole("menu");

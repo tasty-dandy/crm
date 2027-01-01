@@ -30,6 +30,7 @@ pub fn routes() -> Router<Db> {
 #[ts(export)]
 pub enum ModuleAction {
     AddModule,
+    UpdateModule,
     Update,
     SeeRecords,
     AddTable,
@@ -39,6 +40,8 @@ pub enum ModuleAction {
     AddList,
     AddField,
     AddValues,
+    Withdraw,
+    PutBack,
     Archive,
     Delete,
 }
@@ -52,6 +55,13 @@ impl ModuleAction {
                 "Nuevo módulo",
                 "Neues Modul",
                 "Nuovo modulo",
+            ),
+            Self::UpdateModule => Names::new(
+                "Modifier le module",
+                "Change the module",
+                "Modificar el módulo",
+                "Modul ändern",
+                "Modifica il modulo",
             ),
             Self::Update => Names::new("Modifier", "Change", "Modificar", "Ändern", "Modifica"),
             Self::SeeRecords => Names::new(
@@ -110,6 +120,16 @@ impl ModuleAction {
                 "Werte hinzufügen",
                 "Aggiungi valori",
             ),
+            Self::Withdraw => {
+                Names::new("Retirer", "Withdraw", "Retirar", "Zurückziehen", "Ritira")
+            }
+            Self::PutBack => Names::new(
+                "Remettre",
+                "Put back",
+                "Reponer",
+                "Wieder aufnehmen",
+                "Reinserisci",
+            ),
             Self::Archive => {
                 Names::new("Archiver", "Archive", "Archivar", "Archivieren", "Archivia")
             }
@@ -128,16 +148,16 @@ pub type Told = Action<ModuleAction>;
 /// In the order of the menus.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
-struct ModuleActions {
+pub struct ModuleActions {
     /// Of the module itself: the background of its diagram.
-    module: Vec<Told>,
+    pub module: Vec<Told>,
     /// Of each object, linked table and list, by its key in the structure. Those of the
     /// other modules are there too: they are shown next to those of this one.
-    tables: BTreeMap<String, Vec<Told>>,
+    pub tables: BTreeMap<String, Vec<Told>>,
     /// Of each field that the tenant added, by its id.
-    fields: BTreeMap<Uuid, Vec<Told>>,
+    pub fields: BTreeMap<Uuid, Vec<Told>>,
     /// Of every field that the program supplies.
-    supplied_field: Vec<Told>,
+    pub supplied_field: Vec<Told>,
 }
 
 /// What would refuse each kind of change, whatever it is about.
@@ -239,10 +259,10 @@ impl Table {
 
 /// `own`: the tenant made it, rather than the program.
 fn of_background(own: bool, locks: &Locks) -> Vec<Told> {
-    use ModuleAction::{AddLinkedTable, AddList, AddTable, Update};
+    use ModuleAction::{AddLinkedTable, AddList, AddTable, UpdateModule};
     let mut all = Vec::new();
     if own {
-        all.push(Update.told(locks.modules.as_ref()));
+        all.push(UpdateModule.told(locks.modules.as_ref()));
         all.push(AddTable.told(locks.modules.as_ref()));
     }
     all.push(AddLinkedTable.told(locks.modules.as_ref()));
@@ -264,6 +284,33 @@ fn of_field(elsewhere: bool, used: bool, locks: &Locks) -> Vec<Told> {
     }
 }
 
+/// Where a value of a list is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueState {
+    Offered,
+    /// The only one left of a list that always needs one.
+    Last,
+    Withdrawn,
+    /// With the one that contains it, and it comes back with it.
+    WithdrawnAbove,
+}
+
+/// `own`: the tenant made its list, rather than the program.
+pub fn of_value(own: bool, state: ValueState, locks: &Locks) -> Vec<Told> {
+    use ModuleAction::{PutBack, Update, Withdraw};
+    let lock = match own {
+        true => locks.fields.as_ref(),
+        false => locks.supplied_lists.as_ref(),
+    };
+    let last = Error::conflict(Reason::LastValue);
+    match state {
+        ValueState::Offered => vec![Update.told(lock), Withdraw.told(lock)],
+        ValueState::Last => vec![Update.told(lock), Withdraw.told(lock.or(Some(&last)))],
+        ValueState::Withdrawn => vec![PutBack.told(lock)],
+        ValueState::WithdrawnAbove => Vec::new(),
+    }
+}
+
 /// How many fields have each list, archived ones and those of the groups included.
 fn users(properties: &Properties) -> HashMap<&str, usize> {
     let mut users = HashMap::new();
@@ -273,8 +320,6 @@ fn users(properties: &Properties) -> HashMap<&str, usize> {
     users
 }
 
-/// The menus of everything that the diagrams of a module show: one of the tenant, or
-/// the base one.
 async fn of_module(
     State(db): State<Db>,
     Extension(known): Tables,
@@ -282,16 +327,27 @@ async fn of_module(
     Path(module): Path<String>,
 ) -> Result<Json<ModuleActions>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(all(&mut tx, known, &module).await?))
+}
+
+/// The menus of everything that the diagrams of a module show: one of the tenant, or
+/// the base one.
+pub async fn all(
+    tx: &mut TenantTx,
+    known: &'static [crate::Table],
+    module: &str,
+) -> Result<ModuleActions> {
     let own = module != BASE;
     if own {
-        modules::check_exists(&mut tx, &module).await?;
+        modules::check_exists(tx, module).await?;
     }
-    let locks = Locks::of(&mut tx).await?;
-    let properties = store::properties(&mut tx).await?;
-    let own_objects: HashSet<String> = (own::find_all(&mut tx).await?.iter())
+    let ctx = tx.context().clone();
+    let locks = Locks::of(tx).await?;
+    let properties = store::properties(tx).await?;
+    let own_objects: HashSet<String> = (own::find_all(tx).await?.iter())
         .filter_map(own::Object::table)
         .collect();
-    let own_parts: HashSet<String> = (linked::find_all(&mut tx).await?.iter())
+    let own_parts: HashSet<String> = (linked::find_all(tx).await?.iter())
         .filter_map(linked::Linked::table)
         .collect();
 
@@ -342,8 +398,8 @@ async fn of_module(
         tables.insert(key, table.actions(&locks));
     }
 
-    let reached = own::tables(&mut tx, known).await?;
-    let used = store::used_fields(&mut tx, &reached, None).await?;
+    let reached = own::tables(tx, known).await?;
+    let used = store::used_fields(tx, &reached, None).await?;
     let used: HashSet<Uuid> = used.into_iter().collect();
     // A group of fields can be in several tables: one of this module is enough.
     let mut schemas: HashMap<Uuid, bool> = HashMap::new();
@@ -361,14 +417,14 @@ async fn of_module(
         let here = schemas.get(&field.schema_id)?;
         Some((field.id, of_field(!here, used.contains(&field.id), &locks)))
     });
-    Ok(Json(ModuleActions {
+    Ok(ModuleActions {
         module: of_background(own, &locks),
         fields: fields.collect(),
         tables,
         supplied_field: vec![
             ModuleAction::Delete.told(Some(&Error::conflict(Reason::SuppliedByCrm))),
         ],
-    }))
+    })
 }
 
 #[cfg(test)]
@@ -480,6 +536,15 @@ mod tests {
     }
 
     #[test]
+    fn a_value_is_withdrawn_then_put_back() {
+        let told = |state| told(&of_value(true, state, &OPEN));
+        assert_eq!(told(ValueState::Offered), ["update", "withdraw"]);
+        assert_eq!(told(ValueState::Last), ["update", "withdraw: last_value"]);
+        assert_eq!(told(ValueState::Withdrawn), ["put_back"]);
+        assert!(told(ValueState::WithdrawnAbove).is_empty());
+    }
+
+    #[test]
     fn a_field_with_values_is_archived() {
         assert_eq!(told(&of_field(false, false, &OPEN)), ["delete"]);
         let used = ["archive", "delete: field_has_values"];
@@ -490,7 +555,7 @@ mod tests {
 
     #[test]
     fn only_a_module_of_the_tenant_gets_tables() {
-        let own = ["update", "add_table", "add_linked_table", "add_list"];
+        let own = ["update_module", "add_table", "add_linked_table", "add_list"];
         assert_eq!(told(&of_background(true, &OPEN)), own);
         assert_eq!(told(&of_background(false, &OPEN)), own[2..]);
     }

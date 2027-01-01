@@ -318,6 +318,17 @@
               "null"
             ]
           },
+          "parts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DoneParts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What became of what it contains, by technical name, when this was given too. Not there\nwhen the same `request` is given again."
+          },
           "view": {
             "description": "The view to open it with. Null if none shows such records.",
             "type": [
@@ -329,6 +340,35 @@
         "required": [
           "view",
           "key"
+        ],
+        "type": "object"
+      },
+      "DoneParts": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kept": {
+            "description": "Given as they were, or left out: nothing is ever taken away for not being given.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "added",
+          "changed",
+          "kept"
         ],
         "type": "object"
       },
@@ -1076,7 +1116,7 @@
             "type": "string"
           },
           "position": {
-            "description": "Rank in the menu, from 1.",
+            "description": "Rank in the menu, from 1. 0 for the records of an object that is not there, which the\nview `modules` leads to.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"
@@ -1120,7 +1160,7 @@
             "type": "string"
           },
           "position": {
-            "description": "Rank in the menu, from 1.",
+            "description": "Rank in the menu, from 1. 0 for the records of an object that is not there, which the\nview `modules` leads to.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"
@@ -1179,7 +1219,7 @@
   "info": {
     "description": "The lists and the records that a person sees in the CRM, for the programs that work for them.\n\nA **view** is a list that is in the menu of the CRM. Ask for the views, then for what one of them has: its columns, its filters and its orders are those of the screen, so they follow what the company changes there. Nothing has to change here when it adds a field or a list. Then read its records, and open one with its key.\n\nAn **action** is a button of the CRM, on a view or on a record. Each of them tells its own. Describe one to know its parameters: nothing changes. Then send the values: it is done as if the person had pressed the button, and the key of the record to open comes back. Send the `request` of the description too: after a cut, the same one sent again never does it twice.\n\nThe key of the API sees what its owner sees, within its access profile. What they do not see is not there, as if it did not exist.\n\nNames (`name`, `key`) never change, and texts for people (`label`, `text`) do. These are in the language that `Accept-Language` asks for among `fr`, `en`, `es`, `de` and `it`, or in the language of the owner of the key.\n\nWithin this version, fields may be added to the answers, and values to the lists of types and of codes: a program must accept those that it does not know. None is ever taken out.",
     "title": "CRM",
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use axum::http::HeaderMap;
-use crm_kernel::building::{self, Form, Site};
+use crm_kernel::building::{self, Built, Form, Site, Wrong};
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{self, Asks, Deed};
 use crm_kernel::fields::{self, Field};
@@ -16,12 +16,12 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::calls::{Chosen, begin};
-use crate::contract::{Action, ActionSummary, Done, FieldType, FilterValue, Parameter};
-use crate::deeds::{Wrong, checked};
+use crate::contract::{Action, ActionSummary, Done, DoneParts, FieldType, FilterValue, Parameter};
+use crate::deeds::{check, checked, wrongs_told};
 use crate::modules::{self, VIEW};
 use crate::requests::{self, Request};
 use crate::teller::{self, Teller, Words};
-use crate::{batch, reason, telling};
+use crate::{batch, menu, reason, telling};
 
 const SETTINGS_LOCKED: &str = "settings_locked";
 const ONLY_IN_COPY: &str = "only_in_copy";
@@ -107,7 +107,15 @@ pub async fn describe(
     let site = site_of(&mut tx, ctx, chosen).await?;
     let deed = deed_of(&mut tx, db, &site, chosen).await?;
     let form = building::form(&mut tx, &site, &deed.key, given).await?;
-    Ok(told(&teller.words, &deed, &form))
+    // Tried in this transaction, which ends here.
+    let confirmation = match deed.off {
+        Some(_) => None,
+        None => building::confirmation(&mut tx, &site, &deed.key).await?,
+    };
+    Ok(Action {
+        confirmation: confirmation.map(|asked| teller.words.text(&asked)),
+        ..told(&teller.words, &deed, &form)
+    })
 }
 
 /// As the person would from the grid of the screen.
@@ -134,6 +142,16 @@ pub async fn act(
         return Err(refusal(off));
     }
     let form = building::form(&mut tx, &site, &deed.key, values).await?;
+    if let (Some(object), Some(key)) = (&form.records, chosen.key) {
+        if let Some(name) = values.keys().next() {
+            return Err(reason::unknown_parameter(&[]).on(name.clone()));
+        }
+        let view = menu::view_of(&mut tx, &teller, object).await?;
+        return Ok(Done {
+            view: Some(view),
+            ..done_at(&mut tx, ctx, teller::id(key)?).await?
+        });
+    }
     if form.version.is_some() {
         let seen = request.as_ref().and_then(|request| request.version.clone());
         let seen = seen.ok_or_else(reason::describe_first)?;
@@ -146,8 +164,14 @@ pub async fn act(
         start: form.start,
         ..Asks::default()
     };
-    let (kept, mut wrong) = checked(&asks, &[], values);
-    let known: Vec<_> = asks.fields.iter().map(|field| field.key.clone()).collect();
+    let (mut kept, mut wrong) = checked(&asks, &[], values);
+    for lines in form.parameters.iter().filter(|one| is_lines(one)) {
+        let (given, more) = checked_lines(lines, values.get(&lines.key));
+        kept.insert(lines.key.clone(), given);
+        wrong.extend(more);
+    }
+    let known = form.parameters.iter().filter(|one| !one.read_only);
+    let known: Vec<_> = known.map(|one| one.key.clone()).collect();
     wrong.extend(
         values
             .keys()
@@ -159,12 +183,20 @@ pub async fn act(
     );
     if wrong.is_empty() {
         match building::build(&mut tx, &site, &deed.key, &kept).await {
-            Ok(Some(id)) => {
+            Ok(Some(Built::Wrong(more))) => wrong.extend(more),
+            Ok(Some(Built::Done { id, parts })) => {
                 if let Some(request) = request {
                     let object = VIEW.to_owned();
                     requests::note(&mut tx, request.id, &deeds::Done { object, id }).await?;
                 }
-                let done = done_at(&mut tx, ctx, id).await?;
+                let done = Done {
+                    parts: parts.map(|parts| DoneParts {
+                        added: parts.added,
+                        changed: parts.changed,
+                        kept: parts.kept,
+                    }),
+                    ..done_at(&mut tx, ctx, id).await?
+                };
                 tx.commit().await?;
                 return Ok(done);
             }
@@ -180,7 +212,7 @@ pub async fn act(
     }
     drop(tx);
     let action = describe(db, ctx, headers, chosen, values).await?;
-    Err(reason::wrong_values(Wrong::told(wrong), action))
+    Err(reason::wrong_values(wrongs_told(wrong), action))
 }
 
 async fn done_at(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Done> {
@@ -188,30 +220,89 @@ async fn done_at(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Done> {
         view: Some(VIEW.to_owned()),
         key: id,
         name: modules::name_of(tx, ctx, id).await?,
+        parts: None,
         archived_duplicates: Vec::new(),
     })
 }
 
 /// Those that can be given, to check them as the others.
 fn fields_of(form: &Form) -> Vec<Field> {
-    let asked = form.parameters.iter().filter(|one| !one.read_only);
-    let fields = asked.map(|one| {
-        let kind = match one.kind {
-            ParameterKind::Text | ParameterKind::LongText => fields::Kind::Text,
-            ParameterKind::Check | ParameterKind::YesNo => fields::Kind::Boolean,
-            ParameterKind::Choice => fields::Kind::Choice,
-        };
-        let choices = one.choices.iter().map(|choice| fields::Choice {
-            key: choice.value.clone(),
-            labels: choice.names.clone(),
-        });
-        Field {
-            required: one.required,
-            choices: choices.collect(),
-            ..Field::new(one.key.clone(), one.names.clone(), kind)
+    let asked = form.parameters.iter();
+    let asked = asked.filter(|one| !one.read_only && !is_lines(one));
+    asked.map(field_of).collect()
+}
+
+fn is_lines(one: &parameters::Parameter) -> bool {
+    one.kind == ParameterKind::Lines
+}
+
+/// What each line was given, with everything wrong in them. What is emptied stays there as
+/// null: it is not the same as what is left out.
+fn checked_lines(asked: &parameters::Parameter, given: Option<&Value>) -> (Value, Vec<Wrong>) {
+    let given = given.cloned().unwrap_or_default();
+    // Only that they are lines: what is in them is told all at once below.
+    let given = Map::from_iter([(asked.key.clone(), given)]);
+    let lines = match crm_services::check(&[field_of(asked)], &[], &given) {
+        Ok(mut kept) => kept.remove(&asked.key),
+        Err(error) => {
+            let field = error
+                .field()
+                .and_then(|field| field.strip_prefix("inputs."));
+            let field = field.unwrap_or(&asked.key).to_owned();
+            return (Value::Null, vec![Wrong { field, error }]);
         }
+    };
+    let lines = match lines {
+        Some(Value::Array(lines)) => lines,
+        _ => Vec::new(),
+    };
+    let fields: Vec<_> = asked.columns.iter().map(field_of).collect();
+    let known: Vec<_> = fields.iter().map(|field| field.key.clone()).collect();
+    let mut wrong = Vec::new();
+    let mut all = Vec::with_capacity(lines.len());
+    for (at, line) in lines.iter().enumerate() {
+        let mut kept = Map::new();
+        for (key, value) in line.as_object().into_iter().flatten() {
+            let at = format!("{}[{at}]", asked.key);
+            let Some(field) = fields.iter().find(|field| field.key == *key) else {
+                wrong.push(Wrong {
+                    field: format!("{at}.{key}"),
+                    error: reason::unknown_parameter(&known),
+                });
+                continue;
+            };
+            match check(field, &[], value.clone()) {
+                Ok(value) => {
+                    kept.insert(key.clone(), value);
+                }
+                Err(one) => wrong.push(Wrong {
+                    field: format!("{at}.{}", one.field),
+                    error: one.error,
+                }),
+            }
+        }
+        all.push(Value::Object(kept));
+    }
+    (Value::Array(all), wrong)
+}
+
+fn field_of(one: &parameters::Parameter) -> Field {
+    let kind = match one.kind {
+        ParameterKind::Text | ParameterKind::LongText => fields::Kind::Text,
+        ParameterKind::Check | ParameterKind::YesNo => fields::Kind::Boolean,
+        ParameterKind::Choice => fields::Kind::Choice,
+        ParameterKind::Lines => fields::Kind::Group,
+    };
+    let choices = one.choices.iter().map(|choice| fields::Choice {
+        key: choice.value.clone(),
+        labels: choice.names.clone(),
     });
-    fields.collect()
+    Field {
+        required: one.required,
+        choices: choices.collect(),
+        multiple: is_lines(one),
+        ..Field::new(one.key.clone(), one.names.clone(), kind)
+    }
 }
 
 fn told(words: &Words, deed: &Deed, form: &Form) -> Action {
@@ -252,13 +343,19 @@ fn parameter(
             ParameterKind::Text | ParameterKind::LongText => FieldType::Text,
             ParameterKind::Check | ParameterKind::YesNo => FieldType::Boolean,
             ParameterKind::Choice => FieldType::Choice,
+            ParameterKind::Lines => FieldType::Group,
         },
-        multiple: false,
+        multiple: is_lines(one),
         required: one.required,
         value,
         values: (one.kind == ParameterKind::Choice).then(|| choices.collect()),
         view: None,
-        fields: None,
+        fields: is_lines(one).then(|| {
+            let columns = one.columns.iter();
+            columns
+                .map(|column| parameter(words, column, None, Value::Null))
+                .collect()
+        }),
         group,
         help: help.map(str::to_owned),
         detail: one.detail.iter().map(|one| words.text(one)).collect(),

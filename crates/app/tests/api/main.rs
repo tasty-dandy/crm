@@ -58,6 +58,8 @@ mod module_widgets;
 mod modules;
 mod modules_batch;
 mod modules_building;
+mod modules_lists;
+mod modules_menus;
 mod modules_view;
 mod nightly;
 mod norms;

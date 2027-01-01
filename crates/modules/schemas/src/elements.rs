@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use chrono::{DateTime, Utc};
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::elements::{
     self, Detail, Element, IN_A_MODULE, Kind as Of, Row, Section, fixed_id,
@@ -10,13 +11,14 @@ use crm_kernel::elements::{
 use crm_kernel::structure::{Choice, FieldKind, LinkKind, TableKind, TableView, View};
 use crm_kernel::views::{Column, Kind, Line, Lines, Table as Told};
 use crm_kernel::{Error, Result, TenantTx, culture};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::business::EVENTS;
 use crate::duplicates::{self, DuplicateRule};
 use crate::linked::{self, LINKED, Linked};
-use crate::lists::{LISTS, VALUES};
+use crate::lists::{self, LISTS, VALUES};
 use crate::model::{Field, FieldType};
 use crate::norms::NORMS;
 use crate::own::{self, OBJECTS, Object};
@@ -103,6 +105,11 @@ fn id_in_program(table: &TableView) -> Uuid {
     fixed_id(kind_of(table).told().key, table.key)
 }
 
+/// A field of the program has no row.
+fn id_of_field(table: &TableView, field: &str) -> Uuid {
+    fixed_id(Of::Field.told().key, &format!("{}.{field}", table.key))
+}
+
 /// What the settings call it, such as the target of a link.
 fn name_of(table: &TableView) -> &'static str {
     table.target.unwrap_or(table.key)
@@ -111,6 +118,13 @@ fn name_of(table: &TableView) -> &'static str {
 const NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
 const KEY: Names = Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave");
 const TYPE: Names = Names::new("Type", "Type", "Tipo", "Typ", "Tipo");
+const TYPE_OF_FIELD: Names = Names::new(
+    "Type du champ",
+    "Type of the field",
+    "Tipo del campo",
+    "Typ des Feldes",
+    "Tipo del campo",
+);
 const TRANSLATIONS: Names = Names::new(
     "Traductions",
     "Translations",
@@ -267,8 +281,193 @@ pub async fn detail(
     Ok(match element.kind {
         Of::Object | Of::LinkedTable => Some(of_table(tx, known, element).await?),
         Of::List => Some(of_list(tx, element).await?),
+        Of::Value => Some(of_value(tx, element).await?),
+        Of::Field => inner_field(tx, known, element.id)
+            .await?
+            .map(|(_, _, values)| Detail {
+                columns: field_details(),
+                values,
+                ..Detail::default()
+            }),
         _ => None,
     })
+}
+
+/// A value of a list, or a field of a table, of the program or added, archived or not.
+pub async fn inner(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    id: Uuid,
+) -> Result<Option<Element>> {
+    if let Some(value) = value(tx, id).await? {
+        return Ok(Some(value));
+    }
+    let found = inner_field(tx, known, id).await?;
+    Ok(found.map(|(element, ..)| element))
+}
+
+async fn value(tx: &mut TenantTx, id: Uuid) -> Result<Option<Element>> {
+    #[derive(sqlx::FromRow)]
+    struct Found {
+        key: String,
+        #[sqlx(json)]
+        labels: Labels,
+        archived_at: Option<DateTime<Utc>>,
+        supplied: bool,
+        module: String,
+    }
+    let found: Option<Found> = sqlx::query_as(
+        "SELECT v.key, v.labels, l.module IS NOT NULL AS supplied,
+                coalesce(l.own_module, 'base') AS module,
+                coalesce(v.archived_at, schemas.archived_at('m_' || l.own_module || '.'))
+                    AS archived_at
+         FROM schemas.list_values v JOIN schemas.lists l ON l.key = v.list WHERE v.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(found.map(|found| Element {
+        id,
+        table: Some(VALUES),
+        kind: Of::Value,
+        key: Some(found.key),
+        labels: found.labels,
+        module: Some(found.module),
+        supplied: found.supplied,
+        archived_at: found.archived_at,
+    }))
+}
+
+/// The list that has it, and the value that contains it.
+async fn of_value(tx: &mut TenantTx, element: &Element) -> Result<Detail> {
+    let (list, parent): (String, Option<String>) = sqlx::query_as(
+        "SELECT v.list, p.key FROM schemas.list_values v
+         LEFT JOIN schemas.list_values p ON p.id = v.parent_id WHERE v.id = $1",
+    )
+    .bind(element.id)
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(Detail {
+        columns: vec![
+            Column::new("list", Of::List.names(), Kind::Text),
+            parent_column(),
+        ],
+        values: line(None, json!({ "list": list, "parent": parent })).values,
+        ..Detail::default()
+    })
+}
+
+fn parent_column() -> Column {
+    let names = Names::new(
+        "Fait partie de",
+        "Part of",
+        "Parte de",
+        "Teil von",
+        "Parte di",
+    );
+    Column::new("parent", names, Kind::Text)
+}
+
+/// Something of the data, with the key of its table in the structure.
+pub async fn table_of(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    element: &Element,
+) -> Result<Option<String>> {
+    match element.kind {
+        Of::List => Ok(element.key.clone()),
+        Of::Value => Ok(
+            sqlx::query_scalar("SELECT list FROM schemas.list_values WHERE id = $1")
+                .bind(element.id)
+                .fetch_optional(tx.conn())
+                .await?,
+        ),
+        Of::Field => {
+            let found = inner_field(tx, known, element.id).await?;
+            Ok(found.map(|(_, table, _)| table))
+        }
+        _ => {
+            let tables = Tables::read(tx, known, false).await?;
+            Ok(tables.of(element.id).map(|table| table.key.to_owned()))
+        }
+    }
+}
+
+/// The field, the key of its table, and what is told of it.
+async fn inner_field(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    id: Uuid,
+) -> Result<Option<(Element, String, Map<String, Value>)>> {
+    let tables = Tables::read(tx, known, true).await?;
+    let personal = Personal::read(tx).await?;
+    let properties = store::properties(tx).await?;
+    let fields = store::all_fields(tx).await?;
+    let archived: HashMap<Uuid, _> = fields.iter().map(|one| (one.id, one.archived_at)).collect();
+    for table in &tables.structure.tables {
+        let supplied = table
+            .fields
+            .iter()
+            .find(|one| id_of_field(table, one.key) == id);
+        let line = match supplied {
+            Some(field) => Some(native(&tables, &personal, table, field)),
+            None => {
+                let mut schemas = properties.schemas.iter();
+                let schema = schemas
+                    .find(|one| table.target.is_some() && one.target.as_deref() == table.target);
+                let mut added = Added::default();
+                if let Some(schema) = schema {
+                    added.read(&fields, &personal, schema.id, "", false);
+                }
+                let mut lines = added.active.into_iter().chain(added.archived);
+                lines.find(|line| line.id == Some(id))
+            }
+        };
+        let (Some(line), Some(within)) = (line, tables.ids.get(table.key)) else {
+            continue;
+        };
+        let Some(within) = all(tx).await?.into_iter().find(|one| one.id == *within) else {
+            continue;
+        };
+        let mut values = line.values;
+        values.insert("field_type".to_owned(), values["type"].clone());
+        values.insert("table".to_owned(), json!(name_of(table)));
+        let element = Element {
+            id,
+            table: supplied.is_none().then_some(FIELDS),
+            kind: Of::Field,
+            key: values["key"].as_str().map(str::to_owned),
+            labels: Labels::deserialize(&values["name"]).unwrap_or_default(),
+            module: within.module,
+            supplied: supplied.is_some(),
+            archived_at: archived.get(&id).copied().flatten().or(within.archived_at),
+        };
+        return Ok(Some((element, table.key.to_owned(), values)));
+    }
+    Ok(None)
+}
+
+/// What is not told of every element.
+fn field_details() -> Vec<Column> {
+    let mut columns = vec![Column::new(
+        "table",
+        Names::new("Table", "Table", "Tabla", "Tabelle", "Tabella"),
+        Kind::Text,
+    )];
+    columns.extend(
+        field_columns()
+            .into_iter()
+            .filter_map(|column| match column.key.as_str() {
+                "name" | "key" | "origin" | "names" => None,
+                "type" => Some(Column::new(
+                    "field_type",
+                    TYPE_OF_FIELD,
+                    Kind::Choice(&TYPES),
+                )),
+                _ => Some(column),
+            }),
+    );
+    columns
 }
 
 /// All the tables, and the element that each of them is.
@@ -518,7 +717,7 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
         columns,
         values: line(None, values).values,
         sections: vec![
-            section("fields", names, field_columns(), fields),
+            section("fields", names, field_columns(), fields).opening(),
             section(
                 "links",
                 Names::new(
@@ -533,7 +732,9 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
             )
             .opening(),
             rules_section(&rules),
-            section("archived_fields", archived, field_columns(), added.archived).on_request(),
+            section("archived_fields", archived, field_columns(), added.archived)
+                .opening()
+                .on_request(),
         ],
         rows,
     })
@@ -650,7 +851,7 @@ fn native(
     let to = to.map(name_of);
     let names: Labels = field.names.into();
     line(
-        None,
+        Some(id_of_field(table, field.key)),
         json!({
             "name": names, "key": field.key, "type": kind, "origin": "crm",
             "required": field.required, "several": false,
@@ -760,6 +961,7 @@ async fn of_list(tx: &mut TenantTx, element: &Element) -> Result<Detail> {
         .await?;
     #[derive(sqlx::FromRow)]
     struct Found {
+        id: Uuid,
         key: String,
         #[sqlx(json)]
         labels: Labels,
@@ -767,7 +969,7 @@ async fn of_list(tx: &mut TenantTx, element: &Element) -> Result<Detail> {
         archived: bool,
     }
     let found: Vec<Found> = sqlx::query_as(
-        "SELECT v.key, v.labels, p.key AS parent, v.archived_at IS NOT NULL AS archived
+        "SELECT v.id, v.key, v.labels, p.key AS parent, v.archived_at IS NOT NULL AS archived
              FROM schemas.list_values v LEFT JOIN schemas.list_values p ON p.id = v.parent_id
              WHERE v.list = $1 ORDER BY v.position, v.id",
     )
@@ -784,32 +986,17 @@ async fn of_list(tx: &mut TenantTx, element: &Element) -> Result<Detail> {
         } else {
             &mut active
         };
-        lines.push(line(None, values));
+        lines.push(line(Some(one.id), values));
     }
     let columns = || {
         vec![
             Column::new("name", NAME, Kind::Labels),
             Column::new("key", KEY, Kind::Text),
-            Column::new(
-                "parent",
-                Names::new(
-                    "Fait partie de",
-                    "Part of",
-                    "Parte de",
-                    "Teil von",
-                    "Parte di",
-                ),
-                Kind::Text,
-            ),
+            parent_column(),
             Column::new("names", TRANSLATIONS, Kind::Raw),
         ]
     };
-    let rows: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT row_id FROM schemas.list_values_history WHERE data ->> 'list' = $1",
-    )
-    .bind(key)
-    .fetch_all(tx.conn())
-    .await?;
+    let rows = lists::rows_of(tx, key).await?;
     let names = Names::new("Valeurs", "Values", "Valores", "Werte", "Valori");
     let gone = Names::new(
         "Valeurs archivées",
@@ -832,8 +1019,10 @@ async fn of_list(tx: &mut TenantTx, element: &Element) -> Result<Detail> {
         )],
         values: line(None, json!({ "tree": tree })).values,
         sections: vec![
-            section("values", names, columns(), active),
-            section("archived_values", gone, columns(), archived).on_request(),
+            section("values", names, columns(), active).opening(),
+            section("archived_values", gone, columns(), archived)
+                .opening()
+                .on_request(),
         ],
         rows: rows.into_iter().map(|id| (VALUES, id)).collect(),
     })

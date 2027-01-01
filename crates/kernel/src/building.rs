@@ -5,10 +5,11 @@
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::culture::Labels;
 use crate::deeds::Deed;
 use crate::elements::Element;
 use crate::parameters::{Parameter, ParameterGroup};
-use crate::{Result, TenantTx};
+use crate::{Error, Result, TenantTx};
 
 /// What something is done to.
 #[derive(Debug)]
@@ -30,6 +31,8 @@ pub struct Form {
     /// What each parameter has until the program says something else, by key. One that is not
     /// there is empty.
     pub start: Map<String, Value>,
+    /// Nothing is done: it leads to the records of this type.
+    pub records: Option<String>,
     /// What was told is only true for this version of what it changes.
     pub version: Option<String>,
 }
@@ -58,18 +61,64 @@ pub async fn form(
     Ok(Form::default())
 }
 
-/// Does it, and returns the id of what was made or changed. `values`: one for each parameter
+/// What the screen asks before, or what refuses it. To call in a transaction that is then
+/// undone: it may have been tried.
+pub async fn confirmation(tx: &mut TenantTx, site: &Site, key: &str) -> Result<Option<Labels>> {
+    for module in tx.settings().modules() {
+        if let Some(asked) = module.build_confirmation(tx, site, key).await? {
+            return Ok(Some(asked));
+        }
+    }
+    Ok(None)
+}
+
+/// Does it, and returns the id of what was made, changed or taken away. `values`: one for each parameter
 /// that can be given, of its kind. Whoever calls this undoes the transaction if it fails.
 pub async fn build(
     tx: &mut TenantTx,
     site: &Site,
     key: &str,
     values: &Map<String, Value>,
-) -> Result<Option<Uuid>> {
+) -> Result<Option<Built>> {
     for module in tx.settings().modules() {
-        if let Some(id) = module.build(tx, site, key, values).await? {
-            return Ok(Some(id));
+        if let Some(built) = module.build(tx, site, key, values).await? {
+            return Ok(Some(built));
         }
     }
     Ok(None)
+}
+
+/// What came of one of them.
+#[derive(Debug)]
+pub enum Built {
+    Done {
+        /// What was made or changed.
+        id: Uuid,
+        /// What became of what is inside it, when lines were given.
+        parts: Option<Parts>,
+    },
+    /// Everything that is refused. Whoever calls undoes the transaction.
+    Wrong(Vec<Wrong>),
+}
+
+impl From<Uuid> for Built {
+    fn from(id: Uuid) -> Self {
+        Self::Done { id, parts: None }
+    }
+}
+
+/// By key.
+#[derive(Debug, Default)]
+pub struct Parts {
+    pub added: Vec<String>,
+    pub changed: Vec<String>,
+    /// Given as they are, or not given.
+    pub kept: Vec<String>,
+}
+
+/// A value that is refused.
+#[derive(Debug)]
+pub struct Wrong {
+    pub field: String,
+    pub error: Error,
 }

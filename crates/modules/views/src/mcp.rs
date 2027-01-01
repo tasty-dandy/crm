@@ -46,7 +46,12 @@ For who can make modules, the view `modules` has what the CRM is built from: a m
 objects, pages, workflows and others, and each of them is opened with the same view. Read it \
 before you change any of them. They only change in a test copy, once `change_settings` was \
 called: `describe_view` tells where this stands in `batch`. `add_module` makes a module, and \
-each one opened tells what changes it: give only what changes, the rest stays as it is. Only a person ends these changes or \
+each one opened tells what changes it: give only what changes, the rest stays as it is. \
+Its actions are its menu on the screen. `see_records` gives the `view` that has its records, even if that one is not in the \
+menu. A list of values is made with its values at once. To change it, give back its lines \
+in the order wanted: each is known by its `key`, and one that is left out is kept. Taking one out is an action of its own. \
+One that is refused as `value_exists` with `withdrawn` only has to be put back: open this key. \
+`delete` tells what goes with it in `confirmation` before you do it. Only a person ends these changes or \
 gives them up, on the screen: tell them when your work is ready.
 
 `name` and `key` are what calls take. `label` and `text` are what people read: use these \

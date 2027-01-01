@@ -30,6 +30,7 @@ mod layouts;
 mod linked;
 mod linked_routes;
 mod links;
+mod list_building;
 mod lists;
 mod menus;
 mod model;
@@ -57,7 +58,8 @@ mod wholes;
 mod wholes_routes;
 
 use axum::Router;
-use crm_kernel::building::{Form, Site};
+use crm_kernel::building::{Built, Form, Site};
+use crm_kernel::culture::Labels;
 use crm_kernel::deeds::Deed;
 use crm_kernel::duplicates::Duplicates;
 use crm_kernel::elements::{Detail, Element};
@@ -437,12 +439,20 @@ impl Module for Schemas {
         Box::pin(elements::detail(tx, self.tables, element))
     }
 
+    fn inner_element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Element>>> {
+        Box::pin(elements::inner(tx, self.tables, id))
+    }
+
     fn build_deeds<'a>(
         &'a self,
         tx: &'a mut TenantTx,
         site: &'a Site,
     ) -> BoxFuture<'a, Result<Vec<Deed>>> {
-        Box::pin(building::deeds(tx, site))
+        Box::pin(building::deeds(tx, self.tables, site))
     }
 
     fn build_form<'a>(
@@ -452,7 +462,16 @@ impl Module for Schemas {
         key: &'a str,
         given: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Form>>> {
-        Box::pin(building::form(tx, site, key, given))
+        Box::pin(building::form(tx, self.tables, site, key, given))
+    }
+
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Labels>>> {
+        Box::pin(building::confirmation(tx, self.tables, site, key))
     }
 
     fn build<'a>(
@@ -461,8 +480,8 @@ impl Module for Schemas {
         site: &'a Site,
         key: &'a str,
         values: &'a Values,
-    ) -> BoxFuture<'a, Result<Option<Uuid>>> {
-        Box::pin(building::build(tx, site, key, values))
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
+        Box::pin(building::build(tx, self.tables, site, key, values))
     }
 
     fn routes(&self) -> Router<Db> {

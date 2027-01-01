@@ -26,7 +26,8 @@ pub struct ViewSummary {
     pub label: String,
     /// The entry of the menu that it is under, as people read it.
     pub group: Option<String>,
-    /// Rank in the menu, from 1.
+    /// Rank in the menu, from 1. 0 for the records of an object that is not there, which the
+    /// view `modules` leads to.
     pub position: usize,
 }
 
@@ -151,10 +152,22 @@ pub struct Done {
     /// Technical name of what was made or changed in the view `modules`. It never changes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// What became of what it contains, by technical name, when this was given too. Not there
+    /// when the same `request` is given again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<DoneParts>,
     /// It was just added, and these archived records have the same values, for a duplicate
     /// rule. The last one archived comes first. Not there if there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub archived_duplicates: Vec<ArchivedDuplicate>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DoneParts {
+    pub added: Vec<String>,
+    pub changed: Vec<String>,
+    /// Given as they were, or left out: nothing is ever taken away for not being given.
+    pub kept: Vec<String>,
 }
 
 /// An archived record that could have been restored instead.
