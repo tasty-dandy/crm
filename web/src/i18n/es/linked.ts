@@ -69,7 +69,6 @@ const linked: typeof fr = {
   /** `records`: « 10 tickets ». `one`: there is only one. */
   leaving: (records, name, one) =>
     `${records} ya no ${one ? "tendrá" : "tendrán"} «${name}». Lo que ya está rellenado se conserva.`,
-  bySpecialization: (name) => `Especialización «${name}»`,
   noModuleForIt: (block) =>
     `La especialización debe guardarse en uno de sus módulos, y ninguno ha marcado «${block}» en «Necesita».`,
   noSuppliedField: "Ninguno: usted los añade",

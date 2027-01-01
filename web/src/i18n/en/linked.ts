@@ -69,7 +69,6 @@ const linked: typeof fr = {
   /** `records`: « 10 tickets ». `one`: there is only one. */
   leaving: (records, name) =>
     `${records} will no longer have “${name}”. What is already filled in is kept.`,
-  bySpecialization: (name) => `Specialization “${name}”`,
   noModuleForIt: (block) =>
     `The specialization must be kept in one of your modules, and none has ticked “${block}” in “Needs”.`,
   noSuppliedField: "None: you add them",

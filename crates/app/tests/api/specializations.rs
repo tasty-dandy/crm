@@ -212,7 +212,7 @@ async fn a_record_being_typed_tells_what_it_would_have(pool: PgPool) {
             .await;
         assert_eq!(answer, (axum::http::StatusCode::OK, expected), "{typed}");
     }
-    assert_eq!(told(&get(&recette, &of(&made)).await).0, false);
+    assert!(!told(&get(&recette, &of(&made)).await).0);
 }
 
 #[sqlx::test(migrations = false)]
