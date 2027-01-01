@@ -192,7 +192,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Añada el valor en un entorno de prueba y aplíquelo después en producción.",
   changeInCopy:
     "Los ajustes de producción están bloqueados. Cambie la lista en un entorno de prueba y aplíquela después en producción.",
-  renameListHelp: "Las fichas no cambian.",
   listNameTaken: (name) => `«${name}» ya existe: elija otro nombre.`,
   listStays: (fields) =>
     fields === 1

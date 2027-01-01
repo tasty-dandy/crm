@@ -192,7 +192,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Add the value in a test environment, then apply it in production.",
   changeInCopy:
     "The settings of the production are locked. Change the list in a test environment, then apply it in production.",
-  renameListHelp: "The records do not change.",
   listNameTaken: (name) => `“${name}” already exists: choose another name.`,
   listStays: (fields) =>
     fields === 1

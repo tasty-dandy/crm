@@ -34,6 +34,7 @@ export function propertyOf(one: Parameter, locked = false): Property {
     const choices = one.choices.map(({ value, names }) => ({ value, label: named(names) }));
     return { ...entered, type: "choice", choices };
   }
+  if (one.kind === "yes_no") return { ...entered, type: "boolean" };
   return { ...entered, type: "text", ...(one.kind === "long_text" && { multiline: true }) };
 }
 
