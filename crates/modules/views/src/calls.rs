@@ -140,7 +140,13 @@ impl Chosen<'_> {
         let known: Vec<_> = deeds.iter().map(|deed| deed.key.clone()).collect();
         let mut deeds = deeds.into_iter();
         let deed = deeds.find(|deed| deed.key == self.action);
-        deed.ok_or_else(|| reason::unknown_action(self.action, &known))
+        match deed {
+            Some(deed) => Ok(deed),
+            None => {
+                let gone = crm_kernel::deeds::gone(tx, place, self.action).await?;
+                Err(gone.unwrap_or_else(|| reason::unknown_action(self.action, &known)))
+            }
+        }
     }
 }
 
@@ -179,7 +185,7 @@ pub async fn act(
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let view = menu::find(views, chosen.view)?;
     let object = view.record.object.name;
-    if let Some(request) = request {
+    if let Some(request) = &request {
         let asked = json!([object, chosen.key, chosen.action, values]);
         if let Some(done) = requests::already_done(&mut tx, ctx, request.id, &asked).await? {
             return Ok(told(&view, &teller, done));
@@ -195,7 +201,7 @@ pub async fn act(
     }
     let asks = deeds::asks(&mut tx, ctx, program.tables, &place, &deed.key, &values).await?;
     if asks.version.is_some() {
-        let seen = request.and_then(|request| request.version);
+        let seen = request.as_ref().and_then(|request| request.version.clone());
         let seen = seen.ok_or_else(reason::describe_first)?;
         if asks.version != Some(seen) {
             let now = telling::action(&mut tx, &mut teller, &place, &deed, &asks).await?;

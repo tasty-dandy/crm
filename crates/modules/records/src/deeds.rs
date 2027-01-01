@@ -33,7 +33,7 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
 /// What people changed is lost: it has to be what was told.
 pub fn asks(place: &Place, key: &str) -> Option<Asks> {
     (key == TAKE_BACK).then(|| Asks {
-        version: place.on.map(|one| one.version),
+        version: place.on.map(|one| one.version.to_string()),
         ..Asks::default()
     })
 }

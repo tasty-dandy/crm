@@ -111,7 +111,6 @@ const workflows: Texts["workflows"] = {
       `The total of “${field}” must be ${is} ${value}. It is not shown: you do not see all these records.`,
     hidden: (count) => `${plural(count, "record", "records")} that you do not see.`,
     others: (count) => `And ${plural(count, "other record", "other records")}.`,
-    add: (object) => `Add a record “${object}”`,
     adding: "Once created, this record will count among those of the workflow, and you will go back there.",
     madeNotAdded: "The record is created, but it is not in the workflow yet. Submit again: it will not be created twice.",
   },
@@ -334,8 +333,6 @@ const workflows: Texts["workflows"] = {
   /** Going on without the condition. */
   force: {
     short: "Force",
-    button: (button) => `Force “${button}”`,
-    way: (step) => `Force the move to “${step}”`,
     sure: (what) => `${what}?`,
     unmet: "Condition not met",
     reason: "Reason",
@@ -345,13 +342,11 @@ const workflows: Texts["workflows"] = {
     total: (field, is, value) => `The total of “${field}” is not ${is} ${value}.`,
     first: (step) => `Another case comes first: the record would go to “${step}”.`,
     arrival: "Step to go to",
-    some: "Force the move",
     notTaken: "Why the record does not go there",
   },
   /** Following the version of today. */
   move: {
     anyTitle: "Move to the new version",
-    open: (version) => `Move to version ${version}`,
     title: (name, version) => `Move ${name} to version ${version}`,
     current: "Current step",
     onVersion: (step, version) => `${step} (version ${version})`,

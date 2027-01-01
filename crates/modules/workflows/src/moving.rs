@@ -64,17 +64,17 @@ pub struct Choices {
     /// Name of the record.
     name: String,
     /// To give back.
-    version: i32,
-    steps: Vec<Arrival>,
+    pub version: i32,
+    pub steps: Vec<Arrival>,
     /// Key of the step that is the same as the one where it is, if there is one.
-    proposed: Option<String>,
+    pub proposed: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "WorkflowArrival")]
-struct Arrival {
-    key: String,
-    labels: Labels,
+pub struct Arrival {
+    pub key: String,
+    pub labels: Labels,
     /// Nothing leads out of it: the record finishes the workflow there.
     is_end: bool,
     /// The records of the workflow are ready already: it leaves this step by itself, a
@@ -121,13 +121,13 @@ pub async fn choices(tx: &mut TenantTx, id: Uuid) -> Result<Choices> {
 pub struct Move {
     /// Where the record is: nothing happens if it left this step, or if someone else moved
     /// it.
-    step: String,
-    entered_at: DateTime<Utc>,
+    pub step: String,
+    pub entered_at: DateTime<Utc>,
     /// The version that was shown, and the step chosen there.
-    version: i32,
-    to: String,
+    pub version: i32,
+    pub to: String,
     #[serde(default)]
-    reason: String,
+    pub reason: String,
 }
 
 pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<()> {

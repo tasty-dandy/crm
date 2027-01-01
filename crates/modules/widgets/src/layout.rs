@@ -21,7 +21,7 @@ use crate::model::{
 };
 use crate::objects::{LAYOUT_CHANGED, LAYOUT_RESET, PAGE, SCREEN_LAYOUT};
 use crate::store::PROPERTY;
-use crate::{Reason, WIDGET, pages, store};
+use crate::{Reason, WIDGET, does, pages, store};
 
 #[derive(sqlx::FromRow)]
 pub struct Saved {
@@ -144,13 +144,23 @@ pub async fn get(tx: &mut TenantTx, screen: &ScreenType) -> Result<Layout> {
     })
 }
 
-/// The same, with when it was arranged last.
-pub async fn view(tx: &mut TenantTx, layout: Layout) -> Result<LayoutView> {
+/// The same, with when it was arranged last, and what can be done with it.
+pub async fn view(tx: &mut TenantTx, screen: &ScreenType, layout: Layout) -> Result<LayoutView> {
     let changed = match layout.id {
         Some(id) => store::last_change(tx, id).await?,
         None => None,
     };
-    Ok(LayoutView { layout, changed })
+    let (customize, reset) = match screen.page {
+        // It is saved whole, with who sees it.
+        Some(_) => (None, None),
+        None => does::of_layout(tx, &layout).await?,
+    };
+    Ok(LayoutView {
+        layout,
+        changed,
+        customize,
+        reset,
+    })
 }
 
 /// The screen as it comes: what the modules supply, in a wide column and a narrow

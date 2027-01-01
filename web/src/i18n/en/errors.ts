@@ -485,6 +485,7 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? `The module with the key “${by}” does not say that it needs the base module: tick it in its “Needs”, or choose another form.`
       : `This form belongs to the module with the key “${module}”: tick it in “Needs” of the module with the key “${by}”, or choose another form.`,
+  layout_format: ({ detail }) => `This part of the page is not written properly: ${detail}`,
   layout_changed: ({ by }) => `${by ?? "Someone"} changed this page in the meantime. Reload it.`,
   widget_changed: ({ by }) => `${by ?? "Someone"} changed a widget of this page in the meantime. Reload it.`,
 
@@ -601,7 +602,10 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? "This module has not ticked the base module in “Needs”."
       : `This module has not ticked the one whose key is “${module}” in “Needs”.`,
-  step_changed: "The record has changed step in the meantime. This is where it is now.",
+  step_changed: ({ step }) =>
+    step
+      ? `The record has changed step in the meantime. It is now at the step “${named(step)}”.`
+      : "The record has changed step in the meantime. This is where it is now.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No case is met: the record stays at its step.",
   record_not_counted: "This workflow waits for no record of this object.",

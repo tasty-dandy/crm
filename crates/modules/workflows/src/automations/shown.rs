@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
+use crm_kernel::deeds::{self, Deed, ScreenAction};
 use crm_kernel::events::{self, Origin};
 use crm_kernel::{Permission, Result, TenantTx};
 use serde::Serialize;
@@ -13,6 +14,7 @@ use uuid::Uuid;
 
 use super::running::Launched;
 use crate::acting::Made;
+use crate::does;
 use crate::following::{ADVANCING, By, seen};
 use crate::sending::EventSent;
 
@@ -29,8 +31,6 @@ pub struct Runs {
     runs: Vec<Run>,
     /// There are others, that are over.
     more: bool,
-    /// Whether the person can stop those in progress.
-    can_stop: bool,
 }
 
 #[derive(Debug, sqlx::FromRow, Serialize, TS)]
@@ -50,6 +50,10 @@ struct Run {
     /// None as long as it is in progress.
     #[ts(type = "\"done\" | \"failed\" | \"stopped\" | null")]
     outcome: Option<String>,
+    /// To stop it. None for whoever cannot, or once it is over.
+    #[sqlx(skip)]
+    #[ts(as = "Option<ScreenAction>")]
+    stop: Option<Deed>,
     /// As an error tells it. None if it is done, or if someone stopped it.
     reason: Option<Value>,
     #[sqlx(skip)]
@@ -92,7 +96,9 @@ struct Passage {
 
 /// `ended`: how many of those that are over, the first ones if it is 0.
 pub async fn of_record(tx: &mut TenantTx, object: &str, record: Uuid, ended: u32) -> Result<Runs> {
-    seen(tx, object, record).await?;
+    let (_, _, archived) = seen(tx, object, record).await?;
+    let pause = deeds::pause(tx).await?;
+    let stops = !archived && tx.allows(Permission::Admin);
     // Before reading them: what is handled meanwhile is not missed.
     let waiting = events::is_waiting(tx, ADVANCING, record).await?;
     let ended = i64::from(if ended == 0 { FIRST } else { ended.min(MOST) });
@@ -132,6 +138,9 @@ pub async fn of_record(tx: &mut TenantTx, object: &str, record: Uuid, ended: u32
         .map(|origin| (origin.object, origin))
         .collect();
     for run in &mut runs {
+        if stops && run.ended_at.is_none() {
+            run.stop = Some(does::stop(run.id, &run.labels, pause.as_ref()));
+        }
         run.passages = by_run.remove(&run.id).unwrap_or_default();
         run.origin = origins.remove(&run.id);
     }
@@ -139,6 +148,5 @@ pub async fn of_record(tx: &mut TenantTx, object: &str, record: Uuid, ended: u32
         waiting,
         runs,
         more,
-        can_stop: tx.allows(Permission::Admin),
     })
 }

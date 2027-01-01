@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { AutomationPassage } from "../../../api/types/AutomationPassage.ts";
 import type { AutomationRun } from "../../../api/types/AutomationRun.ts";
 import type { AutomationRuns } from "../../../api/types/AutomationRuns.ts";
+import type { ScreenAction } from "../../../api/types/ScreenAction.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { capital } from "../../../i18n/words.ts";
@@ -30,7 +31,7 @@ export function RecordRuns({
 }) {
   const texts = t.automations.runs;
   const title = useId();
-  const [stopped, setStopped] = useState<AutomationRun | null>(null);
+  const [stopped, setStopped] = useState<{ run: AutomationRun; stop: ScreenAction } | null>(null);
   const stop = useStop(kind, () => setStopped(null));
   return (
     <section className="card stack" aria-labelledby={title}>
@@ -40,7 +41,7 @@ export function RecordRuns({
           key={run.id}
           run={run}
           open={isOpen(run, rank)}
-          onStop={canStop && shown.can_stop && !run.outcome ? () => setStopped(run) : null}
+          onStop={canStop ? (stop) => setStopped({ run, stop }) : null}
         />
       ))}
       {shown.more && (
@@ -52,7 +53,7 @@ export function RecordRuns({
       )}
       {stopped && (
         <Dialog
-          title={texts.stopThis(named(stopped.labels))}
+          title={texts.stopThis(named(stopped.run.labels))}
           onClose={() => {
             setStopped(null);
             stop.reset();
@@ -61,7 +62,12 @@ export function RecordRuns({
           <p>{texts.stopHelp}</p>
           <ErrorNote error={stop.error} />
           <div className="row">
-            <Button primary writes busy={stop.isPending} onClick={() => stop.mutate(stopped.id)}>
+            <Button
+              primary
+              writes
+              busy={stop.isPending}
+              onClick={() => stop.mutate({ stop: stopped.stop, run: stopped.run.id })}
+            >
               {texts.stop}
             </Button>
             <Button
@@ -79,11 +85,19 @@ export function RecordRuns({
   );
 }
 
-function Run({ run, open, onStop }: { run: AutomationRun; open: boolean; onStop: (() => void) | null }) {
+function Run({
+  run,
+  open,
+  onStop,
+}: {
+  run: AutomationRun;
+  open: boolean;
+  onStop: ((stop: ScreenAction) => void) | null;
+}) {
   const texts = t.automations.runs;
   const name = named(run.labels);
   const why = endText(run);
-  const { origin } = run;
+  const { origin, stop } = run;
   /** From then on only whoever reads it closes it, even if it ends meanwhile. */
   const [seen, setSeen] = useState(open);
   return (
@@ -117,9 +131,9 @@ function Run({ run, open, onStop }: { run: AutomationRun; open: boolean; onStop:
           </li>
         )}
       </ol>
-      {onStop && (
+      {onStop && stop && (
         <div>
-          <Button writes aria-label={texts.stopThis(name)} onClick={onStop}>
+          <Button writes aria-label={named(stop.names)} onClick={() => onStop(stop)}>
             {texts.stop}
           </Button>
         </div>

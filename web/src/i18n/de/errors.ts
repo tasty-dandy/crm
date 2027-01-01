@@ -488,6 +488,7 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? `Das Modul mit dem Schlüssel „${by}“ benötigt laut Angabe das Basismodul nicht: Kreuzen Sie es dort unter „Benötigt“ an oder wählen Sie eine andere Form.`
       : `Diese Form gehört zum Modul mit dem Schlüssel „${module}“: Kreuzen Sie es unter „Benötigt“ beim Modul mit dem Schlüssel „${by}“ an oder wählen Sie eine andere Form.`,
+  layout_format: ({ detail }) => `Dieser Teil der Seite ist falsch geschrieben: ${detail}`,
   layout_changed: ({ by }) => `${by ?? "Jemand"} hat diese Seite inzwischen geändert. Laden Sie sie neu.`,
   widget_changed: ({ by }) => `${by ?? "Jemand"} hat inzwischen ein Widget dieser Seite geändert. Laden Sie sie neu.`,
 
@@ -604,7 +605,10 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? "Dieses Modul hat das Basismodul unter „Benötigt“ nicht angekreuzt."
       : `Dieses Modul hat das Modul mit dem Schlüssel „${module}“ unter „Benötigt“ nicht angekreuzt.`,
-  step_changed: "Der Eintrag hat inzwischen den Schritt gewechselt. Hier sehen Sie, wo er steht.",
+  step_changed: ({ step }) =>
+    step
+      ? `Der Eintrag hat inzwischen den Schritt gewechselt. Er steht jetzt beim Schritt „${named(step)}“.`
+      : "Der Eintrag hat inzwischen den Schritt gewechselt. Hier sehen Sie, wo er steht.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Kein Fall ist erfüllt: Der Eintrag bleibt bei seinem Schritt.",
   record_not_counted: "Dieser Workflow wartet auf keinen Eintrag dieses Objekts.",

@@ -488,6 +488,7 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? `Le module de clé « ${by} » n'a pas dit qu'il a besoin du module de base : cochez-le dans son « A besoin de », ou choisissez une autre forme.`
       : `Cette forme est au module de clé « ${module} » : cochez-le dans « A besoin de » du module de clé « ${by} », ou choisissez une autre forme.`,
+  layout_format: ({ detail }) => `Cette partie de la fiche est mal écrite : ${detail}`,
   layout_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé cette page entre-temps. Rechargez-la.`,
   widget_changed: ({ by }) => `${by ?? "Quelqu'un"} a changé un widget de cette page entre-temps. Rechargez-la.`,
 
@@ -604,7 +605,10 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? "Ce module n'a pas coché le module de base dans « A besoin de »."
       : `Ce module n'a pas coché celui de clé « ${module} » dans « A besoin de ».`,
-  step_changed: "La fiche a changé d'étape entre-temps. Voici où elle en est.",
+  step_changed: ({ step }) =>
+    step
+      ? `La fiche a changé d'étape entre-temps. Elle est maintenant à l'étape « ${named(step)} ».`
+      : "La fiche a changé d'étape entre-temps. Voici où elle en est.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Aucun cas n'est rempli : la fiche reste à son étape.",
   record_not_counted: "Ce workflow n'attend aucune fiche de cet objet.",

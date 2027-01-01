@@ -1,6 +1,7 @@
 /** A widget that only sends an event from the record that is shown. */
 import { useId, useRef, useState } from "react";
 import type { WidgetButtonView } from "../../api/types/WidgetButtonView.ts";
+import type { WidgetPress } from "../../api/types/WidgetPress.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Button, ErrorNote } from "../../ui/controls.tsx";
@@ -58,7 +59,7 @@ export function WidgetButton({
   view: WidgetButtonView;
   shown: Shown;
 }) {
-  const { met, otherwise, confirm, question, asks } = view;
+  const { action, met, otherwise, confirm, question, asks } = view;
   const [asking, setAsking] = useState(false);
   const [done, setDone] = useState(false);
   // The same one until the server says that it is done: whatever is sent twice is done once.
@@ -68,9 +69,9 @@ export function WidgetButton({
     setAsking(false);
     setDone(true);
   });
-  const go = (values: Parameters<typeof press.mutate>[0]["values"]) => {
+  const go = (values: WidgetPress["values"]) => {
     id.current ??= newPress();
-    press.mutate({ id: id.current, values });
+    press.mutate({ action, press: { id: id.current, values } });
   };
   const close = () => {
     setAsking(false);

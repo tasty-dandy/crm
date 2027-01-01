@@ -111,7 +111,6 @@ const workflows: Texts["workflows"] = {
       `El total de «${field}» debe ser ${is} ${value}. No se muestra: usted no ve todas estas fichas.`,
     hidden: (count) => `${plural(count, "ficha", "fichas")} que usted no ve.`,
     others: (count) => `Y ${plural(count, "otra ficha", "otras fichas")}.`,
-    add: (object) => `Añadir una ficha «${object}»`,
     adding: "Una vez creada, esta ficha contará entre las del workflow y usted volverá allí.",
     madeNotAdded: "La ficha está creada, pero todavía no está en el workflow. Valide de nuevo: no se creará dos veces.",
   },
@@ -334,8 +333,6 @@ const workflows: Texts["workflows"] = {
   /** Going on without the condition. */
   force: {
     short: "Forzar",
-    button: (button) => `Forzar «${button}»`,
-    way: (step) => `Forzar el paso a «${step}»`,
     sure: (what) => `¿${what}?`,
     unmet: "Condición no cumplida",
     reason: "Motivo",
@@ -345,13 +342,11 @@ const workflows: Texts["workflows"] = {
     total: (field, is, value) => `El total de «${field}» no es ${is} ${value}.`,
     first: (step) => `Otro caso pasa antes: la ficha iría a «${step}».`,
     arrival: "Etapa de llegada",
-    some: "Forzar el paso",
     notTaken: "Por qué la ficha no va allí",
   },
   /** Following the version of today. */
   move: {
     anyTitle: "Pasar a la nueva versión",
-    open: (version) => `Pasar a la versión ${version}`,
     title: (name, version) => `Pasar ${name} a la versión ${version}`,
     current: "Etapa actual",
     onVersion: (step, version) => `${step} (versión ${version})`,

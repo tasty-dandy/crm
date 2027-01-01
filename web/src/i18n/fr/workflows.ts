@@ -118,7 +118,6 @@ export default {
       `Le total de « ${field} » doit être ${is} ${value}. Il n'est pas affiché : vous ne voyez pas toutes ces fiches.`,
     hidden: (count: number) => `${plural(count, "fiche", "fiches")} que vous ne voyez pas.`,
     others: (count: number) => `Et ${plural(count, "autre fiche", "autres fiches")}.`,
-    add: (object: string) => `Ajouter une fiche « ${object} »`,
     adding: "Une fois créée, cette fiche comptera parmi celles du workflow, et vous y reviendrez.",
     madeNotAdded: "La fiche est créée, mais elle n'est pas encore dans le workflow. Validez de nouveau : elle ne sera pas créée deux fois.",
   },
@@ -349,8 +348,6 @@ export default {
   /** Going on without the condition. */
   force: {
     short: "Forcer",
-    button: (button: string) => `Forcer « ${button} »`,
-    way: (step: string) => `Forcer le passage vers « ${step} »`,
     sure: (what: string) => `${what} ?`,
     unmet: "Condition non remplie",
     reason: "Raison",
@@ -360,13 +357,11 @@ export default {
     total: (field: string, is: string, value: string) => `Le total de « ${field} » n'est pas ${is} ${value}.`,
     first: (step: string) => `Un autre cas passe avant : la fiche irait à « ${step} ».`,
     arrival: "Étape d'arrivée",
-    some: "Forcer le passage",
     notTaken: "Pourquoi la fiche n'y va pas",
   },
   /** Following the version of today. */
   move: {
     anyTitle: "Déplacer vers la nouvelle version",
-    open: (version: number) => `Déplacer vers la version ${version}`,
     title: (name: string, version: number) => `Déplacer ${name} vers la version ${version}`,
     current: "Étape actuelle",
     onVersion: (step: string, version: number) => `${step} (version ${version})`,

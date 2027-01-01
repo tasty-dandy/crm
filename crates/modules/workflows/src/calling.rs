@@ -16,10 +16,11 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
+use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::events::{self, CalledOut};
 use crm_kernel::people::Person;
 use crm_kernel::services::{Caller, ServiceFailure};
-use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
+use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx};
 use crm_services::{Answer, Call, Given, Inputs};
 use serde::Serialize;
 use serde_json::Value;
@@ -29,6 +30,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::acting::Going;
+use crate::does;
 use crate::model::{Moment, Step};
 use crate::objects::{CALL_DONE, CALL_FAILED};
 
@@ -294,7 +296,12 @@ pub fn is_crowded(error: &Error) -> bool {
 #[derive(Debug, sqlx::FromRow, Serialize, TS)]
 #[ts(export, rename = "WorkflowCall")]
 pub struct CallView {
-    id: Uuid,
+    pub id: Uuid,
+    /// To call again. None for whoever cannot change the record, or if it goes on by itself
+    /// in a moment.
+    #[sqlx(skip)]
+    #[ts(as = "Option<ScreenAction>")]
+    pub again: Option<Deed>,
     /// Name of the workflow.
     #[sqlx(json)]
     labels: Labels,
@@ -313,6 +320,14 @@ pub struct CallView {
     next_attempt_at: Option<DateTime<Utc>>,
     /// It is being made, or will be in a moment.
     soon: bool,
+}
+
+impl CallView {
+    pub fn offer_again(&mut self, pause: Option<&Common>) {
+        if self.failed_at.is_some() && !self.soon {
+            self.again = Some(does::call_again(self.id, &self.service, pause));
+        }
+    }
 }
 
 /// Those of a record, the first asked first.

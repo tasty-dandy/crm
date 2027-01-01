@@ -86,7 +86,7 @@ pub async fn asks(
             let (fields, _) = record_fields(tx, &place.record).await?;
             return Ok(Asks {
                 start: current(tx, &place.record, one.id).await?,
-                version: Some(one.version),
+                version: Some(one.version.to_string()),
                 fields,
                 ..Asks::default()
             });
@@ -170,6 +170,7 @@ async fn current(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<Giv
 
 /// Nobody else changes this record until the end of the transaction.
 pub async fn hold(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<()> {
+    deeds::hold(tx, id).await?;
     sqlx::query(AssertSqlSafe(format!(
         "SELECT 1 FROM {} WHERE id = $1 FOR UPDATE",
         record.object.table

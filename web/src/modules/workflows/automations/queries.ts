@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Automation } from "../../../api/types/Automation.ts";
+import type { ScreenAction } from "../../../api/types/ScreenAction.ts";
 import type { ServiceOffer } from "../../../api/types/ServiceOffer.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import type { RecordKind } from "../../records/kind.ts";
@@ -34,10 +35,11 @@ export function useItsOffers(module: string) {
 
 /** Has an automation in progress on a record go no further. */
 export function useStop(kind: RecordKind<string>, onDone: () => void) {
-  const { api } = useTenant();
+  const { perform } = useTenant();
   return useRecordChange(
     kind,
-    (run: string) => api("POST", `${WORKFLOWS}/automation-runs/${run}/stop`),
+    ({ stop, run }: { stop: ScreenAction; run: string }) =>
+      perform(stop, "POST", `${WORKFLOWS}/automation-runs/${run}/stop`),
     onDone,
   );
 }

@@ -485,6 +485,7 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? `El módulo de clave «${by}» no dice que necesita el módulo básico: márquelo en su «Necesita» o elija otra forma.`
       : `Esta forma es del módulo de clave «${module}»: márquelo en «Necesita» del módulo de clave «${by}» o elija otra forma.`,
+  layout_format: ({ detail }) => `Esta parte de la ficha está mal escrita: ${detail}`,
   layout_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado esta página mientras tanto. Vuelva a cargarla.`,
   widget_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado un widget de esta página mientras tanto. Vuelva a cargarla.`,
 
@@ -601,7 +602,10 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? "Este módulo no ha marcado el módulo de base en «Necesita»."
       : `Este módulo no ha marcado el de clave «${module}» en «Necesita».`,
-  step_changed: "La ficha ha cambiado de etapa mientras tanto. Aquí se ve por dónde va.",
+  step_changed: ({ step }) =>
+    step
+      ? `La ficha ha cambiado de etapa mientras tanto. Ahora está en la etapa «${named(step)}».`
+      : "La ficha ha cambiado de etapa mientras tanto. Aquí se ve por dónde va.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No se cumple ningún caso: la ficha se queda en su etapa.",
   record_not_counted: "Este workflow no espera ninguna ficha de este objeto.",

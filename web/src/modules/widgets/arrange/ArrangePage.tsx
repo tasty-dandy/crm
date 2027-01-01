@@ -4,6 +4,7 @@ import { ApiError } from "../../../api/error.ts";
 import type { GuardRecord } from "../../../api/types/GuardRecord.ts";
 import type { OwnPage } from "../../../api/types/OwnPage.ts";
 import type { OwnPageUpdate } from "../../../api/types/OwnPageUpdate.ts";
+import type { ScreenAction } from "../../../api/types/ScreenAction.ts";
 import type { ScreenLayoutInput } from "../../../api/types/ScreenLayoutInput.ts";
 import type { Section } from "../../../api/types/Section.ts";
 import { languagesOf } from "../../../core/languages.ts";
@@ -460,8 +461,12 @@ export function Arranging({
   }
 
   const save = useWidgetChange(
-    (api, layout: ScreenLayoutInput) => {
-      if (!own || !page) return api("PUT", layoutPath(screen.key), layout);
+    (api, layout: ScreenLayoutInput, perform) => {
+      if (!own || !page) {
+        // Only the pages of the tenant have none.
+        const customize = data.layout.customize!;
+        return perform(customize, "PUT", layoutPath(screen.key), layout);
+      }
       const { module, key, version } = own.page;
       const input: OwnPageUpdate = { ...page, version, layout };
       return api("PUT", `/widgets/pages/${module}/${key}`, input);
@@ -476,10 +481,10 @@ export function Arranging({
       onDone: () => (stays ? void again(t.objects.saved) : unsaved.leave(back)),
     },
   );
-  const reset = useWidgetChange<string>(
-    (api, version) => {
+  const reset = useWidgetChange(
+    (_, { version, action }: { version: string; action: ScreenAction }, perform) => {
       const query = new URLSearchParams({ version }).toString();
-      return api("DELETE", `${layoutPath(screen.key)}?${query}`);
+      return perform(action, "DELETE", `${layoutPath(screen.key)}?${query}`);
     },
     { onDone: () => void again(t.arrange.resetDone) },
   );
@@ -709,8 +714,10 @@ export function Arranging({
               writes
               busy={reset.isPending}
               onClick={() => {
-                const { version } = data.layout;
-                if (version !== null) return reset.mutate(version, { onError: conflict });
+                const { version, reset: action } = data.layout;
+                if (version !== null && action) {
+                  return reset.mutate({ version, action }, { onError: conflict });
+                }
                 // Nobody arranged it: only what is not saved goes.
                 change(first);
                 show(first.sections, null);

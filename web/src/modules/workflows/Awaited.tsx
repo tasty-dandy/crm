@@ -62,10 +62,10 @@ export function Awaited({
           </span>
         )}
       </output>
-      {canAdd && expected.can_add && there && back && (
+      {canAdd && expected.add && there && back && (
         <div>
           <LinkButton writes to={path(addPath(there("nouveau"), { workflow, back }))}>
-            {texts.add(named(expected.one))}
+            {named(expected.add.names)}
           </LinkButton>
         </div>
       )}

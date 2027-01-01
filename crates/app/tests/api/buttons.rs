@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::actions::{actions, errors, parameters};
 use crate::backups::{join_as, put};
 use crate::batches::open;
 use crate::common::{Client, db, inside};
@@ -14,6 +15,7 @@ use crate::copies::Company;
 use crate::modules::{MODULES, change, module, refusal, why};
 use crate::objects::{DEAL, DEALS, close, field, id, ready as with_deals, schema_of};
 use crate::removal::{SALES, apply, delete, record};
+use crate::views::{PAGES, arrange, list, program, read};
 use crate::workflow_actions::{WORKFLOWS, button, constant, copy, labels, settle, step};
 
 const WIDGETS: &str = "/widgets";
@@ -651,4 +653,69 @@ async fn a_role_that_is_missing_opens_nothing(pool: PgPool) {
     assert!(!is_there(&seller, &usine).await);
     assert_eq!(press(&seller, &usine, date.clone()).await.0, 403);
     assert_eq!(press(&recette, &usine, date).await.0, 204);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_agent_presses_it_like_the_person(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let condition =
+        json!({ "type": "field", "field": "extended.size", "is": "above", "value": 10 });
+    let guard = json!({ "labels": { "fr": "Grande" }, "object": DEAL, "key": "large",
+        "definition": { "matching": "all", "conditions": [condition] } });
+    recette.ok("POST", "/guards", guard).await;
+    let more = json!({ "guard": "large", "otherwise": labels("Trop petite pour une installation"),
+        "confirm": true, "question": [{ "text": "Installer " }, hole("record.fields.name")] });
+    placed(&recette, sends(more)).await;
+    let page = json!({ "key": "follow_up", "labels": { "fr": "Suivi" } });
+    recette.ok("POST", PAGES, page).await;
+    let list = json!([list("list", None)]);
+    arrange(&recette, "follow_up", json!({ "in_menu": true }), list).await;
+    let page = "m_sales:page:follow_up.read";
+    let agent = program(&recette, &["m_sales:deal.write", page]).await;
+    close(&recette).await;
+    let usine = deal(&recette, "Usine", json!({ "size": 12 })).await;
+    let kiosque = deal(&recette, "Kiosque", json!({ "size": 2 })).await;
+    let views = read(&agent, "").await;
+    let view = views["views"][0]["name"].as_str().unwrap();
+    let record = |id: &str| format!("/v1/views/{view}/records/{id}");
+
+    let opened = agent.ok("GET", &record(&usine), Value::Null).await;
+    assert_eq!(actions(&opened), ["edit", "button_ask"]);
+    assert_eq!(opened["actions"][1]["label"], "Demander une installation");
+    let ask = format!("{}/actions/button_ask", record(&usine));
+    let told = agent.ok("GET", &ask, Value::Null).await;
+    assert_eq!(told["confirmation"], "Installer Usine");
+    assert_eq!(parameters(&told), json!({ "extended.wished_date*": null }));
+    let doing = json!({ "values": { "extended.origin": "Ailleurs" } });
+    let (_, answer) = agent.send("POST", &ask, doing).await;
+    let wrong = [
+        "extended.origin: unknown_parameter",
+        "extended.wished_date: required",
+    ];
+    assert_eq!(errors(&answer["error"]), wrong);
+    assert_eq!(sent(&recette).await.len(), 0);
+
+    let doing = json!({ "values": { "extended.wished_date": "2027-03-01" },
+        "request": told["request"] });
+    let done = agent.ok("POST", &ask, doing.clone()).await;
+    assert_eq!((&done["view"], &done["key"]), (&json!(view), &json!(usine)));
+    assert_eq!(agent.ok("POST", &ask, doing.clone()).await, done);
+    assert_eq!(sent(&recette).await.len(), 1);
+
+    // The same sentence as on the screen.
+    let opened = agent.ok("GET", &record(&kiosque), Value::Null).await;
+    assert_eq!(actions(&opened), ["edit", "!button_ask"]);
+    let why = &opened["actions"][1]["unavailable"];
+    assert_eq!(why["reason"], "condition_unmet");
+    assert_eq!(why["text"], "Trop petite pour une installation");
+    let ask = format!("{}/actions/button_ask", record(&kiosque));
+    let (status, answer) = agent
+        .send("POST", &ask, json!({ "values": doing["values"] }))
+        .await;
+    assert_eq!(
+        (status.as_u16(), &answer["error"]["reason"]),
+        (409, &why["reason"])
+    );
+    assert_eq!(sent(&recette).await.len(), 1);
 }
