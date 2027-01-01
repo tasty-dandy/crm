@@ -49,7 +49,7 @@ impl Ready {
     }
 
     /// It takes a while the first time.
-    fn told(&self) -> &Contract {
+    pub fn told(&self) -> &Contract {
         // It was read before it was kept.
         self.told
             .get_or_init(|| Contract::read(&self.sources).unwrap_or_default())

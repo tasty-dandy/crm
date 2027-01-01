@@ -13,7 +13,7 @@ use serde_json::Value;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::events::FIELDS;
+use crate::events::{self, FIELDS, Personal};
 use crate::{Context, Db, Permission, Result, TenantTx};
 
 /// What tells who a member is: the table, and the field. Their e-mail is in the system
@@ -125,24 +125,16 @@ pub async fn messages(tx: &mut TenantTx, person: &Person) -> Result<Vec<Found>> 
     .await?)
 }
 
-/// Empties what a message says at these places, each one the names that lead there, and all
-/// that speaks of the person. Nothing more will be done with it.
+/// Empties what a message says of people, and all that speaks of this one. It is then like
+/// those whose date has passed: see [`crate::events::Personal`]. Nothing more will be done
+/// with it.
 pub async fn empty_message(
     tx: &mut TenantTx,
     person: &Person,
     message: Uuid,
-    places: &[Vec<String>],
+    personal: Personal,
 ) -> Result<()> {
-    sqlx::query("SELECT kernel.empty_message($1, $2, $3, $4, $5, $6)")
-        .bind(message)
-        .bind(Json(places))
-        .bind(FIELDS.map(str::to_owned).to_vec())
-        .bind(&person.emails)
-        .bind(&person.phones)
-        .bind(&person.names)
-        .execute(tx.conn())
-        .await?;
-    Ok(())
+    events::forget(tx, person, message, personal).await
 }
 
 /// A record that was anonymised, and by whom.

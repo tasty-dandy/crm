@@ -21,6 +21,7 @@ use super::failures::Known;
 use super::journal::{Journal, Named, Title, WaitsFor, out_of_range};
 use super::queues::{AllExpected, expected, with_expected};
 use super::replaying;
+use super::retention::{RetentionDone, soon};
 use crate::actions::Action;
 use crate::culture::Names;
 use crate::http::{Json, Path, Query};
@@ -86,6 +87,11 @@ fn of_message(replaying: bool) -> Vec<Told> {
     [BlockageAction::Replay, BlockageAction::Abandon]
         .map(|action| action.told(off.as_ref()))
         .into()
+}
+
+/// With one that was anonymised or erased: nobody asks for it again, and why.
+fn of_handled(done: RetentionDone) -> Vec<Told> {
+    vec![BlockageAction::Replay.told(Some(&done.refusal()))]
 }
 
 /// With several lines: nothing if there is none.
@@ -288,6 +294,11 @@ fn names_of(journal: &Journal, object: Option<&str>) -> Option<Names> {
 #[ts(export)]
 pub(super) struct BlockageSummary {
     count: usize,
+    /// Messages in error that are given up soon, at their date.
+    #[ts(type = "number")]
+    expiring: i64,
+    /// The first of these dates.
+    expiring_at: Option<DateTime<Utc>>,
     services: Vec<BlockedService>,
     objects: Vec<BlockedObject>,
 }
@@ -325,6 +336,15 @@ pub(super) async fn summary(
     .fetch_all(tx.conn())
     .await?;
     let count = open.iter().map(|(.., count)| *count).sum::<i64>();
+    let (expiring, expiring_at): (i64, Option<DateTime<Utc>>) = sqlx::query_as(concat!(
+        "SELECT count(*), min(r.due_at)
+         FROM kernel.incoming_retention r JOIN kernel.incoming i USING (event_id)
+         WHERE r.done_at IS NULL AND i.error IS NOT NULL AND i.abandoned_at IS NULL
+             AND r.due_at <= ",
+        soon!()
+    ))
+    .fetch_one(tx.conn())
+    .await?;
     let mut objects: Vec<&String> = open
         .iter()
         .filter_map(|(_, _, one, _)| one.as_ref())
@@ -351,6 +371,8 @@ pub(super) async fn summary(
     });
     Ok(Json(BlockageSummary {
         count: usize::try_from(count).unwrap_or_default(),
+        expiring,
+        expiring_at,
         services: services.collect(),
         objects,
     }))
@@ -410,7 +432,7 @@ struct QueuedMessage {
     method: Option<String>,
     version: Option<String>,
     state: MessageState,
-    /// Only for one in error.
+    /// Only for one in error, or that was before it was anonymised or erased.
     actions: Vec<Told>,
     error: Option<IncomingError>,
     stuck_on: Option<Title>,
@@ -436,6 +458,7 @@ struct One {
     is_processed: bool,
     is_processing: bool,
     is_erased: bool,
+    emptied: Option<RetentionDone>,
     overtaken: bool,
     abandoned_at: Option<DateTime<Utc>>,
     abandoned_by: Option<String>,
@@ -492,6 +515,8 @@ pub(super) async fn queue(
                  m.error, m.processed_at IS NOT NULL AS is_processed,
                  m.process_at IS NOT NULL OR m.replay_at IS NOT NULL AS is_processing,
                  m.content IS NULL AS is_erased, m.abandoned_at, m.abandoned_by,
+                 (SELECT done FROM kernel.incoming_retention r
+                  WHERE r.event_id = m.event_id) AS emptied,
                  (m.process_at IS NOT NULL OR m.error IS NOT NULL) AND m.abandoned_at IS NULL
                      AS is_left,
                  m.error IS NOT NULL AND m.abandoned_at IS NULL AND ",
@@ -599,9 +624,10 @@ pub(super) async fn queue(
                 _ => 0,
             },
             stuck_on: (stuck.get(&one.event_id)).and_then(|named| titles.get(named).cloned()),
-            actions: match one.is_in_error() {
-                true => of_message(one.is_processing),
-                false => Vec::new(),
+            actions: match (one.is_in_error(), one.emptied) {
+                (true, _) => of_message(one.is_processing),
+                (false, Some(done)) if one.error.is_some() => of_handled(done),
+                _ => Vec::new(),
             },
             id: one.event_id,
             received_at: one.received_at,
@@ -702,6 +728,16 @@ pub(super) async fn replay(
 
 /// Why nothing can be done with any of these, as their actions tell it.
 async fn refused(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Error> {
+    let done: Option<RetentionDone> = sqlx::query_scalar(
+        "SELECT done FROM kernel.incoming_retention
+         WHERE event_id = ANY ($1) AND done IS NOT NULL LIMIT 1",
+    )
+    .bind(ids)
+    .fetch_optional(tx.conn())
+    .await?;
+    if let Some(done) = done {
+        return Ok(done.refusal());
+    }
     let replaying: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM kernel.incoming
                         WHERE event_id = ANY ($1) AND replay_at IS NOT NULL)",
@@ -804,6 +840,14 @@ mod tests {
     }
 
     #[test]
+    fn what_was_emptied_says_why_nobody_replays_it() {
+        let off = [r#"Replay "message_anonymised""#];
+        assert_eq!(told(&of_handled(RetentionDone::Anonymised)), off);
+        let off = [r#"Replay "message_erased""#];
+        assert_eq!(told(&of_handled(RetentionDone::Erased)), off);
+    }
+
+    #[test]
     fn several_are_replayed_while_one_can_be() {
         assert!(of_lines(&[]).is_empty());
         assert_eq!(told(&of_lines(&[true, false])), ["ReplaySelected null"]);
@@ -823,6 +867,7 @@ mod tests {
             is_processed: false,
             is_processing,
             is_erased: false,
+            emptied: None,
             overtaken: false,
             abandoned_at: None,
             abandoned_by: None,

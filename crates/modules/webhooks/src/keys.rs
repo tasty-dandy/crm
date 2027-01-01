@@ -7,7 +7,7 @@ use crm_kernel::{Error, Result, SettingsState, text};
 use serde_json::{Value, json};
 
 use crate::proof::Proof;
-use crate::{Reason, SERVICES, VERSIONS};
+use crate::{Reason, SERVICES, VERSIONS, retention};
 
 const MAX: usize = 60;
 /// Of one made from a name: there is room for a number after it.
@@ -71,6 +71,8 @@ fn versioned(state: &mut SettingsState) {
             ("version_source", Value::Null),
             ("version_name", Value::Null),
             ("unknown_version", json!("error")),
+            ("retention_days", json!(retention::USUAL_DAYS)),
+            ("retention_action", json!("anonymise")),
         ] {
             service.entry(key).or_insert(usual);
         }
@@ -162,6 +164,8 @@ mod tests {
         assert_eq!(services[1]["contract_key"], "boutique-paris-00000000000b");
         assert_eq!(services[1]["proof"]["header"], "X-Signature");
         assert_eq!(services[1]["unknown_version"], "error");
+        assert_eq!(services[1]["retention_days"], 90);
+        assert_eq!(services[1]["retention_action"], "anonymise");
         assert!(services[1].get("exposed").is_none());
         let versions = state[VERSIONS].clone();
         let first = json!({ "id": services[0]["id"], "service_id": services[0]["id"],

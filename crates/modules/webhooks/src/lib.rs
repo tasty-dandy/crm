@@ -16,6 +16,8 @@
 //!
 //! A contract is not trusted: see [`crm_openapi`] for how it is read.
 //!
+//! What a message has about people goes at a date: see `retention`.
+//!
 //! What uses a service tells it in [`Module::uses`], for a setting of the kind
 //! [`SERVICE`] whose key is its id: it is not deleted meanwhile. The same for a method, of
 //! the kind [`METHOD`]: it stays exposed.
@@ -29,13 +31,15 @@ mod people;
 mod proof;
 mod reason;
 mod receiving;
+mod retention;
 mod routes;
 mod store;
 mod versions;
 
 use axum::Router;
-use crm_kernel::events::{BoxFuture, Checked, Former, ObjectType};
+use crm_kernel::events::{BoxFuture, Checked, Former, MessagesTouched, ObjectType};
 use crm_kernel::people::Person;
+use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx};
 use uuid::Uuid;
@@ -61,6 +65,7 @@ pub const CONTRACT: &str = "webhook_contract";
 const SERVICES: &str = "webhooks.services";
 const VERSIONS: &str = "webhooks.versions";
 const CONTRACTS: &str = "webhooks.contracts";
+const LIMITS: &str = "webhooks.limits";
 const FORMER_KEYS: &str = "webhooks.former_keys";
 
 /// What does something with the messages of a service, for each version of its contract. It
@@ -116,6 +121,10 @@ impl Module for Webhooks {
                 version: 4,
                 sql: include_str!("../migrations/0004_versions.sql"),
             },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_retention.sql"),
+            },
         ]
     }
 
@@ -130,12 +139,34 @@ impl Module for Webhooks {
                 SettingsTable::new(SERVICES),
                 SettingsTable::new(VERSIONS).named_by(&["service_id", "name"]),
                 SettingsTable::new(FORMER_KEYS),
+                SettingsTable::new(LIMITS),
             ]
         }
     }
 
     fn upgrade_settings(&self, state: &mut SettingsState) {
         keys::upgrade(state);
+    }
+
+    fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
+        retention::check_settings(settings)
+    }
+
+    fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(retention::keep_messages(tx))
+    }
+
+    fn keep_messages<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(retention::keep_messages(tx))
+    }
+
+    fn touched_messages<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<MessagesTouched>> {
+        Box::pin(retention::touched_by_settings(tx, before, after))
     }
 
     fn receivers(&self, settings: &SettingsState) -> Vec<Uuid> {

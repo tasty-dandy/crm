@@ -120,6 +120,8 @@ export const reasons: ReasonTexts = {
   list_changed: "La lista ha cambiado mientras tanto. Vuelva a empezar.",
   message_not_in_error: "Este mensaje ya no está en error: se acaba de volver a procesar o de abandonar.",
   message_replaying: "Este mensaje se está reprocesando.",
+  message_anonymised: "Este mensaje se ha anonimizado: ya no se puede volver a procesar.",
+  message_erased: "Este mensaje se ha borrado: ya no se puede volver a procesar.",
   chain_too_long: ({ max }) =>
     `Demasiadas reacciones en cadena: ${number(max)} como máximo. Compruebe que los workflows no se vuelvan a iniciar entre sí.`,
   missing_permission: ({ permission }) =>
@@ -755,6 +757,11 @@ export const reasons: ReasonTexts = {
   sender_format: ({ max }) =>
     `Esta clave puede tener letras minúsculas sin acento, cifras y guiones: ${number(max)} caracteres como máximo.`,
   sender_taken: "Otro servicio tiene este remitente, o lo tuvo. Elija otro.",
+  retention_days: ({ min, max }) => `Entre ${number(min)} y ${number(max)} días. Un mensaje nunca se conserva para siempre.`,
+  retention_too_long: ({ max }) => `${plural(max, "día", "días")} como máximo: es el límite de la empresa.`,
+  retention_too_long_for: ({ service, max }) => `El servicio ${service} conserva sus mensajes más tiempo que el límite de la empresa, ${plural(max, "día", "días")}.`,
+  retention_confirm: ({ messages: { count } }) => `Este cambio afecta a ${plural(count, "mensaje ya recibido", "mensajes ya recibidos")}.`,
+  retention_above: ({ services }) => `Estos servicios conservan sus mensajes más tiempo: ${services.map(({ name }) => name).join(", ")}.`,
   header_format: "No es un nombre de encabezado: letras, cifras y guiones, sin espacios.",
   secret_too_short: ({ min }) => `Demasiado corto: ${number(min)} caracteres como mínimo.`,
   only_in_automations: "Solo un automatismo puede esperar. En un workflow, use el plazo de una flecha.",
