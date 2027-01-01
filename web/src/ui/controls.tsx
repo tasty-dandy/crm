@@ -547,6 +547,8 @@ interface LeaveOptions extends NavigateOptions {
 export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: LeavingTexts = {}) {
   const released = useRef(false);
   const leaving = useRef(false);
+  /** Saved, and another address is already loading. */
+  const unloading = useRef(false);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
@@ -570,6 +572,13 @@ export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: Leavi
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
+  useEffect(() => {
+    const note = () => {
+      unloading.current = released.current;
+    };
+    window.addEventListener("beforeunload", note);
+    return () => window.removeEventListener("beforeunload", note);
+  }, []);
   useEffect(() => {
     if (!changed) return;
     const one = {};
@@ -639,7 +648,8 @@ export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: Leavi
     leave: (to: string, { steps = 0, ...options }: LeaveOptions = {}) => {
       if (leaving.current) return;
       const go = () => void navigate(to, options);
-      if (steps === 0) return go();
+      // Going back in the history would cancel the address that is loading.
+      if (steps === 0 || unloading.current) return go();
       window.addEventListener("popstate", go, { once: true });
       void navigate(-steps);
     },
