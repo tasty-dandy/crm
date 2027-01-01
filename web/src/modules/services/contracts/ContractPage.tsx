@@ -6,6 +6,7 @@ import type { ExternalContractInput } from "../../../api/types/ExternalContractI
 import type { ExternalContractReading } from "../../../api/types/ExternalContractReading.ts";
 import type { ExternalContractReread } from "../../../api/types/ExternalContractReread.ts";
 import type { ExternalContractUpdate } from "../../../api/types/ExternalContractUpdate.ts";
+import type { ExternalContracts } from "../../../api/types/ExternalContracts.ts";
 import type { ExternalContractView } from "../../../api/types/ExternalContractView.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import { useOrigin } from "../../../core/origin.ts";
@@ -14,7 +15,7 @@ import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { Uses } from "../../../core/Uses.tsx";
 import { t } from "../../../i18n/index.ts";
 import { messageOf, problemOf } from "../../../i18n/messages.ts";
-import { named } from "../../../i18n/names.ts";
+import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import {
   Button,
@@ -46,7 +47,14 @@ import { MODULE } from "../../widgets/roundTrip.ts";
 import { contractPath } from "../address.ts";
 import { accessOf } from "./methods.ts";
 import { Methods } from "./Methods.tsx";
-import { CONTRACTS, contractAddress, MAX_SIZE, useContractChange, useExternalContract } from "./queries.ts";
+import {
+  CONTRACTS,
+  contractAddress,
+  MAX_SIZE,
+  useContractChange,
+  useExternalContract,
+  useExternalContracts,
+} from "./queries.ts";
 import { Reading } from "./Reading.tsx";
 import "../../widgets/build/build.css";
 import "./contracts.css";
@@ -54,13 +62,26 @@ import "./contracts.css";
 export function NewContract() {
   const [params] = useSearchParams();
   const { data, error, refetch } = useBuilding();
-  if (!data) return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
+  const contracts = useExternalContracts();
+  if (!data || !contracts.data) {
+    const failed = error ?? contracts.error;
+    const again = () => void Promise.all([refetch(), contracts.refetch()]);
+    return failed ? <LoadFailure error={failed} retry={again} /> : <Loading />;
+  }
   const module = data.modules.find(({ key }) => key === params.get(MODULE));
   if (!module) return <UnknownPage />;
-  return <Adding key={module.key} data={data} module={module} />;
+  return <Adding key={module.key} data={data} module={module} action={contracts.data.add} />;
 }
 
-function Adding({ data, module }: { data: Building; module: OwnModule }) {
+function Adding({
+  data,
+  module,
+  action,
+}: {
+  data: Building;
+  module: OwnModule;
+  action: ExternalContracts["add"];
+}) {
   const texts = t.contracts;
   const { path } = useTenant();
   const { pathname } = useLocation();
@@ -75,7 +96,7 @@ function Adding({ data, module }: { data: Building; module: OwnModule }) {
   usePageTitle(texts.create);
   const back = path(origin ?? pathToModule(module.key));
   const add = useContractChange<ExternalContractInput, ExternalContractView>(
-    (api, input) => api("POST", CONTRACTS, input),
+    ({ perform }, input) => perform(action, "POST", CONTRACTS, input),
     {
       onSaved: unsaved.release,
       onDone: ({ id }) => {
@@ -144,7 +165,7 @@ function Adding({ data, module }: { data: Building; module: OwnModule }) {
                   {add.error && !nameProblem && !siteProblem && <ErrorNote error={add.error} />}
                   <div className="row">
                     <Button type="submit" primary busy={add.isPending}>
-                      {texts.add}
+                      {ownName(action.names)}
                     </Button>
                     <LinkButton to={back}>{t.common.cancel}</LinkButton>
                   </div>
@@ -224,12 +245,12 @@ function Seeing({
   usePageTitle(contract.name);
 
   const save = useContractChange<ExternalContractReread | null, ExternalContractView>(
-    (api, read) => {
+    ({ perform }, read) => {
       const { name } = settings;
       // The other program may not name its former site any more.
       const site = !read || read.sites.includes(settings.site) ? settings.site : read.sites[0]!;
       const input: ExternalContractUpdate = { name, site, files: read?.files ?? null, version };
-      return api("PUT", contractAddress(contract.id), input);
+      return perform(contract.change, "PUT", contractAddress(contract.id), input);
     },
     {
       onDone: (saved) => {
@@ -250,7 +271,7 @@ function Seeing({
       },
     });
   const reread = useContractChange<string | null, ExternalContractReread>(
-    (api, text) => api("POST", `${contractAddress(contract.id)}/read`, { text }),
+    ({ api }, text) => api("POST", `${contractAddress(contract.id)}/read`, { text }),
     {
       onDone: (read) => {
         if (read.same) setDone(texts.same);
@@ -263,7 +284,7 @@ function Seeing({
     setRefused(null);
     reread.mutate(text);
   };
-  const remove = useContractChange<void>((api) => api("DELETE", contractAddress(contract.id)), {
+  const remove = useContractChange<void>(({ perform }) => perform(contract.delete, "DELETE", contractAddress(contract.id)), {
     onSaved: unsaved.release,
     onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
   });
@@ -404,7 +425,7 @@ function Seeing({
       {question === "delete" && (
         <Deletion
           name={contract.name}
-          what={texts.delete}
+          what={ownName(contract.delete.names)}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}

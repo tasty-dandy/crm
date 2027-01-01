@@ -27,7 +27,6 @@ const texts: Texts["contracts"] = {
   site: "Aufgerufene Website",
   siteHelp: "Dieselbe in allen Ihren Umgebungen.",
   sitesHelp: "Dieser Vertrag nennt mehrere Websites. Diese wird in allen Ihren Umgebungen aufgerufen.",
-  add: "Vertrag hinzufügen",
   added: "Der Vertrag ist hinzugefügt. Alle seine Methoden stehen Ihren Diensten zur Verfügung.",
   version: "Version des Vertrags",
   noVersion: "Nicht angegeben",
@@ -97,7 +96,6 @@ const texts: Texts["contracts"] = {
   keepOld: "Den alten behalten",
   moved: (version: string | null) =>
     version === null ? "Sie verwenden jetzt den neuen Vertrag." : `Sie verwenden jetzt die Version ${version}.`,
-  delete: "Vertrag löschen",
   deleteHelp: "Kein Dienst verwendet ihn.",
 };
 

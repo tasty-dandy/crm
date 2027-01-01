@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ExternalContract } from "../../../api/types/ExternalContract.ts";
+import type { ExternalContracts } from "../../../api/types/ExternalContracts.ts";
 import type { ExternalContractView } from "../../../api/types/ExternalContractView.ts";
 import type { ExternalMethodView } from "../../../api/types/ExternalMethodView.ts";
 import { useAction } from "../../../api/useAction.ts";
@@ -16,7 +16,7 @@ export function useExternalContracts(enabled = true) {
   const { tenant, api } = useTenant();
   return useQuery({
     queryKey: [tenant.id, KEY],
-    queryFn: () => api<ExternalContract[]>("GET", CONTRACTS),
+    queryFn: () => api<ExternalContracts>("GET", CONTRACTS),
     enabled,
   });
 }
@@ -41,13 +41,14 @@ export function useExternalMethod(id: string, key: string, version: string) {
 
 /** A change of the contracts, after which all that shows them is read again. */
 export function useContractChange<Input, Output = unknown>(
-  change: (api: ReturnType<typeof useTenant>["api"], input: Input) => Promise<Output>,
+  change: (calls: ReturnType<typeof useTenant>, input: Input) => Promise<Output>,
   { onSaved, onDone }: { onSaved?: () => void; onDone?: (output: Output) => void } = {},
 ) {
-  const { tenant, api } = useTenant();
+  const calls = useTenant();
+  const { tenant } = calls;
   const queryClient = useQueryClient();
   return useAction<Output, Input>({
-    mutationFn: (input) => change(api, input),
+    mutationFn: (input) => change(calls, input),
     onSuccess: () => {
       onSaved?.();
       queryClient.removeQueries({ queryKey: [tenant.id, KEY], type: "inactive" });

@@ -85,6 +85,10 @@ async fn added(client: &Client, site: &Site) -> Value {
         .await
 }
 
+async fn all(client: &Client) -> Value {
+    client.ok("GET", CONTRACTS, Value::Null).await["contracts"].clone()
+}
+
 fn at(contract: &Value) -> String {
     format!("{CONTRACTS}/{}", id(contract))
 }
@@ -102,7 +106,7 @@ async fn a_module_has_the_contract_of_a_site(pool: PgPool) {
     let sites = [format!("{}/v2", site.url), format!("{}/test", site.url)];
     assert_eq!(read["sites"], json!(sites));
     // To read is not to keep.
-    assert_eq!(recette.ok("GET", CONTRACTS, Value::Null).await, json!([]));
+    assert_eq!(all(&recette).await, json!([]));
 
     let mut wanted = input(&read, " Messagerie ");
     wanted["site"] = json!(sites[1]);
@@ -119,6 +123,10 @@ async fn a_module_has_the_contract_of_a_site(pool: PgPool) {
     let bearer = json!([{ "place": { "place": "bearer" }, "optional": false }]);
     assert_eq!(made["access"], bearer);
     assert_eq!(made["used_by"], json!([]));
+    assert_eq!(
+        (&made["change"]["off"], &made["delete"]["off"]),
+        (&Value::Null, &Value::Null)
+    );
     let methods = made["methods"].as_array().unwrap().iter();
     let methods: Vec<_> = methods.map(|one| (&one["key"], &one["summary"])).collect();
     assert_eq!(
@@ -129,7 +137,7 @@ async fn a_module_has_the_contract_of_a_site(pool: PgPool) {
             ["GET /contacts", "Chercher un contact"]
         ])
     );
-    let all = recette.ok("GET", CONTRACTS, Value::Null).await;
+    let all = all(&recette).await;
     let row = json!({ "id": made["id"], "module": "postal", "key": "messagerie",
                       "name": "Messagerie" });
     assert_eq!(all, json!([row]));
@@ -172,10 +180,13 @@ async fn a_module_has_the_contract_of_a_site(pool: PgPool) {
 
     // The production has none of it, and nothing is added there.
     let claire = &norelia.client;
-    assert_eq!(claire.ok("GET", CONTRACTS, Value::Null).await, json!([]));
+    assert_eq!(all(claire).await, json!([]));
     assert_eq!(claire.status("GET", &at(&made), Value::Null).await, 404);
     let answer = claire.send("POST", CONTRACTS, wanted).await;
     assert_eq!(answer.0, StatusCode::CONFLICT, "{}", answer.1);
+
+    let told = claire.ok("GET", CONTRACTS, Value::Null).await;
+    assert_eq!(told["add"]["off"]["reason"], answer.1["error"]["reason"]);
 
     // Nor by who may not make modules.
     let (hugo, _) = hugo(&recette, json!(["schemas.write"])).await;
@@ -221,7 +232,7 @@ async fn a_contract_that_cannot_be_called_is_refused(pool: PgPool) {
         let answer = recette.send("POST", READ, json!({ "text": text })).await;
         assert_eq!(why(&answer), refusal(422, "file", reason), "{text}");
     }
-    assert_eq!(recette.ok("GET", CONTRACTS, Value::Null).await, json!([]));
+    assert_eq!(all(&recette).await, json!([]));
 }
 
 #[sqlx::test(migrations = false)]
@@ -330,5 +341,5 @@ async fn a_contract_goes_with_its_module(pool: PgPool) {
     recette
         .ok("DELETE", &format!("{MODULES}/postal"), Value::Null)
         .await;
-    assert_eq!(recette.ok("GET", CONTRACTS, Value::Null).await, json!([]));
+    assert_eq!(all(&recette).await, json!([]));
 }

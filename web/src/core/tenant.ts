@@ -9,6 +9,7 @@ import type { Role } from "../api/types/Role.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
 import { t } from "../i18n/index.ts";
+import type { Reason } from "../i18n/words.ts";
 
 export interface TenantContext {
   tenant: TenantAccess;
@@ -62,7 +63,8 @@ export function useTenant() {
   }
   /** For an action that the server told: see « Boutons et actions » in the README. */
   function perform<T>(action: Action<unknown>, method: string, path: string, body?: unknown) {
-    if (action.off) throw new Error("this action is not possible");
+    // As the server would refuse it: its reason is told the same way.
+    if (action.off) throw new ApiError(409, "conflict", null, action.off as Reason);
     return api<T>(method, path, body);
   }
   return {

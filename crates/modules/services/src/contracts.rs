@@ -11,14 +11,15 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
-use crm_kernel::culture::Labels;
+use crm_kernel::actions::Action;
+use crm_kernel::culture::{Labels, Names};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::services::{Caller, Url};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Db, Error, Result, SettingsState, TenantTx, events, text};
 use crm_openapi::reading::{self, File};
 use crm_openapi::{Access, Calls, Change, Model, Operation, Reason as Unread, Told, calls};
-use crm_schemas::{WRITE, begin_module};
+use crm_schemas::{WRITE, begin_module, module_lock};
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json as Jsonb;
@@ -54,6 +55,56 @@ pub struct Row {
     name: String,
 }
 
+/// What can be done with the contracts: the buttons of the screens, and what a program
+/// is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ExternalContractAction")]
+enum ContractAction {
+    Add,
+    /// Its name, the site that is called, or the contract itself once it is read again.
+    Change,
+    Delete,
+}
+
+impl ContractAction {
+    /// `off`: what would refuse it now.
+    fn told(self, off: Option<&Error>) -> Action<Self> {
+        let names = match self {
+            Self::Add => Names::new(
+                "Ajouter le contrat",
+                "Add the contract",
+                "Añadir el contrato",
+                "Vertrag hinzufügen",
+                "Aggiungere il contratto",
+            ),
+            Self::Change => Names::new(
+                "Modifier le contrat",
+                "Change the contract",
+                "Modificar el contrato",
+                "Vertrag ändern",
+                "Modificare il contratto",
+            ),
+            Self::Delete => Names::new(
+                "Supprimer le contrat",
+                "Delete the contract",
+                "Eliminar el contrato",
+                "Vertrag löschen",
+                "Eliminare il contratto",
+            ),
+        };
+        Action::new(self, names, off)
+    }
+}
+
+/// Those of all the modules.
+#[derive(Serialize, TS)]
+#[ts(export, rename = "ExternalContracts")]
+struct All {
+    contracts: Vec<Row>,
+    add: Action<ContractAction>,
+}
+
 #[derive(Debug, Deserialize, sqlx::FromRow)]
 pub struct Stored {
     pub module: String,
@@ -68,15 +119,16 @@ pub struct Stored {
 const COLUMNS: &str = "module, key, name, url, site, files, read_at";
 const THERE: &str = "NOT schemas.is_archived('m_' || module || '.')";
 
-async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Row>>> {
+async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<All>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let rows = sqlx::query_as(AssertSqlSafe(format!(
+    let contracts = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT id, module, key, name FROM services.contracts WHERE {THERE}
          ORDER BY module, lower(name)"
     )))
     .fetch_all(tx.conn())
     .await?;
-    Ok(Json(rows))
+    let add = ContractAction::Add.told(module_lock(&mut tx).await?.as_ref());
+    Ok(Json(All { contracts, add }))
 }
 
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Stored> {
@@ -313,6 +365,8 @@ struct View {
     methods: Vec<MethodRow>,
     /// The services that call it.
     used_by: Vec<Usage>,
+    change: Action<ContractAction>,
+    delete: Action<ContractAction>,
     /// What it is now, to give back when it is saved.
     version: String,
 }
@@ -330,7 +384,12 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<View> {
     let stored = find(&mut tx, id).await?;
     let version = version(&mut tx, id).await?;
     let used_by = uses::of(&mut tx, setting(&stored.module, &stored.key)).await?;
+    let lock = module_lock(&mut tx).await?;
     drop(tx);
+    let used = (!used_by.is_empty()).then(|| {
+        let used_by = used_by.clone();
+        Error::conflict(crm_kernel::Reason::SettingUsed { used_by })
+    });
     let calls = told(stored.files.0, calls::names).await?;
     let mut access: Vec<Access> = Vec::new();
     for asked in calls.methods.iter().filter_map(|one| one.access.as_ref()) {
@@ -362,6 +421,8 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<View> {
         access,
         methods: calls.methods.into_iter().map(row).collect(),
         used_by,
+        change: ContractAction::Change.told(lock.as_ref()),
+        delete: ContractAction::Delete.told(lock.as_ref().or(used.as_ref())),
         version,
     })
 }

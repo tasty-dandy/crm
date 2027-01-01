@@ -26,7 +26,6 @@ export default {
   site: "Site appelé",
   siteHelp: "Le même dans tous vos environnements.",
   sitesHelp: "Ce contrat nomme plusieurs sites. Celui-ci sera appelé dans tous vos environnements.",
-  add: "Ajouter le contrat",
   added: "Le contrat est ajouté. Toutes ses méthodes sont disponibles pour vos services.",
   version: "Version du contrat",
   noVersion: "Non précisée",
@@ -96,6 +95,5 @@ export default {
   keepOld: "Garder l'ancien",
   moved: (version: string | null) =>
     version === null ? "Vous utilisez maintenant le nouveau contrat." : `Vous utilisez maintenant la version ${version}.`,
-  delete: "Supprimer le contrat",
   deleteHelp: "Aucun service ne l'utilise.",
 };

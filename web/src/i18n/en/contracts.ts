@@ -27,7 +27,6 @@ const texts: Texts["contracts"] = {
   site: "Site called",
   siteHelp: "The same in all your environments.",
   sitesHelp: "This contract names several sites. This one will be called in all your environments.",
-  add: "Add the contract",
   added: "The contract is added. All its methods are available to your services.",
   version: "Contract version",
   noVersion: "Not specified",
@@ -97,7 +96,6 @@ const texts: Texts["contracts"] = {
   keepOld: "Keep the old one",
   moved: (version: string | null) =>
     version === null ? "You now use the new contract." : `You now use version ${version}.`,
-  delete: "Delete the contract",
   deleteHelp: "No service uses it.",
 };
 

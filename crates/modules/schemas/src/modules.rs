@@ -18,7 +18,7 @@ use crm_kernel::text::optional;
 use crm_kernel::uses::{self, Setting};
 use crm_kernel::{
     Context, Db, Error, Permission, Reason as Common, Result, SettingsState, TenantTx, check_batch,
-    events,
+    events, settings_lock,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -133,6 +133,15 @@ pub async fn begin(db: &Db, ctx: &Context) -> Result<TenantTx> {
     // other.
     store::lock_structure(&mut tx).await?;
     Ok(tx)
+}
+
+/// What [`begin`] would refuse now, to tell it before anyone tries.
+pub async fn lock(tx: &mut TenantTx) -> Result<Option<Error>> {
+    let without = |permission| tx.context().require(permission).err();
+    Ok(match without(WRITE).or_else(|| without(CREATE_MODULES)) {
+        None => settings_lock(tx).await?.in_batch,
+        refused => refused,
+    })
 }
 
 async fn add(

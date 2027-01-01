@@ -518,7 +518,7 @@ impl Calls {
 
     /// The methods that are not the same in another reading of this contract: those that
     /// ask for something else, answer something else, are new or are gone. Their words
-    /// for people do not count.
+    /// for people do not count, nor do their examples.
     pub fn changes(&self, after: &Self) -> Vec<Change> {
         let (before, after) = (self.without_words(), after.without_words());
         let models = |calls: &Self| -> IndexMap<String, Model> {
@@ -564,9 +564,15 @@ impl Calls {
             method.deprecated = false;
             for parameter in &mut method.parameters {
                 parameter.documentation = None;
+                parameter.shape.example = None;
             }
             if let Some(answer) = &mut method.answer {
                 answer.documentation = None;
+            }
+            let body = method.body.as_mut().and_then(|body| body.shape.as_mut());
+            let answer = (method.answer.as_mut()).and_then(|answer| answer.shape.as_mut());
+            for shape in body.into_iter().chain(answer) {
+                shape.example = None;
             }
         }
         for model in &mut plain.models {
@@ -574,6 +580,7 @@ impl Calls {
             model.name = None;
             for field in &mut model.fields {
                 field.documentation = None;
+                field.shape.example = None;
             }
         }
         plain

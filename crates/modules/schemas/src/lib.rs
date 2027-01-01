@@ -61,8 +61,8 @@ pub use linked::{OWNER as LINKED_OWNER, OwnTable, all as linked_tables, linked_t
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
-    MODULES, begin as begin_module, check_exists as check_module, names as module_names, needs_in,
-    needs_of,
+    MODULES, begin as begin_module, check_exists as check_module, lock as module_lock,
+    names as module_names, needs_in, needs_of,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
 pub use own::{

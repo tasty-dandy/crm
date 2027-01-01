@@ -10,7 +10,7 @@ export function ItsContracts({ module }: { module: string }) {
   const reads = can("schemas.write");
   const { data, error } = useExternalContracts(reads);
   if (!reads) return null;
-  const its = data?.filter((contract) => contract.module === module);
+  const its = data?.contracts.filter((contract) => contract.module === module);
   return (
     <Family
       id="external-contracts"
