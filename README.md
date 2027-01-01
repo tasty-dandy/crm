@@ -19,6 +19,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise décrit dans ses modules, sans code, avec les tables qu'ils remplissent |
 | `crates/modules/webhooks` | Les services webhook : ce que d'autres logiciels envoient à l'entreprise, d'après leur contrat OpenAPI, et ce qui y est personnel |
+| `crates/modules/transactions` | Les transactions : ce que les modules font des messages reçus, rangés dans leurs tables en tout ou rien |
 | `crates/modules/agenda` | Les dates des fiches qui déclenchent un évènement, réglées par chaque entreprise, et leurs prochains départs |
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
@@ -816,7 +817,7 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 - **Ce qui est vérifié** (`contract/check.rs`) : la présence des champs obligatoires et le type des valeurs. Un champ en trop n'est pas une erreur. Les formats, les valeurs permises et les limites ne sont pas vérifiés.
 - **Un identifiant ne sert qu'une fois** : ceux d'un service supprimé, et les anciens expéditeurs, restent dans `webhooks.former_keys`.
 - **Le contenu est à part** (`kernel.incoming`) : il peut être effacé sans toucher à l'évènement. Il n'est montré qu'aux administrateurs.
-- **Rien de ce qui réagit au CRM** (workflows, automatismes, règles de date) n'est averti d'un message reçu : la base ne le donne à aucun `Listener`.
+- **Rien de ce qui réagit au CRM** (workflows, automatismes, règles de date) n'est averti d'un message reçu : la base ne le donne à aucun `Listener`. Ce qui le range dans des tables est une transaction.
 
 **L'identifiant de la donnée** (`identifiers.rs` dans le noyau et dans le module)
 
@@ -829,9 +830,40 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 - **RGPD** : si l'expression lit une propriété marquée, les deux champs sont personnels aussi (`personal`), même raccourcis : l'empreinte d'une adresse e-mail désigne encore quelqu'un. C'est recalculé à chaque enregistrement du service. En cas de doute (`$..email`, champ absent du contrat), ils sont personnels. Chaque message garde le calcul du jour de sa réception dans `kernel.incoming.identifying`.
 - **Changer le calcul** ne touche pas aux messages déjà reçus. L'écran prévient avant d'enregistrer que les nouvelles fiches ne retrouveront plus les anciennes.
 
+### Transactions
+
+Une transaction range les messages d'une méthode dans les tables d'un module. Elle se règle dans « Modules », sous « Quand un évènement arrive ». C'est une suite d'étapes : chacune écrit dans un objet du module, ou dans une table liée à l'un d'eux, ce que rend son script JSLT.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/transactions` | Celles de tous les modules, avec le nom de leur service, et `exposed` : sa méthode est-elle toujours exposée ? |
+| `POST /api/transactions/{module}` | En crée une, pour une méthode exposée d'un service (`service_id`, `contract_version`, `method`, `steps`) |
+| `PUT /api/transactions/{module}/{id}` | Change ses étapes. Donnez la `version` lue : si quelqu'un l'a changée depuis, c'est refusé (`transaction_changed`) |
+| `DELETE /api/transactions/{module}/{id}` | La supprime. Les messages suivants restent dans le journal |
+
+Les lire demande d'être membre. Les changer demande `schemas.create_modules`, hors production. Une transaction est un réglage : elle est dans git, part avec son module, et n'est pas lue quand celui-ci est archivé.
+
+- **Ce que lit un script** : le message dans `$.event`, et ce qu'ont rendu les étapes d'avant dans `$.step_1`, `$.step_2`…, avec l'`id` de chaque fiche, trouvée ou créée.
+- **Ce qu'il rend** : une fiche, ou une liste de fiches. Un champ absent garde sa valeur, `null` la vide. Attention : JSLT rend `null` pour un champ que le message n'a pas. Pour créer une fiche d'un objet, il faut lui donner un nom (`name`).
+- **L'action** : créer ou modifier, seulement créer, ou seulement modifier. La clé (un ou plusieurs champs) dit de quelle fiche il s'agit. Si elle en trouve plusieurs, ou une fiche archivée, c'est une erreur.
+- **Les lignes d'une table liée** vont à la fiche de la dernière étape d'avant sur son objet. Leur clé se cherche dans cette fiche seulement.
+- **Une méthode a une seule transaction**, tous modules compris : un message est fait, ou ne l'est pas.
+- **Comme à l'écran** : mêmes normes, mêmes listes, mêmes évènements, même historique. L'auteur est l'expéditeur du service (`sender:<expéditeur>`), et chaque évènement a le message pour cause.
+- **Rien n'est supprimé en silence** : une table, un champ, un service ou une méthode qu'une transaction utilise reste tant qu'elle s'en sert (`Module::uses`, `webhook_method_used`). Les champs cités par un script comptent aussi.
+- **20 étapes au plus**, et 1 000 fiches par étape. Les comptes et les contacts ne sont pas proposés, et le serveur les refuse.
+
+**Faire un message** (`processing.rs` dans le noyau, `playing.rs` dans le module)
+
+- **Aucun script ne tourne dans une transaction de la base.** Les scripts passent d'abord, l'un après l'autre : l'identifiant d'une fiche à créer est choisi à ce moment-là, et l'étape suivante le lit déjà. Puis tout s'écrit en une seule transaction, qui vérifie que chaque clé trouve toujours la même chose. Sinon, tout est refait.
+- **Deux messages sur la même clé** ne font jamais deux fiches : l'écriture tient un verrou par table, pris toujours dans le même ordre.
+- **Dans l'ordre d'arrivée**, un message à la fois par entreprise, quel que soit le nombre de programmes. `kernel.incoming.process_at` dit qu'un message reste à faire, `processed_at` qu'il l'est.
+- **Une erreur ne se répare pas seule** : le message est tout de suite en erreur, avec l'étape, l'élément de la liste et la raison (`IncomingError::Step`), et le suivant passe. Si c'est le CRM qui ne peut pas, le message attend et est repris de moins en moins souvent. Seuls ceux du même expéditeur et du même `_external_id` attendent avec lui.
+- **Pendant un changement de réglages**, rien n'est fait : les messages attendent la fin.
+- **`play` rend la transaction encore ouverte**, avec ce qu'elle a fait : on l'enregistre, ou on la laisse tomber pour un essai.
+
 ### Scripts JSLT
 
-`crm_scripts::Runner` vérifie un script écrit par une entreprise (`check`), dit ce qu'il lit (`reads`) et l'exécute sur un JSON (`run`). Il y en a un seul pour tout le programme : `Db::scripts`. Il calcule l'identifiant des messages reçus ; il servira aussi aux transactions, qui les rangeront dans des tables. Ne l'appelez jamais avec une transaction ouverte.
+`crm_scripts::Runner` vérifie un script écrit par une entreprise (`check`), dit ce qu'il lit (`reads`) et l'exécute sur un JSON (`run`). Il y en a un seul pour tout le programme : `Db::scripts`. Il calcule l'identifiant des messages reçus ; il sert aussi aux transactions, qui les rangent dans des tables. Ne l'appelez jamais avec une transaction ouverte.
 
 - **Un processus par script.** Le moteur ne borne pas le temps de calcul. Le CRM se relance donc lui-même avec la commande `run-script`, et ce processus se tue vraiment. Il n'y a rien à installer.
 - **Sans rien d'autre.** Ce processus a un environnement vide, donc aucun secret. Il ne peut ouvrir ni fichier, ni connexion. Seul le cœur du moteur est là, sans greffon.

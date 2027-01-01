@@ -77,6 +77,7 @@ function thing(use: ModuleUse): string {
   if ("fill" in use) return `el relleno de «${named(use.fill)}»`;
   if ("workflow" in use) return `el workflow «${named(use.workflow)}»`;
   if ("automation" in use) return `el automatismo «${named(use.automation)}»`;
+  if ("transaction" in use) return `la transacción «${named(use.transaction)}»`;
   if ("date_rule" in use) return `la fecha «${named(use.date_rule)}» de un evento`;
   return `el widget «${named(use.widget)}»`;
 }
@@ -594,6 +595,17 @@ export const reasons: ReasonTexts = {
   contract_not_read: "Lea primero el contrato de esta dirección.",
   contract_name_taken: "Ya hay un contrato con este nombre en «Contratos entrantes».",
   contract_used: ({ used_by }) => `Este contrato lo utiliza ${uses(used_by)}.`,
+  webhook_method_used: ({ method, used_by }) => `El método ${method} lo usa ${uses(used_by)}. Quítelo primero de ahí.`,
+  transaction_exists: ({ module }) => `Este método ya tiene una transacción${module ? `, en el módulo «${named(module)}»` : ""}.`,
+  transaction_changed: ({ by }) => `${by ?? "Alguien"} acaba de cambiar esta transacción. Recargue la página.`,
+  transaction_method: "Ningún servicio expone este método.",
+  transaction_without_step: "Añada al menos una etapa.",
+  transaction_too_long: ({ max }) => `Demasiadas etapas: ${number(max)} como máximo.`,
+  transaction_table: "Elija una tabla de este módulo.",
+  transaction_parent: ({ object }) => `Antes hace falta una etapa que guarde la ficha «${named(object)}».`,
+  transaction_key: "Este campo no puede servir de clave. Elija un campo de valor único que aún exista.",
+  transaction_script: ({ line, column }) => `Script incorrecto${line === null ? "" : `: error en la línea ${number(line)}${column === null ? "" : `, columna ${number(column)}`}`}.`,
+  transaction_reads: ({ name }) => `El script lee «${name}», que no existe aquí. Puede leer event y las etapas anteriores.`,
   webhook_service_used: ({ used_by }) => `Este servicio lo utiliza ${uses(used_by)}. Quítelo antes de ahí.`,
   webhook_service_changed: "Alguien acaba de cambiar este servicio. Recargue la página.",
   sender_format: ({ max }) =>

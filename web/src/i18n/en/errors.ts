@@ -76,6 +76,7 @@ function thing(use: ModuleUse): string {
   if ("fill" in use) return `the filling of “${named(use.fill)}”`;
   if ("workflow" in use) return `the workflow “${named(use.workflow)}”`;
   if ("automation" in use) return `the automation “${named(use.automation)}”`;
+  if ("transaction" in use) return `the transaction “${named(use.transaction)}”`;
   if ("date_rule" in use) return `the date “${named(use.date_rule)}” of an event`;
   return `the widget “${named(use.widget)}”`;
 }
@@ -594,6 +595,17 @@ export const reasons: ReasonTexts = {
   contract_not_read: "Read the contract of this address first.",
   contract_name_taken: "A contract with this name is already in “Incoming contracts”.",
   contract_used: ({ used_by }) => `This contract is used by ${uses(used_by)}.`,
+  webhook_method_used: ({ method, used_by }) => `The method ${method} is used by ${uses(used_by)}. Remove it from there first.`,
+  transaction_exists: ({ module }) => `This method already has a transaction${module ? `, in the module “${named(module)}”` : ""}.`,
+  transaction_changed: ({ by }) => `${by ?? "Someone"} has just changed this transaction. Reload the page.`,
+  transaction_method: "No service exposes this method.",
+  transaction_without_step: "Add at least one step.",
+  transaction_too_long: ({ max }) => `Too many steps: ${number(max)} at most.`,
+  transaction_table: "Choose a table of this module.",
+  transaction_parent: ({ object }) => `A step before has to save the record “${named(object)}”.`,
+  transaction_key: "This field cannot be a key. Choose a field with a single value that still exists.",
+  transaction_script: ({ line, column }) => `The script is not correct${line === null ? "" : `: error on line ${number(line)}${column === null ? "" : `, column ${number(column)}`}`}.`,
+  transaction_reads: ({ name }) => `The script reads “${name}”, which does not exist here. It can read event and the steps before.`,
   webhook_service_used: ({ used_by }) => `This service is used by ${uses(used_by)}. Remove it from there first.`,
   webhook_service_changed: "Someone has just changed this service. Reload the page.",
   sender_format: ({ max }) =>
