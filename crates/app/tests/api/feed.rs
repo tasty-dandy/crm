@@ -541,8 +541,8 @@ async fn a_question_gets_what_it_asks(pool: PgPool) {
     );
     assert_eq!(about("$filter=parent_id ne null").await, ["Filiale"]);
     assert_eq!(
-        about("$filter=name in ('Zinc','acier')&$orderby=name desc").await,
-        ["acier", "Zinc"]
+        about("$filter=name in ('Zinc','Groupe')&$orderby=name desc").await,
+        ["Zinc", "Groupe"]
     );
     assert_eq!(
         about("$filter=updated_at gt 2100-01-01T00:00:00Z").await,
