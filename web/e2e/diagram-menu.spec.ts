@@ -5,7 +5,7 @@ import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
-const ADDRESS = "127.0.0.1:3141";
+const ADDRESS = "127.0.0.1:3188";
 const HOME = `http://${ADDRESS}`;
 // On a slow computer, the diagram makes a page long to come.
 const SLOW = { timeout: 30_000 };
