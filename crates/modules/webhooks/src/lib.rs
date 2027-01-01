@@ -11,6 +11,8 @@
 //! - A **model** is an object that the contract describes. What is about people is
 //!   marked there, once for all the methods that have this model. The marks are kept
 //!   next to the contract, never in it: it belongs to someone else.
+//! - An **identifier** tells what a message is about, such as an order: a script of the
+//!   tenant works it out. See `identifiers` for its settings.
 //!
 //! A contract is not trusted: its size, its depth, what it repeats and where it leads
 //! are limited. See `document` for how it is read, `contract` for what it says, and
@@ -22,6 +24,7 @@
 mod contract;
 mod document;
 mod gate;
+mod identifiers;
 mod keys;
 mod objects;
 mod proof;
@@ -71,6 +74,10 @@ impl Module for Webhooks {
             Migration {
                 version: 2,
                 sql: include_str!("../migrations/0002_receiving.sql"),
+            },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_identifiers.sql"),
             },
         ]
     }

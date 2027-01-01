@@ -70,8 +70,8 @@ pub fn free(name: &str, taken: &HashSet<String>) -> String {
         .expect("numbers have no end")
 }
 
-/// Gives the services of a former version of the settings what the second migration gave
-/// to those of the tenants.
+/// Gives the services of a former version of the settings what the migrations gave to
+/// those of the tenants since.
 pub fn upgrade(state: &mut SettingsState) {
     let Some(services) = state.get_mut(SERVICES) else {
         return;
@@ -79,6 +79,9 @@ pub fn upgrade(state: &mut SettingsState) {
     // In the order of their ids.
     let mut taken = HashSet::new();
     for service in services {
+        if service.get("identifiers").is_none() {
+            service["identifiers"] = json!({});
+        }
         if service.get("contract_key").is_some_and(Value::is_string) {
             continue;
         }
@@ -147,7 +150,17 @@ mod tests {
         assert_eq!(services[0]["sender"], "boutique-paris");
         assert_eq!(services[1]["contract_key"], "boutique-paris-00000000000b");
         assert_eq!(services[1]["proof"]["header"], "X-Signature");
+        assert_eq!(services[1]["identifiers"], json!({}));
         upgrade(&mut state);
         assert_eq!(state[SERVICES], services);
+
+        // One that only lacks what came last keeps the rest.
+        let mut state = state;
+        let one = state.get_mut(SERVICES).unwrap()[0].as_object_mut().unwrap();
+        one.remove("identifiers");
+        one.insert("sender".to_owned(), json!("paris"));
+        upgrade(&mut state);
+        assert_eq!(state[SERVICES][0]["identifiers"], json!({}));
+        assert_eq!(state[SERVICES][0]["sender"], "paris");
     }
 }

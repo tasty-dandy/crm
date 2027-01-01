@@ -586,6 +586,10 @@ export const reasons: ReasonTexts = {
   contract_too_scattered: ({ max }) => `Este contrato remite a demasiados archivos: ${number(max)} como máximo.`,
   unknown_contract: "Este contrato ya no está en «Contratos entrantes».",
   unknown_method: ({ name }) => `El contrato no tiene ningún método «${name}».`,
+  identifier_script: ({ method, line, column }) =>
+    `El identificador de ${method} tiene una expresión incorrecta${line === null ? "" : `: error en la línea ${number(line)}${column === null ? "" : `, columna ${number(column)}`}`}.`,
+  identifier_changes: ({ method }) =>
+    `El identificador de ${method} cambiaría con cada mensaje: lee la hora, un valor aleatorio o un campo propio de cada mensaje.`,
   unknown_model: "Una marca RGPD está en una propiedad que el contrato no tiene.",
   contract_not_read: "Lea primero el contrato de esta dirección.",
   contract_name_taken: "Ya hay un contrato con este nombre en «Contratos entrantes».",

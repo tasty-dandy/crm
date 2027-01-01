@@ -4,4 +4,8 @@ import type { IncomingFault } from "./IncomingFault";
 /**
  * Why nothing can be done with a message, that is kept all the same.
  */
-export type IncomingError = { "reason": "method_missing" } | { "reason": "method_unknown", method: string, } | { "reason": "off_contract", faults: Array<IncomingFault>, } | { "reason": "unchecked" };
+export type IncomingError = { "reason": "method_missing" } | { "reason": "method_unknown", method: string, } | { "reason": "off_contract", faults: Array<IncomingFault>, } | { "reason": "unchecked" } | { "reason": "identifier_empty" } | { "reason": "identifier_not_simple" } | { "reason": "identifier_too_long", max: number, } | { "reason": "identifier_taken", 
+/**
+ * Of the message that had it first.
+ */
+event_id: string, } | { "reason": "identifier_script", line: number | null, column: number | null, } | { "reason": "identifier_data" } | { "reason": "identifier_too_heavy" };

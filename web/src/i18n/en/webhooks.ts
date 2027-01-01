@@ -145,6 +145,43 @@ export default {
     count === 1 ? "This property will no longer be marked either:" : "These properties will no longer be marked either:",
   clear: "Remove the marks",
 
+  /** What a message is about. */
+  identifier: {
+    title: (method: string) => `Identifier of ${method}`,
+    help: "It says what a message is about, such as which order. Two messages about the same order have the same identifier.",
+    way: "Where the identifier comes from",
+    ways: { none: "No identifier", fields: "One or more fields", expression: "A JSLT expression" },
+    field: "Field",
+    addField: "Add another field",
+    choose: "Choose a field",
+    joined: "The fields are joined in this order, separated by “/”.",
+    gone: "The contract does not have this field.",
+    noField: "The contract describes no suitable field. Write an expression instead.",
+    missingField: "Choose at least one field.",
+    expression: "Expression",
+    expressionHelp: "It reads the message received: $.numero for one field, [$.boutique, $.numero] to join two.",
+    missingExpression: "Write an expression.",
+    wrongAt: ({ line, column }: { line: number | null; column: number | null }) =>
+      line === null
+        ? "This expression cannot work."
+        : `Error on line ${number(line)}${column === null ? "" : `, column ${number(column)}`}.`,
+    shorten: "Shorten the identifier",
+    shortenHelp: "It will always have 16 characters. The original is kept beside it.",
+    personal:
+      "This identifier is marked GDPR: it is worked out from personal data. Even shortened, it still points to the same person.",
+    try: "Try on the last message received",
+    trying: "Trying…",
+    obtained: "Identifier obtained",
+    original: "Original",
+    noMessage: "No message of this method is kept here yet.",
+    changing: "Change the identifier?",
+    changes: (methods: string) => `Messages have already been received for ${methods}.`,
+    mayChange: (methods: string) => `Production may already have received messages for ${methods}.`,
+    consequence:
+      "The next messages will have another identifier: new records will no longer find the former ones. Messages already received keep theirs.",
+    saveAnyway: "Save anyway",
+  },
+
   askDeletion: "Delete the service…",
   delete: "Delete the service",
   deletes:

@@ -122,6 +122,16 @@ pub static OBJECTS: [ObjectType; 3] = [
                     "Prova d'identità",
                 ),
             },
+            Column {
+                key: "identifiers",
+                names: Names::new(
+                    "Identifiants calculés",
+                    "Computed identifiers",
+                    "Identificadores calculados",
+                    "Berechnete Kennungen",
+                    "Identificativi calcolati",
+                ),
+            },
         ],
         archivable: false,
         parts: &[],

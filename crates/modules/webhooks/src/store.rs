@@ -9,6 +9,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::identifiers::Identifiers;
 use crate::reading::File;
 use crate::{CONTRACT, Contract, Proof, Reason, SERVICE, keys, objects};
 
@@ -50,6 +51,7 @@ pub struct Service {
     pub method_source: MethodSource,
     pub method_name: String,
     pub proof: Json<Proof>,
+    pub identifiers: Json<Identifiers>,
     pub version: i32,
 }
 
@@ -89,6 +91,9 @@ pub struct Exposed {
     pub contract: Contract,
     #[ts(type = "Record<string, Array<string>>")]
     pub personal: Marks,
+    /// How the identifier of what its messages are about is worked out, by method. One
+    /// that is not there has none.
+    pub identifiers: Identifiers,
 }
 
 /// Which contract a service has.
@@ -115,6 +120,7 @@ pub struct Wanted {
     /// What is not said stays, or is the usual for a new one.
     pub sender: Option<String>,
     pub reception: Option<Reception>,
+    pub identifiers: Identifiers,
 }
 
 /// How the messages of a service say what they are, and who sends them.
@@ -159,7 +165,7 @@ pub async fn contracts(tx: &mut TenantTx) -> Result<Vec<ContractRow>> {
 pub async fn service(tx: &mut TenantTx, id: Uuid) -> Result<Service> {
     sqlx::query_as(
         "SELECT name, contract_id, exposed, personal, sender, contract_key, method_source,
-                method_name, proof, version
+                method_name, proof, identifiers, version
          FROM webhooks.services WHERE id = $1",
     )
     .bind(id)
@@ -320,8 +326,9 @@ pub async fn create(tx: &mut TenantTx, wanted: Wanted) -> Result<Uuid> {
     let reception = wanted.reception.unwrap_or_default();
     sqlx::query(
         "INSERT INTO webhooks.services (id, name, contract_id, exposed, personal, sender,
-                                        contract_key, method_source, method_name, proof, version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1)",
+                                        contract_key, method_source, method_name, proof, identifiers,
+                                        version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1)",
     )
     .bind(id)
     .bind(&wanted.name)
@@ -333,6 +340,7 @@ pub async fn create(tx: &mut TenantTx, wanted: Wanted) -> Result<Uuid> {
     .bind(reception.method_source)
     .bind(reception.method_name)
     .bind(Json(reception.proof))
+    .bind(Json(&wanted.identifiers))
     .execute(tx.conn())
     .await
     .map_err(|error| taken(error, Reason::WebhookNameTaken))?;
@@ -356,7 +364,8 @@ pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: Wanted) -
     let done = sqlx::query(
         "UPDATE webhooks.services
          SET name = $3, contract_id = $4, exposed = $5, personal = $6, sender = $7,
-             method_source = $8, method_name = $9, proof = $10, version = version + 1
+             method_source = $8, method_name = $9, proof = $10, identifiers = $11,
+             version = version + 1
          WHERE id = $1 AND version = $2",
     )
     .bind(id)
@@ -369,6 +378,7 @@ pub async fn update(tx: &mut TenantTx, id: Uuid, version: i32, wanted: Wanted) -
     .bind(reception.method_source)
     .bind(reception.method_name)
     .bind(Json(reception.proof))
+    .bind(Json(&wanted.identifiers))
     .execute(tx.conn())
     .await
     .map_err(|error| taken(error, Reason::WebhookNameTaken))?;
@@ -422,30 +432,35 @@ fn taken(error: sqlx::Error, reason: Reason) -> Error {
     }
 }
 
-/// `(id, name, exposed, personal, files)`
+/// `(id, name, contract_key, exposed, personal, identifiers, files)`
 type ExposedRow = (
     Uuid,
     String,
     String,
     Json<Vec<String>>,
     Json<Marks>,
+    Json<Identifiers>,
     Json<Vec<File>>,
 );
 
 /// What the modules of the tenant can use: of each service, its exposed methods.
 pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
     let rows: Vec<ExposedRow> = sqlx::query_as(
-        "SELECT s.id, s.name, s.contract_key, s.exposed, s.personal, c.files
+        "SELECT s.id, s.name, s.contract_key, s.exposed, s.personal, s.identifiers, c.files
              FROM webhooks.services s JOIN webhooks.contracts c ON c.id = s.contract_id
              WHERE s.exposed <> '[]' ORDER BY lower(s.name), s.id",
     )
     .fetch_all(tx.conn())
     .await?;
     let mut all = Vec::with_capacity(rows.len());
-    for (id, name, contract_key, Json(exposed), Json(mut personal), Json(files)) in rows {
+    for (id, name, contract_key, Json(exposed), Json(personal), Json(identifiers), Json(files)) in
+        rows
+    {
+        let (mut personal, mut identifiers) = (personal, identifiers);
         let (_, contract) = crate::reading::again(files).await?;
         let contract = contract.only(&exposed);
         personal.retain(|key, _| contract.models.iter().any(|model| model.key == *key));
+        identifiers.retain(|method, _| exposed.contains(method));
         all.push(Exposed {
             id,
             name,
@@ -453,6 +468,7 @@ pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
             contract_version: VERSION,
             contract,
             personal,
+            identifiers,
         });
     }
     Ok(all)

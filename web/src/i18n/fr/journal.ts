@@ -74,11 +74,26 @@ export default {
     missing: (fields: string) => `Champs obligatoires absents : ${fields}.`,
     type: (fields: string) => `Champs d'un autre type que dans le contrat : ${fields}.`,
     unchecked: "Le contrat est trop complexe pour vérifier ce message.",
+    identifier_empty: "L'identifiant calculé est vide.",
+    identifier_not_simple: "L'identifiant calculé n'est ni un texte, ni un nombre, ni une liste de valeurs simples.",
+    identifier_too_long: (max: number) =>
+      `L'identifiant calculé dépasse ${number(max)} caractères.`,
+    identifier_taken:
+      "L'identifiant raccourci est déjà celui d'une autre donnée. Rien n'a été remplacé.",
+    identifier_script: ({ line, column }: { line: number | null; column: number | null }) =>
+      `L'expression de l'identifiant ne fonctionne pas${line === null ? "" : ` : ligne ${number(line)}${column === null ? "" : `, colonne ${number(column)}`}`}.`,
+    identifier_data: "L'expression de l'identifiant ne convient pas à ce message.",
+    identifier_too_heavy: "Le calcul de l'identifiant demande trop de temps ou de mémoire pour ce message.",
   },
   message: "Message reçu",
   erased: "Le contenu de ce message a été effacé.",
   service: "Voir le service webhook",
   technical: "Ajouté par le CRM",
+  identifier: "Identifiant de la donnée",
+  identifying: "Identifiant en cours de calcul",
+  identified: (expression: string) => `Calculé par le CRM : ${expression}`,
+  identifiedFull: "L'identifiant avant d'être raccourci",
+  identifiedFirst: "Voir le message qui a déjà cet identifiant",
   lastMessage: "Dernier message reçu",
   noMessage: "Aucun message sans erreur n'a encore été reçu.",
 };

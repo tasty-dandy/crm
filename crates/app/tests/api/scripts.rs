@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crm_scripts::{Big, Failure, MAX_JSON, MAX_SCRIPT, Origin, Runner};
+use crm_scripts::{Big, Failure, MAX_DATA, MAX_SCRIPT, Origin, Reads, Runner};
 use uuid::Uuid;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_crm");
@@ -65,6 +65,13 @@ async fn a_refusal_says_where_and_whose_it_is() {
     };
     assert_eq!((at.line, at.column), (3, 7));
     assert_eq!(runner.check(Uuid::nil(), "{ \"a\": $.b }").await, Ok(()));
+    let reads = Reads {
+        paths: vec![vec!["b".to_owned(), "c".to_owned()]],
+        unknown: false,
+        changes: true,
+    };
+    let told = runner.reads(Uuid::nil(), "{ \"a\": $.b.c, \"d\": now() }");
+    assert_eq!(told.await, Ok(reads));
 
     let wrong = runner.run(Uuid::nil(), "$.a #integer", r#"{ "a": "x" }"#);
     assert_eq!(wrong.await.unwrap_err().origin(), Origin::Data);
@@ -80,7 +87,7 @@ async fn a_refusal_says_where_and_whose_it_is() {
         runner.check(Uuid::nil(), &long).await,
         Err(Failure::TooBig(Big::Script))
     );
-    let long = " ".repeat(MAX_JSON + 1);
+    let long = " ".repeat(MAX_DATA + 1);
     assert_eq!(
         runner.run(Uuid::nil(), "1", &long).await,
         Err(Failure::TooBig(Big::Data))

@@ -146,6 +146,43 @@ export default {
     count === 1 ? "Esta propiedad tampoco estará ya marcada:" : "Estas propiedades tampoco estarán ya marcadas:",
   clear: "Quitar las marcas",
 
+  /** What a message is about. */
+  identifier: {
+    title: (method: string) => `Identificador de ${method}`,
+    help: "Dice de qué trata un mensaje, por ejemplo de qué pedido. Dos mensajes sobre el mismo pedido tienen el mismo identificador.",
+    way: "De dónde viene el identificador",
+    ways: { none: "Ningún identificador", fields: "Uno o varios campos", expression: "Una expresión JSLT" },
+    field: "Campo",
+    addField: "Añadir otro campo",
+    choose: "Elija un campo",
+    joined: "Los campos se unen en este orden, separados por «/».",
+    gone: "El contrato no tiene este campo.",
+    noField: "El contrato no describe ningún campo adecuado. Escriba mejor una expresión.",
+    missingField: "Elija al menos un campo.",
+    expression: "Expresión",
+    expressionHelp: "Lee el mensaje recibido: $.numero para un campo, [$.boutique, $.numero] para unir dos.",
+    missingExpression: "Escriba una expresión.",
+    wrongAt: ({ line, column }: { line: number | null; column: number | null }) =>
+      line === null
+        ? "Esta expresión no puede funcionar."
+        : `Error en la línea ${number(line)}${column === null ? "" : `, columna ${number(column)}`}.`,
+    shorten: "Acortar el identificador",
+    shortenHelp: "Siempre tendrá 16 caracteres. El original se guarda al lado.",
+    personal:
+      "Este identificador lleva la marca RGPD: se calcula con un dato personal. Incluso acortado, sigue designando a la misma persona.",
+    try: "Probar con el último mensaje recibido",
+    trying: "Probando…",
+    obtained: "Identificador obtenido",
+    original: "Original",
+    noMessage: "Todavía no se guarda aquí ningún mensaje de este método.",
+    changing: "¿Cambiar el identificador?",
+    changes: (methods: string) => `Ya se han recibido mensajes para ${methods}.`,
+    mayChange: (methods: string) => `Es posible que la producción ya haya recibido mensajes para ${methods}.`,
+    consequence:
+      "Los próximos mensajes tendrán otro identificador: las fichas nuevas ya no encontrarán las antiguas. Los mensajes ya recibidos conservan el suyo.",
+    saveAnyway: "Guardar de todos modos",
+  },
+
   askDeletion: "Eliminar el servicio…",
   delete: "Eliminar el servicio",
   deletes:

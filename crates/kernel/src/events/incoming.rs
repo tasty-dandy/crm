@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -46,6 +47,26 @@ pub enum IncomingError {
     OffContract { faults: Vec<Fault> },
     /// Too complex to be compared with its contract.
     Unchecked,
+    /// The identifier of what it is about is empty, or a part of it.
+    IdentifierEmpty,
+    /// It is an object, or a list of something else than texts, numbers, yes or no.
+    IdentifierNotSimple,
+    /// In characters, before it is shortened if it has to be.
+    IdentifierTooLong { max: usize },
+    /// Another one has the same short form: using it would mix them up.
+    IdentifierTaken {
+        /// Of the message that had it first.
+        event_id: Uuid,
+    },
+    /// Its script does not work, whatever the message. The place is not always known.
+    IdentifierScript {
+        line: Option<usize>,
+        column: Option<usize>,
+    },
+    /// Its script does not work with this message.
+    IdentifierData,
+    /// Its script takes too long, too much memory, or the message is too big for it.
+    IdentifierTooHeavy,
 }
 
 /// A field that is not as the contract says.
@@ -72,6 +93,19 @@ pub struct Known {
     pub method: String,
 }
 
+/// How the identifier of what a message is about is worked out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Identifying {
+    /// In JSLT. It reads the message, with the fields of the CRM.
+    pub expression: String,
+    /// Only a short form of it is used.
+    pub shorten: bool,
+    /// It reads something about people, or may do: the identifier is about them too, and
+    /// so is its short form.
+    pub personal: bool,
+}
+
 #[derive(Debug)]
 pub struct Message<'a> {
     pub service: Uuid,
@@ -80,6 +114,8 @@ pub struct Message<'a> {
     pub contract: &'a str,
     pub known: Option<Known>,
     pub error: Option<IncomingError>,
+    /// Worked out afterwards: see `identifiers`.
+    pub identifying: Option<Identifying>,
     /// As it was received: an object, in JSON.
     pub content: &'a str,
 }
@@ -92,6 +128,7 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
         contract,
         known,
         error,
+        identifying,
         content,
     } = message;
     let source =
@@ -114,8 +151,9 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     // By the database, that keeps each number as it was written.
     sqlx::query(
         "INSERT INTO kernel.incoming (event_id, service_id, sender, contract_id,
-                                      contract_version, method, error, content)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, ($8::jsonb - $9::text[]) || jsonb_build_object(
+                                      contract_version, method, error, identifying,
+                                      identify_at, content)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $11, CASE WHEN $11 IS NOT NULL THEN now() END, ($8::jsonb - $9::text[]) || jsonb_build_object(
              '_event_id', $1::uuid,
              '_integrated_at',
                  to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
@@ -128,10 +166,11 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     .bind(contract)
     .bind(version)
     .bind(method)
-    .bind(error.as_ref().map(sqlx::types::Json))
+    .bind(error.as_ref().map(Json))
     .bind(content)
     .bind(FIELDS.map(str::to_owned).to_vec())
     .bind(source)
+    .bind(identifying.as_ref().map(Json))
     .execute(tx.conn())
     .await?;
     sqlx::query(
@@ -166,6 +205,10 @@ pub struct IncomingTold {
     pub contract_version: Option<String>,
     pub method: Option<String>,
     pub error: Option<IncomingError>,
+    /// The identifier of what it is about is still to be worked out.
+    pub identifying: bool,
+    /// That identifier is about people.
+    pub identifier_personal: bool,
 }
 
 /// What can be asked for among the messages.

@@ -589,6 +589,10 @@ export const reasons: ReasonTexts = {
   contract_too_scattered: ({ max }) => `Dieser Vertrag verweist auf zu viele Dateien: höchstens ${number(max)}.`,
   unknown_contract: "Dieser Vertrag ist nicht mehr in „Eingehende Verträge“.",
   unknown_method: ({ name }) => `Der Vertrag hat keine Methode „${name}“.`,
+  identifier_script: ({ method, line, column }) =>
+    `Die Kennung von ${method} hat einen fehlerhaften Ausdruck${line === null ? "" : `: Fehler in Zeile ${number(line)}${column === null ? "" : `, Spalte ${number(column)}`}`}.`,
+  identifier_changes: ({ method }) =>
+    `Die Kennung von ${method} würde sich mit jeder Nachricht ändern: Sie liest die Uhrzeit, einen Zufallswert oder ein Feld, das jede Nachricht für sich hat.`,
   unknown_model: "Eine DSGVO-Markierung betrifft eine Eigenschaft, die der Vertrag nicht hat.",
   contract_not_read: "Lesen Sie zuerst den Vertrag dieser Adresse.",
   contract_name_taken: "Ein Vertrag mit diesem Namen ist bereits in „Eingehende Verträge“.",
