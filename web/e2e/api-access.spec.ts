@@ -194,3 +194,112 @@ test("a person gives a key to an application, and cuts it off", async ({ page, c
   await expect(line("Site web")).toContainText("Coupée");
   await expect(page.getByRole("button", { name: "Couper « Site web »" })).toHaveCount(0);
 });
+
+test("whoever has the right sees the connections of everyone, and cuts one off", async ({
+  page,
+  company,
+  browser,
+  baseURL,
+  request,
+}) => {
+  const claire = await company.admin();
+  const given = ["accounts.read", "accounts.write", "api.create_key"];
+  const paul = await company.member(claire, "Paul Renaud", given);
+  const ines = await company.member(claire, "Inès Faure", ["api.manage_connections"]);
+  const sam = await company.member(claire, "Sam Petit", ["accounts.read"]);
+  const settings = page.getByRole("link", { name: "Réglages", exact: true });
+  const title = page.getByRole("heading", { name: "Connexions API", exact: true });
+  const line = (name: string) => page.getByRole("row").filter({ hasText: name });
+  const dialog = page.getByRole("dialog");
+
+  // Only an administrator can open the roles.
+  await claire.open(page, "reglages/connexions-api");
+  await expect(page.getByRole("heading", { name: "Aucune connexion" })).toBeVisible();
+  await expect(page.getByText("cochez « Connecter un agent » ou « Créer une clé d'API »")).toBeVisible();
+  await page.getByRole("link", { name: "Ouvrir les rôles" }).click();
+  await expect(page.getByRole("link", { name: "Créer un rôle" })).toBeVisible();
+
+  const profile = async (permissions: string[]) =>
+    paul.api("POST", "/access-profiles", { name: permissions.join(), permissions });
+  const key = async (name: string, access_profile_id: string) => {
+    const input = { name, access_profile_id, end: "never" };
+    return (await paul.api<{ key: string }>("POST", "/connections", input)).key;
+  };
+  const reading = await profile(["accounts.read"]);
+  const site = await key("Site web", reading.id);
+  await key("Export mensuel", reading.id);
+
+  // Without the right, nothing of it, even by its address.
+  const context = await browser.newContext(baseURL ? { baseURL } : {});
+  const office = await context.newPage();
+  await sam.open(office, "reglages/connexions-api");
+  await expect(office.getByText("Pour gérer les connexions API, demandez l'accès")).toBeVisible();
+  await expect(office.getByRole("link", { name: "Réglages", exact: true })).toHaveCount(0);
+  await context.close();
+
+  // With it, the settings open there, and nothing else of them does.
+  const desk = await (await browser.newContext(baseURL ? { baseURL } : {})).newPage();
+  await ines.open(desk, "reglages/membres");
+  await expect(desk.getByText("Ces réglages sont réservés aux administrateurs")).toBeVisible();
+  await expect(desk.getByRole("link", { name: "Rôles" })).toHaveCount(0);
+  await desk.getByRole("link", { name: "Réglages", exact: true }).click();
+  await expect(desk.getByRole("heading", { name: "Connexions API", exact: true })).toBeVisible();
+  await expect(desk.getByRole("row").filter({ hasText: "Site web" })).toContainText("Paul Renaud");
+  await expect(desk.getByText("réservés aux administrateurs")).toHaveCount(0);
+  await expect(desk.getByText("2 connexions")).toBeVisible();
+
+  await desk.getByLabel("Chercher un nom ou une personne").fill("site");
+  await expect(desk.getByText("1 connexion", { exact: true })).toBeVisible();
+  await desk.getByLabel("Type").selectOption("Agent");
+  await expect(desk.getByRole("heading", { name: "Aucune connexion ne correspond" })).toBeVisible();
+  await desk.getByRole("button", { name: "Voir toutes les connexions" }).click();
+  await expect(desk.getByLabel("État")).toHaveValue("tous");
+  await expect(desk.getByText("2 connexions")).toBeVisible();
+
+  // What it can do today, then cut off: the next call is refused.
+  await desk.getByRole("link", { name: "Site web" }).click();
+  await expect(desk.getByText("Clé d'API de Paul Renaud, créée le")).toBeVisible();
+  await expect(desk.getByText("Comptes : voir.")).toBeVisible();
+  const headers = { Authorization: `Bearer ${site}` };
+  expect((await request.get("/api/accounts", { headers })).status()).toBe(200);
+  await desk.getByRole("button", { name: "Couper…" }).click();
+  await expect(desk.getByRole("dialog")).toContainText("Cette connexion appartient à Paul Renaud.");
+  await desk.getByRole("button", { name: "Couper la connexion" }).click();
+  await expect(desk.getByText("par Inès Faure")).toBeVisible();
+  await expect(desk.getByText("Plus rien : elle ne marche plus.")).toBeVisible();
+  await expect(desk.getByRole("button", { name: "Couper…" })).toHaveCount(0);
+  expect((await request.get("/api/accounts", { headers })).status()).toBe(401);
+  await desk.context().close();
+
+  // Someone who leaves: theirs stay readable.
+  await settings.click();
+  await page.getByRole("link", { name: "Connexions API" }).click();
+  await expect(title).toBeVisible();
+  await expect(line("Site web")).toHaveCount(0);
+  await page.getByRole("button", { name: "Couper « Export mensuel »" }).click();
+  await expect(dialog).toContainText("Paul Renaud");
+  await dialog.getByRole("button", { name: "Annuler" }).click();
+  const members = await claire.api<{ id: string; name: string }[]>("GET", "/users");
+  const { id } = members.find(({ name }) => name === "Paul Renaud")!;
+  await claire.api("DELETE", `/users/${id}`);
+  await page.getByLabel("État").selectOption("Coupées");
+  await expect(line("Site web")).toContainText("par Inès Faure");
+  await expect(line("Export mensuel")).toContainText("Paul Renaud");
+});
+
+test("the owner sees who cut a key off", async ({ page, company }) => {
+  const claire = await company.admin();
+  const paul = await company.member(claire, "Paul Renaud", ["accounts.read", "api.create_key"]);
+  const input = { name: "Lecture", permissions: ["accounts.read"] };
+  const profile = await paul.api("POST", "/access-profiles", input);
+  const made = await paul.api<{ connection: { id: string } }>("POST", "/connections", {
+    name: "Site web",
+    access_profile_id: profile.id,
+    end: "never",
+  });
+  await claire.api("DELETE", `/connections/${made.connection.id}`);
+  await paul.open(page, "acces-api");
+  await expect(page.getByRole("row").filter({ hasText: "Site web" })).toContainText(
+    "par Claire Morvan",
+  );
+});

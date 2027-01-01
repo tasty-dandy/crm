@@ -10,4 +10,8 @@ access_profile: string | null, last_day: string | null,
 /**
  * To the minute.
  */
-last_used_at: string | null, };
+last_used_at: string | null, 
+/**
+ * Name of who cut it off, if this is known.
+ */
+cut_by: string | null, };

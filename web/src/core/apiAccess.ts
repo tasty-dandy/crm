@@ -1,3 +1,4 @@
+import type { Connection } from "../api/types/Connection.ts";
 import { todayIn } from "./timezones.ts";
 
 /** Where a person says what applications may do for them. */
@@ -9,6 +10,14 @@ export const opensApiAccess = (can: (permission: string) => boolean) =>
 
 /** From there, a person makes a key: what it works with comes back to it. */
 export const NEW_KEY_PAGE = `${API_ACCESS_PAGE}/nouvelle-cle`;
+
+/** Opens the connections of everyone. */
+export const MANAGE_CONNECTIONS = "api.manage_connections";
+export const COMPANY_CONNECTIONS_PAGE = "reglages/connexions-api";
+
+/** Whether it works, or may work again. */
+export const isCuttable = ({ state }: Pick<Connection, "state">) =>
+  state === "active" || state === "suspended";
 
 export type KeyEndChoice = "days" | "year" | "date" | "never";
 

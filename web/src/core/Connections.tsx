@@ -21,7 +21,7 @@ import {
 } from "../ui/controls.tsx";
 import { calendarDate, moment } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { API_ACCESS_PAGE, type KeyEndChoice, lastDayOf, NEW_KEY_PAGE } from "./apiAccess.ts";
+import { API_ACCESS_PAGE, isCuttable, type KeyEndChoice, lastDayOf, NEW_KEY_PAGE } from "./apiAccess.ts";
 import { useAccessProfiles, useConnections, useRefresh, useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -33,6 +33,21 @@ const LOOKS: Record<ConnectionState, string> = {
   ended: "inactive",
   cut: "inactive",
 };
+
+/** What became of it, and because of whom. */
+export function StateChip({
+  connection: { state, cut_by },
+}: {
+  connection: Pick<Connection, "state" | "cut_by">;
+}) {
+  const chip = <span className={`chip ${LOOKS[state]}`}>{t.access.states[state]}</span>;
+  if (!cut_by) return chip;
+  return (
+    <>
+      {chip} <small className="muted">{t.connections.cutBy(cut_by)}</small>
+    </>
+  );
+}
 
 /** The programs that work for the person, whatever became of them. */
 export function Connections() {
@@ -113,10 +128,10 @@ function Table({
               {one.last_used_at ? moment(one.last_used_at) : texts.never}
             </td>
             <td data-label={texts.state}>
-              <span className={`chip ${LOOKS[one.state]}`}>{texts.states[one.state]}</span>
+              <StateChip connection={one} />
             </td>
             <td>
-              {(one.state === "active" || one.state === "suspended") && (
+              {isCuttable(one) && (
                 <Button danger aria-label={texts.cutOne(one.name)} onClick={() => cut(one)}>
                   {texts.askCut}
                 </Button>
@@ -129,7 +144,16 @@ function Table({
   );
 }
 
-function Cutting({ connection, onClose }: { connection: Connection; onClose: () => void }) {
+export function Cutting({
+  connection,
+  owner,
+  onClose,
+}: {
+  connection: Connection;
+  /** Name of the person, when it is not for them that it is cut off. */
+  owner?: string;
+  onClose: () => void;
+}) {
   const texts = t.access;
   const { api } = useTenant();
   const refresh = useRefresh();
@@ -140,7 +164,7 @@ function Cutting({ connection, onClose }: { connection: Connection; onClose: () 
   });
   return (
     <Dialog title={texts.cutTitle(connection.name)} onClose={onClose}>
-      <p>{texts.cutHelp}</p>
+      <p>{owner ? t.connections.cutHelp(owner) : texts.cutHelp}</p>
       <ErrorNote error={cut.error} />
       <div className="row">
         <Button onClick={onClose}>{t.common.cancel}</Button>
