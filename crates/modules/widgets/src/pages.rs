@@ -46,14 +46,14 @@ pub enum Kind {
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Page {
     id: Uuid,
-    module: String,
-    key: String,
+    pub module: String,
+    pub key: String,
     #[sqlx(json)]
-    labels: Labels,
-    kind: Kind,
-    in_menu: bool,
-    under: Option<String>,
-    follows: Option<String>,
+    pub labels: Labels,
+    pub kind: Kind,
+    pub in_menu: bool,
+    pub under: Option<String>,
+    pub follows: Option<String>,
     /// Changes with it, and only then.
     version: String,
 }
@@ -126,7 +126,7 @@ static TOLD: LazyLock<Mutex<HashMap<Known, &'static OwnPage>>> = LazyLock::new(M
 type Known = (String, [String; 5]);
 
 impl Page {
-    fn screen(&self) -> String {
+    pub fn screen(&self) -> String {
         let Self { module, key, .. } = self;
         format!("{OWN_PREFIX}{module}{MARK}{key}")
     }

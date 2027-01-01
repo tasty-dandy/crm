@@ -22,6 +22,7 @@ export const failures: FailureTexts = {
   forbidden: "Dazu sind Sie nicht berechtigt.",
   too_many_attempts: "Zu viele Versuche. Warten Sie einige Minuten und versuchen Sie es erneut.",
   too_many_calls: "Zu viele Aufrufe in einer Minute. Warten Sie einen Moment und versuchen Sie es erneut.",
+  too_slow: "Die Antwort dauert zu lange. Fragen Sie weniger auf einmal ab, oder versuchen Sie es gleich noch einmal.",
   identity_provider: "Der Anmeldedienst hat nicht wie erwartet geantwortet. Versuchen Sie es erneut.",
   not_found: "Nicht gefunden. Der Eintrag wurde vielleicht gelöscht.",
   invalid: "Dieser Wert wird nicht akzeptiert.",
@@ -108,6 +109,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Zwischen ${number(min)} und ${number(max)}.`,
   record_changed: "Jemand anderes hat diesen Eintrag inzwischen geändert.",
   list_changed: "Die Liste hat sich inzwischen geändert. Beginnen Sie von vorn.",
+  message_not_in_error: "Diese Nachricht ist nicht mehr fehlerhaft: Sie wurde gerade erneut verarbeitet oder verworfen.",
+  message_replaying: "Diese Nachricht wird gerade erneut verarbeitet.",
   chain_too_long: ({ max }) =>
     `Zu viele Reaktionen hintereinander: höchstens ${number(max)}. Prüfen Sie, ob Workflows sich gegenseitig immer wieder starten.`,
   missing_permission: ({ permission }) =>
@@ -138,6 +141,7 @@ export const reasons: ReasonTexts = {
   unknown_access_profile: "Dieses Zugriffsprofil gibt es nicht mehr. Wählen Sie ein anderes.",
   last_day_over: "Wählen Sie heute oder einen späteren Tag.",
   key_in_address: "Ein Schlüssel gehört nie in eine Adresse: Senden Sie ihn im Header Authorization. Trennen Sie diesen, und erstellen Sie einen neuen.",
+  for_screens: () => "Diese Adresse ist nur für die Bildschirme des CRM. Eine Anwendung ruft die auf, die mit /api/v1 beginnen.",
   already_member: "Diese Person hat bereits Zugriff auf das Unternehmen.",
   already_administrator: "Diese Person verwaltet dieses Kundenkonto bereits.",
   already_invited: "Für diese Person ist bereits eine Einladung offen. Widerrufen Sie sie, um eine neue zu erstellen.",
@@ -403,6 +407,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Dieser Kontakt ist bereits mit dieser Firma verknüpft.",
   already_there: "Dieser Kontakt hat sie bereits.",
 
+  views_read: () => "Verbindungen lesen, was Sie ändern: Es wurde nichts gespeichert.",
   setting_used: ({ used_by }) =>
     `Einstellungen verwenden dies: ${used_by.map(({ labels }) => `„${named(labels)}“`).join(", ")}. Archivieren Sie es, oder ändern Sie diese zuerst.`,
   guard_key_format: "Schlüssel: Kleinbuchstaben ohne Akzente, Ziffern oder Unterstriche.",

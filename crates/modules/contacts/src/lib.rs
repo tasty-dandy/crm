@@ -11,6 +11,7 @@ mod reason;
 mod routes;
 mod store;
 mod structure;
+mod views;
 
 use axum::Router;
 use crm_kernel::culture::Names;
@@ -18,6 +19,7 @@ use crm_kernel::events::{BoxFuture, Column, ObjectType};
 use crm_kernel::records::{Relation, Values};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
+use crm_kernel::views::{Asked, Lines, Listing, Page, Part, Sheet};
 use crm_kernel::{
     Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal, Result,
     SettingsState, TenantTx,
@@ -280,6 +282,63 @@ impl Module for Contacts {
             }
             store::write(tx, id, values).await.map(Some)
         })
+    }
+
+    fn in_menu(&self) -> &'static [&'static str] {
+        &["contact"]
+    }
+
+    fn listing<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Listing>>> {
+        Box::pin(async move {
+            match object {
+                "contact" => views::listing(tx).await.map(Some),
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn lines<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        asked: &'a Asked,
+    ) -> BoxFuture<'a, Result<Option<Lines>>> {
+        Box::pin(async move {
+            match object {
+                "contact" => views::lines(tx, asked).await.map(Some),
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn sheet<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Sheet>>> {
+        Box::pin(async move {
+            match object {
+                "contact" => views::sheet(tx, id).await.map(Some),
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn part<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        key: &'a str,
+        object: &'a str,
+        id: Uuid,
+        page: Page,
+    ) -> BoxFuture<'a, Result<Option<Part>>> {
+        let _ = object;
+        Box::pin(views::part(tx, key, id, page))
     }
 
     fn screens(&self) -> &'static [Screen] {

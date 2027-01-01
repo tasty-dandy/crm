@@ -22,6 +22,7 @@ export const failures: FailureTexts = {
   forbidden: "Non è autorizzato a farlo.",
   too_many_attempts: "Troppi tentativi. Attenda qualche minuto e riprovi.",
   too_many_calls: "Troppe chiamate in un minuto. Attenda un momento e riprovi.",
+  too_slow: "La risposta richiede troppo tempo. Chieda meno dati alla volta, o riprovi tra un istante.",
   identity_provider: "Il servizio di accesso non ha risposto come previsto. Riprovi.",
   not_found: "Non trovato. L'elemento potrebbe essere stato eliminato.",
   invalid: "Questo valore non è accettato.",
@@ -108,6 +109,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Tra ${number(min)} e ${number(max)}.`,
   record_changed: "Nel frattempo qualcun altro ha modificato questa scheda.",
   list_changed: "Nel frattempo l'elenco è cambiato. Ricominci.",
+  message_not_in_error: "Questo messaggio non è più in errore: è appena stato rielaborato o abbandonato.",
+  message_replaying: "Questo messaggio è in corso di rielaborazione.",
   chain_too_long: ({ max }) =>
     `Troppe reazioni a catena: ${number(max)} al massimo. Verifichi che dei workflow non si riavviino a vicenda.`,
   missing_permission: ({ permission }) =>
@@ -138,6 +141,7 @@ export const reasons: ReasonTexts = {
   unknown_access_profile: "Questo profilo di accesso non esiste più. Ne scelga un altro.",
   last_day_over: "Scelga oggi o un giorno futuro.",
   key_in_address: "Una chiave non si scrive mai in un indirizzo: la invii nell'intestazione Authorization. Interrompa questa, e ne crei un'altra.",
+  for_screens: () => "Questo indirizzo è riservato alle schermate del CRM. Un'applicazione chiama quelli che iniziano con /api/v1.",
   already_member: "Questa persona ha già accesso alla società.",
   already_administrator: "Questa persona amministra già questo account cliente.",
   already_invited: "C'è già un invito in attesa per questa persona. Lo annulli per crearne un altro.",
@@ -397,6 +401,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Questo contatto è già collegato a questa azienda.",
   already_there: "Questo contatto ce l'ha già.",
 
+  views_read: () => "Alcune connessioni leggono ciò che sta cambiando: non è stato salvato nulla.",
   setting_used: ({ used_by }) =>
     `Alcune impostazioni lo usano: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Lo archivi, o le cambi prima.`,
   guard_key_format: "Chiave: minuscole senza accenti, cifre o trattini bassi.",

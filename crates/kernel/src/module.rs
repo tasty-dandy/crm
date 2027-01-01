@@ -14,13 +14,13 @@ use crate::db::Content;
 use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
-    BoxFuture, CalledOut, Catalogue, Coming, Dispatcher, Due, Known, Listener, ObjectType,
-    Processing, Received, Told,
+    BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
+    Listener, ObjectType, Processing, Received, Told,
 };
 use crate::{
-    Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
-    Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery, countries,
-    environments, events,
+    Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Migration,
+    Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery,
+    countries, environments, events,
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
@@ -32,6 +32,7 @@ use crate::{
     structure::{self, Block, Structure},
     timezone::Located,
     uses::{Setting, Usage},
+    views::{self, Lines, Listing, Page, Part, Sheet},
 };
 
 /// A functional block of the system. A module owns the schema that bears its
@@ -148,6 +149,70 @@ pub trait Module: Send + Sync {
         &[]
     }
 
+    /// Its types of record whose list every tenant has in its menu, in order. The
+    /// others are there when the tenant puts them on a page.
+    fn in_menu(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// How the records of this type are listed: see [`crate::views`]. `None` from the
+    /// modules that do not have this type, as for the three that follow.
+    fn listing<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Option<Listing>>> {
+        let _ = (tx, object);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Some of them, among those that the person sees.
+    fn lines<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        asked: &'a views::Asked,
+    ) -> BoxFuture<'a, crate::Result<Option<Lines>>> {
+        let _ = (tx, object, asked);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// One of them. Not found if the person does not see it.
+    fn sheet<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, crate::Result<Option<Sheet>>> {
+        let _ = (tx, object, id);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// What one of its supplied widgets shows, those that say [`views::Shows::Part`],
+    /// about a record that the person sees.
+    fn part<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        key: &'a str,
+        object: &'a str,
+        id: Uuid,
+        page: Page,
+    ) -> BoxFuture<'a, crate::Result<Option<Part>>> {
+        let _ = (tx, key, object, id, page);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// What programs call, under `/api/v1`, and nothing else for them. Its contract is
+    /// published: nothing is ever taken out of it.
+    fn published(&self) -> Option<Router<Db>> {
+        None
+    }
+
+    /// What tells this contract, that anyone reads, under `/api/v1` too.
+    fn contract(&self) -> Option<Router<Db>> {
+        None
+    }
+
     /// What it has that relies on a setting of another module. That one is not
     /// deleted meanwhile.
     fn uses<'a>(
@@ -232,6 +297,29 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<bool>> {
         let _ = (tx, service, message);
         Box::pin(async { Ok(false) })
+    }
+
+    /// The same for all that it does something with, and what it does it to. Two messages of
+    /// the same sender about the same identifier and the same object are done in order,
+    /// whatever their methods.
+    fn all_expected<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<Expected>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// A message that was in error, as its service would receive it with the settings of
+    /// now. `None` if it has no such service. No transaction is open when it is called.
+    fn check_again<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        message: &'a Former,
+    ) -> BoxFuture<'a, crate::Result<Option<Checked>>> {
+        let _ = (db, ctx, message);
+        Box::pin(async { Ok(None) })
     }
 
     /// Does what the tenant asked for with a message. They come one at a time, in the
@@ -404,6 +492,18 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// The views that such a change takes something from, for the programs that read them in
+    /// a tenant that has the settings `before`.
+    fn broken_views<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<BrokenView>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Which of its records go into a copy of a tenant with these settings, and
     /// what is masked there. Nothing else leaves: a table of records that is not
     /// here is empty in the copy.
@@ -452,7 +552,7 @@ pub(crate) fn is_reserved(name: &str) -> bool {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 19] = [
+const RESERVED: [&str; 20] = [
     "access-profiles",
     "api",
     "auth",
@@ -472,6 +572,7 @@ const RESERVED: [&str; 19] = [
     "teams",
     "tenant",
     "users",
+    "v1",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -803,6 +904,13 @@ impl Registry {
         for module in &self.modules {
             api = api.nest(&format!("/{}", module.name()), module.routes());
         }
+        for routes in self.modules.iter().filter_map(|module| module.published()) {
+            api = api.nest(auth::PUBLISHED, routes);
+        }
+        let mut contract = Router::new();
+        for routes in self.modules.iter().filter_map(|module| module.contract()) {
+            contract = contract.nest(&format!("/api{}", auth::PUBLISHED), routes);
+        }
         let mut incoming = Router::new();
         for module in &self.modules {
             if let Some(routes) = module.public_routes() {
@@ -819,6 +927,7 @@ impl Registry {
             .route("/health", get(health))
             .nest("/api", api)
             .nest("/api/incoming", incoming)
+            .merge(contract)
             .with_state(db.clone())
             .nest("/api/reference", countries::routes(db.clone()))
             .nest(

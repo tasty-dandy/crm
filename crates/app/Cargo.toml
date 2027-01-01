@@ -19,6 +19,7 @@ crm-agenda.workspace = true
 crm-accounts.workspace = true
 crm-contacts.workspace = true
 crm-transactions.workspace = true
+crm-views.workspace = true
 crm-webhooks.workspace = true
 crm-widgets.workspace = true
 crm-workflows.workspace = true

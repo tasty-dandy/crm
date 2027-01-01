@@ -23,6 +23,7 @@ import { CurrentTenant, isAllowed, useTenant } from "./tenant.ts";
 import { t } from "../i18n/index.ts";
 import { browserCulture, cultureIn } from "./culture.ts";
 import { LanguageChoice } from "./LanguageChoice.tsx";
+import { WithViewsWarning } from "./ViewReaders.tsx";
 import { WithCulture } from "./WithCulture.tsx";
 import { WithSavePlace } from "../ui/Saving.tsx";
 
@@ -111,7 +112,9 @@ function Shell({ modules }: { modules: ScreenModule[] }) {
   }));
   return (
     <WithCulture {...shown}>
-      <Frame modules={modules} />
+      <WithViewsWarning>
+        <Frame modules={modules} />
+      </WithViewsWarning>
     </WithCulture>
   );
 }

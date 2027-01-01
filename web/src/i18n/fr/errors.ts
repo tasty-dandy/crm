@@ -23,6 +23,7 @@ export const failures: FailureTexts = {
   forbidden: "Vous n'avez pas le droit de faire cela.",
   too_many_attempts: "Trop d'essais. Attendez quelques minutes, puis réessayez.",
   too_many_calls: "Trop d'appels en une minute. Attendez un instant, puis réessayez.",
+  too_slow: "La réponse est trop longue à préparer. Demandez-en moins à la fois, ou réessayez dans un instant.",
   identity_provider: "Le service de connexion n'a pas répondu comme prévu. Réessayez.",
   not_found: "Introuvable. Cet élément a peut-être été supprimé.",
   invalid: "Cette valeur est refusée.",
@@ -110,6 +111,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Entre ${number(min)} et ${number(max)}.`,
   record_changed: "Quelqu'un d'autre a modifié cette fiche entre-temps.",
   list_changed: "La liste a changé entre-temps. Recommencez.",
+  message_not_in_error: "Ce message n'est plus en erreur : il vient d'être rejoué, traité ou abandonné.",
+  message_replaying: "Ce message est en train d'être rejoué.",
   chain_too_long: ({ max }) =>
     `Trop de réactions en chaîne : ${number(max)} au maximum. Vérifiez que des workflows ne se relancent pas entre eux.`,
   missing_permission: ({ permission }) =>
@@ -140,6 +143,7 @@ export const reasons: ReasonTexts = {
   unknown_access_profile: "Ce profil d'accès n'existe plus. Choisissez-en un autre.",
   last_day_over: "Choisissez aujourd'hui ou un jour à venir.",
   key_in_address: "Une clé ne s'écrit jamais dans une adresse : envoyez-la dans l'en-tête Authorization. Coupez celle-ci, et créez-en une autre.",
+  for_screens: () => "Cette adresse est réservée aux écrans du CRM. Une application appelle celles qui commencent par /api/v1.",
   already_member: "Cette personne a déjà accès à l'entreprise.",
   already_administrator: "Cette personne administre déjà ce compte client.",
   already_invited: "Une invitation attend déjà cette personne. Annulez-la pour en créer une autre.",
@@ -403,6 +407,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Ce contact est déjà lié à ce compte.",
   already_there: "Ce contact l'a déjà.",
 
+  views_read: () => "Des connexions lisent ce que vous changez : rien n'a été enregistré.",
   setting_used: ({ used_by }) =>
     `Des réglages l'utilisent : ${used_by.map(({ labels }) => `« ${named(labels)} »`).join(", ")}. Archivez-le, ou changez-les d'abord.`,
   guard_key_format: "Clé : des minuscules sans accent, des chiffres ou des tirets bas.",

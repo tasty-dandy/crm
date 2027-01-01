@@ -1503,6 +1503,16 @@ dd.plain {
 .event-identifier {
   overflow-wrap: anywhere;
 }
+.blockage {
+  flex-wrap: nowrap;
+  min-width: 190px;
+}
+.blockages .chip {
+  white-space: nowrap;
+}
+.blockages .cause {
+  min-width: 220px;
+}
 .event-content {
   max-height: 420px;
   overflow: auto;

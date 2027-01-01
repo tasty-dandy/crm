@@ -22,6 +22,7 @@ export const failures: FailureTexts = {
   forbidden: "No tiene permiso para hacer esto.",
   too_many_attempts: "Demasiados intentos. Espere unos minutos y vuelva a intentarlo.",
   too_many_calls: "Demasiadas llamadas en un minuto. Espere un momento y vuelva a intentarlo.",
+  too_slow: "La respuesta tarda demasiado en prepararse. Pida menos a la vez, o vuelva a intentarlo en un momento.",
   identity_provider: "El servicio de conexión no ha respondido como se esperaba. Reinténtelo.",
   not_found: "No encontrado. Puede que este elemento se haya eliminado.",
   invalid: "Este valor no se acepta.",
@@ -109,6 +110,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Entre ${number(min)} y ${number(max)}.`,
   record_changed: "Otra persona ha modificado esta ficha mientras tanto.",
   list_changed: "La lista ha cambiado mientras tanto. Vuelva a empezar.",
+  message_not_in_error: "Este mensaje ya no está en error: se acaba de volver a procesar o de abandonar.",
+  message_replaying: "Este mensaje se está reprocesando.",
   chain_too_long: ({ max }) =>
     `Demasiadas reacciones en cadena: ${number(max)} como máximo. Compruebe que los workflows no se vuelvan a iniciar entre sí.`,
   missing_permission: ({ permission }) =>
@@ -139,6 +142,7 @@ export const reasons: ReasonTexts = {
   unknown_access_profile: "Este perfil de acceso ya no existe. Elija otro.",
   last_day_over: "Elija hoy o un día futuro.",
   key_in_address: "Una clave nunca se escribe en una dirección: envíela en la cabecera Authorization. Corte esta, y cree otra.",
+  for_screens: () => "Esta dirección está reservada a las pantallas del CRM. Una aplicación llama a las que empiezan por /api/v1.",
   already_member: "Esta persona ya tiene acceso a la empresa.",
   already_administrator: "Esta persona ya administra esta cuenta de cliente.",
   already_invited: "Ya hay una invitación pendiente para esta persona. Anúlela para crear otra.",
@@ -400,6 +404,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Este contacto ya está vinculado a esta cuenta.",
   already_there: "Este contacto ya lo tiene.",
 
+  views_read: () => "Hay conexiones que leen lo que está cambiando: no se ha guardado nada.",
   setting_used: ({ used_by }) =>
     `Hay ajustes que lo usan: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Archívelo, o cámbielos antes.`,
   guard_key_format: "Clave: minúsculas sin acentos, cifras o guiones bajos.",

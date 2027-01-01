@@ -3,4 +3,13 @@
 /**
  * Why a step could not be done. Trying again changes nothing.
  */
-export type StepFailure = { "why": "script", line: number | null, column: number | null, } | { "why": "data" } | { "why": "too_heavy" } | { "why": "not_record" } | { "why": "too_many_rows", max: number, } | { "why": "key_empty", field: string, } | { "why": "key_repeated" } | { "why": "several" } | { "why": "missing" } | { "why": "archived", object: string, id: string, } | { "why": "no_parent" } | { "why": "several_parents" } | { "why": "refused", field: string | null, refusal: { reason: string } & Record<string, unknown>, } | { "why": "unsaved" };
+export type StepFailure = { "why": "script", line: number | null, column: number | null, } | { "why": "data" } | { "why": "too_heavy" } | { "why": "not_record" } | { "why": "too_many_rows", max: number, } | { "why": "key_empty", field: string, } | { "why": "key_repeated" } | { "why": "several" } | { "why": "missing" } | { "why": "archived", object: string, id: string, } | { "why": "no_parent" } | { "why": "several_parents" } | { "why": "refused", field: string | null, refusal: { reason: string } & Record<string, unknown>, } | { "why": "unsaved" } | { "why": "check", 
+/**
+ * As whoever wrote the script says it. Missing when they say nothing, and once the
+ * message is erased: it can repeat what it held.
+ */
+message: string | null, 
+/**
+ * It was longer.
+ */
+cut: boolean, };

@@ -11,6 +11,7 @@
 //! - A tenant makes events of its own, with fields: see [`send`].
 //! - What other programs send makes one too, that nothing reacts to: see [`receive`].
 
+mod blockages;
 mod business;
 mod catalogue;
 mod coming;
@@ -23,7 +24,9 @@ mod journal;
 mod looks;
 mod occurrence;
 mod processing;
+mod queues;
 mod reminders;
+mod replaying;
 
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -41,21 +44,23 @@ pub use coming::{Coming, Told};
 pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
-pub use history::{Change, Event, Origin, changes, history, origins};
+pub use history::{Change, Event, Origin, changes, history, history_page, origins};
 pub use identifiers::{
     Identifier, MAX_FULL_IDENTIFIER, MAX_IDENTIFIER, NotNow, identify, last_received,
     methods_received, rehearse,
 };
 pub use incoming::{
     FIELDS, FIELDS as MESSAGE_FIELDS, Fault, INCOMING, Identifying, IncomingError, Known, Message,
-    StepFailure, Wrong, is_unreadable, receive,
+    StepFailure, StepWarning, StepWarnings, Wrong, is_unreadable, receive,
 };
 pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};
 pub(crate) use looks::Looks;
 pub use occurrence::{Occurrence, Related};
 pub use processing::{Processing, Received};
+pub use queues::Expected;
 pub use reminders::{Due, Planned, cancel_reminder, depart, pause, plan, remind, unplan};
+pub use replaying::{Checked, Former};
 
 /// Who does what no person asked for directly.
 pub(crate) const SYSTEM: &str = "system";

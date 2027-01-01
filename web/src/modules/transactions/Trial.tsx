@@ -4,7 +4,7 @@ import { ApiError } from "../../api/error.ts";
 import type { TransactionStep } from "../../api/types/TransactionStep.ts";
 import type { TransactionTrial } from "../../api/types/TransactionTrial.ts";
 import type { TransactionTrialEffect } from "../../api/types/TransactionTrialEffect.ts";
-import { IncomingProblem } from "../../core/IncomingProblem.tsx";
+import { IncomingProblem, IncomingWarnings } from "../../core/IncomingProblem.tsx";
 import { useMembers } from "../../core/queries.ts";
 import { t } from "../../i18n/index.ts";
 import { messageOf } from "../../i18n/messages.ts";
@@ -107,7 +107,8 @@ function Result({
   schemas: ExtendedSchema[];
 }) {
   const texts = t.transactions.trial;
-  const { error, rows, more } = result;
+  const { error, rows, more, warnings } = result;
+  const isWarned = warnings.told.length > 0;
   const members = useMembers().data;
   const member = (id: string) => members?.find((one) => one.id === id)?.name ?? t.links.hidden;
   const nameOf = (table: string) => {
@@ -116,6 +117,16 @@ function Result({
   };
   return (
     <>
+      {isWarned && (
+        <div className="banner warm">
+          <div>
+            <ul>
+              <IncomingWarnings warnings={warnings} />
+            </ul>
+            {!error && texts.warned}
+          </div>
+        </div>
+      )}
       {error ? (
         <div className="banner grave">
           <div>

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use urban_json::ast::{CallNode, NodeKind};
 use urban_json::{Error, FunctionInfo, FunctionRegistry, Value};
 
-use crate::{Failure, apart};
+use crate::{Failure, apart, checks};
 
 /// Name of the function. It takes the type of a record, then its id.
 pub const RECORD: &str = "record";
@@ -70,7 +70,7 @@ pub static KNOWN: LazyLock<FunctionRegistry> =
     LazyLock::new(|| with(|_| Err(Error::new("no record is read there"))));
 
 fn with(read: impl Fn(Wanted) -> Result<Value, Error> + Send + Sync + 'static) -> FunctionRegistry {
-    let mut functions = FunctionRegistry::builtin().clone();
+    let mut functions = checks::FUNCTIONS.clone();
     functions.register(FunctionInfo::new(SIGNATURE, move |_, args| {
         let text = |value: &Value| match value {
             Value::String(text) => text.trim().to_owned(),

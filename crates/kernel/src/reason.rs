@@ -4,6 +4,7 @@ use ts_rs::TS;
 use crate::culture::Labels;
 use crate::events::Title;
 use crate::uses::Usage;
+use crate::view_reads::ReadView;
 
 /// Why the kernel, or any module, refuses something. Modules have reasons of
 /// their own besides. Screens put them into words: each one needs a text in
@@ -26,6 +27,10 @@ pub enum Reason {
     RecordChanged,
     /// Someone else added or removed something in a list to put in order.
     ListChanged,
+    /// It was done, asked for again or given up meanwhile.
+    MessageNotInError,
+    /// Someone asked for it again: what it gives is not known yet.
+    MessageReplaying,
     /// An event at the end of too many others, each leading to the next.
     ChainTooLong {
         max: i32,
@@ -68,6 +73,11 @@ pub enum Reason {
     LastDayOver,
     /// An address ends up in logs: a key only goes in the header.
     KeyInAddress,
+    /// What the screens call is not for programs, which have their own API. Most of
+    /// those who get this only read what their program got: `message` is for them.
+    ForScreens {
+        message: &'static str,
+    },
     AlreadyMember,
     AlreadyAdministrator,
     /// Another link for the same person still works.
@@ -267,6 +277,10 @@ pub enum Reason {
     /// Other settings rely on this one.
     SettingUsed {
         used_by: Vec<Usage>,
+    },
+    /// Programs read them, and this takes something from them. Accepted, it is done.
+    ViewsRead {
+        views: Vec<ReadView>,
     },
     /// Something is to have a single value, and that many records have several.
     SeveralValues {

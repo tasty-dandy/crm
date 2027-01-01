@@ -3,6 +3,8 @@
 
 use crm_guards::{Catalogue, Conditions, Kind};
 use crm_kernel::culture::{self, Labels};
+use crm_kernel::structure::Choice;
+use crm_kernel::views::Page;
 use crm_kernel::{Context, Error, Result, TenantTx, countries};
 use serde::Serialize;
 use serde_json::Value;
@@ -45,14 +47,17 @@ pub enum Data {
 #[ts(export, rename = "WidgetColumn")]
 pub struct Column {
     /// Key of the place.
-    place: String,
+    pub place: String,
     /// Name of the information. None for a calculation.
-    labels: Option<Labels>,
-    kind: Kind,
+    pub labels: Option<Labels>,
+    pub kind: Kind,
     /// Key of the list that has the name of the values.
-    list: Option<String>,
+    pub list: Option<String>,
     /// Those of the program.
     choices: Vec<ChoiceView>,
+    /// The same, for the program.
+    #[serde(skip)]
+    pub of_choices: &'static [Choice],
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -66,10 +71,10 @@ pub struct ChoiceView {
 #[ts(export, rename = "WidgetRow")]
 pub struct Row {
     /// Of the record. None for a group or a total.
-    id: Option<Uuid>,
+    pub id: Option<Uuid>,
     /// One for each column, a list if there can be several.
     #[ts(as = "Vec<Value>")]
-    values: Json<Vec<Value>>,
+    pub values: Json<Vec<Value>>,
 }
 
 /// All that is needed to read a widget.
@@ -81,6 +86,8 @@ pub struct Asked<'a> {
     pub path: &'a Path<'a>,
     /// The record of the screen.
     pub from: Option<Uuid>,
+    /// Those to read among its lines, instead of the first ones.
+    pub part: Option<Page>,
 }
 
 /// What goes in a place, with what it is in SQL.
@@ -125,7 +132,7 @@ impl Plugged<'_> {
             Plug::Calculation { .. } => Kind::Number,
             _ => information.map_or(Kind::Text, |offer| offer.kind),
         };
-        let choices = information.map_or(&[][..], |offer| offer.choices).iter();
+        let choices = information.map_or(&[][..], |offer| offer.choices);
         Column {
             place: self.place.to_owned(),
             labels: match self.plug {
@@ -134,7 +141,9 @@ impl Plugged<'_> {
             },
             kind,
             list: information.and_then(|offer| offer.list.clone()),
+            of_choices: choices,
             choices: choices
+                .iter()
                 .map(|choice| ChoiceView {
                     key: choice.key,
                     labels: choice.names.into(),
@@ -266,9 +275,13 @@ pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
                 Some(offer) => order(tx, offer, &mut ranks).await?,
                 None => None,
             };
-            many(order, descending, definition, &plugged, &from)
+            {
+                let usual = definition.limit.unwrap_or(SHOWN);
+                let order = (order, descending);
+                many(order, limited(asked.part, usual), &plugged, &from)
+            }
         }
-        Reading::Groups => groups(&plugged, &from)?,
+        Reading::Groups => groups(&plugged, limited(asked.part, MAX_GROUPS), &from)?,
         _ => one(&plugged, &from.all()),
     };
     #[derive(sqlx::FromRow)]
@@ -287,6 +300,16 @@ pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
         total: found.first().map_or(0, |found| found.total),
         rows: found.into_iter().map(|found| found.row).collect(),
     })
+}
+
+/// Which lines to read, in SQL.
+fn limited(part: Option<Page>, usual: u32) -> String {
+    let usual = Page {
+        limit: usual.into(),
+        offset: 0,
+    };
+    let Page { limit, offset } = part.unwrap_or(usual);
+    format!("LIMIT {limit} OFFSET {offset}")
 }
 
 fn joined(parts: impl Iterator<Item = String>) -> String {
@@ -355,21 +378,19 @@ async fn order(
 
 /// Several records, in order. The other values are only read for those shown.
 fn many(
-    order: Option<String>,
-    descending: bool,
-    definition: &Definition,
+    (order, descending): (Option<String>, bool),
+    limited: String,
     plugged: &[Plugged],
     records: &Records,
 ) -> String {
     let order = order.unwrap_or("NULL::text".to_owned());
     let descending = if descending { "DESC" } else { "ASC" };
-    let limit = definition.limit.unwrap_or(SHOWN);
     let values = joined(plugged.iter().map(Plugged::json));
     let (table, from) = (records.table, records.all());
     format!(
         "SELECT t.id, jsonb_build_array({values}) AS values, p.total
          FROM (SELECT t.id, {order} AS place, count(*) OVER () AS total FROM {from}
-               ORDER BY place {descending} NULLS LAST, t.id LIMIT {limit}) p
+               ORDER BY place {descending} NULLS LAST, t.id {limited}) p
          JOIN {table} t ON t.id = p.id
          ORDER BY p.place {descending} NULLS LAST, t.id"
     )
@@ -397,7 +418,7 @@ fn one(plugged: &[Plugged], from: &str) -> String {
 }
 
 /// The records by value of the first place.
-fn groups(plugged: &[Plugged], records: &Records) -> Result<String> {
+fn groups(plugged: &[Plugged], limited: String, records: &Records) -> Result<String> {
     let [group, value] = plugged else {
         return Err(Error::Internal("groups need two places".to_owned()));
     };
@@ -413,7 +434,7 @@ fn groups(plugged: &[Plugged], records: &Records) -> Result<String> {
                 count(*) OVER () AS total
          FROM (SELECT min(g.v) AS name, {} AS value FROM {table} t {}
                WHERE {conditions} GROUP BY {same}) found
-         ORDER BY value DESC NULLS LAST, name NULLS LAST LIMIT {MAX_GROUPS}",
+         ORDER BY value DESC NULLS LAST, name NULLS LAST {limited}",
         value.total(),
         offer.each("t"),
     ))

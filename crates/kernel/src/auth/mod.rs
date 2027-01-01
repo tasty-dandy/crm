@@ -37,11 +37,13 @@ mod teams;
 mod tenant;
 mod tenant_database;
 
-pub(crate) use access::authenticate;
 pub use access::{Context, Permission};
+pub(crate) use access::{PUBLISHED, authenticate};
+pub(crate) use access_profiles::MANAGE_CONNECTIONS;
 pub(crate) use access_profiles::PERMISSIONS;
 pub(crate) use calls::Calls;
 pub use client_address::{ClientAddress, with_client_address};
+pub(crate) use connections::{Reading, note_reading, readings};
 pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;
 pub(crate) use members::routes as member_routes;

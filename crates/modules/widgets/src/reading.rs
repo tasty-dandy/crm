@@ -1,0 +1,295 @@
+//! The screens of a tenant for whoever reads them without drawing them: what is in the
+//! menu, what the page of a record is made of, and what each widget shows. It is what the
+//! screens get, and with the same rights.
+
+use crm_guards::Kind as Read;
+use crm_kernel::culture::{Labels, Names};
+use crm_kernel::screens::ScreenType;
+use crm_kernel::views::{self, Kind, Line, Lines, Table};
+use crm_kernel::{Context, Result, SettingsState, TenantTx};
+use serde::Deserialize;
+use serde_json::json;
+use uuid::Uuid;
+
+pub use crate::check::LISTED;
+use crate::component::Component;
+use crate::data::{self, Data};
+pub use crate::model::{Block, RecordList};
+use crate::model::{Kept, Section};
+use crate::page::{self, ItemView, SectionView};
+use crate::{LAYOUTS, PAGES, check, forms, layout, pages};
+
+/// A page in the menu, or a title that groups some.
+pub struct Entry {
+    /// Key of its screen.
+    pub screen: String,
+    pub module: String,
+    pub key: String,
+    pub labels: Labels,
+    /// What it is under, and what it comes after: types of record, or screens of pages.
+    pub under: Option<String>,
+    pub follows: Option<String>,
+    pub is_title: bool,
+    /// Whether the person can open it.
+    pub is_seen: bool,
+    /// Its lists of records that the person sees, from top to bottom.
+    pub lists: Vec<RecordList>,
+}
+
+/// The pages that the tenant put in its menu, and those that only group others.
+pub async fn menu(tx: &mut TenantTx, ctx: &Context) -> Result<Vec<Entry>> {
+    let screens = tx.screens().await?;
+    let records = tx.records().await?;
+    let mut entries = Vec::new();
+    for page in pages::find_all(tx).await? {
+        let is_title = page.kind == pages::Kind::Title;
+        if !page.in_menu && !is_title {
+            continue;
+        }
+        let name = page.screen();
+        let screen = screens.iter().find(|one| one.screen.key == name);
+        let read = screen.and_then(|one| Some(one.page?.read));
+        let is_seen = read.is_some_and(|read| ctx.allows(read));
+        let mut lists = Vec::new();
+        if let Some(screen) = screen.filter(|_| is_seen) {
+            lists = lists_of(&layout::get(tx, screen).await?.sections);
+        }
+        lists.retain(|list| {
+            let record = records.iter().find(|one| one.object.name == list.object);
+            record.is_some_and(|record| ctx.allows(record.table.read))
+        });
+        entries.push(Entry {
+            screen: name,
+            module: page.module,
+            key: page.key,
+            labels: page.labels,
+            under: page.under,
+            follows: page.follows,
+            is_title,
+            is_seen,
+            lists,
+        });
+    }
+    Ok(entries)
+}
+
+/// A page that the tenant made, in some settings.
+pub struct PageIn {
+    /// Keys of its module and of the page, that never change.
+    pub module: String,
+    pub key: String,
+    pub labels: Labels,
+    pub in_menu: bool,
+    /// Its lists of records, from top to bottom.
+    pub lists: Vec<RecordList>,
+}
+
+pub fn pages_in(state: &SettingsState) -> Vec<PageIn> {
+    let rows = |table: &str| state.get(table).map_or(&[][..], Vec::as_slice).iter();
+    let pages = rows(PAGES).filter(|page| page["kind"] != json!(pages::Kind::Title));
+    let pages = pages.map(|page| {
+        let text = |key: &str| page[key].as_str().unwrap_or_default().to_owned();
+        let screen = pages::screen_of(page);
+        let layout = rows(LAYOUTS).find(|one| one["screen"].as_str() == Some(&screen));
+        let kept = layout.and_then(|one| Kept::deserialize(&one["definition"]).ok());
+        let sections = kept.and_then(|kept| kept.whole().sections);
+        PageIn {
+            module: text("module"),
+            key: text("key"),
+            labels: Labels::deserialize(&page["labels"]).unwrap_or_default(),
+            in_menu: page["in_menu"] == json!(true),
+            lists: lists_of(&sections.unwrap_or_default()),
+        }
+    });
+    pages.collect()
+}
+
+fn lists_of(sections: &[Section]) -> Vec<RecordList> {
+    let mut lists = Vec::new();
+    check::each(sections, &mut |element, _| {
+        if let check::Element::List(list) = element {
+            lists.push(list.clone());
+        }
+    });
+    lists
+}
+
+/// Something on the page of a record.
+pub struct Shown {
+    /// The names of the sections and of the tabs that contain it.
+    pub within: Vec<Labels>,
+    pub what: What,
+}
+
+pub enum What {
+    Supplied(Block),
+    /// It shows some records, or totals. What its component draws with them, when a tenant
+    /// wrote it, is not known here.
+    Widget {
+        key: String,
+        labels: Labels,
+        /// Type of these records.
+        object: String,
+        /// It only does something when it is pressed.
+        is_button: bool,
+    },
+}
+
+/// What is on the page of a record for this person, from top to bottom, whatever the tab.
+pub async fn page_of(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    standard: &'static [Component],
+    screen: &ScreenType,
+    record: Uuid,
+) -> Result<Vec<Shown>> {
+    let components = forms::with_standard(tx, standard).await?;
+    let page = page::of(tx, ctx, &components, screen, Some(record), false).await?;
+    let mut shown = Vec::new();
+    collect(page.sections, &[], &components, &mut shown);
+    Ok(shown)
+}
+
+fn collect(
+    sections: Vec<SectionView>,
+    within: &[Labels],
+    components: &[Component],
+    shown: &mut Vec<Shown>,
+) {
+    for section in sections {
+        let mut names = within.to_vec();
+        names.extend(section.labels);
+        for item in section.content {
+            let what = match item {
+                ItemView::Section(inside) => {
+                    collect(vec![inside], &names, components, shown);
+                    continue;
+                }
+                ItemView::Supplied(block) => What::Supplied(block),
+                ItemView::Widget(widget) => What::Widget {
+                    is_button: check::find(components, &widget.component)
+                        .is_ok_and(|one| one.reading == crate::Reading::Button),
+                    key: widget.key,
+                    labels: widget.labels,
+                    object: widget.object,
+                },
+                // They tell nothing of the record.
+                ItemView::Link(_) | ItemView::List(_) => continue,
+            };
+            shown.push(Shown {
+                within: names.clone(),
+                what,
+            });
+        }
+        for tab in section.tabs {
+            let mut names = names.clone();
+            names.push(tab.labels);
+            collect(tab.sections, &names, components, shown);
+        }
+    }
+}
+
+/// What a widget of the page of a record shows, as [`views::Table`]. `part`: some other
+/// lines than those of the screen. `None` for a button.
+pub async fn table(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    standard: &'static [Component],
+    screen: &ScreenType,
+    key: &str,
+    record: Uuid,
+    part: Option<views::Page>,
+) -> Result<Option<Table>> {
+    let components = forms::with_standard(tx, standard).await?;
+    let data = page::data_from(tx, ctx, &components, screen, key, Some(record), part).await?;
+    Ok(match data {
+        Data::Rows {
+            columns,
+            rows,
+            total,
+        } => {
+            let columns = named(columns, &rows);
+            let lines = rows.into_iter().map(|row| Line {
+                id: row.id,
+                values: columns
+                    .iter()
+                    .map(|column| column.key.clone())
+                    .zip(row.values.0)
+                    .collect(),
+            });
+            Some(Table {
+                object: None,
+                lines: Lines {
+                    lines: lines.collect(),
+                    total,
+                },
+                columns,
+            })
+        }
+        Data::Steps { steps } => Some(steps_table(steps)),
+        Data::Button { .. } => None,
+    })
+}
+
+/// The steps are lines too.
+fn steps_table(steps: Vec<crate::rail::StepView>) -> Table {
+    let step = Names::new("Étape", "Step", "Etapa", "Schritt", "Fase");
+    let state = Names::new("État", "State", "Estado", "Zustand", "Stato");
+    let lines = steps.into_iter().map(|step| {
+        let named = json!({ "key": step.key, "labels": step.labels });
+        let values = [
+            ("step".to_owned(), named),
+            ("state".to_owned(), json!(step.state)),
+        ];
+        Line {
+            id: None,
+            values: values.into_iter().collect(),
+        }
+    });
+    let lines: Vec<Line> = lines.collect();
+    Table {
+        object: None,
+        columns: vec![
+            views::Column::new("step", step, Kind::Named),
+            views::Column::new("state", state, Kind::Choice(crate::rail::STATES)),
+        ],
+        lines: Lines {
+            total: i64::try_from(lines.len()).unwrap_or(i64::MAX),
+            lines,
+        },
+    }
+}
+
+/// Each column is called after its place, with its rank there when it is not alone.
+fn named(columns: Vec<data::Column>, rows: &[data::Row]) -> Vec<views::Column> {
+    let mut places: Vec<String> = Vec::new();
+    let columns = columns.into_iter().enumerate().map(|(i, column)| {
+        let before = places.iter().filter(|place| **place == column.place);
+        let key = match before.count() {
+            0 => column.place.clone(),
+            before => format!("{}_{}", column.place, before + 1),
+        };
+        places.push(column.place);
+        let list = column.list.unwrap_or_default();
+        let kind = match column.kind {
+            Read::Text => Kind::Text,
+            Read::Number => Kind::Number,
+            Read::Date => Kind::Date,
+            Read::Boolean => Kind::Boolean,
+            Read::Choice => Kind::Choice(column.of_choices),
+            Read::Country => Kind::Country,
+            Read::List | Read::Tree => Kind::List(list),
+            Read::Person => Kind::Person,
+            Read::Rows => Kind::Raw,
+        };
+        let labels = column
+            .labels
+            .unwrap_or_else(|| Labels::in_each(|_| key.clone()));
+        let told = views::Column::new(key, labels, kind);
+        match rows.iter().any(|row| row.values.0[i].is_array()) {
+            true => told.many(),
+            false => told,
+        }
+    });
+    columns.collect()
+}

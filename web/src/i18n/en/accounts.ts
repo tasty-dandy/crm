@@ -31,11 +31,9 @@ const accounts: Texts["accounts"] = {
     noMatchHelp: "Try another name, or fewer filters.",
     count: (count) => plural(count, "account", "accounts"),
   },
-  account: "Account",
   allStatuses: "All statuses",
   allIndustries: "All industries",
   noIndustry: "No industry",
-  lastChange: "Last change",
 
   create: "Create the account",
   toCreate: "To create an account",

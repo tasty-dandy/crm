@@ -41,6 +41,7 @@ mod store;
 mod structure;
 mod table;
 mod values;
+mod views;
 mod wholes;
 mod wholes_routes;
 
@@ -59,6 +60,7 @@ pub use business::{
 };
 pub use definition::{Definition, MAX_TEXT};
 pub use linked::{OWNER as LINKED_OWNER, OwnTable, all as linked_tables, linked_to};
+pub use links::names as record_names;
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
@@ -77,7 +79,10 @@ pub use rules::{Norm, date};
 pub use store::{fields_by_target, off_rule};
 pub use table::{Inner, Table};
 pub use values::{definition_of, validate, values_of};
-pub use wholes::{TableIn, archived, modules_in, object_in, objects_in, present, tables_in};
+pub use views::{columns, named_values, property_name, tracked};
+pub use wholes::{
+    TableIn, archived, modules_in, object_in, objects_in, present, properties_in, tables_in,
+};
 pub use wholes_routes::hidden_tables;
 
 /// Definitions are visible to every member: forms need them.

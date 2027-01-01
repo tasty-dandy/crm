@@ -3,4 +3,4 @@
 /**
  * Kind of failure, in every answer that is not a success.
  */
-export type ErrorCode = "unauthorized" | "forbidden" | "too_many_attempts" | "too_many_calls" | "identity_provider" | "not_found" | "invalid" | "conflict" | "bad_request" | "unavailable" | "internal";
+export type ErrorCode = "unauthorized" | "forbidden" | "too_many_attempts" | "too_many_calls" | "identity_provider" | "not_found" | "invalid" | "conflict" | "bad_request" | "unavailable" | "too_slow" | "internal";

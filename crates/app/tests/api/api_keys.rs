@@ -25,8 +25,12 @@ const PROFILES: &str = "/access-profiles";
 /// Those of everyone.
 const ALL: &str = "/connections/all";
 const LIMIT: &str = "/connections/limit";
+/// What programs call.
+const VIEWS: &str = "/v1/views";
+const ACCOUNTS: &str = "/v1/views/accounts/records";
+const CONTACTS: &str = "/v1/views/contacts/records";
 
-async fn profile(client: &Client, name: &str, permissions: &[&str]) -> Value {
+pub async fn profile(client: &Client, name: &str, permissions: &[&str]) -> Value {
     client.ok("POST", PROFILES, input(name, permissions)).await
 }
 
@@ -35,7 +39,7 @@ fn asking(name: &str, profile: &Value, end: Value) -> Value {
 }
 
 /// A key without end, and the program that has it.
-async fn key(client: &Client, name: &str, profile: &Value) -> (Client, Value) {
+pub async fn key(client: &Client, name: &str, profile: &Value) -> (Client, Value) {
     let made = asking(name, profile, json!("never"));
     let made = client.ok("POST", PATH, made).await;
     let program = Client {
@@ -68,7 +72,7 @@ fn state(name: &str, state: &str) -> (String, String) {
 
 /// Whether it is let in. Every key that is not gets the same answer.
 async fn works(program: &Client) -> bool {
-    let (status, answer) = program.get("/accounts").await;
+    let (status, answer) = program.get(VIEWS).await;
     let unknown = Client {
         app: program.app.clone(),
         token: format!("crmkey_{}", "0".repeat(64)),
@@ -77,7 +81,7 @@ async fn works(program: &Client) -> bool {
     if status == 200 {
         return true;
     }
-    assert_eq!((status, answer), unknown.get("/accounts").await);
+    assert_eq!((status, answer), unknown.get(VIEWS).await);
     assert_eq!(status, 401);
     false
 }
@@ -101,32 +105,27 @@ async fn a_key_does_what_its_profile_allows(pool: PgPool) {
     assert_eq!(shown["last_used_at"], Value::Null);
 
     assert!(works(&site).await);
-    let answer = site
-        .send(
-            "POST",
-            "/accounts",
-            json!({ "name": "X", "status": "prospect" }),
-        )
-        .await;
-    assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
-    assert!(answer.1.to_string().contains("accounts.write"));
-    let answer = site.get("/contacts").await;
-    assert!(answer.1.to_string().contains("contacts.read"));
-    assert_eq!(answer.0, 403);
+    assert_eq!(site.get(ACCOUNTS).await.0, 200);
+    // What it does not see does not exist.
+    let answer = site.get(CONTACTS).await;
+    assert_eq!(why(&answer), refusal(404, "view", "unknown_view"));
 
     // A profile of more, then of less: known at the next request.
     let changed = format!("{PROFILES}/{}", id(&reading));
     let more = input("Reading", &["accounts.write", "contacts.read"]);
     let more = bob.ok("PUT", &changed, more).await;
     assert_eq!(more["used_by"], json!(["Site web"]));
-    site.create("Durand", None).await;
-    assert_eq!(site.status("GET", "/contacts", Value::Null).await, 200);
+    assert_eq!(site.get(CONTACTS).await.0, 200);
     allow(&ada, &role, &["accounts.write", "api.create_key"]).await;
-    assert_eq!(site.status("GET", "/contacts", Value::Null).await, 403);
+    assert_eq!(site.get(CONTACTS).await.0, 404);
 
-    // Nothing of the accesses, whatever the method.
-    let refused = refusal(403, "-", "accesses_for_people");
+    // Nothing of what the screens call, whatever the method, the accesses included.
+    let refused = refusal(403, "-", "for_screens");
+    let account = json!({ "name": "X", "status": "prospect" });
     for (method, path, body) in [
+        ("GET", "/accounts".to_owned(), Value::Null),
+        ("POST", "/accounts".to_owned(), account),
+        ("GET", "/views/account".to_owned(), Value::Null),
         ("GET", PATH.to_owned(), Value::Null),
         (
             "POST",
@@ -146,6 +145,9 @@ async fn a_key_does_what_its_profile_allows(pool: PgPool) {
         let answer = site.send(method, &path, body).await;
         assert_eq!(why(&answer), refused, "{method} {path}");
     }
+    let (_, answer) = site.get("/accounts").await;
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(message.contains("/api/v1"), "{message}");
     let of_sessions = format!("/auth/access/{tenant_id}");
     assert_eq!(site.status("GET", &of_sessions, Value::Null).await, 401);
 
@@ -172,7 +174,7 @@ async fn that_of_an_administrator_administers_nothing(pool: PgPool) {
     let everything = json!({ "name": "Everything", "permissions": all });
     let everything = ada.ok("POST", PROFILES, everything).await;
     let (program, _) = key(&ada, "All", &everything).await;
-    program.create("Durand", None).await;
+    assert_eq!(program.get(CONTACTS).await.0, 200);
     for (method, path, body) in [
         ("GET", "/users/invitations", Value::Null),
         ("POST", "/roles", input("X", &["accounts.read"])),
@@ -184,8 +186,9 @@ async fn that_of_an_administrator_administers_nothing(pool: PgPool) {
         ("GET", "/environments", Value::Null),
         ("GET", "/events", Value::Null),
     ] {
-        let status = program.status(method, path, body).await;
-        assert_eq!(status, 403, "{method} {path}");
+        let answer = program.send(method, path, body).await;
+        let refused = refusal(403, "-", "for_screens");
+        assert_eq!(why(&answer), refused, "{method} {path}");
     }
 }
 
@@ -201,21 +204,15 @@ async fn it_only_sees_what_its_owner_sees(pool: PgPool) {
     let hidden = ada.create("Hidden", None).await;
     let person = bob.ok("GET", "/auth/me", Value::Null).await["user"]["id"].clone();
     let of_bob = json!({ "name": "Mine", "status": "prospect", "assigned_user_id": person });
-    let mine = bob.ok("POST", "/accounts", of_bob.clone()).await;
+    let mine = bob.ok("POST", "/accounts", of_bob).await;
     let mine = id(&mine).to_owned();
-    let writing = profile(&bob, "Writing", &["accounts.write"]).await;
-    let (program, _) = key(&bob, "Site web", &writing).await;
-    let listed = program.ok("GET", "/accounts", Value::Null).await;
-    assert_eq!(listed, bob.ok("GET", "/accounts", Value::Null).await);
-    assert!(listed.to_string().contains(&mine) && !listed.to_string().contains(&hidden));
-    let hidden = format!("/accounts/{hidden}");
-    assert_eq!(program.status("GET", &hidden, Value::Null).await, 404);
-    assert_eq!(program.status("POST", "/accounts", of_bob).await, 201);
-    // Nor does it make one that its owner would not see.
-    let nobody = json!({ "name": "Lost", "status": "prospect" });
-    let answer = program.send("POST", "/accounts", nobody).await;
-    let expected = refusal(422, "assigned_user_id", "owner_out_of_sight");
-    assert_eq!(why(&answer), expected);
+    let reading = profile(&bob, "Reading", &["accounts.read"]).await;
+    let (program, _) = key(&bob, "Site web", &reading).await;
+    let listed = program.ok("GET", ACCOUNTS, Value::Null).await;
+    assert_eq!(listed["total"], 1);
+    assert_eq!(listed["records"][0]["key"], json!(mine));
+    let opened = async |id: &str| program.get(&format!("{ACCOUNTS}/{id}")).await.0.as_u16();
+    assert_eq!((opened(&mine).await, opened(&hidden).await), (200, 404));
 }
 
 #[sqlx::test(migrations = false)]
@@ -346,7 +343,7 @@ async fn a_used_profile_is_replaced(pool: PgPool) {
     }
     let replaced = format!("{old}?successor={}", id(&writing));
     assert_eq!(bob.status("DELETE", &replaced, Value::Null).await, 204);
-    program.create("Durand", None).await;
+    assert!(works(&program).await);
     let all = bob.ok("GET", PATH, Value::Null).await;
     assert_eq!(all[0]["access_profile"], Value::Null);
     assert_eq!(all[1]["access_profile"], "Writing");
@@ -363,9 +360,21 @@ async fn the_history_tells_who_and_through_what(pool: PgPool) {
     let app = app(&db);
     let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let writing = profile(&ada, "Writing", &["accounts.write"]).await;
-    let (program, shown) = key(&ada, "Site web", &writing).await;
+    let (_, shown) = key(&ada, "Site web", &writing).await;
     let by_her = ada.create("Hers", None).await;
-    let by_it = program.create("Its", None).await;
+    let by_it = ada.create("Its", None).await;
+    // As if the program had made it.
+    let made = format!(
+        "ALTER TABLE kernel.events DISABLE TRIGGER USER;
+         UPDATE kernel.events SET connection_id = '{}' WHERE entity_id = '{by_it}';
+         ALTER TABLE kernel.events ENABLE TRIGGER USER",
+        id(&shown)
+    );
+    let inside = inside(&pool, "Tenant").await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(made))
+        .execute(&inside)
+        .await
+        .unwrap();
     assert_eq!(ada.status("DELETE", &path(&shown), Value::Null).await, 204);
     for (account, connection) in [(by_her, Value::Null), (by_it.clone(), json!("Site web"))] {
         let history = format!("/accounts/{account}/history");
@@ -395,7 +404,7 @@ async fn a_key_in_an_address_is_refused(pool: PgPool) {
     let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let reading = profile(&ada, "Reading", &["accounts.read"]).await;
     let (program, _) = key(&ada, "Site web", &reading).await;
-    let written = format!("/accounts?key={}", program.token);
+    let written = format!("{VIEWS}?key={}", program.token);
     let expected = refusal(422, "-", "key_in_address");
     assert_eq!(why(&program.get(&written).await), expected);
     // Nor does it replace the header.
@@ -424,7 +433,7 @@ async fn it_opens_a_single_environment(pool: PgPool) {
             token: program.token.clone(),
             tenant: Some(elsewhere),
         };
-        let answer = elsewhere.get("/accounts").await;
+        let answer = elsewhere.get(VIEWS).await;
         assert_eq!(why(&answer), refusal(403, "-", "other_tenant_token"));
     }
     let copied = inside(&pool, "Recette").await;
@@ -618,19 +627,17 @@ async fn one_that_calls_too_much_waits(pool: PgPool) {
     };
     let before = written().await;
     for _ in 0..3 {
-        let account = json!({ "name": "Durand", "status": "prospect" });
-        let (status, answer) = site.send("POST", "/accounts", account).await;
+        let (status, answer) = site.get(ACCOUNTS).await;
         assert_eq!(status, 429);
         assert_eq!(answer["error"]["code"], "too_many_calls");
         let wait = answer["error"]["retry_after"].as_u64().unwrap();
         assert!((1..=60).contains(&wait), "{wait}");
     }
-    let request = Request::get("/api/accounts")
+    let request = Request::get(format!("/api{VIEWS}"))
         .header("authorization", format!("Bearer {}", site.token))
         .body(Body::empty());
     let answer = app.clone().oneshot(request.unwrap()).await.unwrap();
     assert!(answer.headers().contains_key("retry-after"));
-    assert_eq!(count(&inside, "accounts.accounts").await, 0);
 
     // Nobody else waits, not even what the same person has.
     assert!(works(&other).await);

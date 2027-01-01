@@ -13,6 +13,7 @@ use crm_kernel::events::names::{ARCHIVED, CREATED, RESTORED, UPDATED};
 use crm_kernel::events::{Column, EventType, ObjectType};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{ObjectTable, Shown};
+use crm_kernel::views::Shows;
 use crm_kernel::{
     Assignment, CopiedTable, IN_CHARGE, Mask, OWN_PREFIX, OwnObject, Permission, Result,
     SettingsState, TenantTx, quoted,
@@ -211,13 +212,14 @@ fn own(object: &Object, known: &Known) -> Own {
         read,
         owner: None,
     };
-    let supplied = |key, names, aside| Supplied {
+    let supplied = |key, names, aside, shows| Supplied {
         key,
         names,
         screen: name,
         read: None,
         aside,
         past: true,
+        shows,
         fields: None,
     };
     Own {
@@ -272,9 +274,10 @@ fn own(object: &Object, known: &Known) -> Own {
                             "Campi aggiunti",
                         ),
                         false,
+                        Shows::Properties,
                     )
                 },
-                supplied("records.owner", IN_CHARGE.names, false),
+                supplied("records.owner", IN_CHARGE.names, false, Shows::Owner),
                 supplied(
                     "records.workflows",
                     Names::new(
@@ -285,6 +288,7 @@ fn own(object: &Object, known: &Known) -> Own {
                         "Workflow",
                     ),
                     false,
+                    Shows::Part,
                 ),
                 supplied(
                     "records.history",
@@ -296,6 +300,7 @@ fn own(object: &Object, known: &Known) -> Own {
                         "Cronologia",
                     ),
                     true,
+                    Shows::History,
                 ),
             ],
         },

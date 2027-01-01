@@ -24,15 +24,6 @@ const own: Texts["own"] = {
     count: (count) => plural(count, "scheda", "schede"),
   },
   archivedOf: (title) => `${title}: schede archiviate`,
-  createdAt: "Creata il",
-  updatedAt: "Modificata il",
-  sorts: {
-    name: "Nome, dalla A alla Z",
-    nameBackwards: "Nome, dalla Z alla A",
-    lastCreated: "Le ultime create",
-    firstCreated: "Le prime create",
-    lastUpdated: "Le ultime modificate",
-  },
 
   create: "Crea la scheda",
   toCreate: "Per creare una scheda",

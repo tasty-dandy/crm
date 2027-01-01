@@ -5,7 +5,7 @@ import type { StepFailure } from "./StepFailure";
 /**
  * Why nothing can be done with a message, that is kept all the same.
  */
-export type IncomingError = { "reason": "method_missing" } | { "reason": "method_unknown", method: string, } | { "reason": "off_contract", faults: Array<IncomingFault>, } | { "reason": "unchecked" } | { "reason": "identifier_empty" } | { "reason": "identifier_not_simple" } | { "reason": "identifier_too_long", max: number, } | { "reason": "identifier_taken", 
+export type IncomingError = { "reason": "method_missing" } | { "reason": "method_unknown", method: string, } | { "reason": "off_contract", faults: Array<IncomingFault>, } | { "reason": "unchecked" } | { "reason": "not_exposed", method: string, } | { "reason": "service_gone" } | { "reason": "identifier_empty" } | { "reason": "identifier_not_simple" } | { "reason": "identifier_too_long", max: number, } | { "reason": "identifier_taken", 
 /**
  * Of the message that had it first.
  */

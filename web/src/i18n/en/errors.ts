@@ -22,6 +22,7 @@ export const failures: FailureTexts = {
   forbidden: "You are not allowed to do this.",
   too_many_attempts: "Too many attempts. Wait a few minutes, then try again.",
   too_many_calls: "Too many calls in one minute. Wait a moment, then try again.",
+  too_slow: "The answer takes too long to prepare. Ask for less at a time, or try again in a moment.",
   identity_provider: "The sign-in service did not answer as expected. Try again.",
   not_found: "Not found. This item may have been deleted.",
   invalid: "This value is not accepted.",
@@ -108,6 +109,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Between ${number(min)} and ${number(max)}.`,
   record_changed: "Someone else edited this record in the meantime.",
   list_changed: "The list changed in the meantime. Start again.",
+  message_not_in_error: "This message is no longer in error: it has just been replayed, processed or abandoned.",
+  message_replaying: "This message is being replayed.",
   chain_too_long: ({ max }) =>
     `Too many reactions in a row: ${number(max)} at most. Check that no workflows keep starting one another.`,
   missing_permission: ({ permission }) =>
@@ -138,6 +141,7 @@ export const reasons: ReasonTexts = {
   unknown_access_profile: "This access profile no longer exists. Choose another one.",
   last_day_over: "Choose today or a day to come.",
   key_in_address: "A key is never written in an address: send it in the Authorization header. Cut this one off, and create another one.",
+  for_screens: () => "This address is only for the screens of the CRM. An application calls those that start with /api/v1.",
   already_member: "This person already has access to the company.",
   already_administrator: "This person already administers this customer account.",
   already_invited: "An invitation is already waiting for this person. Cancel it to create another one.",
@@ -400,6 +404,7 @@ export const reasons: ReasonTexts = {
   already_linked: "This contact is already linked to this account.",
   already_there: "This contact already has it.",
 
+  views_read: () => "Connections read what you are changing: nothing was saved.",
   setting_used: ({ used_by }) =>
     `Some settings use it: ${used_by.map(({ labels }) => `“${named(labels)}”`).join(", ")}. Archive it, or change them first.`,
   guard_key_format: "Key: lowercase letters without accents, digits or underscores.",

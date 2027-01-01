@@ -25,6 +25,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
+| `crates/modules/views` | L'API des programmes : les vues du menu, leurs fiches, et le contrat qui les décrit. Il ne garde rien |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
 | `web/src/property-grid` | La grille de propriétés, qui ne connaît rien du CRM et en sortira. Voir son `README.md` |
@@ -183,7 +184,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - « Forcer une étape d'un workflow » (`workflows.force`) ne demande aucun autre droit, et le droit de modifier une fiche ne le donne pas. Aucun rôle ne l'a au départ, sauf l'administrateur.
 - Trois droits ouvrent l'API : connecter un agent (`api.connect_agent`), créer une clé (`api.create_key`) et gérer les connexions de tous (`api.manage_connections`). Aucun rôle ne les a au départ, sauf l'administrateur.
 - Un **profil d'accès** dit ce qu'une personne laisse une application ou un agent faire à sa place. À ne pas confondre avec le profil d'un membre. Un des deux premiers droits suffit pour en créer, dans « Accès API », sous son nom dans le menu. Il ne contient que des droits que la personne a, et jamais les trois droits de l'API. Un droit qu'elle perd y reste sans effet, et reprend s'il lui est rendu. Un droit qu'elle reçoit n'y entre pas tout seul. Personne d'autre ne le modifie, même un administrateur ; qui gère les connexions voit ce que permet celui d'une connexion. Ce n'est pas un réglage : il change en production, n'est ni dans git ni dans les copies, et revenir à une sauvegarde garde ceux du moment.
-- Une **clé d'API** (`crmkey_…`) laisse une application travailler à la place d'une personne. Elle s'envoie comme un jeton (`Authorization: Bearer`), sans `X-Tenant`. Elle peut ce que permettent à la fois son profil d'accès et les droits de la personne, relus à chaque appel, et ne voit que les fiches que la personne voit. Celle d'un administrateur n'administre rien, et aucune n'atteint les connexions ni les profils d'accès.
+- Une **clé d'API** (`crmkey_…`) laisse une application travailler à la place d'une personne. Elle s'envoie comme un jeton (`Authorization: Bearer`), sans `X-Tenant`. Elle peut ce que permettent à la fois son profil d'accès et les droits de la personne, relus à chaque appel, et ne voit que les fiches que la personne voit. Celle d'un administrateur n'administre rien, et aucune n'atteint les connexions ni les profils d'accès. Elle n'ouvre que [l'API des programmes](#api-des-programmes) : les adresses des écrans la refusent (403, `for_screens`).
 - Une clé n'est montrée qu'une fois. Seule son empreinte est gardée, dans la base système (`system.connection_keys`) ; le reste est dans la base de l'entreprise (`kernel.connections`). Une clé écrite dans une adresse est refusée (`key_in_address`) : les adresses finissent dans les journaux des serveurs.
 - Une clé inconnue, coupée, finie ou suspendue reçoit la même réponse (401) : seul l'écran de la personne dit pourquoi. Elle est suspendue tant que la personne n'a plus le droit d'en créer. Couper l'accès de la personne coupe ses clés pour de bon ; changer de mot de passe ne les coupe pas.
 - « Réglages › Connexions API » montre les connexions de toute l'entreprise à qui a le droit « Gérer les connexions API ». On y voit et on y coupe, sans modifier le profil d'accès de quelqu'un d'autre. Pour qui n'est pas administrateur, « Réglages » n'ouvre que cette page. Le propriétaire voit qui a coupé la sienne.
@@ -335,6 +336,42 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `GET /api/reference/languages` | Langues, sans jeton : `code`, `names` |
 
 ## API
+
+### API des programmes
+
+Ce qu'une application lit avec une clé d'API. Elle voit ce que la personne voit à l'écran, ni plus ni moins.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/v1/openapi.json` | Le contrat, en OpenAPI 3.1, sans clé. « Accès API » y mène |
+| `GET /api/v1/views` | Les vues : comptes, contacts, et les listes des pages mises dans le menu. `name` ne change jamais, `label` suit la langue (`Accept-Language`) |
+| `GET /api/v1/views/{vue}` | Ses colonnes, ses filtres et leurs valeurs, ses tris |
+| `GET /api/v1/views/{vue}/records` | Ses fiches, par pages : `limit` (50, au plus 200), `offset`, `sort`, `search`, `archived`, et ses filtres. Sans rien, ce que montre la page quand on l'ouvre |
+| `GET /api/v1/views/{vue}/records/{clé}` | Une fiche, avec les sections de sa page. Chaque section donne ses premières lignes et leur total ; `section`, `limit` et `offset` donnent la suite |
+
+- **Une seule définition** : chaque module dit ses colonnes, ses filtres, ses tris et le haut de ses fiches dans `listing()`. L'API et les écrans la lisent tous les deux (`GET /api/views/{objet}` pour les écrans, qui ne gardent que le dessin de chaque colonne). En ajouter une ici l'ajoute aux deux.
+- **Seulement à l'écran** : les filtres `guard` et `off_rule`, où mènent des liens des réglages, et la colonne qui dit ce qui part en production.
+- **Un widget écrit en TypeScript** donne ses données : les lignes et les valeurs que le CRM lui remet. Ce que son code calcule ou dessine n'y est pas.
+- **Un bouton** n'est pas une section : il ne montre rien.
+- **Ce qui n'existe pas** : une vue ou une fiche que la personne ne voit pas répond comme une inconnue (404). Un filtre, une valeur, un tri ou une section inconnus sont refusés, avec ceux qui existent.
+- **Temps limité** : 10 secondes par appel, puis 503 (`too_slow`).
+- **Changer une vue lue par l'API** : retirer une colonne ou la liste, sortir la page du menu, la supprimer, archiver l'objet ou le module prévient avant d'enregistrer, et n'empêche jamais. Ajouter, déplacer ou renommer ne prévient pas. Comptent les connexions de cet environnement qui ont lu la vue ces 30 derniers jours, sans celles qui sont coupées ou finies. Leurs noms demandent le droit « Gérer les connexions API ».
+  - **Un seul endroit** (`view_reads.rs`, dans le noyau) : au moment d'enregistrer, `TenantTx::commit` compare les vues avant et après, et refuse une première fois (`views_read`). L'écran le demande partout de la même façon (`ViewReaders.tsx`), puis renvoie la même requête avec l'en-tête `X-Accept-Broken-Views`. Une page de réglages n'a rien à faire.
+  - **En production**, l'aperçu d'une version le dit, avec les connexions de la production.
+  - **Ce qui change dans une vue** est dit par `broken_views()` d'un module. La lecture est notée à part, au jour près (`kernel.connection_views`) : l'appel ne l'attend pas.
+- **Le contrat** vient du code (`openapi.rs`). `crates/modules/views/contract/v1.json` garde ce qui est publié : un test échoue si un champ en disparaît ou change. Après un ajout, le mettre à jour :
+
+```bash
+PUBLISH_CONTRACT=1 cargo test -p crm-views
+```
+
+Pour vérifier qu'un outil du commerce le lit :
+
+```bash
+npx @redocly/cli lint crates/modules/views/contract/v1.json
+```
+
+### API des écrans
 
 | Appel | Effet |
 |---|---|
@@ -921,12 +958,13 @@ Une transaction range les messages d'une méthode dans les tables d'un module. E
 | `POST /api/transactions/{module}` | En crée une, pour une méthode exposée d'un service (`service_id`, `contract_version`, `method`, `steps`) |
 | `PUT /api/transactions/{module}/{id}` | Change ses étapes. Donnez la `version` lue : si quelqu'un l'a changée depuis, c'est refusé (`transaction_changed`) |
 | `DELETE /api/transactions/{module}/{id}` | La supprime. Les messages suivants restent dans le journal |
-| `POST /api/transactions/{module}/trial` | Essaie des étapes, enregistrées ou non, sur un message (`message`, le texte JSON). Rend `error`, et les fiches touchées (`rows`), avant et après |
+| `POST /api/transactions/{module}/trial` | Essaie des étapes, enregistrées ou non, sur un message (`message`, le texte JSON). Rend `error`, `warnings`, et les fiches touchées (`rows`), avant et après |
 
 Les lire demande d'être membre. Les changer demande `schemas.create_modules`, hors production. Une transaction est un réglage : elle est dans git, part avec son module, et n'est pas lue quand celui-ci est archivé.
 
 - **Ce que lit un script** : le message dans `$.event`, et ce qu'ont rendu les étapes d'avant dans `$.step_1`, `$.step_2`…, avec l'`id` de chaque fiche, trouvée ou créée.
 - **Ce qu'il rend** : une fiche, ou une liste de fiches. Un champ absent garde sa valeur, `null` la vide. Un champ écrit comme un simple chemin (`$.event.note`), que le message n'a pas, est absent lui aussi : un envoi incomplet n'efface rien. Un calcul qui donne `null`, lui, vide le champ. JSLT ne fait pas la différence : `Runner::rows` s'en charge, pour les transactions seulement. Pour créer une fiche d'un objet, il faut lui donner un nom (`name`).
+- **Ce qu'il vérifie** : `warn(valeur, condition, message)` avertit sans rien arrêter, `ensure(valeur, condition, message)` arrête tout. Les deux rendent la valeur, et un champ absent du message reste absent. `require` et `requirethat` viennent du moteur, et arrêtent tout aussi. Pour le moteur, `<` et `>` ne comparent que des nombres : deux dates se comparent avec `datediff`. Une erreur n'enregistre rien (`StepFailure::Check`) ; les avertissements restent avec le message (`kernel.incoming.warnings`) et se filtrent dans le journal (`warned`). Chacun dit son étape, et l'élément de la liste qu'il concerne. Un texte est coupé après 300 caractères, et un message garde 100 avertissements : l'écran dit ce qui manque. Ces textes peuvent citer le message : ils sont effacés avec lui, par la base elle-même.
 - **L'action** : créer ou modifier, seulement créer, seulement modifier, ou supprimer. La clé (un ou plusieurs champs) dit de quelle fiche il s'agit. Si elle en trouve plusieurs, ou une fiche archivée, c'est une erreur.
 - **Les lignes d'une table liée** vont à la fiche de la dernière étape d'avant sur son objet. Leur clé se cherche dans cette fiche seulement.
 - **Supprimer** : une fiche est archivée, comme à l'écran, et peut être restaurée. Une ligne d'une table liée est vraiment supprimée, et l'historique garde son contenu. Rien à supprimer, ou déjà archivé : il ne se passe rien. Les étapes suivantes voient ce qui a disparu.
@@ -941,9 +979,19 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Aucun script ne tourne dans une transaction de la base.** Les scripts passent d'abord, l'un après l'autre : l'identifiant d'une fiche à créer est choisi à ce moment-là, et l'étape suivante le lit déjà. Puis tout s'écrit en une seule transaction, qui vérifie que chaque clé trouve toujours la même chose. Sinon, tout est refait.
 - **Deux messages sur la même clé** ne font jamais deux fiches : l'écriture tient un verrou par table, pris toujours dans le même ordre.
 - **Dans l'ordre d'arrivée**, un message à la fois par entreprise, quel que soit le nombre de programmes. `kernel.incoming.process_at` dit qu'un message reste à faire, `processed_at` qu'il l'est.
-- **Une erreur ne se répare pas seule** : le message est tout de suite en erreur, avec l'étape, l'élément de la liste et la raison (`IncomingError::Step`), et le suivant passe. Si c'est le CRM qui ne peut pas, le message attend et est repris de moins en moins souvent. Seuls ceux du même expéditeur et du même `_external_id` attendent avec lui.
+- **Une erreur ne se répare pas seule** : le message est tout de suite en erreur, avec l'étape, l'élément de la liste et la raison (`IncomingError::Step`). Ceux qui parlent de la même fiche attendent derrière lui, les autres passent (voir « Un blocage »). Si c'est le CRM qui ne peut pas, le message attend et est repris de moins en moins souvent, et les suivants de sa file avec lui.
 - **Pendant un changement de réglages**, rien n'est fait : les messages attendent la fin.
 - **`play` rend la transaction encore ouverte**, avec ce qu'elle a fait : on l'enregistre, ou on la laisse tomber pour un essai.
+
+**Un blocage** (`queues.rs`, `replaying.rs` et `blockages.rs` dans le noyau)
+
+- **Une file** réunit les messages du même expéditeur, sur le même objet (celui de la première étape) et avec le même `_external_id`, quelles que soient leur méthode et la version du contrat. Le premier en erreur retient les suivants, dans leur ordre d'arrivée. Sans identifiant, un message n'attend personne et ne bloque personne : l'écran de la transaction le rappelle.
+- **L'objet n'est pas gardé avec le message** : chaque module dit ce que ses réglages du moment attendent (`Module::all_expected`). Une transaction supprimée ne retient donc plus personne.
+- **Rejouer** reprend un message en erreur comme s'il arrivait : il est comparé de nouveau au contrat (`Module::check_again`), son identifiant est calculé s'il manque ou si son calcul a changé, puis la transaction **du moment** est jouée. Il reste en erreur, et bloquant, jusque-là (`kernel.incoming.replay_at`). S'il échoue encore, il garde la nouvelle raison. S'il réussit, ceux qui attendaient suivent, dans l'ordre.
+- **Abandonner** : il ne sera jamais traité, et les suivants passent. Il reste dans le journal, avec son erreur et le nom de qui l'a fait. Un message en erreur dont le contenu est effacé est abandonné de fait.
+- **Un message déjà traité n'est jamais rejoué.** Si un plus récent de la même fiche est déjà traité (`overtaken`), l'écran demande confirmation : rejouer l'ancien remettrait ses valeurs.
+- **Ce qu'on peut faire** vient du serveur (`BlockageAction`) : « Rejouer », « Rejouer la sélection », « Abandonner ». Un message en train d'être rejoué les refuse (`message_replaying`). Un changement de réglages ne refuse rien : le rejeu attend la fin.
+- L'écran est dans « Réglages › Évènements › Blocages », pour les administrateurs.
 
 **Essayer avec un message** (`trial.rs`)
 
@@ -963,6 +1011,7 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Sans rien d'autre.** Ce processus a un environnement vide, donc aucun secret. Il ne peut ouvrir ni fichier, ni connexion. Seul le cœur du moteur est là, sans greffon.
 - **Il ne survit pas au CRM** : son entrée se ferme quand le CRM s'arrête, même tué, et il s'arrête aussitôt.
 - **Une erreur dit d'où elle vient** (`Failure::origin`) : du script, avec la ligne et la colonne quand on les connaît, ou de la donnée. Le moteur ne le dit pas : ce qui a échoué est essayé avec d'autres valeurs, et vient du script si tout échoue. L'explication du moteur (`detail`) est en français.
+- **Des fonctions à nous** (`checks.rs`) : `warn` et `ensure` s'ajoutent à celles du moteur, `require` et `requirethat` sont remplacées pour dire quel élément est en cause, et ne jamais citer la donnée. Le moteur n'est pas modifié. `trace` reste une note de mise au point, jamais un avertissement.
 
 **Lire une fiche par sa clé** (`records.rs`, dans `crm-scripts` et dans le module des services)
 
@@ -1005,7 +1054,7 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 
 | Requête | Effet |
 |---|---|
-| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`, et pour les messages reçus (`object=incoming`) `sender`, `contract`, `version`, `method`. Page suivante avec `before` |
+| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`, et pour les messages reçus (`object=incoming`) `sender`, `contract`, `version`, `method`, et `warned=true` pour ceux faits avec un avertissement. Page suivante avec `before` |
 | `GET /api/events/{id}` | Un évènement : ce qui a changé, sa cause, ce qu'il a déclenché, les lignes suivies en base |
 | `GET /api/events/coming` | Ce qui partira tout seul, du plus proche au plus lointain : les départs des règles de date et les attentes des automatismes, avec leurs raisons. Filtres `object` et `event`. Page suivante avec `after`, à qui on donne le `next` reçu |
 | `GET /api/events/coming/choices` | Les types de fiches et les évènements qui ont quelque chose de prévu, pour ces filtres |
@@ -1016,6 +1065,12 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 | `GET /api/events/catalogue/{évènement}` | Le dernier exemple d'un évènement, avec tout ce que reçoit un `Listener`. `null` s'il n'est jamais arrivé |
 | `GET /api/events/failures` | Les évènements mis de côté après trop d'échecs |
 | `POST /api/events/failures/{id}/retry` | En retraiter un, puis ceux du même objet qui attendaient derrière |
+| `GET /api/events/blockages` | Les messages en erreur (`blockages`), du plus ancien au plus récent, avec le nombre de ceux qui attendent derrière et ce qu'on peut faire de chacun (`actions`). `actions` de la page : sur plusieurs à la fois. Filtres `service`, `object` et `search` (l'identifiant). Page suivante avec `after` |
+| `GET /api/events/blockages/summary` | Combien il y en a, avec les services et les objets à proposer dans les filtres |
+| `GET /api/events/blockages/{id}` | Tous les messages de la même file que celui-ci, dans l'ordre d'arrivée, avec leur état. Ceux en erreur ont leurs `actions` |
+| `POST /api/events/blockages/replay` | Rejoue de 1 à 100 messages en erreur (`ids`), et rend ceux qui seront rejoués |
+| `GET /api/events/blockages/progress` | Ce que sont devenus les messages rejoués (`ids`, séparés par des virgules) |
+| `POST /api/events/blockages/{id}/abandon` | Abandonne un message en erreur |
 
 Toutes sont réservées aux administrateurs de l'entreprise. L'écran « Réglages » montre les échecs, quand il y en a.
 
@@ -1096,6 +1151,7 @@ Règles à respecter :
 - **Relations** : `relations()` dit par où aller d'un type de fiche à un autre, à travers une table du module. C'est le seul endroit où elles sont déclarées. Une relation fausse empêche le CRM de démarrer.
 - **Guards** : garder la clé d'un guard dans ses réglages après `crm_guards::check`, demander `crm_guards::is_met` pour une fiche, ou `crm_guards::filter` pour une condition à mettre dans sa propre requête. Dire dans `uses()` lesquels de ses réglages utilisent un guard. Une liste d'objets accepte `?guard=`, et `list` dans les `objects` de ses écrans donne son adresse.
 - **Widgets** : rien à faire pour que les fiches et les relations d'un module y soient proposées : tout vient des types d'objets et de `relations()`. `screens()` déclare un écran que l'entreprise range, `supplied()` un widget que le module fournit, avec le droit nécessaire. Une erreur empêche le CRM de démarrer.
+- **API des programmes** : une fiche y est lue sans rien écrire dans le module `views`. Le module donne `listing()` et `lines()` pour la liste, `sheet()` pour la fiche, `in_menu()` si sa liste est dans le menu, et `part()` pour ses propres widgets (`Shows::Part` dans `supplied()`). Modèle : `views.rs`, dans `accounts`. Le test `every_part_of_a_page_is_told` échoue quand un widget ne dit rien.
 - **Un composant de plus** : l'ajouter à la liste donnée à `Widgets` (`STANDARD` dans `component.rs`), et son dessin dans `web/src/modules/widgets/components.tsx`. Ni les widgets, ni les rangements ne changent.
 - **Réglages qui en utilisent d'autres** : `uses()` les donne. Avant de supprimer un réglage, appeler `uses::check_none` ; avant d'en enregistrer un qui dépend d'un autre, `uses::lock`.
 - **Ce qui disparaît avec un module, un objet ou une table** : un module qui garde des réglages sur des objets les retire dans `take_away()`, dit dans `unsound()` ceux qui ne tiennent plus, et écarte partout ceux qui sont archivés (`schemas.is_archived`). `former_objects()` donne à l'historique les objets disparus.
@@ -1129,7 +1185,7 @@ Règles à respecter :
   - `web/src/writes/lists.ts` garde les exceptions : ce qui ne sert qu'à l'écran, ce qui est réservé aux personnes, et ce qui ne suit pas encore la règle. Cette dernière liste ne fait que raccourcir.
 - **Sans le droit** : un bouton reste visible, avec `locked`.
 - **Enregistrer sans quitter l'écran** : `SaveButton`. Il est bleu tant qu'il y a quelque chose à enregistrer, puis vert avec « ✓ Enregistré ».
-- **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe.
+- **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe. Il prend ses colonnes, ses filtres et ses tris au serveur ; l'écran ne donne que le dessin de chacun, par sa clé.
   - Les autres actions (Retirer, Tester…) gardent leur bouton, qui dit ce qu'il fait.
   - Une ligne qui n'ouvre rien, ou qui ouvre plusieurs choses comme un pays, ne se clique pas.
 - **Place à l'écran** : `FoldButton` cache une colonne avec un chevron, `Splitter` règle la largeur d'un panneau. Le navigateur s'en souvient.

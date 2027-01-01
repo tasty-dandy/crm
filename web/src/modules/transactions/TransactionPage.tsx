@@ -1,6 +1,6 @@
 /** What a module does with a message that another program sends: its steps, in order. */
 import { useRef, useState } from "react";
-import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { Structure } from "../../api/types/Structure.ts";
@@ -38,7 +38,7 @@ import { useStructure } from "../schemas/objects/queries.ts";
 import type { Arrival } from "../schemas/objects/scope.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useLinkedTables, useOwnModules, useOwnObjects, useSchemas } from "../schemas/queries.ts";
-import { PAGE as SERVICES_PAGE, useExposedMethods } from "../webhooks/queries.ts";
+import { PAGE as SERVICES_PAGE, servicePage, useExposedMethods } from "../webhooks/queries.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { transactionPath } from "./address.ts";
 import { exampleOf } from "./example.ts";
@@ -380,6 +380,12 @@ function Editing({
                       </div>
                     )}
                     <p className="banner plain">{texts.allOrNothing}</p>
+                    {service && !service.identifiers[method] && (
+                      <div className="banner info">
+                        <span>{texts.noIdentifier}</span>
+                        {tenant.is_admin && <Link to={path(servicePage(serviceId))}>{texts.setIdentifier}</Link>}
+                      </div>
+                    )}
                     {inStep ? (
                       <p role="alert" className="error">
                         {t.services.toFix}
