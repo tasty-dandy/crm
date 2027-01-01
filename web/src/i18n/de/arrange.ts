@@ -161,6 +161,11 @@ const arrange: Texts["arrange"] = {
   onClick: "Beim Klicken",
   openRecord: "Eintrag öffnen",
   nothing: "Nichts",
+  adds: "Schaltfläche zum Hinzufügen",
+  addsHelp:
+    "Sie erstellt einen Eintrag, für alle mit dem Recht dazu. Auf dem Eintrag eines anderen Objekts wird der neue sofort damit verknüpft: Sie ist nur zu sehen, wenn das Widget einer direkten Verknüpfung folgt.",
+  addsText: "Text der Schaltfläche",
+  addsExample: "Beispiel: Neues Ticket",
   information: "Informationen",
   calculations: "Berechnungen",
   count: "Anzahl der Einträge",

@@ -224,7 +224,8 @@ async fn unsuited(tx: &mut TenantTx, component: &Component) -> Result<Vec<Widget
     for mut widget in found {
         let offers = offer::of(&catalogue, &widget.object);
         let mut definition = widget.definition.0.clone();
-        if check::definition(component, &offers, &mut definition, language).is_ok() {
+        let object = &widget.object;
+        if check::definition(component, object, &offers, &mut definition, language).is_ok() {
             continue;
         }
         let suits = |key: &str, plug: &_| {

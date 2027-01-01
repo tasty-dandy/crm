@@ -40,9 +40,10 @@ pub fn find<'a>(components: &'a [Component], key: &str) -> Result<&'a Component>
     })
 }
 
-/// What a widget shows, except its guards. Cleans it up.
+/// What a widget of this type of record shows, except its guards. Cleans it up.
 pub fn definition(
     component: &Component,
+    object: &str,
     offers: &[Offer],
     definition: &mut Definition,
     language: Language,
@@ -95,6 +96,14 @@ pub fn definition(
     }
     if definition.opens && !component.opens {
         return refuse("opens", Reason::UnsuitedSetting);
+    }
+    if let Some(adds) = &mut definition.adds {
+        // Only the page that makes those of the tenant knows what they are linked to.
+        if !ordered || crm_schemas::module_of(object).is_none() {
+            return refuse("adds", Reason::UnsuitedSetting);
+        }
+        let labels = std::mem::take(&mut adds.labels).validated("labels", language);
+        adds.labels = labels.map_err(|error| error.within("definition.adds"))?;
     }
     if component.reading == Reading::Button {
         if definition.guard.is_some() {

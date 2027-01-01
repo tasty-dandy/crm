@@ -162,6 +162,11 @@ const arrange: Texts["arrange"] = {
   onClick: "Al hacer clic",
   openRecord: "Abrir la ficha",
   nothing: "Nada",
+  adds: "Botón para añadir",
+  addsHelp:
+    "Crea una ficha, para quien tiene permiso. En la ficha de otro objeto, queda vinculada a ella enseguida: solo se ve si el widget pasa por un vínculo directo.",
+  addsText: "Texto del botón",
+  addsExample: "Ejemplo: Nuevo ticket",
   information: "Información",
   calculations: "Cálculos",
   count: "Número de fichas",

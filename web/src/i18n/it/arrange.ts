@@ -161,6 +161,11 @@ const arrange: Texts["arrange"] = {
   onClick: "Al clic",
   openRecord: "Aprire la scheda",
   nothing: "Niente",
+  adds: "Pulsante per aggiungere",
+  addsHelp:
+    "Crea una scheda, per chi ne ha il diritto. Sulla scheda di un altro oggetto, la nuova vi è collegata subito: si vede solo se il widget passa per un collegamento diretto.",
+  addsText: "Testo del pulsante",
+  addsExample: "Esempio: Nuovo ticket",
   information: "Informazioni",
   calculations: "Calcoli",
   count: "Numero di schede",

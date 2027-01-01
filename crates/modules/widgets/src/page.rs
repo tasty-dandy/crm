@@ -91,9 +91,20 @@ struct WidgetView {
     object: String,
     /// A click opens a record.
     opens: bool,
+    /// A button makes one more, for whoever may do so.
+    adds: Option<AddsView>,
     size: Size,
     /// The tab that each step opens, among those shown.
     tabs: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "WidgetAddsView")]
+struct AddsView {
+    labels: Labels,
+    /// Key of its property that links it to the record of the screen. None if the
+    /// screen has no record.
+    field: Option<String>,
 }
 
 /// What the person needs to open a screen.
@@ -351,6 +362,7 @@ impl Shown<'_> {
                     return None;
                 }
                 let widget = &self.widgets[&placed.widget];
+                let adds = self.adds(&placed, widget);
                 Some(ItemView::Widget(WidgetView {
                     key: placed.key,
                     labels: widget.labels.clone(),
@@ -360,11 +372,40 @@ impl Shown<'_> {
                         .and_then(|component| Some(component.form.as_ref()?.id)),
                     object: widget.object.clone(),
                     opens: widget.definition.opens,
+                    adds,
                     size: placed.size,
                     tabs: placed.tabs,
                 }))
             }
         }
+    }
+
+    /// Only if what it makes is then among what the widget shows: on the screen of a
+    /// record, it must be linked to this one.
+    fn adds(&self, placed: &Placed, widget: &Widget) -> Option<AddsView> {
+        let adds = widget.definition.adds.as_ref()?;
+        let record = self.catalogue.record(&widget.object).ok()?;
+        if !self.ctx.allows(record.write?) {
+            return None;
+        }
+        let field = match self.screen.screen.object {
+            None => None,
+            Some(central) => {
+                let [relation] = placed.path.as_slice() else {
+                    return None;
+                };
+                let link = self.catalogue.way(central, relation).ok()?;
+                // A property of what it makes, and not of the record of the screen.
+                if !link.many || link.archived {
+                    return None;
+                }
+                Some(link.field.as_ref()?.key.clone())
+            }
+        };
+        Some(AddsView {
+            labels: adds.labels.clone(),
+            field,
+        })
     }
 
     /// Not to a page that is gone, nor to one that this person cannot open.

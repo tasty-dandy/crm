@@ -9,7 +9,7 @@ use crate::backups::{BACKUPS, go_back, join, join_as, put};
 use crate::batches::{BATCH, lines, open};
 use crate::common::{Client, app, client, db, inside};
 use crate::modules::{MODULES, change, files, hugo, module, refusal, why};
-use crate::objects::{DEAL, DEALS, add, close, id, object, ready};
+use crate::objects::{DEAL, DEALS, add, close, field, id, object, ready, schema_of};
 use crate::removal::apply;
 
 const PAGES: &str = "/widgets/pages";
@@ -568,6 +568,109 @@ async fn a_list_shows_the_columns_that_people_choose(pool: PgPool) {
     let base = copy["version"]["number"].as_i64().unwrap();
     put(&norelia.client, &copy, base + 1).await;
     assert_eq!(shown(&norelia.client).await, json!(chosen));
+}
+
+/// Where the button of each widget of a screen leads, by key of the widget.
+async fn adding(client: &Client, screen: &str) -> Vec<(String, Value)> {
+    let page = client
+        .ok("GET", &format!("/widgets/screens/{screen}"), Value::Null)
+        .await;
+    let content = page["sections"].as_array().unwrap().iter();
+    let content = content.flat_map(|section| section["content"].as_array().unwrap());
+    let widgets = content.filter(|item| item["type"] == "widget");
+    widgets
+        .map(|item| {
+            let key = item["key"].as_str().unwrap().to_owned();
+            (key, item["adds"].clone())
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_widget_makes_a_record_linked_to_that_of_the_screen(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let sales = format!("{MODULES}/sales");
+    recette.ok("PUT", &sales, change("Ventes", &["base"])).await;
+    let fields = schema_of(&recette, "m_sales.deal").await;
+    let mut account = field("account", "Compte", "link");
+    account["target"] = json!("accounts");
+    recette.ok("POST", &fields, account).await;
+
+    let name_of = |object: &str| {
+        if object == DEAL {
+            "name"
+        } else {
+            "record.name"
+        }
+    };
+    let widget = |key: &str, component: &str, object: &str, place: &str, text: &str| {
+        let shown = json!([match component {
+            "number" => json!({ "type": "calculation", "calculation": "count" }),
+            _ => json!({ "type": "information", "key": name_of(object) }),
+        }]);
+        json!({ "key": key, "labels": { "fr": key }, "component": component, "object": object,
+                "definition": { "places": { place: shown }, "adds": { "labels": { "fr": text } } } })
+    };
+    let refused = async |widget: Value| why(&recette.send("POST", "/widgets", widget).await);
+    // Only what shows several records of the company has one, and it says something.
+    let unsuited = refusal(422, "definition.adds", "unsuited_setting");
+    let number = widget("deals", "number", DEAL, "value", "Nouvelle vente");
+    assert_eq!(refused(number).await, unsuited);
+    let contacts = widget("contacts", "table", "contact", "columns", "Nouveau contact");
+    assert_eq!(refused(contacts).await, unsuited);
+    let mute = refused(widget("deals", "table", DEAL, "columns", " ")).await;
+    assert_eq!(mute.1, "definition.adds.labels.fr");
+    let deals = widget("deals", "table", DEAL, "columns", " Nouvelle vente ");
+    recette.ok("POST", "/widgets", deals).await;
+
+    // On the screen of an account, by the link and then by a longer way.
+    let content = json!([
+        { "type": "widget", "key": "direct", "widget": "deals", "path": ["m_sales:deal.account"] },
+        { "type": "widget", "key": "far", "widget": "deals",
+          "path": ["parent", "m_sales:deal.account"] }]);
+    let layout = json!({ "version": null, "sections": [
+        { "key": "top", "width": "full", "arrangement": "top", "content": content }] });
+    let path = "/widgets/screens/account/layout";
+    recette.ok("PUT", path, layout).await;
+    recette.ok("POST", SALES, new("follow_up", "Suivi")).await;
+    let readers = role(
+        &recette,
+        "Lecture",
+        json!(["accounts.read", "m_sales:deal.read"]),
+    )
+    .await;
+    let sections = placed(&[("deals", DEAL)]);
+    save(
+        &recette,
+        json!({ "sections": sections, "roles": [readers] }),
+    )
+    .await;
+    let lea = join_as(&recette, "lea", &readers).await;
+    close(&recette).await;
+    let account = json!({ "name": "Brasserie du Quai", "status": "customer" });
+    let account = recette.ok("POST", "/accounts", account).await;
+    let screen = format!("account/page?record={}", id(&account));
+    let text = json!({ "fr": "Nouvelle vente" });
+    let found = [
+        (
+            "direct".to_owned(),
+            json!({ "labels": text, "field": "account" }),
+        ),
+        ("far".to_owned(), Value::Null),
+    ];
+    assert_eq!(adding(&recette, &screen).await, found);
+    // From no record, there is nothing to link it to.
+    let page = "m_sales:page:follow_up/page";
+    let found = [("deals".to_owned(), json!({ "labels": text, "field": null }))];
+    assert_eq!(adding(&recette, page).await, found);
+
+    // Those who only look at them have no button.
+    for (screen, count) in [(screen.as_str(), 2), (page, 1)] {
+        let found = adding(&lea, screen).await;
+        assert_eq!(found.len(), count);
+        assert!(found.iter().all(|(_, adds)| adds.is_null()), "{found:?}");
+    }
 }
 
 #[sqlx::test(migrations = false)]

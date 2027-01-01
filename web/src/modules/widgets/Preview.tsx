@@ -63,6 +63,11 @@ export function WidgetPreview({ settings, component, name, shown, place, size = 
           form: component.form?.id ?? null,
           object,
           opens: Boolean(definition.opens),
+          // As the server does: only from a screen without a record, or by a direct link.
+          adds:
+            definition.adds && (from || (path.length === 1 && path[0]!.startsWith(`${object}.`)))
+              ? { labels: definition.adds.labels, field: null }
+              : null,
           size,
           tabs: {},
         }}

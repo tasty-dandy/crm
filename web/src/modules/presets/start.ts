@@ -42,6 +42,17 @@ export function startWith<Key extends string>(
   };
 }
 
+/** With what the new row has for sure, whatever the preset: what it was asked from. */
+export function withGiven<Key extends string>(
+  start: Content<Key>,
+  given: Values,
+  properties: Field[],
+  schemas: ExtendedSchema[],
+): Content<Key> {
+  const known = properties.filter(({ key }) => given[key] !== undefined);
+  return { ...start, extended: { ...start.extended, ...draftsOf(known, given, schemas) } };
+}
+
 const EMPTY = JSON.stringify("");
 const plain = (draft: Draft | undefined) => {
   const text = JSON.stringify(draft ?? "");

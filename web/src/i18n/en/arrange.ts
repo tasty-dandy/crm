@@ -159,6 +159,11 @@ const arrange: Texts["arrange"] = {
   onClick: "On click",
   openRecord: "Open the record",
   nothing: "Nothing",
+  adds: "Add button",
+  addsHelp:
+    "It creates a record, for those who may do so. On the record of another object, the new one is linked to it at once: the button only shows if the widget follows a direct link.",
+  addsText: "Text of the button",
+  addsExample: "Example: New ticket",
   information: "Information",
   calculations: "Calculations",
   count: "Number of records",
