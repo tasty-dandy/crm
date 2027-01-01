@@ -923,7 +923,8 @@ impl Registry {
     }
 
     /// The whole HTTP API. Everything under `/api` requires authentication, except
-    /// signing in and installing under `/api/auth`, and what other programs send under
+    /// signing in and installing under `/api/auth`, what agents do to be let in under
+    /// `/api/oauth`, and what other programs send under
     /// `/api/incoming`.
     pub fn router(&self, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
         let names = self.names();
@@ -976,12 +977,18 @@ impl Registry {
             db.clone(),
             auth::authenticate,
         ));
+        let api = api.layer(middleware::from_fn_with_state(
+            oidc.clone(),
+            auth::tell_where,
+        ));
         Router::new()
             .route("/health", get(health))
             .nest("/api", api)
             .nest("/api/incoming", incoming)
             .merge(contract)
             .with_state(db.clone())
+            .merge(auth::discovery(oidc.clone()))
+            .nest("/api/oauth", auth::agent_routes(db.clone(), oidc.clone()))
             .nest("/api/reference", countries::routes(db.clone()))
             .nest(
                 "/api/auth",

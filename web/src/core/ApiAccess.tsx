@@ -106,7 +106,8 @@ export function AccessProfilePage() {
   );
 }
 
-function Loaded({ children }: { children: (data: Data) => ReactNode }) {
+/** Once what makes them is known. */
+export function Loaded({ children }: { children: (data: Data) => ReactNode }) {
   const access = useAccessProfiles();
   const grants = useGrants();
   if (access.data && grants.data) return children({ ...access.data, grants: grants.data });
@@ -219,24 +220,6 @@ function Form({
     onError: refresh,
     onDone: back,
   });
-  const problem = problemOf(save.error, "name");
-  // What was lost can be taken out, and put back as long as nothing is saved.
-  const choices = [...new Set([...available, ...before.permissions, ...permissions])];
-  const all = useRights(grants);
-  const rights = rightsAmong(all, choices);
-  const lost = labelsOf(lostFrom(permissions, available), all);
-  const gained = labelsOf(profile?.gained ?? [], all);
-  const box = (permission: string) => ({
-    checked: permissions.includes(permission),
-    onChange: (given: boolean) =>
-      setDraft({
-        name,
-        permissions: withPermission(permissions, { name: permission, given }, grants),
-      }),
-  });
-  const isMissing = rights.records.some((record) =>
-    Object.values(record.grants).some((one) => !choices.includes(one)),
-  );
   return (
     <section className="card stack edit">
       <h2>{profile ? t.common.editing(profile.name) : texts.create}</h2>
@@ -253,35 +236,15 @@ function Form({
             {texts.inUse(profile.used_by.length, list(profile.used_by))}
           </p>
         )}
-        <TextInput
-          label={t.common.name}
-          required
-          autoComplete="off"
-          placeholder={texts.example}
-          value={name}
-          onChange={(value) => setDraft({ name: value, permissions })}
-          error={problem}
+        <ProfileFields
+          available={available}
+          grants={grants}
+          before={before.permissions}
+          gained={profile?.gained ?? []}
+          draft={{ name, permissions }}
+          onChange={setDraft}
+          error={save.error}
         />
-        <p className="muted">{choices.length ? texts.choose : texts.noRight}</p>
-        {rights.records.length > 0 && (
-          <RightsTable
-            heading={t.roles.allows}
-            records={rights.records}
-            box={(permission) => (choices.includes(permission) ? box(permission) : null)}
-            missing={texts.notYours}
-          />
-        )}
-        {isMissing && <p className="muted">{texts.missing}</p>}
-        {rights.others.map((other) => (
-          <Checkbox key={other.name} label={other.label} {...box(other.name)} />
-        ))}
-        {lost.length > 0 && (
-          <p className="banner warm">{texts.lost(lost.length, quotedList(lost))}</p>
-        )}
-        {gained.length > 0 && (
-          <p className="banner plain">{texts.gained(gained.length, quotedList(gained))}</p>
-        )}
-        {!problem && <ErrorNote error={save.error} />}
         <div className="row apart">
           <div className="row">
             <Button type="submit" primary writes busy={save.isPending}>
@@ -302,6 +265,77 @@ function Form({
       )}
       {unsaved.dialog}
     </section>
+  );
+}
+
+/** Its name and what it allows, out of the rights of the person. */
+export function ProfileFields({
+  available,
+  grants,
+  before = [],
+  gained: added = [],
+  draft: { name, permissions },
+  onChange,
+  error,
+}: Omit<Data, "profiles"> & {
+  /** What it allowed when the form opened. */
+  before?: string[];
+  gained?: string[];
+  draft: AccessProfileInput;
+  onChange: (draft: AccessProfileInput) => void;
+  error: unknown;
+}) {
+  const texts = t.access;
+  const problem = problemOf(error, "name");
+  // What was lost can be taken out, and put back as long as nothing is saved.
+  const choices = [...new Set([...available, ...before, ...permissions])];
+  const all = useRights(grants);
+  const rights = rightsAmong(all, choices);
+  const lost = labelsOf(lostFrom(permissions, available), all);
+  const gained = labelsOf(added, all);
+  const box = (permission: string) => ({
+    checked: permissions.includes(permission),
+    onChange: (given: boolean) =>
+      onChange({
+        name,
+        permissions: withPermission(permissions, { name: permission, given }, grants),
+      }),
+  });
+  const isMissing = rights.records.some((record) =>
+    Object.values(record.grants).some((one) => !choices.includes(one)),
+  );
+  return (
+    <>
+      <TextInput
+        label={t.common.name}
+        required
+        autoComplete="off"
+        placeholder={texts.example}
+        value={name}
+        onChange={(value) => onChange({ name: value, permissions })}
+        error={problem}
+      />
+      <p className="muted">{choices.length ? texts.choose : texts.noRight}</p>
+      {rights.records.length > 0 && (
+        <RightsTable
+          heading={t.roles.allows}
+          records={rights.records}
+          box={(permission) => (choices.includes(permission) ? box(permission) : null)}
+          missing={texts.notYours}
+        />
+      )}
+      {isMissing && <p className="muted">{texts.missing}</p>}
+      {rights.others.map((other) => (
+        <Checkbox key={other.name} label={other.label} {...box(other.name)} />
+      ))}
+      {lost.length > 0 && (
+        <p className="banner warm">{texts.lost(lost.length, quotedList(lost))}</p>
+      )}
+      {gained.length > 0 && (
+        <p className="banner plain">{texts.gained(gained.length, quotedList(gained))}</p>
+      )}
+      {!problem && <ErrorNote error={error} />}
+    </>
   );
 }
 

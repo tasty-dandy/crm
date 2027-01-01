@@ -192,6 +192,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - Trois droits ouvrent l'API : connecter un agent (`api.connect_agent`), créer une clé (`api.create_key`) et gérer les connexions de tous (`api.manage_connections`). Aucun rôle ne les a au départ, sauf l'administrateur.
 - Un **profil d'accès** dit ce qu'une personne laisse une application ou un agent faire à sa place. À ne pas confondre avec le profil d'un membre. Un des deux premiers droits suffit pour en créer, dans « Accès API », sous son nom dans le menu. Il ne contient que des droits que la personne a, et jamais les trois droits de l'API. Un droit qu'elle perd y reste sans effet, et reprend s'il lui est rendu. Un droit qu'elle reçoit n'y entre pas tout seul. Personne d'autre ne le modifie, même un administrateur ; qui gère les connexions voit ce que permet celui d'une connexion. Ce n'est pas un réglage : il change en production, n'est ni dans git ni dans les copies, et revenir à une sauvegarde garde ceux du moment.
 - Une **clé d'API** (`crmkey_…`) laisse une application travailler à la place d'une personne. Elle s'envoie comme un jeton (`Authorization: Bearer`), sans `X-Tenant`. Elle peut ce que permettent à la fois son profil d'accès et les droits de la personne, relus à chaque appel, et ne voit que les fiches que la personne voit. Celle d'un administrateur n'administre rien, et aucune n'atteint les connexions ni les profils d'accès. Elle n'ouvre que [l'API des programmes](#api-des-programmes) : les adresses des écrans la refusent (403, `for_screens`).
+- Un **agent** (type `agent`) se connecte sans clé : la personne l'autorise à l'écran. Il suit les mêmes règles que les clés, avec le droit « Connecter un agent » ([détail](#connecter-un-agent-sans-copier-de-clé)).
 - Une clé n'est montrée qu'une fois. Seule son empreinte est gardée, dans la base système (`system.connection_keys`) ; le reste est dans la base de l'entreprise (`kernel.connections`). Une clé écrite dans une adresse est refusée (`key_in_address`) : les adresses finissent dans les journaux des serveurs.
 - Une clé inconnue, coupée, finie ou suspendue reçoit la même réponse (401) : seul l'écran de la personne dit pourquoi. Elle est suspendue tant que la personne n'a plus le droit d'en créer. Couper l'accès de la personne coupe ses clés pour de bon ; changer de mot de passe ne les coupe pas.
 - « Réglages › Connexions API » montre les connexions de toute l'entreprise à qui a le droit « Gérer les connexions API ». On y voit et on y coupe, sans modifier le profil d'accès de quelqu'un d'autre. Pour qui n'est pas administrateur, « Réglages » n'ouvre que cette page. Le propriétaire voit qui a coupé la sienne.
@@ -392,7 +393,7 @@ npx @redocly/cli lint crates/modules/views/contract/v1.json
 
 #### Pour un agent, par MCP
 
-Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve cinq outils, les mêmes appels que ci-dessus :
+Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une personne (ci-dessous) ou avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve cinq outils, les mêmes appels que ci-dessus :
 
 | Outil | Effet |
 |---|---|
@@ -413,6 +414,22 @@ Pour l'essayer avec un client du commerce :
 ```bash
 npx @modelcontextprotocol/inspector --cli http://127.0.0.1:3000/api/v1/mcp --transport http --header "Authorization: Bearer crmkey_…" --method tools/list
 ```
+
+##### Connecter un agent sans copier de clé
+
+On donne à l'agent l'adresse `{CRM_PUBLIC_URL}/api/v1/mcp`, la même pour toutes les entreprises : « Accès API » la montre à qui a le droit « Connecter un agent ». L'agent ouvre alors la page « Autoriser un agent » (`/autoriser`). La personne s'y connecte, choisit l'entreprise et un profil d'accès, et revient chez l'agent. C'est le standard OAuth 2.1, dans `auth/agents.rs` :
+
+| Appel | Effet |
+|---|---|
+| `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-authorization-server` | Où et comment se connecter. Un refus 401 du MCP mène à la première. Absentes (404) sans `CRM_PUBLIC_URL` |
+| `POST /api/oauth/register` | Un agent se présente : son nom et ses adresses de retour. Cela n'ouvre rien |
+| `POST /api/oauth/token` | Il échange son code contre ses jetons, puis les renouvelle |
+
+- **La connexion naît quand l'agent échange son code** : une demande refusée ou abandonnée ne laisse rien. Autoriser deux fois fait deux connexions. Elles se voient et se coupent comme les clés.
+- **Un code** sert une fois, pendant 1 minute, avec le secret que seul l'agent connaît (PKCE, `S256`).
+- **Deux jetons** : `crmagent_…` ouvre le MCP, et lui seul, pendant 1 heure. `crmrenew_…` en obtient de nouveaux, et change à chaque fois. Un ancien présenté plus d'une minute après son remplacement coupe la connexion : quelqu'un d'autre l'a. Seules les empreintes sont gardées, dans la base système (`system.agent_tokens`).
+- **Droit retiré** : l'agent reçoit 403 (`missing_permission`), et reprend sans se reconnecter quand le droit revient. Connexion coupée : 401, et plus rien ne se renouvelle.
+- **Une demande incorrecte** (agent ou adresse de retour inconnus) ne renvoie personne nulle part : le message s'affiche dans le CRM.
 
 ### API des écrans
 

@@ -140,6 +140,7 @@ export const reasons: ReasonTexts = {
   last_access_profile: "È il Suo ultimo profilo di accesso, e alcune connessioni lo usano. Ne crei un altro, o le interrompa prima.",
   unknown_access_profile: "Questo profilo di accesso non esiste più. Ne scelga un altro.",
   last_day_over: "Scelga oggi o un giorno futuro.",
+  invalid_agent_request: "Questa richiesta non è valida. Nulla è stato autorizzato. Ricominci dall'applicazione.",
   key_in_address: "Una chiave non si scrive mai in un indirizzo: la invii nell'intestazione Authorization. Interrompa questa, e ne crei un'altra.",
   for_screens: () => "Questo indirizzo è riservato alle schermate del CRM. Un'applicazione chiama quelli che iniziano con /api/v1.",
   already_member: "Questa persona ha già accesso alla società.",

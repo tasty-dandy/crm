@@ -32,7 +32,7 @@ export default {
   connections: "Mes connexions",
   newKey: "Nouvelle clé d'API",
   noConnection: "Aucune connexion",
-  noConnectionHelp: "Une clé d'API laisse une application travailler à votre place, avec un de vos profils d'accès.",
+  noConnectionHelp: "Une clé d'API laisse une application travailler à votre place, avec un de vos profils d'accès. Un agent, comme Claude, se connecte sans clé.",
   /** Before the link to the contract of the API. */
   forDevelopers: "Une application écrite par vous ou par un prestataire ?",
   documentation: "Documentation de l'API",
