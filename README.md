@@ -356,7 +356,7 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
 | Appel | Effet |
 |---|---|
 | `GET /api/v1/openapi.json` | Le contrat, en OpenAPI 3.1, sans clé. « Accès API » y mène |
-| `GET /api/v1/views` | Les vues : comptes, contacts, et les listes des pages mises dans le menu. `name` ne change jamais, `label` suit la langue (`Accept-Language`) |
+| `GET /api/v1/views` | Les vues : comptes, contacts, les listes des pages mises dans le menu, et les rapports. `name` ne change jamais, `label` suit la langue (`Accept-Language`) |
 | `GET /api/v1/views/{vue}` | Ses colonnes, ses filtres et leurs valeurs, ses tris |
 | `GET /api/v1/views/{vue}/records` | Ses fiches, par pages : `limit` (50, au plus 200), `offset`, `sort`, `search`, `archived`, et ses filtres. Sans rien, ce que montre la page quand on l'ouvre |
 | `GET /api/v1/views/{vue}/records/{clé}` | Une fiche, avec les sections de sa page. Chaque section donne ses premières lignes et leur total ; `section`, `limit` et `offset` donnent la suite |
@@ -726,7 +726,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `under` (l'entrée du premier niveau ou le titre sous lequel elle se place ; refusé, `menu_one_level`, s'il y aurait plus d'un niveau dessous), `follows` (l'entrée du menu qui la précède), `roles`, `layout` (sauf pour un titre), et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget utilise un module qui n'est pas dans « A besoin de » |
 | `DELETE …/pages/{module}/{clé}` | La supprimer, avec son rangement et le droit de la voir. Ses widgets restent dans le module, et ce qui était placé dessous revient au premier niveau du menu. Refusé (`setting_used`) si un écran a un lien vers elle |
 | `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. Une page d'un module n'a pas de `record`. `past=true` : la fiche est montrée à une date passée |
-| `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
+| `GET …/screens/{screen}/data/{clé}?record=&sort=&limit=&offset=` | Les données d'un widget posé. Pour un tableau : `sort` (une de ses colonnes, `-` devant pour l'ordre inverse) trie toutes les fiches, et `limit` (200 au plus) et `offset` donnent une page |
 | `GET …/screens/{screen}/preview?record=&draft=` | Ce que montrerait un widget pas encore enregistré (`draft`, en JSON). Mêmes contrôles de droits qu'une lecture normale |
 
 ```json
@@ -758,6 +758,16 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Livré par un module** : un widget ne se place jamais seul sur l'écran d'un autre objet. Il est proposé dans « Ajouter un widget », sous le nom de son module, et l'écran de mise en production dit lesquels sont placés et lesquels restent à placer (`widgets` de l'aperçu). L'écran d'un objet du module arrive avec sa disposition. Comme une page, il ne montre que ce qui vient des modules de « A besoin de » (`widget_out_of_reach`).
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
+
+### Rapports
+
+La page « Rapports » montre un tableau de fiches à la fois, page par page, avec la liste des rapports à gauche. Un rapport n'est pas un nouvel objet : c'est un widget « Tableau » posé sur l'écran `reports` (`crates/modules/widgets/src/reports.rs`). Son guard dit quelles fiches y sont, et ses colonnes ce qu'on en voit.
+
+- **Les créer et les ranger** : « Personnaliser », comme pour tout écran, donc avec le droit `schemas.write`. Les sections regroupent les rapports dans la liste. Seul un tableau y va (`report_is_table`), et il ne peut pas être caché quand il est vide.
+- **Qui voit quoi** : chacun voit ses fiches, et leur nombre. Un rapport dont on ne peut pas voir l'objet n'est pas proposé.
+- **Trier** : un clic sur le titre d'une colonne trie toutes les fiches, pas seulement la page. Une colonne qui peut avoir plusieurs valeurs, comme la ville des adresses, ne se trie pas. Le rapport, le tri et la page sont dans l'adresse.
+- **« Au plus »** ne compte pas ici : un rapport a toutes ses fiches.
+- **Une vue de l'API** : chaque rapport en est une, `reports.<clé>`. L'export vers un tableur marche aussi.
 
 ### Formes écrites par une entreprise
 
@@ -1265,6 +1275,12 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
   - Le code : `crates/modules/schemas/src/specializations.rs`, et `SpecializationCard.tsx` pour sa carte.
 - **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Les comptes et les contacts mènent aussi l'un vers l'autre, ou vers eux-mêmes : un compte et son compte parent. Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. Un groupe de champs ne contient pas de lien. L'objet se choisit dans « Vers », ou d'un clic dans le diagramme. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
 - **Guards d'un lien** : un lien peut avoir deux guards sur l'objet visé, indépendants, qui se choisissent sur la liaison ou sur son champ. « Contrainte » (`guard`) est évalué à chaque enregistrement de la fiche qui porte le lien, même si le lien n'a pas changé : s'il n'est pas rempli, rien ne s'enregistre (`linked_record_off_guard`). « Filtre de recherche » (`search_guard`) ne change que les fiches proposées. Les données de référence d'un module n'y sont pas soumises. `schemas` ne connaît pas `guards` : il passe par `crm_kernel::conditions`.
+- **Liaisons** : « Apporté par », « Partenaire de » relient deux fiches de n'importe quels objets, du même ou non. Ce n'est pas un champ : un type de liaison a un nom dans chaque sens, se voit sur les deux fiches, et s'ajoute aussi **en production**, sans copie ni version. Deux tables fixes : `relations.types` et `relations.relations`.
+  - « Une seule » est garanti par la base, même si deux personnes relient en même temps. « Possible si » (`guard`) et « Fiches proposées » (`search_guard`) sont vérifiés par le serveur ; « Proposée si » (`offer_guard`) ne change que l'écran.
+  - « Objet au milieu » (`middle`) : un objet d'un module, dont la fiche s'enregistre avec la liaison ou pas du tout. Retirer la liaison l'archive.
+  - Un type qui a servi s'archive, et ses objets ne changent plus. Il part et revient avec son module.
+  - Une mise en production garde les types ajoutés en production (`crates/kernel/src/environments/live.rs`). Seul un type du même module, entre les mêmes objets et de même clé, est remplacé. Elle est refusée d'avance si elle retire un objet ou un guard qu'un type utilise.
+  - Le code : `crates/modules/relations` et `web/src/modules/relations`.
 - **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
 
 | Adresse | Rôle |
@@ -1285,6 +1301,9 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
 | `GET` et `POST /api/linked/{table}/{fiche}` | Ses lignes dans une fiche, aussi à une date passée (`?at=`), et en ajouter une : `{ "extended": { "number": "C-1" } }` |
 | `PUT` et `DELETE /api/linked/{table}/{fiche}/{id}` | Changer ou retirer une ligne |
 | `GET /api/schemas/links/{objet}?search=` | Les fiches à choisir pour un lien : 10 au plus, non archivées. `&field=<id>` applique le filtre de recherche de ce champ. `?ids=a,b` donne le nom de fiches déjà choisies, archivées comprises |
+| `GET` et `POST /api/relations/types` | Les types de liaison, et en ajouter un. `GET …/form` dit ce qu'il faut remplir. `PUT` et `DELETE …/{id}`, `POST …/{id}/archive` et `…/restore` |
+| `GET` et `POST /api/relations/records/{objet}/{id}` | Les liaisons d'une fiche, aussi à une date passée (`?at=`), et en ajouter une : `{ "type": "<id>", "side": "forward", "record": "<id>", "middle": { "extended": {} } }`. `PUT` et `DELETE …/{liaison}` |
+| `GET …/{id}/offered` et `…/{id}/search?type=&side=&search=` | Les types possibles pour cette fiche, et les fiches à choisir : 10 au plus |
 
 **Retirer et rétablir**
 

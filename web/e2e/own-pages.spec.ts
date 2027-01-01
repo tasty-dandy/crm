@@ -178,6 +178,7 @@ test("a page is made in a module, composed, then seen by the roles that are tick
     "Comptes",
     "Contacts",
     "Suivi commercial",
+    "Rapports",
     "Modules",
     "Réglages",
   ]);

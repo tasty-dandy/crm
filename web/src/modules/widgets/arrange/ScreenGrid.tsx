@@ -9,13 +9,15 @@ import { moment } from "../../../ui/format.ts";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import type { Lock } from "../../schemas/objects/ModuleGrid.tsx";
-import { homeOf, objectOf } from "./editor.ts";
+import { REPORTS } from "../address.ts";
+import { homeOf, objectOf, textsOf } from "./editor.ts";
 import type { Arrangement } from "./queries.ts";
 
 /** What to say of the page of a record, in the words of its module if it has some. */
 export function usePageTexts({ screen, objects }: Pick<Arrangement, "screen" | "objects">) {
   const modules = useContext(Modules);
   const { object } = screen;
+  if (screen.key === REPORTS) return { from: "", seenBy: t.reports.seenBy, createFirst: "" };
   const look = modules.map(({ objects: looks }) => looks?.[object ?? ""]).find(Boolean);
   const known = object === null ? undefined : objectOf({ objects }, { object });
   return (
@@ -42,6 +44,7 @@ export function ScreenGrid({
 }) {
   const { screen, layout, modules } = data;
   const texts = usePageTexts(data);
+  const words = textsOf(data);
   // That of an object that the company made.
   const home = homeOf(data);
   const module = modules.find(({ key }) => key === home);
@@ -75,8 +78,8 @@ export function ScreenGrid({
           key: "layout",
           label: t.arrange.layout,
           ...(version === null
-            ? { help: t.arrange.asItCame }
-            : !changed && { help: t.arrange.noLongerAsItCame }),
+            ? { help: words.asItCame }
+            : !changed && { help: words.noLongerAsItCame }),
         },
       ]}
       properties={properties}

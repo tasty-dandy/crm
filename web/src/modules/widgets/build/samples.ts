@@ -18,6 +18,7 @@ const column = (place: string, kind: InformationKind, name?: string): WidgetColu
   place,
   labels: name === undefined ? null : labelled(name),
   kind,
+  sort: null,
   list: null,
   choices: [],
 });
@@ -32,6 +33,7 @@ function dayFrom(today: Date, days: number): string {
 const rowsOf = (columns: WidgetColumn[], rows: JsonValue[][]): WidgetData => ({
   type: "rows",
   columns,
+  sort: null,
   rows: rows.map((values) => ({ id: null, values })),
   total: rows.length,
 });

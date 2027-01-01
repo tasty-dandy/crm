@@ -17,6 +17,7 @@ import { blockOf, formSuits, isOfProgram, reaches } from "../blocks.ts";
 import type { Shown } from "../queries.ts";
 import type { GuardPlace, Settings } from "../definition.ts";
 import type { PageEditor } from "./pageDraft.ts";
+import { REPORTS } from "../address.ts";
 
 /** What the grid is about: an element, the widgets that cannot be added, or a path. */
 export type Panel =
@@ -107,6 +108,7 @@ export function inReach(
 
 /** The other pages of the tenant that a link can lead to. */
 export const pagesFrom = (data: Pick<Arrangement, "screen" | "screens" | "modules" | "structure">) => {
+  if (data.screen.key === REPORTS) return [];
   const home = homeOf(data);
   return data.screens
     .filter(
@@ -138,6 +140,10 @@ export const objectsOn = (
     relations: one.relations.filter(({ to }) => inReach(data, to)),
   }));
 
+/** A report is a table: the page of the reports takes nothing else. */
+export const goesOn = (screen: Pick<ArrangedScreen, "key"> | null, component: string) =>
+  screen?.key !== REPORTS || component === "table";
+
 /**
  * Whether a widget can have a form, on this screen if there is one. On the objects of the program,
  * the page of a module also needs the module of the form.
@@ -147,16 +153,19 @@ export function formInReach(
   component: WidgetComponent,
   object: string,
 ): boolean {
-  if (!formSuits(data, component, object)) return false;
+  if (!goesOn(data.screen, component.key) || !formSuits(data, component, object)) return false;
   const { form } = component;
   const module = homeOf(data);
   if (!form || module === null || !isOfProgram(data, object)) return true;
   return reaches(data, module, form.module);
 }
 
-/** The words about a screen: a page that the tenant made shows no record. */
-export const textsOf = ({ screen }: Pick<Arrangement, "screen">) =>
-  screen.module === null ? t.arrange : { ...t.arrange, ...t.pages.arrange };
+/** The words about a screen: a page that the tenant made shows no record, as that of the reports. */
+export const textsOf = ({ screen }: Pick<Arrangement, "screen">) => ({
+  ...t.arrange,
+  ...(screen.module !== null && t.pages.arrange),
+  ...(screen.key === REPORTS && t.reports.arrange),
+});
 
 /** Where paths start: the record of the screen, or every type of record. */
 export function rootsOf(

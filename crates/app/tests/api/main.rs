@@ -71,6 +71,7 @@ mod primary_address;
 mod reference;
 mod relations;
 mod removal;
+mod reports;
 mod retention;
 mod schemas;
 mod script_records;

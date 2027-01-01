@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crm_kernel::culture::Labels;
 use crm_kernel::records::RecordType;
 use crm_kernel::{Context, Result, TenantTx, views};
-use crm_widgets::reading;
+use crm_widgets::{REPORTS, reading};
 
 use crate::contract::ViewSummary;
 use crate::reason;
@@ -15,8 +15,16 @@ use crate::teller::Words;
 pub struct Listed {
     pub summary: ViewSummary,
     pub record: RecordType,
-    /// Keys of the columns that the tenant chose: see [`reading::RecordList`].
-    pub columns: Option<Vec<String>>,
+    pub shows: Shows,
+}
+
+/// Where its lines come from.
+#[derive(Clone)]
+pub enum Shows {
+    /// All the records, with the columns that the tenant chose: see [`reading::RecordList`].
+    List { columns: Option<Vec<String>> },
+    /// Those of a report, by its key: see [`reading::Report`].
+    Report { key: String },
 }
 
 /// An entry of the menu, for the order.
@@ -35,7 +43,9 @@ struct List {
     /// Name of the view.
     name: String,
     object: String,
-    columns: Option<Vec<String>>,
+    /// Its own, when it does not come from its page.
+    label: Option<Labels>,
+    shows: Shows,
 }
 
 pub async fn views(tx: &mut TenantTx, ctx: &Context, words: &Words) -> Result<Vec<Listed>> {
@@ -57,7 +67,8 @@ pub async fn views(tx: &mut TenantTx, ctx: &Context, words: &Words) -> Result<Ve
             lists: vec![List {
                 name: target.unwrap_or(object).to_owned(),
                 object: object.to_owned(),
-                columns: None,
+                label: None,
+                shows: Shows::List { columns: None },
             }],
         });
     }
@@ -66,7 +77,10 @@ pub async fn views(tx: &mut TenantTx, ctx: &Context, words: &Words) -> Result<Ve
         let lists = page.lists.into_iter().map(|list| List {
             name: name(&list.key),
             object: list.object,
-            columns: list.columns,
+            label: None,
+            shows: Shows::List {
+                columns: list.columns,
+            },
         });
         entries.push(Entry {
             lists: lists.collect(),
@@ -78,8 +92,18 @@ pub async fn views(tx: &mut TenantTx, ctx: &Context, words: &Words) -> Result<Ve
             is_seen: page.is_seen,
         });
     }
+    let reports = reading::reports(tx, ctx).await?.into_iter();
+    let reports = reports.map(|report| List {
+        name: name_of_report(&report.key),
+        object: report.object,
+        label: Some(report.labels),
+        shows: Shows::Report { key: report.key },
+    });
     let mut listed = Vec::new();
-    for (group, entry) in branches(in_order(entries)) {
+    // Nothing goes under the reports, nor after them: they are the last of the menu.
+    let mut all = branches(in_order(entries));
+    all.push((None, all_reports(reports.collect())));
+    for (group, entry) in all {
         let several = entry.lists.len() > 1;
         for list in entry.lists {
             let Some(record) = record(&list.object) else {
@@ -87,20 +111,41 @@ pub async fn views(tx: &mut TenantTx, ctx: &Context, words: &Words) -> Result<Ve
             };
             let page = words.text(&entry.labels);
             let records = several.then(|| record.table.names.get(words.language));
-            let label = label_of(&page, records);
+            let (label, group) = match &list.label {
+                // The page that it is on is above it.
+                Some(own) => (words.text(own), Some(&entry.labels)),
+                None => (label_of(&page, records), group.as_ref()),
+            };
             listed.push(Listed {
                 summary: ViewSummary {
                     name: list.name,
                     label,
-                    group: group.as_ref().map(|group| words.text(group)),
+                    group: group.map(|group| words.text(group)),
                     position: listed.len() + 1,
                 },
                 record: record.clone(),
-                columns: list.columns,
+                shows: list.shows,
             });
         }
     }
     Ok(listed)
+}
+
+fn all_reports(lists: Vec<List>) -> Entry {
+    Entry {
+        name: REPORTS.to_owned(),
+        labels: reading::REPORTS_NAMES.into(),
+        under: None,
+        follows: None,
+        is_title: false,
+        is_seen: true,
+        lists,
+    }
+}
+
+/// Name of the view that a report is.
+pub fn name_of_report(key: &str) -> String {
+    format!("{REPORTS}.{key}")
 }
 
 /// Name of the view that a list on a page of the tenant is.
