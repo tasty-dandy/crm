@@ -23,6 +23,7 @@ mod definition;
 mod duplicate_routes;
 mod duplicates;
 mod elements;
+mod field_building;
 pub mod formats;
 mod forms;
 mod keys;

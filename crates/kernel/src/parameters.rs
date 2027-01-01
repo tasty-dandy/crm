@@ -19,6 +19,9 @@ pub enum ParameterKind {
     YesNo,
     /// One of its `choices`.
     Choice,
+    Number,
+    /// `YYYY-MM-DD`
+    Date,
     /// Several lines, each with the `columns`. Only for programs: on the screen each line has a
     /// grid of its own.
     #[serde(skip)]
@@ -30,6 +33,43 @@ pub enum ParameterKind {
 pub struct ParameterChoice {
     pub value: String,
     pub names: Labels,
+    /// What it is listed under, if it is.
+    pub group: Option<Labels>,
+    /// Told once it is the one chosen.
+    pub help: Option<Labels>,
+}
+
+impl ParameterChoice {
+    pub fn new(value: impl Into<String>, names: impl Into<Labels>) -> Self {
+        Self {
+            value: value.into(),
+            names: names.into(),
+            group: None,
+            help: None,
+        }
+    }
+
+    pub fn group(self, group: impl Into<Labels>) -> Self {
+        Self {
+            group: Some(group.into()),
+            ..self
+        }
+    }
+
+    pub fn help(self, help: impl Into<Labels>) -> Self {
+        Self {
+            help: Some(help.into()),
+            ..self
+        }
+    }
+}
+
+/// Another parameter has to have one of these values.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct When {
+    pub key: &'static str,
+    pub values: &'static [&'static str],
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -49,6 +89,8 @@ pub struct Parameter {
     /// What it stands for, e.g. the objects of a module.
     pub detail: Vec<Labels>,
     pub choices: Vec<ParameterChoice>,
+    /// It is only asked when all of this is so.
+    pub when: Vec<When>,
     /// Of the lines.
     #[serde(skip)]
     pub columns: Vec<Parameter>,
@@ -74,6 +116,7 @@ impl Parameter {
             help: None,
             detail: Vec::new(),
             choices: Vec::new(),
+            when: Vec::new(),
             columns: Vec::new(),
             off: None,
         }
@@ -106,6 +149,19 @@ impl Parameter {
 
     pub fn choices(self, choices: Vec<ParameterChoice>) -> Self {
         Self { choices, ..self }
+    }
+
+    pub fn when(mut self, key: &'static str, values: &'static [&'static str]) -> Self {
+        self.when.push(When { key, values });
+        self
+    }
+
+    /// Whether it is asked, with these values for the others.
+    pub fn applies(&self, values: &Map<String, Value>) -> bool {
+        self.when.iter().all(|when| {
+            let value = values.get(when.key).and_then(Value::as_str);
+            value.is_some_and(|value| when.values.contains(&value))
+        })
     }
 
     pub fn columns(self, columns: Vec<Self>) -> Self {

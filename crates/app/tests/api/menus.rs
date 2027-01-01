@@ -60,7 +60,7 @@ async fn a_menu_tells_what_can_be_done_and_why_not(pool: PgPool) {
         "delete",
     ];
     assert_eq!(told(&sales["tables"]["m_sales.deal"]), whole);
-    assert_eq!(told(&sales["fields"][note]), ["delete"]);
+    assert_eq!(told(&sales["fields"][note]), ["update", "delete"]);
     assert_eq!(told(&sales["supplied_field"]), ["delete: supplied_by_crm"]);
     // What is next to it in the diagram is changed in its own module.
     let elsewhere = ["see_records", "delete: of_another_module"];
@@ -88,7 +88,7 @@ async fn a_menu_tells_what_can_be_done_and_why_not(pool: PgPool) {
     recette.ok("POST", DEALS, deal).await;
     open(&recette).await;
     let sales = actions(&recette, "sales").await;
-    let used = ["archive", "delete: field_has_values"];
+    let used = ["update", "archive", "delete: field_has_values"];
     assert_eq!(told(&sales["fields"][note]), used);
 
     let answer = recette

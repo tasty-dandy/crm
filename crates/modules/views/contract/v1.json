@@ -1351,6 +1351,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Values by the `name` of each parameter, to be told the parameters that follow from them, such as `{\"type\": \"link\"}` for a field.",
+            "in": "query",
+            "name": "given"
           }
         ],
         "responses": {
@@ -1702,6 +1714,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Values by the `name` of each parameter, to be told the parameters that follow from them, such as `{\"type\": \"link\"}` for a field.",
+            "in": "query",
+            "name": "given"
           }
         ],
         "responses": {

@@ -26,7 +26,7 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::Program;
 use crate::calls::{self, Chosen, Opening};
@@ -51,7 +51,11 @@ Its actions are its menu on the screen. `see_records` gives the `view` that has 
 menu. A list of values is made with its values at once. To change it, give back its lines \
 in the order wanted: each is known by its `key`, and one that is left out is kept. Taking one out is an action of its own. \
 One that is refused as `value_exists` with `withdrawn` only has to be put back: open this key. \
-`delete` tells what goes with it in `confirmation` before you do it. Only a person ends these changes or \
+`delete` tells what goes with it in `confirmation` before you do it. `add_field` of an object, of a linked table or of a group adds a field. A link to another \
+object is a field too, of type `link`; lines that only belong to an object are a linked \
+table, with `add_linked_table`. Describe it with a type in `given` to have the settings of \
+this type. A module only uses the lists and the objects of the modules that it needs: \
+`update_module` adds one. Only a person ends these changes or \
 gives them up, on the screen: tell them when your work is ready.
 
 `name` and `key` are what calls take. `label` and `text` are what people read: use these \
@@ -115,6 +119,9 @@ struct CallAction {
     /// even empty (`{}`), the action is done. By the `name` of each parameter: one that is
     /// not there keeps the `value` that was told, and null empties it.
     values: Option<JsonObject>,
+    /// Without `values`: what you would give, to be told the parameters that follow from it,
+    /// such as `{"type": "link"}` for a field. Nothing changes.
+    given: Option<JsonObject>,
     /// The `request` that the description told, to give with the values. The same one sent
     /// again never does it twice.
     request: Option<String>,
@@ -311,9 +318,9 @@ impl Agent {
                         action: &asked.action,
                     };
                     let Some(values) = asked.values else {
-                        let nothing = Map::new();
+                        let given = asked.given.unwrap_or_default();
                         let call =
-                            calls::describe_action(db, ctx, headers, program, chosen, &nothing);
+                            calls::describe_action(db, ctx, headers, program, chosen, &given);
                         return told(call.await?);
                     };
                     let doing = Doing {

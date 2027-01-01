@@ -10,12 +10,10 @@ import { named, ownName } from "../../../i18n/names.ts";
 import type { Property, Value } from "../../../property-grid/index.ts";
 import { listKeyFor } from "../keys.ts";
 import { useLists, useOwnModules } from "../queries.ts";
-import { formatOptions } from "../types.ts";
 import { nameValues, renamed } from "./Grid.tsx";
 import { type LinkGuards, NO_GUARDS } from "./linkGuards.ts";
-import { objectsOf, type Scope } from "./model.ts";
+import type { Scope } from "./model.ts";
 import { englishName, keyOf, namesToSend } from "./naming.ts";
-import { listsFor, reachOf } from "./needs.ts";
 import { useObject } from "./scope.ts";
 
 /** What a field holds, while it is chosen: its type, with its list or its object. */
@@ -39,24 +37,6 @@ export const kindOf = ({ type, format, multiple, list, target, guard, search_gua
   guard,
   search_guard,
 });
-
-/** How the values are typed and shown, when the type leaves a choice. */
-export function formatProperties({ type, format }: KindDraft, readOnly: boolean): Property[] {
-  const choices = formatOptions(type);
-  if (choices.length === 0) return [];
-  return [
-    {
-      key: "format",
-      label: t.schemas.format,
-      group: "general",
-      type: "choice",
-      choices,
-      required: true,
-      readOnly,
-      ...(format && { help: t.schemas.formatHelp[format] }),
-    },
-  ];
-}
 
 /** Not the key of a list. */
 const NEW_LIST = "+";
@@ -109,24 +89,21 @@ export function useKind<Draft extends KindDraft>({
   const newList = draft.type === "list" && draft.list === NEW_LIST;
   const listKey = keyOf(draft.listLabels, lists.map((list) => list.key), listKeyFor);
   const common = { group: "general", required: true, readOnly: locked } as const;
+  /** What the server tells to choose from. */
+  const offered = (asked: Property) => (asked.type === "choice" ? asked.choices : []);
 
   /** The guards were about the former object. */
   const turnTo = (target: string) =>
     change({ target, ...(target !== draft.target && NO_GUARDS) });
-  function targetProperty(): Property {
-    const targets = targetsOf(scope, modules, table.block);
+  function targetProperty(asked: Property): Property {
     return {
-      ...common,
-      key: "target",
-      label: t.links.to,
-      type: "choice",
-      choices: targets,
+      ...asked,
       ...(!locked && {
         action: {
           label: t.links.pick,
           onClick: () =>
             pick({
-              targets: targets.map(({ value }) => value),
+              targets: offered(asked).map(({ value }) => value),
               onPick: turnTo,
             }),
         },
@@ -145,19 +122,16 @@ export function useKind<Draft extends KindDraft>({
       action: { label: t.links.chooseModules, onClick: onModules },
     };
   }
-  function listProperties(): Property[] {
+  function listProperties(asked: Property): Property[] {
     return [
       {
         ...common,
-        key: "list",
-        label: t.objects.kinds.value,
+        key: asked.key,
+        label: asked.label,
         type: "choice",
         ...(own && !locked && { help: t.modules.listsHelp }),
         choices: [
-          ...listsFor(lists, modules, table.block).map(({ key, labels }) => ({
-            value: key,
-            label: named(labels),
-          })),
+          ...offered(asked),
           { value: NEW_LIST, label: `＋ ${t.objects.newList}` },
         ],
       },
@@ -191,12 +165,6 @@ export function useKind<Draft extends KindDraft>({
     ];
   }
 
-  const properties =
-    draft.type === "list"
-      ? listProperties()
-      : draft.type === "link"
-        ? [targetProperty(), ...(own && !locked ? [modulesProperty()] : [])]
-        : [];
   const values: Record<string, Value> = {
     list: draft.list || null,
     target: draft.target || null,
@@ -210,7 +178,14 @@ export function useKind<Draft extends KindDraft>({
   };
   return {
     newList,
-    properties,
+    /** What the server asks, with what can be done or made on the way. */
+    asked: {
+      list: listProperties,
+      target: (asked: Property) => [
+        targetProperty(asked),
+        ...(own && !locked ? [modulesProperty()] : []),
+      ],
+    },
     values,
     /** Whether this property is one of those. */
     onChange(key: string, value: Value): boolean {
@@ -250,14 +225,4 @@ function moduleName({ structure }: Scope, modules: OwnModule[], key: string) {
   const block = structure.blocks.find((one) => one.key === key);
   const own = modules.find((one) => one.key === key);
   return block ? ownName(block.names) : own ? named(own.labels) : key;
-}
-
-/** The objects that a field of a module can lead to, by module: those that it needs come first. */
-function targetsOf(scope: Scope, modules: OwnModule[], module: string) {
-  const { structure } = scope;
-  return reachOf(modules, module).flatMap((key) =>
-    objectsOf(structure)
-      .filter(({ block, target }) => block === key && target)
-      .map(({ target, one }) => ({ value: target!, label: ownName(one), group: moduleName(scope, modules, key) })),
-  );
 }

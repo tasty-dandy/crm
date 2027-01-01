@@ -113,11 +113,8 @@ pub struct Chosen {
 
 fn counts() -> Vec<ParameterChoice> {
     let all = [("one", ONE), ("many", MANY)].into_iter();
-    all.map(|(value, names)| ParameterChoice {
-        value: value.to_owned(),
-        names: names.into(),
-    })
-    .collect()
+    all.map(|(value, names)| ParameterChoice::new(value.to_owned(), names))
+        .collect()
 }
 
 /// `current`: the one that changes, and whether it was ever used. None for a new one.
@@ -142,10 +139,7 @@ pub async fn parameters(
     if new {
         let modules = crm_schemas::every_module(tx).await?.into_iter();
         let modules = modules.filter(|one| one.archived_at.is_none());
-        let modules = modules.map(|one| ParameterChoice {
-            value: one.key,
-            names: one.labels,
-        });
+        let modules = modules.map(|one| ParameterChoice::new(one.key, one.labels));
         all.push(
             Parameter::new("module", MODULE_NAME, crm_schemas::GENERAL, Choice)
                 .required()
@@ -164,10 +158,7 @@ pub async fn parameters(
         module.is_some_and(|module| store::reaches(module, &needs, block))
     });
     let objects: Vec<_> = within
-        .map(|record| ParameterChoice {
-            value: record.object.name.to_owned(),
-            names: record.object.names.into(),
-        })
+        .map(|record| ParameterChoice::new(record.object.name.to_owned(), record.object.names))
         .collect();
     let own = objects.iter().filter(|one| block_of(&one.value) != BASE);
     let own: Vec<_> = own.cloned().collect();
@@ -210,10 +201,7 @@ pub async fn parameters(
         let mut suited: Vec<_> = (guards.iter())
             .filter(|guard| Some(&*guard.object) == object)
             .filter(|guard| guard.other.is_none() || guard.other.as_deref() == other)
-            .map(|guard| ParameterChoice {
-                value: guard.key.clone(),
-                names: guard.labels.clone(),
-            })
+            .map(|guard| ParameterChoice::new(guard.key.clone(), guard.labels.clone()))
             .collect();
         suited.sort_by(|a, b| a.value.cmp(&b.value));
         suited
