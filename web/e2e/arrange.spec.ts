@@ -61,6 +61,8 @@ test("un administrateur compose la fiche depuis la page de départ", async ({ co
     "Personnes Chiffre",
     "Nouveau widget",
   ]);
+  // Each one tells what it is at a glance.
+  await expect(offered.getByRole("menuitem").locator(".icon")).toHaveCount(4);
   await offered.getByRole("menuitem", { name: "Équipe du compte Liste" }).click();
   await expect(subject(page)).toHaveText("Équipe du compte");
   await expect(subject(page)).toBeFocused();
