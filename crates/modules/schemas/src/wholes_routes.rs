@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::{get, post};
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
 use crm_kernel::http::{Json, Path};
@@ -41,7 +41,7 @@ pub fn routes() -> Router<Db> {
     // The same for all three.
     for path in [MODULE, OBJECT, LINKED] {
         routes = routes
-            .route(path, delete(remove))
+            .route(path, axum::routing::delete(remove))
             .route(&format!("{path}/removal"), get(removal))
             .route(&format!("{path}/restoration"), get(restoration))
             .route(&format!("{path}/restore"), post(restore));
@@ -110,17 +110,20 @@ struct Removal {
 
 /// Takes it away, unless something else relies on it. Nothing is certain until the
 /// end of the transaction.
-async fn take_away(tx: &mut TenantTx, asked: &Asked) -> Result<(Root, Removal)> {
+async fn take_away(
+    tx: &mut TenantTx,
+    find: impl FnOnce(&SettingsState) -> Result<Root>,
+) -> Result<(Root, Removal)> {
     uses::lock(tx).await?;
     let before = settings_now(tx).await?;
-    let root = asked.find(&before)?;
+    let root = find(&before)?;
     let row = wholes::row(&before, &root).ok_or(Error::NotFound)?;
     let whole = wholes::whole(&before, root.table, row).ok_or(Error::NotFound)?;
     let after = settings_without(tx, &before, &whole);
     let changes = describe_settings(tx, &before, &after)?;
     check_guards(tx, &before, &changes).await?;
     if root.table == MODULES {
-        modules::check_unneeded(tx, &asked.key).await?;
+        modules::check_unneeded(tx, row["key"].as_str().unwrap_or_default()).await?;
     }
     check_links(&before, &after, &whole)?;
     check_held(tx, &before, &after).await?;
@@ -237,7 +240,7 @@ async fn removal(
     Path(asked): Path<Asked>,
 ) -> Result<Json<Removal>> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    let (_, removal) = take_away(&mut tx, &asked).await?;
+    let (_, removal) = take_away(&mut tx, |state| asked.find(state)).await?;
     Ok(Json(removal))
 }
 
@@ -247,15 +250,24 @@ async fn remove(
     Path(asked): Path<Asked>,
 ) -> Result<StatusCode> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    let (root, _) = take_away(&mut tx, &asked).await?;
+    delete(&mut tx, |state| asked.find(state)).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// After [`modules::enter`]. Returns what went with it.
+pub async fn delete(
+    tx: &mut TenantTx,
+    find: impl FnOnce(&SettingsState) -> Result<Root>,
+) -> Result<Vec<SettingChange>> {
+    let (root, removal) = take_away(tx, find).await?;
     let event = match root.table {
         MODULES => objects::MODULE_DELETED,
         OBJECTS => objects::OBJECT_DELETED,
         _ => objects::LINKED_DELETED,
     };
-    events::record(&mut tx, event, id_of(&root)?).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    events::record(tx, event, id_of(&root)?).await?;
+    Ok(removal.changes)
 }
 
 /// What comes back, before doing it.

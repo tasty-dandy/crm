@@ -1076,7 +1076,7 @@
             "type": "string"
           },
           "position": {
-            "description": "Rank in the menu, from 1.",
+            "description": "Rank in the menu, from 1. 0 for the records of an object that is not there, which the\nview `modules` leads to.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"
@@ -1120,7 +1120,7 @@
             "type": "string"
           },
           "position": {
-            "description": "Rank in the menu, from 1.",
+            "description": "Rank in the menu, from 1. 0 for the records of an object that is not there, which the\nview `modules` leads to.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"

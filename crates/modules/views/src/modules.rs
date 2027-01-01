@@ -243,7 +243,7 @@ pub async fn open(
     teller.know(MODULE, VIEW, names.collect());
     let mut all = elements::all(tx).await?;
     all.retain(|one| is_shown(ctx, one));
-    let site = site_of(&modules, &all, id)?;
+    let site = site_of(tx, &modules, &all, id).await?;
     let record = match &site {
         Site::Element(element) => of_element(tx, teller, &modules, element, wanted).await?,
         _ => {
@@ -266,24 +266,28 @@ pub async fn site(tx: &mut TenantTx, ctx: &Context, id: Option<Uuid>) -> Result<
     let modules = every(tx).await?;
     let mut all = elements::all(tx).await?;
     all.retain(|one| is_shown(ctx, one));
-    site_of(&modules, &all, id)
+    site_of(tx, &modules, &all, id).await
 }
 
-fn site_of(modules: &[Module], all: &[Element], id: Uuid) -> Result<Site> {
+async fn site_of(tx: &mut TenantTx, modules: &[Module], all: &[Element], id: Uuid) -> Result<Site> {
     if let Some(module) = modules.iter().find(|one| one.id == id) {
         let key = module.key.clone();
         return Ok(Site::Module { id, key });
     }
-    let element = all.iter().find(|one| one.id == id).cloned();
+    let element = match all.iter().find(|one| one.id == id) {
+        Some(element) => Some(element.clone()),
+        None => elements::inner(tx, id).await?,
+    };
     Ok(Site::Element(element.ok_or(Error::NotFound)?))
 }
 
-/// What it is called in the settings, which never changes.
+/// What it is called in the settings, which never changes. None once it is gone.
 pub async fn name_of(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Option<String>> {
-    Ok(match site(tx, ctx, Some(id)).await? {
-        Site::Modules => None,
-        Site::Module { key, .. } => Some(key),
-        Site::Element(element) => element.key,
+    Ok(match site(tx, ctx, Some(id)).await {
+        Ok(Site::Module { key, .. }) => Some(key),
+        Ok(Site::Element(element)) => element.key,
+        Ok(Site::Modules) | Err(Error::NotFound) => None,
+        Err(error) => return Err(error),
     })
 }
 

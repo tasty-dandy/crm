@@ -4,17 +4,26 @@
 use crm_kernel::building::{Form, Site};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::deeds::Deed;
+use crm_kernel::elements::{Element, Kind};
+use crm_kernel::events::ObjectType;
 use crm_kernel::parameters::Parameter;
-use crm_kernel::{Result, TenantTx, elements};
+use crm_kernel::{Error, Result, SettingAction, SettingChange, TenantTx};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::menus::ModuleAction;
+use crate::linked::LINKED;
+use crate::menus::{self, ModuleAction, Told};
 use crate::modules::{self, MODULES, Module, ModuleInput, ModuleUpdate};
-use crate::{CREATE_MODULES, WRITE, asked, keys};
+use crate::own::OBJECTS;
+use crate::reach::{BASE, block_of};
+use crate::wholes::Root;
+use crate::{Reason, Table, asked, elements, keys, lists, own, store, wholes_routes};
 
 const ADD_MODULE: &str = "add_module";
 const UPDATE_MODULE: &str = "update_module";
+const SEE_RECORDS: &str = "see_records";
+const ARCHIVE: &str = "archive";
+const DELETE: &str = "delete";
 
 const LABELS: &str = "labels";
 const DESCRIPTIONS: &str = "descriptions";
@@ -29,38 +38,106 @@ async fn module_at(tx: &mut TenantTx, site: &Site) -> Result<Option<Module>> {
     Ok(all.find(|one| one.id == *id))
 }
 
-pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
-    let (key, names) = match site {
-        Site::Modules => (ADD_MODULE, ModuleAction::AddModule.names()),
-        Site::Module { .. } if module_at(tx, site).await?.is_some() => (
-            UPDATE_MODULE,
-            Names::new(
-                "Modifier le module",
-                "Change the module",
-                "Modificar el módulo",
-                "Modul ändern",
-                "Modifica il modulo",
-            ),
-        ),
-        _ => return Ok(Vec::new()),
+/// What opens with the right button in the diagram, and nothing else.
+pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> Result<Vec<Deed>> {
+    let told = match site {
+        Site::Modules => {
+            let lock = modules::lock(tx).await?;
+            vec![ModuleAction::AddModule.told(lock.as_ref())]
+        }
+        Site::Module { key, .. } => {
+            let supplied = tx.blocks().iter().any(|block| block.key == key);
+            if !supplied && module_at(tx, site).await?.is_none() {
+                return Ok(Vec::new());
+            }
+            menus::all(tx, known, key).await?.module
+        }
+        Site::Element(element) => of_element(tx, known, element).await?,
     };
-    let deed = Deed::new(key, names, None);
-    let ctx = tx.context();
-    let is_allowed = ctx.allows(WRITE) && ctx.allows(CREATE_MODULES);
-    Ok(vec![Deed {
+    Ok(told.into_iter().map(deed_of).collect())
+}
+
+/// Those of something that is not archived, where it is changed.
+async fn of_element(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    element: &Element,
+) -> Result<Vec<Told>> {
+    let of_data = matches!(
+        element.kind,
+        Kind::Object | Kind::LinkedTable | Kind::List | Kind::Field
+    );
+    if !of_data || element.archived_at.is_some() {
+        return Ok(Vec::new());
+    }
+    let Some(table) = elements::table_of(tx, known, element).await? else {
+        return Ok(Vec::new());
+    };
+    let object = object_with(tx, &table).await?;
+    let module = object
+        .map_or(BASE, |object| block_of(object.name))
+        .to_owned();
+    let mut menus = menus::all(tx, known, &module).await?;
+    let told = match element.kind {
+        Kind::Field if element.supplied => Some(menus.supplied_field),
+        Kind::Field => menus.fields.remove(&element.id),
+        _ => menus.tables.remove(&table),
+    };
+    Ok(told.unwrap_or_default())
+}
+
+/// The type of record that has this table, or one of whose parts is in it.
+async fn object_with(tx: &mut TenantTx, table: &str) -> Result<Option<&'static ObjectType>> {
+    let records = tx.records().await?;
+    let mut objects = records.iter().map(|record| record.object);
+    Ok(objects.find(|object| {
+        object.table == table || object.parts.iter().any(|part| part.table == table)
+    }))
+}
+
+/// What a program can do so far. The rest is told all the same, as it is on the screen.
+fn is_built(action: ModuleAction) -> bool {
+    use ModuleAction::{
+        AddDuplicateRule, AddField, AddLinkedTable, AddList, AddTable, AddValues, Update,
+    };
+    !matches!(
+        action,
+        Update | AddTable | AddLinkedTable | AddDuplicateRule | AddList | AddField | AddValues
+    )
+}
+
+fn deed_of(told: Told) -> Deed {
+    let key = json!(told.key).as_str().unwrap_or_default().to_owned();
+    let off = told.off.as_ref();
+    let is_allowed = off.is_none_or(|off| off["reason"] != "missing_permission");
+    let not_yet = || (!is_built(told.key)).then(|| Error::conflict(Reason::OnlyOnScreen));
+    Deed {
         is_allowed,
-        off: modules::lock(tx).await?,
-        ..deed
-    }])
+        off: off.map(Error::conflict).or_else(not_yet),
+        ..Deed::new(key, told.names, None)
+    }
 }
 
 pub async fn form(
     tx: &mut TenantTx,
+    known: &'static [Table],
     site: &Site,
     key: &str,
     given: &Map<String, Value>,
 ) -> Result<Option<Form>> {
     match (key, site) {
+        (SEE_RECORDS, Site::Element(element)) => {
+            let table = elements::table_of(tx, known, element).await?;
+            let object = match table {
+                Some(table) => object_with(tx, &table).await?,
+                None => None,
+            };
+            Ok(Some(Form {
+                records: object.map(|object| object.name.to_owned()),
+                ..Form::default()
+            }))
+        }
+        (ARCHIVE | DELETE, Site::Element(_)) => Ok(Some(Form::default())),
         (ADD_MODULE, Site::Modules) => {
             let parameters = asked::for_module(tx, None).await?;
             let english = given.get("labels.en").and_then(Value::as_str);
@@ -71,7 +148,7 @@ pub async fn form(
                 groups: asked::groups(&parameters),
                 parameters,
                 start,
-                version: None,
+                ..Form::default()
             }))
         }
         (UPDATE_MODULE, Site::Module { .. }) => {
@@ -90,12 +167,13 @@ pub async fn form(
                     texts.map(|(one, text)| (format!("{name}.{}", one.code()), json!(text))),
                 );
             }
-            let dates = elements::dates(tx, &[(MODULES, module.id)]).await?;
+            let dates = crm_kernel::elements::dates(tx, &[(MODULES, module.id)]).await?;
             Ok(Some(Form {
                 groups: asked::groups(&parameters),
                 parameters,
                 start,
                 version: Some(dates.version.to_string()),
+                records: None,
             }))
         }
         _ => Ok(None),
@@ -116,10 +194,24 @@ fn needs_of(parameters: &[Parameter], needs: &[String]) -> Map<String, Value> {
 
 pub async fn build(
     tx: &mut TenantTx,
+    known: &'static [Table],
     site: &Site,
     key: &str,
     values: &Map<String, Value>,
 ) -> Result<Option<Uuid>> {
+    if let Site::Element(element) = site {
+        match key {
+            ARCHIVE if element.kind == Kind::Field => {
+                let (schema, _) = field_at(tx, element).await?;
+                store::set_field_archived(tx, schema, element.id, true).await?;
+            }
+            DELETE => {
+                delete(tx, known, element).await?;
+            }
+            _ => return Ok(None),
+        }
+        return Ok(Some(element.id));
+    }
     let needs = values.iter().filter(|(_, value)| **value == json!(true));
     let needs = needs.filter_map(|(key, _)| Some(key.strip_prefix("needs.")?.to_owned()));
     let mut needs: Vec<String> = needs.collect();
@@ -166,3 +258,179 @@ fn texts(values: &Map<String, Value>, name: &str, languages: &[Language]) -> Lab
     });
     texts.collect()
 }
+
+/// Its schema, and whether it is a group.
+async fn field_at(tx: &mut TenantTx, element: &Element) -> Result<(Uuid, bool)> {
+    let found = sqlx::query_as(
+        "SELECT schema_id, nested_schema_id IS NOT NULL FROM schemas.fields WHERE id = $1",
+    )
+    .bind(element.id)
+    .fetch_optional(tx.conn())
+    .await?;
+    found.ok_or(Error::NotFound)
+}
+
+/// What was lost with it.
+enum Lost {
+    Whole(Vec<SettingChange>),
+    List { values: usize },
+    Field { is_group: bool },
+}
+
+async fn delete(tx: &mut TenantTx, known: &'static [Table], element: &Element) -> Result<Lost> {
+    Ok(match element.kind {
+        Kind::Field => {
+            let (schema, is_group) = field_at(tx, element).await?;
+            let tables = own::tables(tx, known).await?;
+            store::delete_field(tx, &tables, schema, element.id).await?;
+            Lost::Field { is_group }
+        }
+        Kind::List => {
+            let key = element.key.as_deref().unwrap_or_default();
+            let values = lists::delete(tx, key).await?;
+            Lost::List { values }
+        }
+        kind => {
+            modules::enter(tx).await?;
+            let root = Root {
+                table: if kind == Kind::Object {
+                    OBJECTS
+                } else {
+                    LINKED
+                },
+                id: element.id.to_string(),
+            };
+            Lost::Whole(wholes_routes::delete(tx, |_| Ok(root)).await?)
+        }
+    })
+}
+
+/// What the screen asks before it deletes something. What refuses it is told now.
+pub async fn confirmation(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    site: &Site,
+    key: &str,
+) -> Result<Option<Labels>> {
+    let (DELETE, Site::Element(element)) = (key, site) else {
+        return Ok(None);
+    };
+    let lost = delete(tx, known, element).await?;
+    let texts = Language::ALL.iter().map(|language| {
+        let text = match &lost {
+            Lost::Whole(changes) => going(changes, *language),
+            Lost::List { values } => {
+                let unused = LIST_UNUSED
+                    .get(*language)
+                    .replace("{count}", &values.to_string());
+                format!("{unused} {}", NO_WAY_BACK.get(*language))
+            }
+            Lost::Field { is_group } => {
+                let mut texts = vec![FIELD_UNUSED.get(*language)];
+                texts.extend(is_group.then(|| GROUP_TOO.get(*language)));
+                texts.push(NO_WAY_BACK.get(*language));
+                texts.join(" ")
+            }
+        };
+        (*language, text)
+    });
+    Ok(Some(texts.collect()))
+}
+
+/// What goes with it, then what is no longer the same elsewhere, by kind.
+fn going(changes: &[SettingChange], language: Language) -> String {
+    let kinds = |changes: &[&SettingChange]| {
+        let mut kinds: Vec<(&str, Vec<String>)> = Vec::new();
+        for change in changes {
+            let told = change.told();
+            let Some(title) = told.title else { continue };
+            let first = || title.iter().next().map(|(_, name)| name);
+            let name = title.get(language).or_else(first).unwrap_or_default();
+            let kind = told.names.get(language);
+            match kinds.iter_mut().find(|(one, _)| *one == kind) {
+                Some((_, names)) => names.push(name.to_owned()),
+                None => kinds.push((kind, vec![name.to_owned()])),
+            }
+        }
+        let kinds = kinds.into_iter();
+        let kinds = kinds.map(|(kind, names)| format!("{kind} ({})", names.join(", ")));
+        kinds.collect::<Vec<_>>().join(", ")
+    };
+    let is_gone = |change: &&SettingChange| change.action == SettingAction::Removed;
+    let (gone, others): (Vec<_>, Vec<_>) = changes.iter().partition(is_gone);
+    // It is the first one itself.
+    let gone = kinds(gone.get(1..).unwrap_or_default());
+    // A field that stays is told with what it is about.
+    let others: Vec<_> = others
+        .into_iter()
+        .filter(|one| one.object != "schema")
+        .collect();
+    let others = kinds(&others);
+    let mut texts = vec![match gone.is_empty() {
+        true => ALONE.get(language).to_owned(),
+        false => GOES_WITH.get(language).replace("{names}", &gone),
+    }];
+    if !others.is_empty() {
+        texts.push(CHANGES.get(language).replace("{names}", &others));
+    }
+    texts.push(LATER.get(language).to_owned());
+    texts.join(" ")
+}
+
+/// The same as on the screen: see `web/src/i18n/fr/removal.ts`.
+const GOES_WITH: Names = Names::new(
+    "Ce qui part avec : {names}.",
+    "What goes with it: {names}.",
+    "Lo que se va con él: {names}.",
+    "Was mit gelöscht wird: {names}.",
+    "Che cosa se ne va insieme: {names}.",
+);
+const ALONE: Names = Names::new(
+    "Rien d'autre ne part avec.",
+    "Nothing else goes with it.",
+    "Nada más se va con él.",
+    "Sonst wird nichts gelöscht.",
+    "Nient'altro se ne va insieme.",
+);
+const CHANGES: Names = Names::new(
+    "Ce qui change ailleurs : {names}.",
+    "What changes elsewhere: {names}.",
+    "Lo que cambia en otros lugares: {names}.",
+    "Was sich anderswo ändert: {names}.",
+    "Che cosa cambia altrove: {names}.",
+);
+const LATER: Names = Names::new(
+    "La production ne change pas encore. Si elle contient des fiches, une personne choisira de les archiver ou de les supprimer pour de bon au moment de la mise en production.",
+    "Production does not change yet. If it has records, a person will choose to archive them or delete them for good when this is applied.",
+    "La producción todavía no cambia. Si contiene fichas, una persona elegirá archivarlas o eliminarlas definitivamente al aplicarlo.",
+    "Die Produktion ändert sich noch nicht. Wenn sie Einträge enthält, wählt eine Person beim Übernehmen, ob sie archiviert oder endgültig gelöscht werden.",
+    "La produzione non cambia ancora. Se contiene schede, una persona sceglierà se archiviarle o eliminarle definitivamente al momento di applicare.",
+);
+const FIELD_UNUSED: Names = Names::new(
+    "Aucune fiche ne l'utilise.",
+    "No record uses it.",
+    "Ninguna ficha lo usa.",
+    "Kein Eintrag verwendet es.",
+    "Nessuna scheda lo usa.",
+);
+const GROUP_TOO: Names = Names::new(
+    "Les champs de ce groupe seront supprimés aussi.",
+    "The fields of this group will be deleted too.",
+    "También se eliminarán los campos de este grupo.",
+    "Die Felder dieser Gruppe werden ebenfalls gelöscht.",
+    "Verranno eliminati anche i campi di questo gruppo.",
+);
+const LIST_UNUSED: Names = Names::new(
+    "Aucun champ n'utilise cette liste. Valeurs supprimées avec elle : {count}.",
+    "No field uses this list. Values deleted with it: {count}.",
+    "Ningún campo usa esta lista. Valores eliminados con ella: {count}.",
+    "Kein Feld verwendet diese Liste. Mit ihr gelöschte Werte: {count}.",
+    "Nessun campo usa questo elenco. Valori eliminati insieme: {count}.",
+);
+const NO_WAY_BACK: Names = Names::new(
+    "On ne pourra pas revenir en arrière.",
+    "This cannot be undone.",
+    "Esta acción no se puede deshacer.",
+    "Das lässt sich nicht rückgängig machen.",
+    "L'operazione non si può annullare.",
+);

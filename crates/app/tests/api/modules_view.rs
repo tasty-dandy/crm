@@ -31,13 +31,13 @@ pub async fn opened(client: &Client, line: &Value) -> Value {
     read(client, &format!("/modules/records/{key}")).await
 }
 
-fn section<'a>(record: &'a Value, name: &str) -> &'a Value {
+pub fn section<'a>(record: &'a Value, name: &str) -> &'a Value {
     let mut sections = record["sections"].as_array().unwrap().iter();
     sections.find(|one| one["name"] == name).unwrap()
 }
 
 /// What its lines have in this column, with a space between.
-fn column(section: &Value, name: &str) -> String {
+pub fn column(section: &Value, name: &str) -> String {
     let lines = section["lines"].as_array().unwrap().iter();
     let values = lines.map(|line| match &line["values"][name] {
         Value::String(text) => text.clone(),
@@ -46,13 +46,13 @@ fn column(section: &Value, name: &str) -> String {
     values.collect::<Vec<_>>().join(" ")
 }
 
-fn line<'a>(section: &'a Value, name: &str) -> &'a Value {
+pub fn line<'a>(section: &'a Value, name: &str) -> &'a Value {
     let mut lines = section["lines"].as_array().unwrap().iter();
     let line = lines.find(|line| line["values"]["name"] == name);
     line.unwrap_or_else(|| panic!("no {name} in {section}"))
 }
 
-fn value<'a>(record: &'a Value, name: &str) -> &'a Value {
+pub fn value<'a>(record: &'a Value, name: &str) -> &'a Value {
     let mut fields = record["fields"].as_array().unwrap().iter();
     &fields.find(|one| one["name"] == name).unwrap()["value"]
 }
@@ -151,7 +151,7 @@ async fn a_program_reads_the_fields_and_the_links_of_an_object(pool: PgPool) {
 
     // Those that the CRM gives to each object come first.
     let fields = section(&record, "fields");
-    assert_eq!(fields["view"], Value::Null);
+    assert_eq!(fields["view"], "modules");
     let origins = column(fields, "origin");
     assert!(origins.contains("crm"), "{origins}");
     let of = |origin: &str| -> Vec<String> {

@@ -5,6 +5,7 @@
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::culture::Labels;
 use crate::deeds::Deed;
 use crate::elements::Element;
 use crate::parameters::{Parameter, ParameterGroup};
@@ -30,6 +31,8 @@ pub struct Form {
     /// What each parameter has until the program says something else, by key. One that is not
     /// there is empty.
     pub start: Map<String, Value>,
+    /// Nothing is done: it leads to the records of this type.
+    pub records: Option<String>,
     /// What was told is only true for this version of what it changes.
     pub version: Option<String>,
 }
@@ -58,7 +61,18 @@ pub async fn form(
     Ok(Form::default())
 }
 
-/// Does it, and returns the id of what was made or changed. `values`: one for each parameter
+/// What the screen asks before, or what refuses it. To call in a transaction that is then
+/// undone: it may have been tried.
+pub async fn confirmation(tx: &mut TenantTx, site: &Site, key: &str) -> Result<Option<Labels>> {
+    for module in tx.settings().modules() {
+        if let Some(asked) = module.build_confirmation(tx, site, key).await? {
+            return Ok(Some(asked));
+        }
+    }
+    Ok(None)
+}
+
+/// Does it, and returns the id of what was made, changed or taken away. `values`: one for each parameter
 /// that can be given, of its kind. Whoever calls this undoes the transaction if it fails.
 pub async fn build(
     tx: &mut TenantTx,

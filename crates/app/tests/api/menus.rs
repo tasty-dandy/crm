@@ -46,7 +46,7 @@ async fn a_menu_tells_what_can_be_done_and_why_not(pool: PgPool) {
     let note = note["id"].as_str().unwrap();
 
     let sales = actions(&recette, "sales").await;
-    let background = ["update", "add_table", "add_linked_table", "add_list"];
+    let background = ["update_module", "add_table", "add_linked_table", "add_list"];
     assert_eq!(told(&sales["module"]), background);
     assert_eq!(sales["module"][1]["names"]["en"], "Add a table");
     let whole = [

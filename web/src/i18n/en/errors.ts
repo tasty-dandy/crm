@@ -329,6 +329,7 @@ export const reasons: ReasonTexts = {
   personal_by_module: "Set by the module: this mark cannot be removed.",
   of_another_module: links.elsewhere,
   field_has_values: "Some records already have a value: this field is archived, not deleted.",
+  only_on_screen: "For now, only a person can do this, on the screen.",
   duplicate_value: "This value is already chosen.",
   unknown_value: "This value does not exist.",
   value_archived: "This value was withdrawn from the list, by itself or with the one that contains it.",

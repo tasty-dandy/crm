@@ -79,6 +79,8 @@ pub enum Reason {
     OfAnotherModule,
     /// Some records have a value: the field is archived instead.
     FieldHasValues,
+    /// Programs cannot do it yet.
+    OnlyOnScreen,
     NestedOnlyInGroups,
     /// This type of property needs an object, and no other has any.
     LinkMismatch,
