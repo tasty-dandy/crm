@@ -5,6 +5,7 @@ use crm_guards::{Catalogue, Information, Kind, Via};
 use crm_kernel::culture::Labels;
 use crm_kernel::records::{EXTENDED, RecordType, Way};
 use crm_kernel::{Error, Result, TenantTx};
+use crm_presets::Look;
 use crm_schemas::{Field, FieldType};
 use serde::Serialize;
 use serde_json::Value;
@@ -18,12 +19,12 @@ const RECORD: &str = "record";
 #[ts(export, rename = "FieldSource")]
 pub struct SourceView {
     /// `record.extended.amount`, `record.parent.fields.name`.
-    key: String,
+    pub key: String,
     /// Where it is: the record, or the link that leads there.
-    from: Labels,
-    labels: Labels,
+    pub from: Labels,
+    pub labels: Labels,
     /// The fields of the event that can have it, by key.
-    suits: Vec<String>,
+    pub suits: Vec<String>,
 }
 
 /// What leads to a single other record, by the key of the link: its type, and the column.
@@ -152,22 +153,39 @@ pub fn is_suited(catalogue: &Catalogue, object: &str, source_key: &str, field: &
 
 /// All that can go in one of these fields.
 pub fn all(catalogue: &Catalogue, record: &RecordType, fields: &[&Field]) -> Vec<SourceView> {
+    each(catalogue, record, |there| {
+        let fields = fields.iter().filter(|field| suits(field, there));
+        let suits: Vec<_> = fields.map(|field| field.key.clone()).collect();
+        (!suits.is_empty()).then_some(suits)
+    })
+}
+
+/// All that the holes of a text can read.
+pub fn holes(catalogue: &Catalogue, record: &RecordType) -> Vec<SourceView> {
+    each(catalogue, record, |there| {
+        let is_told = !there.of_link && there.told_in().is_some();
+        (is_told && crate::texts::suits(there.kind, Look::AsIs)).then(Vec::new)
+    })
+}
+
+/// What the record has, then what it leads to. `suited`: none for what is left out.
+fn each(
+    catalogue: &Catalogue,
+    record: &RecordType,
+    suited: impl Fn(&Information) -> Option<Vec<String>>,
+) -> Vec<SourceView> {
     let object = record.object.name;
     let mut sources = Vec::new();
     let mut add = |link: Option<&str>, from: &Labels, of: &str| {
         let known = catalogue.all_of(of).iter().filter(|there| !there.archived);
-        for there in known {
-            let fields = fields.iter().filter(|field| suits(field, there));
-            let suits: Vec<_> = fields.map(|field| field.key.clone()).collect();
-            if !suits.is_empty() {
-                sources.push(SourceView {
-                    key: source_key(link, &there.key),
-                    from: from.clone(),
-                    labels: there.labels.clone(),
-                    suits,
-                });
-            }
-        }
+        sources.extend(known.filter_map(|there| {
+            Some(SourceView {
+                suits: suited(there)?,
+                key: source_key(link, &there.key),
+                from: from.clone(),
+                labels: there.labels.clone(),
+            })
+        }));
     };
     add(None, &record.object.names.into(), object);
     for (key, link, to, _) in links(catalogue, object) {

@@ -1,11 +1,14 @@
-/** What a widget is and shows, as properties of a grid. The server tells what suits each form. */
-import type { BusinessEvent } from "../../../api/types/BusinessEvent.ts";
+/**
+ * What a widget is and shows, as properties of a grid. The server tells them all, and a program is
+ * asked for the same: here are only those that are not a mere input.
+ */
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { GuardDetail } from "../../../api/types/GuardDetail.ts";
 import type { Language } from "../../../api/types/Language.ts";
+import type { Parameter } from "../../../api/types/Parameter.ts";
 import type { WidgetButton } from "../../../api/types/WidgetButton.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import type { WidgetDefinition } from "../../../api/types/WidgetDefinition.ts";
-import type { WidgetInformation } from "../../../api/types/WidgetInformation.ts";
 import type { WidgetPlace } from "../../../api/types/WidgetPlace.ts";
 import type { WidgetPlug } from "../../../api/types/WidgetPlug.ts";
 import type { WidgetStep } from "../../../api/types/WidgetStep.ts";
@@ -16,43 +19,43 @@ import type { Choice, Property, Value } from "../../../property-grid/index.ts";
 import { Button } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import {
-  canAdd,
   codeOf,
   type GuardPlace,
   MAX_STEPS,
   needsOne,
   plugOf,
-  plugsFor,
-  ordersOf,
   type Settings,
-  sortable,
   withGuard,
 } from "../definition.ts";
 import { formInReach } from "../arrange/editor.ts";
 import type { Columns } from "../Arranging.tsx";
 import { Order, Several } from "../Several.tsx";
-import { targetOf } from "../../buttons/effect.ts";
 import { guardProperty } from "../../guards/guardProperty.tsx";
 import { nameValues, renamed } from "../../schemas/objects/Grid.tsx";
+import { groupsIn, propertyOf } from "../../schemas/objects/parameters.ts";
 
 const PLACES = "definition.places.";
 const STEPS = "definition.steps";
 const BUTTON = "definition.button.";
 const ADDS = "definition.adds";
 const PER_GUARD = "guards";
+const SORT = "definition.sort";
+/** On the server it is a part of the order. */
+const DIRECTION = "definition.sort.descending";
+/** Told in the middle, where there is more room. */
+const APART = ["values.", "confirm", "question", "roles."].map((key) => BUTTON + key);
+const GROUPS = ["data", "what", "steps", "button"];
 
 export interface Filling {
   settings: Settings;
   component: WidgetComponent;
-  /** Of its object. */
-  information: WidgetInformation[];
+  /** What its settings are, as the server tells it. None until it does. */
+  form: ActionForm | undefined;
   /** Whether it shows several records where it is placed. */
   several: boolean;
   /** Those of the company, the main one first. */
   languages: Language[];
   guards: GuardDetail[];
-  /** Those that a button of this object can send, by key of module. */
-  events: { module: string; events: BusinessEvent[] }[];
   readOnly: boolean;
   /** « 1 sur 2. », for its guard. */
   met: string | undefined;
@@ -64,36 +67,25 @@ export interface Filling {
   toGuard: (path: string, place: GuardPlace) => void;
 }
 
+const asked = ({ form }: Filling, key: string) =>
+  form?.parameters.find((one) => one.key === key);
+
 /** Its form, among those that suit its object and the screen it goes to, if there is one. */
 export function formProperty(
   data: Parameters<typeof formInReach>[0] & { components: WidgetComponent[] },
-  { component, several, readOnly }: Filling,
+  filling: Filling,
   object: string,
-): Property {
-  return {
-    key: "component",
-    label: t.arrange.form,
-    group: "general",
-    type: "choice",
-    ...(component.form && { help: t.forms.changeCode }),
-    required: true,
-    readOnly,
-    choices: data.components
-      .filter(
-        (one) =>
-          one.key === component.key ||
-          (!(several && needsOne(one)) && formInReach(data, one, object)),
-      )
-      .map((one) => {
-        const module = data.modules.find(({ key }) => key === one.form?.module);
-        return {
-          value: one.key,
-          label: named(one.names),
-          // Those of the company come under their module.
-          ...(module && { group: named(module.labels) }),
-        };
-      }),
+): Property[] {
+  const { component, several, readOnly } = filling;
+  const parameter = asked(filling, "component");
+  if (!parameter) return [];
+  const goes = (key: string) => {
+    if (key === component.key) return true;
+    const one = data.components.find((one) => one.key === key);
+    return one && !(several && needsOne(one)) && formInReach(data, one, object);
   };
+  const choices = parameter.choices.filter(({ value }) => goes(value));
+  return [propertyOf({ ...parameter, choices }, readOnly, component.key)];
 }
 
 /** The same settings with another definition. What is `undefined` goes. */
@@ -114,84 +106,68 @@ const nameOfGuard = (guards: GuardDetail[], key: string) => {
   return found ? named(found.labels) : key;
 };
 
-export function definitionGroups({ component }: Filling) {
-  if (component.reading === "button") return [{ key: "button", label: t.buttons.does }];
-  return component.reading === "steps"
-    ? [{ key: "steps", label: t.arrange.steps }]
-    : [{ key: "what", label: t.arrange.what }];
-}
+/** Those that it has properties in. */
+export const definitionGroups = ({ form }: Filling) =>
+  form ? GROUPS.flatMap((key) => groupsIn(form, key)) : [];
 
-/** Those about its records are in the group « Données ». */
 export function definitionProperties(filling: Filling): Property[] {
-  const { component, settings, readOnly } = filling;
-  const { definition } = settings;
-  if (component.reading === "button") {
-    const properties = buttonProperties(filling);
-    return readOnly ? properties.flatMap(shown) : properties;
-  }
-  const rail = component.reading === "steps";
-  const properties: Property[] = [
-    ...(rail
-      ? []
-      : [
-          guardOf(filling, { type: "widget" }, {
-            property: "definition.guard",
-            group: "data",
-            label: t.arrange.onlyIf,
-            value: definition.guard,
-            none: t.arrange.all,
-            status: filling.met,
-          }),
-        ]),
-    ...(component.reading === "many" ? listProperties(filling) : []),
-    ...component.places.flatMap((place) => placeProperties(place, filling)),
-    ...(component.opens
-      ? [
-          {
-            key: "definition.opens",
-            label: t.arrange.onClick,
-            group: "what",
-            type: "choice",
-            required: true,
-            choices: [
-              { value: "opens", label: t.arrange.openRecord },
-              { value: "nothing", label: t.arrange.nothing },
-            ],
-          } satisfies Property,
-        ]
-      : []),
-    ...addsProperties(filling),
-    ...(rail ? stepsProperties(filling) : []),
-  ];
+  const { form, readOnly } = filling;
+  const values = definitionValues(filling);
+  const properties = (form?.parameters ?? [])
+    .filter(({ key }) => key.startsWith("definition."))
+    .filter(({ key }) => !APART.some((one) => key.startsWith(one)))
+    .flatMap((one) => propertiesOf(one, filling, values[one.key] ?? null));
   return readOnly ? properties.flatMap(shown) : properties;
 }
 
-/** The button that makes one more record, for the objects of the modules of the company. */
-function addsProperties({ component, settings, languages }: Filling): Property[] {
-  if (!canAdd(component, settings.object)) return [];
+function propertiesOf(one: Parameter, filling: Filling, value: Value): Property[] {
+  const { component, settings, met } = filling;
+  const { definition } = settings;
+  const { key, group } = one;
+  const about = { property: key, group, label: named(one.names), status: met };
+  switch (key) {
+    case "definition.guard":
+      return [
+        guardOf(filling, { type: "widget" }, {
+          ...about,
+          value: definition.guard,
+          none: t.arrange.all,
+        }),
+      ];
+    case `${BUTTON}guard`:
+      return [
+        guardOf(filling, { type: "button" }, {
+          ...about,
+          value: definition.button?.guard,
+          none: t.buttons.noCondition,
+        }),
+      ];
+    case `${STEPS}.steps`:
+      return stepsProperties(one, filling);
+  }
+  const place = component.places.find((place) => PLACES + place.key === key);
+  if (place && place.most > 1) return [severalProperty(one, place, filling)];
+  const property = propertyOf(place ? { ...one, choices: suited(one, filling) } : one, false, value);
+  if (property.type !== "choice") return [property];
+  const gone = value !== null && !property.choices.some((choice) => choice.value === value);
   return [
     {
-      key: ADDS,
-      label: t.arrange.adds,
-      group: "what",
-      type: "boolean",
-      required: true,
-      help: t.arrange.addsHelp,
+      ...property,
+      // It always has one.
+      ...(key === DIRECTION && { required: true }),
+      none: key === SORT ? t.arrange.usualOrder : t.arrange.nothing,
+      ...(gone && {
+        choices: [...property.choices, { value: String(value), label: String(value), withdrawn: true }],
+      }),
     },
-    ...(settings.definition.adds
-      ? languages.map(
-          (language, index): Property => ({
-            key: `${ADDS}.labels.${language}`,
-            label: index === 0 ? t.arrange.addsText : capital(languageName(language)),
-            group: "what",
-            type: "text",
-            required: index === 0,
-            ...(index === 0 && { help: t.arrange.addsExample }),
-          }),
-        )
-      : []),
   ];
 }
+
+/** Where it shows several records, it does not read one of them. */
+const suited = ({ choices }: Parameter, { component, several }: Filling) =>
+  choices.filter(
+    ({ value }) => !(several && component.reading === "one" && value.startsWith("information ")),
+  );
 
 /** Told as a text when it has an input of its own. Its value is there for that. */
 function shown(property: Property): Property[] {
@@ -221,7 +197,7 @@ function guardOf(
 }
 
 export function definitionValues(filling: Filling): Record<string, Value> {
-  const { component, information, settings, guards, languages } = filling;
+  const { component, settings, guards, languages } = filling;
   const { places, guard, opens, adds, sort, limit, steps, button } = settings.definition;
   if (component.reading === "button" && button) {
     return {
@@ -237,21 +213,23 @@ export function definitionValues(filling: Filling): Record<string, Value> {
     "definition.opens": opens ? "opens" : "nothing",
     [ADDS]: Boolean(adds),
     ...nameValues(adds?.labels ?? {}, `${ADDS}.labels.`),
-    [SORT]: sort?.information ?? "",
+    [SORT]: sort?.information ?? null,
     [DIRECTION]: sort?.descending ? "descending" : "ascending",
     "definition.limit": limit ?? null,
   };
-  for (const { key, least, most } of component.places) {
+  for (const { key, most } of component.places) {
     const plugs = places?.[key] ?? [];
     const [plug] = plugs;
     if (most > 1) {
-      values[PLACES + key] = plugs.map((one) => nameOfPlug(one, information)).join(", ");
+      values[PLACES + key] = plugs
+        .map((one) => nameOfPlug(one, asked(filling, PLACES + key)))
+        .join(", ");
       continue;
     }
-    values[PLACES + key] = plug ? codeOf(plug) : least === 0 ? "" : null;
+    values[PLACES + key] = plug ? codeOf(plug) : null;
     if (plug?.type !== "text") continue;
     for (const [language, text] of Object.entries(plug.labels)) {
-      values[`text ${key} ${language}`] = text;
+      values[`${PLACES}${key}.labels.${language}`] = text;
     }
   }
   if (steps?.type === "choice") values[STEPS] = steps.information;
@@ -309,7 +287,7 @@ export function redefined(settings: Settings, name: string, value: Value): Setti
       if (steps?.type !== "guards") return settings;
       return defined(settings, { steps: { ...steps, in_order: value === true } });
   }
-  const words = /^text (\w+) (\w+)$/.exec(name);
+  const words = /^definition\.places\.(\w+)\.labels\.(\w+)$/.exec(name);
   if (words) {
     const [, place, language] = words as unknown as [string, string, string];
     const plug = places?.[place]?.[0];
@@ -325,46 +303,30 @@ export function redefined(settings: Settings, name: string, value: Value): Setti
   return filled(settings, place, text ? [plugOf(text)] : []);
 }
 
-/** Only what suits a place can go there. What is there already stays in sight. */
-function choicesFor(place: WidgetPlace, { component, information, several }: Filling): Choice[] {
-  const offered = plugsFor(place, information, component, several);
-  return [
-    ...offered.information
-      .filter(({ archived }) => !archived)
-      .map(({ key, labels }) => ({
-        value: codeOf({ type: "information", key }),
-        label: named(labels),
-        group: t.arrange.information,
-      })),
-    ...(offered.counts
-      ? [{ value: "count", label: t.arrange.count, group: t.arrange.calculations }]
-      : []),
-    ...offered.totals.map(({ calculation, of }) => ({
-      value: `${calculation} ${of.key}`,
-      label: t.arrange[calculation](named(of.labels)),
-      group: t.arrange.calculations,
-    })),
-    ...(offered.text ? [{ value: "text", label: t.arrange.words }] : []),
-  ];
+/** As it is called among what goes there. */
+function nameOfPlug(plug: WidgetPlug, place: Parameter | undefined): string {
+  if (plug.type === "text") return named(plug.labels);
+  const code = codeOf(plug);
+  const choice = place?.choices.find(({ value }) => value === code);
+  return choice ? named(choice.names) : code;
 }
 
-function nameOfPlug(plug: WidgetPlug, information: WidgetInformation[]): string {
-  if (plug.type === "text") return named(plug.labels);
-  const key = plug.type === "information" ? plug.key : (plug.of ?? "");
-  const found = information.find((one) => one.key === key);
-  const name = found ? named(found.labels) : key;
-  if (plug.type === "information") return name;
-  return plug.calculation === "count" ? t.arrange.count : t.arrange[plug.calculation](name);
-}
+const choicesFor = (one: Parameter, filling: Filling): Choice[] =>
+  suited(one, filling).map(({ value, names, group }) => ({
+    value,
+    label: named(names),
+    ...(group && { group: named(group) }),
+  }));
 
 /** The place that holds several things, if the form has one, to arrange it where it is seen. */
 export function columnsOf(filling: Filling): Columns | null {
-  const { component, settings, information, change } = filling;
+  const { component, settings, change } = filling;
   const place = component.places.find(({ most }) => most > 1);
-  if (!place) return null;
+  const parameter = place && asked(filling, PLACES + place.key);
+  if (!parameter) return null;
   const plugs = settings.definition.places?.[place.key] ?? [];
-  const list = plugs.map((plug) => ({ code: codeOf(plug), name: nameOfPlug(plug, information) }));
-  const offered = choicesFor(place, filling).map(({ value, label }) => ({ code: value, name: label }));
+  const list = plugs.map((plug) => ({ code: codeOf(plug), name: nameOfPlug(plug, parameter) }));
+  const offered = choicesFor(parameter, filling).map(({ value, label }) => ({ code: value, name: label }));
   // What is no longer offered stays until someone unchecks it.
   const gone = list.filter(({ code }) => !offered.some((one) => one.code === code));
   return {
@@ -383,180 +345,37 @@ export function columnsOf(filling: Filling): Columns | null {
   };
 }
 
-function placeProperties(place: WidgetPlace, filling: Filling): Property[] {
-  const { settings, information, languages, change } = filling;
-  const { definition } = settings;
-  const label = named(place.names);
-  const plugs = definition.places?.[place.key] ?? [];
-  const key = PLACES + place.key;
-  const offered = choicesFor(place, filling);
-  if (place.most > 1) {
-    return [
-      {
-        key,
-        label,
-        group: "what",
-        type: "custom",
-        render: (control) => (
-          <Several
-            control={control}
-            list={plugs}
-            codeOf={codeOf}
-            nameOf={(plug) => nameOfPlug(plug, information)}
-            add={t.arrange.addInformation}
-            offered={plugs.length < place.most ? offered : []}
-            onAdd={(code) => change(filled(settings, place.key, [...plugs, plugOf(code)]))}
-            onChange={(next) => change(filled(settings, place.key, next))}
-          />
-        ),
-      },
-    ];
-  }
-  const [plug] = plugs;
-  const gone = plug && !offered.some(({ value }) => value === codeOf(plug));
-  const choices = [
-    ...(place.least === 0 ? [{ value: "", label: t.arrange.nothing }] : []),
-    ...(gone ? [{ value: codeOf(plug), label: nameOfPlug(plug, information) }] : []),
-    ...offered,
-  ];
-    return [
-    { key, label, group: "what", type: "choice", required: true, choices },
-    ...(plug?.type === "text"
-      ? languages.map(
-          (language, index): Property => ({
-            key: `text ${place.key} ${language}`,
-            label: `${t.arrange.words}${index === 0 ? "" : ` · ${capital(languageName(language))}`}`,
-            group: "what",
-            type: "text",
-            required: index === 0,
-          }),
-        )
-      : []),
-  ];
-}
-
-const SORT = "definition.sort";
-/** On the server it is a part of the order. */
-const DIRECTION = "definition.sort.descending";
-
-/** What a list follows when nothing is chosen. The same on the server. */
-function usualOrder(component: WidgetComponent, all: WidgetInformation[], definition: WidgetDefinition) {
-  const plug = component.sorted && definition.places?.[component.sorted.place]?.[0];
-  const key = plug?.type === "information" ? plug.key : undefined;
-  return all.find((one) => one.key === key) ?? all[0];
-}
-
-function listProperties({ information, component, settings }: Filling): Property[] {
-  const { sort } = settings.definition;
-  const columns = information.filter((one) => sortable(one) || one.key === sort?.information);
-  const chosen = columns.find(({ key }) => key === sort?.information);
-  const usual = usualOrder(component, information, settings.definition);
-  return [
-    {
-      key: SORT,
-      label: t.arrange.sort,
-      group: "data",
-      type: "choice",
-      required: true,
-      choices: [
-        { value: "", label: t.arrange.usualOrder },
-        ...columns.map(({ key, labels }) => ({ value: key, label: named(labels) })),
-      ],
-      ...(!sort && usual && { help: t.arrange.usualOrderHelp(named(usual.labels)) }),
-    },
-    ...(sort
-      ? [
-          {
-            key: DIRECTION,
-            label: t.arrange.direction,
-            group: "data",
-            type: "choice",
-            required: true,
-            choices: ordersOf(chosen?.kind).map((text, index) => ({
-              value: index === 0 ? "ascending" : "descending",
-              label: capital(text),
-            })),
-          } satisfies Property,
-        ]
-      : []),
-    {
-      key: "definition.limit",
-      label: t.arrange.limit,
-      group: "data",
-      type: "number",
-      help: t.arrange.limitHelp,
-    },
-  ];
-}
-
-/** What it sends, and when. The rest needs more room: it is in the middle. */
-function buttonProperties(filling: Filling): Property[] {
-  const { settings, events, languages, readOnly } = filling;
-  const { event = "", guard } = settings.definition.button ?? {};
-  const texts = t.buttons;
-  const choices = events.flatMap(({ module, events }) =>
-    events.map((one) => ({ value: targetOf(one), label: named(one.labels), group: module })),
-  );
-  const known = !event || choices.some(({ value }) => value === event);
-  return [
-    {
-      key: `${BUTTON}event`,
-      label: texts.event,
-      group: "button",
-      type: "choice",
-      required: true,
-      ...(choices.length === 0 && !readOnly && { help: texts.noEvent }),
-      choices: known ? choices : [...choices, { value: event, label: event, withdrawn: true }],
-    },
-    guardOf(filling, { type: "button" }, {
-      property: `${BUTTON}guard`,
-      group: "button",
-      label: texts.condition,
-      value: guard,
-      none: texts.noCondition,
-      status: filling.met,
-    }),
-    ...(guard
-      ? languages.map(
-          (language, index): Property => ({
-            key: `${BUTTON}otherwise.${language}`,
-            label: index === 0 ? texts.otherwise : capital(languageName(language)),
-            group: "button",
-            type: "text",
-            required: index === 0,
-            ...(index === 0 && { help: texts.otherwiseHelp }),
-          }),
-        )
-      : []),
-  ];
-}
-
-/** One guard for each step, or the values of a list. */
-function stepsProperties(filling: Filling): Property[] {
-  const { settings, information, languages, change } = filling;
-  const { steps } = settings.definition;
-  const lists = information.filter(
-    ({ kind, several, archived }) => !several && !archived && ["choice", "list"].includes(kind),
-  );
-  const from: Property = {
-    key: STEPS,
-    label: t.arrange.comeFrom,
-    group: "steps",
-    type: "choice",
-    required: true,
-    choices: [
-      { value: PER_GUARD, label: t.arrange.perGuard },
-      ...lists.map(({ key, labels }) => ({
-        value: key,
-        label: t.arrange.valuesOf(named(labels)),
-      })),
-    ],
+function severalProperty(one: Parameter, place: WidgetPlace, filling: Filling): Property {
+  const { settings, change } = filling;
+  const plugs = settings.definition.places?.[place.key] ?? [];
+  return {
+    key: one.key,
+    label: named(one.names),
+    group: one.group,
+    type: "custom",
+    render: (control) => (
+      <Several
+        control={control}
+        list={plugs}
+        codeOf={codeOf}
+        nameOf={(plug) => nameOfPlug(plug, one)}
+        add={t.arrange.addInformation}
+        offered={plugs.length < place.most ? choicesFor(one, filling) : []}
+        onAdd={(code) => change(filled(settings, place.key, [...plugs, plugOf(code)]))}
+        onChange={(next) => change(filled(settings, place.key, next))}
+      />
+    ),
   };
-  if (steps?.type !== "guards") return [from];
+}
+
+/** Each step has its guard. They are in one list on the server. */
+function stepsProperties({ group }: Parameter, filling: Filling): Property[] {
+  const { settings, languages, change } = filling;
+  const { steps } = settings.definition;
+  if (steps?.type !== "guards") return [];
   const set = (next: WidgetStep[]) => change(defined(settings, { steps: { ...steps, steps: next } }));
   const [language, ...others] = languages as [Language, ...Language[]];
   return [
-    from,
     ...steps.steps.flatMap((step, index): Property[] => {
       const path = `${STEPS}.steps[${index}]`;
       const place = t.arrange.step(index + 1);
@@ -564,7 +383,7 @@ function stepsProperties(filling: Filling): Property[] {
         {
           key: `${path}.labels`,
           label: place,
-          group: "steps",
+          group,
           type: "custom",
           render: (control) => (
             <div className="arrange-step">
@@ -589,7 +408,7 @@ function stepsProperties(filling: Filling): Property[] {
           (other): Property => ({
             key: `${path}.labels.${other}`,
             label: capital(languageName(other)),
-            group: "steps",
+            group,
             type: "custom",
             render: (control) => (
               <input
@@ -610,7 +429,7 @@ function stepsProperties(filling: Filling): Property[] {
         ),
         guardOf(filling, { type: "step", step: step.key }, {
           property: `${path}.guard`,
-          group: "steps",
+          group,
           label: t.arrange.doneIf,
           value: step.guard || undefined,
           none: t.objects.choose,
@@ -622,7 +441,7 @@ function stepsProperties(filling: Filling): Property[] {
           {
             key: "add_step",
             label: t.arrange.addStep,
-            group: "steps",
+            group,
             type: "custom",
             render: ({ id }) => (
               <Button id={id} onClick={() => set([...steps.steps, newStep(steps.steps)])}>
@@ -632,14 +451,6 @@ function stepsProperties(filling: Filling): Property[] {
           } satisfies Property,
         ]
       : []),
-    {
-      key: `${STEPS}.in_order`,
-      label: t.arrange.inOrder,
-      group: "steps",
-      type: "boolean",
-      required: true,
-      help: t.arrange.inOrderHelp,
-    },
   ];
 }
 

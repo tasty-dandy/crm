@@ -29,8 +29,8 @@ pub const LISTED: [&str; 3] = [
     "record.created_at",
     "record.updated_at",
 ];
-const MIN_STEPS: usize = 2;
-const MAX_STEPS: usize = 10;
+pub const MIN_STEPS: usize = 2;
+pub const MAX_STEPS: usize = 10;
 
 pub fn find<'a>(components: &'a [Component], key: &str) -> Result<&'a Component> {
     let mut components = components.iter();

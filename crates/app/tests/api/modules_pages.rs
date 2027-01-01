@@ -30,13 +30,13 @@ async fn page(client: &Client, key: &str) -> Value {
 }
 
 /// The value that this parameter offers under this label.
-fn choice(form: &Value, name: &str, label: &str) -> Value {
+pub fn choice(form: &Value, name: &str, label: &str) -> Value {
     let all = parameter(form, name)["values"].as_array().unwrap();
     let found = all.iter().find(|one| one["text"] == label);
     found.unwrap_or_else(|| panic!("no {label} in {form}"))["key"].clone()
 }
 
-async fn confirmation(client: &Client, on: &Value, action: &str) -> String {
+pub async fn confirmation(client: &Client, on: &Value, action: &str) -> String {
     let asked = asked(client, Some(on), action).await;
     asked["confirmation"].as_str().unwrap().to_owned()
 }

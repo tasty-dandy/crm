@@ -34,7 +34,6 @@ const building: Texts["building"] = {
   objectHelp: "Die Seite wählen Sie noch nicht: Dasselbe Widget kann auf mehreren stehen.",
   reachable: (page) => `Nur verknüpfte Objekte sind hier, für: ${page}.`,
   addedBy: (tenant) => `Von ${tenant} hinzugefügtes Widget`,
-  keepsObject: "Es steht auf einer Seite und behält deshalb sein Objekt.",
   previewWith: "Vorschau mit",
   noPreview: "Für die Vorschau braucht man das Recht, Widgets zu erstellen.",
   placed: "Wo es steht",

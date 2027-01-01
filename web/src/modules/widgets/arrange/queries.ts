@@ -21,6 +21,7 @@ import { useOwnModules, useSchemas } from "../../schemas/queries.ts";
 import { WIDGETS } from "../../records/queries.ts";
 import type { Shown } from "../queries.ts";
 import type { Names } from "../telling.ts";
+import { type Settings, shapeOf } from "../definition.ts";
 import { type Node, nodesOf } from "../tree/paths.ts";
 import { placedIn } from "./sections.ts";
 
@@ -233,6 +234,26 @@ export function usePageForm(
 ) {
   const query = new URLSearchParams({ in_menu: String(in_menu), ...(under && { under }) });
   return usePagesForm(`/widgets/pages/${module}/${key}/form?${query}`);
+}
+
+/**
+ * What a widget is set with, as the server tells it for what it is so far. `id`: none for one that
+ * is not saved.
+ */
+export function useWidgetForm(id: string | null, settings: Settings | null) {
+  const { tenant, api } = useTenant();
+  const { culture, cultures, settings_locked } = tenant;
+  const kind = settings && `${settings.component} ${settings.object}`;
+  const draft = settings && JSON.stringify(shapeOf(settings));
+  const query = new URLSearchParams({ ...(id && { id }), draft: draft ?? "" }).toString();
+  return useQuery({
+    queryKey: [tenant.id, WIDGETS, "form", kind, query, culture, cultures, settings_locked],
+    queryFn: () => api<ActionForm>("GET", `/widgets/form?${query}`),
+    enabled: settings !== null,
+    // The settings of another form would mean nothing.
+    placeholderData: (before, { queryKey } = {} as never) =>
+      queryKey?.[3] === kind ? before : undefined,
+  }).data;
 }
 
 /** Changes a screen or a widget, after which all of them are read again. */

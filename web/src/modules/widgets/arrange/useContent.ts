@@ -20,7 +20,7 @@ import { useWidgetLock } from "../build/useWidgetLock.tsx";
 import { reshaped, type Settings, settingsOf } from "../definition.ts";
 import { nodesOf } from "../tree/paths.ts";
 import { componentOf, objectOf, startOf, useEditor, wayOf } from "./editor.ts";
-import { usePlacements, useRecordCount } from "./queries.ts";
+import { usePlacements, useRecordCount, useWidgetForm } from "./queries.ts";
 
 export interface Content {
   groups: PropertyGridProps["groups"];
@@ -44,7 +44,7 @@ export function useContent(widget: WidgetDetail, placed: PlacedWidget): Content 
   // It must go on meaning something on the other pages.
   const elsewhere = usePlacements(data, widget) ?? [];
   const several = Boolean(here?.many) || elsewhere.some(({ way: { many } }) => many);
-  const sent = useSent(data, settings, component.reading === "button");
+  const sent = useSent(settings, component.reading === "button");
 
   const guard = settings.definition.button?.guard ?? settings.definition.guard;
   const seen = data.screen.object !== null && shown.record === null ? null : shown;
@@ -53,14 +53,14 @@ export function useContent(widget: WidgetDetail, placed: PlacedWidget): Content 
   const met = useRecordCount(seen, asked, guard);
 
   const change = (next: Settings) => setWidget(widget.key, next);
+  const form = useWidgetForm(null, settings);
   const filling: Filling = {
     settings,
     component,
-    information,
+    form,
     several,
     languages,
     guards: data.guards,
-    events: sent.events,
     readOnly: Boolean(lock),
     met: guard && met !== null && total !== null ? t.arrange.met(met, total) : undefined,
     change,
@@ -73,13 +73,11 @@ export function useContent(widget: WidgetDetail, placed: PlacedWidget): Content 
     groups: [
       { key: "general", label: t.objects.general },
       ...translations(tenant),
-      // A button reads nothing but its record.
-      ...(component.reading === "button" ? [] : [{ key: "data", label: t.arrange.data }]),
       ...definitionGroups(filling),
     ],
     properties: [
       ...nameProperties(tenant, filling.readOnly),
-      formProperty(data, filling, widget.object),
+      ...formProperty(data, filling, widget.object),
       ...definitionProperties(filling),
     ],
     values: {
@@ -94,7 +92,7 @@ export function useContent(widget: WidgetDetail, placed: PlacedWidget): Content 
         const form = componentOf(data, String(value));
         const definition = reshaped(settings.definition, form, information, several);
         change({ ...settings, component: form.key, definition });
-      } else if (name.startsWith("definition.") || name.startsWith("text ")) {
+      } else if (name.startsWith("definition.")) {
         change(sent.changed(name, value));
       } else return false;
       return true;

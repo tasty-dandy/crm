@@ -33,7 +33,6 @@ const building: Texts["building"] = {
   objectHelp: "Todavía no elige la ficha: el mismo widget podrá servir en varias.",
   reachable: (page) => `Solo están los objetos relacionados, para: ${page}.`,
   addedBy: (tenant) => `Widget añadido por ${tenant}`,
-  keepsObject: "Está colocado en una ficha: conserva su objeto.",
   previewWith: "Vista previa con",
   noPreview: "La vista previa requiere el derecho de crear widgets.",
   placed: "Dónde está colocado",

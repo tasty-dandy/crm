@@ -103,8 +103,9 @@ pub use links::{
     Asked as AskedRecords, CONDITION as RECORD_CONDITION, LinkedRecord, leading_to,
     names as record_names, seen_of as records_seen,
 };
+pub use list_building::sorted as in_given_order;
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
-pub use menus::{ModuleAction, Told as ToldAction};
+pub use menus::{ModuleAction, Told as ToldAction, lock_of};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
     MODULES, Module as OwnModule, begin as begin_module, check_exists as check_module,
