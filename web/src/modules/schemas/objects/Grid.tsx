@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { ApiError } from "../../../api/error.ts";
+import type { Action } from "../../../api/types/Action.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { Language } from "../../../api/types/Language.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
@@ -10,7 +11,7 @@ import { useTenant } from "../../../core/tenant.ts";
 import { Uses } from "../../../core/Uses.tsx";
 import { culture, languageOf, t } from "../../../i18n/index.ts";
 import { problemOf } from "../../../i18n/messages.ts";
-import { capital, languageName } from "../../../i18n/words.ts";
+import { capital, languageName, type Reason } from "../../../i18n/words.ts";
 import {
   type Property,
   PropertyGrid,
@@ -269,6 +270,7 @@ export function Deletion({
   name,
   what,
   children,
+  off = null,
   error,
   busy,
   onConfirm,
@@ -279,6 +281,8 @@ export function Deletion({
   /** Of the button, e.g. "Supprimer le champ". */
   what: string;
   children: ReactNode;
+  /** What the server already says would refuse it. */
+  off?: Action<string>["off"];
   error: unknown;
   busy: boolean;
   onConfirm: () => void;
@@ -286,7 +290,7 @@ export function Deletion({
   onArchive?: () => void;
   onClose: () => void;
 }) {
-  const reason = error instanceof ApiError ? error.reason : null;
+  const reason = error instanceof ApiError ? error.reason : (off as Reason | null);
   if (reason?.reason === "setting_used") {
     return (
       <Dialog title={t.guards.kept(name)} onClose={onClose}>

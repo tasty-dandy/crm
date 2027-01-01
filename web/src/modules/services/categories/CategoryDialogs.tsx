@@ -179,6 +179,7 @@ export function DeleteCategory({
     <Deletion
       name={named(category.labels)}
       what={t.categories.delete}
+      off={category.delete.off}
       error={remove.error}
       busy={remove.isPending}
       onConfirm={() => remove.mutate()}

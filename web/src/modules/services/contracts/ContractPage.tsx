@@ -503,6 +503,7 @@ function Seeing({
         <Deletion
           name={contract.name}
           what={ownName(contract.delete.names)}
+          off={contract.delete.off}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}
