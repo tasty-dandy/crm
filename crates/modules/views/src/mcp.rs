@@ -26,7 +26,7 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::Program;
 use crate::calls::{self, Chosen, Opening};
@@ -296,7 +296,9 @@ impl Agent {
                         action: &asked.action,
                     };
                     let Some(values) = asked.values else {
-                        let call = calls::describe_action(db, ctx, headers, program, chosen);
+                        let nothing = Map::new();
+                        let call =
+                            calls::describe_action(db, ctx, headers, program, chosen, &nothing);
                         return told(call.await?);
                     };
                     let doing = Doing {

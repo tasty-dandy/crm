@@ -4,6 +4,7 @@ import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { LinkedRow } from "../../api/types/LinkedRow.ts";
 import type { LinkedRowInput } from "../../api/types/LinkedRowInput.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useBlockFields, useBlockTitle } from "../../core/block.ts";
 import type { SuppliedProps } from "../../core/module.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -11,10 +12,10 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Button, Dialog, ErrorNote, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
+import { useRowActions } from "../records/actions.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { rowText } from "../records/changes.ts";
 import { fieldsOf, type RecordKind } from "../records/kind.ts";
-import { useRecordLock } from "../records/lock.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { RemoveRow, RowsCard } from "../records/Rows.tsx";
 import { ownObjectOf } from "../schemas/keys.ts";
@@ -42,7 +43,7 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
   const { tenant, api, path } = useTenant();
   // The properties and the events of an object that the tenant made have not quite the same name.
   const kind: Kind = { name: ownObjectOf(table.object) };
-  const locked = useRecordLock(kind);
+  const actions = useRowActions({ ...kind, one: object }, id, table.table);
   const schemas = useSchemas();
   const address = `/linked/${table.table}/${id}`;
   const rows = useQuery({
@@ -77,7 +78,7 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
       icon="tree"
       color="teal"
       texts={{
-        ...(active.length > 0 && { add: texts.add, addThere: texts.adding(title) }),
+        add: texts.add,
         empty:
           active.length > 0 ? (
             texts.empty
@@ -89,8 +90,8 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
           ),
         removeThis: texts.removeThis,
       }}
+      actions={actions}
       frozen={frozen}
-      locked={locked}
       look={({ extended }) => {
         // It is known by its first value, that is not told twice.
         const first = told.find(
@@ -108,21 +109,22 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
           below: <AddedLines target={table.table} values={others} schemas={known} fields={told} />,
         };
       }}
-      form={(line, close) => (
+      form={(action, line, close) => (
         <WithPresets target={table.table} parent={id}>
           {(presets) => (
-            <RowForm {...row} line={line} presets={line ? [] : presets} onClose={close} />
+            <RowForm {...row} action={action} line={line} presets={line ? [] : presets} onClose={close} />
           )}
         </WithPresets>
       )}
-      removal={(line, close) => (
-        <Remove {...row} line={line} name={rowText(fields, line.extended, known)} onClose={close} />
+      removal={(action, line, close) => (
+        <Remove {...row} action={action} line={line} name={rowText(fields, line.extended, known)} onClose={close} />
       )}
     />
   );
 }
 
 interface RowProps {
+  action: ScreenAction;
   kind: Kind;
   /** Of the rows, on the server. */
   address: string;
@@ -133,26 +135,26 @@ interface RowProps {
 }
 
 function RowForm({
+  action,
   kind,
   address,
-  title,
   table,
   schemas,
   line,
   presets,
   onClose,
 }: RowProps & { line: LinkedRow | undefined; presets: AvailablePreset[] }) {
-  const { api } = useTenant();
+  const { perform } = useTenant();
   const start = useStart({ target: table, schemas, presets, usual: {}, saved: line?.extended });
   const save = useRecordChange(
     kind,
     (input: LinkedRowInput) =>
-      line ? api("PUT", `${address}/${line.id}`, input) : api("POST", address, input),
+      line ? perform(action, "PUT", `${address}/${line.id}`, input) : perform(action, "POST", address, input),
     onClose,
   );
   const texts = t.linked;
   return (
-    <Dialog title={line ? texts.editing(title) : texts.adding(title)} onClose={onClose}>
+    <Dialog title={named(action.names)} onClose={onClose}>
       <form
         noValidate
         className="stack tight"
@@ -184,6 +186,7 @@ function RowForm({
 }
 
 function Remove({
+  action,
   kind,
   address,
   title,
@@ -191,10 +194,10 @@ function Remove({
   name,
   onClose,
 }: RowProps & { line: LinkedRow; name: string }) {
-  const { api } = useTenant();
+  const { perform } = useTenant();
   const remove = useRecordChange<void, unknown>(
     kind,
-    () => api("DELETE", `${address}/${line.id}`),
+    () => perform(action, "DELETE", `${address}/${line.id}`),
     onClose,
   );
   return (

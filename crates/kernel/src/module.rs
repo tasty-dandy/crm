@@ -149,6 +149,17 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(false) })
     }
 
+    /// Whether nothing can be done any more with this record of its own.
+    fn is_closed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, crate::Result<bool>> {
+        let _ = (tx, object, id);
+        Box::pin(async { Ok(false) })
+    }
+
     /// What can be done there that only this module knows, in the order shown: see
     /// [`crate::deeds`].
     fn deeds<'a>(

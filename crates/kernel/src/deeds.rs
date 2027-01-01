@@ -28,6 +28,8 @@ pub struct Standing {
     pub id: Uuid,
     pub version: i32,
     pub archived: bool,
+    /// Nothing can be done with it any more: see [`crate::Module::is_closed`].
+    pub closed: bool,
 }
 
 /// Something to do there.
@@ -47,9 +49,13 @@ pub struct Deed {
 #[derive(Debug, Default)]
 pub struct Asks {
     pub fields: Vec<Field>,
+    /// Those that nobody is asked for yet, unless a preset fills them.
+    pub later: Vec<Field>,
     /// What each field has until the person says something else, by key. One that is not
     /// there is empty.
     pub start: Map<String, Value>,
+    /// The table, as named in the schemas, whose presets can fill the fields.
+    pub target: Option<&'static str>,
     /// What the screen asks before doing it.
     pub confirmation: Option<Labels>,
     /// What was told is only true for this version of the record: nothing is done once it
@@ -72,10 +78,15 @@ impl Place {
         let on = match id {
             Some(id) => {
                 let sheet = views::sheet(tx, object, id).await?;
+                let mut closed = false;
+                for module in tx.settings().modules() {
+                    closed |= module.is_closed(tx, object, id).await?;
+                }
                 Some(Standing {
                     id,
                     version: sheet.version,
                     archived: sheet.archived_at.is_some(),
+                    closed,
                 })
             }
             None => None,
@@ -91,9 +102,12 @@ impl Place {
         self.record.object.name
     }
 
-    /// The record of this page, unless it is archived: then it can only be restored.
+    /// The record of this page, unless it is archived: then it can only be restored, if it
+    /// can.
     pub fn open(&self) -> Option<Uuid> {
-        self.on.filter(|one| !one.archived).map(|one| one.id)
+        self.on
+            .filter(|one| !one.archived && !one.closed)
+            .map(|one| one.id)
     }
 
     /// One that changes a record: it waits with the others, and needs this permission.
@@ -123,24 +137,34 @@ pub async fn of_modules(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
     Ok(all)
 }
 
-/// What one of them needs. `given`: what the person has said so far, which others can
-/// depend on.
-pub async fn asks(tx: &mut TenantTx, place: &Place, key: &str, given: &Values) -> Result<Asks> {
+/// What one of them needs, if a module knows it. `given`: what the person has said so far,
+/// which others can depend on.
+pub async fn asks(
+    tx: &mut TenantTx,
+    place: &Place,
+    key: &str,
+    given: &Values,
+) -> Result<Option<Asks>> {
     for module in tx.settings().modules() {
         if let Some(asks) = module.deed_asks(tx, place, key, given).await? {
-            return Ok(asks);
+            return Ok(Some(asks));
         }
     }
-    Err(Error::Internal(format!("no module knows the deed {key}")))
+    Ok(None)
 }
 
-/// Does it. Whoever calls this checked that it can be done, and that the values suit its
+/// Does it, if a module does. Whoever calls this checked that it can be done, and that the values suit its
 /// fields, and undoes the transaction if it fails.
-pub async fn act(tx: &mut TenantTx, place: &Place, key: &str, values: &Values) -> Result<Done> {
+pub async fn act(
+    tx: &mut TenantTx,
+    place: &Place,
+    key: &str,
+    values: &Values,
+) -> Result<Option<Done>> {
     for module in tx.settings().modules() {
         if let Some(done) = module.act(tx, place, key, values).await? {
-            return Ok(done);
+            return Ok(Some(done));
         }
     }
-    Err(Error::Internal(format!("no module does {key}")))
+    Ok(None)
 }

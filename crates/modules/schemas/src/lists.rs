@@ -375,6 +375,15 @@ pub async fn listed(tx: &mut TenantTx, list: &str) -> Result<Vec<Listed>> {
     .await?)
 }
 
+impl ValueList {
+    /// The key of the first value that can be chosen.
+    pub async fn first(&self, tx: &mut TenantTx) -> Result<Option<String>> {
+        let values = listed(tx, self.list).await?;
+        let mut active = values.into_iter().filter(|value| !value.archived);
+        Ok(active.next().map(|value| value.key))
+    }
+}
+
 /// The values of a list among the settings.
 fn values_of<'a>(state: &'a SettingsState, list: &str) -> Vec<&'a Value> {
     let values = state.get(VALUES).into_iter().flatten();

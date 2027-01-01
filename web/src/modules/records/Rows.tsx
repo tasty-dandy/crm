@@ -1,10 +1,13 @@
 /** The rows of a table linked to a record, in a section of its page: addresses, lines… */
 import { type ReactNode, useState } from "react";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useBlockTitle } from "../../core/block.ts";
 import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 import { Button, Dialog, ErrorNote, Opener } from "../../ui/controls.tsx";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { type Color, IconTile } from "../../ui/tiles.tsx";
+import type { RowActions } from "./actions.tsx";
 
 /** What is shown of a row. `name` opens it. */
 export interface RowLook {
@@ -26,8 +29,8 @@ export function RowsCard<Row extends { id: string }>({
   icon,
   color,
   texts,
+  actions: { add, edit, remove },
   frozen,
-  locked,
   look,
   form,
   removal,
@@ -37,32 +40,36 @@ export function RowsCard<Row extends { id: string }>({
   icon: IconName;
   color: Color;
   texts: {
-    /** Nothing can be added without it. */
+    /** On the button, when what the action says is too long for it. */
     add?: string;
     empty: ReactNode;
     /** For those who do not see which row it is about. */
     removeThis: (name: string) => string;
-    /** The same, when several sections have the same button. */
-    addThere?: string;
   };
+  actions: RowActions;
   /** Past or archived: nothing can be done. */
   frozen: boolean;
-  locked: boolean;
   look: (row: Row) => RowLook;
   /** In a dialog. `row`: none for a new one. */
-  form: (row: Row | undefined, close: () => void) => ReactNode;
-  removal: (row: Row, close: () => void) => ReactNode;
+  form: (action: ScreenAction, row: Row | undefined, close: () => void) => ReactNode;
+  removal: (action: ScreenAction, row: Row, close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState<Opened<Row> | null>(null);
   const close = () => setOpen(null);
   const shown = useBlockTitle(title);
+  const saving = open?.row ? edit : add;
   return (
     <section className="card stack">
       <div className="row apart">
         <h2>{shown}</h2>
-        {!frozen && texts.add && (
-          <Button writes locked={locked} aria-label={texts.addThere} onClick={() => setOpen({})}>
-            {texts.add}
+        {!frozen && add && (
+          <Button
+            writes
+            locked={add.off !== null}
+            aria-label={texts.add && named(add.names)}
+            onClick={() => setOpen({})}
+          >
+            {texts.add ?? named(add.names)}
           </Button>
         )}
       </div>
@@ -79,10 +86,14 @@ export function RowsCard<Row extends { id: string }>({
                   <span className="lines">
                     {above && <span className="muted">{above}</span>}
                     <strong>
-                      {frozen ? (
+                      {frozen || !edit ? (
                         name
                       ) : (
-                        <Opener writes locked={locked} onOpen={() => setOpen({ row })}>
+                        <Opener
+                          writes
+                          locked={edit.off !== null}
+                          onOpen={() => setOpen({ row })}
+                        >
                           {name}
                         </Opener>
                       )}
@@ -92,7 +103,7 @@ export function RowsCard<Row extends { id: string }>({
                 </span>
                 {!frozen && (
                   <span className="actions">
-                    {toChange && !locked && (
+                    {toChange && edit && !edit.off && (
                       <Button
                         writes
                         aria-label={t.records.chooseAnotherFor(name)}
@@ -101,13 +112,15 @@ export function RowsCard<Row extends { id: string }>({
                         {t.records.chooseAnother}
                       </Button>
                     )}
-                    <Button
-                      aria-label={texts.removeThis(name)}
-                      locked={locked}
-                      onClick={() => setOpen({ row, removing: true })}
-                    >
-                      {t.common.remove}
-                    </Button>
+                    {remove && (
+                      <Button
+                        aria-label={texts.removeThis(name)}
+                        locked={remove.off !== null}
+                        onClick={() => setOpen({ row, removing: true })}
+                      >
+                        {t.common.remove}
+                      </Button>
+                    )}
                     <Icon name="right" />
                   </span>
                 )}
@@ -116,7 +129,9 @@ export function RowsCard<Row extends { id: string }>({
           })}
         </ul>
       )}
-      {open?.row && open.removing ? removal(open.row, close) : open && form(open.row, close)}
+      {open?.row && open.removing
+        ? remove && removal(remove, open.row, close)
+        : open && saving && form(saving, open.row, close)}
     </section>
   );
 }

@@ -47,8 +47,6 @@ const accounts: Texts["accounts"] = {
   seeParent: "See the parent account",
   hiddenParent: "An account that you cannot see",
 
-  addAddress: "Add an address",
-  editAddress: "Edit the address",
   removeThisAddress: (line) => `Remove the address ${line}`,
   noAddress: "No address",
   usedFor: "Used for",
@@ -67,7 +65,6 @@ const accounts: Texts["accounts"] = {
   notPrimary: (which: string) => `${which} is no longer the main address`,
   saveAddress: "Save the address",
   removingAddress: "Remove this address?",
-  removeAddress: "Remove the address",
   addressAdded: "added an address",
   addressUpdated: "edited an address",
   addressRemoved: "removed an address",

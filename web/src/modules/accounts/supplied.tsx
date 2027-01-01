@@ -2,7 +2,6 @@ import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import { useCountryName } from "../../core/countries.ts";
 import { History } from "../records/History.tsx";
 import { propertiesOf } from "../records/kind.ts";
-import { useRecordLock } from "../records/lock.tsx";
 import { OwnerCard, useMemberNames } from "../records/owner.tsx";
 import { RecordProperties } from "../records/RecordPage.tsx";
 import { drawn, type OwnProps, suppliedBy } from "../records/supplied.tsx";
@@ -21,12 +20,7 @@ const Properties = ({ record, schemas, frozen }: Props) => (
 );
 
 const PostalAddresses = ({ record, schemas, frozen }: Props) => (
-  <Addresses
-    account={record}
-    frozen={frozen}
-    locked={useRecordLock(ACCOUNTS)}
-    schemas={schemas}
-  />
+  <Addresses account={record} frozen={frozen} schemas={schemas} />
 );
 
 const Owner = ({ record }: Props) => (

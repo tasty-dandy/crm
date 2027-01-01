@@ -365,8 +365,23 @@ pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<De
         phones: PHONES.at(tx, id, at).await?,
         accounts,
         anonymised: None,
-        actions: Vec::new(),
     })
+}
+
+/// Whether the person sees someone who works with this account.
+pub async fn has_contacts(tx: &mut TenantTx, account_id: Uuid) -> Result<bool> {
+    let owners = tx.owners_seen(READ);
+    Ok(sqlx::query_scalar(concat!(
+        "SELECT EXISTS (SELECT FROM contacts.contacts c
+             WHERE EXISTS (SELECT FROM contacts.links l
+                           WHERE l.contact_id = c.id AND l.account_id = $1) AND ",
+        seen!(2),
+        ")"
+    ))
+    .bind(account_id)
+    .bind(owners)
+    .fetch_one(tx.conn())
+    .await?)
 }
 
 /// Links a contact to one more account.
