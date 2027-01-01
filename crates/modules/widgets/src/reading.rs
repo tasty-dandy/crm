@@ -6,7 +6,7 @@ use crm_guards::Kind as Read;
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::screens::ScreenType;
 use crm_kernel::views::{self, Kind, Line, Lines, Table};
-use crm_kernel::{Context, Result, SettingsState, TenantTx};
+use crm_kernel::{Context, Error, Result, SettingsState, TenantTx};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -189,6 +189,18 @@ fn collect(
     }
 }
 
+/// The components that show a record on each line, with its columns.
+const LINES: [&str; 2] = ["list", "table"];
+
+/// Name of a widget that shows records in lines, to whom it can be given in a file.
+pub async fn listed(tx: &mut TenantTx, screen: &ScreenType, key: &str) -> Result<Labels> {
+    let widget = page::widget_at(tx, screen, key).await?;
+    match LINES.contains(&widget.component.as_str()) {
+        true => Ok(widget.labels),
+        false => Err(Error::NotFound),
+    }
+}
+
 /// What a widget of the page of a record shows, as [`views::Table`]. `part`: some other
 /// lines than those of the screen. `None` for a button.
 pub async fn table(
@@ -197,11 +209,11 @@ pub async fn table(
     standard: &'static [Component],
     screen: &ScreenType,
     key: &str,
-    record: Uuid,
+    record: Option<Uuid>,
     part: Option<views::Page>,
 ) -> Result<Option<Table>> {
     let components = forms::with_standard(tx, standard).await?;
-    let data = page::data_from(tx, ctx, &components, screen, key, Some(record), part).await?;
+    let data = page::data_from(tx, ctx, &components, screen, key, record, part).await?;
     Ok(match data {
         Data::Rows {
             columns,
@@ -285,7 +297,11 @@ fn named(columns: Vec<data::Column>, rows: &[data::Row]) -> Vec<views::Column> {
         let labels = column
             .labels
             .unwrap_or_else(|| Labels::in_each(|_| key.clone()));
-        let told = views::Column::new(key, labels, kind);
+        let told = views::Column {
+            about: column.about,
+            added: column.added,
+            ..views::Column::new(key, labels, kind)
+        };
         match rows.iter().any(|row| row.values.0[i].is_array()) {
             true => told.many(),
             false => told,

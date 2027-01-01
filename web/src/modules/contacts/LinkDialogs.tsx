@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Account } from "../../api/types/Account.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -16,6 +17,7 @@ import { CONTACTS, fullName, jobTitleLabel, LINKS } from "./kind.ts";
 import { useLinks } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
+import { named } from "../../i18n/names.ts";
 
 export function AccountPicker(props: {
   label: string;
@@ -37,7 +39,7 @@ export function AccountPicker(props: {
 }
 
 /** Two people linked: one side is known, the other one is looked for. */
-type Known = { contactId: string } | { account: Choice };
+type Known = { action: ScreenAction } & ({ contactId: string } | { account: Choice });
 
 /** Links a contact and an account that both exist. */
 export function AddLink(props: Known & { onClose: () => void }) {
@@ -49,6 +51,7 @@ export function AddLink(props: Known & { onClose: () => void }) {
 }
 
 function LinkForm({
+  action,
   onClose,
   presets,
   ...known
@@ -56,13 +59,13 @@ function LinkForm({
   const { path } = useTenant();
   const [choice, setChoice] = useState<Choice | null>(null);
   const [missing, setMissing] = useState(false);
-  const { add } = useLinks(onClose);
+  const { add } = useLinks(action, onClose);
   // Already read by the page of the record.
   const schemas = useSchemas().data ?? [];
   const start = useStart({ target: LINKS, schemas, presets, usual: { job_title: "" } });
   const error = missing && !choice ? t.contacts.chooseInList : problemOf(add.error, "account_id");
   return (
-    <Dialog title={"account" in known ? t.contacts.addContact : t.contacts.addAccount} onClose={onClose}>
+    <Dialog title={named(action.names)} onClose={onClose}>
       <form
         noValidate
         className="stack tight"
@@ -139,9 +142,15 @@ export interface LinkShown {
   extended: Values;
 }
 
-export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => void }) {
+interface LinkProps {
+  action: ScreenAction;
+  link: LinkShown;
+  onClose: () => void;
+}
+
+export function EditLink({ action, link, onClose }: LinkProps) {
   const [jobTitle, setJobTitle] = useState(link.jobTitle ?? "");
-  const { update } = useLinks(onClose);
+  const { update } = useLinks(action, onClose);
   const added = useAdded(LINKS, link.extended);
   return (
     <Dialog title={t.contacts.someoneAt(link.contactName, link.accountName)} onClose={onClose}>
@@ -179,15 +188,15 @@ export function EditLink({ link, onClose }: { link: LinkShown; onClose: () => vo
   );
 }
 
-export function RemoveLink({ link, onClose }: { link: LinkShown; onClose: () => void }) {
-  const { remove } = useLinks(onClose);
+export function RemoveLink({ action, link, onClose }: LinkProps) {
+  const { remove } = useLinks(action, onClose);
   return (
     <Dialog title={t.contacts.removingLink} onClose={onClose}>
       <p>{t.contacts.removingLinkHelp(link.contactName, link.accountName)}</p>
       <ErrorNote error={remove.error} />
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate(link)}>
-          {t.contacts.removeLink}
+          {named(action.names)}
         </Button>
         <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>

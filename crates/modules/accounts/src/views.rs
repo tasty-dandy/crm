@@ -13,6 +13,8 @@ use uuid::Uuid;
 use crate::model::{Account, Address};
 use crate::{ACCOUNT, ADDRESSES, store};
 
+const TABLE: &str = crate::TABLE.name;
+
 const BY_NAME: Names = Names::new(
     "Nom, de A à Z",
     "Name, A to Z",
@@ -47,7 +49,7 @@ pub async fn listing(tx: &mut TenantTx) -> Result<Listing> {
     let city = city.ok_or_else(|| Error::Internal("an address without a city".to_owned()))?;
     Ok(Listing {
         columns: vec![
-            Column::new("name", ACCOUNT, Kind::Text),
+            Column::new("name", ACCOUNT, Kind::Text).about(TABLE, &["name"]),
             column("status")?,
             column(IN_CHARGE.key)?,
             Column::new("updated_at", LAST_CHANGE, Kind::Moment),
@@ -78,8 +80,8 @@ pub async fn lines(tx: &mut TenantTx, asked: &Asked) -> Result<Lines> {
         status: status.map(serde_json::from_value).transpose()?,
         assigned_user_id: asked.id(IN_CHARGE.key)?,
         industry: asked.text("industry"),
-        off_rule: None,
-        guard: None,
+        off_rule: asked.off_rule,
+        guard: asked.guard.clone(),
         archived: asked.archived,
         limit: asked.page.limit,
         offset: asked.page.offset,

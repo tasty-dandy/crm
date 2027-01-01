@@ -98,7 +98,14 @@ export function sampleOf(component: WidgetComponent, today = new Date()): Widget
     case "button":
       return {
         type: "button",
-        button: { met: true, otherwise: null, confirm: false, question: null, asks: [] },
+        button: {
+          action: { key: "sample", names: {}, off: null },
+          met: true,
+          otherwise: null,
+          confirm: false,
+          question: null,
+          asks: [],
+        },
       };
     default:
       return ofPlaces(component, day);

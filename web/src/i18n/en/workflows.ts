@@ -1,6 +1,7 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
 import { enumeration, number, plural } from "../words.ts";
+import { time } from "./coming.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -110,7 +111,6 @@ const workflows: Texts["workflows"] = {
       `The total of “${field}” must be ${is} ${value}. It is not shown: you do not see all these records.`,
     hidden: (count) => `${plural(count, "record", "records")} that you do not see.`,
     others: (count) => `And ${plural(count, "other record", "other records")}.`,
-    add: (object) => `Add a record “${object}”`,
     adding: "Once created, this record will count among those of the workflow, and you will go back there.",
     madeNotAdded: "The record is created, but it is not in the workflow yet. Submit again: it will not be created twice.",
   },
@@ -168,10 +168,68 @@ const workflows: Texts["workflows"] = {
     last: "In all other cases",
   },
 
-  moments: { enter: "On entering the step", exit: "On leaving the step" },
-  shortMoments: { enter: "On entering", exit: "On leaving" },
+  schema: {
+    of: (name) => `Diagram of the workflow “${name}”`,
+    help: "Enter to set it. Alt and the arrow keys to move the box. Arrows of the diagram are added from the panel of the step.",
+    drag: "Drag a dot from the edge of a box to another box to add an arrow.",
+    tidy: "Tidy the boxes",
+    does: {
+      enter: (count) => `${plural(count, "action", "actions")} on entering`,
+      during: (count) => `${plural(count, "action", "actions")} during the step`,
+      exit: (count) => `${plural(count, "action", "actions")} on leaving`,
+    },
+    alone: "Nothing leads to it",
+    missing: "To be fixed",
+    arrow: (from, what, to) => `${from}, ${what}, to ${to}`,
+    link: (from, to) => `From “${from}” to “${to}”`,
+    cause: "What causes it?",
+    there: (what) => `An event already there: ${what}`,
+    newButton: "A new button",
+    otherEvent: "Another event",
+    choose: "Choose the event",
+    submit: "Add the arrow",
+    itself: (step) => `${step} (the same step)`,
+    towards: (step) => `Add something that can happen, to “${step}”`,
+  },
+  deleteStepSure: (step) => `Delete “${step}”?`,
+  deleteStepHelp: "Its settings are lost, and all its arrows go away: those that leave it and those that lead to it.",
+
+  expiration: {
+    title: "Expiry",
+    after: "This step expires after",
+    unit: "Unit",
+    units: { minute: "minutes", hour: "hours", day: "days" },
+    help: "Counted from when the record enters the step. Empty: it never expires.",
+    badge: (amount, unit) => `expires after ${time(amount, unit)}`,
+    line: "The step expires",
+    only: "Nothing but its expiry.",
+    on: (when, step) => `This step expires: ${when}. The record will then go to “${step}”.`,
+    fromNow: (when) => `The time starts again from now. This step expires: ${when}.`,
+    told: (amount, unit) => `The step expired, after ${time(amount, unit)}`,
+  },
+
+  /** What a step does some time after a record entered it. */
+  timed: {
+    when: "When",
+    after: "After",
+    help: "Counted from when the record enters the step.",
+    dropped: "Removed if the record leaves the step.",
+    outsideHelp: "The CRM calls it when the time comes. If it does not answer, the CRM calls it again a little later, as long as the record is at this step.",
+    delay: (amount, unit) => `After ${time(amount, unit)}`,
+    line: (after, action) => `${after} · ${action}`,
+    onlyIf: (guard) => `if “${guard}”`,
+    coming: "Coming up at this step",
+    expires: (step) => `The step expires, on to “${step}”`,
+    fromNow: "The scheduled actions of this step are counted from now.",
+    told: (amount, unit, step) => `By itself, after ${time(amount, unit)}${step ? ` at “${step}”` : ""}`,
+    failed: (workflow, action) => `${workflow}: “${action}” could not be done`,
+  },
+
+  moments: { enter: "On entering the step", during: "During the step", exit: "On leaving the step" },
+  shortMoments: { enter: "On entering", during: "During the step", exit: "On leaving" },
   momentOf: {
     enter: (step) => `on entering “${step}”`,
+    during: (step) => `during “${step}”`,
     exit: (step) => `on leaving “${step}”`,
   },
   noAction: "No action.",
@@ -319,8 +377,6 @@ const workflows: Texts["workflows"] = {
   /** Going on without the condition. */
   force: {
     short: "Force",
-    button: (button) => `Force “${button}”`,
-    way: (step) => `Force the move to “${step}”`,
     sure: (what) => `${what}?`,
     unmet: "Condition not met",
     reason: "Reason",
@@ -330,19 +386,17 @@ const workflows: Texts["workflows"] = {
     total: (field, is, value) => `The total of “${field}” is not ${is} ${value}.`,
     first: (step) => `Another case comes first: the record would go to “${step}”.`,
     arrival: "Step to go to",
-    some: "Force the move",
     notTaken: "Why the record does not go there",
   },
   /** Following the version of today. */
   move: {
     anyTitle: "Move to the new version",
-    open: (version) => `Move to version ${version}`,
     title: (name, version) => `Move ${name} to version ${version}`,
     current: "Current step",
     onVersion: (step, version) => `${step} (version ${version})`,
     step: "New step",
     proposed: "This is the same step, in the new version.",
-    noAction: "The actions of this step will not run. The records already created stay linked to the workflow.",
+    noAction: "The actions on entering this step will not run. The records already created stay linked to the workflow.",
     ends: "This step ends the workflow.",
     goesOn: "Its records are ready already: right after, it will go on by itself to the next step, whose actions will run.",
     submit: "Move the record",
@@ -430,6 +484,10 @@ const workflows: Texts["workflows"] = {
   },
 
   told: {
+    acted: (action, workflow) => `did in “${workflow}”: ${action}`,
+    passedOver: (action, workflow) => `skipped an action of “${workflow}”: ${action}`,
+    notActed: (action, workflow) => `could not do an action of “${workflow}”: ${action}`,
+    dropped: (count) => plural(count, "scheduled action removed", "scheduled actions removed"),
     guard: (guard) => `Guard met: “${guard}”`,
     made: (workflow, step) => `created this record from the workflow “${workflow}”, at the step “${step}”`,
     stayed: (workflow) => `moved nothing forward in “${workflow}”`,
@@ -442,7 +500,7 @@ const workflows: Texts["workflows"] = {
     event: (event) => `Event: ${event}`,
     because: (event) => `By itself, because of: ${event}`,
     /** Of this event. */
-    sentBy: (workflow, step) => `Sent by the workflow “${workflow}”, on going to “${step}”`,
+    sentBy: (workflow, step) => `Sent by the workflow “${workflow}”, at the step “${step}”`,
     sent: (event) => `Sent “${event}”`,
     button: (button) => `Button “${button}”`,
     forced: (workflow, from, to) => `forced “${workflow}”: ${from} → ${to}`,

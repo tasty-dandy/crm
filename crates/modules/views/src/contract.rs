@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use crm_kernel::views::{Column, Kind};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -41,6 +41,100 @@ pub struct View {
     pub filters: Vec<Filter>,
     /// The orders that the records can be read in. The first one is the usual one.
     pub sorts: Vec<Sort>,
+    /// What can be done from this view.
+    pub actions: Vec<ActionSummary>,
+}
+
+/// A button that the person has on the screen. One that they never see is not there.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+pub struct ActionSummary {
+    /// Technical name, to describe it and to do it. It never changes.
+    pub name: String,
+    /// What people read on the button.
+    pub label: String,
+    /// Null when it can be done. Otherwise why it cannot for now.
+    pub unavailable: Option<Unavailable>,
+}
+
+/// Why an action cannot be done for now. Some reasons have more fields.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+pub struct Unavailable {
+    /// What a call would be refused with, such as `records_locked`.
+    pub reason: String,
+    /// What people read, when the screen has a text for it.
+    pub text: Option<String>,
+}
+
+/// An action, with what it takes. Nothing is done yet.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Action {
+    #[serde(flatten)]
+    pub summary: ActionSummary,
+    /// What can be given. One that is not given has its `value`.
+    pub parameters: Vec<Parameter>,
+    /// What the screen asks the person before it does this.
+    pub confirmation: Option<String>,
+    /// To give back with the values. The same one sent again never does it twice.
+    pub request: String,
+}
+
+/// Something to give to an action.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Parameter {
+    /// Technical name.
+    pub name: String,
+    /// What people read.
+    pub label: String,
+    /// The type of the value. The `key` is given for a choice, a country, a person or a
+    /// record, and a group is an object.
+    #[serde(rename = "type")]
+    pub kind: FieldType,
+    /// The value is a list of values of this type.
+    pub multiple: bool,
+    pub required: bool,
+    /// What it is when it is not given, in the same form as it is given. Null when it is
+    /// empty.
+    #[schemars(with = "AnyValue")]
+    pub value: Value,
+    /// Those that can be given. Null when they are not among a few ones.
+    pub values: Option<Vec<FilterValue>>,
+    /// The view that has the records whose `key` can be given.
+    pub view: Option<String>,
+    /// What a `group` is made of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Vec<Parameter>>,
+}
+
+/// What an action led to: the record to open.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Done {
+    /// The view to open it with. Null if none shows such records.
+    pub view: Option<String>,
+    pub key: Uuid,
+    /// It was just added, and these archived records have the same values, for a duplicate
+    /// rule. The last one archived comes first. Not there if there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub archived_duplicates: Vec<ArchivedDuplicate>,
+}
+
+/// An archived record that could have been restored instead.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ArchivedDuplicate {
+    pub view: Option<String>,
+    pub key: Uuid,
+    pub name: String,
+    pub archived_at: DateTime<Utc>,
+}
+
+/// The values to do an action with.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Doing {
+    /// By the name of each parameter. One that is not there keeps the `value` that the
+    /// description told, and null empties it. Without any parameter: `{}`.
+    pub values: Map<String, Value>,
+    /// The one that the description told. It is needed to change a record.
+    pub request: Option<String>,
 }
 
 /// How to read a value.
@@ -213,6 +307,8 @@ pub struct Record {
     pub fields: Vec<FieldValue>,
     /// What is below, in the order of the page.
     pub sections: Vec<Section>,
+    /// What can be done with this record.
+    pub actions: Vec<ActionSummary>,
 }
 
 /// A field with its value.
@@ -274,12 +370,43 @@ pub struct Problem {
     /// What could be given instead.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub known: Option<Vec<String>>,
+    /// Everything that is refused in the values of an action. Nothing was saved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub errors: Option<Vec<WrongValue>>,
+    /// The action described again, to correct the values or to start from those of now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<Action>,
     /// Seconds to wait before the next call.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_after: Option<u64>,
 }
 
+/// A value that is refused. Some reasons have more fields, such as `max`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WrongValue {
+    /// The name of the parameter, or a part of it: `extended.sizes[0]`.
+    pub field: String,
+    /// Why, such as `required`.
+    pub reason: String,
+}
+
 impl FieldType {
+    pub fn of_field(kind: crm_kernel::fields::Kind) -> Self {
+        use crm_kernel::fields::Kind;
+        match kind {
+            Kind::Text => Self::Text,
+            Kind::Number => Self::Number,
+            Kind::Boolean => Self::Boolean,
+            Kind::Date => Self::Date,
+            Kind::Choice | Kind::List => Self::Choice,
+            Kind::Country => Self::Country,
+            Kind::Record => Self::Record,
+            Kind::Member => Self::Person,
+            Kind::Group => Self::Group,
+            Kind::Any => Self::Any,
+        }
+    }
+
     pub fn of(kind: &Kind) -> Self {
         match kind {
             Kind::Text | Kind::Labels => Self::Text,

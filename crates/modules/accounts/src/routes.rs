@@ -6,12 +6,13 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::{self, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result};
+use crm_schemas::Creating;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{Account, AccountInput, AddressInput, ExtendedAccount, ExtendedAddress};
-use crate::{ADDRESS_TYPES, ARCHIVE, INDUSTRIES, READ, Status, WRITE, store};
+use crate::{ADDRESS_TYPES, ARCHIVE, INDUSTRIES, READ, Status, TABLE, WRITE, store};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -87,10 +88,12 @@ async fn list(
 async fn create(
     State(db): State<Db>,
     ctx: Context,
+    Query(creating): Query<Creating>,
     Json(input): Json<AccountInput>,
 ) -> Result<(StatusCode, Json<ExtendedAccount>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     let account = store::create(&mut tx, input).await?;
+    crm_schemas::created(&mut tx, TABLE.name, account.account.id, creating, &[]).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(account)))
 }

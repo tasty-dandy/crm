@@ -38,23 +38,26 @@ fn names_of(table: &crm_schemas::Table, key: &str) -> Names {
 }
 
 fn job_title() -> Column {
-    Column::new(JOB_TITLE, names_of(&LINKS, JOB_TITLE), Kind::Text)
+    Column::new(JOB_TITLE, names_of(&LINKS, JOB_TITLE), Kind::Text).about(LINKS.name, &[JOB_TITLE])
 }
 
 pub async fn listing(tx: &mut TenantTx) -> Result<Listing> {
     let in_charge = record(tx).await?.column(IN_CHARGE.key)?;
     let account = Kind::Record("account".to_owned());
-    let account = Column::new(ACCOUNT_ID, names_of(&LINKS, ACCOUNT_ID), account);
+    let account = Column::new(ACCOUNT_ID, names_of(&LINKS, ACCOUNT_ID), account)
+        .about(LINKS.name, &[ACCOUNT_ID]);
     let with_accounts = tx.allows(crm_accounts::READ);
-    let mut all = vec![Column::new("name", CONTACT, Kind::Text)];
+    let name = Column::new("name", CONTACT, Kind::Text);
+    let mut all = vec![name.about(TABLE.name, &["first_name", "last_name"])];
     let mut filters = vec![in_charge.clone()];
     if with_accounts {
         let of_each = Kind::Group(vec![account.clone(), job_title()]);
         all.push(Column::new("accounts", crm_accounts::TABLE.names, of_each).many());
         filters.push(account);
     }
-    for key in ["emails", "phones"] {
-        all.push(Column::new(key, names_of(&TABLE, key), Kind::Text).many());
+    for (key, table) in [("emails", &EMAIL_TABLE), ("phones", &PHONE_TABLE)] {
+        let column = Column::new(key, names_of(&TABLE, key), Kind::Text).many();
+        all.push(column.about(table.name, &["value"]));
     }
     all.push(in_charge);
     Ok(Listing {
@@ -108,8 +111,8 @@ async fn find(
         search: asked.search.clone(),
         account_id,
         assigned_user_id: asked.id(IN_CHARGE.key)?,
-        off_rule: None,
-        guard: None,
+        off_rule: asked.off_rule,
+        guard: asked.guard.clone(),
         archived: asked.archived,
         limit: asked.page.limit,
         offset: asked.page.offset,

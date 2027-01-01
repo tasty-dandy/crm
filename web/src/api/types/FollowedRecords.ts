@@ -3,6 +3,7 @@ import type { FollowedCount } from "./FollowedCount";
 import type { FollowedRecord } from "./FollowedRecord";
 import type { FollowedTotal } from "./FollowedTotal";
 import type { Labels } from "./Labels";
+import type { ScreenAction } from "./ScreenAction";
 
 /**
  * What a transition waits for, and where it is.
@@ -37,6 +38,6 @@ records: Array<FollowedRecord>,
  */
 hidden: number, 
 /**
- * The person can add one.
+ * To add one. None for whoever cannot.
  */
-can_add: boolean, };
+add: ScreenAction | null, };

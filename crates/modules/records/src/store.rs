@@ -389,6 +389,7 @@ pub async fn set_archived(
         What::Restored
     };
     tell(tx, own, what, id).await?;
+    crm_schemas::refuse_duplicates(tx, own.table.name, None, id).await?;
     Ok(record)
 }
 

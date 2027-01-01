@@ -11,7 +11,7 @@ export type FieldInput = { key: string, labels: Labels, type: FieldType,
  */
 format?: FieldFormat | null, 
 /**
- * See [`Field`]. It is by default, where it can be.
+ * See [`Field`]. By default, it is for a contact and for an event, and only there.
  */
 personal?: boolean | null, multiple: boolean, required: boolean, 
 /**

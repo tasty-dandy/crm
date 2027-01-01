@@ -25,10 +25,11 @@ labels: Labels, type: FieldType,
  */
 format: FieldFormat | null, 
 /**
- * It tells who someone is: it is emptied once this person is anonymised. `None`
- * where nobody can be, and inside a group, which is emptied as a whole.
+ * It tells who someone is, and so does all that is inside it if it is a group: see
+ * [`Personal`](crate::Personal). In the record of a person, it is emptied once they
+ * are anonymised.
  */
-personal: boolean | null, 
+personal: boolean, 
 /**
  * The value is a list.
  */

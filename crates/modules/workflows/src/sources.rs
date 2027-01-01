@@ -476,7 +476,7 @@ impl<'a> Checks<'a> {
         let unknown = || Error::invalid(Reason::UnknownSource);
         match composing::origin(&hole.source).ok_or_else(unknown)? {
             Origin::Step(StepFact::Name) => Ok(Information::Text),
-            Origin::Step(StepFact::Left) if spot.moment == Moment::Enter => Err(unknown()),
+            Origin::Step(StepFact::Left) if spot.moment != Moment::Exit => Err(unknown()),
             Origin::Step(_) => Ok(Information::Date),
             Origin::Field(place, key) => {
                 let place = self.place(spot, place)?;
@@ -500,7 +500,7 @@ impl<'a> Checks<'a> {
                 Err(Error::invalid(Reason::MadeAfter {
                     step: there.step.labels.clone(),
                     moment: there.moment,
-                    rank: there.rank + 1,
+                    rank: there.step.turn(there.moment, there.rank) + 1,
                 }))
             }
             At::Event => {
@@ -542,7 +542,7 @@ impl<'a> Checks<'a> {
                 Kind::Record | Kind::Member => {
                     return Err(on(Reason::NoFixedRecord, &field.key));
                 }
-                Kind::Group => return Err(on(Reason::UnsuitedSource, &field.key)),
+                Kind::Group | Kind::Any => return Err(on(Reason::UnsuitedSource, &field.key)),
                 _ => {}
             }
         }
@@ -581,7 +581,7 @@ pub async fn event_fields(tx: &mut TenantTx, key: &str) -> Result<Vec<Field>> {
     let Some((_, definition)) = crm_schemas::event_with_fields(tx, key).await? else {
         return Ok(Vec::new());
     };
-    let fields = crm_services::schema_fields(tx, &definition)
+    let fields = crm_schemas::schema_fields(tx, &definition)
         .await?
         .into_iter();
     let named = fields.map(|field| Field {
@@ -714,6 +714,7 @@ impl Target {
             service: self.service,
             context: self.context,
             guard: None,
+            after: None,
             values: Fills::new(),
         };
         limits(tx, catalogue, &action, &values).await

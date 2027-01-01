@@ -150,14 +150,24 @@ pub const STRUCTURE: Structure = Structure {
         ObjectTable {
             object: "account",
             names: TABLE.names,
+            adds: Some(Names::new(
+                "Nouveau compte",
+                "New account",
+                "Nueva cuenta",
+                "Neue Firma",
+                "Nuova azienda",
+            )),
             read: READ,
             fields: &[
-                Shown::text("name").required(),
-                Shown::choice("status", STATUSES).required(),
-                Shown::link("assigned_user_id"),
+                Shown::text("name").required().asked(),
+                Shown::choice("status", STATUSES)
+                    .required()
+                    .asked()
+                    .usually("prospect"),
+                Shown::link("assigned_user_id").asked(),
                 Shown::link("industry"),
                 Shown::new("website", FieldKind::Url),
-                Shown::new("country", FieldKind::Country),
+                Shown::new("country", FieldKind::Country).asked(),
                 Shown::text("registration_number"),
                 Shown::text("vat_number"),
                 Shown::link("parent_id"),
@@ -186,6 +196,7 @@ pub const STRUCTURE: Structure = Structure {
                 "Adresstypen",
                 "Tipi di indirizzo",
             ),
+            adds: None,
             read: READ,
             fields: &[Shown::text("labels").required()],
             values: Some(Values {
@@ -203,6 +214,7 @@ pub const STRUCTURE: Structure = Structure {
                 "Branchen",
                 "Settori di attività",
             ),
+            adds: None,
             read: READ,
             fields: &[Shown::text("labels").required(), Shown::link("parent_id")],
             values: Some(Values {

@@ -35,7 +35,7 @@ pub enum Reason {
     TriggerMissing,
     /// A case that is always taken, before others that would never be.
     ConditionMissing,
-    /// Goes to a step that is not there, or to the one it leaves.
+    /// Goes to a step that is not there, or by itself to the one it leaves.
     NoSuchStep,
     /// Nothing leads to this one.
     StepOutOfReach {
@@ -59,8 +59,10 @@ pub enum Reason {
     WorkflowOutOfReach {
         module: String,
     },
-    /// The record is no longer at this step.
-    StepChanged,
+    /// The record is no longer at this step. Where it is now, if it is still in progress.
+    StepChanged {
+        step: Option<Labels>,
+    },
     /// The condition of the button is not met.
     ConditionUnmet {
         otherwise: Option<Labels>,
@@ -88,6 +90,10 @@ pub enum Reason {
         #[ts(type = "number")]
         rank: usize,
     },
+    /// The step expires before this action would be done.
+    AfterExpiration,
+    /// The workflow is over at this step: nothing is done there later.
+    NothingLater,
     /// The value comes from something that is not there, at this step at least.
     UnknownSource,
     /// The value does not go in this field.

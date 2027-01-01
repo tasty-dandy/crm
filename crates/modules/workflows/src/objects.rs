@@ -74,6 +74,20 @@ crm_kernel::declare_events! { INSTANCE_EVENTS:
         "Workflow läuft bereits",
         "Workflow già in corso",
     );
+    ACTED = "workflow_instance.acted", Names::new(
+        "Action programmée faite",
+        "Scheduled action done",
+        "Acción programada realizada",
+        "Geplante Aktion ausgeführt",
+        "Azione programmata eseguita",
+    );
+    PASSED_OVER = "workflow_instance.action_passed_over", Names::new(
+        "Action programmée passée",
+        "Scheduled action skipped",
+        "Acción programada omitida",
+        "Geplante Aktion übersprungen",
+        "Azione programmata saltata",
+    );
     RECORDS_MADE = "workflow_instance.records_made", Names::new(
         "Fiches créées par un workflow",
         "Records created by a workflow",
@@ -181,6 +195,17 @@ crm_kernel::declare_events! { REFUSAL_EVENTS:
 
 const OBJECT: Names = Names::new("Porte sur", "About", "Trata de", "Betrifft", "Riguarda");
 
+const PLACES: Column = Column {
+    key: "places",
+    names: Names::new(
+        "Place des cases",
+        "Position of the boxes",
+        "Posición de las casillas",
+        "Position der Kästchen",
+        "Posizione delle caselle",
+    ),
+};
+
 const AUTOMATION_OBJECT: ObjectType = ObjectType {
     name: AUTOMATION,
     names: Names::new(
@@ -220,16 +245,7 @@ const AUTOMATION_OBJECT: ObjectType = ObjectType {
             key: "definition",
             names: Names::new("Contenu", "Content", "Contenido", "Inhalt", "Contenuto"),
         },
-        Column {
-            key: "places",
-            names: Names::new(
-                "Place des cases",
-                "Position of the boxes",
-                "Posición de las casillas",
-                "Position der Kästchen",
-                "Posizione delle caselle",
-            ),
-        },
+        PLACES,
     ],
     archivable: false,
     parts: &[],
@@ -353,6 +369,7 @@ pub static OBJECTS: [ObjectType; 8] = [
                 key: "definition",
                 names: Names::new("Contenu", "Content", "Contenido", "Inhalt", "Contenuto"),
             },
+            PLACES,
         ],
         archivable: false,
         parts: &[],

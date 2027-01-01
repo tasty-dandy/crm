@@ -1,13 +1,13 @@
-import type { AutomationComingUnit } from "../../api/types/AutomationComingUnit.ts";
+import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import type { Texts } from "../index.ts";
 import { plural } from "../words.ts";
 
-const units: Record<AutomationComingUnit, [string, string]> = {
+const units: Record<WorkflowDelayUnit, [string, string]> = {
   minute: ["minute", "minutes"],
   hour: ["hour", "hours"],
   day: ["day", "days"],
 };
-const time = (amount: number, unit: AutomationComingUnit) => plural(amount, ...units[unit]);
+export const time = (amount: number, unit: WorkflowDelayUnit) => plural(amount, ...units[unit]);
 
 const coming: Texts["coming"] = {
   tab: "Coming up",
@@ -35,10 +35,23 @@ const coming: Texts["coming"] = {
   guard: (name) => `“${name}”, checked at the time of departure`,
   inEvent: (module, event) => `Module “${module}”, event “${event}”`,
   inAutomation: (module, automation) => `Module “${module}”, automation “${automation}”`,
+  inWorkflow: (module, workflow) => `Module “${module}”, workflow “${workflow}”`,
   deleted: (setting) => `${setting}, deleted since`,
   goesOn: (automation) => `Next step of the automation “${automation}”`,
   anyAutomation: "Next step of an automation",
   service: "Service",
+  expiration: {
+    any: "Expiry of a step",
+    title: (workflow) => `Expiry of a step of the workflow “${workflow}”`,
+    source: (step) => `Step: ${step}`,
+    delay: (amount, unit) => `${time(amount, unit)} after entering the step`,
+    because: (amount, unit, step) => `The record stayed ${time(amount, unit)} at the step “${step}”`,
+    goesTo: (step) => `On to “${step}”`,
+  },
+  timed: {
+    any: "Scheduled action of a step",
+    title: (workflow) => `Scheduled action of the workflow “${workflow}”`,
+  },
   waits: {
     started: (amount, unit, service) => `${time(amount, unit)} after “${service}” started`,
     succeeded: (amount, unit, service) => `${time(amount, unit)} after “${service}”`,

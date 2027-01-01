@@ -2,12 +2,13 @@
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { WorkflowRecordInput } from "../../api/types/WorkflowRecordInput.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { placeOf } from "./address.ts";
 
-/** For the pages that make a record of this type. */
-export function useAdding(object: string) {
-  const { api, path } = useTenant();
+/** For the pages that make a record of this type, with their action. */
+export function useAdding(object: string, action: ScreenAction) {
+  const { perform, path } = useTenant();
   const place = placeOf(useSearchParams()[0]);
   const made = useRef<{ id: string } | null>(null);
   const [isMade, setMade] = useState(false);
@@ -22,7 +23,7 @@ export function useAdding(object: string) {
       made.current = record;
       setMade(true);
       const input: WorkflowRecordInput = { object, id: record.id };
-      await api("POST", `/workflows/instances/${place.workflow}/records`, input);
+      await perform(action, "POST", `/workflows/instances/${place.workflow}/records`, input);
       return record;
     },
   };

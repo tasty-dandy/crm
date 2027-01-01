@@ -5,11 +5,17 @@ import {
   addedCase,
   aloneIn,
   changedActions,
+  changedEvent,
   changedStep,
   definitionOf,
   type DraftRecords,
+  type DraftStep,
   draftOf,
   eventLike,
+  inTime,
+  causesOf,
+  linked,
+  losesWith,
   movedAction,
   movedCase,
   newAction,
@@ -61,6 +67,32 @@ describe("a workflow that is being set", () => {
     expect(definitionOf(draft)).toEqual(definition);
   });
 
+  it("does what comes later in the order of time, and sends it as it was added", () => {
+    const set = structuredClone(definition);
+    const action = set.steps[0]!.exit_actions![0]!;
+    const later = (key: string, amount: number, unit: "hour" | "day") => ({
+      ...action,
+      key,
+      after: { amount, unit },
+    });
+    set.steps[0]!.timed_actions = [later("a", 2, "day"), later("b", 3, "hour"), later("c", 48, "hour")];
+    const draft = draftOf({ labels: {}, definition: set });
+    expect(definitionOf(draft)).toEqual(set);
+    const actions = draft.steps[0]!.actions.during;
+    expect(inTime(actions).map(({ key }) => key)).toEqual(["b", "a", "c"]);
+    // Only those of a same time change places.
+    expect(movedAction(actions, 0, -1)).toBe(actions);
+    expect(movedAction(actions, 0, 1).map(({ key }) => key)).toEqual(["c", "b", "a"]);
+    expect(subjectOf("definition.steps[0].timed_actions[1].after.amount", draft)).toEqual({
+      type: "action",
+      step: 0,
+      moment: "during",
+      action: 1,
+    });
+    actions[0]!.after = { amount: 1.5, unit: "day" };
+    expect(definitionOf(draft).steps[0]!.timed_actions![0]!.after).toEqual({ amount: null, unit: "day" });
+  });
+
   it("keeps what a button asks and who it is for, the question only while it asks", () => {
     const question = [{ text: "Clôturer " }, { hole: { source: "record.fields.name" } }];
     const set = structuredClone(definition);
@@ -89,6 +121,43 @@ describe("a workflow that is being set", () => {
     expect(aloneIn(loop).size).toBe(2);
   });
 
+  it("gets another way out when an arrow is drawn", () => {
+    const [ready, closed] = draft.steps as [DraftStep, DraftStep];
+    const event = ready.events[0]!;
+    // What can already happen there: one more case, tried before « otherwise ».
+    const again = linked(draft, ready, ready.id, { by: "event", event: event.id }, null);
+    expect(again.subject).toEqual({ type: "event", step: ready.id, event: event.id });
+    expect(again.draft.steps[0]!.events[0]!.cases.map(({ to }) => to)).toEqual([closed.id, ready.id]);
+    // The one that led nowhere is used first.
+    const lost = withoutStep(again.draft, closed.id);
+    const held = changedEvent(lost, lost.steps[0]!, event.id, { cases: [newCase([])] });
+    const filled = linked(held, held.steps[0]!, ready.id, { by: "event", event: event.id }, null);
+    expect(filled.draft.steps[0]!.events[0]!.cases.map(({ to }) => to)).toEqual([ready.id]);
+
+    const labels = { fr: "Annuler" };
+    const button = linked(draft, ready, closed.id, { by: "button", button: labels }, null);
+    expect(definitionOf(button.draft).steps[0]!.transitions[1]).toMatchObject({
+      button: { labels },
+      to: "closed",
+    });
+    const after = { amount: 3, unit: "day" } as const;
+    const late = linked(draft, ready, closed.id, { by: "expiration", after }, null).draft;
+    expect(definitionOf(late).steps[0]!.expiration).toEqual({ after, to: "closed" });
+    // Once, and never to the same step.
+    expect(causesOf(ready, closed.id).expires).toBe(true);
+    expect(causesOf(ready, ready.id).expires).toBe(false);
+    expect(causesOf(late.steps[0]!, closed.id).expires).toBe(false);
+  });
+
+  it("only asks before removing a step when something is lost", () => {
+    const step = { ...newStep(draft.steps), key: "check" };
+    const more = { ...draft, steps: [...draft.steps, step] };
+    expect(losesWith(more, step)).toBe(false);
+    // Something leads there.
+    expect(losesWith(more, draft.steps[1]!)).toBe(true);
+    expect(losesWith(more, { ...step, fields: ["extended.size"] })).toBe(true);
+  });
+
   it("loses a step with the cases that led there, and what happened then is to be set", () => {
     const { steps } = definitionOf(withoutStep(draft, 1));
     expect(steps).toHaveLength(1);
@@ -113,6 +182,25 @@ describe("a workflow that is being set", () => {
     // An older version has none: it stays as it was.
     expect("exit_actions" in steps[1]!).toBe(false);
     expect(movedAction(first.actions.exit, 0, 1)).toEqual(first.actions.exit);
+  });
+
+  it("expires towards a step, that is not alone then", () => {
+    const set = structuredClone(definition);
+    Object.assign(set.steps[0]!, {
+      transitions: [],
+      expiration: { after: { amount: 15, unit: "day" }, to: "closed" },
+    });
+    const draft = draftOf({ labels: {}, definition: set });
+    expect(definitionOf(draft)).toEqual(set);
+    expect([...aloneIn(draft)]).toEqual([]);
+    // Without the step, where it goes is to be set again.
+    const without = definitionOf(withoutStep(draft, 1)).steps[0]!;
+    expect(without.expiration).toEqual({ after: { amount: 15, unit: "day" }, to: "" });
+    // Emptied, it never does.
+    const expiration = { ...draft.steps[0]!.expiration, amount: null };
+    const emptied = changedStep(draft, 0, { expiration });
+    expect("expiration" in definitionOf(emptied).steps[0]!).toBe(false);
+    expect([...aloneIn(emptied)]).toEqual([1]);
   });
 
   it("shows where the server has a problem", () => {

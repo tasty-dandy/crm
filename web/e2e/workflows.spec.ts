@@ -4,7 +4,7 @@ import { startGit } from "./git.ts";
 import { account, sales } from "./installation.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
-import { opened } from "./families.ts";
+import { listed, opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3133";
@@ -89,6 +89,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await button(page, "Créer le workflow").click();
   await says(page, "Le workflow est créé. Ajoutez ses autres étapes.");
   await expect(its(page).getByRole("link", { name: "Installation" })).toBeVisible();
+  await listed(page);
   await expect(steps(page)).toContainText("Départ : Compte · Création, si « Client »");
 
   // A second step: only its name is asked.
@@ -158,8 +159,10 @@ test("a workflow is set in its module, then changed under the records that follo
     SLOW,
   );
   await row.getByRole("link", { name: "Installation" }).click();
+  await listed(page);
   const other = await pageOf(browser, all.token);
   await other.goto(page.url());
+  await listed(other);
   await steps(page).getByRole("button", { name: /^Clôturé/ }).click();
   await typed(page, "Nom").fill("Terminé");
   await expect(onSaving(page)).toContainText("Cela crée la version 3 du workflow.");
@@ -174,6 +177,7 @@ test("a workflow is set in its module, then changed under the records that follo
     name: "Claire Morvan vient de changer ce workflow",
   });
   await conflict.getByRole("button", { name: "Voir sa version" }).click();
+  await listed(other);
   await expect(steps(other)).toContainText("Terminé");
   await other.close();
   await steps(page).getByRole("button", { name: /^Départ/ }).click();
@@ -193,6 +197,7 @@ test("a workflow is set in its module, then changed under the records that follo
   const ines = await pageOf(browser, await member(all, "Inès", ["accounts.read"]));
   const [workflow] = await claire<{ id: string }[]>(copy.id, "GET", "/workflows");
   await ines.goto(`${recette}/objets/workflows/${workflow!.id}`);
+  await listed(ines);
   await expect(steps(ines)).toContainText("À préparer", SLOW);
   await expect(gridOf(ines).getByText("Lecture seule.")).toBeVisible();
   await expect(ines.getByRole("button", { name: "Enregistrer", exact: true })).toHaveCount(0);
@@ -218,6 +223,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await expect(starts).toContainText("Choisissez une autre valeur : rien ne changerait.");
   await starts.getByLabel("à", { exact: true }).selectOption("Client");
   await button(page, "Créer le workflow").click();
+  await listed(page);
   await expect(steps(page)).toContainText("Départ : Statut passe de Prospect à Client");
   // The same between two steps.
   await page.getByRole("button", { name: "Ajouter une étape" }).click();
@@ -234,6 +240,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await says(page, "Modifications enregistrées.");
   await expect(steps(page)).toContainText("Effectif devient 60");
   await page.reload();
+  await listed(page);
   await expect(steps(page)).toContainText("Effectif devient 60", SLOW);
   await shot(page, "workflow-passage-etape");
   // The production receives it with its module, and only shows it.
@@ -245,6 +252,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await expect(put).toHaveCount(0, { timeout: 60_000 });
   await page.goto(`${HOME}/${production.slug}/objets/workflows?module=sales`);
   await page.getByRole("row", { name: /^Installation/ }).getByRole("link").click(SLOW);
+  await listed(page);
   await expect(steps(page)).toContainText("Terminé", SLOW);
   await expect(page.getByRole("button", { name: "Enregistrer", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Ajouter une étape" })).toHaveCount(0);

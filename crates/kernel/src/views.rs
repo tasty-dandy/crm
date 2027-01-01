@@ -28,6 +28,11 @@ pub struct Column {
     pub many: bool,
     /// Key of the property that it is, when the tenant added it.
     pub property: Option<String>,
+    /// The id of this property, there or inside a group.
+    pub added: Option<Uuid>,
+    /// The fields of the program that it tells: the full name of their table, and their key.
+    /// Those of a record or of a person that it names are not among them.
+    pub about: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -66,7 +71,16 @@ impl Column {
             kind,
             many: false,
             property: None,
+            added: None,
+            about: Vec::new(),
         }
+    }
+
+    /// Says which fields of the program it tells.
+    pub fn about(mut self, table: &str, keys: &[&str]) -> Self {
+        let fields = keys.iter().map(|key| (table.to_owned(), (*key).to_owned()));
+        self.about.extend(fields);
+        self
     }
 
     pub fn many(mut self) -> Self {
@@ -108,6 +122,10 @@ pub struct Asked {
     /// By the key of the filter.
     pub filters: BTreeMap<String, String>,
     pub archived: bool,
+    /// Only those with a value that does not respect what this property asks.
+    pub off_rule: Option<Uuid>,
+    /// Key of a guard that they meet, for the person who asks.
+    pub guard: Option<String>,
     /// One of the sorts, the usual one otherwise.
     pub sort: Option<String>,
     pub page: Page,
@@ -327,7 +345,7 @@ impl RecordType {
             (FieldKind::Country, ..) => Kind::Country,
             _ => Kind::Text,
         };
-        Some(Column::new(key, names, kind))
+        Some(Column::new(key, names, kind).about(table, &[key]))
     }
 }
 

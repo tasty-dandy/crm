@@ -6,6 +6,7 @@ import type { FollowedButton } from "../../api/types/FollowedButton.ts";
 import type { FollowedStep } from "../../api/types/FollowedStep.ts";
 import type { FollowedWorkflow } from "../../api/types/FollowedWorkflow.ts";
 import type { ForcedWay } from "../../api/types/ForcedWay.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import { ApiError } from "../../api/error.ts";
 import { useBlockTitle } from "../../core/block.ts";
@@ -31,6 +32,7 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { RecordRuns } from "./automations/RecordRuns.tsx";
+import { toldAction } from "./actions.ts";
 import { Awaited } from "./Awaited.tsx";
 import { Calls } from "./Calls.tsx";
 import { ForceDialog, type Forced, forceName } from "./Forcing.tsx";
@@ -121,11 +123,11 @@ export function RecordWorkflows(props: Props) {
           key={failure.id}
           kind={kind}
           failure={failure}
-          canRetry={!frozen && !locked}
+          frozen={frozen || paused}
           idle={typing !== null || waiting}
         />
       ))}
-      <Calls kind={kind} calls={calls} canRetry={!frozen && !locked} />
+      <Calls kind={kind} calls={calls} frozen={frozen || paused} />
       {workflows.map((workflow) => (
         <Followed
           key={workflow.id}
@@ -159,40 +161,47 @@ function Leaving({ typing, form }: { typing: boolean; form: RefObject<HTMLFormEl
 function Failed({
   kind,
   failure,
-  canRetry,
+  frozen,
   idle,
 }: {
   kind: RecordKind<string>;
   failure: WorkflowFailure;
-  canRetry: boolean;
+  /** Nothing can be done for now. */
+  frozen: boolean;
   idle: boolean;
 }) {
   const texts = t.workflows;
   const title = useId();
   const retry = useRetry(kind);
-  const { by } = failure;
+  const { by, id, retry: action } = failure;
   const why =
     by.kind === "event"
       ? texts.eventOf(named(by.object), named(by.labels))
       : by.kind === "records"
         ? texts.told.records(named(by.object))
-        : by.kind === "button" && named(by.labels);
+        : by.kind === "expired"
+          ? texts.expiration.told(by.after.amount ?? 0, by.after.unit)
+          : by.kind === "timed"
+            ? texts.timed.told(by.after.amount ?? 0, by.after.unit, null)
+            : by.kind === "button" && named(by.labels);
   return (
     <section className="card stack tight" aria-labelledby={title}>
       <h2 id={title}>
-        {failure.instance_id
-          ? texts.notAdvanced(named(failure.labels))
-          : texts.notStarted(named(failure.labels))}
+        {by.kind === "timed"
+          ? texts.timed.failed(named(failure.labels), toldAction(by.action))
+          : failure.instance_id
+            ? texts.notAdvanced(named(failure.labels))
+            : texts.notStarted(named(failure.labels))}
       </h2>
       <p className="error">
         {textOf(failure.reason as unknown as Reason) ?? t.failures.invalid}
       </p>
       <p className="muted">{texts.failedAt(why || "", moment(failure.failed_at))}</p>
-      {canRetry && (
+      {action && !frozen && (
         <>
           <p>{texts.correctThenRetry}</p>
           <div>
-            <Button writes idle={idle} busy={retry.isPending} onClick={() => retry.mutate(failure.id)}>
+            <Button writes idle={idle} busy={retry.isPending} onClick={() => retry.mutate({ retry: action, id })}>
               {t.common.retry}
             </Button>
           </div>
@@ -239,8 +248,8 @@ function Followed({
   /** A step that is over, to see its fields. */
   const [past, setPast] = useState<string | null>(null);
   const [forced, setForced] = useState<Forced | null>(null);
-  const [moved, setMoved] = useState<FollowedWorkflow | null>(null);
-  const { steps, former, moves_to } = workflow;
+  const [moved, setMoved] = useState<{ workflow: FollowedWorkflow; action: ScreenAction } | null>(null);
+  const { steps, former, change_version: move } = workflow;
   const current = steps.find(({ key }) => key === workflow.step);
   const isPast = (step: FollowedStep) => step.left_at !== null && step !== current;
   const seen = [...steps, ...former].find((step) => isPast(step) && pastOf(step) === past);
@@ -296,11 +305,18 @@ function Followed({
           ? texts.endedAt(moment(workflow.ended_at))
           : texts.since(moment(workflow.entered_at))}
       </p>
-      {moves_to !== null && canPress && (
+      {workflow.planned.length > 0 ? (
+        <Planned workflow={workflow} />
+      ) : (
+        workflow.expires && (
+          <p>{texts.expiration.on(moment(workflow.expires.at), named(workflow.expires.to))}</p>
+        )
+      )}
+      {move && canPress && (
         <div className="row">
           <span className="muted">{texts.versions.number(workflow.version)}</span>
-          <Button writes idle={waiting || form?.typing} onClick={() => setMoved(workflow)}>
-            {texts.move.open(moves_to)}
+          <Button writes idle={waiting || form?.typing} onClick={() => setMoved({ workflow, action: move })}>
+            {named(move.names)}
           </Button>
         </div>
       )}
@@ -337,13 +353,37 @@ function Followed({
       )}
       {/* Whatever happens to the record meanwhile, they tell it. */}
       {forced && <ForceDialog kind={kind} forced={forced} onClose={() => setForced(null)} />}
-      {moved && <MoveDialog kind={kind} workflow={moved} onClose={() => setMoved(null)} />}
+      {moved && <MoveDialog kind={kind} {...moved} onClose={() => setMoved(null)} />}
       <output className="muted">{waiting && texts.waiting}</output>
     </section>
   );
 }
 
 /** Two versions can have a step with the same key. */
+/** What its step is still to do by itself, in order. It expires last. */
+function Planned({ workflow: { planned, expires } }: { workflow: FollowedWorkflow }) {
+  const texts = t.workflows.timed;
+  const title = useId();
+  return (
+    <div className="stack tight">
+      <h3 id={title}>{texts.coming}</h3>
+      <ul className="workflow-planned" aria-labelledby={title}>
+        {planned.map(({ at, action, guard }, rank) => (
+          <li key={rank}>
+            <strong>{moment(at)}</strong> · {toldAction(action)}
+            {guard && <span className="muted"> · {texts.onlyIf(named(guard))}</span>}
+          </li>
+        ))}
+        {expires && (
+          <li>
+            <strong>{moment(expires.at)}</strong> · {texts.expires(named(expires.to))}
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
 const pastOf = ({ key, version }: FollowedStep) => `${version ?? ""} ${key}`;
 
 function PastPill({
@@ -450,9 +490,9 @@ function Buttons({
   const { id, step, entered_at, buttons, forced } = workflow;
   if (buttons.length === 0 && forced.length === 0 && !press.error) return null;
   // Its guards are looked at now, not when the page was shown.
-  const go = ({ transition }: FollowedButton) =>
+  const go = ({ action, transition }: FollowedButton) =>
     press.mutate(
-      { id, step, entered_at, transition },
+      { action, id, input: { step, entered_at, transition } },
       { onError: (error) => isUnmet(error) && setSure(null) },
     );
   const leads = [...new Set(forced.map(({ lead }) => lead))];
@@ -468,7 +508,7 @@ function Buttons({
             busy={press.isPending}
             onClick={() => (button.confirm ? setSure(button) : go(button))}
           >
-            {named(button.labels)}
+            {named(button.action.names)}
           </Button>
         ))}
         {leads.map((lead) => {

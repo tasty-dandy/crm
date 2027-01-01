@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crm_kernel::{Error, Result};
 use serde_json::json;
+use urban_workflow::constants::{CANCEL_REMINDER_ACTION, EXPIRED_EVENT};
 use urban_workflow::dsl::surface::{
     Event, Function, Handler, Initializer, Parameter, State, StateAction, Surface, Transition,
 };
@@ -25,6 +26,8 @@ pub enum Trigger<'a> {
     Button(usize),
     /// Nobody did anything: its records are ready.
     Records,
+    /// Nor here: it stayed too long at its step.
+    Expired,
 }
 
 /// Name of the script. The records follow versions, not names.
@@ -67,6 +70,8 @@ pub struct Move {
 fn action((moment, rank): (Moment, usize)) -> String {
     match moment {
         Moment::Enter => format!("enter_{rank}"),
+        // The engine knows nothing of them: no passage does them.
+        Moment::During => format!("during_{rank}"),
         Moment::Exit => format!("exit_{rank}"),
     }
 }
@@ -122,6 +127,19 @@ fn script(definition: &Definition) -> String {
             if !events.contains(&name) {
                 events.push(name);
             }
+        }
+        // The engine asks for a reminder on entering, and takes it back on leaving: the
+        // agenda of the CRM has its own, that also knows days of the calendar. See
+        // [`crate::timing`].
+        if let Some(one) = &step.expiration {
+            handlers.push(Handler {
+                expire_after: "1 MINUTE".to_owned(),
+                transitions: vec![Transition {
+                    switch: state(&one.to),
+                    ..Transition::default()
+                }],
+                ..Handler::default()
+            });
         }
         let mut actions = Vec::new();
         for (moment, trigger) in [(Moment::Enter, "ENTER"), (Moment::Exit, "EXIT")] {
@@ -205,18 +223,25 @@ pub fn evaluate(
         .rules(rules)
         .load(script)
         .map_err(failed)?;
-    let known = at.map(|state| {
+    let known = at.as_deref().map(|state| {
         let mut known = Workflow::new(NAME, 1, NAME);
-        known.events.push(entered(&state));
+        known.events.push(entered(state));
         known
     });
     let config = WorkflowsConfig::new().with(config).map_err(failed)?;
-    let told = json!({ "Name": name, "ExternalId": NAME, told.0: told.1 });
+    // What expires only does at the state where it was asked for.
+    let told = json!({ "Name": name, "ExternalId": NAME, "CurrentState": at, told.0: told.1 });
     let contexts = Engine::new(config, One(known)).evaluate(told);
     Ok(contexts.map_err(failed)?.pop())
 }
 
-fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> Result<Move> {
+/// `None` if it stays where it is. It can also leave its step for the same one.
+fn run(
+    definition: &Definition,
+    at: Option<&str>,
+    name: &str,
+    met: &[usize],
+) -> Result<Option<Move>> {
     let rules = RuleRegistry::new()
         .with(MET, [RULE], |context, asked| {
             let met = context.incoming_event.extended_datas.get(MET);
@@ -229,7 +254,10 @@ fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> 
     let context = evaluate(&script(definition), rules, at.map(state), name, told)?;
     let context = context.as_ref();
     let now = context.and_then(|context| context.workflow.current_state().strip_prefix("s_"));
+    // The engine notes each step that it enters.
+    let entered = context.and_then(|context| context.workflow.states.last());
     let done = context.into_iter().flat_map(|context| &context.actions);
+    let done = done.filter(|done| ![EXPIRED_EVENT, CANCEL_REMINDER_ACTION].contains(&&*done.name));
     let done = done.map(|done| {
         let known = done.name.split_once('_').and_then(|(moment, rank)| {
             let moment = match moment {
@@ -241,10 +269,11 @@ fn run(definition: &Definition, at: Option<&str>, name: &str, met: &[usize]) -> 
         });
         known.ok_or_else(|| Error::Internal(format!("workflow engine: action {}", done.name)))
     });
-    Ok(Move {
-        to: now.or(at).unwrap_or_default().to_owned(),
-        actions: done.collect::<Result<_>>()?,
-    })
+    let actions = done.collect::<Result<_>>()?;
+    Ok(entered.zip(now).map(|(_, now)| Move {
+        to: now.to_owned(),
+        actions,
+    }))
 }
 
 /// How it came to the step where it is: the engine asks nothing more of the past.
@@ -265,7 +294,8 @@ fn entered(state: &str) -> urban_workflow::Event {
 
 /// The step where a record starts.
 pub fn start(definition: &Definition) -> Result<Move> {
-    run(definition, None, START, &[])
+    let first = run(definition, None, START, &[])?;
+    first.ok_or_else(|| Error::Internal("workflow engine: no first step".to_owned()))
 }
 
 /// The step where a record at `step` goes, if it goes anywhere. `met`: the ranks of
@@ -283,12 +313,12 @@ pub fn advance(
             lead.map(|lead| button(step, lead))
         }
         Trigger::Records => Some(records(step)),
+        Trigger::Expired => Some(EXPIRED_EVENT.to_owned()),
     };
     let Some(name) = name else {
         return Ok(None);
     };
-    let now = run(definition, Some(step), &name, met)?;
-    Ok((now.to != step).then_some(now))
+    run(definition, Some(step), &name, met)
 }
 
 /// The same by one of the transitions of this step, by its rank, whatever it expects.
@@ -429,6 +459,53 @@ mod tests {
         // An event does not have it go on.
         let updated = Trigger::Event("account.updated");
         assert_eq!(go("on", updated, &[first]), None);
+    }
+
+    #[test]
+    fn a_step_that_expires_leads_elsewhere_with_its_actions() {
+        let mut definition = serde_json::to_value(definition()).unwrap();
+        let action = |key| json!([{ "key": key, "service": "crm:fill_field" }]);
+        definition["steps"][1]["exit_actions"] = action("a");
+        definition["steps"][1]["expiration"] =
+            json!({ "after": { "amount": 15, "unit": "day" }, "to": "end_2" });
+        definition["steps"][2]["actions"] = action("b");
+        let definition: Definition = serde_json::from_value(definition).unwrap();
+        let moved = advance(&definition, "on", Trigger::Expired, &[]);
+        let moved = moved.unwrap().unwrap();
+        assert_eq!(moved.to, "end_2");
+        assert_eq!(moved.actions, [(Moment::Exit, 0), (Moment::Enter, 0)]);
+        // What the engine notes for itself on entering and on leaving is no action.
+        let entered = advance(&definition, "state", Trigger::Button(0), &[]);
+        assert_eq!(entered.unwrap().unwrap().actions, []);
+        let left = advance(&definition, "on", Trigger::Event("m_x:deal.created"), &[]);
+        let done = [(Moment::Exit, 0), (Moment::Enter, 0)];
+        assert_eq!(left.unwrap().unwrap().actions, done);
+        assert_eq!(force(&definition, "on", 0).unwrap().unwrap().to, "end_2");
+        let never = advance(&definition, "state", Trigger::Expired, &[]);
+        assert_eq!(never.unwrap(), None);
+    }
+
+    #[test]
+    fn a_record_can_leave_a_step_for_the_same_one() {
+        let mut definition = serde_json::to_value(definition()).unwrap();
+        let action = |key| json!([{ "key": key, "service": "crm:fill_field" }]);
+        definition["steps"][1]["actions"] = action("a");
+        definition["steps"][1]["exit_actions"] = action("b");
+        for rank in [0, 2] {
+            definition["steps"][1]["transitions"][rank]["to"] = json!("on");
+        }
+        let definition: Definition = serde_json::from_value(definition).unwrap();
+        let again = Some(Move {
+            to: "on".to_owned(),
+            actions: vec![(Moment::Exit, 0), (Moment::Enter, 0)],
+        });
+        let made = Trigger::Event("m_x:deal.created");
+        assert_eq!(advance(&definition, "on", made, &[]).unwrap(), again);
+        let updated = Trigger::Event("account.updated");
+        assert_eq!(advance(&definition, "on", updated, &[0]).unwrap(), again);
+        assert_eq!(force(&definition, "on", 0).unwrap(), again);
+        // Nothing is met: it stays, and nothing is done.
+        assert_eq!(advance(&definition, "on", updated, &[]).unwrap(), None);
     }
 
     #[test]

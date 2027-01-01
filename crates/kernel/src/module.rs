@@ -11,6 +11,8 @@ use uuid::Uuid;
 use crate::auth::{self, Calls, Oidc};
 use crate::conditions::{Asked, Condition};
 use crate::db::Content;
+use crate::deeds::{Asks, Deed, Done, Place};
+use crate::duplicates::Duplicates;
 use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
@@ -132,6 +134,83 @@ pub trait Module: Send + Sync {
         values: &'a Values,
     ) -> BoxFuture<'a, crate::Result<Option<Uuid>>> {
         let _ = (tx, object, id, values);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Archives a record of this type, or restores it: see [`records::set_archived`]. Gives
+    /// whether it is of this module.
+    fn archive_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+        archived: bool,
+    ) -> BoxFuture<'a, crate::Result<bool>> {
+        let _ = (tx, object, id, archived);
+        Box::pin(async { Ok(false) })
+    }
+
+    /// Whether nothing can be done any more with this record of its own.
+    fn is_closed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, crate::Result<bool>> {
+        let _ = (tx, object, id);
+        Box::pin(async { Ok(false) })
+    }
+
+    /// What can be done there that only this module knows, in the order shown: see
+    /// [`crate::deeds`].
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, crate::Result<Vec<Deed>>> {
+        let _ = (tx, place);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// What one of its deeds needs. `None` for those of the others.
+    fn deed_asks<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, crate::Result<Option<Asks>>> {
+        let _ = (tx, place, key, given);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Does one of its deeds. `None` for those of the others.
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, crate::Result<Option<Done>>> {
+        let _ = (tx, place, key, values);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Keeps the others from changing what it has on a record, until the end of the
+    /// transaction.
+    fn hold<'a>(&'a self, tx: &'a mut TenantTx, id: Uuid) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, id);
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Why one of its deeds is not there any more. `None` if it says nothing of it.
+    fn deed_gone<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Option<crate::Error>>> {
+        let _ = (tx, place, key);
         Box::pin(async { Ok(None) })
     }
 
@@ -426,6 +505,18 @@ pub trait Module: Send + Sync {
         Vec::new()
     }
 
+    /// The records of the tenant that are the same one twice for what such a change asks,
+    /// by the id of the setting that asks it. It is refused until someone corrects them.
+    fn duplicates<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<(Uuid, Duplicates)>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Refuses such a change as long as records need what goes away: nothing can be
     /// chosen for them, unlike with [`Module::removals`].
     fn check_held<'a>(
@@ -573,6 +664,21 @@ pub trait Module: Send + Sync {
         done: &'a Anonymised,
     ) -> BoxFuture<'a, crate::Result<()>> {
         let _ = (tx, done);
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Anonymises the people whom nobody heard of for as long as the company keeps them,
+    /// once they were told long enough before. Asked from time to time in each production,
+    /// never in a copy: see [`crate::retention`].
+    fn retire<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (db, ctx);
+        Box::pin(async { Ok(()) })
+    }
+
+    /// A backup is being put back: what happened since is lost, and so is what this module
+    /// told people about what was to come.
+    fn brought_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = tx;
         Box::pin(async { Ok(()) })
     }
 

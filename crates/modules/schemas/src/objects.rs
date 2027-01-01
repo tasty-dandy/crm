@@ -12,7 +12,8 @@ use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
 use crate::modules::MODULES;
 use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
-use crate::{business, linked, reference};
+use crate::personal::{self, PERSONAL};
+use crate::{business, duplicates, linked, reference};
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -44,16 +45,18 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 10] = [
+pub static OBJECTS: [ObjectType; 12] = [
     MODULE,
     OBJECT,
     LINKED,
+    DUPLICATE_RULE,
     REFERENCE,
     BUSINESS_EVENT,
     SCHEMA,
     LIST,
     VALUE,
     NORM,
+    PERSONAL_FIELD,
     LAYOUT,
 ];
 
@@ -236,6 +239,55 @@ const LINKED: ObjectType = ObjectType {
     events: LINKED_EVENTS,
 };
 
+crm_kernel::declare_events! { DUPLICATE_RULE_EVENTS:
+    RULE_CREATED = "duplicate_rule.created", CREATED;
+    RULE_UPDATED = "duplicate_rule.updated", UPDATED;
+    RULE_DELETED = "duplicate_rule.deleted", DELETED;
+}
+
+/// What makes a record the duplicate of another one.
+const DUPLICATE_RULE: ObjectType = ObjectType {
+    name: duplicates::RULE,
+    names: Names::new(
+        "Règle de dédoublonnage",
+        "Duplicate rule",
+        "Regla de duplicados",
+        "Dublettenregel",
+        "Regola sui duplicati",
+    ),
+    table: duplicates::RULES,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "target",
+            names: Names::new("Table", "Table", "Tabla", "Tabelle", "Tabella"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "fields",
+            names: duplicates::FIELDS_TOGETHER,
+        },
+        Column {
+            key: "loose",
+            names: duplicates::LOOSE,
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: DUPLICATE_RULE_EVENTS,
+};
+
 /// A record that a module of the tenant brings with it.
 const REFERENCE: ObjectType = ObjectType {
     name: "reference_record",
@@ -372,6 +424,36 @@ const NORM: ObjectType = ObjectType {
     events: NORM_EVENTS,
 };
 
+crm_kernel::declare_events! { PERSONAL_EVENTS:
+    PERSONAL_MARKED = "personal_field.marked", Names::new("Marqué comme donnée personnelle", "Marked as personal data", "Marcado como dato personal", "Als personenbezogen gekennzeichnet", "Contrassegnato come dato personale");
+    PERSONAL_UNMARKED = "personal_field.unmarked", Names::new("N'est plus une donnée personnelle", "No longer personal data", "Ya no es un dato personal", "Nicht mehr personenbezogen", "Non è più un dato personale");
+}
+
+/// A field supplied by the CRM that the tenant says to be personal.
+const PERSONAL_FIELD: ObjectType = ObjectType {
+    name: "personal_field",
+    names: personal::NAMES,
+    table: PERSONAL,
+    list: None,
+    id: "id",
+    title: &["key"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "table_name",
+            names: Names::new("Table", "Table", "Tabla", "Tabelle", "Tabella"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Champ", "Field", "Campo", "Feld", "Campo"),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: PERSONAL_EVENTS,
+};
+
 const LIST: ObjectType = ObjectType {
     name: "list",
     names: Names::new(
@@ -502,13 +584,7 @@ const SCHEMA: ObjectType = ObjectType {
             },
             Column {
                 key: "personal",
-                names: Names::new(
-                    "Donnée personnelle",
-                    "Personal data",
-                    "Dato personal",
-                    "Personenbezogene Daten",
-                    "Dato personale",
-                ),
+                names: personal::NAMES,
             },
             Column {
                 key: "multiple",

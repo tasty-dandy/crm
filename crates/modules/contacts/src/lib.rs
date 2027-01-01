@@ -5,10 +5,12 @@
 //! who may see accounts.
 
 mod anonymising;
+mod deeds;
 mod model;
 mod objects;
 mod reach;
 mod reason;
+mod retention;
 mod routes;
 mod store;
 mod structure;
@@ -16,6 +18,7 @@ mod views;
 
 use axum::Router;
 use crm_kernel::culture::Names;
+use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::events::{BoxFuture, Column, ObjectType};
 use crm_kernel::people::Anonymised;
 use crm_kernel::records::{Relation, Values};
@@ -23,8 +26,8 @@ use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
 use crm_kernel::views::{Asked, Lines, Listing, Page, Part, Sheet};
 use crm_kernel::{
-    Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal, Result,
-    SettingsState, TenantTx,
+    Assignment, Context, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
+    Result, SettingsState, TenantTx,
 };
 use crm_schemas::Table;
 use uuid::Uuid;
@@ -260,6 +263,10 @@ impl Module for Contacts {
                 version: 7,
                 sql: include_str!("../migrations/0007_anonymised.sql"),
             },
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_retention.sql"),
+            },
         ]
     }
 
@@ -294,12 +301,85 @@ impl Module for Contacts {
         })
     }
 
+    /// Someone anonymised stays so.
+    fn is_closed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            Ok(object == "contact" && store::get(tx, id).await?.anonymised_at.is_some())
+        })
+    }
+
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(deeds::at(tx, place))
+    }
+
+    fn deed_asks<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Asks>>> {
+        Box::pin(deeds::asks(tx, place, key, given))
+    }
+
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Done>>> {
+        Box::pin(deeds::act(tx, place, key, values))
+    }
+
+    fn archive_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+        archived: bool,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            if object != "contact" {
+                return Ok(false);
+            }
+            store::set_archived(tx, id, archived).await?;
+            Ok(true)
+        })
+    }
+
     fn anonymise_again<'a>(
         &'a self,
         tx: &'a mut TenantTx,
         done: &'a Anonymised,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(anonymising::again(tx, done))
+    }
+
+    /// Worked out again from the records: see `retention`.
+    fn derived(&self) -> &'static [&'static str] {
+        &[
+            "contacts.activity",
+            "contacts.activity_read",
+            "contacts.announced",
+        ]
+    }
+
+    fn retire<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(retention::retire(db, ctx))
+    }
+
+    fn brought_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
+        Box::pin(retention::brought_back(tx))
     }
 
     fn in_menu(&self) -> &'static [&'static str] {

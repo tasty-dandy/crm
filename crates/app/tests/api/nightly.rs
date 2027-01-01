@@ -133,11 +133,11 @@ fn oidc() -> Oidc {
 
 impl Site {
     async fn start(pool: &PgPool) -> Self {
-        Self::named(pool, "Norélia").await
+        Self::of(pool, "Norélia").await
     }
 
-    /// The name of its company is also that of its database.
-    async fn named(pool: &PgPool, company: &str) -> Self {
+    /// For a company of this name, which its database has too.
+    async fn of(pool: &PgPool, company: &str) -> Self {
         let db = db(pool).await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
@@ -456,9 +456,9 @@ async fn backups_go_to_a_second_place(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
-    // Another test would take the name of a database that is gone.
-    const LOST: &str = "Machine perdue";
-    let site = Site::named(&pool, LOST).await;
+    // No other test may take the name of its database while there is none.
+    const LOST: &str = "Nouvelle machine";
+    let site = Site::of(&pool, LOST).await;
     site.ada.ok("PUT", STORAGE, site.storage()).await;
     site.add_account("Durand").await;
     // Copies are not saved.
@@ -514,8 +514,8 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     let rebuilt = rebuild().await;
     assert_eq!(rebuilt.len(), 2);
     assert_eq!(rebuilt[0].name, LOST);
-    if let Outcome::Failed(error) = &rebuilt[0].outcome {
-        panic!("{error:?}");
+    if let Outcome::Failed(why) = &rebuilt[0].outcome {
+        panic!("{why:?}");
     }
     assert!(matches!(rebuilt[0].outcome, Outcome::Restored(_)));
     assert!(matches!(rebuilt[1].outcome, Outcome::CopyLost));

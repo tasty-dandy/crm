@@ -58,7 +58,7 @@ test("a link is told by the name of its record, never by its id", () => {
     id: "f", schema_id: "s", key: "account", labels: { fr: "Compte" }, type: "link",
     multiple: false, required: false, list: null, nested_schema_id: null, target: "accounts",
     format: null,
-    personal: null, norm: null, minimum: null, maximum: null, guard: null, search_guard: null, position: 0, archived_at: null,
+    personal: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null, position: 0, archived_at: null,
     column_name: "x_account",
   } satisfies Field;
   const names = linkNames(async () => []);

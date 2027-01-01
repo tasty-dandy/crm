@@ -59,6 +59,8 @@ pub struct RecordType {
     /// The permission to add some and change them, that of the module whose name ends
     /// in `.write`. `None` if nothing tells it.
     pub write: Option<Permission>,
+    /// The same to archive them and to restore them, whose name ends in `.archive`.
+    pub archive: Option<Permission>,
     /// The columns of its table, and of those linked to it, that hold the key of
     /// a value of a list: the table, the column and the list.
     pub lists: Vec<(&'static str, &'static str, &'static str)>,
@@ -81,14 +83,18 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
     };
     for module in modules {
         let shown = module.structure().map_or(&[][..], |told| told.tables);
-        let mut permissions = module.permissions().iter().copied();
-        let write = permissions.find(|permission| permission.name().ends_with(".write"));
+        let permission = |end: &str| {
+            let mut permissions = module.permissions().iter().copied();
+            permissions.find(|permission| permission.name().ends_with(end))
+        };
+        let (write, archive) = (permission(".write"), permission(".archive"));
         for object in module.objects().iter().filter(|o| o.list.is_none()) {
             if let Some(table) = shown.iter().find(|table| table.object == object.name) {
                 records.push(RecordType {
                     object,
                     table,
                     write,
+                    archive,
                     lists: (object.parts.iter())
                         .map(|part| (part.table, part.links))
                         .chain([(object.table, object.links)])
@@ -163,6 +169,22 @@ pub async fn change(
 ) -> crate::Result<()> {
     write(tx, object, Some(id), values).await?;
     Ok(())
+}
+
+/// Archives a record of any type, or restores it. Does nothing if it is already so.
+pub async fn set_archived(
+    tx: &mut TenantTx,
+    object: &str,
+    id: Uuid,
+    archived: bool,
+) -> crate::Result<()> {
+    let settings = tx.settings();
+    for module in settings.modules() {
+        if module.archive_record(tx, object, id, archived).await? {
+            return Ok(());
+        }
+    }
+    Err(Error::Internal(format!("no module archives {object}")))
 }
 
 async fn write(

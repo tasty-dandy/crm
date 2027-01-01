@@ -1118,3 +1118,44 @@ async fn a_version_still_followed_keeps_the_field_it_watches(pool: PgPool) {
     let answer = recette.send("DELETE", &path, Value::Null).await;
     assert_eq!(why(&answer), refusal(409, "-", "setting_used"));
 }
+
+#[sqlx::test(migrations = false)]
+async fn moving_a_step_makes_no_version(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let made = recette.ok("POST", SALES, installation()).await;
+    // Made before anyone could move one: the screen places them all.
+    assert_eq!(made["places"], json!({}));
+    let mut moved = update(1, &made);
+    moved["places"] = json!({ "running": { "x": 420, "y": 160 }, "gone": { "x": 1, "y": 1 } });
+    let saved = recette.ok("PUT", INSTALLATION, moved.clone()).await;
+    assert_eq!(saved["version"], 1);
+    let places = json!({ "running": { "x": 420, "y": 160 } });
+    assert_eq!(saved["places"], places);
+    // Whoever knows nothing of the drawing leaves it as it is.
+    let mut renamed = update(1, &made);
+    renamed["labels"]["fr"] = json!("Mise en service");
+    let saved = recette.ok("PUT", INSTALLATION, renamed).await;
+    assert_eq!((&saved["version"], &saved["places"]), (&json!(2), &places));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_button_can_lead_to_its_own_step(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let mut input = installation();
+    let ways = input["definition"]["steps"][0]["transitions"].as_array_mut();
+    ways.unwrap().push(button("Relancer", "ready"));
+    recette.ok("POST", SALES, input).await;
+    close(&recette).await;
+    let acme = account(&recette, "ACME", "customer", 10).await;
+    settle(&db).await;
+    let before = followed(&recette, "account", &acme).await["workflows"][0].clone();
+    assert_eq!(press(&recette, &before, 1).await, done());
+    let after = followed(&recette, "account", &acme).await["workflows"][0].clone();
+    assert_eq!(after["step"], "ready");
+    assert_ne!(after["entered_at"], before["entered_at"]);
+    // It goes on from there as before.
+    assert_eq!(press(&recette, &after, 0).await, done());
+    assert_eq!(steps(&recette, &acme).await, at("running", 1));
+}

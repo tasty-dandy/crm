@@ -1,0 +1,84 @@
+//! What can be given: to a service, or to an action on a record. It is told the same way
+//! whatever asks for it, so that whoever fills it in only has to know this.
+
+use serde::Serialize;
+use ts_rs::TS;
+
+use crate::culture::Labels;
+
+/// What a field takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceFieldType")]
+pub enum Kind {
+    Text,
+    Number,
+    Boolean,
+    /// `YYYY-MM-DD`
+    Date,
+    /// Among its `choices`.
+    Choice,
+    Country,
+    /// The key of a value of its `list`.
+    List,
+    /// The id of a record of its `object`.
+    Record,
+    /// The id of someone of the company.
+    Member,
+    /// Its own `fields`.
+    Group,
+    /// What is set on a page of the CRM, as its API has it.
+    Any,
+}
+
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export, rename = "ServiceChoice")]
+pub struct Choice {
+    pub key: String,
+    pub labels: Labels,
+}
+
+/// Something to give.
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export, rename = "ServiceField")]
+pub struct Field {
+    /// `name`, or `extended.priority` for a property.
+    pub key: String,
+    pub labels: Labels,
+    #[serde(rename = "type")]
+    pub kind: Kind,
+    /// The value is a list.
+    pub multiple: bool,
+    pub required: bool,
+    /// Key of the norm that a text respects.
+    pub norm: Option<String>,
+    pub list: Option<String>,
+    pub choices: Vec<Choice>,
+    /// Type of the record.
+    pub object: Option<String>,
+    pub fields: Vec<Field>,
+}
+
+impl Field {
+    pub fn new(key: impl Into<String>, labels: impl Into<Labels>, kind: Kind) -> Self {
+        Self {
+            key: key.into(),
+            labels: labels.into(),
+            kind,
+            multiple: false,
+            required: false,
+            norm: None,
+            list: None,
+            choices: Vec::new(),
+            object: None,
+            fields: Vec::new(),
+        }
+    }
+
+    pub fn required(self) -> Self {
+        Self {
+            required: true,
+            ..self
+        }
+    }
+}

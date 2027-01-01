@@ -18,6 +18,15 @@ const records: Texts["records"] = {
 
   sort: "Sortieren",
   clearFilters: "Filter löschen",
+  export: {
+    title: (name) => `„${name}“ exportieren`,
+    personal: (count) =>
+      `${plural(count, "Spalte ist mit „DSGVO“ gekennzeichnet", "Spalten sind mit „DSGVO“ gekennzeichnet")}. Nach dem Export gelten Ihre Berechtigungen für die Datei nicht mehr.`,
+    keep: (name) => `„${name}“ behalten`,
+    download: "Herunterladen",
+    making: "Wird vorbereitet…",
+    tooManyHelp: "Fügen Sie einen Filter hinzu, oder bitten Sie um einen API-Schlüssel, um die Daten zu lesen.",
+  },
   pages: "Seiten",
   page: (page, pages) => `Seite ${page} von ${pages}`,
   previous: "Zurück",

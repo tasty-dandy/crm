@@ -57,6 +57,7 @@ const OBJECT: ObjectType = ObjectType {
 const TABLE: ObjectTable = ObjectTable {
     object: "site",
     names: NAMES,
+    adds: None,
     read: READ,
     fields: &[],
     values: None,

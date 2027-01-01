@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::Labels;
+use crm_kernel::deeds;
 use crm_kernel::screens::ScreenType;
 use crm_kernel::views as kernel;
 use crm_kernel::{Context, Error, Permission, Result, TenantTx};
@@ -16,13 +17,13 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::button::Press;
+use crate::button::{Button, Press};
 use crate::component::Component;
 use crate::model::{
     Arrangement, Block, Item, PageLink, Placed, RecordList, Section, Size, Tab, Widget,
     WidgetDraft, Width,
 };
-use crate::{button, check, data, layout, offer, pages, store};
+use crate::{button, check, data, does, layout, offer, pages, store};
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "ScreenPage")]
@@ -91,7 +92,7 @@ pub struct WidgetView {
     /// A click opens a record.
     opens: bool,
     /// A button makes one more, for whoever may do so.
-    adds: Option<AddsView>,
+    pub adds: Option<AddsView>,
     size: Size,
     /// The tab that each step opens, among those shown.
     tabs: BTreeMap<String, String>,
@@ -100,10 +101,10 @@ pub struct WidgetView {
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "WidgetAddsView")]
 pub struct AddsView {
-    labels: Labels,
+    pub labels: Labels,
     /// Key of its property that links it to the record of the screen. None if the
     /// screen has no record.
-    field: Option<String>,
+    pub field: Option<String>,
 }
 
 /// What the person needs to open a screen.
@@ -506,6 +507,17 @@ async fn placed_at(tx: &mut TenantTx, screen: &ScreenType, key: &str) -> Result<
     Ok((placed, widget))
 }
 
+pub async fn widget_at(tx: &mut TenantTx, screen: &ScreenType, key: &str) -> Result<Widget> {
+    Ok(placed_at(tx, screen, key).await?.1)
+}
+
+/// The button that is placed there.
+pub async fn button_at(tx: &mut TenantTx, screen: &ScreenType, key: &str) -> Result<Button> {
+    let (_, widget) = placed_at(tx, screen, key).await?;
+    let button = widget.definition.0.button;
+    button.ok_or(Error::NotFound)
+}
+
 /// Someone presses a button of a screen, on the page of this record. Refused wherever the
 /// page does not show it to them.
 pub async fn press(
@@ -634,7 +646,12 @@ async fn read(
             _ => None,
         };
         let button = match from {
-            Some(id) => Some(button::view(tx, catalogue, (&widget.object, id), button).await?),
+            Some(id) => {
+                let pause = deeds::pause(tx).await?;
+                let action = does::press(&placed.key, &widget.labels, pause.as_ref());
+                let button = (button, action);
+                Some(button::view(tx, catalogue, (&widget.object, id), button).await?)
+            }
             None => None,
         };
         return Ok(data::Data::Button { button });

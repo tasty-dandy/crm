@@ -266,7 +266,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let kept = files(&git, "norelia", "v1").await;
     let paths: Vec<_> = kept.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
-        paths[..21],
+        paths[..23],
         [
             "crm.json",
             "settings/guards.guards.json",
@@ -276,10 +276,12 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/kernel.teams.json",
             "settings/presets.presets.json",
             "settings/presets.profile_presets.json",
+            "settings/schemas.duplicate_rules.json",
             "settings/schemas.fields.json",
             "settings/schemas.list_values.json",
             "settings/schemas.lists.json",
             "settings/schemas.norms.json",
+            "settings/schemas.personal_fields.json",
             "settings/schemas.schemas.json",
             "settings/services.categories.json",
             "settings/webhooks.contracts.json",
@@ -291,7 +293,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/widgets.widgets.json",
         ]
     );
-    assert_eq!(paths.len(), 22);
+    assert_eq!(paths.len(), 24);
     let all = kept
         .iter()
         .map(|(_, text)| text.as_str())

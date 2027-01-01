@@ -1,13 +1,13 @@
-import type { AutomationComingUnit } from "../../api/types/AutomationComingUnit.ts";
+import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import type { Texts } from "../index.ts";
 import { plural } from "../words.ts";
 
-const units: Record<AutomationComingUnit, [string, string]> = {
+const units: Record<WorkflowDelayUnit, [string, string]> = {
   minute: ["minuto", "minuti"],
   hour: ["ora", "ore"],
   day: ["giorno", "giorni"],
 };
-const time = (amount: number, unit: AutomationComingUnit) => plural(amount, ...units[unit]);
+export const time = (amount: number, unit: WorkflowDelayUnit) => plural(amount, ...units[unit]);
 
 const coming: Texts["coming"] = {
   tab: "In arrivo",
@@ -35,10 +35,23 @@ const coming: Texts["coming"] = {
   guard: (name) => `«${name}», verificato al momento della partenza`,
   inEvent: (module, event) => `Modulo «${module}», evento «${event}»`,
   inAutomation: (module, automation) => `Modulo «${module}», automatismo «${automation}»`,
+  inWorkflow: (module, workflow) => `Modulo «${module}», workflow «${workflow}»`,
   deleted: (setting) => `${setting}, eliminato nel frattempo`,
   goesOn: (automation) => `Seguito dell'automatismo «${automation}»`,
   anyAutomation: "Seguito di un automatismo",
   service: "Servizio",
+  expiration: {
+    any: "Scadenza di una fase",
+    title: (workflow) => `Scadenza di una fase del workflow «${workflow}»`,
+    source: (step) => `Fase: ${step}`,
+    delay: (amount, unit) => `${time(amount, unit)} dopo l'ingresso nella fase`,
+    because: (amount, unit, step) => `La scheda è da ${time(amount, unit)} nella fase «${step}»`,
+    goesTo: (step) => `Passaggio a «${step}»`,
+  },
+  timed: {
+    any: "Azione programmata di una fase",
+    title: (workflow) => `Azione programmata del workflow «${workflow}»`,
+  },
   waits: {
     started: (amount, unit, service) => `${time(amount, unit)} dopo l'avvio di «${service}»`,
     succeeded: (amount, unit, service) => `${time(amount, unit)} dopo «${service}»`,

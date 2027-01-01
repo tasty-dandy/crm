@@ -247,9 +247,9 @@ pub async fn copy(
     )
     .await?;
     // Rows put there without an event, as by a migration. The history of the
-    // copy starts with them.
+    // copy starts with them. The values made up for it can be the same by chance.
     let session = format!(
-        "-c app.actor=migration -c app.operation_id={}",
+        "-c app.actor=migration -c app.made_up=on -c app.operation_id={}",
         Uuid::now_v7()
     );
     let arguments = [&settings[..], &["restore", "latest"]].concat();

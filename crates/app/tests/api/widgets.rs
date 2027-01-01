@@ -127,7 +127,7 @@ async fn with_screens(pool: &PgPool) -> Client {
     client(&db, &app, "Tenant").await
 }
 
-fn information(key: &str) -> Value {
+pub fn information(key: &str) -> Value {
     json!([{ "type": "information", "key": key }])
 }
 
@@ -135,7 +135,7 @@ fn count() -> Value {
     json!([{ "type": "calculation", "calculation": "count" }])
 }
 
-fn widget(title: &str, component: &str, object: &str, definition: Value) -> Value {
+pub fn widget(title: &str, component: &str, object: &str, definition: Value) -> Value {
     json!({ "labels": { "fr": title }, "component": component, "object": object,
             "definition": definition })
 }
@@ -152,7 +152,7 @@ fn contacts() -> Value {
     )
 }
 
-fn section(key: &str, content: Value) -> Value {
+pub fn section(key: &str, content: Value) -> Value {
     json!({ "key": key, "width": "full", "arrangement": "top", "content": content })
 }
 
@@ -164,7 +164,7 @@ fn tab(key: &str, sections: Value) -> Value {
     json!({ "key": key, "labels": { "fr": key }, "sections": sections })
 }
 
-fn placed(key: &str, path: &[&str]) -> Value {
+pub fn placed(key: &str, path: &[&str]) -> Value {
     json!({ "type": "widget", "key": key, "widget": key, "path": path })
 }
 
@@ -190,13 +190,13 @@ async fn try_save(
     client.send("PUT", &path, layout).await
 }
 
-async fn save(client: &Client, screen: &str, sections: Value) -> Value {
+pub async fn save(client: &Client, screen: &str, sections: Value) -> Value {
     let (status, body) = try_save(client, screen, sections).await;
     assert!(status.is_success(), "{status} {body}");
     body
 }
 
-async fn add(client: &Client, widget: Value) -> Value {
+pub async fn add(client: &Client, widget: Value) -> Value {
     client.ok("POST", WIDGETS, widget).await
 }
 

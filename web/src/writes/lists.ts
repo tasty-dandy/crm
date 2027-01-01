@@ -148,7 +148,7 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 105;
+export const WAITING_COUNT = 79;
 export const WAITING: Calls = {
   "core/Batch.tsx": ["POST BATCH"],
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
@@ -156,24 +156,6 @@ export const WAITING: Calls = {
   "core/Teams.tsx": ["PUT `/teams/${team.id}`", 'POST "/teams"', "DELETE `/teams/${team.id}`"],
   "core/TenantSettings.tsx": ['PUT "/tenant"'],
   "core/TimezoneSettings.tsx": ['PUT "/tenant/timezone"'],
-  "modules/accounts/Addresses.tsx": [
-    "PUT `/accounts/${accountId}/addresses/${address.id}`",
-    "POST `/accounts/${accountId}/addresses`",
-    "DELETE `/accounts/${accountId}/addresses/${address.id}`",
-  ],
-  "modules/accounts/NewAccount.tsx": ['POST "/accounts"'],
-  "modules/buttons/press.ts": ["POST `/widgets/screens/${screen}/press/${widget}${query}`"],
-  "modules/contacts/NewContact.tsx": ['POST "/contacts"'],
-  "modules/contacts/Reach.tsx": [
-    "PUT `${url}/${reach.id}`",
-    "POST url",
-    "DELETE `/contacts/${contactId}/${channel.name}/${reach.id}`",
-  ],
-  "modules/contacts/queries.ts": [
-    "POST path(contactId)",
-    "PUT path(contactId, account_id)",
-    "DELETE path(contactId, accountId)",
-  ],
   "modules/events/DateRules.tsx": [
     "POST `/agenda/events/${event.key}/rules`",
     "PUT `/agenda/rules/${rule.id}`",
@@ -185,21 +167,10 @@ export const WAITING: Calls = {
     "PUT `/guards/${guard.id}`",
     "DELETE `/guards/${guard.id}`",
   ],
-  "modules/linked/LinkedRows.tsx": [
-    "PUT `${address}/${line.id}`",
-    "POST address",
-    "DELETE `${address}/${line.id}`",
-  ],
-  "modules/own/Delivered.tsx": ["POST `${apiOf(kind)}/${id}/delivered`"],
-  "modules/own/NewOwn.tsx": ["POST apiOf(kind)"],
   "modules/presets/PresetsPage.tsx": [
     'POST "/presets"',
     "PUT `/presets/${preset.id}`",
     "DELETE `/presets/${preset.id}`",
-  ],
-  "modules/records/queries.ts": [
-    "PUT `${apiOf(kind)}/${id}`",
-    'POST `${apiOf(kind)}/${id}/${archived ? "archive" : "restore"}`',
   ],
   "modules/schemas/objects/Archives.tsx": ["POST `${address}/restore`"],
   "modules/schemas/objects/EditableDiagram.tsx": [
@@ -250,11 +221,7 @@ export const WAITING: Calls = {
   ],
   "modules/webhooks/Webhooks.tsx": ["DELETE `/webhooks/contracts/${contract.id}`"],
   "modules/webhooks/queries.ts": ['POST "/webhooks/contracts"'],
-  "modules/widgets/arrange/ArrangePage.tsx": [
-    "PUT layoutPath(screen.key)",
-    "PUT `/widgets/pages/${module}/${key}`",
-    "DELETE `${layoutPath(screen.key)}?${query}`",
-  ],
+  "modules/widgets/arrange/ArrangePage.tsx": ["PUT `/widgets/pages/${module}/${key}`"],
   "modules/widgets/arrange/PageGrid.tsx": ["DELETE `/widgets/pages/${page.module}/${page.key}`"],
   "modules/widgets/build/Delivered.tsx": ["POST `${address}?${new URLSearchParams({ version })}`"],
   "modules/widgets/build/WidgetEditor.tsx": [
@@ -280,16 +247,9 @@ export const WAITING: Calls = {
     "POST `${WORKFLOWS}/${module.key}`",
     "DELETE addressOf(workflow!)",
   ],
-  "modules/workflows/adding.ts": ["POST `/workflows/instances/${place.workflow}/records`"],
   "modules/workflows/automations/AutomationPage.tsx": [
     "PUT addressOf(automation)",
     "POST `${AUTOMATIONS}/${module.key}`",
     "DELETE addressOf(automation!)",
-  ],
-  "modules/workflows/automations/queries.ts": ["POST `${WORKFLOWS}/automation-runs/${run}/stop`"],
-  "modules/workflows/queries.ts": [
-    "POST `${WORKFLOWS}/failures/${failure}/retry`",
-    "POST `${WORKFLOWS}/calls/${call}/retry`",
-    "POST `${WORKFLOWS}/instances/${id}/${how}`",
   ],
 };

@@ -18,6 +18,8 @@
 //! - A step can wait for the records of the workflow: those that its actions made, and
 //!   those that people added. See [`counting`]. It then goes on by a button, an event, or
 //!   by itself.
+//! - A step can expire: a record that stays there too long goes elsewhere by itself. See
+//!   [`timing`].
 //! - An event that the tenant made does not say which record follows a workflow: each start
 //!   does. See [`origin`].
 //! - Two ways out for a record that is stuck: someone with the right to do so has it go on
@@ -33,6 +35,10 @@ mod automations;
 mod calling;
 mod composing;
 mod counting;
+mod delay;
+mod does;
+mod drawing;
+mod during;
 mod engine;
 mod following;
 mod forcing;
@@ -45,6 +51,7 @@ mod routes;
 mod sending;
 mod sources;
 mod store;
+mod timing;
 mod versions;
 mod views;
 
@@ -52,17 +59,19 @@ use std::sync::Arc;
 
 use axum::Router;
 use crm_kernel::culture::Names;
+use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Told};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
+use crm_kernel::records::Values;
 use crm_kernel::screens::Supplied;
 use crm_kernel::services::Caller;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::views::{Page, Part, Shows};
 use crm_kernel::{
-    Context, CopiedTable, Db, Follower, Migration, Module, Permission, Result, SettingsState,
-    SettingsTable, TenantTx, Whole,
+    Context, CopiedTable, Db, Error, Follower, Migration, Module, Permission, Result,
+    SettingsState, SettingsTable, TenantTx, Whole,
 };
 use uuid::Uuid;
 
@@ -164,6 +173,18 @@ impl Module for Workflows {
                 version: 10,
                 sql: include_str!("../migrations/0010_coming.sql"),
             },
+            Migration {
+                version: 11,
+                sql: include_str!("../migrations/0011_timers.sql"),
+            },
+            Migration {
+                version: 12,
+                sql: include_str!("../migrations/0012_timed_actions.sql"),
+            },
+            Migration {
+                version: 13,
+                sql: include_str!("../migrations/0013_places.sql"),
+            },
         ]
     }
 
@@ -218,6 +239,7 @@ impl Module for Workflows {
 
     fn derived(&self) -> &'static [&'static str] {
         &[
+            "workflows.timers",
             "workflows.waiting_calls",
             "workflows.passages",
             "workflows.progress",
@@ -253,9 +275,9 @@ impl Module for Workflows {
         Box::pin(automations::go_on(tx))
     }
 
-    /// Only the waits of the automations are in the agenda.
+    /// The waits of the automations, and what the steps do by themselves.
     fn depart<'a>(&'a self, tx: &'a mut TenantTx, due: &'a Due) -> BoxFuture<'a, Result<bool>> {
-        Box::pin(automations::wake(tx, due))
+        Box::pin(async { Ok(automations::wake(tx, due).await? || timing::wake(tx, due).await?) })
     }
 
     fn coming<'a>(
@@ -263,7 +285,11 @@ impl Module for Workflows {
         tx: &'a mut TenantTx,
         planned: &'a [Coming],
     ) -> BoxFuture<'a, Result<Vec<Told>>> {
-        Box::pin(automations::coming(tx, planned))
+        Box::pin(async {
+            let mut told = automations::coming(tx, planned).await?;
+            told.extend(timing::coming(tx, planned).await?);
+            Ok(told)
+        })
     }
 
     fn process<'a>(
@@ -314,6 +340,10 @@ impl Module for Workflows {
         }
     }
 
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        store::upgrade(state);
+    }
+
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
         store::take_away(state, whole);
     }
@@ -358,6 +388,48 @@ impl Module for Workflows {
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(store::relying_on(tx, setting))
+    }
+
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(does::at(tx, place))
+    }
+
+    fn deed_asks<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        _: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Asks>>> {
+        Box::pin(does::asks(tx, place, key))
+    }
+
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Done>>> {
+        Box::pin(does::act(tx, place, key, values))
+    }
+
+    /// The workflows always take their turn on a record before they change it.
+    fn hold<'a>(&'a self, tx: &'a mut TenantTx, id: Uuid) -> BoxFuture<'a, Result<()>> {
+        Box::pin(following::lock(tx, id))
+    }
+
+    fn deed_gone<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Error>>> {
+        Box::pin(does::gone(tx, place, key))
     }
 
     fn listeners(&self) -> Vec<Arc<dyn Listener>> {

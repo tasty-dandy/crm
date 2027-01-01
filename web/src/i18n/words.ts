@@ -1,4 +1,5 @@
 /** What the texts of every language are made with. */
+import type { ExportReason } from "../api/types/ExportReason.ts";
 import type { AccountsReason } from "../api/types/AccountsReason.ts";
 import type { PERMISSIONS } from "../api/types/catalogue.ts";
 import type { ContactsReason } from "../api/types/ContactsReason.ts";
@@ -35,7 +36,7 @@ export function plural(count: number, one: string, several: string): string {
 }
 
 /** Why the server refuses something. */
-export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ContractReason | WebhookReason | TransactionReason | WorkflowsReason | AgendaReason | FillingReason | ServiceFailure;
+export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ContractReason | WebhookReason | TransactionReason | WorkflowsReason | AgendaReason | FillingReason | ExportReason | ServiceFailure;
 
 type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
 
@@ -60,11 +61,12 @@ export interface FailureParts {
 
 /** « La fiche « Livrer la tireuse » (Ticket) n'a pas été créée. Champ « Contact » : À remplir. » */
 export function actionFailed(
-  { to, creates, object, name, rank, service, on, why }: FailedAction & { why: string },
+  { to, moment, creates, object, name, rank, service, on, why }: FailedAction & { why: string },
   texts: FailureParts,
 ): string {
   return [
-    texts.passage(named(to)),
+    // Nothing but the action was to be done during a step: the record goes nowhere.
+    ...(moment === "during" ? [] : [texts.passage(named(to))]),
     creates && object
       ? texts.notMade(capital(named(object)), name)
       : texts.failed(rank, named(service)),

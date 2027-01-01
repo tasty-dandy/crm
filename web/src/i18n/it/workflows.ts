@@ -1,6 +1,7 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
 import { enumeration, number, plural } from "../words.ts";
+import { time } from "./coming.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflow",
@@ -110,7 +111,6 @@ const workflows: Texts["workflows"] = {
       `Il totale di «${field}» deve essere ${is} ${value}. Non è mostrato: lei non vede tutte queste schede.`,
     hidden: (count) => `${plural(count, "scheda", "schede")} che lei non vede.`,
     others: (count) => `E ${plural(count, "altra scheda", "altre schede")}.`,
-    add: (object) => `Aggiungere una scheda «${object}»`,
     adding: "Una volta creata, questa scheda conterà tra quelle del workflow e lei vi tornerà.",
     madeNotAdded: "La scheda è creata, ma non è ancora nel workflow. Confermi di nuovo: non sarà creata due volte.",
   },
@@ -168,10 +168,68 @@ const workflows: Texts["workflows"] = {
     last: "In tutti gli altri casi",
   },
 
-  moments: { enter: "Entrando nella fase", exit: "Uscendo dalla fase" },
-  shortMoments: { enter: "Entrando", exit: "Uscendo" },
+  schema: {
+    of: (name) => `Schema del workflow «${name}»`,
+    help: "Invio per impostarla. Alt e le frecce per spostare la casella. Le frecce dello schema si aggiungono dal pannello della fase.",
+    drag: "Trascini un punto dal bordo di una casella su un'altra casella per aggiungere una freccia.",
+    tidy: "Riordina le caselle",
+    does: {
+      enter: (count) => `${plural(count, "azione", "azioni")} all'ingresso`,
+      during: (count) => `${plural(count, "azione", "azioni")} durante la fase`,
+      exit: (count) => `${plural(count, "azione", "azioni")} all'uscita`,
+    },
+    alone: "Nulla porta qui",
+    missing: "Da correggere",
+    arrow: (from, what, to) => `${from}, ${what}, verso ${to}`,
+    link: (from, to) => `Da «${from}» a «${to}»`,
+    cause: "Che cosa lo provoca?",
+    there: (what) => `Un evento già presente: ${what}`,
+    newButton: "Un nuovo pulsante",
+    otherEvent: "Un altro evento",
+    choose: "Scegli l'evento",
+    submit: "Aggiungi la freccia",
+    itself: (step) => `${step} (la stessa fase)`,
+    towards: (step) => `Aggiungi ciò che può succedere, verso «${step}»`,
+  },
+  deleteStepSure: (step) => `Eliminare «${step}»?`,
+  deleteStepHelp: "Le sue impostazioni vanno perse e tutte le sue frecce spariscono: quelle che ne partono e quelle che vi portano.",
+
+  expiration: {
+    title: "Scadenza",
+    after: "Questa fase scade dopo",
+    unit: "Unità",
+    units: { minute: "minuti", hour: "ore", day: "giorni" },
+    help: "Contata dall'ingresso nella fase. Vuoto: non scade mai.",
+    badge: (amount, unit) => `scade dopo ${time(amount, unit)}`,
+    line: "La fase scade",
+    only: "Nient'altro che la sua scadenza.",
+    on: (when, step) => `Questa fase scade: ${when}. La scheda andrà allora a «${step}».`,
+    fromNow: (when) => `Il tempo riparte da adesso. Questa fase scade: ${when}.`,
+    told: (amount, unit) => `La fase è scaduta, dopo ${time(amount, unit)}`,
+  },
+
+  /** What a step does some time after a record entered it. */
+  timed: {
+    when: "Quando",
+    after: "Dopo",
+    help: "Contato dall'ingresso nella fase.",
+    dropped: "Eliminate se la scheda esce dalla fase.",
+    outsideHelp: "Il CRM lo chiama al momento giusto. Se non risponde, il CRM lo richiama un po' più tardi, finché la scheda è in questa fase.",
+    delay: (amount, unit) => `Dopo ${time(amount, unit)}`,
+    line: (after, action) => `${after} · ${action}`,
+    onlyIf: (guard) => `se «${guard}»`,
+    coming: "In arrivo in questa fase",
+    expires: (step) => `La fase scade, verso «${step}»`,
+    fromNow: "Le azioni programmate di questa fase si contano da adesso.",
+    told: (amount, unit, step) => `Da solo, dopo ${time(amount, unit)}${step ? ` in «${step}»` : ""}`,
+    failed: (workflow, action) => `${workflow}: «${action}» non è stato possibile`,
+  },
+
+  moments: { enter: "Entrando nella fase", during: "Durante la fase", exit: "Uscendo dalla fase" },
+  shortMoments: { enter: "Entrando", during: "Durante la fase", exit: "Uscendo" },
   momentOf: {
     enter: (step) => `entrando in «${step}»`,
+    during: (step) => `durante «${step}»`,
     exit: (step) => `uscendo da «${step}»`,
   },
   noAction: "Nessuna azione.",
@@ -319,8 +377,6 @@ const workflows: Texts["workflows"] = {
   /** Going on without the condition. */
   force: {
     short: "Forzare",
-    button: (button) => `Forzare «${button}»`,
-    way: (step) => `Forzare il passaggio a «${step}»`,
     sure: (what) => `${what}?`,
     unmet: "Condizione non soddisfatta",
     reason: "Motivo",
@@ -330,19 +386,17 @@ const workflows: Texts["workflows"] = {
     total: (field, is, value) => `Il totale di «${field}» non è ${is} ${value}.`,
     first: (step) => `Un altro caso viene prima: la scheda andrebbe a «${step}».`,
     arrival: "Fase di arrivo",
-    some: "Forza il passaggio",
     notTaken: "Perché la scheda non ci va",
   },
   /** Following the version of today. */
   move: {
     anyTitle: "Spostare alla nuova versione",
-    open: (version) => `Spostare alla versione ${version}`,
     title: (name, version) => `Spostare ${name} alla versione ${version}`,
     current: "Fase attuale",
     onVersion: (step, version) => `${step} (versione ${version})`,
     step: "Nuova fase",
     proposed: "È la stessa fase, nella nuova versione.",
-    noAction: "Le azioni di questa fase non verranno eseguite. Le schede già create restano collegate al workflow.",
+    noAction: "Le azioni d'ingresso di questa fase non verranno eseguite. Le schede già create restano collegate al workflow.",
     ends: "Questa fase termina il workflow.",
     goesOn: "Le sue schede sono già pronte: subito dopo passerà da sola alla fase successiva, le cui azioni verranno eseguite.",
     submit: "Spostare la scheda",
@@ -430,6 +484,10 @@ const workflows: Texts["workflows"] = {
   },
 
   told: {
+    acted: (action, workflow) => `ha fatto in «${workflow}»: ${action}`,
+    passedOver: (action, workflow) => `ha saltato un'azione di «${workflow}»: ${action}`,
+    notActed: (action, workflow) => `non ha potuto fare un'azione di «${workflow}»: ${action}`,
+    dropped: (count) => plural(count, "azione programmata eliminata", "azioni programmate eliminate"),
     guard: (guard) => `Guard soddisfatto: «${guard}»`,
     made: (workflow, step) => `ha creato questa scheda dal workflow «${workflow}», alla fase «${step}»`,
     stayed: (workflow) => `non ha fatto avanzare niente in «${workflow}»`,
@@ -442,7 +500,7 @@ const workflows: Texts["workflows"] = {
     event: (event) => `Evento: ${event}`,
     because: (event) => `Da solo, a causa di: ${event}`,
     /** Of this event. */
-    sentBy: (workflow, step) => `Attivato dal workflow «${workflow}», passando a «${step}»`,
+    sentBy: (workflow, step) => `Attivato dal workflow «${workflow}», alla fase «${step}»`,
     sent: (event) => `Ha attivato «${event}»`,
     button: (button) => `Pulsante «${button}»`,
     forced: (workflow, from, to) => `ha forzato «${workflow}»: ${from} → ${to}`,

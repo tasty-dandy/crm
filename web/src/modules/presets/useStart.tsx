@@ -9,7 +9,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, type Values } from "../schemas/values.ts";
 import { FillSearch } from "../services/FillSearch.tsx";
 import { useAvailable } from "./queries.ts";
-import { chosen, type Content, filledBy, propertyKey, restarted, startWith, typedIn, withGiven } from "./start.ts";
+import { chosen, completed, type Content, filledBy, propertyKey, restarted, startWith, typedIn, withGiven } from "./start.ts";
 
 /** Those that someone can use for new rows of a table. `target`: its name in the schemas. */
 export const presetsFor = (presets: AvailablePreset[] | undefined, target: string) =>
@@ -127,6 +127,13 @@ export function useStart<Key extends string>({
       setState({ ...state, now: { ...now, fields: { ...now.fields, ...change } } }),
     extended: now.extended,
     setExtended: (extended: DraftObject) => setState({ ...state, now: { ...now, extended } }),
+    /** Completes what was typed with what another record has. */
+    complete: (from: Pick<FillProposal, "fields" | "extended">) =>
+      setState({
+        ...state,
+        now: completed(now, from, properties, schemas),
+        filled: new Set([...filled, ...filledBy(from)]),
+      }),
     /** Whether a form that asks for little must show this field too. */
     shows: (key: Key) => filled.has(key),
     /** The properties that such a form asks for. */

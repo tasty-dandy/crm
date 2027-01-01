@@ -96,7 +96,11 @@ fn check_right(ctx: &Context, object: &str) -> Result<()> {
 }
 
 /// The same for all those that are saved with a screen.
-async fn check_rights(tx: &mut TenantTx, ctx: &Context, changes: &[WidgetChange]) -> Result<()> {
+pub async fn check_rights(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    changes: &[WidgetChange],
+) -> Result<()> {
     for change in changes {
         let widget = match change {
             WidgetChange::New { widget } => widget,
@@ -288,7 +292,7 @@ async fn read_layout(
         ctx.require(page.read)?;
     }
     let layout = layout::get(&mut tx, screen).await?;
-    Ok(Json(layout::view(&mut tx, layout).await?))
+    Ok(Json(layout::view(&mut tx, screen, layout).await?))
 }
 
 /// A page of the tenant is saved whole, with who sees it: see [`update_page`].
@@ -313,7 +317,7 @@ async fn save_layout(
     let screen = arranged_here(&screens, &screen)?;
     check_rights(&mut tx, &ctx, &input.widgets).await?;
     let saved = layout::save(&mut tx, &components, screen, input).await?;
-    let saved = layout::view(&mut tx, saved).await?;
+    let saved = layout::view(&mut tx, screen, saved).await?;
     tx.commit().await?;
     Ok(Json(saved))
 }

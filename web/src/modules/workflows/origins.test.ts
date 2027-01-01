@@ -70,7 +70,7 @@ describe("the record that follows the workflow", () => {
   });
 
   it("is kept in the settings, only when there is something to say", () => {
-    const draft = { labels: {}, multiple: false, starts: [start], steps: [] };
+    const draft = { labels: {}, multiple: false, starts: [start], steps: [], places: {} };
     expect(definitionOf(draft).starts[0]).not.toHaveProperty("follows");
     const follows = { contact: "record.extended.main" };
     const definition = definitionOf({ ...draft, starts: [{ ...start, follows }] });

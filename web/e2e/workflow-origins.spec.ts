@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
+import { listed } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -113,6 +114,7 @@ test("a start chooses the record to follow, and the click stays known", async ({
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
   await page.goto(`${recette}/objets/workflows/${id}`);
+  await listed(page);
 
   // An event of the company: its own type of record needs nothing.
   const steps = page.getByRole("list", { name: "Étapes" });
@@ -164,6 +166,7 @@ test("a start chooses the record to follow, and the click stays known", async ({
   await save.click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await page.reload();
+  await listed(page);
   await start.click(SLOW);
   await expect(link).toHaveValue("record.extended.main_account", SLOW);
 

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crm_kernel::culture::{Labels, Names};
+use crm_kernel::records::RecordType;
 use crm_kernel::views::{self, Asked, Column, Kind, Listing};
 use crm_kernel::{Error, Reason, Result, TenantTx};
 use crm_schemas::record_names;
@@ -122,7 +123,7 @@ pub async fn describe(tx: &mut TenantTx, teller: &mut Teller, view: &Listed) -> 
     let listing = listing(tx, object, view.columns.as_deref()).await?;
     let mut filters = Vec::new();
     for column in with_standard(&listing) {
-        let values = values_of(tx, teller, view, &column).await?;
+        let values = values_of(tx, teller, &view.record, &column).await?;
         filters.push(Filter {
             label: teller.words.text(&column.labels),
             kind: FieldType::of(&column.kind),
@@ -143,6 +144,7 @@ pub async fn describe(tx: &mut TenantTx, teller: &mut Teller, view: &Listed) -> 
         columns: teller.fields(&listing.columns),
         filters,
         sorts: sorts.collect(),
+        actions: Vec::new(),
     })
 }
 
@@ -158,7 +160,7 @@ fn with_standard(listing: &Listing) -> Vec<Column> {
 async fn values_of(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    view: &Listed,
+    record: &RecordType,
     filter: &Column,
 ) -> Result<Option<Vec<FilterValue>>> {
     let language = teller.words.language;
@@ -172,19 +174,9 @@ async fn values_of(
             .iter()
             .map(|choice| plain(choice.key, choice.names.get(language)))
             .collect(),
-        Kind::List(key) => {
-            let values = teller.list(tx, key).await?.to_vec();
-            let active = values.into_iter().filter(|value| !value.archived);
-            active
-                .map(|value| FilterValue {
-                    text: teller.words.text(&value.labels),
-                    key: value.key,
-                    parent: value.parent,
-                })
-                .collect()
-        }
+        Kind::List(key) => teller.active(tx, key).await?,
         Kind::Person => {
-            let people = people(tx, view).await?.into_iter();
+            let people = people(tx, record).await?.into_iter();
             people
                 .map(|(id, name)| plain(&id.to_string(), &name))
                 .collect()
@@ -194,8 +186,8 @@ async fn values_of(
 }
 
 /// Those who can be in charge of the records that the person sees.
-async fn people(tx: &mut TenantTx, view: &Listed) -> Result<Vec<(Uuid, String)>> {
-    let seen = tx.owners_seen(view.record.table.read);
+async fn people(tx: &mut TenantTx, record: &RecordType) -> Result<Vec<(Uuid, String)>> {
+    let seen = tx.owners_seen(record.table.read);
     Ok(sqlx::query_as(
         "SELECT user_id, name FROM kernel.members
          WHERE $1::uuid[] IS NULL OR user_id = ANY ($1) ORDER BY lower(name), user_id",
@@ -209,7 +201,7 @@ async fn people(tx: &mut TenantTx, view: &Listed) -> Result<Vec<(Uuid, String)>>
 pub async fn asked(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    view: &Listed,
+    record: &RecordType,
     listing: &Listing,
     parameters: Vec<(String, String)>,
 ) -> Result<Asked> {
@@ -246,7 +238,7 @@ pub async fn asked(
                 asked.archived = value.parse().map_err(refused)?;
             }
             _ => {
-                check_value(tx, teller, view, filter, &value).await?;
+                check_value(tx, teller, record, filter, &value).await?;
                 asked.filters.insert(name, value);
             }
         }
@@ -279,7 +271,7 @@ pub fn page(limit: Option<String>, offset: Option<String>) -> Result<views::Page
 async fn check_value(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    view: &Listed,
+    record: &RecordType,
     filter: &Column,
     value: &str,
 ) -> Result<()> {
@@ -287,9 +279,9 @@ async fn check_value(
     match &filter.kind {
         Kind::Record(object) => {
             let id = value.parse::<Uuid>();
-            let record = views::record(tx, object).await?;
+            let linked = views::record(tx, object).await?;
             let names = match id {
-                Ok(id) => record_names(tx, &record, &[id]).await?,
+                Ok(id) => record_names(tx, &linked, &[id]).await?,
                 Err(_) => return refused(&[]),
             };
             if names.is_empty() {
@@ -306,7 +298,7 @@ async fn check_value(
             }
         }
         _ => {
-            let known = values_of(tx, teller, view, filter).await?;
+            let known = values_of(tx, teller, record, filter).await?;
             let Some(known) = known else {
                 let kind = format!("the filter {} has no check", filter.key);
                 return Err(Error::Internal(kind));

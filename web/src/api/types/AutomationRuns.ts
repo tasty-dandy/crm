@@ -13,8 +13,4 @@ runs: Array<AutomationRun>,
 /**
  * There are others, that are over.
  */
-more: boolean, 
-/**
- * Whether the person can stop those in progress.
- */
-can_stop: boolean, };
+more: boolean, };

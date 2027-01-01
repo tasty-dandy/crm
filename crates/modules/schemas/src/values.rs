@@ -12,7 +12,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::structure::{Holder, Storage, type_of};
-use crate::{Definition, Field, Reason, Table, links, store};
+use crate::{Definition, Field, Reason, Table, duplicates, links, store};
 
 async fn hold(tx: &mut TenantTx, table: &'static str) -> Result<()> {
     sqlx::query(AssertSqlSafe(format!(
@@ -204,11 +204,12 @@ impl Table {
         extended: &Map<String, Value>,
         current: &Map<String, Value>,
     ) -> Result<()> {
-        let Some(definition) = definition else {
-            return Ok(());
-        };
-        links::check_values(tx, definition, extended, current).await?;
-        self.write(tx, id, definition, extended, current).await
+        if let Some(definition) = definition {
+            links::check_values(tx, definition, extended, current).await?;
+            self.write(tx, id, definition, extended, current).await?;
+        }
+        // Its own columns are written first, and count too.
+        duplicates::refuse(tx, self.object, Some(self.target), id).await
     }
 
     /// The same for what comes with a module: whoever takes it back may not see

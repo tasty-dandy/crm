@@ -61,7 +61,9 @@ pub(crate) use new_tenant::{address_of, is_being_made};
 pub(crate) use objects::{
     EMAIL_LOOK_UPDATED, EMAIL_TEXT_CREATED, EMAIL_TEXT_DELETED, EMAIL_TEXT_UPDATED,
 };
-pub(crate) use objects::{OBJECTS, ROLE_UPDATED, TENANT_CLOSED, TENANT_VERSION_CHANGED};
+pub(crate) use objects::{
+    OBJECTS, ROLE_UPDATED, TENANT_CLOSED, TENANT_RETENTION_CHANGED, TENANT_VERSION_CHANGED,
+};
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, remove_code, reset_password,
@@ -79,7 +81,7 @@ pub(crate) use site::check_right;
 pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
 pub(crate) use space::{Share, SpaceLevel, check_entry, use_of};
-pub use space::{keep_measuring, measure_tenants};
+pub use space::{check_change, keep_measuring, measure_tenants};
 pub use tenant::{Identity, identity};
 pub(crate) use tenant_database::{database_exists, drop_again, lock_names, make_again};
 

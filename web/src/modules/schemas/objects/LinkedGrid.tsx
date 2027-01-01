@@ -16,7 +16,7 @@ import type { Property } from "../../../property-grid/index.ts";
 import { Button, LinkButton, useUnsavedChanges, SaveButton } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor } from "../keys.ts";
-import { useSchemaChange } from "../queries.ts";
+import { useDuplicateRules, useSchemaChange } from "../queries.ts";
 import { Asked } from "./Asked.tsx";
 import { CancelButton, useArrivals } from "./FieldGrid.tsx";
 import {
@@ -38,7 +38,7 @@ import { newModulePath, pathTo, pathToModule } from "./place.ts";
 import { AskedRemoval } from "./Removal.tsx";
 import { type Arrival, useObject } from "./scope.ts";
 import { TableActions } from "./TableActions.tsx";
-import { archivedGroup, linksGroup } from "./TableGrid.tsx";
+import { archivedGroup, linksGroup, rulesGroup } from "./TableGrid.tsx";
 
 interface LinkedProps {
   table: StructureTable;
@@ -83,6 +83,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
     },
   );
   const fill = useFillGroup(table);
+  const rules = useDuplicateRules().data;
   const properties: Property[] = [
     ...fill.properties,
     ...form.parameters.map((one) => propertyOf(one, locked)),
@@ -116,6 +117,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
           ...groupsIn(form, "general"),
           { key: "fields", label: t.objects.fields },
           ...linksGroup(scope, table, open),
+          ...rulesGroup(rules, table, open),
           ...archivedGroup(scope, table, open),
           ...fill.groups,
           ...groupsIn(form, "translations"),

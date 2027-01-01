@@ -6,7 +6,6 @@ const linked: typeof fr = {
   /** In the page of a record. */
   add: "Añadir una línea",
   adding: (table) => `Añadir una línea a «${table}»`,
-  editing: (table) => `Modificar una línea de «${table}»`,
   save: "Guardar la línea",
   empty: "Ninguna línea. Añada la primera.",
   noField: "Esta tabla todavía no tiene campos.",

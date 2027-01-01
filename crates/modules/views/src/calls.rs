@@ -4,15 +4,19 @@
 use std::time::Duration;
 
 use axum::http::HeaderMap;
+use crm_kernel::auth::check_change;
+use crm_kernel::deeds::{Deed, Place};
 use crm_kernel::{Context, Db, Permission, Result, TenantTx, note_view_read, views};
-use crm_widgets::Component;
 use serde::Deserialize;
+use serde_json::{Map, Value, json};
 
-use crate::contract::{Record, Records, View, Views};
-use crate::listing;
+use crate::contract::{Action, ArchivedDuplicate, Doing, Done, Record, Records, View, Views};
+use crate::deeds::{self, Outcome, Wrong};
 use crate::menu::{self, Listed};
+use crate::requests::{self, Request};
 use crate::sheet::{self, Wanted};
 use crate::teller::{self, Teller, Words};
+use crate::{Program, listing, reason, telling};
 
 /// Of a call: a program must not keep the database from the people.
 const LONGEST: Duration = Duration::from_secs(10);
@@ -40,7 +44,10 @@ pub async fn all(db: &Db, ctx: &Context, headers: &HeaderMap) -> Result<Views> {
 pub async fn describe(db: &Db, ctx: &Context, headers: &HeaderMap, view: &str) -> Result<View> {
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let view = menu::find(views, view)?;
-    let told = listing::describe(&mut tx, &mut teller, &view).await?;
+    let mut told = listing::describe(&mut tx, &mut teller, &view).await?;
+    let place = Place::of(&mut tx, view.record.object.name, None).await?;
+    let deeds = deeds::at(&mut tx, &place).await?;
+    told.actions = telling::summaries(&teller.words, &deeds);
     note_view_read(db, ctx, &view.summary.name);
     Ok(told)
 }
@@ -58,7 +65,7 @@ pub async fn records(
     let view = menu::find(views, view)?;
     let object = view.record.object.name;
     let listing = listing::listing(tx, object, view.columns.as_deref()).await?;
-    let asked = listing::asked(tx, teller, &view, &listing, parameters).await?;
+    let asked = listing::asked(tx, teller, &view.record, &listing, parameters).await?;
     let lines = views::lines(tx, object, &asked).await?;
     let (total, page) = (lines.total, asked.page);
     let records = teller.lines(tx, &listing.columns, lines).await?;
@@ -84,7 +91,7 @@ pub async fn open(
     db: &Db,
     ctx: &Context,
     headers: &HeaderMap,
-    components: &'static [Component],
+    program: Program,
     view: &str,
     key: &str,
     opening: Opening,
@@ -104,7 +111,176 @@ pub async fn open(
     };
     let id = teller::id(key)?;
     let (tx, teller) = (&mut tx, &mut teller);
-    let opened = sheet::open(tx, ctx, teller, components, &view, id, &wanted).await?;
+    let components = program.components;
+    let mut opened = sheet::open(tx, ctx, teller, components, &view, id, &wanted).await?;
+    let place = Place::of(tx, view.record.object.name, Some(id)).await?;
+    let deeds = deeds::at(tx, &place).await?;
+    opened.actions = telling::summaries(&teller.words, &deeds);
     note_view_read(db, ctx, &view.summary.name);
     Ok(opened)
+}
+
+/// Which action: that of a view, or of one of its records.
+pub struct Chosen<'a> {
+    pub view: &'a str,
+    pub key: Option<&'a str>,
+    pub action: &'a str,
+}
+
+impl Chosen<'_> {
+    async fn place(&self, tx: &mut TenantTx, view: &Listed) -> Result<Place> {
+        let id = self.key.map(teller::id).transpose()?;
+        Place::of(tx, view.record.object.name, id).await
+    }
+
+    /// One that the person does not see is refused as if it did not exist.
+    async fn deed(&self, tx: &mut TenantTx, place: &Place) -> Result<Deed> {
+        let mut deeds = deeds::at(tx, place).await?;
+        deeds.retain(|deed| deed.is_allowed);
+        let known: Vec<_> = deeds.iter().map(|deed| deed.key.clone()).collect();
+        let mut deeds = deeds.into_iter();
+        let deed = deeds.find(|deed| deed.key == self.action);
+        match deed {
+            Some(deed) => Ok(deed),
+            None => {
+                let gone = crm_kernel::deeds::gone(tx, place, self.action).await?;
+                Err(gone.unwrap_or_else(|| reason::unknown_action(self.action, &known)))
+            }
+        }
+    }
+}
+
+/// Tells what an action takes. Nothing changes. `given`: what the program has said so far.
+pub async fn describe_action(
+    db: &Db,
+    ctx: &Context,
+    headers: &HeaderMap,
+    program: Program,
+    chosen: Chosen<'_>,
+    given: &Map<String, Value>,
+) -> Result<Action> {
+    let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
+    let view = menu::find(views, chosen.view)?;
+    let (tx, teller) = (&mut tx, &mut teller);
+    let place = chosen.place(tx, &view).await?;
+    let deed = chosen.deed(tx, &place).await?;
+    let asks = deeds::asks(tx, ctx, program.tables, &place, &deed.key, given).await?;
+    let action = telling::action(tx, teller, &place, &deed, &asks).await?;
+    note_view_read(db, ctx, &view.summary.name);
+    Ok(action)
+}
+
+/// Does an action, as the person would on the screen.
+pub async fn act(
+    db: &Db,
+    ctx: &Context,
+    headers: &HeaderMap,
+    program: Program,
+    chosen: Chosen<'_>,
+    doing: Doing,
+) -> Result<Done> {
+    check_change(db, ctx).await?;
+    let Doing { values, request } = doing;
+    let request = request.as_deref().map(Request::read).transpose()?;
+    let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
+    let view = menu::find(views, chosen.view)?;
+    let object = view.record.object.name;
+    if let Some(request) = &request {
+        let asked = json!([object, chosen.key, chosen.action, values]);
+        if let Some(done) = requests::already_done(&mut tx, ctx, request.id, &asked).await? {
+            return told(&mut tx, &view, &teller, chosen.key, done).await;
+        }
+    }
+    if let Some(key) = chosen.key {
+        deeds::hold(&mut tx, &view.record, teller::id(key)?).await?;
+    }
+    let place = chosen.place(&mut tx, &view).await?;
+    let mut deed = chosen.deed(&mut tx, &place).await?;
+    if let Some(off) = deed.off.take() {
+        return Err(off);
+    }
+    let asks = deeds::asks(&mut tx, ctx, program.tables, &place, &deed.key, &values).await?;
+    if asks.version.is_some() {
+        let seen = request.as_ref().and_then(|request| request.version.clone());
+        let seen = seen.ok_or_else(reason::describe_first)?;
+        if asks.version != Some(seen) {
+            let now = telling::action(&mut tx, &mut teller, &place, &deed, &asks).await?;
+            return Err(reason::changed_since(now));
+        }
+    }
+    let known: Vec<_> = asks.fields.iter().map(|field| field.key.clone()).collect();
+    let mut wrong: Vec<Wrong> = Vec::new();
+    for key in values.keys().filter(|key| !known.contains(key)) {
+        wrong.push(Wrong {
+            field: key.clone(),
+            error: reason::unknown_parameter(&known),
+        });
+    }
+    let done = match deeds::run(&mut tx, &place, &deed.key, &asks, &values).await? {
+        Outcome::Done(done) => Some(done),
+        Outcome::Wrong(others) => {
+            wrong.extend(others);
+            None
+        }
+    };
+    let Some(done) = done.filter(|_| wrong.is_empty()) else {
+        // Undone first: what was tried is not what the action starts from.
+        drop(tx);
+        return refused(db, ctx, headers, program, (chosen, &values), wrong).await;
+    };
+    if let Some(request) = request {
+        requests::note(&mut tx, request.id, &done).await?;
+    }
+    let told = told(&mut tx, &view, &teller, chosen.key, done).await?;
+    tx.commit().await?;
+    Ok(told)
+}
+
+/// Everything that is wrong, with what the action takes. What was tried is already undone.
+async fn refused(
+    db: &Db,
+    ctx: &Context,
+    headers: &HeaderMap,
+    program: Program,
+    (chosen, given): (Chosen<'_>, &Map<String, Value>),
+    wrong: Vec<Wrong>,
+) -> Result<Done> {
+    let action = describe_action(db, ctx, headers, program, chosen, given).await?;
+    let errors = wrong.into_iter().map(|Wrong { field, error }| {
+        let mut told = error.reason().cloned().unwrap_or_default();
+        told.insert("field".to_owned(), field.into());
+        Value::Object(told)
+    });
+    Err(reason::wrong_values(errors.collect(), action))
+}
+
+/// The same view if it shows such records.
+/// `on`: the record that the action was on.
+async fn told(
+    tx: &mut TenantTx,
+    view: &Listed,
+    teller: &Teller,
+    on: Option<&str>,
+    done: crm_kernel::deeds::Done,
+) -> Result<Done> {
+    let view = match view.record.object.name == done.object {
+        true => Some(view.summary.name.clone()),
+        false => teller.view_of(&done.object),
+    };
+    let on = on.map(teller::id).transpose()?;
+    let twins = match on == Some(done.id) {
+        true => Vec::new(),
+        false => crm_schemas::twins_of(tx, &done.object, done.id).await?,
+    };
+    let archived = twins.into_iter().map(|twin| ArchivedDuplicate {
+        view: view.clone(),
+        key: twin.id,
+        name: twin.name,
+        archived_at: twin.archived_at,
+    });
+    Ok(Done {
+        archived_duplicates: archived.collect(),
+        view,
+        key: done.id,
+    })
 }

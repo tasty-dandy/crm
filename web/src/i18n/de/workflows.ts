@@ -1,6 +1,7 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
 import { enumeration, number, plural } from "../words.ts";
+import { after } from "./coming.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -110,7 +111,6 @@ const workflows: Texts["workflows"] = {
       `Erwartete Summe von „${field}“: ${is} ${value}. Sie wird nicht angezeigt: Sie sehen nicht alle diese Einträge.`,
     hidden: (count) => `${plural(count, "Eintrag", "Einträge")}, die Sie nicht sehen.`,
     others: (count) => `Und ${plural(count, "weiterer Eintrag", "weitere Einträge")}.`,
-    add: (object) => `Eintrag „${object}“ hinzufügen`,
     adding: "Sobald dieser Eintrag erstellt ist, zählt er zu denen des Workflows, und Sie kehren dorthin zurück.",
     madeNotAdded: "Der Eintrag ist erstellt, aber noch nicht im Workflow. Bestätigen Sie erneut: Er wird nicht zweimal erstellt.",
   },
@@ -168,10 +168,69 @@ const workflows: Texts["workflows"] = {
     last: "In allen anderen Fällen",
   },
 
-  moments: { enter: "Beim Eintritt in den Schritt", exit: "Beim Verlassen des Schritts" },
-  shortMoments: { enter: "Beim Eintritt", exit: "Beim Verlassen" },
+  schema: {
+    of: (name) => `Diagramm des Workflows „${name}“`,
+    help: "Eingabetaste zum Einstellen. Alt und Pfeiltasten zum Verschieben des Kästchens. Pfeile des Diagramms werden im Bereich des Schritts hinzugefügt.",
+    drag: "Ziehen Sie einen Punkt vom Rand eines Kästchens auf ein anderes, um einen Pfeil hinzuzufügen.",
+    tidy: "Kästchen anordnen",
+    does: {
+      enter: (count) => `${plural(count, "Aktion", "Aktionen")} beim Eintritt`,
+      during: (count) => `${plural(count, "Aktion", "Aktionen")} während des Schritts`,
+      exit: (count) => `${plural(count, "Aktion", "Aktionen")} beim Verlassen`,
+    },
+    alone: "Nichts führt dorthin",
+    missing: "Zu beheben",
+    arrow: (from, what, to) => `${from}, ${what}, zu ${to}`,
+    link: (from, to) => `Von „${from}“ zu „${to}“`,
+    cause: "Was löst es aus?",
+    there: (what) => `Ein vorhandenes Ereignis: ${what}`,
+    newButton: "Eine neue Schaltfläche",
+    otherEvent: "Ein anderes Ereignis",
+    choose: "Ereignis auswählen",
+    submit: "Pfeil hinzufügen",
+    itself: (step) => `${step} (derselbe Schritt)`,
+    towards: (step) => `Hinzufügen, was passieren kann, zu „${step}“`,
+  },
+  deleteStepSure: (step) => `„${step}“ löschen?`,
+  deleteStepHelp: "Seine Einstellungen gehen verloren, und alle seine Pfeile verschwinden: die abgehenden und die, die zu ihm führen.",
+
+  expiration: {
+    title: "Ablauf",
+    after: "Dieser Schritt läuft ab nach",
+    unit: "Einheit",
+    units: { minute: "Minuten", hour: "Stunden", day: "Tagen" },
+    help: "Gezählt ab dem Eintritt in den Schritt. Leer: Er läuft nie ab.",
+    badge: (amount, unit) => `läuft nach ${after(amount, unit)} ab`,
+    line: "Der Schritt läuft ab",
+    only: "Nichts außer seinem Ablauf.",
+    on: (when, step) => `Dieser Schritt läuft ab: ${when}. Der Eintrag geht dann zu „${step}“.`,
+    fromNow: (when) => `Die Frist beginnt jetzt von vorn. Dieser Schritt läuft ab: ${when}.`,
+    told: (amount, unit) => `Der Schritt ist nach ${after(amount, unit)} abgelaufen`,
+  },
+
+  /** What a step does some time after a record entered it. */
+  timed: {
+    when: "Wann",
+    after: "Nach",
+    help: "Gezählt ab dem Eintritt in den Schritt.",
+    dropped: "Werden gelöscht, wenn der Eintrag den Schritt verlässt.",
+    outsideHelp: "Das CRM ruft ihn auf, wenn es so weit ist. Antwortet er nicht, ruft das CRM ihn etwas später erneut auf, solange der Eintrag bei diesem Schritt ist.",
+    delay: (amount, unit) => `Nach ${after(amount, unit)}`,
+    line: (when, action) => `${when} · ${action}`,
+    onlyIf: (guard) => `wenn „${guard}“`,
+    coming: "Demnächst bei diesem Schritt",
+    expires: (step) => `Der Schritt läuft ab, weiter zu „${step}“`,
+    fromNow: "Die geplanten Aktionen dieses Schritts zählen ab jetzt.",
+    told: (amount, unit, step) =>
+      `Von selbst, nach ${after(amount, unit)}${step ? ` bei „${step}“` : ""}`,
+    failed: (workflow, action) => `${workflow}: „${action}“ konnte nicht ausgeführt werden`,
+  },
+
+  moments: { enter: "Beim Eintritt in den Schritt", during: "Während des Schritts", exit: "Beim Verlassen des Schritts" },
+  shortMoments: { enter: "Beim Eintritt", during: "Während des Schritts", exit: "Beim Verlassen" },
   momentOf: {
     enter: (step) => `beim Eintritt in „${step}“`,
+    during: (step) => `während „${step}“`,
     exit: (step) => `beim Verlassen von „${step}“`,
   },
   noAction: "Keine Aktion.",
@@ -319,8 +378,6 @@ const workflows: Texts["workflows"] = {
   /** Going on without the condition. */
   force: {
     short: "Erzwingen",
-    button: (button) => `„${button}“ erzwingen`,
-    way: (step) => `Wechsel zu „${step}“ erzwingen`,
     sure: (what) => `${what}?`,
     unmet: "Bedingung nicht erfüllt",
     reason: "Grund",
@@ -330,19 +387,17 @@ const workflows: Texts["workflows"] = {
     total: (field, is, value) => `Summe von „${field}“ nicht wie erwartet: ${is} ${value}.`,
     first: (step) => `Ein anderer Fall kommt zuerst: Der Eintrag ginge zu „${step}“.`,
     arrival: "Zielschritt",
-    some: "Übergang erzwingen",
     notTaken: "Warum der Eintrag nicht dorthin geht",
   },
   /** Following the version of today. */
   move: {
     anyTitle: "In die neue Version verschieben",
-    open: (version) => `In Version ${version} verschieben`,
     title: (name, version) => `${name} in Version ${version} verschieben`,
     current: "Aktueller Schritt",
     onVersion: (step, version) => `${step} (Version ${version})`,
     step: "Neuer Schritt",
     proposed: "Das ist derselbe Schritt in der neuen Version.",
-    noAction: "Die Aktionen dieses Schritts werden nicht ausgeführt. Die bereits erstellten Einträge bleiben mit dem Workflow verknüpft.",
+    noAction: "Die Eintrittsaktionen dieses Schritts werden nicht ausgeführt. Die bereits erstellten Einträge bleiben mit dem Workflow verknüpft.",
     ends: "Dieser Schritt beendet den Workflow.",
     goesOn: "Seine Einträge sind bereits fertig: Direkt danach geht er von selbst zum nächsten Schritt, dessen Aktionen ausgeführt werden.",
     submit: "Eintrag verschieben",
@@ -430,6 +485,10 @@ const workflows: Texts["workflows"] = {
   },
 
   told: {
+    acted: (action, workflow) => `hat in „${workflow}“ ausgeführt: ${action}`,
+    passedOver: (action, workflow) => `hat eine Aktion von „${workflow}“ übersprungen: ${action}`,
+    notActed: (action, workflow) => `konnte eine Aktion von „${workflow}“ nicht ausführen: ${action}`,
+    dropped: (count) => plural(count, "geplante Aktion gelöscht", "geplante Aktionen gelöscht"),
     guard: (guard) => `Guard erfüllt: „${guard}“`,
     made: (workflow, step) => `hat diesen Eintrag aus dem Workflow „${workflow}“ erstellt, beim Schritt „${step}“`,
     stayed: (workflow) => `hat in „${workflow}“ nichts weitergebracht`,
@@ -442,7 +501,7 @@ const workflows: Texts["workflows"] = {
     event: (event) => `Ereignis: ${event}`,
     because: (event) => `Von selbst, wegen: ${event}`,
     /** Of this event. */
-    sentBy: (workflow, step) => `Ausgelöst vom Workflow „${workflow}“ beim Wechsel zu „${step}“`,
+    sentBy: (workflow, step) => `Ausgelöst vom Workflow „${workflow}“ beim Schritt „${step}“`,
     sent: (event) => `Hat „${event}“ ausgelöst`,
     button: (button) => `Schaltfläche „${button}“`,
     forced: (workflow, from, to) => `hat „${workflow}“ erzwungen: ${from} → ${to}`,

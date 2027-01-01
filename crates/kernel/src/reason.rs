@@ -2,6 +2,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::culture::Labels;
+use crate::duplicates::Duplicates;
 use crate::events::Title;
 use crate::uses::Usage;
 use crate::view_reads::ReadView;
@@ -322,6 +323,13 @@ pub enum Reason {
         #[ts(type = "number")]
         count: i64,
     },
+    /// Records are the same one twice for this rule.
+    DuplicatesOf {
+        name: Title,
+        duplicates: Duplicates,
+    },
+    /// Someone just saved another record with the same values.
+    ValueTaken,
     /// This is done in the production, not in its copies.
     CopyRefuses,
     /// Copies need versions, and those need a git repository.

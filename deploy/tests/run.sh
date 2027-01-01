@@ -60,7 +60,6 @@ while sleep 15; do
 done &
 cleaner=$!
 step "tests rust" cargo test --workspace --locked --no-fail-fast
-kill "$cleaner"
 echo "Place libre au plus bas : $(cat "$lowest") Mo"
 clean bases
 step "types des écrans" types_up_to_date
@@ -73,6 +72,8 @@ cd ..
 step "programme" cargo build --locked
 cd web || exit 1
 step "navigateur" npm run e2e
+kill "$cleaner"
+echo "Place libre au plus bas : $(cat "$lowest") Mo"
 clean bases
 clean compilation
 df -h /src
@@ -80,7 +81,12 @@ df -h /src
 if [ ${#failed[@]} -gt 0 ]; then
   python3 /depot/deploy/tests/report.py "$logs" "$(cat "$green" 2>/dev/null)" "${failed[@]}" \
     | tee "$logs/rapport.md"
-  env "${access[@]}" python3 /depot/deploy/tests/issue.py rapport "$logs/rapport.md"
+  # Il n'y a alors rien à corriger dans le CRM, et un essai serait perdu.
+  if grep -qsi "no space left on device" "$logs"/*.log; then
+    echo "DISQUE PLEIN sur la machine de tests : les échecs ne disent rien du CRM, aucune issue"
+  else
+    env "${access[@]}" python3 /depot/deploy/tests/issue.py rapport "$logs/rapport.md"
+  fi
   echo "$(git rev-parse HEAD) raté" > "$last"
   printf 'ÉCHEC : %s\n' "${failed[@]}"
   exit 1

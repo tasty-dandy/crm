@@ -8,12 +8,12 @@ use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Value, json};
 
-use crate::contract::{Problem, Record, Records, View, Views};
+use crate::contract::{Action, Doing, Done, Problem, Record, Records, View, Views};
 use crate::listing::MAX_LINES;
 
 /// Of the contract. The first number is the one of the address: it changes the day when
 /// something has to go away, and the old address stays.
-const VERSION: &str = "1.0.0";
+const VERSION: &str = "1.2.0";
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/openapi.json", get(async || Json(contract())))
@@ -26,6 +26,11 @@ A **view** is a list that is in the menu of the CRM. Ask for the views, then for
 them has: its columns, its filters and its orders are those of the screen, so they follow \
 what the company changes there. Nothing has to change here when it adds a field or a list. \
 Then read its records, and open one with its key.
+
+An **action** is a button of the CRM, on a view or on a record. Each of them tells its own. \
+Describe one to know its parameters: nothing changes. Then send the values: it is done as if \
+the person had pressed the button, and the key of the record to open comes back. Send the \
+`request` of the description too: after a cut, the same one sent again never does it twice.
 
 The key of the API sees what its owner sees, within its access profile. What they do not see \
 is not there, as if it did not exist.
@@ -70,7 +75,9 @@ fn contract() -> Value {
             `status=customer`. With several ones, records meet all of them.",
         "schema": { "type": "object", "additionalProperties": { "type": "string" } },
     });
-    let paths = json!({
+    let action = text("action", "The `name` of an action.");
+    let doing = schemas.subschema_for::<Doing>();
+    let mut paths = json!({
         "/views": { "get": call::<Views>(
             &mut schemas, "listViews", "List the views",
             "In the order of the menu of the CRM.", &[],
@@ -117,6 +124,40 @@ fn contract() -> Value {
             ],
         ) },
     });
+    for (path, place, parameters) in [
+        (
+            "/views/{view}/actions/{action}",
+            "View",
+            vec![&view, &action],
+        ),
+        (
+            "/views/{view}/records/{key}/actions/{action}",
+            "Record",
+            vec![&view, &key, &action],
+        ),
+    ] {
+        let described = call::<Action>(
+            &mut schemas,
+            &format!("describe{place}Action"),
+            "Describe an action",
+            "Its parameters, with what each of them is when it is not given, and the \
+                `request` to send back. Nothing changes.",
+            &parameters,
+        );
+        let mut done = call::<Done>(
+            &mut schemas,
+            &format!("do{place}Action"),
+            "Do an action",
+            "As if the person pressed the button. When values are refused, nothing is done: \
+                `errors` tells all of them, and `action` describes it again.",
+            &parameters,
+        );
+        done["requestBody"] = json!({
+            "required": true, "content": { "application/json": { "schema": doing } },
+        });
+        done["responses"]["409"] = json!({ "$ref": "#/components/responses/Conflict" });
+        paths[path] = json!({ "get": described, "post": done });
+    }
     let problem = schemas.subschema_for::<Problem>();
     let refused = |description: &str| {
         json!({
@@ -130,6 +171,10 @@ fn contract() -> Value {
         "Forbidden": refused("The key is not allowed to do this."),
         "NotFound": refused("There is no such view, record or section for this key."),
         "Invalid": refused("A parameter is refused: `field` says which one, `known` what it can be."),
+        "Conflict": refused(
+            "Not possible for now: `reason` says why, such as `changed_since` when someone \
+                changed the record since it was described.",
+        ),
         "TooManyCalls": {
             "description": "Too many calls in a minute: wait for `retry_after` seconds.",
             "headers": { "Retry-After": { "schema": { "type": "integer" } } },

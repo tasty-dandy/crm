@@ -1,6 +1,7 @@
 /** Has a record follow the version of today: at which step, and why. */
 import { useRef, useState } from "react";
 import type { FollowedWorkflow } from "../../api/types/FollowedWorkflow.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { WorkflowMoveChoices } from "../../api/types/WorkflowMoveChoices.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -16,12 +17,14 @@ import {
 } from "../../ui/controls.tsx";
 import type { RecordKind } from "../records/kind.ts";
 import { useFocusOnRefusal } from "../records/Refusal.tsx";
+import { moment } from "../../ui/format.ts";
 import { useMove, useMoveChoices } from "./queries.ts";
 
 interface Props {
   kind: RecordKind<string>;
   /** As it was when it was asked. */
   workflow: FollowedWorkflow;
+  action: ScreenAction;
   onClose: () => void;
 }
 
@@ -40,7 +43,7 @@ export function MoveDialog(props: Props) {
   );
 }
 
-function Choose({ kind, workflow, onClose, choices }: Props & { choices: WorkflowMoveChoices }) {
+function Choose({ kind, workflow, action, onClose, choices }: Props & { choices: WorkflowMoveChoices }) {
   const texts = t.workflows.move;
   const { version, steps, proposed } = choices;
   const [chosen, setChosen] = useState(proposed ?? "");
@@ -63,7 +66,7 @@ function Choose({ kind, workflow, onClose, choices }: Props & { choices: Workflo
         onSubmit={(event) => {
           event.preventDefault();
           if (move.isPending) return;
-          move.mutate({ id, step, entered_at, version, to, reason });
+          move.mutate({ action, id, input: { step, entered_at, version, to, reason } });
         }}
       >
         <dl className="workflow-current">
@@ -101,6 +104,10 @@ function Choose({ kind, workflow, onClose, choices }: Props & { choices: Workflo
             {/* Always there: a screen reader only tells what changes inside. */}
             <output>
               {arrival?.is_end && <strong>{texts.ends}</strong>}
+              {arrival?.expires_at && (
+                <span>{t.workflows.expiration.fromNow(moment(arrival.expires_at))}</span>
+              )}
+              {arrival?.acts_later && <span>{t.workflows.timed.fromNow}</span>}
               {arrival?.goes_on && <strong>{texts.goesOn}</strong>}
             </output>
           </div>

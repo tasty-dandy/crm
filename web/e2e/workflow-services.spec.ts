@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
-import { opened } from "./families.ts";
+import { listed, opened } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -82,6 +82,7 @@ test("entering a step sends a text, called again if the site does not answer", a
   await page.goto(`${recette}/objets/nos-modules/support`);
   const its = await opened(page, "Workflows");
   await its.getByRole("link", { name: "Installation", exact: true }).click(SLOW);
+  await listed(page);
   const running = page.getByRole("list", { name: "Étapes" }).getByRole("button", { name: /^En cours/ });
   await running.click(SLOW);
   await button(page, "+ Ajouter une action").click();
@@ -100,6 +101,7 @@ test("entering a step sends a text, called again if the site does not answer", a
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await page.reload();
+  await listed(page);
   await expect(running).toContainText("1. Envoyer un SMS", SLOW);
   await claire(copy.id, "POST", "/environments/batch/close", { name: "Installation" });
 

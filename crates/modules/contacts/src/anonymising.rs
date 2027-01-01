@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use crm_kernel::actions::Action;
 use crm_kernel::culture::{self, Names};
+use crm_kernel::deeds::{Asks, Deed, Place};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::people::{self, Anonymised, Found, Person, phone_mark};
 use crm_kernel::{Context, Db, Permission, Result, TenantTx, actor_name, events};
@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, TABLE, objects, store};
 
 /// Type of the records of this module.
-const CONTACT: &str = "contact";
+pub const CONTACT: &str = "contact";
 /// Their last name from then on.
 const NOBODY: Names = Names::new(
     "Personne anonymisée",
@@ -31,12 +31,33 @@ const NOBODY: Names = Names::new(
     "Persona anonimizzata",
 );
 
-/// What can be done with a contact, besides what the screens already had.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum ContactAction {
-    Anonymise,
+pub const ANONYMISE: &str = "anonymise";
+const ANONYMISES: Names = Names::new(
+    "Anonymiser",
+    "Anonymise",
+    "Anonimizar",
+    "Anonymisieren",
+    "Anonimizza",
+);
+const SURE: Names = Names::new(
+    "Son nom, ses e-mails, ses téléphones et ses autres données personnelles disparaissent de sa fiche, de l'historique et des messages reçus. C'est définitif.",
+    "Their name, emails, phones and other personal data disappear from their record, from the history and from the messages received. This is permanent.",
+    "Su nombre, sus correos, sus teléfonos y sus demás datos personales desaparecen de su ficha, del historial y de los mensajes recibidos. Es definitivo.",
+    "Name, E-Mails, Telefonnummern und alle anderen personenbezogenen Angaben verschwinden aus dem Eintrag, aus dem Verlauf und aus den empfangenen Nachrichten. Das ist endgültig.",
+    "Il nome, le e-mail, i telefoni e gli altri dati personali scompaiono dalla scheda, dalla cronologia e dai messaggi ricevuti. È definitivo.",
+);
+
+/// What can be done with this contact, even archived. Nothing once they are anonymised.
+pub fn deed(tx: &TenantTx, place: &Place) -> Option<Deed> {
+    let waits = place.object() == CONTACT && place.on.is_some_and(|one| !one.closed);
+    waits.then(|| place.deed(tx, ANONYMISE, ANONYMISES, Permission::Admin))
+}
+
+pub fn asks() -> Asks {
+    Asks {
+        confirmation: Some(SURE.into()),
+        ..Asks::default()
+    }
 }
 
 /// When it was done, and who did it.
@@ -46,22 +67,6 @@ pub struct Done {
     at: DateTime<Utc>,
     /// `null`: the CRM itself, or someone who has no name any more.
     by: Option<String>,
-}
-
-/// What `ctx` can do with this contact, as it is now. Nothing once it is anonymised.
-pub fn actions(ctx: &Context, anonymised: bool) -> Vec<Action<ContactAction>> {
-    if anonymised {
-        return Vec::new();
-    }
-    let names = Names::new(
-        "Anonymiser",
-        "Anonymise",
-        "Anonimizar",
-        "Anonymisieren",
-        "Anonimizza",
-    );
-    let off = ctx.require(Permission::Admin).err();
-    vec![Action::new(ContactAction::Anonymise, names, off.as_ref())]
 }
 
 pub async fn done(tx: &mut TenantTx, id: Uuid) -> Result<Option<Done>> {
@@ -143,13 +148,20 @@ pub async fn anonymise(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
-    store::lock(&mut tx, id).await?;
-    if store::get(&mut tx, id).await?.anonymised_at.is_none() {
-        let done = Anonymised::now(&tx, CONTACT, id);
-        empty(&mut tx, &done).await?;
-        people::commit(tx, &done).await?;
-    }
+    for_good(&mut tx, id).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Does nothing if it is done already.
+pub async fn for_good(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    store::lock(tx, id).await?;
+    if store::get(tx, id).await?.anonymised_at.is_none() {
+        let done = Anonymised::now(tx, CONTACT, id);
+        empty(tx, &done).await?;
+        tx.note_anonymised(done);
+    }
+    Ok(())
 }
 
 /// The same after a backup from before was put back.
@@ -197,12 +209,14 @@ async fn person(tx: &mut TenantTx, id: Uuid) -> Result<Person> {
 }
 
 /// Whoever calls locked the contact.
-async fn empty(tx: &mut TenantTx, done: &Anonymised) -> Result<()> {
+pub async fn empty(tx: &mut TenantTx, done: &Anonymised) -> Result<()> {
     let id = done.record_id;
     let person = person(tx, id).await?;
     for delete in [
         "DELETE FROM contacts.emails WHERE contact_id = $1",
         "DELETE FROM contacts.phones WHERE contact_id = $1",
+        "DELETE FROM contacts.activity WHERE contact_id = $1",
+        "DELETE FROM contacts.announced WHERE contact_id = $1",
     ] {
         sqlx::query(delete).bind(id).execute(tx.conn()).await?;
     }
@@ -308,7 +322,7 @@ async fn others(tx: &mut TenantTx, id: Uuid, found: &[Found]) -> Result<HashSet<
 }
 
 /// Each value of some JSON, as a text.
-fn texts(content: &Value, found: &mut Vec<String>) {
+pub fn texts(content: &Value, found: &mut Vec<String>) {
     match content {
         Value::String(text) => found.push(text.clone()),
         Value::Number(number) => found.push(number.to_string()),
@@ -319,7 +333,7 @@ fn texts(content: &Value, found: &mut Vec<String>) {
 }
 
 /// The e-mails of a text, in small letters.
-fn emails_in(text: &str) -> Vec<String> {
+pub fn emails_in(text: &str) -> Vec<String> {
     let apart = |c: char| !(c.is_alphanumeric() || "._%+-@".contains(c));
     let words = text.split(apart).filter(|word| word.contains('@'));
     words

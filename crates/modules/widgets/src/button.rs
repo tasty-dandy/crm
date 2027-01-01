@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use crm_filling::{check_press, copies, texts};
 use crm_guards::{Catalogue, Subject};
 use crm_kernel::culture::{Labels, Language};
+use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::uses::Setting;
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, events};
 use crm_presets::{Composed, Part};
@@ -76,15 +77,18 @@ pub enum Given {
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "WidgetButtonView")]
 pub struct ButtonView {
+    /// Whether it does something now is not in it: see `met`.
+    #[ts(as = "ScreenAction")]
+    pub action: Deed,
     /// Whether it does something now.
-    met: bool,
+    pub met: bool,
     /// Why it does not.
-    otherwise: Option<Labels>,
-    confirm: bool,
+    pub otherwise: Option<Labels>,
+    pub confirm: bool,
     /// What it asks then, about this record.
-    question: Option<String>,
+    pub question: Option<String>,
     /// The fields that the person fills in, in the order of the event.
-    asks: Vec<Field>,
+    pub asks: Vec<Field>,
 }
 
 /// Someone presses it.
@@ -216,7 +220,7 @@ pub async fn view(
     tx: &mut TenantTx,
     catalogue: &Catalogue,
     (object, id): (&str, Uuid),
-    button: &Button,
+    (button, action): (&Button, Deed),
 ) -> Result<ButtonView> {
     let met = is_met(tx, (object, id), button).await?;
     let key = crm_schemas::event_in(&button.event).unwrap_or_default();
@@ -224,12 +228,31 @@ pub async fn view(
     let asks = event.iter().flat_map(|(_, fields)| fields.active_fields());
     let asks = asks.filter(|field| matches!(button.values.get(&field.key), Some(Given::Ask)));
     Ok(ButtonView {
+        action,
         met,
         otherwise: button.otherwise.clone().filter(|_| !met),
         confirm: button.confirm,
         question: crm_filling::written(tx, catalogue, object, id, &button.question).await?,
         asks: asks.cloned().collect(),
     })
+}
+
+/// What it asks, as fields that programs fill in like the properties of a record.
+pub async fn asked(
+    tx: &mut TenantTx,
+    event: &str,
+    asks: &[Field],
+) -> Result<Vec<crm_kernel::fields::Field>> {
+    let key = crm_schemas::event_in(event).unwrap_or_default();
+    let Some((_, fields)) = crm_schemas::event_with_fields(tx, key).await? else {
+        return Ok(Vec::new());
+    };
+    let mut fields = crm_schemas::schema_fields(tx, &fields).await?;
+    fields.retain(|field| asks.iter().any(|one| one.key == field.key));
+    for field in &mut fields {
+        field.key = format!("extended.{}", field.key);
+    }
+    Ok(fields)
 }
 
 async fn is_met(tx: &mut TenantTx, (object, id): (&str, Uuid), button: &Button) -> Result<bool> {

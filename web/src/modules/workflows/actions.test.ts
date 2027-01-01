@@ -53,6 +53,11 @@ const create = (id: number, object: string, name?: string): DraftAction => ({
   values: name ? { name: { mode: "constant", value: name } } : {},
 });
 
+const timed = (id: number, amount: number, unit: "minute" | "day"): DraftAction => ({
+  ...create(id, TICKET!),
+  after: { amount, unit },
+});
+
 const step = (id: number, more: Partial<DraftStep>): DraftStep => ({
   ...newStep([]),
   id,
@@ -64,6 +69,7 @@ const step = (id: number, more: Partial<DraftStep>): DraftStep => ({
 const draft: WorkflowDraft = {
   labels: { fr: "Installation" },
   multiple: false,
+  places: {},
   starts: [{ id: 0, event: "contact.account_added", change: null, guard: null, follows: {} }],
   steps: [
     step(0, { events: [newEvent([], { by: "button", cases: [newCase([], { to: 1 })] })] }),
@@ -71,6 +77,8 @@ const draft: WorkflowDraft = {
       events: [newEvent([], { event: "ticket.closed", cases: [newCase([], { to: 2 })] })],
       actions: {
         enter: [create(0, DELIVERY!, "Livraison"), create(1, TICKET!), create(2, TICKET!)],
+        // Added in another order than that of time.
+        during: [timed(5, 3, "day"), timed(4, 90, "minute")],
         exit: [create(3, TICKET!, "Bilan")],
       },
     }),
@@ -82,7 +90,7 @@ const events = [
   { name: "ticket.closed", about: [TICKET!, "account"] },
 ].map((event) => ({ ...event, object: {}, labels: {}, of: "" })) as never;
 const relations = [{ key: "record.group", labels: { fr: "Groupe" }, object: "account" }];
-const at = (place: number, moment: "enter" | "exit", rank: number) =>
+const at = (place: number, moment: "enter" | "during" | "exit", rank: number) =>
   placesAt(
     draft,
     { step: draft.steps[place]!, moment, rank },
@@ -99,8 +107,12 @@ describe("where the value of a field comes from", () => {
     expect(at(1, "enter", 2)).toEqual([...own, "made.delivery_0", "made.ticket_1"]);
     // Leaving comes after entering, and the event that has it leave is known.
     const entered = ["made.delivery_0", "made.ticket_1", "made.ticket_2"];
-    expect(at(1, "exit", 0)).toEqual([...own, ...entered, `event.${TICKET}`]);
-    expect(at(2, "enter", 0)).toEqual([...own, ...entered, "made.ticket_3", `event.${TICKET}`]);
+    // Time has it done, and no event: it knows those that come before it.
+    expect(at(1, "during", 0)).toEqual([...own, ...entered]);
+    expect(at(1, "during", 1)).toEqual([...own, ...entered, "made.ticket_4"]);
+    const later = [...entered, "made.ticket_4", "made.ticket_5"];
+    expect(at(1, "exit", 0)).toEqual([...own, ...later, `event.${TICKET}`]);
+    expect(at(2, "enter", 0)).toEqual([...own, ...later, "made.ticket_3", `event.${TICKET}`]);
     expect(at(0, "enter", 0)).toEqual([...own, "event.contact"]);
     expect(at(0, "exit", 0)).toEqual(own);
   });

@@ -4,7 +4,7 @@ import { t } from "../../i18n/index.ts";
 import type { Field } from "../../api/types/Field.ts";
 import { filledBy, propertyKey, restarted, startWith, typedIn } from "../presets/start.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
-import { type DraftObject, valuesOf } from "../schemas/values.ts";
+import { type DraftObject, draftsOf, type Values, valuesOf } from "../schemas/values.ts";
 import type { TypeListKind } from "../schemas/typeLists.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
@@ -14,6 +14,8 @@ import { CONTACTS } from "./kind.ts";
 export interface Channel {
   /** Its name in a contact, and in its address on the server. */
   name: "emails" | "phones";
+  /** One of them, in the names of its actions. */
+  one: "email" | "phone";
   /** Its table. */
   table: "contacts.emails" | "contacts.phones";
   /** Start of the name of its events. */
@@ -28,6 +30,7 @@ export interface Channel {
 
 export const EMAILS: Channel = {
   name: "emails",
+  one: "email",
   table: "contacts.emails",
   event: "contact.email",
   types: { record: CONTACTS.name, path: "email-types" },
@@ -42,6 +45,7 @@ export const EMAILS: Channel = {
 
 export const PHONES: Channel = {
   name: "phones",
+  one: "phone",
   table: "contacts.phones",
   event: "contact.phone",
   types: { record: CONTACTS.name, path: "phone-types" },
@@ -106,6 +110,33 @@ export const isTyped = (rows: RowKind, row: ReachRow) =>
 /** Asked under a row. The others are filled afterwards, on the page of the contact. */
 export const askedIn = ({ properties }: RowKind, { filled }: ReachRow) =>
   properties.filter(({ key, required }) => required || filled.includes(propertyKey(key)));
+
+/** What was typed, then what another contact has that is not there. */
+export function completedRows(
+  rows: RowKind,
+  typed: ReachRow[],
+  others: { kind: string; value: string; extended: Values }[],
+  offered: string[],
+): ReachRow[] {
+  const there = filledRows(typed);
+  const known = new Set(there.map(({ value }) => value.trim().toLowerCase()));
+  const added = others
+    .filter(({ value }) => !known.has(value.toLowerCase()))
+    .map(({ kind, value, extended }): ReachRow => {
+      const row = newRow(rows);
+      const has = rows.properties.filter(({ key }) => extended[key] !== undefined);
+      return {
+        ...row,
+        // Withdrawn from its list since: the usual one.
+        kind: offered.includes(kind) ? kind : row.kind,
+        value,
+        extended: { ...row.extended, ...draftsOf(has, extended, rows.schemas) },
+        filled: [...row.filled, ...has.map(({ key }) => propertyKey(key))],
+      };
+    });
+  const all = [...there, ...added];
+  return all.length > 0 ? all : typed;
+}
 
 /** Without the rows left empty. */
 export const filledRows = (rows: ReachRow[]) => rows.filter(({ value }) => value.trim());

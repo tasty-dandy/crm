@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, nameIt, test, addIn } from "./company.ts";
-import { opened } from "./families.ts";
+import { listed, opened } from "./families.ts";
 import { startGit } from "./git.ts";
 import { INSTALLATION, account, sales } from "./installation.ts";
 import { copiesOn } from "./norelia.ts";
@@ -145,6 +145,7 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   await shot(page, "reglage-du-bouton");
   const [{ id }] = (await inCopy<{ id: string }[]>("GET", "/workflows")) as [{ id: string }];
   await page.goto(`${recette}/objets/workflows/${id}`);
+  await listed(page);
   const steps = page.getByRole("list", { name: "Étapes" });
   await steps.getByRole("button", { name: /Lancer/ }).click(SLOW);
   await expect(confirm).not.toBeChecked();

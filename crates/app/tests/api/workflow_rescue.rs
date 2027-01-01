@@ -29,7 +29,7 @@ fn ticket(name: &str) -> Value {
 
 /// « En cours » has two tickets, then waits. Something is done on leaving it, and on
 /// entering « Clôturé ».
-fn site(ways: Value) -> Value {
+pub fn site(ways: Value) -> Value {
     let mut site = installation("site", 2, ways);
     let steps = &mut site["definition"]["steps"];
     steps[0]["exit_actions"] = json!([ticket("Review")]);
@@ -281,7 +281,7 @@ async fn an_action_that_fails_keeps_a_forced_record_where_it_is(pool: PgPool) {
 }
 
 /// « À préparer », that asks for the folder, then the site.
-fn first_version() -> Value {
+pub fn first_version() -> Value {
     let mut first = site(by_button(all("closed")));
     let mut ready = step("ready", "À préparer", json!([button("Lancer", "running")]));
     ready["fields"] = json!(["extended.folder"]);
@@ -301,7 +301,7 @@ fn second_version(ways: Value) -> Value {
 }
 
 /// ACME at « En cours » in the first version, whose tickets are made, and the second one.
-async fn behind(db: &Db, recette: &Client, ways: Value) -> String {
+pub async fn behind(db: &Db, recette: &Client, ways: Value) -> String {
     recette.ok("POST", SUPPORT, first_version()).await;
     close(recette).await;
     let acme = acme(db, recette).await;

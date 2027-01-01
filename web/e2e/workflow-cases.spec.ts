@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
-import { opened } from "./families.ts";
+import { listed, opened } from "./families.ts";
 import { startGit } from "./git.ts";
 import { sales } from "./installation.ts";
 import { copiesOn } from "./norelia.ts";
@@ -83,6 +83,7 @@ test("a button leads to one step or another, and says so when it leads nowhere",
   await page.goto(`${recette}/objets/nos-modules/sales`);
   const its = await opened(page, "Workflows");
   await its.getByRole("link", { name: "Installation", exact: true }).click(SLOW);
+  await listed(page);
 
   // The former ways out are there, each one with its only case.
   const close = steps(page).getByRole("button", { name: /^Bouton « Clôturer »/ });

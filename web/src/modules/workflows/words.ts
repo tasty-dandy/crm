@@ -13,6 +13,7 @@ import { changeText, type DraftChange } from "./change.ts";
 import { objectText } from "./actions.ts";
 import { sourceOf } from "./origins.ts";
 import {
+  type DraftAction,
   type DraftCase,
   type DraftEvent,
   type DraftRecords,
@@ -30,6 +31,10 @@ export interface Known {
   objects?: WidgetObject[];
 }
 
+/** « Après 3 jours », for what a step does later. */
+export const afterText = ({ after }: DraftAction) =>
+  after && after.amount !== null ? t.workflows.timed.delay(after.amount, after.unit) : t.workflows.toChoose;
+
 /** « Compte · Création ». Its key for someone who does not see it any more. */
 export function eventText({ events }: Pick<Known, "events">, name: string): string {
   if (!name) return t.workflows.toChoose;
@@ -43,7 +48,7 @@ const happening = (known: Known, event: string, change: DraftChange | null) =>
     ? changeText(known.values, event.slice(0, event.lastIndexOf(".")), change)
     : eventText(known, event);
 
-const guardText = ({ guards }: Known, guard: string | null) => {
+export const guardText = ({ guards }: Known, guard: string | null) => {
   if (guard === null) return t.workflows.toChoose;
   const found = guards.find(({ key }) => key === guard);
   return found ? named(found.labels) : guard;

@@ -1,6 +1,7 @@
 import type { Field } from "../../../api/types/Field.ts";
 import type { Names } from "../../../api/types/Names.ts";
 import type { NativeField } from "../../../api/types/NativeField.ts";
+import type { PersonalFields } from "../../../api/types/PersonalFields.ts";
 import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
@@ -197,11 +198,17 @@ export function nativeFields(scope: Scope, table: StructureTable) {
   return [
     ...table.fields.map((field) => ({
       field,
+      /** Key of the table that has it. */
+      home: table.key,
       link:
         own ?? scope.links.find((link) => link.from === table.key && link.field === field.key),
     })),
     ...relationsOf(scope, table).flatMap((relation) =>
-      relation.fields.map((field) => ({ field, link: linkOf(scope, relation) })),
+      relation.fields.map((field) => ({
+        field,
+        home: relation.key,
+        link: linkOf(scope, relation),
+      })),
     ),
   ];
 }
@@ -288,7 +295,12 @@ export function withTargets(scope: Scope, targets: string[]): Scope {
   return { ...scope, tables: [...scope.tables, ...passing], passing };
 }
 
-export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: DiagramLink[] } {
+/** `personal`: marks the fields that tell who someone is. */
+export function diagramOf(
+  scope: Scope,
+  personal?: PersonalFields,
+): { tables: DiagramTable[]; links: DiagramLink[] } {
+  const mark = (is: boolean | undefined) => is && { mark: t.schemas.personalShort };
   const kinds = {
     object: t.objects.object,
     part: t.objects.part,
@@ -310,16 +322,18 @@ export function diagramOf(scope: Scope): { tables: DiagramTable[]; links: Diagra
       ...(scope.passing?.includes(table) && { passing: true }),
       column: table.kind === "object" || scope.tables.length === 1 ? "left" : "right",
       fields: [
-        ...nativeFields(scope, table).map(({ field }) => ({
+        ...nativeFields(scope, table).map(({ field, home }) => ({
           key: field.key,
           label: ownName(field.names),
           detail: nativeType(field),
+          ...mark(personal?.supplied[home]?.[field.key]?.personal),
         })),
         ...addedFields(scope, table).map((field) => ({
           key: field.id,
           label: named(field.labels),
           detail: addedType(scope, field),
           added: true,
+          ...mark(personal?.added.includes(field.id)),
         })),
       ],
     }),

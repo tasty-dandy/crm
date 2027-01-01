@@ -212,13 +212,17 @@ export function useOwnPages() {
 
 /** Changes a screen or a widget, after which all of them are read again. */
 export function useWidgetChange<Input, Output = unknown>(
-  change: (api: ReturnType<typeof useTenant>["api"], input: Input) => Promise<Output>,
+  change: (
+    api: ReturnType<typeof useTenant>["api"],
+    input: Input,
+    perform: ReturnType<typeof useTenant>["perform"],
+  ) => Promise<Output>,
   { onSaved, onDone }: { onSaved?: () => void; onDone?: (output: Output) => void },
 ) {
-  const { tenant, api } = useTenant();
+  const { tenant, api, perform } = useTenant();
   const queryClient = useQueryClient();
   return useAction<Output, Input>({
-    mutationFn: (input) => change(api, input),
+    mutationFn: (input) => change(api, input, perform),
     onSuccess: () => {
       onSaved?.();
       // Nobody should see the former page, even for a moment.

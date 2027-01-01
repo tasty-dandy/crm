@@ -1,3 +1,4 @@
+import type { DuplicateRule } from "../../../api/types/DuplicateRule.ts";
 import type { Names } from "../../../api/types/Names.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import { t } from "../../../i18n/index.ts";
@@ -6,7 +7,7 @@ import type { Group, Property } from "../../../property-grid/index.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { Button, LinkButton } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
-import { useOwnModules } from "../queries.ts";
+import { useDuplicateRules, useOwnModules } from "../queries.ts";
 import { Grid, useFieldLock } from "./Grid.tsx";
 import {
   addedFields,
@@ -80,6 +81,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
   const module = useModuleName(table);
   const readOnly = { readOnly: true, type: "text" } as const;
   const fill = useFillGroup(table);
+  const rules = useDuplicateRules().data;
   const properties: Property[] = [
     ...fill.properties,
     { key: "key", label: t.objects.key, group: "general", ...readOnly },
@@ -109,6 +111,7 @@ export function TableGrid({ table }: { table: StructureTable }) {
         { key: "general", label: t.objects.general },
         { key: "fields", label: t.objects.fields },
         ...linksGroup(scope, table, open),
+        ...rulesGroup(rules, table, open),
         ...archivedGroup(scope, table, open),
         ...fill.groups,
       ]}
@@ -133,6 +136,27 @@ export function TableGrid({ table }: { table: StructureTable }) {
       }
     />
   );
+}
+
+/** The rules that refuse duplicates in a table, if there are any. */
+export function rulesGroup(
+  rules: DuplicateRule[] | undefined,
+  table: StructureTable,
+  open: (place: Place) => void,
+): Group[] {
+  const its = rules?.filter(({ target }) => target === table.target) ?? [];
+  if (its.length === 0) return [];
+  return [
+    {
+      key: "rules",
+      label: t.duplicates.title,
+      rows: {
+        items: its.map(({ id, labels }) => ({ key: id, label: named(labels) })),
+        empty: "",
+        onOpen: (rule) => open({ kind: "rule", table: table.key, rule }),
+      },
+    },
+  ];
 }
 
 /** The archived fields of a table, if there are any. */

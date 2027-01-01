@@ -2,6 +2,7 @@
 import type { TenantAccess } from "../../api/types/TenantAccess.ts";
 import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
+import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import type { WorkflowSingle } from "../../api/types/WorkflowSingle.ts";
 import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
@@ -29,6 +30,8 @@ import {
   type DraftRecords,
   type DraftStep,
   eventLike,
+  expires,
+  inTime,
   isOtherwise,
   isPlain,
   movedCase,
@@ -37,7 +40,7 @@ import {
 import { arrivingSubjects, firstAim, isOwn, sourceOf, targetOf } from "./origins.ts";
 import { Origins } from "./Origins.tsx";
 import type { Sendable } from "./sending.ts";
-import { caseText, eventChoices, happensText, type Known } from "./words.ts";
+import { afterText, caseText, eventChoices, guardText, happensText, type Known } from "./words.ts";
 
 /** What a grid is made of, and what a change of it gives. */
 export interface Part<Subject> {
@@ -76,6 +79,7 @@ export function stepPart({
   about,
   known,
   nameOf,
+  steps,
   readOnly,
   textOf,
   openEvent,
@@ -93,6 +97,8 @@ export function stepPart({
   about: string;
   known: Known;
   nameOf: (step: number | null) => string;
+  /** Where it can lead. */
+  steps: { id: number; name: string }[];
   readOnly: boolean;
   textOf: (action: DraftAction) => string;
   openEvent: (event: number) => void;
@@ -108,17 +114,28 @@ export function stepPart({
   const FIELD = "field ";
   const ADD = "+";
   const done = (moment: WorkflowMoment): Group => {
-    const actions = step.actions[moment];
+    const actions = inTime(step.actions[moment]);
+    const helps = [
+      ...(actions.length === 0 ? [texts.noAction] : []),
+      ...(moment === "during" ? [texts.timed.dropped] : []),
+    ];
+    const guardOf = ({ guard }: DraftAction) => {
+      if (guard === null) return {};
+      return { detail: moment === "during" ? texts.timed.onlyIf(guardText(known, guard)) : texts.conditional };
+    };
     return {
       key: moment,
       label: texts.moments[moment],
-      ...(actions.length === 0 && !readOnly && { help: texts.noAction }),
+      ...(helps.length > 0 && !readOnly && { help: helps.join(" ") }),
       rows: {
         items: [
           ...actions.map((action, rank) => ({
             key: String(action.id),
-            label: `${rank + 1}. ${textOf(action)}`,
-            ...(action.guard !== null && { detail: texts.conditional }),
+            label:
+              moment === "during"
+                ? texts.timed.line(afterText(action), textOf(action))
+                : `${rank + 1}. ${textOf(action)}`,
+            ...guardOf(action),
           })),
           ...(readOnly ? [] : [{ key: ADD, label: `+ ${texts.addAction}` }]),
         ],
@@ -128,7 +145,11 @@ export function stepPart({
     };
   };
   // Nothing leaves the last step.
-  const leaves = step.events.length > 0 || step.actions.exit.length > 0;
+  const leaves = step.events.length > 0 || expires(step);
+  const has = (moment: WorkflowMoment) => leaves || step.actions[moment].length > 0;
+  const { expiration } = step;
+  const time = `${at}.expiration`;
+  const inExpiration = { group: "expiration", readOnly } as const;
   return {
     groups: [
       { key: "general", label: t.objects.general },
@@ -139,7 +160,8 @@ export function stepPart({
         help: fields.length > 0 ? texts.itsFieldsHelp : texts.noFields,
       },
       done("enter"),
-      ...(leaves ? [done("exit")] : []),
+      ...(has("during") ? [done("during")] : []),
+      ...(has("exit") ? [done("exit")] : []),
       {
         key: "events",
         label: texts.canHappen,
@@ -152,9 +174,13 @@ export function stepPart({
                 .map((one) => `${caseText(known, event, one)} ${texts.cases.leadsTo(nameOf(one.to))}`)
                 .join(" · ") || texts.toChoose,
           })),
-          empty: texts.isEnd,
+          empty: expires(step) ? texts.expiration.only : texts.isEnd,
           onOpen: (key) => openEvent(Number(key)),
         },
+      },
+      {
+        key: "expiration",
+        label: texts.expiration.title,
       },
     ],
     properties: [
@@ -183,17 +209,56 @@ export function stepPart({
           disabled: readOnly,
         }),
       ),
+      {
+        ...inExpiration,
+        key: `${time}.after.amount`,
+        label: texts.expiration.after,
+        type: "number",
+        ...(!readOnly && { help: texts.expiration.help }),
+      },
+      ...(expires(step)
+        ? ([
+            {
+              ...inExpiration,
+              key: `${time}.after.unit`,
+              label: texts.expiration.unit,
+              type: "choice",
+              required: true,
+              choices: unitChoices(),
+            },
+            {
+              ...inExpiration,
+              key: `${time}.to`,
+              label: texts.goesTo,
+              type: "choice",
+              required: true,
+              choices: steps.map(({ id, name }) => ({ value: String(id), label: name })),
+            },
+          ] satisfies Property[])
+        : []),
     ],
     values: {
       ...nameValues(step.labels, names),
       [`${at}.key`]: step.key,
       about,
       ...Object.fromEntries(fields.map(({ key }) => [FIELD + key, step.fields.includes(key)])),
+      [`${time}.after.amount`]: expiration.amount,
+      [`${time}.after.unit`]: expiration.unit,
+      [`${time}.to`]: expiration.to === null ? null : String(expiration.to),
     },
     changed: (key, value) => {
       const labels = renamed(step.labels, key, value, names);
       if (labels) return { labels };
       if (key === `${at}.key`) return { key: String(value ?? "") };
+      if (key === `${time}.after.amount`) {
+        return { expiration: { ...expiration, amount: typeof value === "number" ? value : null } };
+      }
+      if (key === `${time}.after.unit`) {
+        return { expiration: { ...expiration, unit: value as WorkflowDelayUnit } };
+      }
+      if (key === `${time}.to`) {
+        return { expiration: { ...expiration, to: value === null || value === "" ? null : Number(value) } };
+      }
       if (!key.startsWith(FIELD)) return null;
       const field = key.slice(FIELD.length);
       const others = step.fields.filter((one) => one !== field);
@@ -772,6 +837,12 @@ export function eventPart(asked: EventOptions): Part<DraftEvent> {
   };
 }
 
+const unitChoices = () =>
+  (["minute", "hour", "day"] as const).map((value) => ({
+    value,
+    label: t.workflows.expiration.units[value],
+  }));
+
 /** On the right of the fields of an action: what it calls, on what, and when. */
 export function actionPart({
   action,
@@ -834,16 +905,39 @@ export function actionPart({
     sendable.push({ value: event, label: event, group: "" });
   }
   const choice = { group: "general", type: "choice", required: true, readOnly } as const;
+  const { after } = action;
+  const inWhen = { group: "when", required: true, readOnly } as const;
   return {
-    groups: [{ key: "general", label: t.objects.general }],
+    groups: [
+      ...(after ? [{ key: "when", label: texts.timed.when }] : []),
+      { key: "general", label: t.objects.general },
+    ],
     properties: [
+      ...(after
+        ? ([
+            {
+              ...inWhen,
+              key: `${at}.after.amount`,
+              label: texts.timed.after,
+              type: "number",
+              ...(!readOnly && { help: texts.timed.help }),
+            },
+            {
+              ...inWhen,
+              key: `${at}.after.unit`,
+              label: texts.expiration.unit,
+              type: "choice",
+              choices: unitChoices(),
+            },
+          ] satisfies Property[])
+        : []),
       {
         key: `${at}.service`,
         label: texts.service,
         group: "general",
         type: "text",
         readOnly: true,
-        ...(outside && { help: texts.outsideHelp }),
+        ...(outside && { help: after ? texts.timed.outsideHelp : texts.outsideHelp }),
       },
       ...(creates
         ? [
@@ -938,6 +1032,7 @@ export function actionPart({
         },
       ),
     values: {
+      ...(after && { [`${at}.after.amount`]: after.amount, [`${at}.after.unit`]: after.unit }),
       [`${at}.service`]: service,
       [`${at}.context.object`]: creates || worksOn ? about || null : objectText(objects, about),
       [`${at}.context.field`]: field || null,
@@ -946,6 +1041,12 @@ export function actionPart({
       [`${at}.guard`]: guard ? named(guard.labels) : (action.guard ?? texts.noCondition),
     },
     changed: (key, value) => {
+      if (after && key === `${at}.after.amount`) {
+        return { after: { ...after, amount: typeof value === "number" ? value : null } };
+      }
+      if (after && key === `${at}.after.unit`) {
+        return { after: { ...after, unit: value as WorkflowDelayUnit } };
+      }
       const chosen = String(value ?? "");
       const context: DraftAction["context"] = {};
       const values: DraftAction["values"] = {};

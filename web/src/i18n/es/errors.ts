@@ -34,6 +34,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "personalizar las propiedades de las fichas",
   "schemas.create_modules": "crear módulos",
   "guards.write": "crear y modificar los guards",
+  "views.export": "exportar a una hoja de cálculo",
   "workflows.force": "forzar una etapa de un workflow",
   "presets.write": "crear y modificar los presets",
   "accounts.read": "ver las cuentas",
@@ -54,6 +55,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "También puede abrir y cerrar un lote en un entorno de prueba. Aplicar en producción sigue siendo cosa del administrador.",
+  "views.export":
+    "Puede llevarse en un archivo Excel lo que le muestran las listas y las tablas. Un archivo ya no sigue ningún derecho.",
   "workflows.force":
     "Hace pasar una ficha a la etapa siguiente sin que se cumpla la condición, indicando un motivo. Si el botón está reservado a ciertos roles, necesita uno de ellos.",
   "api.connect_agent":
@@ -92,12 +95,14 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `el automatismo «${named(use.automation)}»`;
   if ("transaction" in use) return `la transacción «${named(use.transaction)}»`;
   if ("date_rule" in use) return `la fecha «${named(use.date_rule)}» de un evento`;
+  if ("duplicate_rule" in use) return `la regla de duplicados «${named(use.duplicate_rule)}»`;
   if ("service" in use) return `el servicio «${named(use.service)}»`;
   return `el widget «${named(use.widget)}»`;
 }
 
 const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `«${named(labels)}»`));
 const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+const quotedAll = (all: Labels[]) => enumeration(all.map((one) => `«${named(one)}»`));
 
 /** Without a name, that of the program. */
 const owner = (by: Labels | null) => (by ? `el módulo «${named(by)}»` : "el módulo de base");
@@ -261,6 +266,9 @@ export const reasons: ReasonTexts = {
     `${plural(count, "ficha tiene", "fichas tienen")} varios valores: corríjalos primero.`,
   several_values_of: ({ name, count }) =>
     `«${titleText(name)}»: ${plural(count, "ficha tiene", "fichas tienen")} varios valores. Corríjalos primero.`,
+  duplicates_of: ({ name, duplicates }) =>
+    `«${titleText(name)}»: ${plural(duplicates.count, "ficha está duplicada", "fichas están duplicadas")}. Corríjalas primero.`,
+  value_taken: "Otra ficha acaba de tomar este valor.",
   copy_refuses: "Esto no se hace en una copia, sino en producción.",
   no_repository: "Para crear una copia hace falta un repositorio git: guarda cada versión de sus ajustes.",
   no_copy_resources: "Su cuenta de cliente todavía no tiene derecho a copias. El administrador del CRM puede asignarle algunas.",
@@ -320,6 +328,7 @@ export const reasons: ReasonTexts = {
   list_used: "Un campo usa esta lista: no se puede eliminar.",
   list_has_fields: ({ count }) => objects.listStays(count),
   supplied_by_crm: "Incluido en el CRM: no se puede eliminar.",
+  personal_by_module: "Puesto por el módulo: esta marca no se puede quitar.",
   of_another_module: links.elsewhere,
   field_has_values: "Hay fichas que ya tienen un valor: este campo se archiva, no se elimina.",
   duplicate_value: "Este valor ya está elegido.",
@@ -384,6 +393,14 @@ export const reasons: ReasonTexts = {
       : `La clave «${key}» está reservada al CRM. Cambie el nombre en inglés.`,
   table_exists: ({ name }) => `Una tabla de este objeto ya se llama «${name}»: elija otro nombre.`,
   archived_record: "Esta ficha está archivada: restáurela para cambiarla.",
+  duplicate: ({ fields, record }) =>
+    `Otra ficha ya tiene ${fields.length === 1 ? "el mismo valor" : "los mismos valores"} en ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
+  archived_twins: () => "Una ficha archivada ya tiene estos valores.",
+  duplicates_exist: ({ duplicates }) =>
+    `Estos ajustes aún no sirven: ${plural(duplicates.count, "ficha está duplicada", "fichas están duplicadas")}.`,
+  not_comparable: "Este campo no se puede comparar.",
+  duplicate_rule_exists: ({ name }) => `Ya hay una regla llamada «${name}». Elija otro nombre.`,
+  rule_field_missing: ({ rule }) => `La regla «${named(rule)}» compara un campo que no existe.`,
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `El campo «${named(name)}» usa una lista del módulo básico: márquelo en «Necesita».`
@@ -418,6 +435,9 @@ export const reasons: ReasonTexts = {
   already_linked: "Este contacto ya está vinculado a esta cuenta.",
   already_there: "Este contacto ya lo tiene.",
 
+  nothing_to_export: "No hay nada que exportar.",
+  too_many_lines: ({ count, most }) => `${number(count)} líneas: la exportación se detiene en ${number(most)}.`,
+  export_running: "Hay otra exportación en curso. Espere a su archivo.",
   views_read: () => "Hay conexiones que leen lo que está cambiando: no se ha guardado nada.",
   setting_used: ({ used_by }) =>
     `Hay ajustes que lo usan: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Archívelo, o cámbielos antes.`,
@@ -487,6 +507,7 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? `El módulo de clave «${by}» no dice que necesita el módulo básico: márquelo en su «Necesita» o elija otra forma.`
       : `Esta forma es del módulo de clave «${module}»: márquelo en «Necesita» del módulo de clave «${by}» o elija otra forma.`,
+  layout_format: ({ detail }) => `Esta parte de la ficha está mal escrita: ${detail}`,
   layout_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado esta página mientras tanto. Vuelva a cargarla.`,
   widget_changed: ({ by }) => `${by ?? "Alguien"} ha cambiado un widget de esta página mientras tanto. Vuelva a cargarla.`,
 
@@ -603,7 +624,10 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? "Este módulo no ha marcado el módulo de base en «Necesita»."
       : `Este módulo no ha marcado el de clave «${module}» en «Necesita».`,
-  step_changed: "La ficha ha cambiado de etapa mientras tanto. Aquí se ve por dónde va.",
+  step_changed: ({ step }) =>
+    step
+      ? `La ficha ha cambiado de etapa mientras tanto. Ahora está en la etapa «${named(step)}».`
+      : "La ficha ha cambiado de etapa mientras tanto. Aquí se ve por dónde va.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No se cumple ningún caso: la ficha se queda en su etapa.",
   record_not_counted: "Este workflow no espera ninguna ficha de este objeto.",
@@ -616,6 +640,8 @@ export const reasons: ReasonTexts = {
     const where = workflows.momentOf[moment](named(step));
     return `Este valor viene de la acción ${rank} ${where}, que se hace después de esta. Colóquela antes.`;
   },
+  after_expiration: "La etapa vence antes: indique un plazo más corto o quite esta acción.",
+  nothing_later: "Esta etapa termina el workflow: nada puede hacerse allí más tarde. Quite esta acción o añada algo que pueda ocurrir en la etapa.",
   unknown_source: "Este valor viene de algo que no existe aquí. Elija otro.",
   unsuited_source: "Este origen no es adecuado para este campo.",
   unsuited_look: "Esta presentación no va con esta información.",
@@ -706,8 +732,8 @@ export const reasons: ReasonTexts = {
     `Esta clave puede tener letras minúsculas sin acento, cifras y guiones: ${number(max)} caracteres como máximo.`,
   sender_taken: "Otro servicio tiene este remitente, o lo tuvo. Elija otro.",
   retention_days: ({ min, max }) => `Entre ${number(min)} y ${number(max)} días. Un mensaje nunca se conserva para siempre.`,
-  retention_too_long: ({ max }) => `${number(max)} días como máximo: es el límite de la empresa.`,
-  retention_too_long_for: ({ service, max }) => `El servicio ${service} conserva sus mensajes más tiempo que el límite de la empresa, ${number(max)} días.`,
+  retention_too_long: ({ max }) => `${plural(max, "día", "días")} como máximo: es el límite de la empresa.`,
+  retention_too_long_for: ({ service, max }) => `El servicio ${service} conserva sus mensajes más tiempo que el límite de la empresa, ${plural(max, "día", "días")}.`,
   retention_confirm: ({ messages: { count } }) => `Este cambio afecta a ${plural(count, "mensaje ya recibido", "mensajes ya recibidos")}.`,
   retention_above: ({ services }) => `Estos servicios conservan sus mensajes más tiempo: ${services.map(({ name }) => name).join(", ")}.`,
   header_format: "No es un nombre de encabezado: letras, cifras y guiones, sin espacios.",

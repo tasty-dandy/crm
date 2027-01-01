@@ -3,7 +3,7 @@ import type { FieldFormat } from "../../api/types/FieldFormat.ts";
 import type { FieldType } from "../../api/types/FieldType.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
-import { named, tableName } from "../../i18n/names.ts";
+import { named, ownName, tableName } from "../../i18n/names.ts";
 import { Loading } from "../../ui/controls.tsx";
 import { missingScreen } from "../../ui/outdated.tsx";
 import { isEventTarget, isOwnTarget, ownObjectOf, ownTableName } from "./keys.ts";
@@ -48,6 +48,8 @@ const looks: Record<string, ObjectLook> = {
   },
   module: { icon: "box", color: "orange", path: () => "objets" },
   norm: { icon: "check", color: "orange", path: () => "objets" },
+  personal_field: { icon: "sliders", color: "purple", path: () => "objets" },
+  duplicate_rule: { icon: "check", color: "orange", path: () => "objets" },
   list_value: { icon: "tree", color: "orange", path: () => "objets" },
   object: { icon: "box", color: "orange", path: () => "objets" },
   reference_record: { icon: "box", color: "orange", path: () => "objets" },
@@ -122,8 +124,25 @@ export const schemas: ScreenModule = {
         return [object, at ? { ...look, at } : look];
       }),
     );
+    // Of a field that the CRM supplies: its name, and that of its table.
+    const supplied = known.structure?.tables.filter(({ kind }) => kind !== "list") ?? [];
+    const fieldName = (key: string) => {
+      const fields = supplied.flatMap(({ fields }) => fields).filter((one) => one.key === key);
+      const names = new Set(fields.map((one) => ownName(one.names)));
+      // Two tables can have different ones with the same key.
+      return names.size === 1 ? [...names][0] : undefined;
+    };
     return {
       ...looks,
+      personal_field: {
+        ...looks.personal_field!,
+        title: fieldName,
+        value: (field, value) => {
+          if (field === "key") return fieldName(String(value));
+          const table = supplied.find(({ key }) => key === value);
+          return table && ownName(table.names);
+        },
+      },
       reference_record: {
         ...looks.reference_record!,
         value: (field, value) => {

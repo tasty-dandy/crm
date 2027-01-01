@@ -34,6 +34,7 @@ export const permissions: PermissionTexts = {
   "schemas.write": "customise the properties of records",
   "schemas.create_modules": "create modules",
   "guards.write": "create and change guards",
+  "views.export": "export to a spreadsheet",
   "workflows.force": "force a step of a workflow",
   "presets.write": "create and change presets",
   "accounts.read": "see accounts",
@@ -54,6 +55,8 @@ export const permissions: PermissionTexts = {
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
     "This role can also open and close a batch in a test environment. Applying in production is still up to the administrator.",
+  "views.export":
+    "They can take what lists and tables show them away in an Excel file. No right follows a file any more.",
   "workflows.force":
     "They move a record to the next step without the condition being met, and give a reason. If the button is reserved for some roles, they need one of them.",
   "api.connect_agent":
@@ -91,12 +94,14 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `the automation “${named(use.automation)}”`;
   if ("transaction" in use) return `the transaction “${named(use.transaction)}”`;
   if ("date_rule" in use) return `the date “${named(use.date_rule)}” of an event`;
+  if ("duplicate_rule" in use) return `the duplicate rule “${named(use.duplicate_rule)}”`;
   if ("service" in use) return `the service “${named(use.service)}”`;
   return `the widget “${named(use.widget)}”`;
 }
 
 const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `“${named(labels)}”`));
 const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+const quotedAll = (all: Labels[]) => enumeration(all.map((one) => `“${named(one)}”`));
 
 /** Without a name, that of the program. */
 const owner = (by: Labels | null) => (by ? `the module “${named(by)}”` : "the base module");
@@ -261,6 +266,9 @@ export const reasons: ReasonTexts = {
     `${plural(count, "record has", "records have")} several values: correct them first.`,
   several_values_of: ({ name, count }) =>
     `“${titleText(name)}”: ${plural(count, "record has", "records have")} several values. Correct them first.`,
+  duplicates_of: ({ name, duplicates }) =>
+    `“${titleText(name)}”: ${plural(duplicates.count, "record is", "records are")} duplicated. Correct them first.`,
+  value_taken: "Another record has just taken this value.",
   copy_refuses: "This is not done in a copy, but in production.",
   no_repository: "Creating a copy takes a git repository: it keeps every version of your settings.",
   no_copy_resources: "Your customer account is not entitled to copies yet. The administrator of the CRM can grant it some.",
@@ -320,6 +328,7 @@ export const reasons: ReasonTexts = {
   list_used: "A field uses this list: it cannot be deleted.",
   list_has_fields: ({ count }) => objects.listStays(count),
   supplied_by_crm: "Supplied by the CRM: it cannot be deleted.",
+  personal_by_module: "Set by the module: this mark cannot be removed.",
   of_another_module: links.elsewhere,
   field_has_values: "Some records already have a value: this field is archived, not deleted.",
   duplicate_value: "This value is already chosen.",
@@ -384,6 +393,14 @@ export const reasons: ReasonTexts = {
       : `The key “${key}” is reserved for the CRM. Change the name in English.`,
   table_exists: ({ name }) => `A table of this object is already called “${name}”: choose another name.`,
   archived_record: "This record is archived: restore it to change it.",
+  duplicate: ({ fields, record }) =>
+    `Another record already has the same ${fields.length === 1 ? "value" : "values"} in ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
+  archived_twins: () => "An archived record already has these values.",
+  duplicates_exist: ({ duplicates }) =>
+    `These settings do not fit yet: ${plural(duplicates.count, "record is", "records are")} duplicated.`,
+  not_comparable: "This field cannot be compared.",
+  duplicate_rule_exists: ({ name }) => `A rule is already called “${name}”. Choose another name.`,
+  rule_field_missing: ({ rule }) => `The rule “${named(rule)}” compares a field that does not exist.`,
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `The field “${named(name)}” uses a list of the base module: tick it in “Needs”.`
@@ -418,6 +435,9 @@ export const reasons: ReasonTexts = {
   already_linked: "This contact is already linked to this account.",
   already_there: "This contact already has it.",
 
+  nothing_to_export: "There is nothing to export.",
+  too_many_lines: ({ count, most }) => `${number(count)} lines: an export stops at ${number(most)}.`,
+  export_running: "Another export is being made. Wait for its file.",
   views_read: () => "Connections read what you are changing: nothing was saved.",
   setting_used: ({ used_by }) =>
     `Some settings use it: ${used_by.map(({ labels }) => `“${named(labels)}”`).join(", ")}. Archive it, or change them first.`,
@@ -487,6 +507,7 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? `The module with the key “${by}” does not say that it needs the base module: tick it in its “Needs”, or choose another form.`
       : `This form belongs to the module with the key “${module}”: tick it in “Needs” of the module with the key “${by}”, or choose another form.`,
+  layout_format: ({ detail }) => `This part of the page is not written properly: ${detail}`,
   layout_changed: ({ by }) => `${by ?? "Someone"} changed this page in the meantime. Reload it.`,
   widget_changed: ({ by }) => `${by ?? "Someone"} changed a widget of this page in the meantime. Reload it.`,
 
@@ -603,7 +624,10 @@ export const reasons: ReasonTexts = {
     module === "base"
       ? "This module has not ticked the base module in “Needs”."
       : `This module has not ticked the one whose key is “${module}” in “Needs”.`,
-  step_changed: "The record has changed step in the meantime. This is where it is now.",
+  step_changed: ({ step }) =>
+    step
+      ? `The record has changed step in the meantime. It is now at the step “${named(step)}”.`
+      : "The record has changed step in the meantime. This is where it is now.",
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No case is met: the record stays at its step.",
   record_not_counted: "This workflow waits for no record of this object.",
@@ -616,6 +640,8 @@ export const reasons: ReasonTexts = {
     const where = workflows.momentOf[moment](named(step));
     return `This value comes from action ${rank} ${where}, which is done after this one. Put it before.`;
   },
+  after_expiration: "The step expires before that: give a shorter time, or remove this action.",
+  nothing_later: "This step ends the workflow: nothing can be done there later. Remove this action, or add something that can happen at the step.",
   unknown_source: "This value comes from something that does not exist here. Choose another one.",
   unsuited_source: "This source does not suit this field.",
   unsuited_look: "This format does not go with this information.",
@@ -706,8 +732,8 @@ export const reasons: ReasonTexts = {
     `This key can have small letters without accents, figures and dashes: ${number(max)} characters at most.`,
   sender_taken: "Another service has this sender, or had it. Choose another one.",
   retention_days: ({ min, max }) => `Between ${number(min)} and ${number(max)} days. A message is never kept for ever.`,
-  retention_too_long: ({ max }) => `${number(max)} days at most: this is the company's limit.`,
-  retention_too_long_for: ({ service, max }) => `The service ${service} keeps its messages longer than the company's limit, ${number(max)} days.`,
+  retention_too_long: ({ max }) => `${plural(max, "day", "days")} at most: this is the company's limit.`,
+  retention_too_long_for: ({ service, max }) => `The service ${service} keeps its messages longer than the company's limit, ${plural(max, "day", "days")}.`,
   retention_confirm: ({ messages: { count } }) => `This change concerns ${plural(count, "message already received", "messages already received")}.`,
   retention_above: ({ services }) => `These services keep their messages longer: ${services.map(({ name }) => name).join(", ")}.`,
   header_format: "This is not the name of a header: letters, figures and dashes, without spaces.",

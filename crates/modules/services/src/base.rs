@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use crm_kernel::culture::Labels;
+pub use crm_kernel::fields::{Choice, Field, Kind};
 use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx};
 use crm_schemas::{Norm, Reason as Values, date};
@@ -25,29 +26,6 @@ use crate::native::{self, Act, Native};
 use crate::sending::{self, Departure};
 use crate::{Reason, store};
 
-/// What a field takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, rename = "ServiceFieldType")]
-pub enum Kind {
-    Text,
-    Number,
-    Boolean,
-    /// `YYYY-MM-DD`
-    Date,
-    /// Among its `choices`.
-    Choice,
-    Country,
-    /// The key of a value of its `list`.
-    List,
-    /// The id of a record of its `object`.
-    Record,
-    /// The id of someone of the company.
-    Member,
-    /// Its own `fields`.
-    Group,
-}
-
 impl From<InputType> for Kind {
     fn from(input: InputType) -> Self {
         match input {
@@ -55,58 +33,6 @@ impl From<InputType> for Kind {
             InputType::Number => Self::Number,
             InputType::Boolean => Self::Boolean,
             InputType::Date => Self::Date,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, TS)]
-#[ts(export, rename = "ServiceChoice")]
-pub struct Choice {
-    pub key: String,
-    pub labels: Labels,
-}
-
-/// Something to give a service.
-#[derive(Clone, Debug, Serialize, TS)]
-#[ts(export, rename = "ServiceField")]
-pub struct Field {
-    /// `name`, or `extended.priority` for a property.
-    pub key: String,
-    pub labels: Labels,
-    #[serde(rename = "type")]
-    pub kind: Kind,
-    /// The value is a list.
-    pub multiple: bool,
-    pub required: bool,
-    /// Key of the norm that a text respects.
-    pub norm: Option<String>,
-    pub list: Option<String>,
-    pub choices: Vec<Choice>,
-    /// Type of the record.
-    pub object: Option<String>,
-    pub fields: Vec<Field>,
-}
-
-impl Field {
-    pub fn new(key: impl Into<String>, labels: impl Into<Labels>, kind: Kind) -> Self {
-        Self {
-            key: key.into(),
-            labels: labels.into(),
-            kind,
-            multiple: false,
-            required: false,
-            norm: None,
-            list: None,
-            choices: Vec::new(),
-            object: None,
-            fields: Vec::new(),
-        }
-    }
-
-    pub fn required(self) -> Self {
-        Self {
-            required: true,
-            ..self
         }
     }
 }
@@ -491,6 +417,7 @@ fn one(field: &Field, norms: &[Norm], value: &Value) -> Result<Option<Value>> {
         },
         Kind::Group if value.is_object() => Ok(value.clone()),
         Kind::Group => Err(Values::GroupExpected),
+        Kind::Any => Ok(value.clone()),
     };
     kept.map(Some).map_err(Error::invalid)
 }

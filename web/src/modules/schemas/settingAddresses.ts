@@ -4,6 +4,7 @@ import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { Structure } from "../../api/types/Structure.ts";
+import type { StructureTable } from "../../api/types/StructureTable.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import type { ObjectLook } from "../../core/module.ts";
 import { eventPath, EVENTS } from "../events/address.ts";
@@ -41,9 +42,11 @@ export function settingAddresses({
   const ofObject = (name: string | undefined, place?: Place) =>
     objectsOf(structure).some(({ object }) => object === name) ? pathTo(name!, place) : undefined;
 
+  const ofTarget = (target: string | null | undefined, field?: string) =>
+    ofTable(structure!.tables.find((one) => target && one.target === target), field);
+
   /** A table, or one of its fields. */
-  function ofTarget(target: string | null | undefined, field?: string) {
-    const table = structure!.tables.find((one) => target && one.target === target);
+  function ofTable(table: StructureTable | undefined, field?: string) {
     if (!table) return undefined;
     // What a link holds is drawn in the table that it starts from.
     const from =
@@ -95,6 +98,14 @@ export function settingAddresses({
     module: ({ key }) =>
       key && modules.some((one) => one.key === key) ? pathToModule(key) : undefined,
     norm: ({ key }) => (key ? ofObject(first, { kind: "norm", norm: key }) : undefined),
+    personal_field: ({ table_name, key }) =>
+      ofTable(structure.tables.find((one) => one.key === table_name), key ?? undefined),
+    // That of an archived object leads nowhere.
+    duplicate_rule: ({ target, id }) => {
+      const table = structure.tables.find((one) => target && one.target === target);
+      if (!table || !id) return undefined;
+      return ofObject(table.object, { kind: "rule", table: table.key, rule: id });
+    },
     object: ({ module, key }) =>
       module && key ? ofObject(ownObjectName({ module, key })) : undefined,
     reference_record: ({ id, object_id }) => {

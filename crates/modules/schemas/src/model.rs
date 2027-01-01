@@ -78,9 +78,10 @@ pub struct Field {
     pub field_type: FieldType,
     /// One of those of its type. `None` if it has none.
     pub format: Option<FieldFormat>,
-    /// It tells who someone is: it is emptied once this person is anonymised. `None`
-    /// where nobody can be, and inside a group, which is emptied as a whole.
-    pub personal: Option<bool>,
+    /// It tells who someone is, and so does all that is inside it if it is a group: see
+    /// [`Personal`](crate::Personal). In the record of a person, it is emptied once they
+    /// are anonymised.
+    pub personal: bool,
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
@@ -161,7 +162,7 @@ pub struct FieldInput {
     /// One of those of its type: the first one by default.
     #[ts(optional = nullable)]
     pub format: Option<FieldFormat>,
-    /// See [`Field`]. It is by default, where it can be.
+    /// See [`Field`]. By default, it is for a contact and for an event, and only there.
     #[ts(optional = nullable)]
     pub personal: Option<bool>,
     #[serde(default)]

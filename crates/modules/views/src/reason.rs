@@ -1,8 +1,12 @@
-//! Why a program does not get what it asked for. The screens never do: these texts are
-//! only for whoever writes the program, in the language of the contract.
+//! Why a program does not get what it asked for. Those of a file are for the
+//! screens, that have their own texts. The others are only for whoever writes the program, in the language of the contract.
 
 use crm_kernel::Error;
 use serde::Serialize;
+use serde_json::Value;
+use ts_rs::TS;
+
+use crate::contract::Action;
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "reason", rename_all = "snake_case")]
@@ -29,6 +33,105 @@ enum Reason<'a> {
     GivenTwice {
         message: String,
     },
+    UnknownAction {
+        message: String,
+        known: &'a [String],
+    },
+    UnknownParameter {
+        known: &'a [String],
+    },
+    WrongValues {
+        message: String,
+        errors: Vec<Value>,
+        action: Action,
+    },
+    ChangedSince {
+        message: String,
+        action: Action,
+    },
+    DescribeFirst {
+        message: String,
+    },
+    UnknownRequest {
+        message: String,
+    },
+    RequestUsed {
+        message: String,
+    },
+}
+
+/// Why the screens do not get a file.
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[ts(export, rename = "ExportReason")]
+enum Refused {
+    NothingToExport,
+    TooManyLines {
+        #[ts(type = "number")]
+        count: i64,
+        #[ts(type = "number")]
+        most: i64,
+    },
+    /// The same person has another one being made.
+    ExportRunning,
+}
+
+pub fn nothing_to_export() -> Error {
+    Error::conflict(Refused::NothingToExport)
+}
+
+pub fn too_many_lines(count: i64, most: i64) -> Error {
+    Error::conflict(Refused::TooManyLines { count, most })
+}
+
+pub fn export_running() -> Error {
+    Error::conflict(Refused::ExportRunning)
+}
+
+pub fn unknown_action(name: &str, known: &[String]) -> Error {
+    let message = format!("There is no action called « {name} » here for this key.");
+    Error::missing(Reason::UnknownAction { message, known }).on("action")
+}
+
+/// Told with the other values that are refused.
+pub fn unknown_parameter(known: &[String]) -> Error {
+    Error::invalid(Reason::UnknownParameter { known })
+}
+
+/// `errors`: each with its `field` and its `reason`.
+pub fn wrong_values(errors: Vec<Value>, action: Action) -> Error {
+    let message = "Nothing was done: some values are refused.".to_owned();
+    Error::invalid(Reason::WrongValues {
+        message,
+        errors,
+        action,
+    })
+}
+
+pub fn changed_since(action: Action) -> Error {
+    let message = "Nothing was done: someone changed this record since it was described. \
+                   Its values of now are in `action`."
+        .to_owned();
+    Error::conflict(Reason::ChangedSince { message, action })
+}
+
+pub fn describe_first() -> Error {
+    let message = "Describe this action first, and give back its `request`: it tells that \
+                   nobody changed the record since."
+        .to_owned();
+    Error::invalid(Reason::DescribeFirst { message }).on("request")
+}
+
+pub fn unknown_request(text: &str) -> Error {
+    let message = format!("« {text} » is not the `request` of a description.");
+    Error::invalid(Reason::UnknownRequest { message }).on("request")
+}
+
+pub fn request_used() -> Error {
+    let message = "This `request` was already used for something else. Describe the action \
+                   again to have a new one."
+        .to_owned();
+    Error::conflict(Reason::RequestUsed { message }).on("request")
 }
 
 pub fn unknown_view(name: &str) -> Error {

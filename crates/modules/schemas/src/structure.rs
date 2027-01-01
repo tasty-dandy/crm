@@ -23,7 +23,7 @@ use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::reference::REFERENCE;
 use crate::table::Inner;
-use crate::{Table, linked, lists, norms, own, wholes};
+use crate::{Table, duplicates, linked, lists, norms, own, wholes};
 
 pub const SCHEMAS: &str = "schemas.schemas";
 pub const FIELDS: &str = "schemas.fields";
@@ -47,7 +47,7 @@ impl Properties {
     }
 
     /// In an order that does not depend on when they were added.
-    fn fields_of(&self, schema: Uuid) -> Vec<&Field> {
+    pub fn fields_of(&self, schema: Uuid) -> Vec<&Field> {
         let fields = self.fields.iter();
         let mut fields: Vec<_> = fields.filter(|field| field.schema_id == schema).collect();
         fields.sort_by(|a, b| a.key.cmp(&b.key));
@@ -59,7 +59,7 @@ impl Properties {
     }
 
     /// The table itself, if it has properties.
-    fn root(&self, table: &Table) -> Option<Holder> {
+    pub fn root(&self, table: &Table) -> Option<Holder> {
         let mut schemas = self.schemas.iter();
         let schema = schemas.find(|schema| schema.target.as_deref() == Some(table.target))?;
         Some(Holder::new(table, schema.id))
@@ -206,7 +206,7 @@ pub struct Holder {
     inner: Vec<String>,
     /// The first property on the way, then the keys of the others.
     path: Vec<String>,
-    schema: Uuid,
+    pub schema: Uuid,
 }
 
 impl Holder {
@@ -424,7 +424,9 @@ pub fn restructure(
         all.extend(restructure(tables, &left, after));
         return all;
     }
-    let mut all = own::made(before, after);
+    let (gone, new) = duplicates::changes(tables, before, after);
+    let mut all = gone;
+    all.extend(own::made(before, after));
     all.extend(linked::made(tables, before, after));
     let tables = own::tables_in(tables, &[before, after]);
     all.extend(changes(
@@ -435,6 +437,7 @@ pub fn restructure(
     all.extend(linked::gone(before, after));
     all.extend(own::gone(before, after));
     all.extend(wholes::emptied_schemas(before, after));
+    all.extend(new);
     all
 }
 
@@ -840,7 +843,8 @@ fn values_gone(
     removals
 }
 
-/// Ids of the schemas whose fields may tell who someone is: see [`Field::personal`].
+/// Ids of the schemas whose fields tell who someone is until someone says otherwise: see
+/// [`Field::personal`].
 fn about_people(tables: &'static [Table], state: &SettingsState) -> HashSet<String> {
     let objects = own::objects(tables, state);
     let linked = linked::told(state, &objects).into_iter();
@@ -860,7 +864,7 @@ fn about_people(tables: &'static [Table], state: &SettingsState) -> HashSet<Stri
 }
 
 /// Gives the settings of a former version the form that the migrations 0005,
-/// 0008, 0011, 0013, 0014, 0015, 0016, 0019 and 0020 gave to the tables.
+/// 0008, 0011, 0013, 0014, 0015, 0016, 0019, 0020 and 0021 gave to the tables.
 pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
     wholes::upgrade(state);
     let about_people = about_people(tables, state);
@@ -890,11 +894,12 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
         };
         field.entry("format").or_insert(usual);
         let schema = field["schema_id"].as_str();
-        let personal = match schema.is_some_and(|schema| about_people.contains(schema)) {
-            true => Value::Bool(true),
-            false => Value::Null,
-        };
-        field.entry("personal").or_insert(personal);
+        let usual = schema.is_some_and(|schema| about_people.contains(schema));
+        let personal = field.entry("personal").or_insert(usual.into());
+        // For a while, there was no answer where nobody can be.
+        if personal.is_null() {
+            *personal = false.into();
+        }
     }
     for row in state.get_mut(REFERENCE).into_iter().flatten() {
         if let Some(reference) = row.as_object_mut() {

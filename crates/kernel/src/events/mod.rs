@@ -46,7 +46,7 @@ pub use coming::{Coming, Told};
 pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
-pub use history::{Change, Event, Origin, changes, history, history_page, origins};
+pub use history::{Change, Event, Origin, changes, happened_since, history, history_page, origins};
 pub use identifiers::{
     Identifier, MAX_FULL_IDENTIFIER, MAX_IDENTIFIER, NotNow, identify, last_received,
     methods_received, rehearse,

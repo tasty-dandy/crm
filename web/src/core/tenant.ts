@@ -57,9 +57,9 @@ export function useTenant() {
   const { tenant, user, production, base } = context;
   const queryClient = useQueryClient();
   const askAboutViews = useContext(AskAboutViews);
-  async function api<T>(method: string, path: string, body?: unknown) {
+  async function api<T>(method: string, path: string, body?: unknown, { file = false } = {}) {
     const send = (accepted: boolean) =>
-      request<T>(method, path, { body, tenant: tenant.id, accepted });
+      request<T>(method, path, { body, tenant: tenant.id, accepted, file });
     try {
       return await send(false).catch(async (error: unknown) => {
         // Nothing is saved yet, whatever it changes.
@@ -79,10 +79,17 @@ export function useTenant() {
     }
   }
   /** For an action that the server told: see « Boutons et actions » in the README. */
-  function perform<T>(action: Action<unknown>, method: string, path: string, body?: unknown) {
+  function perform<T>(
+    action: Pick<Action<unknown>, "key" | "off">,
+    method: string,
+    path: string,
+    body?: unknown,
+    /** `file`: the answer is one, as a `Blob`. */
+    answer?: { file?: boolean },
+  ) {
     // As the server would refuse it: its reason is told the same way.
     if (action.off) throw new ApiError(409, "conflict", null, action.off as Reason);
-    return api<T>(method, path, body);
+    return api<T>(method, path, body, answer);
   }
   return {
     tenant,

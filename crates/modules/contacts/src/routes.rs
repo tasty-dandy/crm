@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::{self, Change, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result, TenantTx};
+use crm_schemas::Creating;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -15,13 +16,17 @@ use crate::model::{
     NewContact,
 };
 use crate::reach::{EMAILS, PHONES, Reach};
-use crate::{ARCHIVE, LINKS, READ, WRITE, anonymising, store};
+use crate::{
+    ARCHIVE, EMAIL_TABLE, LINKS, PHONE_TABLE, READ, TABLE, WRITE, anonymising, retention, store,
+};
 
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
         .nest("/email-types", EMAILS.types.routes())
         .nest("/phone-types", PHONES.types.routes())
+        .route("/retention", get(retention::show).put(retention::change))
+        .route("/retention/keep", post(retention::keep_all))
         .route("/{id}", get(detail).put(update))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
@@ -30,6 +35,7 @@ pub fn routes() -> Router<Db> {
             "/{id}/anonymise",
             get(anonymising::preview).post(anonymising::anonymise),
         )
+        .route("/{id}/keep", post(retention::keep))
         .nest("/{id}/emails", EMAILS.routes())
         .nest("/{id}/phones", PHONES.routes())
         .route("/{id}/accounts", post(link))
@@ -134,6 +140,7 @@ async fn visible_accounts(
 async fn create(
     State(db): State<Db>,
     ctx: Context,
+    Query(creating): Query<Creating>,
     Json(new): Json<NewContact>,
 ) -> Result<(StatusCode, Json<ExtendedContact>)> {
     if new.account.is_some() {
@@ -141,6 +148,9 @@ async fn create(
     }
     let mut tx = db.begin(&ctx, WRITE).await?;
     let contact = store::create(&mut tx, new).await?;
+    // The form has them: whoever makes the contact saw them.
+    let given = [EMAIL_TABLE.name, PHONE_TABLE.name];
+    crm_schemas::created(&mut tx, TABLE.name, contact.contact.id, creating, &given).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(contact)))
 }
@@ -167,10 +177,8 @@ async fn detail(
     }
     let contact = store::get_extended(&mut tx, id).await?;
     let mut accounts = visible_accounts(&mut tx, &ctx, &[id]).await?;
-    let actions = anonymising::actions(&ctx, contact.contact.anonymised_at.is_some());
     Ok(Json(Detail {
         anonymised: anonymising::done(&mut tx, id).await?,
-        actions,
         contact,
         emails: EMAILS.of_one(&mut tx, id).await?,
         phones: PHONES.of_one(&mut tx, id).await?,

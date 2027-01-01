@@ -29,6 +29,7 @@ use crate::following::{
 use crate::model::Definition;
 use crate::objects::MOVED;
 use crate::store::{self, Workflow};
+use crate::timing;
 use crate::versions::name_of;
 
 /// From a version to another, in the words of that day.
@@ -63,22 +64,26 @@ pub struct Choices {
     /// Name of the record.
     name: String,
     /// To give back.
-    version: i32,
-    steps: Vec<Arrival>,
+    pub version: i32,
+    pub steps: Vec<Arrival>,
     /// Key of the step that is the same as the one where it is, if there is one.
-    proposed: Option<String>,
+    pub proposed: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "WorkflowArrival")]
-struct Arrival {
-    key: String,
-    labels: Labels,
+pub struct Arrival {
+    pub key: String,
+    pub labels: Labels,
     /// Nothing leads out of it: the record finishes the workflow there.
     is_end: bool,
     /// The records of the workflow are ready already: it leaves this step by itself, a
     /// moment later.
     goes_on: bool,
+    /// When it would leave it by itself, if it goes there now.
+    expires_at: Option<DateTime<Utc>>,
+    /// It does something later, counted from now if the record goes there.
+    acts_later: bool,
 }
 
 pub async fn choices(tx: &mut TenantTx, id: Uuid) -> Result<Choices> {
@@ -89,14 +94,17 @@ pub async fn choices(tx: &mut TenantTx, id: Uuid) -> Result<Choices> {
         return Err(Error::conflict(Reason::LatestVersion));
     }
     let ctx = tx.context().clone();
+    let at = now(tx).await?;
     let mut steps = Vec::with_capacity(workflow.definition.steps.len());
     for step in &workflow.definition.steps {
         let goes_on = ready(tx, &ctx, &catalogue, &one, step).await?.is_some();
         steps.push(Arrival {
             key: step.key.clone(),
             labels: step.labels.clone(),
-            is_end: step.transitions.is_empty(),
+            is_end: step.is_end(),
             goes_on,
+            expires_at: timing::expiry(tx, step, at).await?,
+            acts_later: !step.timed_actions.is_empty(),
         });
     }
     let (name, table) = (name_of(&kind), kind.object.table);
@@ -116,13 +124,13 @@ pub async fn choices(tx: &mut TenantTx, id: Uuid) -> Result<Choices> {
 pub struct Move {
     /// Where the record is: nothing happens if it left this step, or if someone else moved
     /// it.
-    step: String,
-    entered_at: DateTime<Utc>,
+    pub step: String,
+    pub entered_at: DateTime<Utc>,
     /// The version that was shown, and the step chosen there.
-    version: i32,
-    to: String,
+    pub version: i32,
+    pub to: String,
     #[serde(default)]
-    reason: String,
+    pub reason: String,
 }
 
 pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<()> {
@@ -165,11 +173,13 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
         at,
         made: None,
         sent_events: None,
+        dropped: timing::leave(tx, one.id, one.record_id).await?,
     };
     let version = version_of(tx, &workflow).await?;
     sqlx::query(
         "UPDATE workflows.instances
-         SET version_id = $2, step = $3, passed = $4, entered_at = $5, ended_at = $6, last = $7
+         SET version_id = $2, step = $3, passed = $4, entered_at = $5, ended_at = $6, last = $7,
+             made = $8
          WHERE id = $1",
     )
     .bind(one.id)
@@ -177,12 +187,19 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
     .bind(&to.key)
     .bind(Json(passed))
     .bind(at)
-    .bind(to.transitions.is_empty().then_some(at))
+    .bind(to.is_end().then_some(at))
     .bind(Json(passage))
+    .bind(Json(one.made_at(to)))
     .execute(tx.conn())
     .await?;
     // What the former version could not do is not to be tried again.
     Failure::of(&one).clear(tx).await?;
+    let followed = timing::Followed {
+        instance: one.id,
+        object: &one.object,
+        record: one.record_id,
+    };
+    timing::enter(tx, followed, to, at).await?;
     let about: &[(&str, Uuid)] = &[(&one.object, one.record_id)];
     events::record_about(tx, MOVED, one.id, about).await
 }

@@ -566,8 +566,14 @@ async fn a_forced_step_knows_the_click_and_tells_nothing_of_who_sent_it(pool: Pg
     // Hugo does not: both are the same for him, before and after.
     let (one, other) = (only(&hugo, &hers).await, only(&hugo, &his).await);
     assert_eq!(one["forced"].as_array().unwrap().len(), 1);
-    assert_eq!(one["forced"], other["forced"]);
-    assert_eq!(one["buttons"], other["buttons"]);
+    // Their actions only differ by what they are about.
+    let same = |one: &Value, key: &str| {
+        let told = one[key].to_string();
+        told.replace(&id(one).replace('-', ""), "-")
+    };
+    for key in ["forced", "buttons"] {
+        assert_eq!(same(&one, key), same(&other, key));
+    }
     for one in [&one, &other] {
         let done = ask(&hugo, one, "force", json!({ "transition": 0 })).await;
         assert_eq!(done.0, 204, "{}", done.1);

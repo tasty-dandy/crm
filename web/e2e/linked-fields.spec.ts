@@ -93,7 +93,7 @@ test("adding a field to the link between a contact and an account", async ({ pag
   // Drawn with what the contact does there.
   const drawn = diagram
     .getByRole("group", { name: "Contacts, Objet", exact: true })
-    .getByRole("button", { name: "Arrivée Texte", exact: true });
+    .getByRole("button", { name: "Arrivée Texte RGPD", exact: true });
   await expect(drawn).toHaveAttribute("aria-pressed", "true");
   await expect(grid.getByText("0 lien avec un compte", { exact: true })).toBeVisible();
   await grid.getByRole("button", { name: "Liens avec un compte", exact: true }).click();

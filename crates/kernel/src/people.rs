@@ -14,7 +14,11 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::events::{self, FIELDS, Personal};
-use crate::{Db, Permission, Result, TenantTx};
+use crate::{Context, Db, Permission, Result, TenantTx};
+
+/// What tells who a member is: the table, and the field. Their e-mail is in the system
+/// database, and is known here with the rest.
+pub const MEMBER: [(&str, &str); 2] = [("kernel.members", "name"), ("kernel.members", "email")];
 
 /// Someone who is being anonymised, as all that speaks of them is found.
 #[derive(Clone, Debug)]
@@ -155,11 +159,10 @@ impl Anonymised {
     }
 }
 
-/// Saves an anonymisation, with what has it done again after a backup is put back. That is
-/// saved first: without it, the person would come back with a backup.
-pub async fn commit(tx: TenantTx, done: &Anonymised) -> Result<()> {
-    let (db, ctx) = (tx.db().clone(), tx.context().clone());
-    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
+/// Has an anonymisation done again after a backup is put back: see
+/// [`TenantTx::note_anonymised`].
+pub(crate) async fn remember(db: &Db, ctx: &Context, done: &Anonymised) -> Result<()> {
+    let mut system = db.begin_system(ctx, Permission::Admin).await?;
     sqlx::query(
         "INSERT INTO system.anonymised (tenant_id, object, record_id, anonymised_at, anonymised_by)
          VALUES ($1, $2, $3, $4, $5)
@@ -173,19 +176,18 @@ pub async fn commit(tx: TenantTx, done: &Anonymised) -> Result<()> {
     .bind(&done.anonymised_by)
     .execute(system.conn())
     .await?;
-    system.commit().await?;
-    let Err(error) = tx.commit().await else {
-        return Ok(());
-    };
-    // Nothing was done: nothing is to be done again.
-    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
+    system.commit().await
+}
+
+/// It was not done after all.
+pub(crate) async fn unremember(db: &Db, ctx: &Context, done: &Anonymised) -> Result<()> {
+    let mut system = db.begin_system(ctx, Permission::Admin).await?;
     sqlx::query("DELETE FROM system.anonymised WHERE object = $1 AND record_id = $2")
         .bind(&done.object)
         .bind(done.record_id)
         .execute(system.conn())
         .await?;
-    system.commit().await?;
-    Err(error)
+    system.commit().await
 }
 
 /// Does again, in a database just filled with a backup, all that was done since.
@@ -205,6 +207,9 @@ pub(crate) async fn redo(db: &Db, tx: &mut TenantTx) -> Result<()> {
         .execute(tx.conn())
         .await?;
     let settings = tx.settings();
+    for module in settings.modules() {
+        module.brought_back(tx).await?;
+    }
     for done in &all {
         for module in settings.modules() {
             module.anonymise_again(tx, done).await?;

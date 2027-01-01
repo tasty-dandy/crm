@@ -12,7 +12,9 @@ use crm_schemas::{Listed as ListValue, listed, record_names};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::contract::{self, Choice, Field, FieldType, FieldValue, Line, LinkedRecord, Person};
+use crate::contract::{
+    self, Choice, Field, FieldType, FieldValue, FilterValue, Line, LinkedRecord, Person,
+};
 use crate::menu::Listed;
 
 /// The languages to tell names in.
@@ -44,6 +46,15 @@ impl Words {
             language: own.unwrap_or(reference),
             reference,
         })
+    }
+
+    /// For what stays, whoever reads it later: in the language of the tenant.
+    pub fn for_all(&self, labels: &Labels) -> String {
+        let all = Self {
+            language: self.reference,
+            reference: self.reference,
+        };
+        all.text(labels)
     }
 
     pub fn text(&self, labels: &Labels) -> String {
@@ -134,6 +145,18 @@ impl Teller {
             self.lists.insert(key.to_owned(), values);
         }
         Ok(&self.lists[key])
+    }
+
+    /// Those of a list that can still be chosen.
+    pub async fn active(&mut self, tx: &mut TenantTx, key: &str) -> Result<Vec<FilterValue>> {
+        let values = self.list(tx, key).await?.to_vec();
+        let active = values.into_iter().filter(|value| !value.archived);
+        let active = active.map(|value| FilterValue {
+            text: self.words.text(&value.labels),
+            key: value.key,
+            parent: value.parent,
+        });
+        Ok(active.collect())
     }
 
     /// Lines with the names of what they have.

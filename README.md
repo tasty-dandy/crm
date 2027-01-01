@@ -351,7 +351,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 
 ### API des programmes
 
-Ce qu'une application lit avec une clé d'API. Elle voit ce que la personne voit à l'écran, ni plus ni moins.
+Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que la personne voit et fait à l'écran, ni plus ni moins.
 
 | Appel | Effet |
 |---|---|
@@ -360,7 +360,20 @@ Ce qu'une application lit avec une clé d'API. Elle voit ce que la personne voit
 | `GET /api/v1/views/{vue}` | Ses colonnes, ses filtres et leurs valeurs, ses tris |
 | `GET /api/v1/views/{vue}/records` | Ses fiches, par pages : `limit` (50, au plus 200), `offset`, `sort`, `search`, `archived`, et ses filtres. Sans rien, ce que montre la page quand on l'ouvre |
 | `GET /api/v1/views/{vue}/records/{clé}` | Une fiche, avec les sections de sa page. Chaque section donne ses premières lignes et leur total ; `section`, `limit` et `offset` donnent la suite |
+| `GET /api/v1/views/{vue}/actions/{action}` | Ce que demande une action de la liste, comme « Nouveau compte » : ses paramètres et leur valeur de départ. Ne change rien |
+| `POST /api/v1/views/{vue}/actions/{action}` | La fait, avec `values` et le `request` de la description. Rend la vue et la clé de la fiche à ouvrir |
+| `GET` ou `POST /api/v1/views/{vue}/records/{clé}/actions/{action}` | Pareil pour une action d'une fiche |
 
+- **Les actions** sont les boutons de l'écran. Une vue et une fiche disent les leurs (`actions`), avec `unavailable` et sa raison quand un bouton est gris. Sans le droit, l'action n'existe pas.
+  - **Où elles sont écrites** : celles de toute fiche dans `crates/modules/views/src/deeds.rs`, celles d'un module dans son `deeds()` (modèle : `crates/modules/accounts/src/deeds.rs`). L'écran dessine les mêmes : `GET /api/views/{objet}/actions` et `/records/{id}/actions`, lus par `web/src/modules/records/actions.tsx`.
+  - **Ce qu'une fiche a en plusieurs exemplaires** (adresses, e-mails, téléphones, contacts d'un compte, lignes d'une table liée) se déclare avec `Rows` (`crates/modules/schemas/src/rows.rs`), qui donne Ajouter, Modifier et Retirer. La ligne à changer est un paramètre (`line`, ou la fiche liée). Ajouter un contact à un compte rend la clé du contact ; le reste rend celle de la fiche.
+  - **Ce que l'entreprise a posé sur une fiche** en fait partie : les étapes d'un workflow (`crates/modules/workflows/src/does.rs`), les widgets « Bouton », le « + » d'une liste et « Personnaliser la fiche » (`crates/modules/widgets/src/does.rs`). Leur clé dit ce qu'ils sont : `press_…`, `force_…`, `add_record_…`, `button_…`, `new_…`, `customize`, `reset_layout`.
+  - **Un bouton parti entre la description et l'appel**, comme une étape déjà franchie, est refusé avec la raison que son module donne dans `deed_gone()`. `hold()` empêche deux appels d'agir en même temps sur la même fiche.
+  - **Réservé aux administrateurs**, donc jamais à une clé d'API : anonymiser, déplacer un dossier vers une autre version, arrêter un automatisme.
+  - **Une fiche fermée pour de bon**, comme une personne anonymisée, n'a plus aucune action : son module le dit dans `is_closed()`.
+  - **Refus** : toutes les erreurs des champs d'un coup (`errors`), avec l'action décrite de nouveau (`action`). Rien n'est enregistré.
+  - **Ce qui n'est pas envoyé** garde sa valeur de départ.
+  - **Le numéro `request`** : renvoyé après une coupure, il ne refait rien et rend la même fiche, pendant 30 jours. « Modifier » l'exige : si la fiche a changé depuis la description, l'appel est refusé avec ses valeurs actuelles.
 - **Une seule définition** : chaque module dit ses colonnes, ses filtres, ses tris et le haut de ses fiches dans `listing()`. L'API et les écrans la lisent tous les deux (`GET /api/views/{objet}` pour les écrans, qui ne gardent que le dessin de chaque colonne). En ajouter une ici l'ajoute aux deux.
 - **Seulement à l'écran** : les filtres `guard` et `off_rule`, où mènent des liens des réglages, et la colonne qui dit ce qui part en production.
 - **Un widget écrit en TypeScript** donne ses données : les lignes et les valeurs que le CRM lui remet. Ce que son code calcule ou dessine n'y est pas.
@@ -385,7 +398,7 @@ npx @redocly/cli lint crates/modules/views/contract/v1.json
 
 #### Pour un agent, par MCP
 
-Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une personne (ci-dessous) ou avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve quatre outils, les mêmes appels que ci-dessus :
+Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une personne (ci-dessous) ou avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve cinq outils, les mêmes appels que ci-dessus :
 
 | Outil | Effet |
 |---|---|
@@ -393,11 +406,12 @@ Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, connecté par une
 | `describe_view` | Les colonnes, les filtres et les tris d'une vue (`view`) |
 | `read_view` | Ses fiches : `view`, `filters` (`{"status": "customer"}`), `sort`, `limit`, `offset` |
 | `open_record` | Une fiche : `view`, `key`, et `section`, `limit`, `offset` pour la suite d'une section |
+| `call_action` | Une action : `view`, `key` pour une fiche, `action`. Sans `values`, la décrit et ne change rien. Avec `values`, même vides, la fait |
 
 - **Aucune règle propre au MCP** : les deux passent par `crates/modules/views/src/calls.rs`, avec les mêmes droits. La vue est un paramètre : rien n'est à écrire pour un objet de plus. La bibliothèque est `rmcp`, celle du protocole.
 - **Un refus** est un résultat (`isError`), avec ce qui existe : l'agent se corrige seul. Une clé absente, coupée ou finie reçoit 401.
 - **Chaque demande est indépendante** : pas de session, et les droits sont relus à chaque fois.
-- **Entreprise pleine** : le MCP envoie tout en `POST`, même pour lire. Le contrôle d'espace laisse donc passer cette adresse. Un outil qui change quelque chose doit le faire lui-même (`check_entry`).
+- **Entreprise pleine** : le MCP envoie tout en `POST`, même pour lire. Le contrôle d'espace laisse donc passer cette adresse. Un outil qui change quelque chose doit le faire lui-même : `call_action` le fait (`check_change`).
 - **Le contenu des fiches** ne va jamais dans la description des outils, où l'agent lit ce qu'il doit faire.
 
 Pour l'essayer avec un client du commerce :
@@ -474,12 +488,30 @@ Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droi
 
 On n'efface pas une personne : sa fiche reste, archivée, avec ses comptes, mais plus rien ne dit qui c'était. Tout se fait d'un coup ou pas du tout.
 
-- **Ce qui est vidé** : le nom, les e-mails, les téléphones, les fonctions et les propriétés marquées « Donnée personnelle », dans la fiche et dans tout son historique. Une nouvelle propriété d'un contact est personnelle au départ (`personal` dans son schéma).
+- **Ce qui est vidé** : le nom, les e-mails, les téléphones, les fonctions et les propriétés marquées « Donnée personnelle (RGPD) », dans la fiche et dans tout son historique. Un groupe est vidé en entier dès qu'un de ses champs est marqué. Une nouvelle propriété d'un contact est personnelle au départ (`personal` dans son schéma).
 - **Les évènements** gardent leur date et leur fiche, sans les valeurs qui parlent d'elle.
 - **Les messages reçus** sont trouvés par ce qu'ils ont créé ou modifié, et par ses e-mails et téléphones, même anciens. Jamais par son nom seul : d'autres portent le même. Dans ceux-là, partent les champs marqués RGPD, ceux que le contrat ne décrit pas, et toute valeur qui cite son e-mail, son téléphone, son nom ou son prénom. Ces messages ne sont plus traités ensuite.
 - **L'historique ne se modifie pas**, sauf par les fonctions `kernel.empty_past` et `kernel.empty_event`, faites pour cela et qui ne savent que vider.
 - **Les sauvegardes** contiennent encore la personne. La base système garde donc quelles fiches ont été anonymisées (`system.anonymised`, sans aucun nom), et l'anonymisation est refaite dès qu'une sauvegarde est remise.
+- **Un programme** le fait avec l'action `anonymise` de la fiche, s'il agit pour un administrateur. Sa description donne la phrase de confirmation.
 - **Un module qui garde quelque chose d'une personne** le vide dans `Module::forget`. Celui qui a la fiche refait l'anonymisation dans `Module::anonymise_again`.
+
+#### Contacts sans activité
+
+| Appel | Effet |
+|---|---|
+| `GET /api/contacts/retention` | La durée choisie (`years`) et les contacts bientôt anonymisés, avec la date de chacun. Avec `?years=2`, ceux qu'une autre durée ajouterait, sans rien faire |
+| `PUT /api/contacts/retention` | Changer la durée : `years`, de 1 à 10. 3 au départ |
+| `POST /api/contacts/{id}/keep` | Garder un contact : son compteur repart d'aujourd'hui |
+| `POST /api/contacts/retention/keep` | La même chose pour tous ceux qui sont annoncés |
+
+Réservé aux administrateurs. Un contact sans activité depuis la durée choisie est anonymisé comme ci-dessus. Les comptes ne sont jamais concernés.
+
+- **Ce qui compte comme une activité** : sa fiche change, un élément est lié à elle, ou un message reçu a son e-mail ou son téléphone. Consulter la fiche ne compte pas, ni ce qu'une règle du CRM fait seule autour d'elle.
+- **Annoncé 30 jours avant**, toujours : à la mise en service, après une durée raccourcie, et de nouveau après le retour à une sauvegarde.
+- **Le CRM regarde chaque heure**, et dès son démarrage : ce qui devait se faire pendant un arrêt se fait alors. Juste avant d'anonymiser, il vérifie encore qu'il ne s'est rien passé.
+- **Dans une copie**, rien n'est anonymisé : les contacts y sont déjà masqués.
+- **Un autre module qui a des personnes** le fait dans `Module::retire`.
 
 ### Propriétés personnalisées
 
@@ -522,8 +554,14 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `POST /api/schemas/norms` | Créer une norme : `labels`, `pattern` (une regex pour toute la valeur), `example`, `messages` par langue, `key` facultative. Demande le droit sur les propriétés, comme les trois lignes suivantes |
 | `PUT /api/schemas/norms/{norme}` | Modifier une norme de l'entreprise : `labels`, `pattern`, `example`, `messages` |
 | `DELETE /api/schemas/norms/{norme}` | La supprimer. Refusé (`norm_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
+| `GET /api/schemas/personal` | Quels champs sont des données personnelles (RGPD) : ceux du CRM (`supplied`, par table puis par clé, chacun avec son action `change`), et les identifiants des champs ajoutés qui le sont, par eux-mêmes ou par leur groupe (`added`). Ouvert à chaque membre |
+| `PUT /api/schemas/personal/{table}/{champ}` | Marquer un champ du CRM, comme `accounts.accounts/industry`, ou retirer la marque : `{ "personal": true }`. Demande le droit sur les propriétés. Retirer une marque posée par le module est refusé (`personal_by_module`). Un champ ajouté se change avec le reste du champ (`personal`) |
 | `POST /api/schemas/norms/try` | Essayer une valeur : `{ "norm": "schemas.siret", "value": "…" }`, ou `pattern` au lieu de `norm`. Répond `{ "accepted": true }` |
 | `GET /api/schemas/tables/{table}/off_rule/{id}` | Combien de fiches non archivées ne respectent pas la norme ou les limites d'une propriété : `count`, et `partial` si le compte s'est arrêté avant la fin |
+| `GET /api/schemas/duplicate_rules` | Toutes les règles de dédoublonnage. Ouvert à chaque membre |
+| `GET`, `POST /api/schemas/tables/{table}/duplicate_rules` | Essayer une règle sans l'ajouter : `?fields=name,extended.size&loose=true` donne les doublons d'aujourd'hui. L'ajouter : `key`, `labels`, `fields`, `loose` (ignorer majuscules, accents et espaces). Refusé (`duplicates_exist`, avec les fiches) tant qu'il y a des doublons |
+| `PUT`, `DELETE /api/schemas/duplicate_rules/{id}` | La modifier (`labels`, `fields`, `loose`), la supprimer |
+| `GET /api/schemas/copies/{objet}/{id}` | Ce qu'une nouvelle fiche peut reprendre d'une autre : `values`, `extended`, `parts` (le nombre de lignes de chaque table liée), `left_out` (les choix qui n'existent plus) |
 | `GET /api/schemas/modules` | Les modules créés par l'entreprise : `key`, `labels`, `descriptions`, `needs`. Ouvert à chaque membre |
 | `POST /api/schemas/modules` | En créer un, dans une copie dont un lot est ouvert. La clé vient du nom anglais et ne change plus. Demande « Créer des modules », comme la ligne suivante |
 | `PUT /api/schemas/modules/{clé}` | Changer son nom, sa description et les modules dont il a besoin. Un cercle est refusé (`module_circle`) |
@@ -548,7 +586,12 @@ Un compte donne ses valeurs dans `extended` :
 - **Les clés sont en anglais** : une entreprise dont la langue de référence n'est pas l'anglais donne aussi un nom anglais à chaque champ, liste ou valeur qu'elle crée dans « Modules ». La clé en vient, et l'écran la montre avant de créer. Ce nom sert de traduction si l'entreprise a ouvert l'anglais, sinon seulement à la clé. Le CRM ne vérifie pas que le mot est anglais, et l'API prend la clé qu'on lui donne.
 - **Le pluriel d'un objet suit son nom**, langue par langue, tant que personne ne l'a corrigé : `pluralOf`, dans `web/src/modules/schemas/objects/plurals.ts`. L'anglais, le français et l'espagnol viennent de bibliothèques. L'allemand et l'italien n'ont que les règles les plus sûres : sans règle, rien n'est proposé.
 - **Un champ s'ajoute et se renomme dans le schéma** : la ligne « + » d'une table, un double-clic ou F2. Le nom se tape dans la langue de référence. Si l'anglais ne peut pas être proposé, la suite se fait dans la grille, qui demande le nom dont vient la clé.
-- **Le clic droit ouvre un menu dans le schéma**, comme Maj+F10 au clavier : sur le fond, ajouter une table, une table liée ou un référentiel (une liste de valeurs, `POST /schemas/lists`) ; sur une liste, ajouter des valeurs ; sur un objet, voir ses fiches, lui ajouter un champ ou une table liée, ou le supprimer ; sur un champ, le supprimer. « ⋯ », en haut de la grille d'un objet ou d'une table, ouvre le même menu. Le menu dit pourquoi quand ce n'est pas possible. Supprimer demande toujours une confirmation, et un champ qui a des valeurs s'archive. Une liste qu'aucun champ n'a encore est montrée à côté des objets de son module.
+- **Une règle de dédoublonnage** refuse deux fiches identiques : mêmes valeurs dans un ou plusieurs champs d'une table, d'un objet ou d'une table liée. Un champ vide n'est jamais comparé, une fiche archivée non plus. C'est PostgreSQL qui refuse : ni l'API, ni un workflow, ni deux personnes au même moment ne passent à côté.
+  - La fiche est refusée avec `duplicate`, qui nomme l'autre fiche à qui la voit. Par l'API des vues, c'est une erreur `wrong_values` dont une ligne a cette raison.
+  - Une fiche archivée identique ne bloque rien. `POST` d'une fiche avec `?ask=true` répond `archived_twins` sans rien enregistrer, pour que l'écran propose de la restaurer ou de la copier (`?rows_of={id}` copie aussi ses lignes liées). Un programme et un workflow créent la fiche, et la réponse ou l'historique le dit (`archived_duplicates`).
+  - Une règle qui part en production est vérifiée avec les fiches de la production. S'il y a des doublons, la page les montre et rien ne change.
+  - Ajouter une table à comparer : rien à faire, toutes celles des modules le sont. Le code : `crates/modules/schemas/src/duplicates.rs`.
+- **Le clic droit ouvre un menu dans le schéma**, comme Maj+F10 au clavier : sur le fond, ajouter une table, une table liée ou un référentiel (une liste de valeurs, `POST /schemas/lists`) ; sur une liste, ajouter des valeurs ; sur un objet, voir ses fiches, lui ajouter un champ, une table liée ou une règle de dédoublonnage, ou le supprimer ; sur un champ, le supprimer. « ⋯ », en haut de la grille d'un objet ou d'une table, ouvre le même menu. Le menu dit pourquoi quand ce n'est pas possible. Supprimer demande toujours une confirmation, et un champ qui a des valeurs s'archive. Une liste qu'aucun champ n'a encore est montrée à côté des objets de son module.
 - **Les noms dans les autres langues sont proposés** par DeepL pendant qu'on crée quelque chose, à commencer par celui en anglais, si l'administrateur général a donné une clé dans Administration › Traduction. Ils se corrigent, et un nom tapé à la main n'est jamais remplacé. Seuls ces noms partent chez DeepL, jamais le contenu des fiches. Sans clé, ou si DeepL ne répond pas, le nom se tape à la main : rien n'est bloqué. La clé est chiffrée avec `CRM_SECRET_KEY` et sert à toutes les entreprises. Pour les essais, `CRM_TRANSLATION_URL` remplace l'adresse de DeepL.
 - **Les valeurs d'une liste s'ajoutent à la suite** : « Ajouter » enregistre et vide les champs pour la suivante, « Fermer » revient à la liste.
 - La clé d'une propriété ne change plus après sa création.
@@ -560,6 +603,11 @@ Un compte donne ses valeurs dans `extended` :
   - Celles du CRM (`schemas.email`, `schemas.website`, `schemas.siren`, `schemas.siret`, `schemas.iban`, `schemas.vat_number`) ne se modifient pas. Les espaces sont acceptés dans les quatre dernières, puis retirés. Le numéro de TVA est vérifié sur sa forme seulement.
   - Une norme de l'entreprise est une regex de 500 caractères au plus, sans retour arrière : ni « (?= », ni « \1 ». Elle ne peut donc pas bloquer le serveur. Une valeur soumise à une norme a 1 000 caractères au plus.
   - Une valeur déjà enregistrée qui ne respecte pas la règle reste, et sa fiche se modifie : seule une valeur changée est vérifiée. L'écran dit combien de fiches sont concernées et ouvre leur liste.
+- **Donnée personnelle (RGPD)** (`personal.rs`) : n'importe quel champ peut porter cette marque. Elle dit seulement qu'un champ permet de reconnaître quelqu'un : ce qu'on en fait dépend de chaque usage.
+  - Le code la pose sur les champs qu'il fournit, avec `.personal()` dans `structure()` : le prénom et le nom d'un contact, ses e-mails, ses téléphones. Le nom et l'e-mail d'un membre l'ont aussi. Personne ne la retire.
+  - L'entreprise l'ajoute sur les autres, et peut la retirer. C'est un réglage : elle suit les versions et apparaît dans l'historique. Si le code marque plus tard le même champ, celle de l'entreprise reste derrière.
+  - Un champ ajouté est à Non au départ, sauf sur un contact et dans un évènement, où il est à Oui. Un groupe marqué rend personnel tout ce qu'il contient.
+  - Un module lit les marques avec `crm_schemas::Personal::read(tx)`, sans connaître les champs à l'avance.
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
 - Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne ou sa sous-table disparaît.
 - **Une valeur retirée d'une liste** (`archived_at`, `archived_by`) n'est jamais effacée, même inutilisée, et garde sa clé. Seule la suppression d'une liste entière emporte ses valeurs.
@@ -631,6 +679,22 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 - **Changer de preset garde ce qui est saisi** : seuls les champs restés à leur valeur de départ changent (`web/src/modules/presets/start.ts`). Un preset ne s'applique jamais à ce qui existe déjà.
 - **Ce qu'un preset utilise** : un champ ajouté s'archive, mais ne se supprime pas. Une valeur retirée de sa liste n'est plus proposée par le preset, et y revient si on la remet.
 - **Écrans** : dans « Modules » (`objets/presets`) pour les construire, dans « Réglages › Profils » pour les donner.
+
+### Exporter vers un tableur
+
+Le bouton « Exporter », à droite du titre d'une liste ou d'un widget « Liste » ou « Tableau », donne un fichier Excel : les mêmes lignes, colonnes, filtres et ordre que l'écran, mais toutes les pages. Un widget d'une fiche ne donne que les lignes de cette fiche. Tout est dans `crates/modules/views/src/exports.rs`, et l'écriture du fichier dans `sheets.rs`.
+
+- **Un droit à part**, « Exporter vers un tableur » (`views.export`), pour tout le CRM. Seuls les administrateurs l'ont au départ. Il ne montre rien de plus que ce que la personne voit déjà.
+- **Données personnelles** : les colonnes marquées « RGPD » sont citées avant l'export, et absentes du fichier tant qu'on ne les a pas cochées. « Responsable » en fait partie, parce qu'elle donne le nom d'un membre. Une colonne dit de quels champs elle est faite avec `Column::about()` : sans cela, sa marque n'est pas vue.
+- **50 000 lignes au plus** : au-delà, le refus dit combien il y en a. Rien n'est coupé sans le dire.
+- **Un fichier à la fois** par personne.
+- **Une trace** pour chaque export (`views.exports`, évènement `export.done`) : qui, quand, quelle liste, combien de lignes, quelles colonnes RGPD. Le fichier et la recherche ne sont pas gardés.
+
+| Route (sous `/api`) | Ce qu'elle fait |
+| --- | --- |
+| `GET /views/{objet}/export` | L'action `export` (grisée si la liste est vide), les colonnes RGPD, et s'il y a trop de lignes. Mêmes paramètres que la liste |
+| `POST /views/{objet}/export` | Le fichier. `keep` : les colonnes RGPD à garder |
+| `GET`, `POST /views/screens/{écran}/widgets/{clé}/export?record=` | Les mêmes, pour un widget |
 
 ### Widgets et rangement des écrans
 
@@ -825,8 +889,8 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 |---|---|
 | `GET /api/workflows` | Tous les workflows, avec les fiches en cours par version (`in_progress`), parmi celles que la personne voit. Ouvert à chaque membre |
 | `GET /api/workflows/events` | Les évènements qu'un workflow peut attendre, avec les types de fiches que chacun concerne (`about`) et, pour ceux de la société, leurs champs (`fields`) |
-| `POST /api/workflows/{module}` | Créer : `key`, `labels`, `object`, `definition` (`multiple`, `starts`, `steps`). Demande le droit `schemas.create_modules`, comme les deux suivants |
-| `PUT /api/workflows/{module}/{key}` | Modifier : `version`, `labels`, `definition`. Refusé (`workflow_changed`) si quelqu'un l'a changé depuis. Chaque changement est une nouvelle version : les fiches en cours finissent sur la leur |
+| `POST /api/workflows/{module}` | Créer : `key`, `labels`, `object`, `definition` (`multiple`, `starts`, `steps`), et `places` si des étapes ont été rangées à la main dans le schéma. Demande le droit `schemas.create_modules`, comme les deux suivants |
+| `PUT /api/workflows/{module}/{key}` | Modifier : `version`, `labels`, `definition`, `places` (sans lui, les étapes restent où elles sont). Refusé (`workflow_changed`) si quelqu'un l'a changé depuis. Chaque changement est une nouvelle version : les fiches en cours finissent sur la leur. Déplacer une étape dans le schéma n'en crée pas |
 | `DELETE /api/workflows/{module}/{key}` | Le supprimer. Les fiches en cours le finissent |
 | `GET /api/workflows/with_guard/{key}` | Les workflows dont des fiches en cours regardent ce guard |
 | `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et les boutons que la personne peut utiliser |
@@ -857,6 +921,10 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **Une étape se règle par ce qui peut y arriver** : un évènement, ses guards, puis l'étape d'arrivée. Dans `transitions`, les passages d'une étape sur le même `event` sont les cas de cet évènement ; ceux d'un bouton partagent la même `button.key`. Ils sont essayés dans l'ordre, et le premier rempli donne l'étape. Un cas sans condition vaut « sinon » : il doit être le dernier (`condition_missing` sinon). Aucun cas rempli : la fiche reste à son étape (`condition_unmet` pour un bouton). Le guard est regardé au moment du clic.
 - **Un évènement venu d'ailleurs** fait avancer la fiche à laquelle il mène. Par un lien : `follows`, par type de fiche d'où il vient, comme pour un départ (`{"contact": "record.extended.main_account"}`). Par une valeur, pour un évènement de la société : `matches`, un champ de l'évènement (`field`) égal à un champ de la fiche (`to`), qui ne peut pas être le même sur deux fiches (`not_single` sinon). Aujourd'hui, seul un index unique de la base le garantit. Un évènement qui nomme directement la fiche n'a rien à régler. Le guard d'un cas peut porter sur la fiche suivie, sur celle d'où vient l'évènement, ou sur ce qu'il dit : on ne sait alors qu'à son arrivée s'il est rempli.
 - **S'il ne mène à aucune fiche** (lien vide, aucune fiche avec cette valeur, fiche archivée), rien n'avance, et l'historique de la fiche d'où il vient dit pourquoi, ou celui du workflow s'il ne vient d'aucune. Une fiche qui est à une étape sans passage pour cet évènement y reste, sans rien dire.
+- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
+- **Un passage peut ramener à la même étape**, pour refaire ce qu'elle fait en entrant. Pas s'il se fait tout seul : ni l'expiration, ni l'attente de fiches.
+- **Une étape peut expirer** : `expiration` donne la durée (`after` : `amount` et `unit`, `minute`, `hour` ou `day`) et l'étape où aller (`to`). Le temps compte depuis l'entrée dans l'étape. Des jours sont ceux du calendrier de l'entreprise : ils tombent à la même heure, même si l'heure change entre-temps. À l'échéance, la fiche avance comme après un évènement, avec ses actions, et un échec se réessaie depuis la fiche. Si elle quitte l'étape avant, rien ne se passe. Archivée, elle ne bouge pas ; restaurée après l'échéance, elle avance aussitôt. Ce qui attend (`workflows.timers`) ne se copie pas dans un autre environnement.
+- **Une étape peut faire des actions pendant que la fiche y est** : `timed_actions`, chacune avec son délai (`after`, comme pour l'expiration), compté depuis l'entrée. Elles se font dans l'ordre du temps, puis dans celui de la liste, et toujours avant l'expiration. La condition est regardée à ce moment-là. Une action qui échoue n'arrête ni les suivantes ni l'expiration : elle se réessaie depuis la fiche tant que celle-ci est à l'étape. Sortir de l'étape supprime celles qui restent, et l'historique dit combien ; y revenir les reprogramme toutes. Rien ne se fait sur une fiche archivée : une fois restaurée, ce qui est tombé entre-temps ne se fait pas.
 - **Attendre des fiches.** Un passage peut attendre des fiches du workflow (`records`) : celles que ses actions ont créées et celles ajoutées depuis la fiche suivie. On règle leur objet, lesquelles compter (`filter`, un guard), combien doivent remplir un guard (`count` : `all`, `none` ou `at_least`) et le total d'un champ nombre (`total`). « Toutes » n'est pas rempli tant qu'il n'y en a aucune. Une fiche archivée ne compte plus.
 - **Sans évènement ni bouton**, un passage qui attend des fiches se fait tout seul dès qu'elles sont prêtes. Le workflow les regarde de nouveau quand l'une d'elles change, ou quand la fiche suivie change ; pas quand change une autre fiche que leur guard lit par un lien.
 - **Le compte est le même pour tout le monde.** Une fiche que la personne ne voit pas est comptée sans être nommée, et le total n'est alors pas montré.
@@ -1288,6 +1356,7 @@ Règles à respecter :
 - <a id="boutons-et-actions"></a>**Boutons et actions** : une action n'est écrite qu'à un seul endroit, sur le serveur. Il donne sa clé, son nom dans chaque langue, et la raison quand elle n'est pas possible (`Action`, dans `crates/kernel/src/actions.rs`). L'écran la dessine, l'API la rend : rien n'est à reporter de l'un vers l'autre.
   - Modèle : `menus.rs`, dans le module `schemas`, décide des menus du diagramme de « Modules », et `diagramMenu.ts` ne dit que ce que chaque action ouvre.
   - Ce que demande une action vient aussi du serveur (`Parameter`, dans `crates/kernel/src/parameters.rs`). Modèle : `asked.rs` décrit les grilles d'un module, d'un objet, d'une table liée et d'une liste, et `parameters.ts` les dessine.
+  - Les boutons des listes et des fiches viennent de `deeds()` : voir « API des programmes ».
   - Un appel qui modifie quelque chose passe par `perform(action, …)` au lieu de `api(…)`. `web/src/writes/writes.test.ts` échoue sinon, et dit lequel.
   - `web/src/writes/lists.ts` garde les exceptions : ce qui ne sert qu'à l'écran, ce qui est réservé aux personnes, et ce qui ne suit pas encore la règle. Cette dernière liste ne fait que raccourcir.
 - **Sans le droit** : un bouton reste visible, avec `locked`.

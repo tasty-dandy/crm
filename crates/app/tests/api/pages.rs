@@ -647,6 +647,13 @@ async fn a_widget_makes_a_record_linked_to_that_of_the_screen(pool: PgPool) {
     )
     .await;
     let lea = join_as(&recette, "lea", &readers).await;
+    let writes = ["accounts.read", "m_sales:deal.write"];
+    let agent = crate::views::program(&recette, &writes).await;
+    let reads = ["accounts.read", "m_sales:deal.read"];
+    let reads = crate::api_keys::profile(&recette, "Lecture seule", &reads).await;
+    let reader = crate::api_keys::key(&recette, "Lecture seule", &reads)
+        .await
+        .0;
     close(&recette).await;
     let account = json!({ "name": "Brasserie du Quai", "status": "customer" });
     let account = recette.ok("POST", "/accounts", account).await;
@@ -671,6 +678,36 @@ async fn a_widget_makes_a_record_linked_to_that_of_the_screen(pool: PgPool) {
         assert_eq!(found.len(), count);
         assert!(found.iter().all(|(_, adds)| adds.is_null()), "{found:?}");
     }
+
+    // An agent has the same one, already linked to the account.
+    let page = format!("/v1/views/accounts/records/{}", id(&account));
+    let its = async |client: &Client| {
+        let page = client.ok("GET", &page, Value::Null).await;
+        let all = page["actions"].as_array().unwrap().clone();
+        let mut all = all.into_iter();
+        all.find(|one| one["name"].as_str().unwrap().starts_with("new_"))
+    };
+    assert_eq!(its(&reader).await, None);
+    let one = its(&agent).await.unwrap();
+    assert_eq!(
+        (&one["name"], &one["label"]),
+        (&json!("new_direct"), &json!("Nouvelle vente"))
+    );
+    let path = format!("{page}/actions/new_direct");
+    let told = agent.ok("GET", &path, Value::Null).await;
+    let asked = told["parameters"].as_array().unwrap().iter();
+    let asked: Vec<_> = asked.map(|one| one["name"].as_str().unwrap()).collect();
+    assert!(
+        asked.contains(&"name") && !asked.contains(&"extended.account"),
+        "{asked:?}"
+    );
+    let doing = json!({ "values": { "name": "Terrasse" }, "request": told["request"] });
+    let done = agent.ok("POST", &path, doing.clone()).await;
+    let deal = format!("{DEALS}/{}", done["key"].as_str().unwrap());
+    let deal = recette.ok("GET", &deal, Value::Null).await;
+    assert_eq!(deal["name"], "Terrasse");
+    assert_eq!(deal["extended"]["account"], account["id"]);
+    assert_eq!(agent.ok("POST", &path, doing).await, done);
 }
 
 #[sqlx::test(migrations = false)]

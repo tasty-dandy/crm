@@ -11,6 +11,16 @@
         },
         "description": "The address cannot be read."
       },
+      "Conflict": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "Not possible for now: `reason` says why, such as `changed_since` when someone changed the record since it was described."
+      },
       "Forbidden": {
         "content": {
           "application/json": {
@@ -80,6 +90,116 @@
       }
     },
     "schemas": {
+      "Action": {
+        "description": "An action, with what it takes. Nothing is done yet.",
+        "properties": {
+          "confirmation": {
+            "description": "What the screen asks the person before it does this.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What people read on the button.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Technical name, to describe it and to do it. It never changes.",
+            "type": "string"
+          },
+          "parameters": {
+            "description": "What can be given. One that is not given has its `value`.",
+            "items": {
+              "$ref": "#/components/schemas/Parameter"
+            },
+            "type": "array"
+          },
+          "request": {
+            "description": "To give back with the values. The same one sent again never does it twice.",
+            "type": "string"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unavailable"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it can be done. Otherwise why it cannot for now."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "unavailable",
+          "parameters",
+          "confirmation",
+          "request"
+        ],
+        "type": "object"
+      },
+      "ActionSummary": {
+        "description": "A button that the person has on the screen. One that they never see is not there.",
+        "properties": {
+          "label": {
+            "description": "What people read on the button.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Technical name, to describe it and to do it. It never changes.",
+            "type": "string"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unavailable"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it can be done. Otherwise why it cannot for now."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "unavailable"
+        ],
+        "type": "object"
+      },
+      "ArchivedDuplicate": {
+        "description": "An archived record that could have been restored instead.",
+        "properties": {
+          "archived_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "key": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "view": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "view",
+          "key",
+          "name",
+          "archived_at"
+        ],
+        "type": "object"
+      },
       "Choice": {
         "description": "The value of a field of the type `choice` or `country`.",
         "properties": {
@@ -95,6 +215,57 @@
         "required": [
           "key",
           "text"
+        ],
+        "type": "object"
+      },
+      "Doing": {
+        "additionalProperties": false,
+        "description": "The values to do an action with.",
+        "properties": {
+          "request": {
+            "description": "The one that the description told. It is needed to change a record.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "By the name of each parameter. One that is not there keeps the `value` that the\ndescription told, and null empties it. Without any parameter: `{}`.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values",
+          "request"
+        ],
+        "type": "object"
+      },
+      "Done": {
+        "description": "What an action led to: the record to open.",
+        "properties": {
+          "archived_duplicates": {
+            "description": "It was just added, and these archived records have the same values, for a duplicate\nrule. The last one archived comes first. Not there if there is none.",
+            "items": {
+              "$ref": "#/components/schemas/ArchivedDuplicate"
+            },
+            "type": "array"
+          },
+          "key": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "view": {
+            "description": "The view to open it with. Null if none shows such records.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "view",
+          "key"
         ],
         "type": "object"
       },
@@ -350,6 +521,72 @@
         ],
         "type": "object"
       },
+      "Parameter": {
+        "description": "Something to give to an action.",
+        "properties": {
+          "fields": {
+            "description": "What a `group` is made of.",
+            "items": {
+              "$ref": "#/components/schemas/Parameter"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What people read.",
+            "type": "string"
+          },
+          "multiple": {
+            "description": "The value is a list of values of this type.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Technical name.",
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType",
+            "description": "The type of the value. The `key` is given for a choice, a country, a person or a\nrecord, and a group is an object."
+          },
+          "value": {
+            "$ref": "#/components/schemas/Value",
+            "description": "What it is when it is not given, in the same form as it is given. Null when it is\nempty."
+          },
+          "values": {
+            "description": "Those that can be given. Null when they are not among a few ones.",
+            "items": {
+              "$ref": "#/components/schemas/FilterValue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "view": {
+            "description": "The view that has the records whose `key` can be given.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "type",
+          "multiple",
+          "required",
+          "value",
+          "values",
+          "view"
+        ],
+        "type": "object"
+      },
       "Person": {
         "description": "The value of a field of the type `person`.",
         "properties": {
@@ -373,9 +610,30 @@
       "Problem": {
         "description": "Why a call is refused. Some refusals have more fields, such as `limit`.",
         "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Action"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The action described again, to correct the values or to start from those of now."
+          },
           "code": {
             "description": "Kind of failure: `unauthorized`, `forbidden`, `not_found`, `invalid`,\n`too_many_calls`, `too_slow`, `unavailable`, `internal`, and maybe others later.",
             "type": "string"
+          },
+          "errors": {
+            "description": "Everything that is refused in the values of an action. Nothing was saved.",
+            "items": {
+              "$ref": "#/components/schemas/WrongValue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "field": {
             "description": "The parameter that is refused.",
@@ -426,6 +684,13 @@
       "Record": {
         "description": "A record, with the fields and the sections of its page.",
         "properties": {
+          "actions": {
+            "description": "What can be done with this record.",
+            "items": {
+              "$ref": "#/components/schemas/ActionSummary"
+            },
+            "type": "array"
+          },
           "archived_at": {
             "description": "Null unless the record is archived.",
             "format": "date-time",
@@ -483,7 +748,8 @@
           "updated_at",
           "archived_at",
           "fields",
-          "sections"
+          "sections",
+          "actions"
         ],
         "type": "object"
       },
@@ -615,6 +881,27 @@
         ],
         "type": "object"
       },
+      "Unavailable": {
+        "description": "Why an action cannot be done for now. Some reasons have more fields.",
+        "properties": {
+          "reason": {
+            "description": "What a call would be refused with, such as `records_locked`.",
+            "type": "string"
+          },
+          "text": {
+            "description": "What people read, when the screen has a text for it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "text"
+        ],
+        "type": "object"
+      },
       "Value": {
         "anyOf": [
           {
@@ -642,6 +929,13 @@
       "View": {
         "description": "What a view shows, and what it can be asked.",
         "properties": {
+          "actions": {
+            "description": "What can be done from this view.",
+            "items": {
+              "$ref": "#/components/schemas/ActionSummary"
+            },
+            "type": "array"
+          },
           "columns": {
             "description": "The columns, in the order of the screen: each record has their values.",
             "items": {
@@ -692,7 +986,8 @@
           "position",
           "columns",
           "filters",
-          "sorts"
+          "sorts",
+          "actions"
         ],
         "type": "object"
       },
@@ -743,6 +1038,24 @@
           "views"
         ],
         "type": "object"
+      },
+      "WrongValue": {
+        "description": "A value that is refused. Some reasons have more fields, such as `max`.",
+        "properties": {
+          "field": {
+            "description": "The name of the parameter, or a part of it: `extended.sizes[0]`.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, such as `required`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "reason"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -754,9 +1067,9 @@
     }
   },
   "info": {
-    "description": "The lists and the records that a person sees in the CRM, for the programs that work for them.\n\nA **view** is a list that is in the menu of the CRM. Ask for the views, then for what one of them has: its columns, its filters and its orders are those of the screen, so they follow what the company changes there. Nothing has to change here when it adds a field or a list. Then read its records, and open one with its key.\n\nThe key of the API sees what its owner sees, within its access profile. What they do not see is not there, as if it did not exist.\n\nNames (`name`, `key`) never change, and texts for people (`label`, `text`) do. These are in the language that `Accept-Language` asks for among `fr`, `en`, `es`, `de` and `it`, or in the language of the owner of the key.\n\nWithin this version, fields may be added to the answers, and values to the lists of types and of codes: a program must accept those that it does not know. None is ever taken out.",
+    "description": "The lists and the records that a person sees in the CRM, for the programs that work for them.\n\nA **view** is a list that is in the menu of the CRM. Ask for the views, then for what one of them has: its columns, its filters and its orders are those of the screen, so they follow what the company changes there. Nothing has to change here when it adds a field or a list. Then read its records, and open one with its key.\n\nAn **action** is a button of the CRM, on a view or on a record. Each of them tells its own. Describe one to know its parameters: nothing changes. Then send the values: it is done as if the person had pressed the button, and the key of the record to open comes back. Send the `request` of the description too: after a cut, the same one sent again never does it twice.\n\nThe key of the API sees what its owner sees, within its access profile. What they do not see is not there, as if it did not exist.\n\nNames (`name`, `key`) never change, and texts for people (`label`, `text`) do. These are in the language that `Accept-Language` asks for among `fr`, `en`, `es`, `de` and `it`, or in the language of the owner of the key.\n\nWithin this version, fields may be added to the answers, and values to the lists of types and of codes: a program must accept those that it does not know. None is ever taken out.",
     "title": "CRM",
-    "version": "1.0.0"
+    "version": "1.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -853,6 +1166,143 @@
           }
         },
         "summary": "Describe a view",
+        "tags": [
+          "views"
+        ]
+      }
+    },
+    "/views/{view}/actions/{action}": {
+      "get": {
+        "description": "Its parameters, with what each of them is when it is not given, and the `request` to send back. Nothing changes.",
+        "operationId": "describeViewAction",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `name` of an action.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Action"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Describe an action",
+        "tags": [
+          "views"
+        ]
+      },
+      "post": {
+        "description": "As if the person pressed the button. When values are refused, nothing is done: `errors` tells all of them, and `action` describes it again.",
+        "operationId": "doViewAction",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `name` of an action.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Doing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Do an action",
         "tags": [
           "views"
         ]
@@ -1058,6 +1508,161 @@
           }
         },
         "summary": "Open a record",
+        "tags": [
+          "views"
+        ]
+      }
+    },
+    "/views/{view}/records/{key}/actions/{action}": {
+      "get": {
+        "description": "Its parameters, with what each of them is when it is not given, and the `request` to send back. Nothing changes.",
+        "operationId": "describeRecordAction",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `key` of a record.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `name` of an action.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Action"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Describe an action",
+        "tags": [
+          "views"
+        ]
+      },
+      "post": {
+        "description": "As if the person pressed the button. When values are refused, nothing is done: `errors` tells all of them, and `action` describes it again.",
+        "operationId": "doRecordAction",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `key` of a record.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `name` of an action.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Doing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Do an action",
         "tags": [
           "views"
         ]

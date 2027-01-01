@@ -22,6 +22,7 @@ mod check;
 mod component;
 mod data;
 mod delivered;
+mod does;
 mod forms;
 mod layout;
 mod model;
@@ -38,7 +39,9 @@ mod routes;
 mod store;
 
 use axum::Router;
+use crm_kernel::deeds::{Asks, Deed, Done, Place as DeedPlace};
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -129,6 +132,34 @@ impl Module for Widgets {
         tx: &'a mut TenantTx,
     ) -> BoxFuture<'a, Result<Vec<&'static OwnPage>>> {
         Box::pin(pages::all(tx))
+    }
+
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a DeedPlace,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(does::at(tx, self.components, place))
+    }
+
+    fn deed_asks<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a DeedPlace,
+        key: &'a str,
+        _: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Asks>>> {
+        Box::pin(does::asks(tx, self.components, place, key))
+    }
+
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a DeedPlace,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Done>>> {
+        Box::pin(does::act(tx, self.components, place, key, values))
     }
 
     fn upgrade_settings(&self, state: &mut SettingsState) {

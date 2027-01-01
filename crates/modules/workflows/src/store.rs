@@ -12,12 +12,13 @@ use crm_kernel::{Error, Result, SettingsState, TenantTx, Whole, events};
 use crm_schemas::{BusinessEvent, HEARD, RECORDS, SENT};
 use crm_services::SERVICE;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::drawing::{Places, drawn};
 use crate::model::{Awaited, Change, Definition, Records, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
 use crate::sources::{self, Checks};
@@ -25,7 +26,7 @@ use crate::{
     AUTOMATION, AUTOMATIONS, Reason, WORKFLOW, WORKFLOWS, automations, following, origin, sending,
 };
 
-const COLUMNS: &str = "id, module, key, labels, object, version, definition";
+const COLUMNS: &str = "id, module, key, labels, object, version, definition, places";
 
 /// What goes away with its module or its object is archived with them.
 pub const SHOWN: &str =
@@ -48,10 +49,12 @@ pub struct Workflow {
     pub labels: Labels,
     /// Type of the records that follow it.
     pub object: String,
-    /// One more each time it is saved.
+    /// One more each time that what it does is saved.
     pub version: i32,
     #[sqlx(json)]
     pub definition: Definition,
+    #[sqlx(json)]
+    pub places: Places,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -64,6 +67,8 @@ pub struct WorkflowInput {
     /// Never changes.
     object: String,
     definition: Definition,
+    #[serde(default)]
+    places: Places,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -74,6 +79,8 @@ pub struct WorkflowUpdate {
     version: i32,
     labels: Labels,
     definition: Definition,
+    /// Those that are there stay without it.
+    places: Option<Places>,
 }
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Workflow>> {
@@ -141,9 +148,10 @@ pub async fn create(tx: &mut TenantTx, module: String, input: WorkflowInput) -> 
     let definition = input.definition.validated(reference);
     let definition = definition.map_err(|error| error.within("definition"))?;
     check_links(tx, &module, &input.object, &definition).await?;
+    let places = drawn(input.places, |key| definition.step(key).is_some());
     let created: Workflow = sqlx::query_as(AssertSqlSafe(format!(
         "INSERT INTO workflows.workflows ({COLUMNS})
-         VALUES ($1, $2, $3, $4, $5, 1, $6) RETURNING {COLUMNS}"
+         VALUES ($1, $2, $3, $4, $5, 1, $6, $7) RETURNING {COLUMNS}"
     )))
     .bind(Uuid::now_v7())
     .bind(module)
@@ -151,14 +159,15 @@ pub async fn create(tx: &mut TenantTx, module: String, input: WorkflowInput) -> 
     .bind(Json(labels))
     .bind(input.object)
     .bind(Json(definition))
+    .bind(Json(places))
     .fetch_one(tx.conn())
     .await?;
     events::record(tx, WORKFLOW_CREATED, created.id).await?;
     Ok(created)
 }
 
-/// Makes a new version: the records in progress finish on theirs. Nothing if it is the
-/// same.
+/// Makes a new version, unless only the drawing changed: the records in progress finish on
+/// theirs. Nothing at all if it is the same.
 pub async fn update(
     tx: &mut TenantTx,
     (module, key): (&str, &str),
@@ -175,17 +184,25 @@ pub async fn update(
     check_names(tx, module, &labels, Some(before.id)).await?;
     let definition = input.definition.validated(reference);
     let definition = definition.map_err(|error| error.within("definition"))?;
-    if labels == before.labels && definition == before.definition {
+    let places = input.places.unwrap_or_else(|| before.places.clone());
+    let places = drawn(places, |key| definition.step(key).is_some());
+    let same = labels == before.labels && definition == before.definition;
+    if same && places == before.places {
         return Ok(before);
     }
-    check_links(tx, module, &before.object, &definition).await?;
+    if !same {
+        check_links(tx, module, &before.object, &definition).await?;
+    }
     let saved: Workflow = sqlx::query_as(AssertSqlSafe(format!(
-        "UPDATE workflows.workflows SET labels = $2, definition = $3, version = version + 1
+        "UPDATE workflows.workflows
+         SET labels = $2, definition = $3, places = $4, version = version + $5
          WHERE id = $1 RETURNING {COLUMNS}"
     )))
     .bind(before.id)
     .bind(Json(labels))
     .bind(Json(definition))
+    .bind(Json(places))
+    .bind(i32::from(!same))
     .fetch_one(tx.conn())
     .await?;
     events::record(tx, WORKFLOW_UPDATED, saved.id).await?;
@@ -713,6 +730,14 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Settings of a former version of the program: nobody had moved any step.
+pub fn upgrade(state: &mut SettingsState) {
+    let rows = state.get_mut(WORKFLOWS).into_iter().flatten();
+    for row in rows.filter_map(Value::as_object_mut) {
+        row.entry("places").or_insert_with(|| json!({}));
+    }
 }
 
 /// Those of a module go away with it, and those on an object with this one.

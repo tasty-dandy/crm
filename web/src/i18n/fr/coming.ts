@@ -1,14 +1,14 @@
 /** What will leave by itself. */
-import type { AutomationComingUnit } from "../../api/types/AutomationComingUnit.ts";
+import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import { plural } from "../words.ts";
 
-const units: Record<AutomationComingUnit, [string, string]> = {
+const units: Record<WorkflowDelayUnit, [string, string]> = {
   minute: ["minute", "minutes"],
   hour: ["heure", "heures"],
   day: ["jour", "jours"],
 };
 /** « 4 jours ». */
-const time = (amount: number, unit: AutomationComingUnit) => plural(amount, ...units[unit]);
+export const time = (amount: number, unit: WorkflowDelayUnit) => plural(amount, ...units[unit]);
 
 export default {
   tab: "À venir",
@@ -37,15 +37,29 @@ export default {
   guard: (name: string) => `« ${name} », regardé au moment du départ`,
   inEvent: (module: string, event: string) => `Module « ${module} », évènement « ${event} »`,
   inAutomation: (module: string, automation: string) => `Module « ${module} », automatisme « ${automation} »`,
+  inWorkflow: (module: string, workflow: string) => `Module « ${module} », workflow « ${workflow} »`,
   deleted: (setting: string) => `${setting}, supprimé depuis`,
   goesOn: (automation: string) => `Suite de l'automatisme « ${automation} »`,
   anyAutomation: "Suite d'un automatisme",
   service: "Service",
+  /** A step that expires. */
+  expiration: {
+    any: "Expiration d'une étape",
+    title: (workflow: string) => `Expiration d'une étape du workflow « ${workflow} »`,
+    source: (step: string) => `Étape : ${step}`,
+    delay: (amount: number, unit: WorkflowDelayUnit) => `${time(amount, unit)} après l'entrée dans l'étape`,
+    because: (amount: number, unit: WorkflowDelayUnit, step: string) => `La fiche est restée ${time(amount, unit)} à l'étape « ${step} »`,
+    goesTo: (step: string) => `Passage à « ${step} »`,
+  },
+  timed: {
+    any: "Action programmée d'une étape",
+    title: (workflow: string) => `Action programmée du workflow « ${workflow} »`,
+  },
   waits: {
-    started: (amount: number, unit: AutomationComingUnit, service: string) => `${time(amount, unit)} après le départ de « ${service} »`,
-    succeeded: (amount: number, unit: AutomationComingUnit, service: string) => `${time(amount, unit)} après « ${service} »`,
-    failed: (amount: number, unit: AutomationComingUnit, service: string) => `${time(amount, unit)} après l'erreur de « ${service} »`,
-    start: (amount: number, unit: AutomationComingUnit) => `${time(amount, unit)} après son début`,
+    started: (amount: number, unit: WorkflowDelayUnit, service: string) => `${time(amount, unit)} après le départ de « ${service} »`,
+    succeeded: (amount: number, unit: WorkflowDelayUnit, service: string) => `${time(amount, unit)} après « ${service} »`,
+    failed: (amount: number, unit: WorkflowDelayUnit, service: string) => `${time(amount, unit)} après l'erreur de « ${service} »`,
+    start: (amount: number, unit: WorkflowDelayUnit) => `${time(amount, unit)} après son début`,
   },
   asksToWait: (wait: string) => `L'automatisme attend : ${wait}`,
   next: (service: string) => `Service « ${service} »`,

@@ -20,7 +20,8 @@ use crate::model::{
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
 use crate::{
-    Definition, Reason, Table, business, links, lists, modules, norms, objects, reach, reference,
+    Definition, Reason, Table, business, duplicates, links, lists, modules, norms, objects, reach,
+    reference,
 };
 
 /// The schema extending a type of record, if the tenant defined one.
@@ -31,7 +32,7 @@ pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Defini
     }
 }
 
-async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> {
+pub async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> {
     Ok(
         sqlx::query_scalar("SELECT id FROM schemas.schemas WHERE target = $1")
             .bind(target)
@@ -306,7 +307,6 @@ pub async fn add_field(
     business::check_kind(own.as_deref(), input.field_type)?;
     let about_people =
         table.is_some_and(|table| table.people) || business::is_event(own.as_deref());
-    let personal = personal(input.personal, about_people.then_some(true))?;
     check_labels(tx, table, schema_id, &input.labels, None).await?;
     if let Some(own) = own.filter(|_| input.required && !input.confirmed) {
         business::check_filled(tx, &own, None).await?;
@@ -356,7 +356,7 @@ pub async fn add_field(
     .bind(&input.guard)
     .bind(&input.search_guard)
     .bind(input.format)
-    .bind(personal)
+    .bind(input.personal.unwrap_or(about_people))
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -364,14 +364,6 @@ pub async fn add_field(
     modules::check_reach(tx).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
-}
-
-/// What was asked for a field, `or` what it is without that. Refused where nobody can be.
-fn personal(asked: Option<bool>, or: Option<bool>) -> Result<Option<bool>> {
-    match (asked, or) {
-        (Some(_), None) => Err(Error::invalid(Reason::RuleMismatch).on("personal")),
-        (asked, or) => Ok(asked.or(or)),
-    }
 }
 
 /// The key of the list that a field is to have, made now if it is a new one.
@@ -421,7 +413,7 @@ async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
 /// Every property as it is, once the other changes of their structure are over:
 /// each one looks at all the properties. Two additions could also form a loop
 /// together.
-async fn start_change(tx: &mut TenantTx) -> Result<Properties> {
+pub async fn start_change(tx: &mut TenantTx) -> Result<Properties> {
     lock_structure(tx).await?;
     properties(tx).await
 }
@@ -526,7 +518,7 @@ async fn lock<'a>(
     Ok(tables.find(|table| Some(table.target) == target.as_deref()))
 }
 
-async fn target_of(tx: &mut TenantTx, schema: Uuid) -> Result<Option<String>> {
+pub async fn target_of(tx: &mut TenantTx, schema: Uuid) -> Result<Option<String>> {
     Ok(get(tx, schema).await?.target)
 }
 
@@ -951,9 +943,12 @@ pub async fn update_field(
     .bind(&input.guard)
     .bind(&input.search_guard)
     .bind(format)
-    .bind(personal(input.personal, before.personal)?)
+    .bind(input.personal.unwrap_or(before.personal))
     .fetch_one(tx.conn())
     .await?;
+    if input.multiple && !before.multiple {
+        duplicates::check_free(tx, before).await?;
+    }
     if !input.multiple {
         check_single(tx, tables, &properties, id).await?;
     }
@@ -1000,6 +995,16 @@ pub async fn set_field_archived(
     id: Uuid,
     archived: bool,
 ) -> Result<Field> {
+    if archived {
+        // Nobody would see what keeps two records from being saved.
+        let before: Option<Field> =
+            sqlx::query_as("SELECT * FROM schemas.fields WHERE id = $1 AND schema_id = $2")
+                .bind(id)
+                .bind(schema_id)
+                .fetch_optional(tx.conn())
+                .await?;
+        duplicates::check_free(tx, &before.ok_or(Error::NotFound)?).await?;
+    }
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
          SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, now()) END

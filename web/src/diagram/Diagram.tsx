@@ -456,9 +456,11 @@ interface ZoomProps extends Pick<DiagramProps, "locale"> {
   focused: string[];
   /** Puts the tables back, if there are some to. */
   tidy: (() => void) | undefined;
+  /** Shows all of it, when there is more to see than its tables. */
+  fit?: (() => void) | undefined;
 }
 
-export function Zoom({ texts, locale, focused, tidy }: ZoomProps) {
+export function Zoom({ texts, locale, focused, tidy, fit }: ZoomProps) {
   const flow = useReactFlow();
   const zoom = useViewportStore((state) => state.transform[2]);
   const percent = zoom.toLocaleString(locale, { style: "percent" });
@@ -477,7 +479,7 @@ export function Zoom({ texts, locale, focused, tidy }: ZoomProps) {
         type="button"
         aria-label={texts.fit}
         title={texts.fit}
-        onClick={() => void flow.fitView({ padding: AROUND, maxZoom: 1 })}
+        onClick={fit ?? (() => void flow.fitView({ padding: AROUND, maxZoom: 1 }))}
       >
         <Shape path="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
       </button>
@@ -655,7 +657,7 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
         )}
         {ties("", ["left", "right"])}
       </div>
-      {table.fields.map(({ key, label, detail, added, renaming }) => {
+      {table.fields.map(({ key, label, detail, mark, added, renaming }) => {
         const selection: Selection = { kind: "field", table: table.key, field: key };
         return (
           <div key={key} className="dg-line">
@@ -676,6 +678,12 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
                 title={renaming ? `${label} – ${texts.rename}` : label}
               >
                 <span className="dg-name">{label}</span> <span className="dg-detail">{detail}</span>
+                {mark && (
+                  <>
+                    {" "}
+                    <span className="dg-mark">{mark}</span>
+                  </>
+                )}
               </button>
             )}
             {ties(key, ["left", "right"])}

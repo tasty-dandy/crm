@@ -11,12 +11,14 @@ interface Options {
   keepalive?: boolean;
   /** Whoever asks knows what it takes from the views that connections read. */
   accepted?: boolean;
+  /** The answer is a file. */
+  file?: boolean;
 }
 
 export async function request<T>(
   method: string,
   path: string,
-  { body, tenant, keepalive = false, accepted = false }: Options = {},
+  { body, tenant, keepalive = false, accepted = false, file = false }: Options = {},
 ): Promise<T> {
   const token = currentToken();
   const headers = new Headers();
@@ -37,6 +39,7 @@ export async function request<T>(
     throw new ApiError(0, "unreachable");
   }
   if (response.ok) {
+    if (file) return (await response.blob()) as T;
     return (response.status === 204 ? undefined : await response.json()) as T;
   }
   // The session ended, unless another one was opened meanwhile.

@@ -1,41 +1,49 @@
 import { useState } from "react";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
-import { tableName } from "../../i18n/names.ts";
+import { named, tableName } from "../../i18n/names.ts";
 import { Button, Opener } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
+import { type RowActions, useRowActions } from "../records/actions.tsx";
 import { AddedLines } from "../records/Added.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
-import { fullName, LINKS } from "./kind.ts";
+import { CONTACTS, fullName, LINKS } from "./kind.ts";
 import { AddLink, EditLink, type LinkShown, RemoveLink } from "./LinkDialogs.tsx";
+
+/** What is being done with a link. */
+export interface OpenLink {
+  action: ScreenAction;
+  link: LinkShown;
+  removing: boolean;
+}
 
 /** The accounts someone works with, and what they do in each. */
 export function Accounts({
   contact,
   frozen,
-  locked,
   schemas,
 }: {
   contact: ContactDetail;
   frozen: boolean;
-  locked: boolean;
   schemas: ExtendedSchema[];
 }) {
   const { path } = useTenant();
-  const [open, setOpen] = useState<"add" | { link: LinkShown; removing: boolean } | null>(null);
+  const actions = useRowActions(CONTACTS, contact.id, "account");
+  const [open, setOpen] = useState<"add" | OpenLink | null>(null);
   const close = () => setOpen(null);
   const title = useBlockTitle(tableName(ACCOUNTS.name));
   return (
     <section className="card stack">
       <div className="row apart">
         <h2>{title}</h2>
-        {!frozen && (
-          <Button writes locked={locked} onClick={() => setOpen("add")}>
-            {t.contacts.addAccount}
+        {!frozen && actions.add && (
+          <Button writes locked={actions.add.off !== null} onClick={() => setOpen("add")}>
+            {named(actions.add.names)}
           </Button>
         )}
       </div>
@@ -57,9 +65,10 @@ export function Accounts({
                 {!frozen && (
                   <LinkActions
                     of={account.name}
-                    locked={locked}
-                    open={(removing) =>
+                    actions={actions}
+                    open={(action, removing) =>
                       setOpen({
+                        action,
                         link: {
                           contactId: contact.id,
                           contactName: fullName(contact),
@@ -80,7 +89,7 @@ export function Accounts({
         </ul>
       )}
       {open === "add" ? (
-        <AddLink contactId={contact.id} onClose={close} />
+        actions.add && <AddLink action={actions.add} contactId={contact.id} onClose={close} />
       ) : (
         open && <LinkDialog {...open} onClose={close} />
       )}
@@ -90,37 +99,38 @@ export function Accounts({
 
 export function LinkActions({
   of,
-  locked,
+  actions: { edit, remove },
   open,
 }: {
   of: string;
-  locked: boolean;
-  open: (removing: boolean) => void;
+  actions: RowActions;
+  open: (action: ScreenAction, removing: boolean) => void;
 }) {
   return (
     <span className="actions">
-      <Button writes aria-label={t.contacts.editLink(of)} locked={locked} onClick={() => open(false)}>
-        {t.contacts.changeLink}
-      </Button>
-      <Button aria-label={t.common.removeThis(of)} locked={locked} onClick={() => open(true)}>
-        {t.common.remove}
-      </Button>
+      {edit && (
+        <Button
+          writes
+          aria-label={t.contacts.editLink(of)}
+          locked={edit.off !== null}
+          onClick={() => open(edit, false)}
+        >
+          {named(edit.names)}
+        </Button>
+      )}
+      {remove && (
+        <Button
+          aria-label={t.common.removeThis(of)}
+          locked={remove.off !== null}
+          onClick={() => open(remove, true)}
+        >
+          {t.common.remove}
+        </Button>
+      )}
     </span>
   );
 }
 
-export function LinkDialog({
-  link,
-  removing,
-  onClose,
-}: {
-  link: LinkShown;
-  removing: boolean;
-  onClose: () => void;
-}) {
-  return removing ? (
-    <RemoveLink link={link} onClose={onClose} />
-  ) : (
-    <EditLink link={link} onClose={onClose} />
-  );
+export function LinkDialog({ removing, ...props }: OpenLink & { onClose: () => void }) {
+  return removing ? <RemoveLink {...props} /> : <EditLink {...props} />;
 }
