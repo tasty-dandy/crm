@@ -12,6 +12,9 @@
 //! - The record that a row is already is told by the duplicate rules of the object, and by
 //!   nothing else.
 //! - A **trial** does all of it, and takes each row back.
+//! - A row that is refused stays so until someone settles it ([`settling`]): it is corrected,
+//!   tried again with the import as it is now, or given up. What enters then belongs to the
+//!   same run.
 //! - The last run of an import can be undone, but for what someone changed since.
 
 mod cell;
@@ -28,6 +31,7 @@ mod receive;
 mod refusals;
 mod routes;
 mod runs;
+mod settling;
 mod store;
 mod work;
 
@@ -56,14 +60,26 @@ impl Module for Imports {
     }
 
     fn dependencies(&self) -> &'static [&'static str] {
-        &["schemas", "workflows", "records", "transactions"]
+        &[
+            "schemas",
+            "workflows",
+            "records",
+            "transactions",
+            "webhooks",
+        ]
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_imports.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_imports.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_settling.sql"),
+            },
+        ]
     }
 
     fn permissions(&self) -> &'static [Permission] {

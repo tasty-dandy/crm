@@ -251,6 +251,19 @@ pub async fn changed_apart(
     Ok(found.into_iter().collect())
 }
 
+/// Whether something else has changed this record since an event, which may never have led to it.
+pub async fn changed_after(tx: &mut TenantTx, record: Uuid, event: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM kernel.events e
+                        WHERE e.entity_id = $1 AND e.root_id IS DISTINCT FROM $2
+                            AND e.id > (SELECT id FROM kernel.events WHERE uid = $2))",
+    )
+    .bind(record)
+    .bind(event)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
 /// Those of a record. One operation may change many of them, of other types
 /// too, such as when all those of someone get another person in charge: whoever
 /// reads one of them may not be allowed to see the others.

@@ -1,14 +1,22 @@
-//! The rows that were refused, in a file to correct and to send again: the same columns, and
-//! what is wrong with each row in one more.
+//! The rows that were refused, as each person sees them: by pages, by what is wrong with them,
+//! and in a file to correct and to send again. It has the same columns, and what is wrong with
+//! each row in one more.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crm_kernel::culture::{Language, Names};
 use crm_kernel::{Error, Result, TenantTx};
+use crm_schemas::FieldType;
 use rust_xlsxwriter::{Format, Workbook, XlsxError};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sqlx::types::Json;
+use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::cell::Cell;
 use crate::file::{MAX_CELL, same};
+use crate::model::{Column, Object, Target};
 use crate::problem::Problem;
 
 /// Formats that each spreadsheet shows in the way of its country.
@@ -16,6 +24,63 @@ const DAY: u8 = 14;
 const MOMENT: u8 = 22;
 
 const REASON: Names = Names::new("Raison", "Reason", "Motivo", "Grund", "Motivo");
+
+/// What tells the rows that are wrong in the same way: the column, and the reason. A rule of
+/// the company is a reason of its own.
+const GROUP: &str = "md5(jsonb_build_array(
+    p -> 'column', p -> 'refusal' -> 'reason', p -> 'refusal' -> 'rules')::text)";
+
+/// Some of the refused rows of a run.
+const ASKED: &str = "FROM imports.rows r
+    WHERE r.run_id = $1 AND r.state = ANY ($2)
+        AND ($3::text IS NULL OR EXISTS (
+            SELECT FROM jsonb_array_elements(r.problems) p WHERE {GROUP} = $3))
+        AND ($4::text IS NULL OR r.number::text = btrim($4) OR strpos(
+            schemas.plain_label((
+                SELECT string_agg(CASE jsonb_typeof(c.cell)
+                    WHEN 'object' THEN (SELECT value FROM jsonb_each_text(c.cell))
+                    ELSE c.cell #>> '{}' END, ' | ')
+                FROM jsonb_array_elements(r.cells) WITH ORDINALITY c (cell, rank)
+                WHERE c.rank <> ALL ($5))),
+            schemas.plain_label($4)) > 0)";
+
+/// Which of them are asked for.
+#[derive(Debug, Default, Deserialize)]
+pub struct Asked {
+    /// The key of a [`Group`].
+    group: Option<String>,
+    /// A text that one of their cells has, or their number.
+    search: Option<String>,
+    /// Those that were given up, instead of those that wait.
+    #[serde(default)]
+    abandoned: bool,
+}
+
+impl Asked {
+    fn states(&self) -> &'static [&'static str] {
+        match self.abandoned {
+            true => &["abandoned"],
+            false => &["refused", "retrying"],
+        }
+    }
+
+    fn search(&self) -> Option<&str> {
+        self.search
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+    }
+}
+
+/// The rows that are wrong in the same way.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "ImportRefusalGroup")]
+pub struct Group {
+    pub key: String,
+    pub reason: String,
+    /// For people, once for all of them.
+    pub text: String,
+    pub rows: i64,
+}
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct Refused {
@@ -40,16 +105,174 @@ pub fn is_reasons(title: &str) -> bool {
     names.any(|name| same(name) == base)
 }
 
-pub async fn page(tx: &mut TenantTx, run: Uuid, limit: i64, offset: i64) -> Result<Vec<Refused>> {
-    Ok(sqlx::query_as(
-        "SELECT number, cells, problems FROM imports.rows
-         WHERE run_id = $1 AND state = 'refused' ORDER BY number LIMIT $2 OFFSET $3",
-    )
-    .bind(run)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(tx.conn())
-    .await?)
+fn asked() -> String {
+    ASKED.replace("{GROUP}", GROUP)
+}
+
+pub async fn page(
+    tx: &mut TenantTx,
+    run: Uuid,
+    asked_for: &Asked,
+    sight: &Sight,
+    (limit, offset): (i64, i64),
+) -> Result<Vec<Refused>> {
+    let query = format!(
+        "SELECT r.number, r.cells, r.problems {} ORDER BY r.number LIMIT $6 OFFSET $7",
+        asked()
+    );
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(run)
+        .bind(asked_for.states())
+        .bind(&asked_for.group)
+        .bind(asked_for.search())
+        .bind(sight.ranks())
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(tx.conn())
+        .await?)
+}
+
+pub async fn count(tx: &mut TenantTx, run: Uuid, asked_for: &Asked, sight: &Sight) -> Result<i64> {
+    let query = format!("SELECT count(*) {}", asked());
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+        .bind(run)
+        .bind(asked_for.states())
+        .bind(&asked_for.group)
+        .bind(asked_for.search())
+        .bind(sight.ranks())
+        .fetch_one(tx.conn())
+        .await?)
+}
+
+/// What is wrong with those that wait, the most frequent first.
+pub async fn groups(tx: &mut TenantTx, run: Uuid, language: Language) -> Result<Vec<Group>> {
+    let query = format!(
+        "SELECT {GROUP} AS key, p ->> 'column', p -> 'refusal' ->> 'reason',
+             p -> 'refusal' -> 'rules', count(DISTINCT r.number) AS rows
+         FROM imports.rows r, jsonb_array_elements(r.problems) p
+         WHERE r.run_id = $1 AND r.state IN ('refused', 'retrying')
+         GROUP BY 1, 2, 3, 4 ORDER BY rows DESC, min(r.number), 1"
+    );
+    type Found = (String, Option<String>, String, Option<Value>, i64);
+    let found: Vec<Found> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(run)
+        .fetch_all(tx.conn())
+        .await?;
+    let found = found.into_iter().map(|(key, column, reason, rules, rows)| {
+        let alone = match rules {
+            Some(rules) => json!({ "reason": &reason, "rules": rules }),
+            None => json!({ "reason": &reason }),
+        };
+        let text = Problem::new(column.as_deref(), alone).text(language);
+        Group {
+            key,
+            reason,
+            text,
+            rows,
+        }
+    });
+    Ok(found.collect())
+}
+
+/// What a person does not see of the rows of a run.
+pub struct Sight {
+    /// Places of these columns.
+    hidden: HashSet<usize>,
+    /// Their titles.
+    titles: HashSet<String>,
+}
+
+impl Sight {
+    /// `columns`: where those of the file went, then where they go now.
+    pub async fn of(
+        tx: &mut TenantTx,
+        object: Option<&Object>,
+        headers: &[String],
+        columns: impl Iterator<Item = &Column>,
+    ) -> Result<Self> {
+        let mut titles = HashSet::new();
+        for column in columns {
+            let Some(field) = &column.field else { continue };
+            let seen = match object.map(|object| (object, object.target(field))) {
+                Some((object, Some(Target::Field(field)))) => {
+                    let linked = field.field_type == FieldType::Link;
+                    !linked || object.linked(tx, field).await?.is_some()
+                }
+                Some((_, Some(Target::Name))) => true,
+                // Nobody knows any more where it led to.
+                Some((_, None)) => column.by.is_none(),
+                None => false,
+            };
+            if !seen {
+                titles.insert(same(&column.name));
+            }
+        }
+        let places = headers.iter().enumerate();
+        // Without the object, nobody can say who sees what its rows hold.
+        let hidden = places.filter(|(_, title)| object.is_none() || titles.contains(&same(title)));
+        Ok(Self {
+            hidden: hidden.map(|(at, _)| at).collect(),
+            titles,
+        })
+    }
+
+    pub fn hides(&self, at: usize) -> bool {
+        self.hidden.contains(&at)
+    }
+
+    /// As the database counts them.
+    fn ranks(&self) -> Vec<i64> {
+        let ranks = self
+            .hidden
+            .iter()
+            .filter_map(|at| i64::try_from(at + 1).ok());
+        ranks.collect()
+    }
+
+    /// Takes away from these rows what the person does not see, and gives the names that the
+    /// others have now.
+    pub async fn apply(
+        &self,
+        tx: &mut TenantTx,
+        object: Option<&Object>,
+        rows: &mut [Refused],
+    ) -> Result<HashMap<Uuid, String>> {
+        let mut asked: BTreeMap<Option<String>, Vec<Uuid>> = BTreeMap::new();
+        for problem in rows.iter().flat_map(|row| row.problems.iter()) {
+            for (target, id) in problem.records() {
+                asked.entry(target.map(str::to_owned)).or_default().push(id);
+            }
+        }
+        let mut seen = HashMap::new();
+        for (target, mut ids) in asked {
+            ids.sort();
+            ids.dedup();
+            let record = object.and_then(|object| match &target {
+                None => object.record(),
+                Some(target) => object.records.iter().find(|record| {
+                    let properties = record.object.properties;
+                    properties.is_some_and(|properties| properties.target == *target)
+                }),
+            });
+            if let Some(record) = record {
+                seen.extend(crm_schemas::record_names(tx, record, &ids).await?);
+            }
+        }
+        for row in rows {
+            for problem in &mut row.problems.0 {
+                problem.without_hidden(&seen);
+                let column = problem.column.as_ref();
+                if column.is_some_and(|title| self.titles.contains(&same(title))) {
+                    problem.without_value();
+                }
+            }
+            let cells = row.cells.iter_mut().flat_map(|cells| cells.iter_mut());
+            for (_, cell) in cells.enumerate().filter(|(at, _)| self.hides(*at)) {
+                *cell = Cell::Empty;
+            }
+        }
+        Ok(seen)
+    }
 }
 
 /// It takes a while: not to be done where others wait.

@@ -217,7 +217,7 @@ pub async fn check_free(tx: &mut TenantTx, import: &Import, run: Option<Uuid>) -
     let busy: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM imports.runs
                         WHERE import_id = $1 AND id IS DISTINCT FROM $2 AND NOT trial
-                            AND state IN ('running', 'undoing'))",
+                            AND (state IN ('running', 'undoing') OR retrying))",
     )
     .bind(import.id)
     .bind(run)

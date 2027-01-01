@@ -830,6 +830,7 @@ dependencies = [
  "crm-records",
  "crm-schemas",
  "crm-transactions",
+ "crm-webhooks",
  "crm-workflows",
  "csv",
  "encoding_rs",

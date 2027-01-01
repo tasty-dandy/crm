@@ -32,7 +32,15 @@ rows: number, created: number, updated: number,
 /**
  * Already as the file says, or left as they were on purpose.
  */
-unchanged: number, refused: number, 
+unchanged: number, 
+/**
+ * Those that wait for someone to correct them, or to give them up.
+ */
+refused: number, 
+/**
+ * Refused, then given up.
+ */
+abandoned: number, 
 /**
  * Columns of the file that the import does not know: they were left out.
  */

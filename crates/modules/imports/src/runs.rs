@@ -36,6 +36,22 @@ const DOWNLOAD: Names = Names::new(
     "Scarica le righe rifiutate",
 );
 
+/// Of the rows that an import refused, that wait for someone.
+const DOWNLOAD_LEFT: Names = Names::new(
+    "Télécharger les refus",
+    "Download the refusals",
+    "Descargar los rechazos",
+    "Ablehnungen herunterladen",
+    "Scarica i rifiuti",
+);
+const RETRY: Names = Names::new(
+    "Réessayer tous les refus",
+    "Try all the refusals again",
+    "Reintentar todos los rechazos",
+    "Alle Ablehnungen erneut versuchen",
+    "Riprova tutti i rifiuti",
+);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, rename = "ImportRunAction")]
@@ -43,6 +59,7 @@ pub enum RunAction {
     Import,
     Undo,
     Download,
+    Retry,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, sqlx::Type, TS, schemars::JsonSchema)]
@@ -80,7 +97,22 @@ pub struct Run {
     pub created: i32,
     pub updated: i32,
     pub unchanged: i32,
+    /// Those that wait for someone, or that are being tried again.
     pub refused: i32,
+    /// Refused, then given up.
+    pub abandoned: i32,
+    /// Refused rows are being tried again, all together. The counts say how many were asked for
+    /// the last time, and what became of them.
+    pub retrying: bool,
+    pub retried: i32,
+    pub retried_entered: i32,
+    pub retried_refused: i32,
+    pub retried_by: Option<String>,
+    pub retried_at: Option<DateTime<Utc>>,
+    /// Why it stopped before the last one, as in a refusal.
+    #[sqlx(json(nullable))]
+    #[ts(type = "{ reason: string } | null")]
+    pub retry_stopped: Option<Map<String, Value>>,
     /// Once it is undone.
     pub archived: i32,
     pub restored: i32,
@@ -97,11 +129,12 @@ pub struct Run {
     #[serde(skip)]
     pub headers: Vec<String>,
     #[serde(skip)]
-    settings: Json<Settings>,
+    pub settings: Json<Settings>,
     #[serde(skip)]
-    cause: Option<Uuid>,
+    pub cause: Option<Uuid>,
+    /// What its rows held is there until then.
     #[serde(skip)]
-    has_rows: bool,
+    pub keep_until: Option<DateTime<Utc>>,
 }
 
 /// With what can be done with it.
@@ -146,13 +179,16 @@ pub struct Named {
 }
 
 const COLUMNS: &str = "r.id, r.import_id, r.trial, r.state, r.stopped, r.file, r.ignored, r.total,
-    r.created, r.updated, r.unchanged, r.refused, r.archived, r.restored, r.kept,
+    r.created, r.updated, r.unchanged, r.refused, r.abandoned, r.retrying, r.retried,
+    r.retried_entered, r.retried_refused, t.name AS retried_by, r.retried_at, r.retry_stopped,
+    r.archived, r.restored, r.kept,
     COALESCE(m.name, substring(r.actor FROM '^token:(.*)$')) AS by, c.name AS connection, r.at,
     r.ended_at, u.name AS undone_by, r.undone_at, r.version, r.headers, r.settings, r.cause,
-    r.keep_until IS NOT NULL AS has_rows";
+    r.keep_until";
 const FROM: &str = "FROM imports.runs r
     LEFT JOIN kernel.members m ON r.actor = 'user:' || m.user_id
     LEFT JOIN kernel.members u ON r.undone_by = 'user:' || u.user_id
+    LEFT JOIN kernel.members t ON r.retried_by = 'user:' || t.user_id
     LEFT JOIN kernel.connections c ON c.id = r.connection";
 
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Run> {
@@ -185,9 +221,19 @@ pub async fn last(tx: &mut TenantTx, imports: &[Import]) -> Result<Vec<Run>> {
     Ok(found.fetch_all(tx.conn()).await?)
 }
 
+/// The imports that are not done with a file.
+pub async fn busy(tx: &mut TenantTx) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT import_id FROM imports.runs
+         WHERE NOT trial AND (state IN ('running', 'undoing') OR retrying)",
+    )
+    .fetch_all(tx.conn())
+    .await?)
+}
+
 impl Run {
     pub fn is_underway(&self) -> bool {
-        matches!(self.state, State::Running | State::Undoing)
+        matches!(self.state, State::Running | State::Undoing) || self.retrying
     }
 
     /// Why its rows cannot be imported now.
@@ -225,10 +271,11 @@ impl Run {
         tx: &TenantTx,
     ) -> Option<Error> {
         let refused = |reason| Some(Error::conflict(reason));
-        match self.state {
-            State::Undone => return refused(Reason::AlreadyUndone),
-            State::Running | State::Undoing => return refused(Reason::ImportRunning),
-            _ => {}
+        if self.state == State::Undone {
+            return refused(Reason::AlreadyUndone);
+        }
+        if self.is_underway() {
+            return refused(Reason::ImportRunning);
         }
         if import.last_run != Some(self.id) {
             return refused(Reason::NotLastRun);
@@ -249,11 +296,53 @@ impl Run {
         }
     }
 
-    pub fn off_download(&self) -> Option<Error> {
+    pub fn off_download(&self, object: Option<&Object>) -> Option<Error> {
+        let refused = |reason| Some(Error::conflict(reason));
+        if self.refused == 0 {
+            return refused(Reason::NothingRefused);
+        }
+        if self.keep_until.is_none() {
+            return refused(Reason::RowsGone);
+        }
+        // Nobody can say any more who sees what they hold.
+        object
+            .is_none()
+            .then(|| Error::conflict(Reason::ObjectGone))
+    }
+
+    /// Why its refused rows cannot be settled now, whatever they hold.
+    pub fn off_settling(&self, import: &Import, running: bool) -> Option<Error> {
+        let refused = |reason| Some(Error::conflict(reason));
+        if self.trial {
+            return refused(Reason::NotImportedYet);
+        }
+        if running || self.is_underway() {
+            return refused(Reason::ImportRunning);
+        }
+        if self.state == State::Undone {
+            return refused(Reason::AlreadyUndone);
+        }
+        import
+            .archived
+            .then(|| Error::conflict(Reason::ImportArchived))
+    }
+
+    /// Why none of them can be tried again. `plan`: what the import refuses as it is now.
+    pub fn off_retry(&self, import: &Import, running: bool, plan: Option<Error>) -> Option<Error> {
+        if let Some(refused) = self.off_settling(import, running) {
+            return Some(refused);
+        }
         if self.refused == 0 {
             return Some(Error::conflict(Reason::NothingRefused));
         }
-        (!self.has_rows).then(|| Error::conflict(Reason::RowsGone))
+        if self.keep_until.is_none() {
+            return Some(Error::conflict(Reason::RowsGone));
+        }
+        plan
+    }
+
+    pub fn retry(&self, off: Option<&Error>) -> Action<RunAction> {
+        Action::new(RunAction::Retry, RETRY, off)
     }
 
     pub fn detail(
@@ -265,8 +354,9 @@ impl Run {
     ) -> Detail {
         let mut actions = Vec::new();
         if self.refused > 0 {
-            let off = self.off_download();
-            actions.push(Action::new(RunAction::Download, DOWNLOAD, off.as_ref()));
+            let off = self.off_download(object);
+            let names = if self.trial { DOWNLOAD } else { DOWNLOAD_LEFT };
+            actions.push(Action::new(RunAction::Download, names, off.as_ref()));
         }
         // Each one only where it has a sense.
         actions.push(match self.trial {

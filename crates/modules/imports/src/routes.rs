@@ -7,8 +7,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Router};
+use chrono::{DateTime, TimeDelta, Utc};
 use crm_kernel::actions::Action;
-use crm_kernel::culture::{self, Language, Names};
+use crm_kernel::culture::{self, Names};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Result, TenantTx};
 use crm_schemas::Table;
@@ -20,8 +21,9 @@ use uuid::Uuid;
 use crate::model::{Object, Settings};
 use crate::published::{Page, Refusals, RefusedRow, Tables};
 use crate::reading::{self, Fillable, Reading};
-use crate::refusals::{self, Refused};
+use crate::refusals::{self, Asked, Group};
 use crate::runs::{self, Detail, Left, Run, Start, State as RunState, Undoing};
+use crate::settling::{self, Correction, Lesson, Opened, Retry, Settled, Settling};
 use crate::store::{self, Import, ImportInput};
 use crate::{RUN, receive};
 
@@ -65,6 +67,11 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/runs/{run}", get(run))
         .route("/runs/{run}/refusals", get(refused))
         .route("/runs/{run}/refusals/file", get(file))
+        .route("/runs/{run}/refusals/groups", get(groups))
+        .route("/runs/{run}/refusals/words", post(learn))
+        .route("/runs/{run}/refusals/retry", post(retry))
+        .route("/runs/{run}/refusals/rows/{number}", get(row).put(correct))
+        .route("/runs/{run}/refusals/rows/{number}/abandon", post(abandon))
         .route("/runs/{run}/import", post(import))
         .route("/runs/{run}/undo", get(undoing).post(undo))
         .layer(Extension(tables))
@@ -114,6 +121,12 @@ struct ImportRunPage {
     detail: Detail,
     import_name: String,
     import_key: String,
+    /// Name of the type of record that it fills.
+    object: String,
+    /// When a more recent file came, if one did.
+    newer: Option<DateTime<Utc>>,
+    /// Until when what its refused rows hold is kept.
+    kept_until: Option<DateTime<Utc>>,
     /// Of a trial: what its records would start.
     starts: Vec<Start>,
     /// Records that an undoing left.
@@ -149,13 +162,13 @@ async fn summary(
     import: Import,
     object: Option<&Object>,
     last: Option<Run>,
+    busy: bool,
 ) -> Result<ImportSummary> {
     let trouble = match receive::check_ready(tx, tables, &import).await {
         Ok(()) => None,
         Err(error) if error.reason().is_some() => Some(error),
         Err(error) => return Err(error),
     };
-    let busy = last.as_ref().is_some_and(Run::is_underway);
     let running = busy.then(|| Error::conflict(crate::Reason::ImportRunning));
     let gone = object.is_none();
     let gone = gone.then(|| Error::conflict(crate::Reason::ObjectGone));
@@ -187,6 +200,7 @@ async fn list(
     let mut tx = db.begin(&ctx, RUN).await?;
     let all = store::all(&mut tx).await?;
     let mut last = runs::last(&mut tx, &all).await?;
+    let busy = runs::busy(&mut tx).await?;
     let mut imports = Vec::new();
     for import in all {
         let Some(object) = seen(&mut tx, tables, &import).await? else {
@@ -194,7 +208,8 @@ async fn list(
         };
         let run = last.iter().position(|run| run.import_id == import.id);
         let run = run.map(|at| last.swap_remove(at));
-        imports.push(summary(&mut tx, tables, import, object.as_ref(), run).await?);
+        let busy = busy.contains(&import.id);
+        imports.push(summary(&mut tx, tables, import, object.as_ref(), run, busy).await?);
     }
     let writes = Object::all(&mut tx).await?;
     let off = writes
@@ -264,7 +279,7 @@ async fn detail(tx: &mut TenantTx, tables: &'static [Table], id: Uuid) -> Result
         .map(|run| run.clone().detail(&import, object.as_ref(), tx, busy))
         .collect();
     Ok(ImportDetail {
-        summary: summary(tx, tables, import, object.as_ref(), last.cloned()).await?,
+        summary: summary(tx, tables, import, object.as_ref(), last.cloned(), busy).await?,
         settings,
         version,
         runs,
@@ -324,11 +339,7 @@ async fn remove(
 }
 
 /// With its import and its object.
-async fn found(
-    tx: &mut TenantTx,
-    tables: &'static [Table],
-    id: Uuid,
-) -> Result<(Run, Import, Option<Object>)> {
+async fn found(tx: &mut TenantTx, tables: &'static [Table], id: Uuid) -> Result<Found> {
     let run = runs::find(tx, id).await?;
     let import = store::find(tx, run.import_id).await?;
     let object = check_seen(tx, tables, &import).await?;
@@ -353,10 +364,36 @@ async fn page(
         _ => runs::left(tx, run.id, object.as_ref(), language).await?,
     };
     let busy = receive::check_free(tx, &import, None).await.is_err();
+    let last = import.last_run.filter(|last| *last != id && !run.trial);
+    let newer = match last {
+        Some(last) => Some(runs::find(tx, last).await?.at),
+        None => None,
+    };
+    let days = TimeDelta::days(crm_webhooks::usual_days(tx).await?.into());
+    let kept_until = run.keep_until.map(|until| until.min(run.at + days));
+    let retry = match run.refused > 0 && !run.trial {
+        true => {
+            let settling = Settling {
+                tables,
+                run: &run,
+                import: &import,
+                object: object.as_ref(),
+            };
+            let trouble = settling.trouble(tx).await?;
+            let off = run.off_retry(&import, busy, trouble);
+            Some(run.retry(off.as_ref()))
+        }
+        false => None,
+    };
+    let mut detail = run.detail(&import, object.as_ref(), tx, busy);
+    detail.actions.extend(retry);
     Ok(ImportRunPage {
-        detail: run.detail(&import, object.as_ref(), tx, busy),
+        detail,
         import_name: import.name,
         import_key: import.key,
+        object: import.object,
+        newer,
+        kept_until,
         starts,
         left,
     })
@@ -373,20 +410,26 @@ async fn run(
     Ok(Json(page(&mut tx, &ctx, &headers, tables, id).await?))
 }
 
+type Found = (Run, Import, Option<Object>);
+
 pub async fn refusals_of(
     tx: &mut TenantTx,
     ctx: &Context,
     headers: &HeaderMap,
-    run: Run,
-    (limit, offset): (i64, i64),
+    (run, import, object): &Found,
+    asked: &Asked,
+    part: (i64, i64),
 ) -> Result<Refusals> {
     let language = culture::asked(tx, ctx, headers).await?;
-    let rows = refusals::page(tx, run.id, limit, offset).await?;
+    let sight = settling::sight(tx, run, import, object.as_ref()).await?;
+    let mut rows = refusals::page(tx, run.id, asked, &sight, part).await?;
+    let seen = sight.apply(tx, object.as_ref(), &mut rows).await?;
+    let total = refusals::count(tx, run.id, asked, &sight).await?;
     let rows = rows.into_iter();
     Ok(Refusals {
-        total: run.refused,
+        total: i32::try_from(total).unwrap_or(i32::MAX),
         rows: rows
-            .map(|row| RefusedRow::of(row, &run.headers, language))
+            .map(|row| RefusedRow::of(row, &run.headers, language, &sight, &seen))
             .collect(),
     })
 }
@@ -398,17 +441,30 @@ async fn refused(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Query(page): Query<Page>,
+    Query(asked): Query<Asked>,
 ) -> Result<Json<Refusals>> {
     let mut tx = db.begin(&ctx, RUN).await?;
-    let (run, ..) = found(&mut tx, tables, id).await?;
-    let refusals = refusals_of(&mut tx, &ctx, &headers, run, page.part()).await?;
+    let found = found(&mut tx, tables, id).await?;
+    let refusals = refusals_of(&mut tx, &ctx, &headers, &found, &asked, page.part()).await?;
     Ok(Json(refusals))
 }
 
-pub async fn refusals_file(run: Run, rows: Vec<Refused>, language: Language) -> Result<Response> {
-    if let Some(refused) = run.off_download() {
+/// Ends the transaction: making the file takes a while.
+pub async fn refusals_file(
+    mut tx: TenantTx,
+    ctx: &Context,
+    headers: &HeaderMap,
+    (run, import, object): Found,
+) -> Result<Response> {
+    if let Some(refused) = run.off_download(object.as_ref()) {
         return Err(refused);
     }
+    let language = culture::asked(&mut tx, ctx, headers).await?;
+    let sight = settling::sight(&mut tx, &run, &import, object.as_ref()).await?;
+    let all = Asked::default();
+    let mut rows = refusals::page(&mut tx, run.id, &all, &sight, (i64::MAX, 0)).await?;
+    sight.apply(&mut tx, object.as_ref(), &mut rows).await?;
+    drop(tx);
     let file = tokio::task::spawn_blocking(move || refusals::file(&run.headers, &rows, language));
     let file = file
         .await
@@ -424,11 +480,132 @@ async fn file(
     Path(id): Path<Uuid>,
 ) -> Result<Response> {
     let mut tx = db.begin(&ctx, RUN).await?;
+    let found = found(&mut tx, tables, id).await?;
+    refusals_file(tx, &ctx, &headers, found).await
+}
+
+/// What is wrong with the refused rows, once for all those that are wrong in the same way.
+async fn groups(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<Group>>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
     let (run, ..) = found(&mut tx, tables, id).await?;
     let language = culture::asked(&mut tx, &ctx, &headers).await?;
-    let rows = refusals::page(&mut tx, run.id, i64::MAX, 0).await?;
-    drop(tx);
-    refusals_file(run, rows, language).await
+    Ok(Json(refusals::groups(&mut tx, run.id, language).await?))
+}
+
+async fn row(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    headers: HeaderMap,
+    Path((id, number)): Path<(Uuid, i32)>,
+) -> Result<Json<Opened>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = found(&mut tx, tables, id).await?;
+    let language = culture::asked(&mut tx, &ctx, &headers).await?;
+    let settling = Settling {
+        tables,
+        run: &run,
+        import: &import,
+        object: object.as_ref(),
+    };
+    Ok(Json(settling.open(&mut tx, number, language).await?))
+}
+
+/// The same run, whose import nobody else changes until the end of the transaction.
+async fn locked(tx: &mut TenantTx, tables: &'static [Table], id: Uuid) -> Result<Found> {
+    let (run, ..) = found(tx, tables, id).await?;
+    store::lock(tx, run.import_id).await?;
+    found(tx, tables, id).await
+}
+
+async fn correct(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((id, number)): Path<(Uuid, i32)>,
+    Json(correction): Json<Correction>,
+) -> Result<Json<Settled>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = locked(&mut tx, tables, id).await?;
+    let settling = Settling {
+        tables,
+        run: &run,
+        import: &import,
+        object: object.as_ref(),
+    };
+    let settled = settling.correct(&mut tx, number, correction).await?;
+    tx.commit().await?;
+    Ok(Json(settled))
+}
+
+async fn abandon(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((id, number)): Path<(Uuid, i32)>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = locked(&mut tx, tables, id).await?;
+    let settling = Settling {
+        tables,
+        run: &run,
+        import: &import,
+        object: object.as_ref(),
+    };
+    settling.abandon(&mut tx, &ctx, number).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What a word means, for the rows that wait because of it and for the next files.
+async fn learn(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(lesson): Json<Lesson>,
+) -> Result<Json<ImportRunPage>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = locked(&mut tx, tables, id).await?;
+    let settling = Settling {
+        tables,
+        run: &run,
+        import: &import,
+        object: object.as_ref(),
+    };
+    settling.learn(&mut tx, &ctx, lesson).await?;
+    let started = page(&mut tx, &ctx, &headers, tables, id).await?;
+    tx.commit().await?;
+    Ok(Json(started))
+}
+
+async fn retry(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(retry): Json<Retry>,
+) -> Result<Json<ImportRunPage>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = locked(&mut tx, tables, id).await?;
+    let settling = Settling {
+        tables,
+        run: &run,
+        import: &import,
+        object: object.as_ref(),
+    };
+    settling.retry(&mut tx, &ctx, retry).await?;
+    let started = page(&mut tx, &ctx, &headers, tables, id).await?;
+    tx.commit().await?;
+    Ok(Json(started))
 }
 
 /// Imports the rows of a trial.

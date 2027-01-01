@@ -7,6 +7,18 @@ import type { ImportStart } from "./ImportStart";
 
 export type ImportRunPage = { import_name: string, import_key: string, 
 /**
+ * Name of the type of record that it fills.
+ */
+object: string, 
+/**
+ * When a more recent file came, if one did.
+ */
+newer: string | null, 
+/**
+ * Until when what its refused rows hold is kept.
+ */
+kept_until: string | null, 
+/**
  * Of a trial: what its records would start.
  */
 starts: Array<ImportStart>, 
@@ -33,7 +45,24 @@ ignored: Array<string>,
 /**
  * Rows of the file.
  */
-total: number, created: number, updated: number, unchanged: number, refused: number, 
+total: number, created: number, updated: number, unchanged: number, 
+/**
+ * Those that wait for someone, or that are being tried again.
+ */
+refused: number, 
+/**
+ * Refused, then given up.
+ */
+abandoned: number, 
+/**
+ * Refused rows are being tried again, all together. The counts say how many were asked for
+ * the last time, and what became of them.
+ */
+retrying: boolean, retried: number, retried_entered: number, retried_refused: number, retried_by: string | null, retried_at: string | null, 
+/**
+ * Why it stopped before the last one, as in a refusal.
+ */
+retry_stopped: { reason: string } | null, 
 /**
  * Once it is undone.
  */

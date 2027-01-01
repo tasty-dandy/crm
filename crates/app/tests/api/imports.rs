@@ -19,31 +19,31 @@ use crate::objects::{add as add_object, field, id, object, schema_of};
 use crate::removal::{ended_batch, get};
 use crate::workflow_actions::{button, step};
 
-const IMPORTS: &str = "/imports";
-const PRODUCT: &str = "m_shop:product";
-const PRODUCTS: &str = "/records/shop/product";
-const SUPPLIERS: &str = "/records/shop/supplier";
+pub const IMPORTS: &str = "/imports";
+pub const PRODUCT: &str = "m_shop:product";
+pub const PRODUCTS: &str = "/records/shop/product";
+pub const SUPPLIERS: &str = "/records/shop/supplier";
 const TITLES: &str = "Désignation;Référence;Famille;Prix HT;En vente depuis;Fournisseur";
 
 /// A copy whose objects are settled, and where records can be written.
-struct Shop {
-    norelia: Company,
-    claire: Client,
-    work: Dispatcher,
+pub struct Shop {
+    pub norelia: Company,
+    pub claire: Client,
+    pub work: Dispatcher,
 }
 
 fn rule(key: &str, name: &str, field: &str) -> Value {
     json!({ "key": key, "labels": { "fr": name }, "fields": [field], "loose": true })
 }
 
-fn column(name: &str, field: &str, more: Value) -> Value {
+pub fn column(name: &str, field: &str, more: Value) -> Value {
     let mut column = json!({ "name": name, "field": field });
     (column.as_object_mut().unwrap()).extend(more.as_object().unwrap().clone());
     column
 }
 
 /// The import of the products of the catalogue.
-fn catalogue() -> Value {
+pub fn catalogue() -> Value {
     json!({
         "name": "Produits du catalogue", "object": PRODUCT, "sheet": null,
         "on_existing": "update", "version": null,
@@ -58,13 +58,13 @@ fn catalogue() -> Value {
     })
 }
 
-fn csv(rows: &[&str]) -> Vec<u8> {
+pub fn csv(rows: &[&str]) -> Vec<u8> {
     format!("{TITLES}\n{}\n", rows.join("\n")).into_bytes()
 }
 
 impl Shop {
     /// The products have a reference, a list, a price, a day and a supplier.
-    async fn open(pool: &PgPool) -> Self {
+    pub async fn open(pool: &PgPool) -> Self {
         let registry = registry();
         let db = db_of(pool, &registry).await;
         let norelia = norelia(&db).await;
@@ -112,13 +112,13 @@ impl Shop {
         shop
     }
 
-    async fn rule(&self, rule: Value) -> Value {
+    pub async fn rule(&self, rule: Value) -> Value {
         let path = "/schemas/tables/m_shop.product/duplicate_rules";
         self.claire.ok("POST", path, rule).await
     }
 
     /// Once all is settled, with two suppliers and the import.
-    async fn ready(pool: &PgPool) -> (Self, Value) {
+    pub async fn ready(pool: &PgPool) -> (Self, Value) {
         let shop = Self::open(pool).await;
         ended_batch(&shop.claire).await;
         for name in ["Atelier Nord", "Lumen"] {
@@ -131,40 +131,40 @@ impl Shop {
     }
 
     /// Sends a file, waits for its end, and gives what became of it.
-    async fn send(&self, import: &Value, trial: bool, file: Vec<u8>) -> Value {
+    pub async fn send(&self, import: &Value, trial: bool, file: Vec<u8>) -> Value {
         let run = sent(&self.claire, import, trial, file).await;
         self.followed(&run).await
     }
 
-    async fn followed(&self, run: &Value) -> Value {
+    pub async fn followed(&self, run: &Value) -> Value {
         self.work.run_pending().await.unwrap();
         let run = get(&self.claire, &run_path(run)).await;
         assert!(
-            run["state"] != "running" && run["state"] != "undoing",
+            run["state"] != "running" && run["state"] != "undoing" && run["retrying"] != true,
             "{run}"
         );
         run
     }
 
-    async fn undo(&self, run: &Value) -> Value {
+    pub async fn undo(&self, run: &Value) -> Value {
         let path = format!("{}/undo", run_path(run));
         let run = self.claire.ok("POST", &path, Value::Null).await;
         self.followed(&run).await
     }
 
-    async fn products(&self) -> Vec<Value> {
+    pub async fn products(&self) -> Vec<Value> {
         let page = get(&self.claire, &format!("{PRODUCTS}?sort=name")).await;
         page["items"].as_array().unwrap().clone()
     }
 
-    async fn product(&self, name: &str) -> Value {
+    pub async fn product(&self, name: &str) -> Value {
         let products = self.products().await;
         let mut products = products.into_iter();
         let found = products.find(|one| one["name"] == name);
         found.unwrap_or_else(|| panic!("no {name}"))
     }
 
-    async fn change(&self, product: &Value, name: &str, extended: Value) -> Value {
+    pub async fn change(&self, product: &Value, name: &str, extended: Value) -> Value {
         let path = format!("{PRODUCTS}/{}", id(product));
         let mut fields = product["extended"].clone();
         (fields.as_object_mut().unwrap()).extend(extended.as_object().unwrap().clone());
@@ -174,7 +174,7 @@ impl Shop {
     }
 
     /// Why each row was refused: its number, and its sentences.
-    async fn refused(&self, run: &Value) -> Vec<(i64, Vec<String>)> {
+    pub async fn refused(&self, run: &Value) -> Vec<(i64, Vec<String>)> {
         let path = format!("{}/refusals", run_path(run));
         let page = get(&self.claire, &path).await;
         let rows = page["rows"].as_array().unwrap().iter();
@@ -188,15 +188,15 @@ impl Shop {
     }
 }
 
-fn run_path(run: &Value) -> String {
+pub fn run_path(run: &Value) -> String {
     format!("{IMPORTS}/runs/{}", id(run))
 }
 
-fn address(import: &Value) -> String {
+pub fn address(import: &Value) -> String {
     format!("/v1/imports/{}", import["key"].as_str().unwrap())
 }
 
-async fn sent(client: &Client, import: &Value, trial: bool, file: Vec<u8>) -> Value {
+pub async fn sent(client: &Client, import: &Value, trial: bool, file: Vec<u8>) -> Value {
     let path = format!("{}?trial={trial}&file=catalogue.csv", address(import));
     let (status, run) = client.upload(&path, file).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{run}");
@@ -204,17 +204,17 @@ async fn sent(client: &Client, import: &Value, trial: bool, file: Vec<u8>) -> Va
 }
 
 /// Made, changed, as they were, refused.
-fn counts(run: &Value) -> [i64; 4] {
+pub fn counts(run: &Value) -> [i64; 4] {
     ["created", "updated", "unchanged", "refused"].map(|key| run[key].as_i64().unwrap())
 }
 
-fn off<'a>(run: &'a Value, key: &str) -> &'a Value {
+pub fn off<'a>(run: &'a Value, key: &str) -> &'a Value {
     let mut actions = run["actions"].as_array().unwrap().iter();
     let action = actions.find(|action| action["key"] == key);
     &action.unwrap_or_else(|| panic!("no {key} in {run}"))["off"]
 }
 
-fn row(number: i64, texts: &[&str]) -> (i64, Vec<String>) {
+pub fn row(number: i64, texts: &[&str]) -> (i64, Vec<String>) {
     (number, texts.iter().map(|&text| text.to_owned()).collect())
 }
 
@@ -592,7 +592,7 @@ async fn the_refused_rows_are_corrected_in_their_file(pool: PgPool) {
     assert_eq!(shop.product("=1+1").await["extended"]["price"], 10);
 }
 
-async fn download(client: &Client, path: &str) -> Vec<u8> {
+pub async fn download(client: &Client, path: &str) -> Vec<u8> {
     use axum::body::{Body, to_bytes};
     use tower::ServiceExt;
 

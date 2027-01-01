@@ -48,8 +48,8 @@ pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
 pub use history::{
-    Brought, Change, Event, Origin, changed_apart, changes, happened_since, history, history_page,
-    origins,
+    Brought, Change, Event, Origin, changed_after, changed_apart, changes, happened_since, history,
+    history_page, origins,
 };
 pub use identifiers::{
     Identifier, MAX_FULL_IDENTIFIER, MAX_IDENTIFIER, NotNow, identify, last_received,

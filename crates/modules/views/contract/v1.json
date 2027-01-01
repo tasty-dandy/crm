@@ -588,6 +588,11 @@
       "ImportRun": {
         "description": "A file that was sent, and how far it is.",
         "properties": {
+          "abandoned": {
+            "description": "Refused, then given up.",
+            "format": "int32",
+            "type": "integer"
+          },
           "at": {
             "format": "date-time",
             "type": "string"
@@ -623,6 +628,7 @@
             "type": "string"
           },
           "refused": {
+            "description": "Those that wait for someone to correct them, or to give them up.",
             "format": "int32",
             "type": "integer"
           },
@@ -669,6 +675,7 @@
           "updated",
           "unchanged",
           "refused",
+          "abandoned",
           "ignored_columns",
           "at",
           "ended_at"
@@ -1050,7 +1057,7 @@
         "properties": {
           "cells": {
             "additionalProperties": true,
-            "description": "What it has, by title: texts, numbers and booleans, and `2026-01-31` for a day. Nothing\nonce it is no longer kept.",
+            "description": "What it has, by title: texts, numbers and booleans, and `2026-01-31` for a day. Nothing\nonce it is no longer kept, and never a link to records that the owner of the key does not\nsee.",
             "type": "object"
           },
           "number": {
@@ -1105,6 +1112,13 @@
             "description": "A code that never changes, such as `not_a_date`.",
             "type": "string"
           },
+          "records": {
+            "description": "The records that it is about, such as the one that already has the same value. Only\nthose that the owner of the key sees.",
+            "items": {
+              "$ref": "#/components/schemas/RowProblemRecord"
+            },
+            "type": "array"
+          },
           "text": {
             "description": "For people, in the language that was asked for.",
             "type": "string"
@@ -1113,7 +1127,24 @@
         "required": [
           "column",
           "reason",
-          "text"
+          "text",
+          "records"
+        ],
+        "type": "object"
+      },
+      "RowProblemRecord": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -1413,7 +1444,7 @@
   "info": {
     "description": "The lists and the records that a person sees in the CRM, for the programs that work for them.\n\nA **view** is a list that is in the menu of the CRM. Ask for the views, then for what one of them has: its columns, its filters and its orders are those of the screen, so they follow what the company changes there. Nothing has to change here when it adds a field or a list. Then read its records, and open one with its key.\n\nAn **action** is a button of the CRM, on a view or on a record. Each of them tells its own. Describe one to know its parameters: nothing changes. Then send the values: it is done as if the person had pressed the button, and the key of the record to open comes back. Send the `request` of the description too: after a cut, the same one sent again never does it twice.\n\nAn **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a file to its address, or ask for a trial first. The answer comes at once, with the `id` of the run: ask for it until its `state` is no longer `running`, then read the rows that were refused.\n\nThe key of the API sees what its owner sees, within its access profile. What they do not see is not there, as if it did not exist.\n\nNames (`name`, `key`) never change, and texts for people (`label`, `text`) do. These are in the language that `Accept-Language` asks for among `fr`, `en`, `es`, `de` and `it`, or in the language of the owner of the key.\n\nWithin this version, fields may be added to the answers, and values to the lists of types and of codes: a program must accept those that it does not know. None is ever taken out.",
     "title": "CRM",
-    "version": "1.9.0"
+    "version": "1.10.0"
   },
   "openapi": "3.1.0",
   "paths": {

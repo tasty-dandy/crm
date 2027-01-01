@@ -2,6 +2,8 @@
 //! the server writes here: the same ones are in the file of the refused rows, on the screen and
 //! in the answers of the API.
 
+use std::collections::HashMap;
+
 use crm_kernel::Reason as Common;
 use crm_kernel::culture::{Labels, Language};
 use crm_kernel::events::StepFailure;
@@ -62,6 +64,10 @@ pub enum Wrong {
         record: Option<Record>,
     },
     HiddenRecord,
+    /// When a row is tried again: what it has is older than what the record has now.
+    ChangedSinceFile {
+        record: Option<Record>,
+    },
     /// When an import is undone.
     ChangedSince,
 }
@@ -71,6 +77,9 @@ pub struct Record {
     pub id: Uuid,
     pub name: String,
 }
+
+/// Of the cells whose words an import can learn.
+pub const WORDS: [&str; 3] = ["unknown_word", "withdrawn_word", "not_yes_or_no"];
 
 impl Problem {
     pub fn new(column: Option<&str>, why: impl Serialize) -> Self {
@@ -98,6 +107,59 @@ impl Problem {
     pub fn reason(&self) -> &str {
         let reason = self.refusal.get("reason");
         reason.and_then(Value::as_str).unwrap_or_default()
+    }
+
+    /// Without the column: « Jardin » n'est pas dans la liste.
+    pub fn why(&self, language: Language) -> String {
+        capital(&sentence(&self.refusal, language))
+    }
+
+    /// What the cell had, when it is a word that someone can explain.
+    pub fn word(&self) -> Option<&str> {
+        if !WORDS.contains(&self.reason()) {
+            return None;
+        }
+        self.refusal.get("value")?.as_str()
+    }
+
+    /// The records that it is about, each with what has its properties: `None` for the object
+    /// of the import.
+    pub fn records(&self) -> impl Iterator<Item = (Option<&str>, Uuid)> {
+        let many = self.refusal.get("records").and_then(Value::as_array);
+        let many = many.into_iter().flatten();
+        many.chain(self.refusal.get("record")).filter_map(|one| {
+            let id = one.get("id")?.as_str()?.parse().ok()?;
+            Some((one.get("target").and_then(Value::as_str), id))
+        })
+    }
+
+    /// Without the records that whoever reads it does not see. `seen`: the name that the others
+    /// have now.
+    pub fn without_hidden(&mut self, seen: &HashMap<Uuid, String>) {
+        let name = |one: &mut Value| {
+            let id = one.get("id").and_then(Value::as_str);
+            let name = id.and_then(|id| seen.get(&id.parse().ok()?));
+            match name {
+                Some(name) => {
+                    one["name"] = name.as_str().into();
+                    true
+                }
+                None => false,
+            }
+        };
+        if let Some(Value::Array(records)) = self.refusal.get_mut("records") {
+            records.retain_mut(name);
+        }
+        if let Some(record) = self.refusal.get_mut("record")
+            && !name(record)
+        {
+            *record = Value::Null;
+        }
+    }
+
+    /// Without what the cell had, for whoever does not see its column.
+    pub fn without_value(&mut self) {
+        self.refusal.retain(|key, _| key == "reason");
     }
 
     pub fn text(&self, language: Language) -> String {
@@ -154,6 +216,112 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
     };
     let reason = refusal.get("reason").and_then(Value::as_str);
     let texts: Texts = match reason.unwrap_or_default() {
+        // All that is known of them, for many rows at once or once it is no longer kept.
+        "not_a_date" if !has("value") => [
+            "date fausse",
+            "not a date",
+            "fecha incorrecta",
+            "kein Datum",
+            "data errata",
+        ],
+        "not_a_number" if !has("value") => [
+            "nombre faux",
+            "not a number",
+            "número incorrecto",
+            "keine Zahl",
+            "numero errato",
+        ],
+        "not_yes_or_no" if !has("value") => [
+            "ni oui ni non",
+            "neither yes nor no",
+            "ni sí ni no",
+            "weder Ja noch Nein",
+            "né sì né no",
+        ],
+        "unknown_word" if !has("value") => [
+            "valeur inconnue",
+            "unknown value",
+            "valor desconocido",
+            "unbekannter Wert",
+            "valore sconosciuto",
+        ],
+        "withdrawn_word" if !has("value") => [
+            "valeur retirée de la liste",
+            "value removed from the list",
+            "valor retirado de la lista",
+            "aus der Liste entfernter Wert",
+            "valore tolto dall'elenco",
+        ],
+        "no_record" if !has("value") => [
+            "aucune fiche trouvée",
+            "no record found",
+            "ninguna ficha encontrada",
+            "kein Datensatz gefunden",
+            "nessuna scheda trovata",
+        ],
+        "several_records" if !has("value") => [
+            "plusieurs fiches trouvées",
+            "several records found",
+            "varias fichas encontradas",
+            "mehrere Datensätze gefunden",
+            "più schede trovate",
+        ],
+        "formula_failed" if !has("value") => [
+            "formule en erreur",
+            "failed formula",
+            "fórmula con error",
+            "fehlerhafte Formel",
+            "formula in errore",
+        ],
+        "same_row" if !has("number") => [
+            "même fiche qu'une autre ligne du fichier",
+            "same record as another row of the file",
+            "misma ficha que otra fila del archivo",
+            "derselbe Datensatz wie in einer anderen Zeile der Datei",
+            "stessa scheda di un'altra riga del file",
+        ],
+        "two_records" if !has("rules") => [
+            "correspond à deux fiches différentes",
+            "matches two different records",
+            "corresponde a dos fichas distintas",
+            "entspricht zwei verschiedenen Datensätzen",
+            "corrisponde a due schede diverse",
+        ],
+        "too_long" if !has("max") => [
+            "texte trop long",
+            "text too long",
+            "texto demasiado largo",
+            "Text zu lang",
+            "testo troppo lungo",
+        ],
+        "off_norm" | "off_format" if !has("example") => [
+            "forme inattendue",
+            "not written as expected",
+            "forma inesperada",
+            "unerwartete Form",
+            "forma inattesa",
+        ],
+        "number_out_of_range" | "date_out_of_range" if !has("min") && !has("max") => [
+            "hors des limites",
+            "out of range",
+            "fuera de los límites",
+            "außerhalb der Grenzen",
+            "fuori dai limiti",
+        ],
+        "duplicate" if !has("fields") => [
+            "une autre fiche est déjà la même",
+            "another record is already the same",
+            "otra ficha ya es la misma",
+            "ein anderer Datensatz ist bereits derselbe",
+            "un'altra scheda è già la stessa",
+        ],
+        "linked_record_off_guard" if !has("guard") => [
+            "la fiche visée ne remplit pas les conditions",
+            "the record it leads to does not meet the conditions",
+            "la ficha de destino no cumple las condiciones",
+            "der verknüpfte Datensatz erfüllt die Bedingungen nicht",
+            "la scheda collegata non soddisfa le condizioni",
+        ],
         "not_a_date" => [
             "« {value} » n'est pas une date",
             "“{value}” is not a date",
@@ -244,6 +412,20 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "esta ficha ya existe y no puede verla",
             "dieser Datensatz existiert bereits, und Sie können ihn nicht sehen",
             "questa scheda esiste già e non può vederla",
+        ],
+        "changed_since_file" if has("record") => [
+            "la fiche « {record} » a changé depuis ce fichier",
+            "the record “{record}” has changed since this file",
+            "la ficha «{record}» ha cambiado desde este archivo",
+            "der Datensatz „{record}“ wurde seit dieser Datei geändert",
+            "la scheda «{record}» è cambiata dopo questo file",
+        ],
+        "changed_since_file" => [
+            "cette fiche a changé depuis ce fichier",
+            "this record has changed since this file",
+            "esta ficha ha cambiado desde este archivo",
+            "dieser Datensatz wurde seit dieser Datei geändert",
+            "questa scheda è cambiata dopo questo file",
         ],
         "changed_since" => [
             "modifiée depuis",
@@ -494,6 +676,64 @@ mod tests {
             word.text(Language::En),
             "“{number} {record}” is not in the list"
         );
+    }
+
+    #[test]
+    fn a_reason_alone_says_nothing_of_a_row() {
+        let guarded = [
+            "not_a_date",
+            "not_a_number",
+            "not_yes_or_no",
+            "unknown_word",
+            "withdrawn_word",
+            "no_record",
+            "several_records",
+            "formula_failed",
+            "same_row",
+            "two_records",
+            "archived_record",
+            "too_long",
+            "off_norm",
+            "off_format",
+            "number_out_of_range",
+            "date_out_of_range",
+            "duplicate",
+            "linked_record_off_guard",
+            "changed_since_file",
+            "refused_by_rules",
+        ];
+        for reason in guarded {
+            let alone = Problem::new(Some("A"), json!({ "reason": reason }));
+            for language in Language::ALL {
+                let text = alone.text(language);
+                let left = ["{", "«\u{a0}", "« ", "“”", "„“", "«»", "  "];
+                assert!(!left.iter().any(|one| text.contains(one)), "{text}");
+                assert!(!text.ends_with([' ', ':']), "{text}");
+            }
+        }
+        let word = Problem::new(Some("Famille"), json!({ "reason": "unknown_word" }));
+        assert_eq!(word.text(Language::Fr), "Famille : valeur inconnue");
+        assert_eq!(word.why(Language::Fr), "Valeur inconnue");
+    }
+
+    #[test]
+    fn who_does_not_see_a_record_does_not_read_its_name() {
+        let [chair, table] = [1, 2].map(Uuid::from_u128);
+        let record = |id, name: &str| Record {
+            id,
+            name: name.to_owned(),
+        };
+        let rules = vec![Labels::in_every_language("Référence")];
+        let records = vec![record(chair, "Chaise"), record(table, "Table")];
+        let mut problem = Problem::new(None, Wrong::TwoRecords { rules, records });
+        assert_eq!(problem.records().count(), 2);
+        problem.without_hidden(&HashMap::from([(table, "Table basse".to_owned())]));
+        let text = problem.text(Language::Fr);
+        assert!(text.ends_with(" : Table basse"), "{text}");
+        let record = Some(record(chair, "Chaise"));
+        let mut archived = Problem::new(None, Wrong::ArchivedRecord { record });
+        archived.without_hidden(&HashMap::new());
+        assert_eq!(archived.text(Language::Fr), "Cette fiche est archivée");
     }
 
     #[test]

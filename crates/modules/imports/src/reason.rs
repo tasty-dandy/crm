@@ -87,6 +87,21 @@ pub enum Reason {
     /// What the rows held is no longer kept.
     RowsGone,
     NothingRefused,
+    /// Of a trial: nothing was imported yet.
+    NotImportedYet,
+    /// Someone corrected this row, tried it again or gave it up meanwhile.
+    RowSettled,
+    /// It no longer has what it had: only to give up.
+    RowEmptied,
+    /// The record of a row changed since its file: whoever settles it says so again.
+    ConfirmChanged {
+        /// `None` if the person does not see it.
+        record: Option<String>,
+    },
+    /// The import has no such column any more.
+    ColumnNotUsed {
+        name: String,
+    },
 
     /// Only the last one can be undone.
     NotLastRun,

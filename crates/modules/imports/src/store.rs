@@ -9,6 +9,8 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::IMPORT;
+use crate::convert::plain;
+use crate::file::same;
 use crate::model::{Column, Object, OnExisting, Settings};
 use crate::objects::{IMPORT_ARCHIVED, IMPORT_CREATED, IMPORT_UPDATED};
 use crate::reason::Reason;
@@ -198,6 +200,34 @@ pub async fn update(
     .execute(tx.conn())
     .await?;
     events::record(tx, IMPORT_UPDATED, id).await
+}
+
+/// The word of a column means this value from now on, for the next files too. Gives the import
+/// as it is then.
+pub async fn learn(
+    tx: &mut TenantTx,
+    object: &Object,
+    import: Import,
+    column: &str,
+    (word, value): (&str, &str),
+) -> Result<Import> {
+    let mut settings = import.settings();
+    let mut columns = settings.columns.iter_mut();
+    let found = columns.find(|one| one.field.is_some() && same(&one.name) == same(column));
+    let found = found.ok_or_else(|| {
+        let name = column.to_owned();
+        Error::conflict(Reason::ColumnNotUsed { name })
+    })?;
+    found.words.retain(|known, _| plain(known) != plain(word));
+    found.words.insert(word.to_owned(), value.to_owned());
+    let settings = settings.validated(tx, object).await?;
+    sqlx::query("UPDATE imports.imports SET columns = $2, version = version + 1 WHERE id = $1")
+        .bind(import.id)
+        .bind(Json(settings.columns))
+        .execute(tx.conn())
+        .await?;
+    events::record(tx, IMPORT_UPDATED, import.id).await?;
+    find(tx, import.id).await
 }
 
 /// It is not there any more, but the histories of its records still name it.

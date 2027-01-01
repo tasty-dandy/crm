@@ -1,7 +1,7 @@
 //! What programs send and read, under `/api/v1/imports`. The screen sends its files there too.
 //! Nothing is ever taken out of these answers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::body::Body;
 use axum::extract::State;
@@ -20,8 +20,10 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::cell::Cell;
-use crate::refusals::{self, Refused};
+use crate::model::Object;
+use crate::refusals::{Asked, Refused, Sight};
 use crate::runs::{self, Run, State as RunState};
+use crate::store::Import;
 use crate::{RUN, receive, routes, store};
 
 /// Of a page of refused rows.
@@ -71,7 +73,10 @@ pub struct Followed {
     pub updated: i32,
     /// Already as the file says, or left as they were on purpose.
     pub unchanged: i32,
+    /// Those that wait for someone to correct them, or to give them up.
     pub refused: i32,
+    /// Refused, then given up.
+    pub abandoned: i32,
     /// Columns of the file that the import does not know: they were left out.
     pub ignored_columns: Vec<String>,
     pub at: DateTime<Utc>,
@@ -94,7 +99,8 @@ pub struct RefusedRow {
     /// All that is wrong with it.
     pub problems: Vec<Told>,
     /// What it has, by title: texts, numbers and booleans, and `2026-01-31` for a day. Nothing
-    /// once it is no longer kept.
+    /// once it is no longer kept, and never a link to records that the owner of the key does not
+    /// see.
     pub cells: BTreeMap<String, Value>,
 }
 
@@ -108,6 +114,17 @@ pub struct Told {
     pub reason: String,
     /// For people, in the language that was asked for.
     pub text: String,
+    /// The records that it is about, such as the one that already has the same value. Only
+    /// those that the owner of the key sees.
+    pub records: Vec<ToldRecord>,
+}
+
+#[derive(Debug, Serialize, JsonSchema, TS)]
+#[schemars(rename = "RowProblemRecord")]
+#[ts(export, rename = "ImportProblemRecord")]
+pub struct ToldRecord {
+    pub id: Uuid,
+    pub name: String,
 }
 
 impl Followed {
@@ -124,6 +141,7 @@ impl Followed {
             updated: run.updated,
             unchanged: run.unchanged,
             refused: run.refused,
+            abandoned: run.abandoned,
             ignored_columns: run.ignored,
             at: run.at,
             ended_at: run.ended_at,
@@ -132,11 +150,25 @@ impl Followed {
 }
 
 impl RefusedRow {
-    pub fn of(row: Refused, headers: &[String], language: culture::Language) -> Self {
+    /// `sight`: what whoever asks does not see of it. `seen`: names of its records.
+    pub fn of(
+        row: Refused,
+        headers: &[String],
+        language: culture::Language,
+        sight: &Sight,
+        seen: &HashMap<Uuid, String>,
+    ) -> Self {
         let problems = row.problems.iter().map(|problem| Told {
             column: problem.column.clone(),
             reason: problem.reason().to_owned(),
             text: problem.text(language),
+            records: problem
+                .records()
+                .filter_map(|(_, id)| {
+                    let name = seen.get(&id)?.clone();
+                    Some(ToldRecord { id, name })
+                })
+                .collect(),
         });
         Self {
             number: row.number,
@@ -146,6 +178,9 @@ impl RefusedRow {
                     .iter()
                     .cloned()
                     .zip(cells.iter().map(plain))
+                    .enumerate()
+                    .filter(|(at, _)| !sight.hides(*at))
+                    .map(|(_, cell)| cell)
                     .collect(),
                 None => BTreeMap::new(),
             },
@@ -195,12 +230,12 @@ async fn run_of(
     tables: &'static [Table],
     key: &str,
     run: Uuid,
-) -> Result<Run> {
+) -> Result<(Run, Import, Option<Object>)> {
     let import = store::with_key(tx, key).await?;
-    routes::check_seen(tx, tables, &import).await?;
+    let object = routes::check_seen(tx, tables, &import).await?;
     let run = runs::find(tx, run).await?;
     match run.import_id == import.id {
-        true => Ok(run),
+        true => Ok((run, import, object)),
         false => Err(Error::NotFound),
     }
 }
@@ -212,7 +247,7 @@ async fn follow(
     Path((key, run)): Path<(String, Uuid)>,
 ) -> Result<Json<Followed>> {
     let mut tx = db.begin(&ctx, RUN).await?;
-    let run = run_of(&mut tx, tables, &key, run).await?;
+    let (run, ..) = run_of(&mut tx, tables, &key, run).await?;
     Ok(Json(Followed::of(key, run)))
 }
 
@@ -225,10 +260,10 @@ async fn refused(
     Query(page): Query<Page>,
 ) -> Result<Json<Refusals>> {
     let mut tx = db.begin(&ctx, RUN).await?;
-    let run = run_of(&mut tx, tables, &key, run).await?;
-    Ok(Json(
-        routes::refusals_of(&mut tx, &ctx, &headers, run, page.part()).await?,
-    ))
+    let found = run_of(&mut tx, tables, &key, run).await?;
+    let all = Asked::default();
+    let refusals = routes::refusals_of(&mut tx, &ctx, &headers, &found, &all, page.part());
+    Ok(Json(refusals.await?))
 }
 
 async fn file(
@@ -239,9 +274,6 @@ async fn file(
     Path((key, run)): Path<(String, Uuid)>,
 ) -> Result<Response> {
     let mut tx = db.begin(&ctx, RUN).await?;
-    let run = run_of(&mut tx, tables, &key, run).await?;
-    let language = culture::asked(&mut tx, &ctx, &headers).await?;
-    let rows = refusals::page(&mut tx, run.id, i64::MAX, 0).await?;
-    drop(tx);
-    routes::refusals_file(run, rows, language).await
+    let found = run_of(&mut tx, tables, &key, run).await?;
+    routes::refusals_file(tx, &ctx, &headers, found).await
 }
