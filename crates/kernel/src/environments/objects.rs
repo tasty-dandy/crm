@@ -143,7 +143,7 @@ const RECEIVER: ObjectType = ObjectType {
     title: &["name"],
     links: &[],
     fields: &[Column {
-        key: "secret_at",
+        key: "given_at",
         names: Names::new(
             "Secret enregistré le",
             "Secret saved on",

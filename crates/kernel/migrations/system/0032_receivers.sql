@@ -9,9 +9,9 @@ CREATE TABLE system.receivers (
     name       text NOT NULL,
     -- How the secret proves who sends: `hmac`, `api_key`. It is no good for another way.
     -- NULL without a secret: everything is refused.
-    secret_for text,
-    secret_at  timestamptz,
-    CHECK ((secret_for IS NULL) = (secret_at IS NULL)),
+    proof_kind text,
+    given_at   timestamptz,
+    CHECK ((proof_kind IS NULL) = (given_at IS NULL)),
     UNIQUE (tenant_id, service_id),
     UNIQUE (tenant_id, id)
 );

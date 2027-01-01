@@ -16,4 +16,4 @@ copy: boolean,
 /**
  * What its secret proves, and since when it is there. The secret itself is never told.
  */
-secret_for: string | null, secret_at: string | null, refused: Refused, };
+proof_kind: string | null, given_at: string | null, refused: Refused, };

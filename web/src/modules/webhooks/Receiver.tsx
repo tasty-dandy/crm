@@ -23,11 +23,11 @@ export function Receiver({ service: { id, proof } }: { service: WebhookServiceVi
   if (!data) {
     return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
   }
-  const known = data.secret_at !== null && data.secret_for === proof.kind;
+  const known = data.given_at !== null && data.proof_kind === proof.kind;
   return (
     <section className="stack tight webhook-receiver" aria-label={texts.here}>
       <h3>{texts.here}</h3>
-      <p className="banner">{data.copy ? texts.inCopy : texts.inProduction}</p>
+      <p className="muted">{data.copy ? texts.inCopy : texts.inProduction}</p>
       <CopyField
         label={texts.receivingAddress}
         value={`${window.location.origin}/api/incoming/webhooks/${data.token}`}
@@ -36,14 +36,14 @@ export function Receiver({ service: { id, proof } }: { service: WebhookServiceVi
         <div className="lines">
           <strong>{texts.secrets[proof.kind]}</strong>
           <span className="muted">
-            {known ? texts.savedOn[proof.kind](dayOf(data.secret_at!)) : texts.noSecret[proof.kind]}
+            {known ? texts.savedOn[proof.kind](dayOf(data.given_at!)) : texts.noSecret[proof.kind]}
           </span>
         </div>
         <Button onClick={() => setGiving(true)}>{known ? texts.replace : texts.giving[proof.kind]}</Button>
       </div>
       {!known && (
         <p className="banner warm">
-          {data.secret_at ? texts.secretForOther : texts.refusedWithoutSecret}
+          {data.given_at ? texts.secretForOther : texts.refusedWithoutSecret}
         </p>
       )}
       <RefusedNote refused={data.refused} />

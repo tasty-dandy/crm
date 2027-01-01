@@ -302,7 +302,7 @@ async fn whoever_proves_nothing_is_told_nothing(pool: PgPool) {
     // Nobody gave it a secret yet.
     let first = refused(&shop, Some(&good)).await;
     let state = receiver(&recette, &made).await;
-    assert_eq!(state["secret_at"], Value::Null);
+    assert_eq!(state["given_at"], Value::Null);
     assert_eq!(state["refused"]["last_reason"], "no_secret");
 
     give(&recette, &made, SECRET).await;
@@ -371,9 +371,9 @@ async fn a_secret_is_given_and_never_shown(pool: PgPool) {
     let shop = Shop::of(&recette, &made, SECRET).await;
     shop.kept(ORDER).await;
     let state = receiver(&recette, &made).await;
-    assert_eq!(state["secret_for"], "hmac");
+    assert_eq!(state["proof_kind"], "hmac");
     assert_eq!(state["copy"], true);
-    assert!(state["secret_at"].is_string());
+    assert!(state["given_at"].is_string());
 
     // Another one: the same sender, and the former no longer opens.
     let other = "another secret for the shop";
@@ -743,7 +743,7 @@ async fn each_environment_has_its_own_address(pool: PgPool) {
     // came to the copy.
     let state = receiver(claire, &made).await;
     assert_eq!(state["copy"], false);
-    assert_eq!(state["secret_at"], Value::Null);
+    assert_eq!(state["given_at"], Value::Null);
     assert_ne!(state["token"], test.token);
     assert!(received(claire, "").await.is_empty());
     // Its settings are locked: its secret is given all the same.
@@ -766,7 +766,7 @@ async fn each_environment_has_its_own_address(pool: PgPool) {
     let essai = norelia.within(&other);
     assert!(received(&essai, "").await.is_empty());
     let state = receiver(&essai, &made).await;
-    assert_eq!(state["secret_at"], Value::Null);
+    assert_eq!(state["given_at"], Value::Null);
     assert!(![&test.token, &real.token].contains(&&state["token"].as_str().unwrap().to_owned()));
 
     // Nothing of it in git.

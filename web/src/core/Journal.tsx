@@ -290,7 +290,7 @@ function MessageTags({ told }: { told: IncomingTold | null }) {
   if (!told) return null;
   return (
     <>
-      <span className="chip">{t.journal.incoming}</span>{" "}
+      <span className="chip module">{t.journal.incoming}</span>{" "}
       {told.error && <span className="chip stop">{t.journal.inError}</span>}
     </>
   );

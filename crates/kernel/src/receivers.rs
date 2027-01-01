@@ -51,8 +51,8 @@ pub struct ReceiverView {
     /// It is not a production.
     pub copy: bool,
     /// What its secret proves, and since when it is there. The secret itself is never told.
-    pub secret_for: Option<String>,
-    pub secret_at: Option<DateTime<Utc>>,
+    pub proof_kind: Option<String>,
+    pub given_at: Option<DateTime<Utc>>,
     pub refused: Refused,
 }
 
@@ -80,8 +80,8 @@ pub async fn of_service(db: &Db, ctx: &Context, service: Uuid, name: &str) -> Re
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
     let id = made(&mut tx, service, name).await?;
     type Found = (String, bool, Option<String>, Option<DateTime<Utc>>);
-    let (token, copy, secret_for, secret_at): Found = sqlx::query_as(
-        "SELECT k.token, t.production_id IS NOT NULL, r.secret_for, r.secret_at
+    let (token, copy, proof_kind, given_at): Found = sqlx::query_as(
+        "SELECT k.token, t.production_id IS NOT NULL, r.proof_kind, r.given_at
          FROM system.receivers r JOIN system.receiver_keys k ON k.receiver_id = r.id
              JOIN system.tenants t ON t.id = r.tenant_id
          WHERE r.id = $1",
@@ -112,8 +112,8 @@ pub async fn of_service(db: &Db, ctx: &Context, service: Uuid, name: &str) -> Re
     Ok(ReceiverView {
         token,
         copy,
-        secret_for,
-        secret_at,
+        proof_kind,
+        given_at,
         refused,
     })
 }
@@ -168,7 +168,7 @@ pub async fn set_secret(
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
     let id = made(&mut tx, service, name).await?;
     sqlx::query(
-        "UPDATE system.receivers SET name = $2, secret_for = $3, secret_at = now() WHERE id = $1",
+        "UPDATE system.receivers SET name = $2, proof_kind = $3, given_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(name)
@@ -226,7 +226,7 @@ pub async fn find(db: &Db, token: &str) -> Result<Option<Receiver>> {
     };
     let mut tx = db.begin_system(&system(tenant), Permission::Admin).await?;
     let found: Option<(Uuid, Option<String>)> =
-        sqlx::query_as("SELECT service_id, secret_for FROM system.receivers WHERE id = $1")
+        sqlx::query_as("SELECT service_id, proof_kind FROM system.receivers WHERE id = $1")
             .bind(id)
             .fetch_optional(tx.conn())
             .await?;

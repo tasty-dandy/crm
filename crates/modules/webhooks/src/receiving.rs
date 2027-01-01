@@ -179,7 +179,12 @@ async fn receive(
         Ok(answer) => answer,
         Err(Error::Unavailable) => Answer::Later,
         Err(error) => {
-            tracing::error!(?error, "a message received could not be kept");
+            // What a database says in detail has the row, and so the message.
+            let why = match &error {
+                Error::Database(error) => error.to_string(),
+                other => other.to_string(),
+            };
+            tracing::error!(why, "a message received could not be kept");
             Answer::Later
         }
     };

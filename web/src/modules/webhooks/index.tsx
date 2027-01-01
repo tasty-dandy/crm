@@ -20,11 +20,7 @@ const service: ObjectLook = {
 };
 const contract: ObjectLook = { icon: "page", color: "orange", path: () => PAGE };
 /** What belongs to the address of a service, here only. */
-const receiver: ObjectLook = {
-  icon: "key",
-  color: "orange",
-  value: (field, value) => (field === "secret_for" ? t.webhooks.proofs[value as WebhookProof["kind"]] : undefined),
-};
+const receiver: ObjectLook = { icon: "key", color: "orange" };
 const key: ObjectLook = { icon: "globe", color: "orange" };
 const incoming: ObjectLook = { icon: "globe", color: "orange" };
 
