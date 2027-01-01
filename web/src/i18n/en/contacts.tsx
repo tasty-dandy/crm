@@ -80,6 +80,42 @@ const contacts: Texts["contacts"] = {
     closed: "This record can no longer be changed.",
     told: "anonymised the person",
   },
+  retention: {
+    title: "Personal data",
+    copy: "In a test environment, contacts are already masked. The duration is set in production.",
+    without: "People without activity",
+    after: "Anonymise a contact after",
+    years: (years) =>
+      years === 1 ? "1 year without activity" : `${years} years without activity`,
+    help: "From 1 to 10 years. Accounts are not affected.",
+    activity: "What counts as an activity:",
+    activities: [
+      "their record is created or changed;",
+      "a meeting, an opportunity or something else is linked to their record;",
+      "a message received from another program speaks of them.",
+    ],
+    reading: "Opening the record does not count.",
+    shorter: (years, count) => {
+      const after = years === 1 ? "1 year" : `${years} years`;
+      return count === 1
+        ? `With ${after}, 1 contact will be anonymised in 30 days.`
+        : `With ${after}, ${count} contacts will be anonymised in 30 days.`;
+    },
+    shorterHelp: () => "This is final. You can still keep them until then.",
+    see: (count) => (count === 1 ? "See the contact" : `See the ${count} contacts`),
+    change: (years) => (years === 1 ? "Change to 1 year" : `Change to ${years} years`),
+    added: (years) =>
+      years === 1 ? "Anonymised with 1 year" : `Anonymised with ${years} years`,
+    soon: "Soon anonymised",
+    nobody: "Nobody. A contact appears here 30 days before.",
+    told: (count) =>
+      count === 1
+        ? "1 contact. If nothing is done, this happens on the date shown."
+        : `${count} contacts. If nothing is done, this happens on the dates shown.`,
+    noAccount: "No account.",
+    dates: (last, due) => `Last activity on ${last}. Anonymised on ${due}.`,
+    kept: "kept the contact for longer",
+  },
 
   reach: "Contact details",
   noReach: "No email or phone",

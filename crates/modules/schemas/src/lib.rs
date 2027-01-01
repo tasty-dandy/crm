@@ -69,7 +69,7 @@ pub use forms::{
 pub use linked::{
     OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to, linked_to,
 };
-pub use links::names as record_names;
+pub use links::{leading_to, names as record_names};
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{

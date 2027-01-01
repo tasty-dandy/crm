@@ -206,6 +206,6 @@ Trois niveaux, reliés par un même numéro d'opération :
 
 **Connexion renforcée** : chacun peut ajouter un code donné par son téléphone, avec 8 codes de secours. Une entreprise peut l'exiger, ou n'ouvrir qu'avec son service de connexion. Qui a tout perdu s'adresse à l'administrateur du CRM.
 
-**Anonymiser une personne (RGPD)** : on n'efface pas une personne, on l'anonymise et on la désactive. Sa fiche reste avec ses comptes, sans rien qui dise qui c'était, ni dans l'historique, ni dans les messages reçus. C'est définitif et réservé aux administrateurs. Les membres, dont le nom signe l'historique, ne sont pas concernés.
+**Anonymiser une personne (RGPD)** : on n'efface pas une personne, on l'anonymise et on la désactive. Sa fiche reste avec ses comptes, sans rien qui dise qui c'était, ni dans l'historique, ni dans les messages reçus. C'est définitif et réservé aux administrateurs. Les membres, dont le nom signe l'historique, ne sont pas concernés. Un contact sans activité l'est tout seul après la durée choisie par l'entreprise, 3 ans au départ, annoncé 30 jours avant.
 
 **Pas encore étudié** : la durée de conservation de l'historique et l'hébergement.

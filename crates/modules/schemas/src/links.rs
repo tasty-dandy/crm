@@ -74,6 +74,35 @@ async fn find(tx: &mut TenantTx, target: &str) -> Result<Option<RecordType>> {
     Ok(records.iter().find(is).cloned())
 }
 
+/// Where the records are told that links lead to this object from: a table, whose history
+/// has them, and the column. Archived fields too.
+pub async fn leading_to(tx: &mut TenantTx, target: &str) -> Result<Vec<(&'static str, String)>> {
+    let fields: Vec<(String, String)> = sqlx::query_as(
+        "SELECT s.target, f.column_name FROM schemas.fields f
+         JOIN schemas.schemas s ON s.id = f.schema_id
+         WHERE f.target = $1 AND f.column_name IS NOT NULL AND s.target IS NOT NULL
+         ORDER BY f.id",
+    )
+    .bind(target)
+    .fetch_all(tx.conn())
+    .await?;
+    let mut tables = HashMap::new();
+    for record in tx.records().await?.iter() {
+        let object = record.object;
+        let own = object
+            .properties
+            .as_ref()
+            .map(|own| (own.target, object.table));
+        let parts = object.parts.iter();
+        let parts = parts.filter_map(|part| Some((part.properties.as_ref()?.target, part.table)));
+        tables.extend(own.into_iter().chain(parts));
+    }
+    let found = fields.into_iter();
+    Ok(found
+        .filter_map(|(of, column)| Some((*tables.get(of.as_str())?, column)))
+        .collect())
+}
+
 /// Kind of a field among the settings that rely on others.
 pub const FIELD: &str = "schema.field";
 

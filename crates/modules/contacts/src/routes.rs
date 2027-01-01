@@ -15,13 +15,15 @@ use crate::model::{
     NewContact,
 };
 use crate::reach::{EMAILS, PHONES, Reach};
-use crate::{ARCHIVE, LINKS, READ, WRITE, anonymising, store};
+use crate::{ARCHIVE, LINKS, READ, WRITE, anonymising, retention, store};
 
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
         .nest("/email-types", EMAILS.types.routes())
         .nest("/phone-types", PHONES.types.routes())
+        .route("/retention", get(retention::show).put(retention::change))
+        .route("/retention/keep", post(retention::keep_all))
         .route("/{id}", get(detail).put(update))
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
@@ -30,6 +32,7 @@ pub fn routes() -> Router<Db> {
             "/{id}/anonymise",
             get(anonymising::preview).post(anonymising::anonymise),
         )
+        .route("/{id}/keep", post(retention::keep))
         .nest("/{id}/emails", EMAILS.routes())
         .nest("/{id}/phones", PHONES.routes())
         .route("/{id}/accounts", post(link))
