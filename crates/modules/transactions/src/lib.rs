@@ -30,7 +30,7 @@ mod store;
 mod trial;
 
 use axum::Router;
-use crm_kernel::events::{BoxFuture, Known, ObjectType, Processing, Received};
+use crm_kernel::events::{BoxFuture, Expected, Known, ObjectType, Processing, Received};
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole};
@@ -108,6 +108,10 @@ impl Module for Transactions {
             let found = store::of_method(tx, service, version, method).await?;
             Ok(found.is_some())
         })
+    }
+
+    fn all_expected<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Expected>>> {
+        Box::pin(store::expected(tx))
     }
 
     fn receive_message<'a>(

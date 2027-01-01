@@ -943,12 +943,13 @@ Une transaction range les messages d'une méthode dans les tables d'un module. E
 | `POST /api/transactions/{module}` | En crée une, pour une méthode exposée d'un service (`service_id`, `contract_version`, `method`, `steps`) |
 | `PUT /api/transactions/{module}/{id}` | Change ses étapes. Donnez la `version` lue : si quelqu'un l'a changée depuis, c'est refusé (`transaction_changed`) |
 | `DELETE /api/transactions/{module}/{id}` | La supprime. Les messages suivants restent dans le journal |
-| `POST /api/transactions/{module}/trial` | Essaie des étapes, enregistrées ou non, sur un message (`message`, le texte JSON). Rend `error`, et les fiches touchées (`rows`), avant et après |
+| `POST /api/transactions/{module}/trial` | Essaie des étapes, enregistrées ou non, sur un message (`message`, le texte JSON). Rend `error`, `warnings`, et les fiches touchées (`rows`), avant et après |
 
 Les lire demande d'être membre. Les changer demande `schemas.create_modules`, hors production. Une transaction est un réglage : elle est dans git, part avec son module, et n'est pas lue quand celui-ci est archivé.
 
 - **Ce que lit un script** : le message dans `$.event`, et ce qu'ont rendu les étapes d'avant dans `$.step_1`, `$.step_2`…, avec l'`id` de chaque fiche, trouvée ou créée.
 - **Ce qu'il rend** : une fiche, ou une liste de fiches. Un champ absent garde sa valeur, `null` la vide. Un champ écrit comme un simple chemin (`$.event.note`), que le message n'a pas, est absent lui aussi : un envoi incomplet n'efface rien. Un calcul qui donne `null`, lui, vide le champ. JSLT ne fait pas la différence : `Runner::rows` s'en charge, pour les transactions seulement. Pour créer une fiche d'un objet, il faut lui donner un nom (`name`).
+- **Ce qu'il vérifie** : `warn(valeur, condition, message)` avertit sans rien arrêter, `ensure(valeur, condition, message)` arrête tout. Les deux rendent la valeur, et un champ absent du message reste absent. `require` et `requirethat` viennent du moteur, et arrêtent tout aussi. Pour le moteur, `<` et `>` ne comparent que des nombres : deux dates se comparent avec `datediff`. Une erreur n'enregistre rien (`StepFailure::Check`) ; les avertissements restent avec le message (`kernel.incoming.warnings`) et se filtrent dans le journal (`warned`). Chacun dit son étape, et l'élément de la liste qu'il concerne. Un texte est coupé après 300 caractères, et un message garde 100 avertissements : l'écran dit ce qui manque. Ces textes peuvent citer le message : ils sont effacés avec lui, par la base elle-même.
 - **L'action** : créer ou modifier, seulement créer, seulement modifier, ou supprimer. La clé (un ou plusieurs champs) dit de quelle fiche il s'agit. Si elle en trouve plusieurs, ou une fiche archivée, c'est une erreur.
 - **Les lignes d'une table liée** vont à la fiche de la dernière étape d'avant sur son objet. Leur clé se cherche dans cette fiche seulement.
 - **Supprimer** : une fiche est archivée, comme à l'écran, et peut être restaurée. Une ligne d'une table liée est vraiment supprimée, et l'historique garde son contenu. Rien à supprimer, ou déjà archivé : il ne se passe rien. Les étapes suivantes voient ce qui a disparu.
@@ -963,9 +964,19 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Aucun script ne tourne dans une transaction de la base.** Les scripts passent d'abord, l'un après l'autre : l'identifiant d'une fiche à créer est choisi à ce moment-là, et l'étape suivante le lit déjà. Puis tout s'écrit en une seule transaction, qui vérifie que chaque clé trouve toujours la même chose. Sinon, tout est refait.
 - **Deux messages sur la même clé** ne font jamais deux fiches : l'écriture tient un verrou par table, pris toujours dans le même ordre.
 - **Dans l'ordre d'arrivée**, un message à la fois par entreprise, quel que soit le nombre de programmes. `kernel.incoming.process_at` dit qu'un message reste à faire, `processed_at` qu'il l'est.
-- **Une erreur ne se répare pas seule** : le message est tout de suite en erreur, avec l'étape, l'élément de la liste et la raison (`IncomingError::Step`), et le suivant passe. Si c'est le CRM qui ne peut pas, le message attend et est repris de moins en moins souvent. Seuls ceux du même expéditeur et du même `_external_id` attendent avec lui.
+- **Une erreur ne se répare pas seule** : le message est tout de suite en erreur, avec l'étape, l'élément de la liste et la raison (`IncomingError::Step`). Ceux qui parlent de la même fiche attendent derrière lui, les autres passent (voir « Un blocage »). Si c'est le CRM qui ne peut pas, le message attend et est repris de moins en moins souvent, et les suivants de sa file avec lui.
 - **Pendant un changement de réglages**, rien n'est fait : les messages attendent la fin.
 - **`play` rend la transaction encore ouverte**, avec ce qu'elle a fait : on l'enregistre, ou on la laisse tomber pour un essai.
+
+**Un blocage** (`queues.rs`, `replaying.rs` et `blockages.rs` dans le noyau)
+
+- **Une file** réunit les messages du même expéditeur, sur le même objet (celui de la première étape) et avec le même `_external_id`, quelles que soient leur méthode et la version du contrat. Le premier en erreur retient les suivants, dans leur ordre d'arrivée. Sans identifiant, un message n'attend personne et ne bloque personne : l'écran de la transaction le rappelle.
+- **L'objet n'est pas gardé avec le message** : chaque module dit ce que ses réglages du moment attendent (`Module::all_expected`). Une transaction supprimée ne retient donc plus personne.
+- **Rejouer** reprend un message en erreur comme s'il arrivait : il est comparé de nouveau au contrat (`Module::check_again`), son identifiant est calculé s'il manque ou si son calcul a changé, puis la transaction **du moment** est jouée. Il reste en erreur, et bloquant, jusque-là (`kernel.incoming.replay_at`). S'il échoue encore, il garde la nouvelle raison. S'il réussit, ceux qui attendaient suivent, dans l'ordre.
+- **Abandonner** : il ne sera jamais traité, et les suivants passent. Il reste dans le journal, avec son erreur et le nom de qui l'a fait. Un message en erreur dont le contenu est effacé est abandonné de fait.
+- **Un message déjà traité n'est jamais rejoué.** Si un plus récent de la même fiche est déjà traité (`overtaken`), l'écran demande confirmation : rejouer l'ancien remettrait ses valeurs.
+- **Ce qu'on peut faire** vient du serveur (`BlockageAction`) : « Rejouer », « Rejouer la sélection », « Abandonner ». Un message en train d'être rejoué les refuse (`message_replaying`). Un changement de réglages ne refuse rien : le rejeu attend la fin.
+- L'écran est dans « Réglages › Évènements › Blocages », pour les administrateurs.
 
 **Essayer avec un message** (`trial.rs`)
 
@@ -985,6 +996,7 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Sans rien d'autre.** Ce processus a un environnement vide, donc aucun secret. Il ne peut ouvrir ni fichier, ni connexion. Seul le cœur du moteur est là, sans greffon.
 - **Il ne survit pas au CRM** : son entrée se ferme quand le CRM s'arrête, même tué, et il s'arrête aussitôt.
 - **Une erreur dit d'où elle vient** (`Failure::origin`) : du script, avec la ligne et la colonne quand on les connaît, ou de la donnée. Le moteur ne le dit pas : ce qui a échoué est essayé avec d'autres valeurs, et vient du script si tout échoue. L'explication du moteur (`detail`) est en français.
+- **Des fonctions à nous** (`checks.rs`) : `warn` et `ensure` s'ajoutent à celles du moteur, `require` et `requirethat` sont remplacées pour dire quel élément est en cause, et ne jamais citer la donnée. Le moteur n'est pas modifié. `trace` reste une note de mise au point, jamais un avertissement.
 
 **Lire une fiche par sa clé** (`records.rs`, dans `crm-scripts` et dans le module des services)
 
@@ -1027,7 +1039,7 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 
 | Requête | Effet |
 |---|---|
-| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`, et pour les messages reçus (`object=incoming`) `sender`, `contract`, `version`, `method`. Page suivante avec `before` |
+| `GET /api/events` | Le journal : les évènements de toute l'entreprise, du plus récent au plus ancien. Filtres `object`, `event`, `actor`, `days`, et pour les messages reçus (`object=incoming`) `sender`, `contract`, `version`, `method`, et `warned=true` pour ceux faits avec un avertissement. Page suivante avec `before` |
 | `GET /api/events/{id}` | Un évènement : ce qui a changé, sa cause, ce qu'il a déclenché, les lignes suivies en base |
 | `GET /api/events/coming` | Ce qui partira tout seul, du plus proche au plus lointain : les départs des règles de date et les attentes des automatismes, avec leurs raisons. Filtres `object` et `event`. Page suivante avec `after`, à qui on donne le `next` reçu |
 | `GET /api/events/coming/choices` | Les types de fiches et les évènements qui ont quelque chose de prévu, pour ces filtres |
@@ -1038,6 +1050,12 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 | `GET /api/events/catalogue/{évènement}` | Le dernier exemple d'un évènement, avec tout ce que reçoit un `Listener`. `null` s'il n'est jamais arrivé |
 | `GET /api/events/failures` | Les évènements mis de côté après trop d'échecs |
 | `POST /api/events/failures/{id}/retry` | En retraiter un, puis ceux du même objet qui attendaient derrière |
+| `GET /api/events/blockages` | Les messages en erreur (`blockages`), du plus ancien au plus récent, avec le nombre de ceux qui attendent derrière et ce qu'on peut faire de chacun (`actions`). `actions` de la page : sur plusieurs à la fois. Filtres `service`, `object` et `search` (l'identifiant). Page suivante avec `after` |
+| `GET /api/events/blockages/summary` | Combien il y en a, avec les services et les objets à proposer dans les filtres |
+| `GET /api/events/blockages/{id}` | Tous les messages de la même file que celui-ci, dans l'ordre d'arrivée, avec leur état. Ceux en erreur ont leurs `actions` |
+| `POST /api/events/blockages/replay` | Rejoue de 1 à 100 messages en erreur (`ids`), et rend ceux qui seront rejoués |
+| `GET /api/events/blockages/progress` | Ce que sont devenus les messages rejoués (`ids`, séparés par des virgules) |
+| `POST /api/events/blockages/{id}/abandon` | Abandonne un message en erreur |
 
 Toutes sont réservées aux administrateurs de l'entreprise. L'écran « Réglages » montre les échecs, quand il y en a.
 

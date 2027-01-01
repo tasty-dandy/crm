@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::catalogue::{Catalogue, ObjectView};
 use super::dispatch::Listener;
-use super::{coming, journal};
+use super::{blockages, coming, journal};
 use crate::culture::{Labels, Names};
 use crate::http::{Json, Path};
 use crate::{Context, Db, Error, Permission, Result};
@@ -34,6 +34,12 @@ pub(crate) fn routes(catalogue: Catalogue, listeners: Vec<Arc<dyn Listener>>) ->
         .route("/events/incoming", get(journal::incoming))
         .route("/events/coming", get(coming::list))
         .route("/events/coming/choices", get(coming::choices))
+        .route("/events/blockages", get(blockages::list))
+        .route("/events/blockages/summary", get(blockages::summary))
+        .route("/events/blockages/progress", get(blockages::progress))
+        .route("/events/blockages/replay", post(blockages::replay))
+        .route("/events/blockages/{id}", get(blockages::queue))
+        .route("/events/blockages/{id}/abandon", post(blockages::abandon))
         .route("/events/catalogue", get(list))
         .route("/events/catalogue/{event}", get(journal::example))
         .route("/events/failures", get(failures))

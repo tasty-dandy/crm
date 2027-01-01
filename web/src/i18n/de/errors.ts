@@ -108,6 +108,8 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Zwischen ${number(min)} und ${number(max)}.`,
   record_changed: "Jemand anderes hat diesen Eintrag inzwischen geändert.",
   list_changed: "Die Liste hat sich inzwischen geändert. Beginnen Sie von vorn.",
+  message_not_in_error: "Diese Nachricht ist nicht mehr fehlerhaft: Sie wurde gerade erneut verarbeitet oder verworfen.",
+  message_replaying: "Diese Nachricht wird gerade erneut verarbeitet.",
   chain_too_long: ({ max }) =>
     `Zu viele Reaktionen hintereinander: höchstens ${number(max)}. Prüfen Sie, ob Workflows sich gegenseitig immer wieder starten.`,
   missing_permission: ({ permission }) =>

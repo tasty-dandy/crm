@@ -2,6 +2,7 @@
 import { useContext } from "react";
 import { Link } from "react-router";
 import type { IncomingError } from "../api/types/IncomingError.ts";
+import type { StepWarnings } from "../api/types/StepWarnings.ts";
 import type { Title } from "../api/types/Title.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
@@ -10,7 +11,7 @@ import { useSchemas } from "../modules/schemas/queries.ts";
 import { faultsOf } from "../modules/webhooks/reception.ts";
 import { list } from "../ui/format.ts";
 import { lookOf } from "./events.ts";
-import { identifierProblem, type StepError, stepProblem } from "./incoming.ts";
+import { identifierProblem, type StepError, stepProblem, warningText } from "./incoming.ts";
 import { Modules } from "./module.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -24,6 +25,8 @@ export function IncomingProblem({ error, stuckOn = null }: { error: IncomingErro
     <>
       {error.reason === "method_missing" && <li>{errors.method_missing}</li>}
       {error.reason === "method_unknown" && <li>{errors.method_unknown(error.method)}</li>}
+      {error.reason === "not_exposed" && <li>{errors.not_exposed(error.method)}</li>}
+      {error.reason === "service_gone" && <li>{errors.service_gone}</li>}
       {error.reason === "unchecked" && <li>{errors.unchecked}</li>}
       {unidentified && <li>{unidentified}</li>}
       {error.reason === "step" && <StepProblem error={error} stuckOn={stuckOn} />}
@@ -34,6 +37,23 @@ export function IncomingProblem({ error, stuckOn = null }: { error: IncomingErro
       )}
       {missing.length > 0 && <li>{errors.missing(list(missing))}</li>}
       {type.length > 0 && <li>{errors.type(list(type))}</li>}
+    </>
+  );
+}
+
+/** What its scripts say of a message without stopping it, in a list too. */
+export function IncomingWarnings({ warnings: { told, more } }: { warnings: StepWarnings }) {
+  const tables = useStructure().data?.tables;
+  const nameOf = (target: string) => {
+    const table = tables?.find((one) => one.target === target);
+    return table ? ownName(table.names) : null;
+  };
+  return (
+    <>
+      {told.map((warning, index) => (
+        <li key={index}>{warningText(warning, nameOf(warning.table))}</li>
+      ))}
+      {more > 0 && <li>{t.journal.moreWarnings(more)}</li>}
     </>
   );
 }

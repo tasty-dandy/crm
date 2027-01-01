@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crm_kernel::events::{BoxFuture, IncomingError};
+use crm_kernel::events::{BoxFuture, IncomingError, StepWarnings};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, uses};
 use crm_schemas::{CREATE_MODULES, Table};
 use crm_webhooks::{Rehearsal, Rehearsed};
@@ -23,7 +23,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::Step;
-use crate::playing::{self, Opens, Planned, Stop, Target};
+use crate::playing::{self, Opens, Planned, Played, Stop, Target};
 use crate::{Reason, store};
 
 /// Rows that are shown. There can be many more, and nobody reads them all.
@@ -56,6 +56,8 @@ pub struct Trial {
     pub rows: Vec<TrialRow>,
     /// Others that are not shown.
     pub more: usize,
+    /// What the scripts warn about, whatever the rest gives.
+    pub warnings: StepWarnings,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -164,15 +166,16 @@ pub async fn play(
         let rehearsal = Rehearsal::of(&mut tx, service_id).await?;
         (tx.tenant_id(), steps, rehearsal)
     };
-    let failed = |error| Trial {
+    let failed = |error, warnings| Trial {
         error: Some(error),
         rows: Vec::new(),
         more: 0,
+        warnings,
     };
     let refused = |reason| Error::invalid(reason).on("message");
     let content = match rehearsal.check(db, ctx, &method, message).await? {
         Rehearsed::Ready(content) => content,
-        Rehearsed::Failed(error) => return Ok(failed(error)),
+        Rehearsed::Failed(error) => return Ok(failed(error, StepWarnings::default())),
         Rehearsed::Unreadable => return Err(refused(Reason::TransactionMessage)),
         Rehearsed::Other(method) => {
             return Err(refused(Reason::TransactionMessageOther { method }));
@@ -185,15 +188,25 @@ pub async fn play(
     };
     let content = content.as_deref();
     let played = playing::play(db, tenant, &opens, tables, &steps, content).await;
-    let (mut tx, mut planned, error) = match played {
-        Ok((tx, planned)) => (tx, planned, None),
+    let (mut tx, mut planned, error, warnings) = match played {
+        Ok(Played {
+            tx,
+            planned,
+            warnings,
+        }) => (tx, planned, None, warnings),
         Err(Stop::Later) => return Err(Error::Unavailable),
-        Err(Stop::Failed { error, before }) if before.is_empty() => return Ok(failed(error)),
-        Err(Stop::Failed { error, before }) => {
+        Err(Stop::Failed {
+            error,
+            before,
+            warnings,
+        }) => {
+            if before.is_empty() {
+                return Ok(failed(error, warnings));
+            }
             let (tx, count) = playing::replay(&opens, tables, &before).await?;
             let mut before = before;
             before.truncate(count);
-            (tx, before, Some(error))
+            (tx, before, Some(error), warnings)
         }
     };
     let mut all = touched(&planned);
@@ -216,7 +229,12 @@ pub async fn play(
         .filter_map(|(((one, before), after), is_seen)| told(one, before, after, is_seen))
         .collect();
     rows.sort_by_key(|row| (row.step, row.effect == Effect::Removed));
-    Ok(Trial { error, rows, more })
+    Ok(Trial {
+        error,
+        rows,
+        more,
+        warnings,
+    })
 }
 
 /// A record that the steps are about, or a row of one.

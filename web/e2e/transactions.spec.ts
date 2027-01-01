@@ -311,6 +311,95 @@ test.describe("a module saves what another program sends", () => {
     await page.context().close();
   });
 
+  test("a script checks the data, with its own words", async ({ browser }) => {
+    test.slow();
+    const all = await norelia();
+    const address = await ready(all);
+    const { claire, copy, token } = all;
+    const checked = ORDER_SCRIPT.replace(
+      '$.event.date',
+      'warn($.event.date, datediff($.event.date, "2027-06-01", "day") > 0, "la date de la commande est dans le futur")',
+    );
+    const lines = `[
+  {
+    "$source": $.event.lignes,
+    "article": $.article,
+    "quantity": ensure($.quantite, $.quantite > 0,
+      "la quantité de <b>" + $.article + "</b> doit être positive")
+  }
+]`;
+    const exposed = await claire<{ id: string }[]>(copy.id, "GET", "/webhooks/exposed");
+    const made = await claire<{ id: string }>(copy.id, "POST", "/transactions/sales", {
+      service_id: exposed[0]!.id,
+      contract_version: "v1",
+      method: "commande.creee",
+      steps: [
+        { action: "upsert", script: ORDER_SCRIPT, table: "m_sales.order", key: ["number"] },
+        { action: "upsert", script: lines, table: "m_sales.order__lines", key: ["article"] },
+      ],
+    });
+    const page = await pageOf(browser, token);
+    await page.goto(`${HOME}/${copy.slug}/objets/transactions/${made.id}`);
+    // The functions that check are proposed, with what they do.
+    await write(page, 1, "");
+    await script(page, 1).pressSequentially('{ "day": wa');
+    const proposed = page.getByRole("listbox");
+    await expect(proposed).toContainText("warn(value, condition, message)");
+    await expect(proposed).toContainText("Avertit si la condition n'est pas vraie");
+    await shot(page, "20-checks-proposed");
+    await accept(page);
+    await expect(script(page, 1)).toContainText('"day": warn(');
+    await write(page, 1, checked);
+    await button(page, "Enregistrer").click();
+    await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
+
+    await button(page, "Essayer avec un message").click();
+    const zone = page.getByRole("region", { name: "Essayer avec un message" });
+    const typed = async (one: object) => {
+      await zone.getByRole("textbox", { name: "Message d'exemple" }).fill(JSON.stringify(one, null, 2));
+      await page.keyboard.press("Escape");
+      await button(page, "Essayer").click();
+    };
+    const late = { ...order("C-1042", [["Lampe de bureau", 1]]), date: "2027-12-30" };
+    await typed(late);
+    const result = zone.getByRole("region", { name: "Ce qui serait écrit" });
+    await expect(result).toContainText(/Étape 1 \(.+\)\s: la date de la commande est dans le futur/);
+    await expect(result).toContainText("Ce message serait enregistré malgré tout.");
+    await zone.scrollIntoViewIfNeeded();
+    await shot(page, "21-trial-warning");
+    const wrong = { ...order("C-1043", [["Lampe de bureau", 1], ["Vase", 0]]), date: "2027-12-30" };
+    await typed(wrong);
+    // What looks like HTML is a text.
+    const refusal = /Étape 2 \(Lignes\), élément 2\s: la quantité de <b>Vase<\/b> doit être positive/;
+    await expect(result).toContainText(refusal);
+    await expect(result).toContainText("la date de la commande est dans le futur");
+    await expect(result).toContainText(/Ce message serait en erreur\s: rien ne serait enregistré\./);
+    await shot(page, "22-trial-error");
+
+    await claire(copy.id, "POST", "/environments/batch/close", { name: "Vérifications" });
+    await send(address, late);
+    await send(address, wrong);
+    await send(address, order("C-1044", [["Vase", 2]]));
+    await page.goto(`${HOME}/${copy.slug}/reglages/evenements?objet=incoming`);
+    const rows = page.getByRole("main").getByRole("listitem").filter({ hasText: /Message reçu\s: commande\.creee/ });
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(1)).toContainText("En erreur");
+    await rows.nth(1).getByRole("button").click();
+    await expect(rows.nth(1)).toContainText(refusal);
+    await expect(rows.nth(1)).toContainText("la date de la commande est dans le futur");
+    await shot(page, "23-journal-error");
+    await page.getByLabel("Avertissement", { exact: true }).selectOption({ label: "Avec avertissement" });
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("Enregistré");
+    await expect(rows.first()).toContainText("Avertissement");
+    await rows.first().getByRole("button").click();
+    await expect(rows.first()).toContainText(/Étape 1 \(.+\)\s: la date de la commande est dans le futur/);
+    await shot(page, "24-journal-warning");
+    await page.setViewportSize({ width: 375, height: 800 });
+    await shot(page, "25-journal-warning-phone");
+    await page.context().close();
+  });
+
   test("a message is tried before anything is saved", async ({ browser }) => {
     test.slow();
     const all = await norelia();

@@ -1,5 +1,6 @@
 import type { IncomingError } from "../api/types/IncomingError.ts";
 import type { StepFailure } from "../api/types/StepFailure.ts";
+import type { StepWarning } from "../api/types/StepWarning.ts";
 import { t } from "../i18n/index.ts";
 import { textOf } from "../i18n/messages.ts";
 import type { Reason } from "../i18n/words.ts";
@@ -43,6 +44,11 @@ export function stepProblem({ step, row, failure }: StepError, names: StepNames)
   return t.journal.stepAt(step, names.table, row) + failureText(failure, names);
 }
 
+/** « Étape 2 (Lignes), élément 3 : la quantité est élevée », in the words of whoever wrote the script. */
+export function warningText({ step, row, message, cut }: StepWarning, table: string | null): string {
+  return t.journal.stepAt(step, table, row) + t.journal.warning(message, cut);
+}
+
 function failureText(failure: StepFailure, { field, record }: StepNames): string {
   const texts = t.journal.steps;
   switch (failure.why) {
@@ -52,6 +58,8 @@ function failureText(failure: StepFailure, { field, record }: StepNames): string
       return texts.too_many_rows(failure.max);
     case "key_empty":
       return texts.key_empty(field(failure.field));
+    case "check":
+      return texts.check(failure.message, failure.cut);
     case "archived":
       return texts.archived(record);
     case "refused": {
