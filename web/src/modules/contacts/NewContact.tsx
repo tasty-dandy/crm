@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
+import type { ContactInput } from "../../api/types/ContactInput.ts";
 import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
 import type { NewContact as Body } from "../../api/types/NewContact.ts";
 import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
@@ -29,6 +30,7 @@ import { useOwnerOptions } from "../records/owner.tsx";
 import type { Choice } from "../records/Picker.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import { SpecializationParts, useNewSpecializations } from "../records/specializations.tsx";
 import { useIndustryNames } from "../accounts/industries.ts";
 import { useAvailable } from "../presets/queries.ts";
 import { presetsFor, useStart } from "../presets/useStart.tsx";
@@ -164,9 +166,18 @@ function Form({
     usual: { job_title: "" },
     label: `${t.presets.one} · ${tableName(LINKS)}`,
   });
+  const input: ContactInput = {
+    first_name: draft.first_name || null,
+    last_name: draft.last_name,
+    assigned_user_id: owner || null,
+    extended: valuesOf(start.asked, start.extended, schemas),
+    specializations: {},
+  };
+  const specialized = useNewSpecializations({ kind: CONTACTS, schemas, record: input });
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(
     start.typed ||
+      specialized.typed ||
       link.typed ||
       CHANNELS.some(({ name }) => reaches[name].some((row) => isTyped(rowKinds[name], row))) ||
       account?.id !== from?.id,
@@ -179,34 +190,29 @@ function Form({
     unsaved.leave(adding.back ?? (missing ? back : path(`contacts/${id}`)), { replace: true });
   const create = useRecordChange(
     CONTACTS,
-    ({ body, asked }: { body: Body; asked: string }) =>
-      adding.create(() => perform<ExtendedContact>(action, "POST", `/contacts${asked}`, body)),
+    (asked: string) =>
+      adding.create(async () => {
+        const contact = await specialized.sent(input);
+        const body: Body = {
+          contact,
+          emails: reachesOf(reaches.emails, rowKinds.emails),
+          phones: reachesOf(reaches.phones, rowKinds.phones),
+          account: account && {
+            account_id: account.id,
+            job_title: link.draft.job_title || null,
+            extended: valuesOf(link.asked, link.extended, schemas),
+          },
+        };
+        return perform<ExtendedContact>(action, "POST", `/contacts${asked}`, body);
+      }),
     (contact) => leave(contact),
     unsaved.release,
   );
-  const send = (asked: string) =>
-    create.mutate({
-      asked,
-      body: {
-        contact: {
-          first_name: draft.first_name || null,
-          last_name: draft.last_name,
-          assigned_user_id: owner || null,
-          extended: valuesOf(start.asked, start.extended, schemas),
-        },
-        emails: reachesOf(reaches.emails, rowKinds.emails),
-        phones: reachesOf(reaches.phones, rowKinds.phones),
-        account: account && {
-          account_id: account.id,
-          job_title: link.draft.job_title || null,
-          extended: valuesOf(link.asked, link.extended, schemas),
-        },
-      },
-    });
   /** Its e-mails and its phones too: they are typed here. */
   async function copy(copied: Copied) {
     const { emails, phones } = await api<ContactDetail>("GET", `/contacts/${copied.twin.id}`);
     start.complete({ fields: copied.copy.values, extended: copied.copy.extended });
+    specialized.complete(copied.copy);
     const offered = ({ name }: Channel) => typeOptions(types[name]).map(({ value }) => value);
     setReaches((now) => ({
       emails: completedRows(rowKinds.emails, now.emails, emails, offered(EMAILS)),
@@ -226,7 +232,7 @@ function Form({
       onSubmit={(event) => {
         event.preventDefault();
         if (create.isPending || locked) return;
-        send(askedOf(copied));
+        create.mutate(askedOf(copied));
       }}
     >
       {locked && <RecordLockNote what={t.contacts.toCreate} />}
@@ -302,10 +308,12 @@ function Form({
         path="extended"
         help={t.contacts.askedForEach(tenant.name)}
       />
+      <SpecializationParts of={specialized} refused={create.error} />
       <Refusal
         kind={CONTACTS}
         error={create.error}
         fields={asked}
+        specializations={specialized.all}
         parts={{
           emails: { target: EMAILS.table, fields: rowKinds.emails.properties },
           phones: { target: PHONES.table, fields: rowKinds.phones.properties },
@@ -321,7 +329,7 @@ function Form({
       <ArchivedTwins
         kind={CONTACTS}
         error={create.error}
-        onCreate={() => send("")}
+        onCreate={() => create.mutate("")}
         onCopy={copy}
         restored={adding.create}
         // Not linked to the account that it was missing from: its own page tells to which ones.

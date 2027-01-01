@@ -30,6 +30,8 @@ export function inputOf(account: AccountDetail, changes: Partial<AccountInput>):
     parent_id: account.parent_id,
     assigned_user_id: account.assigned_user_id,
     extended: account.extended,
+    // Those that are not sent stay as they are.
+    specializations: {},
     ...changes,
   };
 }

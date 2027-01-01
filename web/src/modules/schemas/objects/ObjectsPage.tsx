@@ -18,7 +18,7 @@ import { isAllowed, useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import type { Selection } from "../../../diagram/index.ts";
 import { culture, t } from "../../../i18n/index.ts";
-import { ownName } from "../../../i18n/names.ts";
+import { named, ownName } from "../../../i18n/names.ts";
 import {
   Button,
   Dialog,
@@ -52,11 +52,13 @@ import {
   type Scope,
   scopeFor,
   scopeOf,
+  specializationsIn,
   selectionOf,
   tableOf,
   objectsOf,
   withTargets,
 } from "./model.ts";
+import { useGuards } from "../../guards/queries.ts";
 import { isOwn } from "./ownLists.ts";
 import { ObjectGrid } from "./ObjectGrid.tsx";
 import { ARCHIVES, NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
@@ -138,6 +140,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
   // Already read, for the menu.
   const own = useOwnObjects().data?.find((one) => ownObjectName(one) === object);
   const personal = usePersonalFields();
+  const guards = useGuardNames();
   const [tidying, setTidying] = useState(false);
   /** The object whose tables were moved for nobody else. */
   const [unkept, setUnkept] = useState<string>();
@@ -164,8 +167,8 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
     [pathname],
   );
   const diagram = useMemo(
-    () => scope && diagramOf(picking ? withTargets(scope, picking.targets) : scope, personal.data),
-    [scope, picking, personal.data],
+    () => scope && diagramOf(picking ? withTargets(scope, picking.targets) : scope, personal.data, guards),
+    [scope, picking, personal.data, guards],
   );
   const pointed = useMemo(
     () =>
@@ -216,6 +219,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
       case "newList":
         return true;
       case "newTable":
+      case "newSpecialization":
         return whole!.main.target !== null && can("schemas.create_modules");
       case "references":
       case "reference":
@@ -234,7 +238,12 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
             modules={modules}
             module={whole.main.block}
             object={object}
-            current={onScreen(object, place, tableOf(scope, shown))}
+            current={onScreen(
+              object,
+              place,
+              tableOf(scope, shown),
+              specializationsIn(scope).has(shown),
+            )}
           />
         }
         path={pathname}
@@ -332,9 +341,15 @@ function PickNote({ onCancel }: { onCancel: () => void }) {
 }
 
 /** On the left, what is marked as being on the screen. */
-function onScreen(object: string, place: Place, shown: StructureTable | undefined) {
+function onScreen(
+  object: string,
+  place: Place,
+  shown: StructureTable | undefined,
+  isSpecialization: boolean,
+) {
   if (place.kind === "norm") return { norm: place.norm };
   if (place.kind === "newNorm") return { newNorm: true };
+  if (shown && isSpecialization) return { object: shown.key };
   return shown && isOwn(shown) ? { list: shown.key } : { object };
 }
 
@@ -343,6 +358,20 @@ function titleOf({ main, tables }: Scope) {
   return first!.kind === "list"
     ? t.objects.diagramOfList(ownName(first!.names))
     : t.objects.diagramOf(ownName(main.one));
+}
+
+/** Of the guard of each specialization, by key of its table. */
+function useGuardNames(): ReadonlyMap<string, string> {
+  const linked = useLinkedTables().data;
+  const guards = useGuards().data;
+  return useMemo(() => {
+    const nameOf = (key: string) => {
+      const guard = guards?.find((one) => one.key === key);
+      return guard ? named(guard.labels) : key;
+    };
+    const guarded = linked?.filter(({ guard }) => guard !== null) ?? [];
+    return new Map(guarded.map(({ table, guard }) => [table, nameOf(guard!)]));
+  }, [linked, guards]);
 }
 
 function Legend() {
@@ -355,6 +384,9 @@ function Legend() {
         <span className="dg-key dg-dotted">{t.links.elsewhereShort}</span>
       )}
       <span className="dg-key dg-linked">{t.objects.part}</span>
+      {specializationsIn(scope).size > 0 && (
+        <span className="dg-key dg-sometimes">{t.linked.dashed}</span>
+      )}
       <span className="dg-key dg-list">{t.objects.list}</span>
       <span className="dg-added">{t.objects.addedBy(tenant.name)}</span>
       <span className="dg-sign">
@@ -384,6 +416,7 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
   }
   if (place.kind === "newNorm") return <NewNormGrid />;
   if (place.kind === "newTable") return <NewLinkedGrid modules={modules} />;
+  if (place.kind === "newSpecialization") return <NewLinkedGrid modules={modules} specialization />;
   if (place.kind === "newList") return <NewListGrid />;
   if (place.kind === "references") return null;
   if (place.kind === "reference") return <ReferenceOf id={place.reference} />;

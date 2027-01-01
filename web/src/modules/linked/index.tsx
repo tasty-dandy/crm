@@ -3,6 +3,7 @@ import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { ScreenModule, SuppliedProps } from "../../core/module.ts";
 import { useLinkedTables } from "../schemas/queries.ts";
 import { LinkedRows } from "./LinkedRows.tsx";
+import { SpecializationCard } from "./SpecializationCard.tsx";
 
 const NONE: LinkedTable[] = [];
 
@@ -18,7 +19,12 @@ export const linked: ScreenModule = {
         supplied: Object.fromEntries(
           data.map((table) => [
             `linked.${table.table}`,
-            (props: SuppliedProps) => <LinkedRows table={table} {...props} />,
+            (props: SuppliedProps) =>
+              table.kind === "specialization" ? (
+                <SpecializationCard table={table} {...props} />
+              ) : (
+                <LinkedRows table={table} {...props} />
+              ),
           ]),
         ),
       }),

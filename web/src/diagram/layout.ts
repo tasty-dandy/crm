@@ -100,3 +100,20 @@ export function sidesOf({ from, to }: DiagramLink, boxes: Map<string, Box>): [Si
   }
   return ["right", "right"];
 }
+
+/** How many letters of a note there is room for, between two columns. */
+export const NOTE = 15;
+
+/** A text cut between its words, but not inside the marks of a quotation, so that no line has more letters than this unless a word does. */
+export function linesOf(text: string, letters: number): string[] {
+  const lines: string[] = [];
+  for (const word of text.split(/(?<!«) (?!»)/)) {
+    const last = lines.at(-1);
+    if (last !== undefined && last.length + 1 + word.length <= letters) {
+      lines[lines.length - 1] = `${last} ${word}`;
+    } else {
+      lines.push(word);
+    }
+  }
+  return lines;
+}

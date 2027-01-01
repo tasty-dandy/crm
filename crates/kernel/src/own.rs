@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use crate::events::{Column, ObjectType, Part};
 use crate::records::RecordType;
 use crate::screens::{LINKED, Screen, ScreenType, Supplied};
-use crate::structure::{ObjectTable, PartLook, PartTable};
+use crate::structure::{ObjectTable, PartTable};
 use crate::views::Shows;
 use crate::{Assignment, Permission, Result, TenantTx};
 
@@ -138,9 +138,7 @@ pub(crate) fn object_with(
         let mut fields = object.fields.to_vec();
         fields.extend(parts.iter().map(|one| Column {
             key: one.part.field,
-            names: match one.table.look {
-                PartLook::Table(names) | PartLook::Relation { names, .. } => names,
-            },
+            names: one.table.look.names(),
         }));
         let mut all = object.parts.to_vec();
         all.extend(parts.iter().map(|one| one.part));
@@ -190,9 +188,7 @@ pub(crate) fn screen_with(
         let key = (place(part), vec![place(screen.screen)]);
         screen.supplied.push(once(&WIDGETS, key, || Supplied {
             key: Box::leak(format!("{LINKED}{}", part.part.table).into_boxed_str()),
-            names: match part.table.look {
-                PartLook::Table(names) | PartLook::Relation { names, .. } => names,
-            },
+            names: part.table.look.names(),
             screen: screen.screen.key,
             read: None,
             aside: false,

@@ -286,6 +286,10 @@ export function inText(names: Names): string {
 export const countOf = (count: number, { one, names }: StructureTable) =>
   t.objects.count(count, inText(one), inText(names));
 
+/** Keys of the tables that only some records have. */
+export const specializationsIn = ({ links }: Pick<Scope, "links">) =>
+  new Set(links.filter(({ kind }) => kind === "specialization").map(({ from }) => from));
+
 /** With all the objects that a field can lead to, even those that nothing links yet. */
 export function withTargets(scope: Scope, targets: string[]): Scope {
   const passing = objectsOf(scope.structure).filter(
@@ -299,6 +303,8 @@ export function withTargets(scope: Scope, targets: string[]): Scope {
 export function diagramOf(
   scope: Scope,
   personal?: PersonalFields,
+  /** Name of the guard of each specialization that has one, by key of its table. */
+  guards?: ReadonlyMap<string, string>,
 ): { tables: DiagramTable[]; links: DiagramLink[] } {
   const mark = (is: boolean | undefined) => is && { mark: t.schemas.personalShort };
   const kinds = {
@@ -307,6 +313,7 @@ export function diagramOf(
     relation: t.objects.link,
     list: t.objects.list,
   };
+  const specialized = specializationsIn(scope);
   const tones = { object: "main", part: "linked", relation: "linked", list: "list" } as const;
   const tables = scope.tables.map(
     (table): DiagramTable => ({
@@ -315,7 +322,7 @@ export function diagramOf(
       tone: tones[table.kind],
       label: [
         ownName(table.names),
-        kinds[table.kind],
+        specialized.has(table.key) ? t.linked.specialization : kinds[table.kind],
         ...(isElsewhere(scope, table) ? [t.links.ofAnother] : []),
       ].join(", "),
       ...(isElsewhere(scope, table) && { dotted: true }),
@@ -338,15 +345,22 @@ export function diagramOf(
       ],
     }),
   );
-  const links = scope.links.map(
-    (link): DiagramLink => ({
+  const links = scope.links.map((link): DiagramLink => {
+    const guard = link.kind === "specialization" ? guards?.get(link.from) : undefined;
+    const note = guard && t.linked.onlyIf(guard);
+    return {
       key: link.key,
-      label: linkName(scope, link),
+      label: [linkName(scope, link), ...(note ? [note] : [])].join(", "),
       from: { table: link.from, ...(link.field && { field: link.field }) },
       to: link.to,
-      ends: [t.objects.manyShort, isMany(scope, link) ? t.objects.manyShort : t.objects.one],
-    }),
-  );
+      ends: [
+        link.kind === "specialization" ? t.objects.one : t.objects.manyShort,
+        isMany(scope, link) ? t.objects.manyShort : t.objects.one,
+      ],
+      ...(link.kind === "specialization" && { dashed: true }),
+      ...(note && { note }),
+    };
+  });
   return { tables, links };
 }
 

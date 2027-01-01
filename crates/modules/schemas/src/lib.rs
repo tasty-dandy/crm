@@ -47,6 +47,7 @@ mod reference_routes;
 mod routes;
 mod rows;
 mod rules;
+mod specializations;
 mod store;
 mod structure;
 mod table;
@@ -78,10 +79,12 @@ pub use business::{
 pub use definition::{Definition, MAX_TEXT};
 pub use duplicates::{Creating, Twin, created, refuse as refuse_duplicates, twins_of};
 pub use forms::{
-    new_record, property_key, record_fields, record_values, row_fields, schema_fields, usual,
+    new_record, property_key, record_fields, record_values, row_fields, schema_fields,
+    specialization_key, usual,
 };
 pub use linked::{
-    OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to, linked_to,
+    Kind as LinkedKind, OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to,
+    linked_to,
 };
 pub use links::{leading_to, names as record_names};
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
@@ -101,6 +104,10 @@ pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input};
 pub use rules::{Norm, date};
+pub use specializations::{
+    Specialization, Specializations, given as specializations_given, read as specializations,
+    read_at as specializations_at,
+};
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use table::{Inner, Table};
 pub use values::{definition_of, validate, values_of};
@@ -257,6 +264,10 @@ impl Module for Schemas {
             Migration {
                 version: 23,
                 sql: include_str!("../migrations/0023_archived_at.sql"),
+            },
+            Migration {
+                version: 24,
+                sql: include_str!("../migrations/0024_specializations.sql"),
             },
         ]
     }

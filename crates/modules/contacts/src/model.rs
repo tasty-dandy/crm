@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::Result;
 use crm_kernel::text::{optional, required};
+use crm_schemas::Specialization;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -73,6 +74,7 @@ pub struct Detail {
     /// Empty for people who may not see accounts.
     pub accounts: Vec<ContactAccount>,
     pub anonymised: Option<Done>,
+    pub specializations: Vec<Specialization>,
 }
 
 /// Editable fields, as sent by the client.
@@ -86,6 +88,10 @@ pub struct ContactInput {
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations, by key then by property. Those that are not there stay
+    /// as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }
 
 impl ContactInput {
@@ -102,6 +108,7 @@ impl ContactInput {
             last_name: required("last_name", self.last_name)?,
             assigned_user_id: self.assigned_user_id,
             extended: self.extended,
+            specializations: self.specializations,
         })
     }
 }

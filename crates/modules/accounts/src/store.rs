@@ -5,6 +5,7 @@ use crm_kernel::records::{self, Values};
 use crm_kernel::{
     Context, Error, Reason as Common, Result, TenantTx, check_in_charge, countries, events, history,
 };
+use crm_schemas::Specializations;
 use crm_schemas::formats::{Kind, Written};
 use serde_json::Map;
 use uuid::Uuid;
@@ -196,6 +197,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     }
     let definition = TABLE.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let specializations = Specializations::of(tx, &TABLE, None, &input.specializations).await?;
     let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.accounts
              (id, name, status, country, registration_number, vat_number, website, industry,
@@ -217,6 +219,7 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     TABLE
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
+    specializations.save(tx, id).await?;
     events::record(tx, objects::ACCOUNT_CREATED, id).await?;
     Ok(ExtendedAccount::new(account, extended))
 }
@@ -246,7 +249,8 @@ pub async fn update(
     let definition = TABLE.definition(tx).await?;
     let current = TABLE.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
-    if input.matches(&before) && extended == current {
+    let specializations = Specializations::of(tx, &TABLE, Some(id), &input.specializations).await?;
+    if input.matches(&before) && extended == current && !specializations.change() {
         return Ok(ExtendedAccount::new(before, extended));
     }
     // The version is checked again: someone else may have saved meanwhile.
@@ -274,6 +278,7 @@ pub async fn update(
     TABLE
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
+    specializations.save(tx, id).await?;
     events::record(tx, objects::ACCOUNT_UPDATED, id).await?;
     Ok(ExtendedAccount::new(account, extended))
 }
@@ -299,6 +304,7 @@ pub async fn write(tx: &mut TenantTx, id: Option<Uuid>, values: &Values) -> Resu
         parent_id: account.parent_id,
         assigned_user_id: account.assigned_user_id,
         extended,
+        specializations: crm_schemas::specializations_given(tx, &TABLE, id, values).await?,
     };
     update(tx, id, version, records::input_over(&current, values)?).await?;
     Ok(id)

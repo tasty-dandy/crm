@@ -10,6 +10,8 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crm_schemas::Specializations;
+
 use crate::model::{
     Contact, ContactAccount, ContactInput, Detail, ExtendedContact, LinkInput, LinkUpdate,
     NewContact,
@@ -217,6 +219,7 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
     check_in_charge(tx, READ, input.assigned_user_id, None).await?;
     let definition = TABLE.definition(tx).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let specializations = Specializations::of(tx, &TABLE, None, &input.specializations).await?;
     let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO contacts.contacts (id, first_name, last_name, assigned_user_id)
          VALUES ($1, $2, $3, $4) RETURNING {COLUMNS}"
@@ -230,6 +233,7 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
     TABLE
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
+    specializations.save(tx, id).await?;
     EMAILS.add_all(tx, id, new.emails).await?;
     PHONES.add_all(tx, id, new.phones).await?;
     let related: Vec<_> = new
@@ -264,7 +268,8 @@ pub async fn update(
     let definition = TABLE.definition(tx).await?;
     let current = TABLE.read(tx, id, definition.as_ref()).await?;
     let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
-    if input.matches(&before) && extended == current {
+    let specializations = Specializations::of(tx, &TABLE, Some(id), &input.specializations).await?;
+    if input.matches(&before) && extended == current && !specializations.change() {
         return Ok(ExtendedContact {
             contact: before,
             extended,
@@ -288,6 +293,7 @@ pub async fn update(
     TABLE
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
+    specializations.save(tx, id).await?;
     events::record(tx, objects::CONTACT_UPDATED, id).await?;
     Ok(ExtendedContact { contact, extended })
 }
@@ -309,6 +315,7 @@ pub async fn write(tx: &mut TenantTx, id: Option<Uuid>, values: &Values) -> Resu
         last_name: contact.last_name,
         assigned_user_id: contact.assigned_user_id,
         extended,
+        specializations: crm_schemas::specializations_given(tx, &TABLE, id, values).await?,
     };
     let input = records::input_over(&current, values)?;
     update(tx, id, contact.version, input).await?;
@@ -366,6 +373,7 @@ pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<De
         phones: PHONES.at(tx, id, at).await?,
         accounts,
         anonymised: None,
+        specializations: crm_schemas::specializations_at(tx, &TABLE, id, at).await?,
     })
 }
 

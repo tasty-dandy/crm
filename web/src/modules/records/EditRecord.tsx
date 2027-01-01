@@ -27,6 +27,7 @@ import { type AnyRecord, apiOf, labelOf, propertiesOf, type RecordKind, type Wor
 import { RecordLockNote, useRecordLock } from "./lock.tsx";
 import { useRecord, useSave } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
+import { useSpecializations } from "./specializations.tsx";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
@@ -154,6 +155,14 @@ function Form<Key extends string, Detail extends AnyRecord>({
     onSuccess: setConflict,
   });
   useFocusOnRefusal(save.error, form);
+  const specialized = useSpecializations({
+    kind,
+    schemas,
+    record: { ...base, ...inputOf(kind, draft, fields, schemas) },
+    drafts: draft.specializations,
+    onChange: (specializations) => setDraft({ ...draft, specializations }),
+    saved: base.specializations,
+  });
   const locked = useRecordLock(kind);
   const busy = save.isPending || compare.isPending;
   const clash = isRefused(save.error, "record_changed");
@@ -163,6 +172,11 @@ function Form<Key extends string, Detail extends AnyRecord>({
     ...fields
       .filter((field) => withdrawnIn(field, draft.extended[field.key], schemas).length > 0)
       .map(({ labels }) => named(labels)),
+    ...specialized.active.flatMap(({ key, fields }) =>
+      fields
+        .filter((field) => withdrawnIn(field, draft.specializations[key]?.[field.key], schemas).length > 0)
+        .map(({ labels }) => named(labels)),
+    ),
   ];
 
   const set = (key: Key, value: string) => setDraft({ ...draft, [key]: value });
@@ -187,7 +201,10 @@ function Form<Key extends string, Detail extends AnyRecord>({
         event.preventDefault();
         if (busy || locked || conflict) return;
         save.mutate(
-          { version: base.version, input: inputOf(kind, draft, fields, schemas) },
+          {
+            version: base.version,
+            input: () => specialized.sent(inputOf(kind, draft, fields, schemas)),
+          },
           {
             onError: (error) => {
               if (isRefused(error, "record_changed")) compare.mutate();
@@ -232,7 +249,21 @@ function Form<Key extends string, Detail extends AnyRecord>({
           />
         </section>
       )}
-      {!clash && <Refusal kind={kind} error={save.error} fields={fields} record={draft} />}
+      {specialized.parts.map(({ key, part }) => (
+        <section key={key} className="card stack">
+          {part(save.error)}
+        </section>
+      ))}
+      <ErrorNote error={specialized.error} />
+      {!clash && (
+        <Refusal
+          kind={kind}
+          error={save.error}
+          fields={fields}
+          record={draft}
+          specializations={specialized.all}
+        />
+      )}
       <ErrorNote error={compare.error} />
       {conflict && <p>{t.records.mergeFirst}</p>}
       {left.length > 0 && !locked && (

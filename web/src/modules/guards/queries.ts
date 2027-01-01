@@ -64,6 +64,19 @@ export function useCount(asked: Asked | null) {
   });
 }
 
+/** How many records some conditions would leave out, among those that a guard lets in now. */
+export function useLeaving(asked: { id: string; definition: GuardGroup } | null) {
+  const { tenant, api } = useTenant();
+  const query =
+    asked && new URLSearchParams({ definition: JSON.stringify(asked.definition) }).toString();
+  return useQuery({
+    queryKey: [tenant.id, "guards", "leaving", asked?.id, query],
+    queryFn: () => api<number>("GET", `/guards/${asked!.id}/leaving?${query}`),
+    enabled: asked !== null,
+    staleTime: 0,
+  });
+}
+
 /** Whether a record meets some conditions, one by one. */
 export function useOutcome(asked: Asked | null, record: string | null) {
   const { tenant, api } = useTenant();

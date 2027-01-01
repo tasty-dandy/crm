@@ -15,7 +15,8 @@ use uuid::Uuid;
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
 use crate::{
     Table, WRITE, asked, business, copying, duplicate_routes, layouts, linked_routes, links, lists,
-    menus, modules, norms, own, own_routes, personal, reference_routes, store, wholes_routes,
+    menus, modules, norms, own, own_routes, personal, reference_routes, specializations, store,
+    wholes_routes,
 };
 
 pub type Tables = Extension<&'static [Table]>;
@@ -34,6 +35,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .merge(own_routes::routes())
         .merge(business::routes())
         .merge(linked_routes::routes())
+        .merge(specializations::routes())
         .merge(wholes_routes::routes())
         .merge(links::routes())
         .merge(menus::routes())

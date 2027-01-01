@@ -901,6 +901,12 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
             *personal = false.into();
         }
     }
+    for row in state.get_mut(linked::LINKED).into_iter().flatten() {
+        if let Some(linked) = row.as_object_mut() {
+            linked.entry("kind").or_insert("lines".into());
+            linked.entry("guard").or_insert(Value::Null);
+        }
+    }
     for row in state.get_mut(REFERENCE).into_iter().flatten() {
         if let Some(reference) = row.as_object_mut() {
             let linked = reference.entry("linked");
