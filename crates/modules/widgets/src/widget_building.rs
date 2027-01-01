@@ -562,6 +562,8 @@ pub async fn screen_form(
     let chosen = (component, draft.object);
     let setting = Setting::load(tx, chosen, draft.definition, &Given::new()).await?;
     parameters.extend(setting.parameters(&setting.start()));
+    // Each step has its own inputs there.
+    parameters.retain(|one| one.key != settings::LINES);
     let groups = settings::groups(&parameters);
     Ok(ActionForm::with(action, groups, parameters))
 }

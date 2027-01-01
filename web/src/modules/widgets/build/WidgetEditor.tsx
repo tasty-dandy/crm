@@ -239,7 +239,8 @@ function Editing({
   const total = useRecordCount(shown, asks);
   const met = useRecordCount(shown, asks, guard);
 
-  const form = useWidgetForm(widget?.id ?? null, settings);
+  const asking = useWidgetForm(widget?.id ?? null, settings);
+  const form = asking.data;
 
   const change = (next: Settings) => {
     setSettings(next);
@@ -255,14 +256,16 @@ function Editing({
     setDone(told);
   };
   const save = useWidgetChange<WidgetInput, WidgetDetail>(
-    (_, input, perform) => {
+    async (_, input, perform) => {
       if (widget) {
         const query = new URLSearchParams({ version });
         const [update] = widget.actions;
         return perform(update, "PUT", `/widgets/${widget.id}?${query}`, input);
       }
       const labels = namesToSend(tenant, input.labels, LABELS);
-      return perform(form!.action, "POST", "/widgets", { ...input, labels, ...(key && { key }) });
+      // Someone may be faster than the grid.
+      const { action } = form ?? (await asking.refetch({ throwOnError: true })).data!;
+      return perform(action, "POST", "/widgets", { ...input, labels, ...(key && { key }) });
     },
     {
       onSaved: () => {
@@ -292,7 +295,6 @@ function Editing({
     });
   const problems = problemsOf(settings, component, own);
   const submit = () => {
-    if (!form) return;
     setAsked(true);
     setDone(null);
     if (Object.keys(problems).length > 0) return;

@@ -142,25 +142,28 @@ function propertiesOf(one: Parameter, filling: Filling, value: Value): Property[
           none: t.buttons.noCondition,
         }),
       ];
-    case `${STEPS}.steps`:
-      return stepsProperties(one, filling);
+    case STEPS:
+      return [choiceOf(one, value), ...stepsProperties(one, filling)];
   }
   const place = component.places.find((place) => PLACES + place.key === key);
   if (place && place.most > 1) return [severalProperty(one, place, filling)];
-  const property = propertyOf(place ? { ...one, choices: suited(one, filling) } : one, false, value);
-  if (property.type !== "choice") return [property];
+  return [choiceOf(place ? { ...one, choices: suited(one, filling) } : one, value)];
+}
+
+/** An input, which tells what choosing nothing means when it is a list. */
+function choiceOf(one: Parameter, value: Value): Property {
+  const property = propertyOf(one, false, value);
+  if (property.type !== "choice") return property;
   const gone = value !== null && !property.choices.some((choice) => choice.value === value);
-  return [
-    {
-      ...property,
-      // It always has one.
-      ...(key === DIRECTION && { required: true }),
-      none: key === SORT ? t.arrange.usualOrder : t.arrange.nothing,
-      ...(gone && {
-        choices: [...property.choices, { value: String(value), label: String(value), withdrawn: true }],
-      }),
-    },
-  ];
+  return {
+    ...property,
+    // It always has one.
+    ...(one.key === DIRECTION && { required: true }),
+    none: one.key === SORT ? t.arrange.usualOrder : t.arrange.nothing,
+    ...(gone && {
+      choices: [...property.choices, { value: String(value), label: String(value), withdrawn: true }],
+    }),
+  };
 }
 
 /** Where it shows several records, it does not read one of them. */

@@ -297,6 +297,19 @@ async fn each_form_is_made_opened_set_and_deleted(pool: PgPool) {
         let form = asked(&claude, Some(&key), "update").await;
         assert_eq!(parameter(&form, &setting)["value"], to, "{component}");
 
+        // The screen asks for the same.
+        let widget = kept(&recette, &key).await;
+        let mut draft = json!({ "labels": {} });
+        for key in ["component", "object", "definition"] {
+            draft[key] = widget[key].clone();
+        }
+        let (id, draft) = (widget["id"].as_str().unwrap(), percent(&draft.to_string()));
+        let path = format!("{WIDGETS}/form?id={id}&draft={draft}");
+        let grid = recette.ok("GET", &path, Value::Null).await;
+        let mut asks = names(&form["parameters"], "name");
+        asks.retain(|name| name != STEPS);
+        assert_eq!(names(&grid["parameters"], "key"), asks, "{component}");
+
         // The same as on the screen is told before.
         let gone = "On ne pourra pas revenir en arrière. Il n'est sur aucune fiche.";
         assert_eq!(confirmation(&claude, &key, "delete").await, gone);

@@ -53,7 +53,7 @@ export function useContent(widget: WidgetDetail, placed: PlacedWidget): Content 
   const met = useRecordCount(seen, asked, guard);
 
   const change = (next: Settings) => setWidget(widget.key, next);
-  const form = useWidgetForm(null, settings);
+  const form = useWidgetForm(null, settings).data;
   const filling: Filling = {
     settings,
     component,

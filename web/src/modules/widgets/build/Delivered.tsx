@@ -45,7 +45,7 @@ export function Changed({
     was !== null &&
     data.components.some(({ key }) => key === was.component) &&
     data.objects.some(({ object }) => object === was.object);
-  const form = useWidgetForm(null, known ? was : null);
+  const form = useWidgetForm(null, known ? was : null).data;
   if (!was || (known && !form)) return null;
   return (
     <div className="banner plain">

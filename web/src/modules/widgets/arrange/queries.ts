@@ -253,7 +253,7 @@ export function useWidgetForm(id: string | null, settings: Settings | null) {
     // The settings of another form would mean nothing.
     placeholderData: (before, { queryKey } = {} as never) =>
       queryKey?.[3] === kind ? before : undefined,
-  }).data;
+  });
 }
 
 /** Changes a screen or a widget, after which all of them are read again. */

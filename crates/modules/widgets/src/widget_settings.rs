@@ -646,8 +646,8 @@ impl<'a> Setting<'a> {
 
     /// What a list follows when nothing is chosen: see `data`.
     fn usual_order(&self, so_far: &Given) -> Option<&Offer> {
-        let sorted = self.component.sorted?;
-        let code = text(so_far, &format!("{PLACES}{}", sorted.place));
+        let sorted = self.component.sorted.as_ref();
+        let code = sorted.and_then(|one| text(so_far, &format!("{PLACES}{}", one.place)));
         let found = code.and_then(|code| match plug_of(code) {
             Plug::Information { key } => offer::find(&self.offers, &key).ok(),
             _ => None,
