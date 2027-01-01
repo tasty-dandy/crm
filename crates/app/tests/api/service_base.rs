@@ -8,6 +8,7 @@ use crm_kernel::auth::{Oidc, OidcConfig};
 use crm_kernel::http::Json;
 use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Error, Migration, Module, Permission, Registry, Result};
+use crm_scripts::Runner;
 use crm_services::{Found, Given, Inputs, find};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -89,6 +90,7 @@ pub async fn calling(pool: &PgPool) -> (Db, Router) {
     let mut modules = crm_app::modules();
     modules.push(Box::new(Calling));
     let registry = Registry::new(modules).unwrap();
+    let registry = registry.with_scripts(Runner::new(env!("CARGO_BIN_EXE_crm")));
     let db = db_of(pool, &registry).await;
     // The sites of the tests are on this machine.
     let config = OidcConfig {

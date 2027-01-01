@@ -118,9 +118,14 @@ pub async fn again<T: Told>(files: Vec<File>) -> Result<(Vec<File>, T)> {
 
 /// The same files, ready to compare messages with them.
 pub async fn sources(files: Vec<File>) -> Result<Vec<Source>> {
-    let read = (tokio::task::spawn_blocking(move || read(&files)).await)
-        .map_err(|error| Error::Internal(error.to_string()))?;
-    read.map_err(|stop| Error::Internal(format!("a contract that was read before: {stop:?}")))
+    let read = tokio::task::spawn_blocking(move || sources_of(&files)).await;
+    read.map_err(|error| Error::Internal(error.to_string()))?
+}
+
+/// The same, for who keeps nobody waiting.
+pub fn sources_of(files: &[File]) -> Result<Vec<Source>> {
+    read(files)
+        .map_err(|stop| Error::Internal(format!("a contract that was read before: {stop:?}")))
 }
 
 /// Apart: a big one takes a while, and everyone else would wait.

@@ -54,6 +54,8 @@ pub struct Sends {
     pub changes: bool,
     /// Each environment has its own key to it.
     pub needs_key: bool,
+    /// What writes what is sent, and what is kept of the answer, by name.
+    pub scripts: BTreeMap<String, String>,
 }
 
 /// A service that waits for its key.

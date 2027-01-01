@@ -114,13 +114,13 @@ function Fill({
   const [chosen, setChosen] = useState(fill?.service ?? "");
   const [plugs, setPlugs] = useState<Record<string, string>>(() => plugsOf(fill?.fields ?? []));
   const service = services.find((one) => fullName(one) === chosen);
-  const outputs = service?.definition.outputs ?? [];
+  const outputs = service?.definition.gives ?? [];
   const fields: FilledField[] = targets.flatMap(({ key }) => {
     const output = plugs[key];
-    return output && outputs.some((one) => one.key === output) ? [{ output, field: key }] : [];
+    return output && outputs.includes(output) ? [{ output, field: key }] : [];
   });
   const save = useServiceChange<void>(
-    (api) =>
+    ({ api }) =>
       chosen
         ? api("PUT", fillAddress(target), { service: chosen, fields })
         : api("DELETE", fillAddress(target)),
@@ -131,10 +131,6 @@ function Fill({
   const changed =
     chosen !== (fill?.service ?? "") ||
     (chosen !== "" && JSON.stringify(fields) !== JSON.stringify(ordered(fill?.fields, targets)));
-  const nameOf = (key: string) => {
-    const output = outputs.find((one) => one.key === key);
-    return output ? named(output.labels) : key;
-  };
   if (locked) {
     return (
       <div className="stack tight">
@@ -142,7 +138,7 @@ function Fill({
         <ul>
           {fields.map(({ field, output }) => (
             <li key={field}>
-              {targets.find(({ key }) => key === field)?.name} ← {nameOf(output)}
+              {targets.find(({ key }) => key === field)?.name} ← <code>{output}</code>
             </li>
           ))}
         </ul>
@@ -174,7 +170,7 @@ function Fill({
             <select
               id={`${id}-${key}`}
               className="pg-input"
-              value={outputs.some((one) => one.key === plugs[key]) ? plugs[key] : ""}
+              value={outputs.includes(plugs[key] ?? "") ? plugs[key] : ""}
               aria-invalid={wrong === `fields.${key}` || undefined}
               onChange={({ target: { value } }) => {
                 setPlugs({ ...plugs, [key]: value });
@@ -183,8 +179,8 @@ function Fill({
             >
               <option value="">{t.services.receivesNothing}</option>
               {outputs.map((output) => (
-                <option key={output.key} value={output.key}>
-                  ← {named(output.labels)}
+                <option key={output} value={output}>
+                  ← {output}
                 </option>
               ))}
             </select>

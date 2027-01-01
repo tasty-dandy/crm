@@ -30,6 +30,7 @@ export async function startSite() {
       response.end(JSON.stringify(body));
     };
     if (request.url === "/openapi.yaml") return void response.end(state.contract);
+    if (request.url === "/postal.yaml") return void response.end(POSTAL);
     let sent = "";
     request.on("data", (chunk) => (sent += chunk));
     request.on("end", () => {
@@ -58,58 +59,89 @@ export async function startSite() {
 }
 export type Site = Awaited<ReturnType<typeof startSite>>;
 
-const output = (key: string, name: string, path: string, example = "") => ({
-  key,
-  labels: { fr: name },
-  path: [path],
-  example,
-});
+/** What this site can be asked. */
+const POSTAL = `openapi: 3.1.0
+info: { title: Adresses, version: "1" }
+servers: [{ url: / }]
+paths:
+  /private:
+    get:
+      summary: Chercher une adresse
+      security: [{ key: [] }]
+      parameters: [{ name: q, in: query, required: true, schema: { type: string } }]
+      responses: { "200": { description: Trouvé, content: { application/json: { schema: { $ref: "#/components/schemas/Found" } } } } }
+  /sms:
+    post:
+      summary: Envoyer un SMS
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to, text]
+              properties:
+                to: { type: string, description: Le numéro }
+                text: { type: string }
+                copies: { type: number }
+      responses:
+        "200":
+          description: Parti
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string, examples: [exemple-1] } } }
+components:
+  securitySchemes: { key: { type: http, scheme: bearer } }
+  schemas:
+    Found:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            type: object
+            properties: { street: { type: string }, postcode: { type: string }, city: { type: string } }
+`;
+
+/** What « Trouver une adresse » keeps. */
+export const KEEP = `[ { "$source": $.features, "street": $.street, "postcode": $.postcode, "city": $.city } ]`;
 
 /** « Trouver une adresse », that needs a key. */
-export const find = (address: string) => ({
+export const find = () => ({
   module: "postal",
   key: "find_address",
   labels: { fr: "Trouver une adresse" },
   definition: {
+    type: "open_api",
     effect: "reads",
-    several: true,
+    contract: "m_postal:adresses",
+    method: "GET /private",
+    object: null,
     inputs: [{ key: "text", labels: { fr: "Texte cherché" } }],
-    method: "GET",
-    address,
-    body: "json",
-    sent: [{ place: "query", name: "q", value: { input: "text" } }],
-    access: { place: "bearer" },
-    rows: ["features"],
-    outputs: [
-      output("street", "Rue", "street"),
-      output("postcode", "Code postal", "postcode"),
-      output("city", "Ville", "city"),
-    ],
+    parameters: `{ "q": $.text }`,
+    body: "",
+    keep: KEEP,
   },
 });
 
 /** « Envoyer un SMS », that changes something elsewhere. */
-export const sms = (address: string) => ({
+export const sms = () => ({
   module: "postal",
   key: "send_sms",
   labels: { fr: "Envoyer un SMS" },
   definition: {
+    type: "open_api",
     effect: "changes",
-    several: false,
+    contract: "m_postal:adresses",
+    method: "POST /sms",
+    object: null,
     inputs: [
       { key: "number", labels: { fr: "Numéro" } },
       { key: "message", labels: { fr: "Message" } },
     ],
-    method: "POST",
-    address,
-    body: "json",
-    sent: [
-      { place: "body", name: "to", value: { input: "number" } },
-      { place: "body", name: "text", value: { input: "message" } },
-    ],
-    access: null,
-    rows: [],
-    outputs: [output("id", "Identifiant", "id", "exemple-1")],
+    parameters: "",
+    body: `{ "text": $.message, "to": $.number }`,
+    keep: `{ "id": $.id }`,
   },
 });
 
@@ -142,14 +174,27 @@ widget(async ({ call }) => {
   services: ["m_postal:find_address"],
 };
 
-/** A module « Adresses postales » in the copy, and an open batch. */
-export async function postal({ claire, copy }: Norelia) {
+/** A module « Adresses postales » in the copy, and an open batch. `site`: it has its contract. */
+export async function postal({ claire, copy }: Norelia, site?: Site) {
   await claire(copy.id, "POST", "/environments/batch");
   await claire(copy.id, "POST", "/schemas/modules", {
     key: "postal",
     labels: { fr: "Adresses postales" },
     descriptions: {},
     needs: ["base"],
+  });
+  if (!site) return;
+  type Reading = { url: string; sites: string[]; files: unknown[] };
+  const contracts = "/services/contracts";
+  const given = { url: `${site.state.url}/postal.yaml` };
+  const { url, sites, files } = await claire<Reading>(copy.id, "POST", `${contracts}/read`, given);
+  await claire(copy.id, "POST", contracts, {
+    module: "postal",
+    name: "Adresses",
+    category: null,
+    url,
+    site: sites[0],
+    files,
   });
 }
 

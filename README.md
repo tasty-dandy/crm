@@ -18,7 +18,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/filling` | Ce que les réglages ont en commun pour remplir et demander : copies d'une fiche, textes composés, boutons. Pas un module : il ne garde rien |
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
-| `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise décrit dans ses modules, sans code, avec les tables qu'ils remplissent |
+| `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise règle dans ses modules d'après un contrat OpenAPI, avec les tables qu'ils remplissent |
 | `crates/modules/webhooks` | Les services webhook : ce que d'autres logiciels envoient à l'entreprise, d'après leur contrat OpenAPI, et ce qui y est personnel |
 | `crates/modules/transactions` | Les transactions : ce que les modules font des messages reçus, rangés dans leurs tables en tout ou rien |
 | `crates/modules/agenda` | Les dates des fiches qui déclenchent un évènement, réglées par chaque entreprise, et leurs prochains départs |
@@ -725,15 +725,25 @@ Un contrat externe dit, au format OpenAPI (3.0 ou 3.1, en JSON ou en YAML), ce q
 
 ### Services extérieurs
 
-Un service extérieur est un appel à un autre site (chercher une adresse, envoyer un SMS), décrit sans code dans un module de l'entreprise : « Modules », puis « Services ». On dit ce qu'on lui donne (texte, nombre, date, oui ou non, obligatoire ou pas, avec une norme pour un texte), ce que le CRM envoie, puis on choisit ce qu'on garde de la réponse, que « Essayer » montre.
+Un service extérieur est un appel à un autre site (chercher une adresse, envoyer un SMS), réglé dans un module de l'entreprise : « Modules », puis « Services ». Il appelle **une seule méthode d'un contrat externe**, de son module ou d'un module de son « A besoin de ». Il travaille sur la fiche d'un objet, sur des informations à fournir (texte, nombre, date, oui ou non, obligatoire ou pas, avec une norme pour un texte), sur les deux, ou sur rien.
 
-Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remplir avec un service » de la table, dans « Modules »), être appelé par une forme avec du code qui l'a coché, et être appelé par une étape d'un workflow.
+Trois scripts JSLT au plus disent ce qu'il fait. Un script n'est demandé que si la méthode en a besoin :
+
+| Script | Ce qu'il donne |
+|---|---|
+| `parameters` | Les paramètres de la méthode (adresse, en-têtes), par leur nom : `{ "q": $.text }` |
+| `body` | Le corps envoyé |
+| `keep` | Ce qu'on garde de la réponse : un objet pour un résultat, une liste pour plusieurs. Facultatif si le service « envoie ou modifie » |
+
+Les deux premiers lisent les champs de la fiche et les informations à fournir au même niveau (`$.name`, `$.text`). Une fiche liée se demande par sa clé : `record("account", $.account)`, d'abord dans une variable. Ce qu'ils donnent est comparé au contrat **avant chaque appel** : un champ obligatoire absent, inconnu ou du mauvais type, et rien ne part (`service_unfit`).
+
+Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remplir avec un service » de la table, dans « Modules »), être appelé par une forme avec du code qui l'a coché, et être appelé par une étape d'un workflow ou une case d'un automatisme.
 
 | Appel | Effet |
 |---|---|
-| `GET /api/services`, `GET …/{id}` | Les services, puis un seul avec ce qui l'utilise, son dernier échec et si sa clé est là (`has_key`), jamais la clé. Demande `schemas.write` |
+| `GET /api/services`, `GET …/{id}` | Les services (`services`, avec les actions `add` et `try_out`), puis un seul avec ce qui l'utilise, son dernier échec et si sa clé est là (`has_key`), jamais la clé. Demande `schemas.write` |
 | `POST /api/services`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire un service, dans une copie et un lot ouvert. Demande aussi `schemas.create_modules`. `service_in_use` dit où il sert : `confirmed` l'accepte |
-| `POST /api/services/try`, `POST …/{id}/try` | L'essayer, avant de l'enregistrer ou après |
+| `POST /api/services/try`, `POST …/{id}/try` | L'essayer, avant de l'enregistrer ou après : `inputs`, et `call` pour appeler vraiment. Sans `call`, rien ne part : on voit la demande qui partirait et la réponse annoncée par le contrat, ou ce que `keep` garde de `answer` |
 | `PUT /api/services/{id}/key`, `PUT …/{id}/live` | Pour cet environnement : sa clé d'accès, et s'il est vraiment appelé depuis un test. En production, la clé est donnée par un administrateur |
 | `GET /api/services/fills` | Les tables remplies par un service. Ouvert à chaque membre |
 | `PUT /api/services/fills/{table}`, `DELETE …` | Choisir le service d'une table, et quel champ reçoit quoi |
@@ -743,10 +753,11 @@ Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remp
 - **Aucune transaction n'est ouverte** pendant qu'un site répond. Un module appelle par `crm_kernel::services::Caller`, seule sortie possible.
 - **Pas trop souvent** : 120 appels par minute et par personne, 600 par entreprise, 10 en même temps. Ces comptes sont en mémoire : ils repartent de zéro au redémarrage, et chaque programme a les siens.
 - **Chaque valeur est écrite pour sa place** : adresse, en-tête, JSON ou formulaire. Elle ne peut pas en sortir.
+- **Un contrat qui change** signale les services touchés. Si la méthode d'un service n'existe plus, il n'envoie plus rien (`service_method_gone`) et ses réglages le disent.
 - **La clé d'accès** est chiffrée avec `CRM_SECRET_KEY`, dans la base système. Elle n'est ni dans git, ni dans une copie, ni dans l'historique ou le journal, ni dans une réponse. Elle ne part que vers le site pour lequel elle a été donnée : si l'adresse change de site, il en faut une autre.
-- **Depuis un environnement de test**, un service qui « envoie ou modifie » rend sa réponse d'exemple, sauf si quelqu'un coche « Appeler le vrai service depuis ce test ». Cette case ne se copie pas.
-- **En production, seul ce qui a été accepté part.** L'administrateur voit le site et les informations envoyées, et accepte, par le même mécanisme que le code des formes. Tout changement de ce qui est envoyé le redemande ; ce qu'on garde de la réponse, les noms, ce qui est obligatoire et les normes, non. Sans clé d'accès, le service attend : ses réglages le disent.
-- **Pour remplir une table**, un service « lit seulement » et reçoit un seul texte. Ce qu'il trouve n'est que proposé : la personne corrige, puis enregistre avec ses droits et les normes des champs. S'il échoue, elle saisit à la main, et qui règle le service voit pourquoi et depuis quand.
+- **Depuis un environnement de test**, un service qui « envoie ou modifie » rend la réponse annoncée par le contrat, sauf si quelqu'un coche « Appeler le vrai service depuis ce test ». Cette case ne se copie pas.
+- **En production, seul ce qui a été accepté part.** L'administrateur voit le site, les informations à fournir et les scripts, et accepte, par le même mécanisme que le code des formes. Tout changement de la méthode, du site, de l'objet, des informations ou d'un script le redemande ; les noms, ce qui est obligatoire et les normes, non. Sans clé d'accès, le service attend : ses réglages le disent.
+- **Pour remplir une table**, un service « lit seulement », n'a pas d'objet et reçoit un seul texte. Ce qu'il trouve n'est que proposé : la personne corrige, puis enregistre avec ses droits et les normes des champs. S'il échoue, elle saisit à la main, et qui règle le service voit pourquoi et depuis quand.
 - **`Idempotency-Key`** : un appel que le CRM peut refaire de lui-même (celui d'un workflow) porte cet en-tête, le même à chaque essai, sauf si le service règle déjà le sien. Un site qui le respecte ne fait pas deux fois la même chose.
 - **À portée de son module**, comme les formes : une table, une forme ou un workflow prend les services de son module et de ceux de son « A besoin de ». Un service part, s'archive et revient avec son module.
 

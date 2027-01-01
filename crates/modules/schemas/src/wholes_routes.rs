@@ -157,6 +157,7 @@ fn used(usage: Usage) -> ModuleUse {
         "date_rule" => ModuleUse::DateRule(usage.labels),
         "transaction" => ModuleUse::Transaction(usage.labels),
         "service_fill" => ModuleUse::Fill(usage.labels),
+        "service" => ModuleUse::Service(usage.labels),
         _ => ModuleUse::Screen(usage.labels),
     }
 }

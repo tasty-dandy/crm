@@ -20,4 +20,8 @@ changes: boolean,
 /**
  * Each environment has its own key to it.
  */
-needs_key: boolean, };
+needs_key: boolean, 
+/**
+ * What writes what is sent, and what is kept of the answer, by name.
+ */
+scripts: { [key in string]: string }, };

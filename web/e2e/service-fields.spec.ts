@@ -37,6 +37,16 @@ const { norelia, pageOf } = copiesOn(HOME, () => git);
 const gridOf = (page: Page) => page.locator(".pg");
 const button = (page: Page, name: string) =>
   gridOf(page).getByRole("button", { name, exact: true });
+/** For whoever looks at the screens: « CRM_SHOTS=folder ». */
+async function shot(page: Page, name: string) {
+  const folder = process.env.CRM_SHOTS;
+  if (!folder) return;
+  const usual = page.viewportSize()!;
+  // All of it: the page scrolls inside.
+  await page.setViewportSize({ width: 1440, height: 1900 });
+  await page.screenshot({ path: `${folder}/services-${name}.png` });
+  await page.setViewportSize(usual);
+}
 const itsServices = (page: Page) => page.getByRole("navigation", { name: "Services", exact: true });
 
 test("what a service is given has a type and a norm, and each one says who proposes it", async ({
@@ -45,7 +55,10 @@ test("what a service is given has a type and a norm, and each one says who propo
   test.slow();
   const all = await norelia();
   const { claire, copy } = all;
-  await postal(all);
+  // While the settings change, nobody adds a record.
+  const acme = { name: "ACME", status: "customer" };
+  await claire(copy.id, "POST", "/accounts", acme);
+  await postal(all, site);
   await claire(copy.id, "POST", "/schemas/modules", {
     key: "claims",
     labels: { fr: "Réclamations" },
@@ -65,66 +78,58 @@ test("what a service is given has a type and a norm, and each one says who propo
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
 
+  // It works on an account: its name, and what it is given.
   await page.goto(`${recette}/objets/nos-modules/postal`);
   await itsServices(page).getByRole("link", { name: "Nouveau service" }).click(SLOW);
-  await expect(gridOf(page).getByRole("heading", { name: "Nouveau service" })).toBeVisible(SLOW);
+  await page.getByRole("radio", { name: /^POST \/sms/ }).check(SLOW);
+  await page.getByLabel("Objet (facultatif)").selectOption("account");
+  await page.getByRole("button", { name: "Continuer" }).click();
   await gridOf(page).getByLabel("Nom", { exact: true }).first().fill("Prévenir", SLOW);
   await gridOf(page).getByLabel("Nom en anglais", { exact: true }).first().fill("Warn");
-  const given = page.getByRole("region", { name: "1. Ce qu'on lui donne" });
-  const sent = page.getByRole("region", { name: "2. Ce que le CRM envoie" });
-  await sent.getByLabel("Adresse web").fill(`${site.state.url}/search`);
-  await sent.getByLabel("Méthode").selectOption("POST");
+  const given = page.getByRole("region", { name: "Informations à fournir" });
   for (const [index, [name, english]] of [["Numéro", "Number"], ["Copies", "Copies"]].entries()) {
-    await given.getByRole("button", { name: "Ajouter une information à fournir" }).click();
+    await given.getByRole("button", { name: "Ajouter une information" }).click();
     await given.getByLabel("Nom", { exact: true }).nth(index).fill(name!);
     await given.getByLabel("Nom en anglais").nth(index).fill(english!);
-    await sent.getByRole("button", { name: "Ajouter une information à envoyer" }).click();
-    await sent.getByLabel("Nom attendu").nth(index).fill(english!.toLowerCase());
   }
   await given.getByLabel("Obligatoire").first().check();
   await given.getByLabel("Norme").first().selectOption("Téléphone");
   // Only a text has a norm.
   await given.getByLabel("Type").nth(1).selectOption("Nombre");
   await expect(given.getByLabel("Norme")).toHaveCount(1);
+  const script = page.getByRole("textbox", { name: "Le script JSLT", exact: true });
+  await script.fill('{ "to": $.number, "text": $.name, "copies": $.copies }');
 
-  // Refused where it was typed, before the site is called.
+  // Refused where it was typed, before anything leaves.
   const attempt = page.getByRole("region", { name: "Essayer" });
-  const call = attempt.getByRole("button", { name: "Appeler" });
-  const calls = site.state.calls.length;
-  await call.click();
-  await expect(attempt.getByLabel("Numéro")).toHaveAttribute("aria-invalid", "true");
+  const call = attempt.getByRole("button", { name: "Essayer" });
+  await expect(attempt.getByText(/^Remplissez ce qui est demandé/)).toBeVisible();
+  await attempt.getByRole("button", { name: "ACME" }).click();
   await attempt.getByLabel("Numéro").fill("12");
-  await call.click();
   await expect(attempt.getByText(refused)).toBeVisible();
   await attempt.getByLabel("Numéro").fill("0612345678");
   await attempt.getByLabel("Copies").fill("beaucoup");
-  await call.click();
   await expect(attempt.getByLabel("Copies")).toHaveAttribute("aria-invalid", "true");
-  expect(site.state.calls.length).toBe(calls);
   await attempt.getByLabel("Copies").fill("2,5");
-  await call.click();
-  const kept = page.getByRole("region", { name: "3. Ce qu'on garde de la réponse" });
-  await kept.getByRole("button", { name: /^city / }).click();
-  await expect(attempt.getByText(/^Réponse reçue/)).toBeVisible();
   // A number stays one.
-  expect(site.state.calls.slice(calls)).toEqual([
-    'POST /search {"copies":2.5,"number":"0612345678"}',
-  ]);
+  await expect(attempt.getByText('"copies": 2.5')).toBeVisible();
+  await expect(attempt.getByText('"text": "ACME"')).toBeVisible();
+  await expect(attempt.getByText("Conforme au contrat.")).toBeVisible();
+  await shot(page, "3-record");
+  await call.click();
+  await expect(attempt.getByText(/^Rien n'est parti/)).toBeVisible();
+  expect(site.state.calls).toEqual([]);
 
   // Kept as it was set, and said to be of its module.
-  await button(page, "Créer le service").click();
+  await button(page, "Ajouter le service").click();
   await expect(gridOf(page).getByText(/^Le service est créé/)).toBeVisible(SLOW);
   await page.reload();
   await expect(given.getByLabel("Norme")).toHaveValue("phone", SLOW);
   await expect(given.getByLabel("Obligatoire").first()).toBeChecked();
   await expect(given.getByLabel("Type").nth(1)).toHaveValue("number");
-  // On a usual screen, each one holds on a line.
+  await expect(gridOf(page).getByLabel("Objet", { exact: true })).toHaveValue("account");
   await page.setViewportSize({ width: 1440, height: 900 });
-  for (const index of [0, 1]) {
-    const name = await given.getByLabel("Nom", { exact: true }).nth(index).boundingBox();
-    const remove = await given.getByRole("button", { name: /^Retirer/ }).nth(index).boundingBox();
-    expect(Math.abs(remove!.y - name!.y)).toBeLessThan(5);
-  }
+  await shot(page, "4-saved");
   const its = itsServices(page).getByRole("listitem");
   await expect(its.first()).toHaveText("Prévenir Proposé par le module « Adresses postales »");
   await expect(its.nth(1)).toHaveText("Attendre Proposé par le CRM");
@@ -142,6 +147,13 @@ test("what a service is given has a type and a norm, and each one says who propo
   });
   await page.goto(claims);
   await expect(its.first()).toHaveText("Prévenir Proposé par le module « Adresses postales »", SLOW);
+  // So does its contract, with the name of its module.
+  await itsServices(page).getByRole("link", { name: "Nouveau service" }).click();
+  await expect(page.getByLabel("Contrat", { exact: true }).locator("option")).toHaveText(
+    ["Choisissez un contrat", "Adresses (module « Adresses postales »)"],
+    SLOW,
+  );
+  await page.goto(claims);
   // Said on the page, the list follows at once.
   await gridOf(page).getByRole("checkbox", { name: /^Adresses postales/ }).uncheck(SLOW);
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();

@@ -68,6 +68,7 @@ async fn a_refusal_says_where_and_whose_it_is() {
     let path = vec!["b".to_owned(), "c".to_owned()];
     let reads = Reads {
         records: Vec::new(),
+        gives: Some(vec!["a".to_owned(), "d".to_owned()]),
         paths: vec![path.clone()],
         unknown: false,
         changes: true,

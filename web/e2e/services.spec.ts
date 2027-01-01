@@ -3,7 +3,7 @@ import { expect, test } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
-import { FILL, FILL_PATH, postal, type Site, startSite } from "./site.ts";
+import { FILL, FILL_PATH, KEEP, postal, type Site, startSite } from "./site.ts";
 import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
@@ -37,6 +37,16 @@ const { norelia, member, pageOf } = copiesOn(HOME, () => git);
 const gridOf = (page: Page) => page.locator(".pg");
 const button = (page: Page, name: string) =>
   gridOf(page).getByRole("button", { name, exact: true });
+/** For whoever looks at the screens: « CRM_SHOTS=folder ». */
+async function shot(page: Page, name: string) {
+  const folder = process.env.CRM_SHOTS;
+  if (!folder) return;
+  const usual = page.viewportSize()!;
+  // All of it: the page scrolls inside.
+  await page.setViewportSize({ width: 1440, height: 1900 });
+  await page.screenshot({ path: `${folder}/services-${name}.png` });
+  await page.setViewportSize(usual);
+}
 const itsServices = (page: Page) => page.getByRole("navigation", { name: "Services", exact: true });
 
 test("a service is set and tried, fills in the addresses, then fails", async ({ browser }) => {
@@ -68,52 +78,76 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await expect(itsServices(hugo).getByRole("link", { name: "Nouveau service" })).toHaveCount(0);
   await hugo.close();
 
-  // What it is given, then what is sent.
+  // Without any contract, it offers to add one, then comes back.
   await page.goto(`${recette}/objets/nos-modules/postal`);
   await itsServices(page).getByRole("link", { name: "Nouveau service" }).click(SLOW);
-  // The page of the module has a name too: this one must be there first.
-  await expect(gridOf(page).getByRole("heading", { name: "Nouveau service" })).toBeVisible(SLOW);
+  await expect(page.getByText(/^Aucun contrat n'est disponible dans ce module\./)).toBeVisible(SLOW);
+  await expect(page.getByRole("button", { name: "Continuer" })).toHaveCount(0);
+  await page.getByRole("form", { name: "Nouveau service" }).getByRole("link", { name: "Nouveau contrat externe" }).click();
+  await page.getByLabel("Adresse du contrat").fill(`${site.state.url}/postal.yaml`, SLOW);
+  await page.getByRole("button", { name: "Lire le contrat" }).click();
+  await page.getByRole("button", { name: "Ajouter le contrat" }).click();
+  await expect(page.getByLabel("Contrat", { exact: true })).toHaveValue("m_postal:adresses", SLOW);
+
+  // One method, found by what it does.
+  await page.getByRole("button", { name: "Continuer" }).click();
+  await expect(page.getByText("Choisissez une méthode.")).toBeVisible();
+  await page.getByLabel("Chercher une méthode").fill("chercher adresse");
+  await expect(page.getByText("1 sur 2")).toBeVisible();
+  await page.getByRole("radio", { name: /^GET \/private/ }).check();
+  await expect(page.getByLabel("Objet (facultatif)")).toHaveValue("");
+  await shot(page, "1-new");
+  await page.getByRole("button", { name: "Continuer" }).click();
+
   await gridOf(page).getByLabel("Nom", { exact: true }).first().fill("Trouver une adresse", SLOW);
   await gridOf(page).getByLabel("Nom en anglais", { exact: true }).first().fill("Find an address");
   await expect(gridOf(page).getByText("find_an_address", { exact: true })).toBeVisible();
-  const given = page.getByRole("region", { name: "1. Ce qu'on lui donne" });
-  await given.getByRole("button", { name: "Ajouter une information à fournir" }).click();
+  const expected = page.getByRole("region", { name: "Ce que la méthode attend" });
+  await expect(expected.getByRole("row", { name: /^q / })).toContainText("obligatoire");
+  const given = page.getByRole("region", { name: "Informations à fournir" });
+  await given.getByRole("button", { name: "Ajouter une information" }).click();
   await given.getByLabel("Nom", { exact: true }).fill("Texte cherché");
   await given.getByLabel("Nom en anglais").fill("Text");
-  const sent = page.getByRole("region", { name: "2. Ce que le CRM envoie" });
-  await sent.getByRole("button", { name: "Ajouter une information à envoyer" }).click();
-  await sent.getByLabel("Nom attendu").fill("q");
-  await expect(sent.getByLabel("Reçoit")).toHaveValue("0");
+  await given.getByLabel("Obligatoire").check();
+  await expect(given.getByText("$.text", { exact: true })).toBeVisible();
 
-  // Only public sites are called, and in https. This CRM also calls this machine, for the tests.
-  const address = sent.getByLabel("Adresse web");
+  // What is missing is named, and nothing leaves.
   const attempt = page.getByRole("region", { name: "Essayer" });
+  const call = attempt.getByRole("button", { name: "Essayer" });
+  const answer = page.getByRole("region", { name: "Réponse" });
+  await expect(attempt.getByText(/^Remplissez ce qui est demandé/)).toBeVisible();
   await attempt.getByLabel("Texte cherché").fill("12 quai");
-  await address.fill("http://api.example.com/search");
-  await attempt.getByRole("button", { name: "Appeler" }).click();
-  await expect(sent.getByText(/^Cette adresse ne commence pas par «\shttps:\/\/\s»/)).toBeVisible();
+  await expect(attempt.getByText("« q » est obligatoire, et le script ne le donne pas.")).toBeVisible();
+  await expect(call).toHaveAttribute("aria-disabled", "true");
+  const parameters = page.getByRole("textbox", { name: "Le script JSLT des paramètres" });
+  // A badly written script says where.
+  await parameters.fill('{ "q": $.text');
+  await expect(expected.getByRole("alert")).toContainText(/Le script des paramètres est incorrect \(ligne 1/);
+  await parameters.fill('{ "q": $.text }');
+  await expect(attempt.getByText(`${site.state.url}/private?q=12+quai`)).toBeVisible();
+  await expect(attempt.getByText("Conforme au contrat.")).toBeVisible();
   expect(site.state.calls).toEqual([]);
 
-  // What it answers is then offered.
-  await address.fill(`${site.state.url}/private`);
-  await attempt.getByRole("button", { name: "Appeler" }).click();
-  await expect(attempt.getByText(/^Le service refuse/)).toBeVisible();
-  await gridOf(page).getByLabel("Clé d'accès demandée").selectOption("En-tête Authorization (Bearer)");
+  // Before the first call, the contract tells what is answered.
+  await expect(answer.getByRole("heading", { name: "Réponse annoncée par le contrat" })).toBeVisible();
+  await expect(answer.getByText('"street"')).toBeVisible();
+  const kept = page.getByRole("textbox", { name: "Ce qu'on en garde, en JSLT" });
+  await kept.fill(KEEP);
+  await call.click();
+  await expect(attempt.getByText("La clé d'accès manque dans cet environnement.")).toBeVisible();
+  await gridOf(page).getByLabel("Clé d'accès", { exact: true }).fill("a wrong one");
+  await call.click();
+  await expect(attempt.getByText("Le service refuse la clé d'accès.")).toBeVisible();
   await gridOf(page).getByLabel("Clé d'accès", { exact: true }).fill(site.state.key);
-  await attempt.getByRole("button", { name: "Appeler" }).click();
-  await expect(attempt.getByText("Réponse reçue : choisissez ce que vous en gardez.")).toBeVisible();
-  const kept = page.getByRole("region", { name: "3. Ce qu'on garde de la réponse" });
-  await expect(kept.getByLabel(/^Où est la liste des résultats/)).toHaveValue("features");
-  for (const [path, name] of [["street", "Rue"], ["postcode", "Code postal"], ["city", "Ville"]] as const) {
-    await kept.getByRole("button", { name: new RegExp(`^${path} `) }).click();
-    await kept.getByLabel("Nom", { exact: true }).last().fill(name);
-  }
-  await expect(
-    attempt.getByText("Réponse reçue : 12 quai des Belges, 13001, Marseille"),
-  ).toBeVisible();
-  await attempt.getByRole("button", { name: "Appeler" }).click();
-  await expect(attempt.getByRole("listitem")).toHaveText(["12 quai du Port, 13002, Marseille"]);
-  await button(page, "Créer le service").click();
+  await call.click();
+  await expect(attempt.getByText("Le site a répondu.")).toBeVisible();
+  await expect(answer.getByRole("heading", { name: "Ce que le site a répondu" })).toBeVisible();
+  await expect(answer.getByRole("listitem")).toHaveText([
+    "12 quai des Belges, 13001, Marseille",
+    "12 quai du Port, 13002, Marseille",
+  ]);
+  await shot(page, "2-tried");
+  await button(page, "Ajouter le service").click();
   await expect(gridOf(page).getByText(/^Le service est créé/)).toBeVisible(SLOW);
   await expect(itsServices(page).getByRole("link", { name: "Trouver une adresse" })).toBeVisible();
   // The key is never shown again.
@@ -125,9 +159,9 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await gridOf(page).getByLabel("Service", { exact: true }).selectOption("Trouver une adresse", SLOW);
   await button(page, "Enregistrer le remplissage").click();
   await expect(gridOf(page).getByText("Choisissez au moins un champ à remplir.")).toBeVisible();
-  await gridOf(page).getByLabel("Rue", { exact: true }).selectOption("← Rue");
-  await gridOf(page).getByLabel("Code postal", { exact: true }).selectOption("← Code postal");
-  await gridOf(page).getByLabel("Ville", { exact: true }).selectOption("← Ville");
+  await gridOf(page).getByLabel("Rue", { exact: true }).selectOption("← street");
+  await gridOf(page).getByLabel("Code postal", { exact: true }).selectOption("← postcode");
+  await gridOf(page).getByLabel("Ville", { exact: true }).selectOption("← city");
   await button(page, "Enregistrer le remplissage").click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
 
@@ -135,19 +169,18 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await page.goto(`${recette}/objets/nos-modules/postal`);
   await opened(page, "Services");
   await itsServices(page).getByRole("link", { name: "Trouver une adresse" }).click(SLOW);
-  await kept.getByLabel("Nom", { exact: true }).last().fill("Commune", SLOW);
+  await kept.fill(KEEP.replace('"city": $.city', '"city": $.city, "town": $.city'), SLOW);
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(page.getByRole("dialog", { name: "Ce service est utilisé" })).toContainText("Adresse");
   await dialog.getByRole("button", { name: "Enregistrer quand même" }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   // Nor is what the addresses receive taken away.
-  await kept.getByRole("button", { name: "Retirer « Commune »" }).click();
+  await kept.fill(KEEP.replace(', "city": $.city', ""));
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Ce changement est impossible pour l'instant" })).toBeVisible();
   await dialog.getByRole("button", { name: "Fermer" }).last().click();
   await button(page, "Supprimer").click();
-  await dialog.getByRole("button", { name: "Supprimer le service" }).click();
   await expect(dialog.getByRole("link", { name: /Adresse/ })).toBeVisible();
   await dialog.getByRole("button", { name: "Fermer" }).last().click();
 

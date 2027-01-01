@@ -91,6 +91,7 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `die Automatisierung „${named(use.automation)}“`;
   if ("transaction" in use) return `die Transaktion „${named(use.transaction)}“`;
   if ("date_rule" in use) return `das Datum „${named(use.date_rule)}“ eines Ereignisses`;
+  if ("service" in use) return `den Dienst „${named(use.service)}“`;
   return `das Widget „${named(use.widget)}“`;
 }
 
@@ -507,14 +508,15 @@ export const reasons: ReasonTexts = {
   code_stopped: "Dieses Widget ist angehalten: Sein Code hat sich geändert, seit er angenommen wurde. Benachrichtigen Sie einen Administrator.",
 
   address_unreadable: "Das ist keine Webadresse.",
-  address_not_secure: "Diese Adresse beginnt nicht mit „https://“: Was gesendet wird, könnte unterwegs gelesen werden.",
   address_not_public: "Diese Adresse führt in ein privates Netz oder existiert nicht. Das CRM ruft nur öffentliche Websites auf.",
-  address_too_full: "Kein „?“, „#“ oder Passwort in der Adresse: Fügen Sie jeden Parameter darunter hinzu und den Schlüssel unter „Zugang“.",
-  placeholder_empty: ({ name }) => `Nichts füllt „{${name}}“: Fügen Sie eine Angabe für „Teil der Adresse“ hinzu.`,
-  placeholder_unknown: ({ name }) => `Die Adresse hat kein „{${name}}“.`,
-  header_refused: ({ name }) => `Der Header „${name}“ ist nicht möglich: Das CRM schreibt ihn selbst, oder das ist kein Header-Name.`,
-  body_refused: "Diese Methode sendet keinen Inhalt. Wählen Sie POST, PUT oder PATCH.",
-  sent_twice: ({ name }) => `„${name}“ wird schon an derselben Stelle gesendet.`,
+  body_not_written: ({ media }) => `Diese Methode erwartet einen Inhalt vom Typ „${media}“, den das CRM nicht schreiben kann.`,
+  access_not_known: ({ name }) => `Diese Methode verlangt einen Zugang, den das CRM nicht geben kann: ${name}.`,
+  external_contract_unknown: "Diesen externen Vertrag gibt es nicht oder nicht mehr.",
+  external_method_unknown: "Der Vertrag hat diese Methode nicht oder nicht mehr.",
+  part_out_of_reach: ({ module }) =>
+    `Dieses Element gehört zu ${module === "base" ? "dem Basismodul" : `dem Modul mit dem Schlüssel „${module}“`}, das unter „Benötigt“ nicht angehakt ist.`,
+  input_taken: ({ key }) => `Der Datensatz hat schon ein Feld „${key}“. Ändern Sie den englischen Namen.`,
+  service_script_wrong: ({ line, column }) => `Fehlerhaftes Skript${line === null ? "" : `: Fehler in Zeile ${number(line)}${column === null ? "" : `, Spalte ${number(column)}`}`}.`,
   service_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört schon einem anderen Dienst dieses Moduls.`,
   part_key_twice: ({ key }) => `Der Schlüssel „${key}“ wird zweimal verwendet. Ändern Sie den englischen Namen.`,
   too_many_parts: ({ max }) => `Höchstens ${number(max)}.`,
@@ -540,6 +542,24 @@ export const reasons: ReasonTexts = {
   service_refuses: ({ status }) => `Der Dienst lehnt die Anfrage ab (Code ${status}).`,
   service_too_large: "Der Dienst sendet eine zu große Antwort.",
   service_unreadable: "Der Dienst sendet eine Antwort, die diese Einstellungen nicht lesen können.",
+  service_script: ({ script, why, line, column }) => {
+    const which = { parameters: "der Parameter", body: "des Inhalts", keep: "für das, was bleibt," }[script];
+    const at = line === null ? "" : ` (Zeile ${number(line)}${column === null ? "" : `, Spalte ${number(column)}`})`;
+    if (why === "data") return `Das Skript ${which} funktioniert mit diesen Informationen nicht${at}.`;
+    if (why === "too_heavy") return `Das Skript ${which} braucht zu viel Zeit oder Platz${at}.`;
+    return `Das Skript ${which} ist fehlerhaft${at}.`;
+  },
+  service_unfit: ({ faults }) => {
+    if (faults.length === 0) return "Das CRM konnte das, was gesendet wird, nicht mit dem Vertrag vergleichen. Nichts wurde gesendet.";
+    const told = {
+      missing: (field: string) => `„${field}“ ist Pflicht, und das Skript gibt es nicht an.`,
+      type: (field: string) => `„${field}“ hat nicht den erwarteten Typ.`,
+      unknown: (field: string) => `„${field}“ gibt es im Vertrag nicht.`,
+      value: (field: string) => `„${field}“ hat einen Wert, den der Vertrag nicht zulässt.`,
+    };
+    return faults.map(({ field, wrong }) => told[wrong](field || "Inhalt")).join(" ");
+  },
+  service_method_gone: ({ method }) => `Der Vertrag hat die Methode „${method}“ nicht mehr. Nichts wurde gesendet.`,
   service_too_many_calls: "Zu viele Aufrufe von Diensten in kurzer Zeit. Warten Sie eine Minute.",
 
   automation_key_taken: ({ key, name }) =>
