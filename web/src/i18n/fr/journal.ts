@@ -57,7 +57,7 @@ export default {
   /** What other programs send. */
   incoming: "Données opérationnelles entrantes",
   received: (method: string) => `Message reçu : ${method}`,
-  receivedUnknown: "Message reçu, méthode inconnue",
+  receivedUnknown: "Message reçu, méthode ou version inconnue",
   inError: "En erreur",
   sender: "Expéditeur",
   anySender: "Tous les expéditeurs",

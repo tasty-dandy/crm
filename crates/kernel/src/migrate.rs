@@ -273,8 +273,8 @@ const TENANT: &[Migration] = &[
         sql: include_str!("../migrations/company/0027_checks.sql"),
     },
     Migration {
-        version: 28,
-        sql: include_str!("../migrations/company/0028_versions.sql"),
+        version: 29,
+        sql: include_str!("../migrations/company/0029_versions.sql"),
     },
 ];
 

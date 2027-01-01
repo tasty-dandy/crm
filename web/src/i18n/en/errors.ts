@@ -662,7 +662,7 @@ export const reasons: ReasonTexts = {
   webhook_versions_full: ({ max }) => `A service has ${number(max)} versions at most. Delete the oldest one first.`,
   webhook_last_version: "This is the only version of this service. Delete the service instead.",
   webhook_same_contract: "This contract is the same as that of the current version.",
-  transactions_to_review: ({ transactions }) => `To review before you finish: ${uses(transactions)}.`,
+  transactions_to_review: ({ transactions }) => `Transactions to review before you finish: ${uses(transactions)}.`,
   webhook_service_changed: "Someone has just changed this service. Reload the page.",
   sender_format: ({ max }) =>
     `This key can have small letters without accents, figures and dashes: ${number(max)} characters at most.`,

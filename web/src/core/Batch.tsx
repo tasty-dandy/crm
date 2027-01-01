@@ -265,6 +265,8 @@ export function EndBatch({
   const refresh = useRefreshAccess();
   const unsaved = useAnyUnsaved();
   const { data, error, refetch, isFetching } = useSettingsChanges();
+  const [read, setRead] = useState(false);
+  if (!read && data && !isFetching) setRead(true);
   const stop = useAction({
     mutationFn: () => api("DELETE", BATCH),
     onSuccess: () => onEnd(null),
@@ -283,8 +285,9 @@ export function EndBatch({
       </Dialog>
     );
   }
-  // What was known may be older than the last change.
-  if (!data || isFetching) {
+  // What was known may be older than the last change. Once it is read, what someone types
+  // and what the server refuses stay on the screen.
+  if (!data || (isFetching && !read)) {
     return (
       <Dialog title={texts.doneChanging} onClose={onClose}>
         {error && !isFetching ? (

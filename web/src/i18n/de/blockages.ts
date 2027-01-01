@@ -20,7 +20,7 @@ const blockages: Texts["blockages"] = {
   apart: "Fehlerhafte Nachrichten, die keinen Datensatz blockieren",
   apartHelp: "Das CRM weiß nicht, welchen Datensatz sie betreffen, oder keine Transaktion erwartet sie: Die folgenden Nachrichten warten nicht.",
   noIdentifier: "Ohne Kennung",
-  unknownMethod: "Unbekannte Methode",
+  unknownMethod: "Unbekannte Methode oder Version",
   select: (name) => `${name} auswählen`,
   selectAll: "Alle auswählen",
   replaying: "Wird erneut verarbeitet…",

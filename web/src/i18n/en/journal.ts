@@ -56,7 +56,7 @@ const journal: Texts["journal"] = {
   hidden: "changed",
   incoming: "Incoming operational data",
   received: (method) => `Message received: ${method}`,
-  receivedUnknown: "Message received, unknown method",
+  receivedUnknown: "Message received, unknown method or version",
   inError: "In error",
   sender: "Sender",
   anySender: "All senders",

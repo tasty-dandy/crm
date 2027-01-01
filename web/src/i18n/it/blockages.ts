@@ -20,7 +20,7 @@ const blockages: Texts["blockages"] = {
   apart: "Messaggi in errore che non bloccano nessuna scheda",
   apartHelp: "Il CRM non sa quale scheda riguardano, o nessuna transazione li attende: i messaggi successivi non aspettano.",
   noIdentifier: "Senza identificativo",
-  unknownMethod: "Metodo sconosciuto",
+  unknownMethod: "Metodo o versione sconosciuti",
   select: (name) => `Seleziona ${name}`,
   selectAll: "Seleziona tutto",
   replaying: "Rielaborazione in corso…",

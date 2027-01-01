@@ -20,7 +20,7 @@ export default {
   apart: "Messages en erreur qui ne bloquent aucune fiche",
   apartHelp: "Le CRM ne sait pas quelle fiche ils concernent, ou aucune transaction ne les attend : les messages suivants n'attendent pas.",
   noIdentifier: "Sans identifiant",
-  unknownMethod: "Méthode inconnue",
+  unknownMethod: "Méthode ou version inconnue",
   select: (name: string) => `Choisir ${name}`,
   selectAll: "Tout choisir",
   replaying: "Rejeu en cours…",

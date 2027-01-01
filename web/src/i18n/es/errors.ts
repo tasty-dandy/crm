@@ -662,7 +662,7 @@ export const reasons: ReasonTexts = {
   webhook_versions_full: ({ max }) => `Un servicio tiene ${number(max)} versiones como máximo. Elimine primero la más antigua.`,
   webhook_last_version: "Es la única versión de este servicio. Elimine más bien el servicio.",
   webhook_same_contract: "Este contrato es el mismo que el de la versión actual.",
-  transactions_to_review: ({ transactions }) => `Por revisar antes de terminar: ${uses(transactions)}.`,
+  transactions_to_review: ({ transactions }) => `Transacciones por revisar antes de terminar: ${uses(transactions)}.`,
   webhook_service_changed: "Alguien acaba de cambiar este servicio. Recargue la página.",
   sender_format: ({ max }) =>
     `Esta clave puede tener letras minúsculas sin acento, cifras y guiones: ${number(max)} caracteres como máximo.`,

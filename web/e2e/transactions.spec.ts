@@ -471,7 +471,7 @@ test.describe("a module saves what another program sends", () => {
     await page.getByLabel(/^Qu'avez-vous changé/).fill("La v2");
     await button(page, "Enregistrer la version").click();
     await expect(page.getByRole("dialog")).toContainText(
-      /À revoir avant de terminer\s: la transaction «\scommande\.creee · Boutique en ligne v2\s»\./,
+      /Transactions à revoir avant de terminer\s: «\scommande\.creee · Boutique en ligne v2\s»\./,
     );
     await shot(page, "5-not-yet");
     await button(page, "Annuler").click();
@@ -516,7 +516,7 @@ test.describe("a module saves what another program sends", () => {
     await ask("POST", "/environments/batch");
     await page.goto(home);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(two.getByRole("row", { name: /^v2/ })).toBeVisible();
+    await expect(two.getByRole("row", { name: /^Version v2/ })).toBeVisible();
     expect(await over()).toBeLessThanOrEqual(0);
     await shot(page, "9-phone");
     await page.setViewportSize({ width: 1280, height: 900 });
