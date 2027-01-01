@@ -79,7 +79,6 @@ const pages: Texts["pages"] = {
   arrange: {
     leavingLoses: arrange.leavingLoses,
     changedBy: arrange.changedBy,
-    nameHelp: arrange.nameHelp,
     directly: arrange.directly,
     emptySection: arrange.emptySection,
     emptyTab: arrange.emptyTab,

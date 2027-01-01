@@ -67,7 +67,7 @@ test("un administrateur compose la fiche depuis la page de départ", async ({ co
   await saved(page);
   await expect(page).toHaveURL(new RegExp(`/comptes/${quai.id}$`));
   await expect(team).toContainText("Nora Petit");
-  await expect(page.getByText("Principale")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Principale" })).toContainText("Équipe du compte");
   // Its place stays below for what the modules supply.
   await expect(page.getByRole("heading", { name: "Adresses", exact: true })).toBeVisible();
 
@@ -156,9 +156,9 @@ test("tout se déplace au clavier et à la souris", async ({ company, page }) =>
   await lay(claire, [
     {
       ...section("main", "full", [placed("equipe", ["contacts"]), placed("fiche")]),
-      name: "Principale",
+      labels: { fr: "Principale" },
     },
-    { ...section("next", "full", []), name: "Suite" },
+    { ...section("next", "full", []), labels: { fr: "Suite" } },
   ]);
   await page.reload();
   await customize(page);
@@ -317,7 +317,7 @@ test("deux administrateurs ne s'écrasent pas", async ({ company, page }) => {
   await set(page, "Principale");
   await line(page, "Nom").fill("À moi");
   await lay(paul, [
-    { ...section("main", "full", [placed("equipe", ["contacts"])]), name: "De Paul" },
+    { ...section("main", "full", [placed("equipe", ["contacts"])]), labels: { fr: "De Paul" } },
   ]);
   await save(page);
   const dialog = page.getByRole("dialog");

@@ -7,7 +7,7 @@ const building: Texts["building"] = {
   itsWidgets: "Sus widgets",
   create: "Nuevo widget",
   toEdit: "Para crear widgets",
-  intro: "Un widget muestra datos en una ficha. Elija su forma, su objeto y lo que muestra.",
+  intro: "Un widget muestra datos en una ficha o una página. Elija su forma, su objeto y lo que muestra.",
   chooseForm: "Elija una forma.",
   example: {
     label: "Ejemplo de widget",

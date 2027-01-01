@@ -151,9 +151,7 @@ export function stepPart({
         group: "general",
         type: "text",
         code: true,
-        required: !step.saved,
-        readOnly: readOnly || step.saved,
-        ...(!step.saved && { help: texts.keyHelp }),
+        readOnly: true,
       },
       { key: "about", label: texts.about, group: "general", type: "text", readOnly: true },
       ...fields.map(

@@ -238,6 +238,7 @@ export function NewObjectGrid({ module }: { module: OwnModule }) {
       <Grid
         form={toSave}
         subject={lock ? "new object locked" : "new object"}
+        making
         kind={named(module.labels)}
         title={t.modules.newObject}
         lock={lock?.why}

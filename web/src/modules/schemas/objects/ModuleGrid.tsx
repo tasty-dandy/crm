@@ -423,6 +423,7 @@ export function NewModuleGrid({ structure, modules }: Props) {
       <Grid
         form={toSave}
         subject={lock ? "new locked" : "new"}
+        making
         kind={
           production ? t.modules.testEnvironment(tenant.name) : t.modules.oneOf(tenant.name)
         }

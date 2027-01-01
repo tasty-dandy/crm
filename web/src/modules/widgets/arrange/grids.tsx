@@ -165,6 +165,7 @@ export function whenProperty(editor: Editor, key: string, value: string | undefi
 
 export function SectionGrid({ section, found }: { section: Section; found: Found }) {
   const editor = useEditor();
+  const { tenant } = useTenant();
   const { draft, setDraft, errors } = editor;
   const [leaving, setLeaving] = useState<SectionArrangement | null>(null);
   const [tooDeep, setTooDeep] = useState(false);
@@ -185,13 +186,8 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
   };
   const inTabs = section.arrangement === "tabs";
   const properties: Property[] = [
-    {
-      key: "name",
-      label: t.arrange.name,
-      group: "general",
-      type: "text",
-      help: textsOf(editor.data).nameHelp,
-    },
+    // None at all shows nothing.
+    ...nameProperties(tenant, false, t.arrange.nameHelp).map((one) => ({ ...one, required: false })),
     {
       key: "arrangement",
       label: t.arrange.content,
@@ -217,16 +213,17 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
       <Grid
         subject={key}
         kind={t.arrange.section}
-        title={section.name || t.arrange.unnamed}
+        title={nameOf({ type: "section", section }, editor)}
         groups={[
           { key: "general", label: t.objects.general },
+          ...translations(tenant),
           { key: "arrangement", label: t.arrange.arrangement },
           contentGroup(editor, key, inTabs ? t.widgets.tabs : t.arrange.content),
           { key: "position", label: t.arrange.position },
         ]}
         properties={properties}
         values={{
-          name: section.name ?? null,
+          ...nameValues(section.labels ?? {}),
           arrangement: section.arrangement,
           width: section.width,
           within: found.within ?? "",
@@ -234,7 +231,8 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
         errors={placed}
         onChange={(name, value) => {
           setTooDeep(false);
-          if (name === "name") change({ name: String(value ?? "") });
+          const labels = renamed(section.labels ?? {}, name, value);
+          if (labels) change({ labels });
           else if (name === "width") change({ width: value as SectionWidth });
           else if (name === "within") moveInto(editor, key, value);
           else if (inTabs && value !== "tabs") setLeaving(value as SectionArrangement);

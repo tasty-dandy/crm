@@ -472,7 +472,7 @@ function Editing({
                     </Button>
                   )}
                   {service ? (
-                    <Button onClick={() => setQuestion({ type: "delete" })}>
+                    <Button danger onClick={() => setQuestion({ type: "delete" })}>
                       {t.common.delete}
                     </Button>
                   ) : (

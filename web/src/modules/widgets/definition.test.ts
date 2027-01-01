@@ -234,9 +234,14 @@ test("the journal says what the settings are", () => {
   expect(tellLayout(SECTIONS, names)).toBe(
     "Section sans nom [Toute la largeur, Depuis le haut] (Contacts [Petit])",
   );
-  const sections = [{ ...SECTIONS[0]!, name: "Chiffres clés" }];
+  const sections = [{ ...SECTIONS[0]!, labels: { fr: "Chiffres clés" } }];
   expect(tellLayout({ sections, removed: ["owner"] }, names)).toBe(
     "Chiffres clés [Toute la largeur, Depuis le haut] (Contacts [Petit]) ; Retirés : Responsable",
+  );
+  // What was told before the names had a language.
+  const former = [{ ...SECTIONS[0]!, name: "Chiffres" }];
+  expect(tellLayout(former, names)).toBe(
+    "Chiffres [Toute la largeur, Depuis le haut] (Contacts [Petit])",
   );
   const listed = [
     { ...SECTIONS[0]!, content: [{ type: "list" as const, key: "list", object: "m_sales:deal" }] },

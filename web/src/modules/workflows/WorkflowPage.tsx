@@ -38,12 +38,22 @@ import type { Known as Values } from "../guards/definition.ts";
 import { useKnown } from "../guards/queries.ts";
 import type { Returned } from "../guards/roundTrip.ts";
 import type { Choice } from "../records/Picker.tsx";
-import { objectKeyFor } from "../schemas/keys.ts";
-import { Deletion, Grid, LABELS, nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
+import { objectKeyFor, placeKeyFor } from "../schemas/keys.ts";
+import {
+  Deletion,
+  Grid,
+  LABELS,
+  nameValues,
+  newNameProperties,
+  newTranslations,
+  renamed,
+  translations,
+} from "../schemas/objects/Grid.tsx";
 import { Layout } from "../schemas/objects/Layout.tsx";
 import { objectsOf } from "../schemas/objects/model.ts";
+import { READ_ONLY } from "../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
-import { keyOf } from "../schemas/objects/naming.ts";
+import { englishName, keyOf, namesToSend } from "../schemas/objects/naming.ts";
 import { reachOf } from "../schemas/objects/needs.ts";
 import { pathToModule } from "../schemas/objects/place.ts";
 import type { Arrival } from "../schemas/objects/scope.ts";
@@ -180,7 +190,6 @@ interface Kept {
   draft: WorkflowDraft;
   version: number;
   object: string;
-  key: string | null;
   subject: Subject;
   target: GuardPlace;
 }
@@ -208,6 +217,10 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
     values: { ...values, [target.field]: { ...fill, cases } },
   });
 }
+
+/** Where the server has the first step, and its names. */
+const FIRST = "definition.steps[0].";
+const FIRST_LABELS = `${FIRST}labels.`;
 
 /** Nothing but a first step, that is named with the workflow. */
 const EMPTY: WorkflowDraft = {
@@ -260,8 +273,6 @@ function Editing({
       (possible.find(({ block }) => block === module.key) ?? possible[0])?.object ??
       "",
   );
-  /** `null` as long as nobody typed one: it comes from the name in English, if there is one. */
-  const [typedKey, setTypedKey] = useState(resumed?.key ?? null);
   const [subject, setSubject] = useState<Subject>(
     resumed?.subject ??
       (workflow ? { type: "step", step: first.steps[0]!.id } : { type: "workflow" }),
@@ -270,10 +281,10 @@ function Editing({
   const [example, setExample] = useState<Choice | null>(null);
   const [question, setQuestion] = useState<"conflict" | "delete" | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const changed = !same(draft, first) || typedKey !== null;
+  const changed = !same(draft, first);
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(changed, toSave);
-  const key = workflow?.key ?? typedKey ?? keyOf(draft.labels, [], objectKeyFor);
+  const key = workflow?.key ?? keyOf(draft.labels, [], objectKeyFor);
   const name = named(draft.labels) || texts.create;
   usePageTitle(name);
 
@@ -303,12 +314,15 @@ function Editing({
 
   const save = useWorkflowChange<void, Workflow>(
     (api) => {
-      const { labels } = draft;
-      const definition = definitionOf(draft);
       if (workflow) {
-        const update: WorkflowUpdate = { version, labels, definition };
+        const { labels } = draft;
+        const update: WorkflowUpdate = { version, labels, definition: definitionOf(draft) };
         return api("PUT", addressOf(workflow), update);
       }
+      const labels = namesToSend(tenant, draft.labels, LABELS);
+      const step = draft.steps[0]!;
+      const named = { labels: namesToSend(tenant, step.labels, FIRST_LABELS) };
+      const definition = definitionOf(changedStep(draft, step.id, named));
       const input: WorkflowInput = { key, labels, object, definition };
       return api("POST", `${WORKFLOWS}/${module.key}`, input);
     },
@@ -362,7 +376,7 @@ function Editing({
   query.set(RESUMED, "1");
   const back = addressWith(workflow ? workflowPath(workflow.id) : `${WORKFLOWS_PATH}/nouveau`, query);
   const toGuard = (to: string, target: GuardPlace) => {
-    const stash: Kept = { first, draft, version, object, key: typedKey, subject, target };
+    const stash: Kept = { first, draft, version, object, subject, target };
     keep(tenant.id, stashOf(workflow?.id ?? null), stash);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", addressWith(location.pathname, query));
@@ -700,18 +714,16 @@ function Editing({
   function workflowGrid() {
     const [own] = languagesOf(tenant);
     const firstStep = draft.steps[0]!;
-    const FIRST = "definition.steps[0].";
     const properties: Property[] = [
-      ...textProperties(tenant, readOnly, LABELS, t.common.name),
+      ...(workflow
+        ? textProperties(tenant, readOnly, LABELS, t.common.name)
+        : newNameProperties(tenant, readOnly)),
       {
+        ...READ_ONLY,
         key: "key",
         label: t.objects.key,
-        group: "general",
-        type: "text",
         code: true,
-        required: !workflow,
-        readOnly: readOnly || workflow !== null,
-        ...(!workflow && { help: texts.keyHelp }),
+        ...(!workflow && { help: t.objects.keyHelp }),
       },
       {
         key: "object",
@@ -730,22 +742,15 @@ function Editing({
         ? []
         : ([
             {
-              key: `${FIRST}labels.${own}`,
+              key: FIRST_LABELS + own,
               label: texts.firstStep,
               group: "general",
               type: "text",
               required: true,
               readOnly,
             },
-            {
-              key: `${FIRST}key`,
-              label: texts.firstStepKey,
-              group: "general",
-              type: "text",
-              code: true,
-              required: true,
-              readOnly,
-            },
+            ...englishName(tenant, readOnly, FIRST_LABELS, texts.firstStepEnglish),
+            { ...READ_ONLY, key: `${FIRST}key`, label: texts.firstStepKey, code: true },
           ] satisfies Property[])),
       {
         key: "multiple",
@@ -776,26 +781,27 @@ function Editing({
       <Grid
         {...common}
         subject="workflow"
+        making={!workflow}
         kind={texts.kind(named(module.labels))}
         title={name}
-        groups={[{ key: "general", label: t.objects.general }, ...translations(tenant)]}
+        groups={[{ key: "general", label: t.objects.general }, ...(workflow ? translations : newTranslations)(tenant)]}
         properties={properties}
         values={{
           ...nameValues(draft.labels),
           key: key || null,
           object: object || null,
           multiple: draft.multiple,
-          ...nameValues(firstStep.labels, `${FIRST}labels.`),
+          ...nameValues(firstStep.labels, FIRST_LABELS),
           [`${FIRST}key`]: firstStep.key || null,
         }}
         errors={placed}
         onChange={(property: string, value: Value) => {
           const labels = renamed(draft.labels, property, value);
           if (labels) return change({ ...draft, labels });
-          const ofStep = renamed(firstStep.labels, property, value, `${FIRST}labels.`);
-          if (ofStep) return change(changedStep(draft, firstStep.id, { labels: ofStep }));
-          if (property === `${FIRST}key`) {
-            return change(changedStep(draft, firstStep.id, { key: String(value ?? "") }));
+          const ofStep = renamed(firstStep.labels, property, value, FIRST_LABELS);
+          if (ofStep) {
+            const its = { labels: ofStep, key: keyOf(ofStep, [], objectKeyFor) };
+            return change(changedStep(draft, firstStep.id, its));
           }
           if (property === "multiple") return change({ ...draft, multiple: value === true });
           if (property === "object") {
@@ -803,15 +809,11 @@ function Editing({
             // The events and the guards are about the other one.
             return change({ ...draft, starts: [newStart([])] });
           }
-          if (property === "key") {
-            setTypedKey(String(value ?? ""));
-            change(draft);
-          }
         }}
         footer={footer(
           others,
           workflow ? (
-            <Button onClick={() => setQuestion("delete")}>{texts.delete}</Button>
+            <Button danger onClick={() => setQuestion("delete")}>{texts.delete}</Button>
           ) : (
             <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),
@@ -1067,21 +1069,16 @@ function NewStep({
   const { tenant } = useTenant();
   const [own] = languagesOf(tenant);
   const [labels, setLabels] = useState<Labels>({});
-  const [typedKey, setTypedKey] = useState<string | null>(null);
   const [after, setAfter] = useState(draft.steps.at(-1)!.id);
   const [button, setButton] = useState<Labels>({});
   const [asked, setAsked] = useState(false);
   const taken = draft.steps.map((step) => step.key);
-  const key = typedKey ?? keyOf(labels, taken, objectKeyFor);
+  const key = keyOf(labels, taken, placeKeyFor);
   const BUTTON = "button.";
   // The server says the same, but only when all of it is saved.
   const problems: Record<string, string> = {
     ...(!labels[own]?.trim() && { [LABELS + own]: t.reasons.required }),
-    ...(!key
-      ? { key: t.reasons.required }
-      : !/^[a-z][a-z0-9_]*$/.test(key)
-        ? { key: t.reasons.key_format }
-        : taken.includes(key) && { key: t.reasons.step_key_taken({ key }) }),
+    ...(!key && { [`${LABELS}en`]: t.reasons.required }),
     ...(!button[own]?.trim() && { [BUTTON + own]: t.reasons.required }),
   };
   const line = { group: "general", required: true } as const;
@@ -1092,7 +1089,8 @@ function NewStep({
       groups={[{ key: "general", label: t.objects.general }]}
       properties={[
         { ...line, key: LABELS + own, label: t.common.name, type: "text" },
-        { ...line, key: "key", label: t.objects.key, type: "text", code: true, help: texts.keyHelp },
+        ...englishName(tenant, false, LABELS),
+        { ...READ_ONLY, key: "key", label: t.objects.key, code: true, help: t.objects.keyHelp },
         {
           ...line,
           key: "after",
@@ -1110,7 +1108,6 @@ function NewStep({
       }}
       errors={asked ? problems : {}}
       onChange={(property, value) => {
-        if (property === "key") return setTypedKey(String(value ?? ""));
         if (property === "after") return setAfter(value === null ? after : Number(value));
         setLabels(renamed(labels, property, value) ?? labels);
         setButton(renamed(button, property, value, BUTTON) ?? button);
@@ -1118,7 +1115,8 @@ function NewStep({
       onSubmit={() => {
         setAsked(true);
         if (Object.keys(problems).length > 0) return;
-        const step = { ...newStep(draft.steps), key, labels };
+        const names = namesToSend(tenant, labels, LABELS);
+        const step = { ...newStep(draft.steps), key, labels: names };
         onAdd(withStep(draft, step, after, button), step.id);
       }}
       footer={

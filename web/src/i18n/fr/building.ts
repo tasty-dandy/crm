@@ -7,7 +7,7 @@ export default {
   create: "Nouveau widget",
   toEdit: "Pour construire des widgets",
   intro:
-    "Un widget montre des données sur une fiche. Choisissez sa forme, son objet, puis ce qu'il montre.",
+    "Un widget montre des données sur une fiche ou une page. Choisissez sa forme, son objet, puis ce qu'il montre.",
   chooseForm: "Choisissez une forme.",
   /** What a form looks like, before anything is chosen for it. */
   example: {

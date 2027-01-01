@@ -34,6 +34,8 @@ pub struct Page {
 #[ts(export)]
 struct SectionView {
     key: String,
+    /// Shown above, if it has one.
+    labels: Option<Labels>,
     width: Width,
     arrangement: Arrangement,
     content: Vec<ItemView>,
@@ -132,7 +134,7 @@ pub async fn of(
     if !left_out.is_empty() {
         sections.push(Section {
             key: "left-out".to_owned(),
-            name: None,
+            labels: None,
             width: Width::Full,
             arrangement: Arrangement::Top,
             content: left_out,
@@ -320,6 +322,7 @@ impl Shown<'_> {
         let empty = content.is_empty() && tabs.is_empty();
         (!empty).then_some(SectionView {
             key: section.key,
+            labels: section.labels,
             width: section.width,
             arrangement: section.arrangement,
             content,

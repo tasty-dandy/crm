@@ -193,3 +193,38 @@ test("from several values to a single one, and back", async ({ page, company }) 
   await expect(page.locator("dt", { hasText: "Marques" })).toBeVisible();
   await expect(page.locator("dd", { hasText: "Quai" })).toBeVisible();
 });
+
+test("several fields are made one after the other, and all that is missing is told at once", async ({
+  page,
+  company,
+}) => {
+  const admin = await company.admin();
+  await admin.open(page, "objets/account/tables/accounts.accounts/nouveau-champ");
+  const grid = page.locator(".pg");
+  const name = grid.getByLabel("Nom", { exact: true });
+  const english = grid.getByLabel("Nom en anglais", { exact: true });
+  // Ready to type.
+  await expect(name).toBeFocused();
+  await grid.getByRole("button", { name: "Créer le champ", exact: true }).click();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(english).toHaveAttribute("aria-invalid", "true");
+
+  const another = grid.getByRole("button", { name: "Créer et ajouter un autre" });
+  await name.fill("Étage");
+  await english.fill("Floor");
+  await expect(name).not.toHaveAttribute("aria-invalid", "true");
+  await another.click();
+  await expect(grid.getByText("Le champ « Étage » est créé.")).toBeVisible();
+  await expect(name).toHaveValue("");
+  await expect(name).toBeFocused();
+  await page.keyboard.type("Digicode");
+  await english.fill("Door code");
+  await another.click();
+  await expect(grid.getByText("Le champ « Digicode » est créé.")).toBeVisible();
+  // Nothing is left to save.
+  await grid.getByRole("button", { name: "Annuler" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const diagram = page.getByRole("region", { name: "Diagramme de l'objet Compte" });
+  await expect(diagram.getByText("Étage")).toBeVisible();
+  await expect(diagram.getByText("Digicode")).toBeVisible();
+});

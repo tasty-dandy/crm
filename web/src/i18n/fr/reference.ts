@@ -16,7 +16,6 @@ export default {
   elsewhere: "Une donnée de référence s'ajoute et se change dans un environnement de test, puis s'applique en production avec son module.",
 
   /** In the list of the records. */
-  stays: "les fiches créées ou modifiées ici ne partent pas en production.",
   origin: "Origine",
   module: "Module",
   changedInTest: "Modifiée en test",

@@ -319,6 +319,21 @@ ul.steps {
   border-color: var(--blue-dark);
   background: var(--blue-dark);
 }
+.button.secondary.danger {
+  border-color: #b3261e;
+  color: #b3261e;
+}
+.button.secondary.danger:hover {
+  background: #fdecea;
+}
+.button.primary.danger {
+  border-color: #b3261e;
+  background: #b3261e;
+}
+.button.primary.danger:hover {
+  border-color: #8c1d18;
+  background: #8c1d18;
+}
 .button.locked,
 .button.locked:hover {
   border-color: #c3cadb;
