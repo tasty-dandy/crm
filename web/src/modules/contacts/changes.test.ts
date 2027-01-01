@@ -42,7 +42,7 @@ test("a link and an e-mail are told with their properties", () => {
     multiple: false,
     required: false,
     list: null,
-    nested_schema_id: null, target: null, format: null, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
+    nested_schema_id: null, target: null, format: null, personal: null, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
     position: 0,
     archived_at: null,
   });

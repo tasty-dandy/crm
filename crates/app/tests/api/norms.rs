@@ -566,7 +566,7 @@ async fn a_norm_goes_to_production(pool: PgPool) {
     let fields = "settings/schemas.fields.json";
     let mut rows: Value = serde_json::from_str(files[fields].as_str().unwrap()).unwrap();
     for row in rows.as_array_mut().unwrap() {
-        for column in ["norm", "minimum", "maximum", "format"] {
+        for column in ["norm", "minimum", "maximum", "format", "personal"] {
             row.as_object_mut().unwrap().remove(column).unwrap();
         }
     }

@@ -53,6 +53,7 @@ use std::sync::Arc;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Told};
+use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
 use crm_kernel::screens::Supplied;
 use crm_kernel::services::Caller;
@@ -237,6 +238,13 @@ impl Module for Workflows {
             }
             let theirs = automations::call_next(db, caller, ctx).await?;
             Ok(sooner(ours, theirs))
+        })
+    }
+
+    fn forget<'a>(&'a self, tx: &'a mut TenantTx, person: &'a Person) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async {
+            calling::forget(tx, person).await?;
+            automations::forget(tx, person).await
         })
     }
 

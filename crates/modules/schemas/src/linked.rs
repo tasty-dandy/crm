@@ -135,6 +135,7 @@ impl Linked {
                 key: OWNER,
                 names: object.one,
             }),
+            people: object.people,
         };
         let field = text(&self.key);
         OwnTable {
@@ -221,6 +222,12 @@ pub async fn all(tx: &mut TenantTx, known: &'static [Table]) -> Result<Vec<&'sta
 /// The tables linked to this object by the modules of the tenant.
 pub async fn linked_to(tx: &mut TenantTx, object: &Table) -> Result<Vec<&'static Table>> {
     let linked = tell(&find_all(tx).await?, &[object], Language::En).into_iter();
+    Ok(linked.map(|own| &own.table).collect())
+}
+
+/// The same with what is archived.
+pub async fn ever_linked_to(tx: &mut TenantTx, object: &Table) -> Result<Vec<&'static Table>> {
+    let linked = tell(&find_every(tx).await?, &[object], Language::En).into_iter();
     Ok(linked.map(|own| &own.table).collect())
 }
 

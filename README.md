@@ -465,6 +465,22 @@ On donne à l'agent l'adresse `{CRM_PUBLIC_URL}/api/v1/mcp`, la même pour toute
 
 Les comptes d'un contact ne sont montrés qu'aux personnes qui ont aussi le droit de voir les comptes.
 
+#### Anonymiser une personne
+
+| Appel | Effet |
+|---|---|
+| `GET /api/contacts/{id}/anonymise` | Ce que ça viderait ailleurs, sans rien faire : `messages` (combien de messages reçus parlent d'elle) et `shared` (ceux qui parlent aussi d'un autre contact) |
+| `POST /api/contacts/{id}/anonymise` | Anonymiser, pour toujours. Réservé aux administrateurs. Relancé, ne change rien |
+
+On n'efface pas une personne : sa fiche reste, archivée, avec ses comptes, mais plus rien ne dit qui c'était. Tout se fait d'un coup ou pas du tout.
+
+- **Ce qui est vidé** : le nom, les e-mails, les téléphones, les fonctions et les propriétés marquées « Donnée personnelle », dans la fiche et dans tout son historique. Une nouvelle propriété d'un contact est personnelle au départ (`personal` dans son schéma).
+- **Les évènements** gardent leur date et leur fiche, sans les valeurs qui parlent d'elle.
+- **Les messages reçus** sont trouvés par ce qu'ils ont créé ou modifié, et par ses e-mails et téléphones, même anciens. Jamais par son nom seul : d'autres portent le même. Dans ceux-là, partent les champs marqués RGPD, ceux que le contrat ne décrit pas, et toute valeur qui cite son e-mail, son téléphone, son nom ou son prénom. Ces messages ne sont plus traités ensuite.
+- **L'historique ne se modifie pas**, sauf par les fonctions `kernel.empty_past` et `kernel.empty_event`, faites pour cela et qui ne savent que vider.
+- **Les sauvegardes** contiennent encore la personne. La base système garde donc quelles fiches ont été anonymisées (`system.anonymised`, sans aucun nom), et l'anonymisation est refaite dès qu'une sauvegarde est remise.
+- **Un module qui garde quelque chose d'une personne** le vide dans `Module::forget`. Celui qui a la fiche refait l'anonymisation dans `Module::anonymise_again`.
+
 ### Propriétés personnalisées
 
 Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Modules ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les listes créées par l'entreprise sont à gauche, avec leur module, même celles qu'aucun champ n'utilise. Les champs du CRM se consultent seulement. Dans la base de cette entreprise seulement, chaque propriété à une seule valeur devient une vraie colonne. Celle qui peut en avoir plusieurs, et chaque groupe de champs, a une vraie sous-table :
@@ -1310,7 +1326,7 @@ Il faut l'adresse du second emplacement, sa clé, et la même `CRM_SECRET_KEY` q
    docker compose up -d
    ```
 
-Chacun se reconnecte comme avant et retrouve les données de la dernière nuit. Les copies d'environnement sont perdues, mais leurs versions restent.
+Chacun se reconnecte comme avant et retrouve les données de la dernière nuit. Les copies d'environnement sont perdues, mais leurs versions restent. **Une personne anonymisée depuis cette nuit-là est à anonymiser de nouveau** : la base système vient de la même nuit et ne le sait pas.
 
 ## Tests
 

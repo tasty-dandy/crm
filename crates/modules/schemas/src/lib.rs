@@ -31,6 +31,7 @@ mod norms;
 mod objects;
 mod own;
 mod own_routes;
+mod people;
 mod reach;
 mod reason;
 mod reference;
@@ -47,6 +48,7 @@ mod wholes_routes;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::people::Person;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -59,7 +61,9 @@ pub use business::{
     event_with_fields, events_in, key_of, listening_to, send, send_as,
 };
 pub use definition::{Definition, MAX_TEXT};
-pub use linked::{OWNER as LINKED_OWNER, OwnTable, all as linked_tables, linked_to};
+pub use linked::{
+    OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to, linked_to,
+};
 pub use links::names as record_names;
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
@@ -208,6 +212,10 @@ impl Module for Schemas {
                 version: 19,
                 sql: include_str!("../migrations/0019_formats.sql"),
             },
+            Migration {
+                version: 20,
+                sql: include_str!("../migrations/0020_personal.sql"),
+            },
         ]
     }
 
@@ -248,7 +256,7 @@ impl Module for Schemas {
     }
 
     fn upgrade_settings(&self, state: &mut SettingsState) {
-        structure::upgrade(state);
+        structure::upgrade(self.tables, state);
         // They were settings, for a short while.
         state.remove(layouts::LAYOUTS);
     }
@@ -331,6 +339,10 @@ impl Module for Schemas {
         tx: &'a mut TenantTx,
     ) -> BoxFuture<'a, Result<Vec<&'static ObjectType>>> {
         Box::pin(own::former(tx))
+    }
+
+    fn forget<'a>(&'a self, tx: &'a mut TenantTx, person: &'a Person) -> BoxFuture<'a, Result<()>> {
+        Box::pin(people::empty_events(tx, person))
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
