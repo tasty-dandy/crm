@@ -128,6 +128,8 @@ async fn a_script_reads_a_record_by_its_id(pool: PgPool) {
     let own = json!({ "name": "Ventes", "permissions": ["accounts.read"],
                       "scopes": { "accounts.read": "own" } });
     let own = recette.ok("POST", "/roles", own).await;
+    let eve = join_as(&recette, "eve", &blind["id"]).await;
+    let hugo = join_as(&recette, "hugo", &own["id"]).await;
     close(&recette).await;
     let parent = crate::workflow_actions::account(&recette, "Groupe ACME", Some("D-1")).await;
     let acme = json!({ "name": "ACME", "status": "customer", "parent_id": parent,
@@ -173,9 +175,7 @@ async fn a_script_reads_a_record_by_its_id(pool: PgPool) {
     nothing(&recette, items, item["id"].clone()).await;
 
     // Of someone who does not see it, or only sees their own.
-    let eve = join_as(&recette, "eve", &blind["id"]).await;
     nothing(&eve, all, acme["id"].clone()).await;
-    let hugo = join_as(&recette, "hugo", &own["id"]).await;
     nothing(&hugo, all, acme["id"].clone()).await;
 
     // Neither its version nor anything that the CRM does not tell is there.
@@ -187,11 +187,12 @@ async fn a_script_reads_a_record_by_its_id(pool: PgPool) {
     nothing(&recette, all, acme["id"].clone()).await;
 
     // Too many of them: the script is stopped. The same one is only read once.
-    let each =
-        |key: &str| format!(r#"[ {{ "$source": range(0, 60), "a": record("account", {key}) }} ]"#);
-    let found = given(&recette, &each("string($)"), &Value::Null).await;
+    let each = |key: &str| format!(r#"[ {{ "$source": $, "a": record("account", {key}) }} ]"#);
+    let many: Vec<_> = (0..60).map(|_| Uuid::now_v7()).collect();
+    let found = given(&recette, &each("$"), &json!(many)).await;
     assert_eq!(found, json!({ "too_many": crm_scripts::MAX_RECORDS }));
-    let same = given(&recette, &each("\"x\""), &Value::Null).await;
+    let one = format!("{:?}", many[0].to_string());
+    let same = given(&recette, &each(&one), &json!(many)).await;
     assert_eq!(same.as_array().unwrap().len(), 60);
 }
 
