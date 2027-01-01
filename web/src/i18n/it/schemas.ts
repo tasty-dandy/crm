@@ -39,6 +39,9 @@ const schemas: Texts["schemas"] = {
     "Esempio: delle sedi, con una città e una superficie. Sceglierà i campi subito dopo.",
   repeatable: "Ripetibile in una scheda",
   several: "Più valori possibili",
+  personal: "Dato personale",
+  personalHelp:
+    "Viene svuotato quando la persona viene anonimizzata. Sempre personali: il cognome, il nome, le e-mail e i telefoni. Una nuova proprietà di un contatto lo è all'inizio: può scegliere No.",
 
   addTo: (name) => `Aggiungi: ${name}`,
   addRow: "Aggiungi una riga",

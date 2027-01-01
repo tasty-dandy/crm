@@ -54,6 +54,7 @@ mod norms;
 mod objects;
 mod oidc;
 mod pages;
+mod people;
 mod presets;
 mod primary_address;
 mod reference;

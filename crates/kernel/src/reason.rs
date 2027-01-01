@@ -265,6 +265,8 @@ pub enum Reason {
     RecordsLocked,
     /// A version of the settings is being applied: the records wait a moment.
     RecordsPaused,
+    /// This person was anonymised: nothing of their record changes any more.
+    Anonymised,
     /// The settings are not being changed in this copy.
     NoOpenBatch,
     /// This copy does not have the last version: changing its settings would

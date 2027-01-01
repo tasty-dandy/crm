@@ -15,7 +15,7 @@ use crate::model::{
     NewContact,
 };
 use crate::reach::{EMAILS, PHONES, Reach};
-use crate::{ARCHIVE, LINKS, READ, WRITE, store};
+use crate::{ARCHIVE, LINKS, READ, WRITE, anonymising, store};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -26,6 +26,10 @@ pub fn routes() -> Router<Db> {
         .route("/{id}/archive", post(archive))
         .route("/{id}/restore", post(restore))
         .route("/{id}/history", get(history))
+        .route(
+            "/{id}/anonymise",
+            get(anonymising::preview).post(anonymising::anonymise),
+        )
         .nest("/{id}/emails", EMAILS.routes())
         .nest("/{id}/phones", PHONES.routes())
         .route("/{id}/accounts", post(link))
@@ -163,7 +167,10 @@ async fn detail(
     }
     let contact = store::get_extended(&mut tx, id).await?;
     let mut accounts = visible_accounts(&mut tx, &ctx, &[id]).await?;
+    let actions = anonymising::actions(&ctx, contact.contact.anonymised_at.is_some());
     Ok(Json(Detail {
+        anonymised: anonymising::done(&mut tx, id).await?,
+        actions,
         contact,
         emails: EMAILS.of_one(&mut tx, id).await?,
         phones: PHONES.of_one(&mut tx, id).await?,

@@ -19,6 +19,10 @@ type?: FieldType | null,
  */
 format?: FieldFormat | null, 
 /**
+ * As it is by default.
+ */
+personal?: boolean | null, 
+/**
  * With a type: as for a new field.
  */
 list?: string | null, new_list?: ValueListInput | null, target?: string | null, 

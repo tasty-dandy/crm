@@ -9,7 +9,7 @@
 //! they were: [`changes`] is the only way to it, for a property that someone
 //! changes as for a version of the settings.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write;
 
 use crm_kernel::{Correction, Held, Kept, Removal, SettingsState, quoted};
@@ -18,6 +18,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::business::is_event;
 use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::reference::REFERENCE;
@@ -839,10 +840,30 @@ fn values_gone(
     removals
 }
 
+/// Ids of the schemas whose fields may tell who someone is: see [`Field::personal`].
+fn about_people(tables: &'static [Table], state: &SettingsState) -> HashSet<String> {
+    let objects = own::objects(tables, state);
+    let linked = linked::told(state, &objects).into_iter();
+    let tables = tables.iter().chain(linked.map(|own| &own.table));
+    let people: HashSet<&str> = tables
+        .filter(|table| table.people)
+        .map(|table| table.target)
+        .collect();
+    let schemas = wholes::rows(state, SCHEMAS).iter();
+    schemas
+        .filter(|schema| {
+            let target = schema["target"].as_str();
+            target.is_some_and(|target| people.contains(target)) || is_event(target)
+        })
+        .filter_map(|schema| Some(schema["id"].as_str()?.to_owned()))
+        .collect()
+}
+
 /// Gives the settings of a former version the form that the migrations 0005,
-/// 0008, 0011, 0013, 0014, 0015 and 0016 gave to the tables.
-pub fn upgrade(state: &mut SettingsState) {
+/// 0008, 0011, 0013, 0014, 0015, 0016, 0019 and 0020 gave to the tables.
+pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
     wholes::upgrade(state);
+    let about_people = about_people(tables, state);
     for row in state.get_mut(FIELDS).into_iter().flatten() {
         let Some(field) = row.as_object_mut() else {
             continue;
@@ -868,6 +889,12 @@ pub fn upgrade(state: &mut SettingsState) {
             false => Value::Null,
         };
         field.entry("format").or_insert(usual);
+        let schema = field["schema_id"].as_str();
+        let personal = match schema.is_some_and(|schema| about_people.contains(schema)) {
+            true => Value::Bool(true),
+            false => Value::Null,
+        };
+        field.entry("personal").or_insert(personal);
     }
     for row in state.get_mut(REFERENCE).into_iter().flatten() {
         if let Some(reference) = row.as_object_mut() {

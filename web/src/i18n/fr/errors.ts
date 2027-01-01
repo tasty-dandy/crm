@@ -245,6 +245,7 @@ export const reasons: ReasonTexts = {
   repository_key_needed: "L'adresse a changé : entrez la clé d'accès de ce dépôt.",
   settings_locked: "Les réglages sont verrouillés ici. Ils se modifient dans une copie.",
   only_in_copy: "Cela se change dans un environnement de test, puis s'applique en production.",
+  anonymised: "Cette personne est anonymisée : sa fiche ne se modifie plus.",
   records_locked: "Les réglages de cette copie sont en cours de modification. Les fiches attendent.",
   records_paused: "Un changement de réglages est en cours. La saisie revient dans un instant : ce que vous avez tapé reste ici.",
   no_open_batch: "Les réglages de cette copie ne sont plus en cours de modification.",

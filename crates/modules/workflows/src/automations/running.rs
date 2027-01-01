@@ -17,6 +17,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use crm_guards::Catalogue;
 use crm_kernel::culture::Labels;
 use crm_kernel::events::{self, Due, EventType};
+use crm_kernel::people::Person;
 use crm_kernel::{Error, Result, TenantTx};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -737,6 +738,29 @@ pub async fn stop(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     }
     let run = Run::find(tx, id).await?;
     cut(tx, &run, None).await
+}
+
+/// Someone is anonymised: what is in progress on their record stops, and so does all that is
+/// about to send one of their e-mails or phones somewhere.
+pub async fn forget(tx: &mut TenantTx, person: &Person) -> Result<()> {
+    let runs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT r.id FROM workflows.runs r
+         WHERE r.ended_at IS NULL AND ((r.object = $1 AND r.record_id = $2) OR EXISTS (
+             SELECT FROM workflows.pending p WHERE p.run_id = r.id AND kernel.speaks_of(
+                 jsonb_build_array(p.context, p.values, p.answer), $3, $4)))
+         ORDER BY r.id FOR UPDATE",
+    )
+    .bind(person.object)
+    .bind(person.id)
+    .bind(&person.emails)
+    .bind(&person.phones)
+    .fetch_all(tx.conn())
+    .await?;
+    for run in runs {
+        let run = Run::find(tx, run).await?;
+        cut(tx, &run, None).await?;
+    }
+    Ok(())
 }
 
 /// Something went wrong in the program, not in what the box asks: it is tried again later,

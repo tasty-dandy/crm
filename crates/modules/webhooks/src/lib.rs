@@ -24,6 +24,7 @@ mod gate;
 mod identifiers;
 mod keys;
 mod objects;
+mod people;
 mod proof;
 mod reason;
 mod receiving;
@@ -32,6 +33,7 @@ mod store;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, Checked, Former, ObjectType};
+use crm_kernel::people::Person;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx};
 use uuid::Uuid;
@@ -112,6 +114,10 @@ impl Module for Webhooks {
         message: &'a Former,
     ) -> BoxFuture<'a, Result<Option<Checked>>> {
         Box::pin(receiving::check_again(db, ctx, message))
+    }
+
+    fn forget<'a>(&'a self, tx: &'a mut TenantTx, person: &'a Person) -> BoxFuture<'a, Result<()>> {
+        Box::pin(people::forget(tx, person))
     }
 
     fn public_routes(&self) -> Option<Router<Db>> {

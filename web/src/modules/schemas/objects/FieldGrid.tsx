@@ -127,6 +127,8 @@ export function NativeFieldGrid({
 interface Draft extends Rules, KindDraft {
   labels: Labels;
   required: boolean;
+  /** `null`: nobody can be recognised by it. */
+  personal: boolean | null;
   /** What does not fill it in is known: see `Unfilled`. */
   confirmed?: boolean;
   /** What comes before it. */
@@ -169,6 +171,7 @@ export function AddedFieldGrid({
   const saved: Draft = {
     labels: field.labels,
     required: field.required,
+    personal: field.personal,
     ...kindOf(field),
     after: placeAmong(siblings, field.id),
     ...rulesOf(field),
@@ -220,7 +223,7 @@ export function AddedFieldGrid({
   const url = `/schemas/${field.schema_id}/fields/${field.id}`;
   const save = useSchemaChange(
     async (entered: Draft) => {
-      const { labels, required, multiple, after, ...rules } = entered;
+      const { labels, required, personal, multiple, after, ...rules } = entered;
       const turned =
         entered.type !== saved.type ||
         entered.list !== saved.list ||
@@ -229,6 +232,7 @@ export function AddedFieldGrid({
         labels,
         format: entered.format,
         required,
+        personal,
         confirmed: entered.confirmed ?? false,
         multiple,
         guard: entered.guard,
@@ -241,6 +245,7 @@ export function AddedFieldGrid({
         turned ||
         labels !== saved.labels ||
         required !== saved.required ||
+        personal !== saved.personal ||
         multiple !== saved.multiple ||
         entered.format !== saved.format ||
         rules.guard !== saved.guard ||
@@ -374,6 +379,19 @@ export function AddedFieldGrid({
             help: field.type === "object" ? t.schemas.repeatable : t.schemas.several,
           } as const,
         ]),
+    ...(field.personal === null
+      ? []
+      : [
+          {
+            key: "personal",
+            label: t.schemas.personal,
+            group: "entry",
+            type: "boolean",
+            required: true,
+            readOnly: frozen,
+            help: t.schemas.personalHelp,
+          } as const,
+        ]),
     ...(draft.format === "mermaid"
       ? []
       : ruleProperties({
@@ -436,6 +454,7 @@ export function AddedFieldGrid({
     if (labels) change({ labels });
     else if (rules) change(rules);
     else if (key === "required") change({ required: value === true });
+    else if (key === "personal") change({ personal: value === true });
     else if (key === "after") change({ after: String(value) });
     else if (key === "type") {
       // What is asked of a text means nothing for a date. Back to its own, it is as it was.
@@ -475,6 +494,7 @@ export function AddedFieldGrid({
           home: group ? named(group.labels) : ownName(table.names),
           after: draft.after,
           required: draft.required,
+          personal: draft.personal,
           ...ruleValues(draft),
           ...tried.values,
           ...(list && draft.type === "list" && { list: named(list.labels) }),

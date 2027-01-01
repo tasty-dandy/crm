@@ -39,7 +39,7 @@ use crate::db::SystemTx;
 use crate::http::{Json, Path};
 use crate::view_reads::{self, ReadView};
 use crate::{
-    Context, Db, Error, Permission, Reason, Result, TenantTx, events, receivers, services,
+    Context, Db, Error, Permission, Reason, Result, TenantTx, events, people, receivers, services,
 };
 
 /// How long a screen waits for the end before showing that it goes on.
@@ -1145,7 +1145,8 @@ impl Running {
 }
 
 /// The settings of a database just filled with a backup are held as those of the former one:
-/// they only change by versions while there are copies. Returns the settings of both.
+/// they only change by versions while there are copies. Whoever was anonymised since is again,
+/// before anyone enters. Returns the settings of both.
 async fn settle(
     db: &Db,
     ctx: &Context,
@@ -1162,6 +1163,9 @@ async fn settle(
         .execute(company.conn())
         .await?;
     let after = db.settings().read(&mut company).await?;
+    company.commit().await?;
+    let (mut company, _) = db.start(pool, ctx).await?;
+    people::redo(db, &mut company).await?;
     company.commit().await?;
     Ok((before, after))
 }

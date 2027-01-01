@@ -19,7 +19,7 @@ use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, Reason, TABLE, objects};
 
 /// Columns of a [`Contact`]. Never `*`: tenants add columns to the table.
 const COLUMNS: &str = "id, first_name, last_name, assigned_user_id, version, created_at,
-    updated_at, archived_at";
+    updated_at, archived_at, anonymised_at";
 
 /// Type of the other object given with some events.
 const ACCOUNT: &str = "account";
@@ -364,6 +364,8 @@ pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<De
         emails: EMAILS.at(tx, id, at).await?,
         phones: PHONES.at(tx, id, at).await?,
         accounts,
+        anonymised: None,
+        actions: Vec::new(),
     })
 }
 
