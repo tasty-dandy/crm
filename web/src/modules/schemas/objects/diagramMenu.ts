@@ -126,6 +126,7 @@ export function useDiagramMenu() {
       ...(key === main.key && {
         add_linked_table: () => open({ kind: "newTable" }),
         add_specialization: () => open({ kind: "newSpecialization" }),
+        add_reference: () => open({ kind: "newReference" }),
       }),
       add_duplicate_rule: () => open({ kind: "newRule", table: key }),
       add_values: () => open({ kind: "newValue", table: key, parent: null }),

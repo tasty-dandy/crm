@@ -61,6 +61,7 @@ async fn an_object_has_the_menu_of_the_screen(pool: PgPool) {
         "add_linked_table",
         "add_specialization",
         "add_duplicate_rule: only_on_screen",
+        "add_reference",
         "delete",
     ];
     assert_eq!(menu(&deal), all);

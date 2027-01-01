@@ -197,7 +197,7 @@ pub async fn form(
         parameters,
         start,
         version,
-        records: None,
+        ..Form::default()
     }))
 }
 
@@ -307,6 +307,7 @@ pub fn built(id: Uuid, (parts, wrong): (Parts, Vec<Wrong>)) -> Built {
         Built::Done {
             id,
             parts: Some(parts),
+            note: None,
         }
     } else {
         Built::Wrong(wrong)

@@ -294,7 +294,7 @@ pub fn check(
 }
 
 /// The norms of some fields, and of those inside them.
-fn norms_of(fields: &[Field]) -> Vec<String> {
+pub fn norms_of(fields: &[Field]) -> Vec<String> {
     let all = fields.iter().flat_map(|field| {
         let inside = norms_of(&field.fields);
         field.norm.clone().into_iter().chain(inside)
