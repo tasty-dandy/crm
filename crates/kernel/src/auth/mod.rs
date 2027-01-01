@@ -39,9 +39,11 @@ mod tenant_database;
 
 pub use access::{Context, Permission};
 pub(crate) use access::{PUBLISHED, authenticate};
+pub(crate) use access_profiles::MANAGE_CONNECTIONS;
 pub(crate) use access_profiles::PERMISSIONS;
 pub(crate) use calls::Calls;
 pub use client_address::{ClientAddress, with_client_address};
+pub(crate) use connections::{Reading, note_reading, readings};
 pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;
 pub(crate) use members::routes as member_routes;
@@ -73,7 +75,7 @@ pub use site::{check_waiting_host, keep_checking_host, set_host};
 pub(crate) use space::{Share, SpaceLevel, check_entry, use_of};
 pub use space::{keep_measuring, measure_tenants};
 pub use tenant::{Identity, identity};
-pub(crate) use tenant_database::lock_names;
+pub(crate) use tenant_database::{database_exists, drop_again, lock_names, make_again};
 
 use sha2::{Digest, Sha256};
 

@@ -23,6 +23,7 @@ use crate::records::RecordType;
 use crate::screens::ScreenType;
 use crate::structure::Block;
 use crate::timezone::Located;
+use crate::view_reads::{self, Noted};
 use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
 
 /// An unused connection is closed after this time.
@@ -57,6 +58,7 @@ struct Inner {
     /// Most connections to one server.
     connections: u32,
     calls: Calls,
+    noted: Noted,
     looks: Arc<Looks>,
     creations: Semaphore,
     backups: PathBuf,
@@ -162,6 +164,7 @@ impl Db {
             rooms: Mutex::default(),
             connections,
             calls,
+            noted: Noted::default(),
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
             backups,
@@ -172,6 +175,11 @@ impl Db {
     /// The system database, without any tenant.
     pub(crate) fn system(&self) -> &PgPool {
         &self.0.system
+    }
+
+    /// The views that programs read lately.
+    pub(crate) fn noted(&self) -> &Noted {
+        &self.0.noted
     }
 
     /// Those that the connections of the tenants make.
@@ -722,6 +730,10 @@ impl TenantTx {
         located.collect()
     }
 
+    pub(crate) fn db(&self) -> &Db {
+        &self.db
+    }
+
     pub(crate) fn settings(&self) -> Settings {
         self.db.settings().clone()
     }
@@ -734,9 +746,12 @@ impl TenantTx {
         self.ctx.sight.owners(permission).map(<[Uuid]>::to_vec)
     }
 
-    pub async fn commit(self) -> Result<()> {
+    pub async fn commit(mut self) -> Result<()> {
         if self.trial {
             return Err(Error::Internal("a trial is never saved".to_owned()));
+        }
+        if self.ctx.is_warned {
+            view_reads::check(&mut self).await?;
         }
         self.tx.commit().await?;
         self.looks.now(self.ctx.tenant_id);

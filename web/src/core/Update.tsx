@@ -25,7 +25,9 @@ export function UpdateNote({ all }: { all: Environments }) {
   const target = production
     ? all.environments.find(({ id }) => id === tenant.id)
     : all.environments[0];
-  const { step, failure, version, author, ended_at, restored_id, restored_at } = update;
+  const { step, failure, author, ended_at, restored_id, restored_at } = update;
+  // Only a backup may have none, and its date is told instead.
+  const version = update.version ?? 0;
   const whileGoingBack = { waiting: null, backup: texts.savingBefore, apply: texts.restoring };
   const backup = restored_at && texts.backupOf(moment(restored_at));
   if (step) {

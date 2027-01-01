@@ -5,6 +5,7 @@ import { ApiError } from "../api/error.ts";
 import type { Action } from "../api/types/Action.ts";
 import type { Production } from "../api/types/Production.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
+import type { ReadView } from "../api/types/ReadView.ts";
 import type { Role } from "../api/types/Role.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
@@ -22,6 +23,11 @@ export interface TenantContext {
 
 export const CurrentTenant = createContext<TenantContext | null>(null);
 
+/** Asks whether to go on with what takes something from the views that connections read. */
+export const AskAboutViews = createContext<(views: ReadView[]) => Promise<boolean>>(() =>
+  Promise.resolve(false),
+);
+
 /** The CRM names itself the two roles that every tenant has, and their profiles. */
 export const roleName = ({ is_admin, is_default, name }: Role) =>
   is_admin ? t.common.administrator : is_default ? t.common.member : name;
@@ -36,6 +42,9 @@ export const profileOf = ({
 }: Pick<TenantAccess, "profile_builtin" | "profile_name">) =>
   profileName({ builtin: profile_builtin, name: profile_name });
 
+const viewsRead = (error: unknown) =>
+  error instanceof ApiError && error.reason?.reason === "views_read" ? error.reason.views : null;
+
 /** For display only: the server checks again. */
 export function isAllowed(tenant: TenantAccess, permission: string) {
   return tenant.is_admin || tenant.permissions.includes(permission);
@@ -47,9 +56,17 @@ export function useTenant() {
   if (!context) throw new Error("useTenant is only available inside a tenant");
   const { tenant, user, production, base } = context;
   const queryClient = useQueryClient();
+  const askAboutViews = useContext(AskAboutViews);
   async function api<T>(method: string, path: string, body?: unknown) {
+    const send = (accepted: boolean) =>
+      request<T>(method, path, { body, tenant: tenant.id, accepted });
     try {
-      return await request<T>(method, path, { body, tenant: tenant.id });
+      return await send(false).catch(async (error: unknown) => {
+        // Nothing is saved yet, whatever it changes.
+        const views = viewsRead(error);
+        if (!views || !(await askAboutViews(views))) throw error;
+        return send(true);
+      });
     } catch (error) {
       // Blocked or gone meanwhile: every screen must tell it.
       if (

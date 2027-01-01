@@ -18,15 +18,15 @@ use crate::objects::{DEAL, DEALS, close, field, id, ready, schema_of};
 use crate::users::tenant;
 
 const VIEWS: &str = "/v1/views";
-const PAGES: &str = "/widgets/pages/sales";
+pub const PAGES: &str = "/widgets/pages/sales";
 
 /// A program that sees all that this person sees.
-async fn program(client: &Client, permissions: &[&str]) -> Client {
+pub async fn program(client: &Client, permissions: &[&str]) -> Client {
     let all = profile(client, "All", permissions).await;
     key(client, "Site web", &all).await.0
 }
 
-async fn read(client: &Client, path: &str) -> Value {
+pub async fn read(client: &Client, path: &str) -> Value {
     client
         .ok("GET", &format!("{VIEWS}{path}"), Value::Null)
         .await
@@ -433,7 +433,7 @@ async fn what_the_person_does_not_see_does_not_exist(pool: PgPool) {
     assert_eq!(texts(&filters[2]["values"], "key"), [me.as_str().unwrap()]);
 }
 
-fn list(key: &str, columns: Option<Value>) -> Value {
+pub fn list(key: &str, columns: Option<Value>) -> Value {
     let mut list = json!({ "type": "list", "key": key, "object": DEAL });
     if let Some(columns) = columns {
         list["columns"] = columns;
@@ -441,8 +441,14 @@ fn list(key: &str, columns: Option<Value>) -> Value {
     list
 }
 
-/// Changes a page: its settings, and what is on it.
+/// Changes a page: its settings, and what is on it. Whatever the programs read.
 async fn arrange(client: &Client, key: &str, more: Value, content: Value) {
+    let input = arranged(client, key, more, content).await;
+    client.accept("PUT", &format!("{PAGES}/{key}"), input).await;
+}
+
+/// What to send for it.
+pub async fn arranged(client: &Client, key: &str, more: Value, content: Value) -> Value {
     let all = client.ok("GET", "/widgets/pages", Value::Null).await;
     let mut pages = all.as_array().unwrap().iter();
     let page = pages.find(|one| one["key"] == key).unwrap();
@@ -458,7 +464,7 @@ async fn arrange(client: &Client, key: &str, more: Value, content: Value) {
     for (key, value) in more.as_object().unwrap() {
         input[key] = value.clone();
     }
-    client.ok("PUT", &format!("{PAGES}/{key}"), input).await;
+    input
 }
 
 #[sqlx::test(migrations = false)]
