@@ -19,6 +19,7 @@ import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { type Color, IconTile } from "../../ui/tiles.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { MaskedIn } from "../schemas/Masked.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { InThePast } from "../schemas/Withdrawn.tsx";
 import { ChooseAnother } from "./ChooseAnother.tsx";
@@ -67,7 +68,9 @@ export function RecordPage<Detail extends AnyRecord>({
       <BackLink to={path(kind.path)}>{titleOf(kind)}</BackLink>
       {record.data && schemas.data && listing.data && actions.data ? (
         <InThePast value={at !== null}>
-          {children({ record: record.data, at, schemas: schemas.data, head: listing.data.head })}
+          <MaskedIn value={at === null ? { kind, id, reveal: actionOf(actions.data, "reveal") } : null}>
+            {children({ record: record.data, at, schemas: schemas.data, head: listing.data.head })}
+          </MaskedIn>
         </InThePast>
       ) : unknown ? (
         <div className="card centered">

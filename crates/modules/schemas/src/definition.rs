@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use crm_kernel::culture::Labels;
-use crm_kernel::{Error, Reason as Common, Result};
+use crm_kernel::{Error, Reason as Common, Result, masks};
 use serde_json::{Map, Number, Value};
 use uuid::Uuid;
 
@@ -83,6 +83,29 @@ impl Definition {
             field.required &= field.field_type != FieldType::Link;
         }
         self
+    }
+
+    /// What comes with a module never has a value for a masked field.
+    pub(crate) fn without_masked(mut self) -> Self {
+        for fields in self.fields.values_mut() {
+            fields.retain(|field| !field.masked);
+        }
+        self
+    }
+
+    /// Masks what is not to be told of these values, by property key.
+    pub(crate) fn hide(&self, values: &mut Map<String, Value>) {
+        for (key, shown) in self.masked() {
+            if let Some(value) = values.get_mut(key) {
+                *value = masks::masked(value, shown);
+            }
+        }
+    }
+
+    /// The masked fields, each with how many characters are told.
+    fn masked(&self) -> impl Iterator<Item = (&String, usize)> {
+        let fields = self.every_field();
+        fields.filter_map(|field| Some((&field.key, field.shown()?)))
     }
 
     pub fn active_fields(&self) -> impl Iterator<Item = &Field> {
@@ -205,7 +228,9 @@ impl Definition {
 
     /// Whether the values of a property can tell its record from the others.
     pub fn is_key(field: &Field) -> bool {
-        field.archived_at.is_none() && !field.multiple && field.field_type != FieldType::Object
+        // Whoever looks for a value would learn whether it is there.
+        let told = !field.masked && !field.multiple && field.field_type != FieldType::Object;
+        told && field.archived_at.is_none()
     }
 
     /// A value of such a property as the records have it once it is saved, in text: the
@@ -310,6 +335,9 @@ impl Definition {
         checks: &mut Checks,
     ) -> Result<Option<Value>> {
         let checked = self.typed(field, value, path, checks)?;
+        if field.masked && checked.as_ref().is_some_and(masks::is_mask) {
+            return Err(Error::invalid(Reason::MaskTyped).on(path));
+        }
         let norm = field.norm.as_ref().and_then(|key| self.norms.get(key));
         let Some((value, rule)) = checked.as_ref().zip(Rule::of(field, norm)) else {
             return Ok(checked);

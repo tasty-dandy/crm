@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::text::required;
-use crm_kernel::uses::{self, Setting};
-use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
+use crm_kernel::uses::{self, Setting, Usage};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, auth, events, history};
 use futures_util::TryStreamExt;
 use serde::Deserialize;
 use serde_json::Value;
@@ -15,7 +15,8 @@ use uuid::Uuid;
 
 use crate::model::{
     Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_choice,
-    check_format, check_link_guards, check_multiple, check_norm,
+    check_format, check_link_guards, check_masked, check_multiple, check_norm, check_visible,
+    visible_characters,
 };
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
@@ -308,6 +309,7 @@ pub async fn add_field(
     let about_people =
         table.is_some_and(|table| table.people) || business::is_event(own.as_deref());
     check_labels(tx, table, schema_id, &input.labels, None).await?;
+    let own_target = own.clone().filter(|_| table.is_some());
     if let Some(own) = own.filter(|_| input.required && !input.confirmed) {
         business::check_filled(tx, &own, None).await?;
     }
@@ -323,6 +325,12 @@ pub async fn add_field(
         links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
     }
     norms::check(tx, input.norm.as_deref()).await?;
+    let mask = Mask {
+        masked: input.masked.unwrap_or_default(),
+        visible: input.visible_characters.unwrap_or(visible_characters()),
+        seen_by: input.seen_by.take().unwrap_or_default(),
+    };
+    let mask = mask.checked(tx, own_target.as_deref()).await?;
     let column_name = match table {
         Some(_) => Some(new_column(tx, &input.key).await?),
         None => None,
@@ -331,8 +339,9 @@ pub async fn add_field(
         "INSERT INTO schemas.fields
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
               column_name, norm, minimum, maximum, target, guard, search_guard,
-              format, personal, position)
+              format, personal, masked, visible_characters, seen_by, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+             $20, $21, $22,
              COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
@@ -357,6 +366,9 @@ pub async fn add_field(
     .bind(&input.search_guard)
     .bind(input.format)
     .bind(input.personal.unwrap_or(about_people))
+    .bind(mask.masked)
+    .bind(mask.visible)
+    .bind(&mask.seen_by)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -364,6 +376,54 @@ pub async fn add_field(
     modules::check_reach(tx).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
+}
+
+/// What is told of the values of a field.
+struct Mask {
+    masked: bool,
+    visible: i32,
+    seen_by: Vec<Uuid>,
+}
+
+impl Mask {
+    /// `target`: the table that has the field right in it, if one does.
+    async fn checked(mut self, tx: &mut TenantTx, target: Option<&str>) -> Result<Self> {
+        check_visible(self.visible)?;
+        if self.masked && target.is_none_or(|target| business::is_event(Some(target))) {
+            return Err(Error::invalid(Reason::NotMaskable).on("masked"));
+        }
+        self.seen_by.sort_unstable();
+        self.seen_by.dedup();
+        // None goes away before the field is saved.
+        uses::lock(tx).await?;
+        let known = auth::check_roles(tx, &self.seen_by).await;
+        known.map_err(|error| error.on("seen_by"))?;
+        Ok(self)
+    }
+}
+
+/// The fields that this role can see whole.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    let Some(role) = setting
+        .key
+        .parse::<Uuid>()
+        .ok()
+        .filter(|_| setting.kind == auth::ROLE)
+    else {
+        return Ok(Vec::new());
+    };
+    let fields: Vec<(Uuid, Json<Labels>)> = sqlx::query_as(
+        "SELECT id, labels FROM schemas.fields WHERE masked AND $1 = ANY (seen_by) ORDER BY id",
+    )
+    .bind(role)
+    .fetch_all(tx.conn())
+    .await?;
+    let usage = |(id, Json(labels))| Usage {
+        object: links::FIELD,
+        id,
+        labels,
+    };
+    Ok(fields.into_iter().map(usage).collect())
 }
 
 /// The key of the list that a field is to have, made now if it is a new one.
@@ -916,6 +976,21 @@ pub async fn update_field(
     {
         business::check_filled(tx, &target, Some(&before.key)).await?;
     }
+    let usual = before.masked && field_type == before.field_type;
+    let mask = Mask {
+        masked: input.masked.unwrap_or(usual),
+        visible: input
+            .visible_characters
+            .unwrap_or(before.visible_characters),
+        seen_by: input.seen_by.unwrap_or_else(|| before.seen_by.clone()),
+    };
+    check_masked(mask.masked, field_type, format, input.multiple)?;
+    let target = target_of(tx, schema_id).await?;
+    let target = target.filter(|_| before.column_name.is_some());
+    let mask = mask.checked(tx, target.as_deref()).await?;
+    if mask.masked && !before.masked && reference::uses_of_field(tx, id).await?.any > 0 {
+        return Err(Error::conflict(Reason::MaskedInReference).on("masked"));
+    }
     check_link_guards(field_type, &input.guard, &input.search_guard)?;
     if let Some(target) = &now.target {
         links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
@@ -925,7 +1000,8 @@ pub async fn update_field(
          SET labels = $2, required = $3, position = $4, multiple = $5,
              norm = $6, minimum = $7, maximum = $8,
              type = $9, list = $10, target = $11, column_name = $12,
-             guard = $13, search_guard = $14, format = $15, personal = $16
+             guard = $13, search_guard = $14, format = $15, personal = $16,
+             masked = $17, visible_characters = $18, seen_by = $19
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -944,6 +1020,9 @@ pub async fn update_field(
     .bind(&input.search_guard)
     .bind(format)
     .bind(input.personal.unwrap_or(before.personal))
+    .bind(mask.masked)
+    .bind(mask.visible)
+    .bind(&mask.seen_by)
     .fetch_one(tx.conn())
     .await?;
     if input.multiple && !before.multiple {

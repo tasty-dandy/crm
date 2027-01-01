@@ -717,6 +717,24 @@ Une règle refuse une action sur les fiches qui remplissent un guard : « on ne 
 - **À l'écran** : rien à écrire dans un nouveau formulaire. `ErrorNote` dessine le refus, et `web/src/api/overrides.ts` redemande la même action avec le motif.
 - **Ne sont pas concernés** : l'anonymisation, la durée de conservation, la reprise des fiches d'un membre qui part, les liaisons entre fiches, et les boutons des workflows, qui ont leur propre guard.
 
+### Champs masqués
+
+Un champ comme un IBAN peut ne montrer que ses derniers caractères : « •••• 0189 ». Cela se règle dans la grille du champ, groupe « Confidentialité » : `masked`, `visible_characters` (4 par défaut) et `seen_by`, les rôles qui peuvent voir la valeur entière. Un administrateur le peut toujours.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/masked/seen` | Les champs masqués dont la personne peut voir la valeur entière |
+| `POST /api/schemas/masked/{object}/{id}/reveal` | La valeur entière : `{ "field": …, "row": … }`. `row` : la ligne d'une table liée. 404 pour qui n'y a pas droit |
+| Action `reveal` de l'API des programmes | La même chose, dans `shown` |
+
+- **Le masque est posé par le serveur** (`crm_kernel::masks`) : fiche, listes, widgets, historique, journal, exports, rapports et API ne reçoivent jamais la valeur entière. Les valeurs déjà saisies sont masquées aussitôt, l'historique passé aussi.
+- **Voir est noté.** L'historique de la fiche dit qui a affiché quel champ, dans la même transaction. S'il ne peut pas le noter, la valeur n'est pas donnée.
+- **Changer sans voir** : un masque renvoyé tel quel laisse la valeur en place. Un masque inventé est refusé (`mask_typed`). Une valeur aussi courte que ce qu'on montre ne donne que « •••• ».
+- **Les règles regardent la valeur entière** : normes, doublons et guards (égal, différent, parmi, vide, rempli). Leur refus ne la montre pas. La recherche la trouve si on la tape en entier, et seulement pour qui peut la voir.
+- **Ce qui sort du CRM** reçoit la valeur entière : une action de workflow qui appelle un service extérieur, ou un script qui nomme le champ. L'historique dit quel service. Ce qui reste dans le CRM (texte composé, preset, copie de fiche) n'a que le masque, ou rien.
+- **Ne plus masquer** demande une confirmation (`unmasking`, puis `confirmed`).
+- **Seulement** un champ texte à une valeur, ajouté à un objet, une table liée ou une spécialisation : ni les champs du CRM, ni ceux d'un groupe, d'un évènement ou des données de référence. La valeur n'est pas chiffrée dans la base.
+
 ### Presets
 
 Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact, une adresse, un e-mail, un téléphone ou le lien entre un contact et un compte. C'est un réglage de l'entreprise, versionné et verrouillé comme les autres. Un profil dit lesquels ses membres peuvent choisir, et lequel s'applique d'office, un au plus par objet.

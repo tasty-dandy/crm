@@ -225,6 +225,7 @@ pub fn fitted(
     extended: &Map<String, Value>,
 ) -> Map<String, Value> {
     let fields = definition.into_iter().flat_map(Definition::active_fields);
+    let fields = fields.filter(|field| !field.masked);
     let fields: Vec<_> = fields.collect();
     definition.map_or_else(Map::new, |definition| fit(definition, &fields, extended))
 }
@@ -744,6 +745,23 @@ pub struct Original {
     pub extended: Map<String, Value>,
     /// Keys of the linked tables where the record no longer has the same rows.
     pub changed_tables: BTreeSet<String>,
+    /// Keys of the fields that the module says nothing of.
+    masked: BTreeSet<String>,
+}
+
+impl Original {
+    /// Those of these values that the module can have.
+    pub fn open(&self, mut values: Map<String, Value>) -> Map<String, Value> {
+        values.retain(|key, _| !self.masked.contains(key));
+        values
+    }
+}
+
+/// The keys of the masked fields of a table.
+fn masked(definition: Option<&Definition>) -> BTreeSet<String> {
+    let fields = definition.into_iter().flat_map(Definition::active_fields);
+    let fields = fields.filter(|field| field.masked);
+    fields.map(|field| field.key.clone()).collect()
 }
 
 /// What the module says of these records, by their ids. Nothing for those that
@@ -768,6 +786,7 @@ pub async fn delivered(
             name: one.name,
             extended: whole.extended,
             changed_tables: differing(rows, &whole.linked),
+            masked: masked(shape.table.1.as_ref()),
         };
         (one.record_id, original)
     });
@@ -816,8 +835,10 @@ pub async fn take_back_rows(tx: &mut TenantTx, own: &'static Own, record: Uuid) 
             continue;
         };
         let current = table.read_all(tx, &ids, Some(definition)).await?;
+        let masked = masked(Some(definition));
         for (id, values) in wanted {
-            let current = current.get(&id).cloned().unwrap_or_default();
+            let mut current = current.get(&id).cloned().unwrap_or_default();
+            current.retain(|key, _| !masked.contains(key));
             table.write(tx, id, definition, values, &current).await?;
         }
     }

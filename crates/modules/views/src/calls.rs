@@ -333,5 +333,6 @@ async fn told(
         archived_duplicates: archived.collect(),
         view,
         key: done.id,
+        shown: done.shown,
     })
 }

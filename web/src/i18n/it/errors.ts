@@ -426,6 +426,10 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `«${named(name)}» ha bisogno di un modulo mancante, con chiave «${needed}». Lo aggiunga, oppure lo deselezioni nell'ambiente di prova.`,
 
+  not_maskable: "Si può mascherare solo un campo di testo aggiunto a una scheda, con un solo valore.",
+  masked_in_reference: "Un campo mascherato non può stare nei dati di riferimento.",
+  unmasking: "I valori di questo campo non saranno più mascherati: da confermare.",
+  mask_typed: "Scriva il valore intero, senza i punti.",
   rule_mismatch: "Questa regola non è adatta a questo tipo di campo.",
   limits_reversed: "Il massimo è più piccolo del minimo: nessun valore sarebbe accettato.",
   unknown_norm: "Questa norma non esiste.",

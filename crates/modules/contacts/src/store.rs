@@ -117,7 +117,8 @@ pub async fn list(
                 OR ($1 ~ '^[0-9+(][0-9 .()/-]*[0-9]$'
                     AND EXISTS (SELECT FROM contacts.phones p WHERE p.contact_id = c.id
                         AND strpos(regexp_replace(p.value, '[ .()/-]', '', 'g'),
-                                   regexp_replace($1, '[ .()/-]', '', 'g')) > 0)))
+                                   regexp_replace($1, '[ .()/-]', '', 'g')) > 0))
+                OR {masked})
            AND ($2::uuid IS NULL OR EXISTS (
                 SELECT FROM contacts.links l WHERE l.contact_id = c.id AND l.account_id = $2))
            AND (archived_at IS NOT NULL) = $3
@@ -132,7 +133,8 @@ pub async fn list(
             .map_err(|error| error.on("guard"))?,
         None => crm_guards::Filter::none(7),
     };
-    let matches = format!("{MATCHES} AND {}", guard.sql);
+    let masked = crm_schemas::with_masked(tx, &TABLE, "c.id", filter.search.as_deref()).await?;
+    let matches = format!("{} AND {}", MATCHES.replace("{masked}", &masked), guard.sql);
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {matches}")))
         .bind(&filter.search)
         .bind(filter.account_id)
@@ -205,6 +207,7 @@ async fn named(
             .entry(link.contact_id)
             .or_default()
             .push(ContactAccount {
+                link_id: link.id,
                 account_id: link.account_id,
                 name: name.clone(),
                 job_title: link.job_title,
@@ -252,6 +255,7 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
     }
     acts::check_new(tx, CONTACT, id).await?;
     events::record_about(tx, objects::CONTACT_CREATED, id, &related).await?;
+    let extended = crm_schemas::told(definition.as_ref(), extended);
     Ok(ExtendedContact { contact, extended })
 }
 
@@ -303,6 +307,7 @@ pub async fn update(
         .await?;
     specializations.save(tx, id).await?;
     events::record(tx, objects::CONTACT_UPDATED, id).await?;
+    let extended = crm_schemas::told(definition.as_ref(), extended);
     Ok(ExtendedContact { contact, extended })
 }
 

@@ -81,6 +81,8 @@ const RULES: &str = "conditions";
 pub const NEEDS: &str = "needs";
 /// What can be typed in a field.
 pub const ENTRY: &str = "entry";
+/// Who can see what a field has.
+pub const PRIVACY: &str = "privacy";
 const TRANSLATIONS: &str = "translations";
 
 async fn new_module(State(db): State<Db>, ctx: Context) -> Result<Json<ActionForm>> {
@@ -360,6 +362,17 @@ pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
         ParameterGroup {
             key: ENTRY,
             names: Names::new("Saisie", "Entry", "Entrada", "Eingabe", "Inserimento"),
+            help: None,
+        },
+        ParameterGroup {
+            key: PRIVACY,
+            names: Names::new(
+                "Confidentialité",
+                "Privacy",
+                "Confidencialidad",
+                "Vertraulichkeit",
+                "Riservatezza",
+            ),
             help: None,
         },
     ];

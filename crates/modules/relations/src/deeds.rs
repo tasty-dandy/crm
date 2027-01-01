@@ -241,8 +241,5 @@ pub async fn act(
         }
         Doing::Remove => relating::remove(tx, &here, line_of(values)?).await?,
     }
-    Ok(Some(Done {
-        object: place.object().to_owned(),
-        id: here.id,
-    }))
+    Ok(Some(Done::new(place.object(), here.id)))
 }

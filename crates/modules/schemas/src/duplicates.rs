@@ -9,11 +9,12 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::duplicates::{DuplicateGroup, DuplicateRecord, Duplicates};
+use crm_kernel::masks::Masks;
 use crm_kernel::records::RecordType;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Error, Reason as Common, Result, SettingsState, TenantTx, actor_name, quoted};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
@@ -196,6 +197,14 @@ impl Watch {
             .await?)
     }
 
+    /// What is told of the values of a group: the masked ones are not.
+    fn told(&self, masks: &Masks, values: Vec<Value>) -> Vec<Value> {
+        let mut row: Map<_, _> = self.columns.iter().cloned().zip(values).collect();
+        masks.hide(self.table, &mut row);
+        let columns = self.columns.iter();
+        columns.filter_map(|name| row.remove(name)).collect()
+    }
+
     /// The records that are the same one twice, whether the rule is there yet or not.
     pub async fn found(&self, tx: &mut TenantTx) -> Result<Option<Duplicates>> {
         let (columns, loose) = (self.array(), self.loose);
@@ -220,6 +229,7 @@ impl Watch {
         };
         let count = *count;
         let record = record_of(tx, self.object).await?;
+        let masks = Masks::of(tx).await?;
         let mut all = Vec::new();
         for (_, Jsonb(values), owners) in groups {
             let mut seen = HashSet::new();
@@ -229,7 +239,7 @@ impl Watch {
             all.push(DuplicateGroup {
                 values: match records.is_empty() {
                     true => Vec::new(),
-                    false => values,
+                    false => self.told(&masks, values),
                 },
                 hidden: i64::try_from(owners.len() - records.len()).unwrap_or(i64::MAX),
                 records,

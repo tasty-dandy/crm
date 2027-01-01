@@ -13,7 +13,11 @@ format?: FieldFormat | null,
 /**
  * See [`Field`]. By default, it is for a contact and for an event, and only there.
  */
-personal?: boolean | null, multiple: boolean, required: boolean, 
+personal?: boolean | null, 
+/**
+ * See [`Field`].
+ */
+masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<string> | null, multiple: boolean, required: boolean, 
 /**
  * Key of an existing list, for a list.
  */
