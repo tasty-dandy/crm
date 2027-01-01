@@ -4,8 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::http::HeaderMap;
-use axum::http::header::ACCEPT_LANGUAGE;
-use crm_kernel::culture::{self, Culture, Labels, Language};
+use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::views::{Column, Kind, Lines};
 use crm_kernel::{Context, Error, Result, TenantTx, countries};
 use crm_schemas::{Listed as ListValue, listed, record_names};
@@ -28,22 +27,8 @@ impl Words {
     /// tenant.
     pub async fn of(tx: &mut TenantTx, ctx: &Context, headers: &HeaderMap) -> Result<Self> {
         let reference = culture::reference(tx).await?.language();
-        let asked = headers.get(ACCEPT_LANGUAGE);
-        let asked = asked.and_then(|header| preferred(header.to_str().ok()?));
-        if let Some(language) = asked {
-            return Ok(Self {
-                language,
-                reference,
-            });
-        }
-        let own: Option<Option<Culture>> =
-            sqlx::query_scalar("SELECT culture FROM kernel.members WHERE user_id = $1")
-                .bind(ctx.user_id())
-                .fetch_optional(tx.conn())
-                .await?;
-        let own = own.flatten().map(Culture::language);
         Ok(Self {
-            language: own.unwrap_or(reference),
+            language: culture::asked(tx, ctx, headers).await?,
             reference,
         })
     }
@@ -64,26 +49,6 @@ impl Words {
             .or_else(|| labels.iter().next().map(|(_, name)| name));
         name.unwrap_or_default().to_owned()
     }
-}
-
-/// The language of the program that comes first in an `Accept-Language`.
-fn preferred(header: &str) -> Option<Language> {
-    let mut best: Option<(f32, Language)> = None;
-    for one in header.split(',') {
-        let mut parts = one.split(';').map(str::trim);
-        let tag = parts.next().unwrap_or_default();
-        let code = tag.split('-').next().unwrap_or_default();
-        let code = code.to_ascii_lowercase();
-        let known = Language::ALL.into_iter().find(|one| one.code() == code);
-        let weight = parts.find_map(|part| part.strip_prefix("q="));
-        let weight = weight.map_or(Some(1.0), |weight| weight.parse().ok());
-        if let (Some(language), Some(weight)) = (known, weight)
-            && weight > best.map_or(0.0, |(weight, _)| weight)
-        {
-            best = Some((weight, language));
-        }
-    }
-    best.map(|(_, language)| language)
 }
 
 pub struct Teller {
@@ -392,21 +357,6 @@ pub fn id(text: &str) -> Result<Uuid> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_language_is_the_first_known_one() {
-        for (header, language) in [
-            ("fr", Some(Language::Fr)),
-            ("de-CH, de;q=0.9, en;q=0.8", Some(Language::De)),
-            ("pt, es;q=0.4, it;q=0.7", Some(Language::It)),
-            ("pt-BR", None),
-            ("fr;q=0", None),
-            ("*", None),
-            ("", None),
-        ] {
-            assert_eq!(preferred(header), language, "{header}");
-        }
-    }
 
     #[test]
     fn a_hidden_record_has_no_name() {
