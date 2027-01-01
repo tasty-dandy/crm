@@ -24,7 +24,6 @@ const workflows: Texts["workflows"] = {
   inProgress: "Records in progress",
   onVersion: (version, count) => `${count} on version ${version}`,
   notSeen: "You do not see these records",
-  keyHelp: "In English: lowercase letters without accents, digits and “_”. Never changes afterwards.",
 
   startsWhen: "Starts when",
   start: (when) => `Start: ${when}`,
@@ -122,6 +121,7 @@ const workflows: Texts["workflows"] = {
   multipleHelp: "Otherwise, it only starts again once finished.",
 
   firstStep: "First step",
+  firstStepEnglish: "First step in English",
   firstStepKey: "Its key",
   newStep: "New step",
   addStep: "Add a step",

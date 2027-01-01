@@ -229,10 +229,17 @@ test("a page is made in a module, composed, then seen by the roles that are tick
       .toBeLessThanOrEqual(0);
   await phone.goto(`${module}/nouvelle-page`);
   await shows(phone, "Nouvelle page");
-  // What can be opened is above, and as wide as the screen.
+  // The page comes first. What can be opened is above once asked, and as wide as the screen.
+  await expect(typed(phone, "Nom")).toBeInViewport();
+  const reveal = phone.getByRole("button", { name: /^Modules ·/ });
+  await expect(phone.locator(".objects-choices")).toBeHidden();
+  await reveal.click();
+  await expect(phone.locator(".objects-choices")).toBeVisible();
   expect(
     await phone.locator(".objects-choices").evaluate((one) => one.scrollWidth - one.clientWidth),
   ).toBeLessThanOrEqual(0);
+  await reveal.click();
+  await expect(phone.locator(".objects-choices")).toBeHidden();
   await typed(phone, "Nom").focus();
   await phone.keyboard.type("Bilan");
   await phone.keyboard.press("Tab");
