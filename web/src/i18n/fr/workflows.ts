@@ -192,10 +192,29 @@ export default {
     told: (amount: number, unit: WorkflowDelayUnit) => `L'étape a expiré, après ${time(amount, unit)}`,
   },
 
-  moments: { enter: "En entrant dans l'étape", exit: "En sortant de l'étape" },
-  shortMoments: { enter: "En entrant", exit: "En sortant" },
+  /** What a step does some time after a record entered it. */
+  timed: {
+    when: "Quand",
+    after: "Après",
+    help: "Compté depuis l'entrée dans l'étape.",
+    dropped: "Supprimées si la fiche sort de l'étape.",
+    outsideHelp: "Le CRM l'appelle le moment venu. S'il ne répond pas, le CRM l'appelle de nouveau un peu plus tard, tant que la fiche est à cette étape.",
+    delay: (amount: number, unit: WorkflowDelayUnit) => `Après ${time(amount, unit)}`,
+    line: (after: string, action: string) => `${after} · ${action}`,
+    onlyIf: (guard: string) => `si « ${guard} »`,
+    coming: "À venir à cette étape",
+    expires: (step: string) => `L'étape expire, vers « ${step} »`,
+    fromNow: "Les actions programmées de cette étape sont comptées à partir de maintenant.",
+    told: (amount: number, unit: WorkflowDelayUnit, step: string | null) =>
+      `Tout seul, après ${time(amount, unit)}${step ? ` à « ${step} »` : ""}`,
+    failed: (workflow: string, action: string) => `${workflow} : « ${action} » n'a pas pu se faire`,
+  },
+
+  moments: { enter: "En entrant dans l'étape", during: "Pendant l'étape", exit: "En sortant de l'étape" },
+  shortMoments: { enter: "En entrant", during: "Pendant l'étape", exit: "En sortant" },
   momentOf: {
     enter: (step: string) => `en entrant dans « ${step} »`,
+    during: (step: string) => `pendant « ${step} »`,
     exit: (step: string) => `en sortant de « ${step} »`,
   },
   noAction: "Aucune action.",
@@ -372,7 +391,7 @@ export default {
     onVersion: (step: string, version: number) => `${step} (version ${version})`,
     step: "Nouvelle étape",
     proposed: "C'est la même étape, dans la nouvelle version.",
-    noAction: "Les actions de cette étape ne seront pas lancées. Les fiches déjà créées restent reliées au workflow.",
+    noAction: "Les actions d'entrée de cette étape ne seront pas lancées. Les fiches déjà créées restent reliées au workflow.",
     ends: "Cette étape termine le workflow.",
     goesOn: "Ses fiches sont déjà prêtes : juste après, elle passera seule à l'étape suivante, dont les actions se lanceront.",
     submit: "Déplacer la fiche",
@@ -462,6 +481,10 @@ export default {
   },
 
   told: {
+    acted: (action: string, workflow: string) => `a fait dans « ${workflow} » : ${action}`,
+    passedOver: (action: string, workflow: string) => `a passé une action de « ${workflow} » : ${action}`,
+    notActed: (action: string, workflow: string) => `n'a pas pu faire une action de « ${workflow} » : ${action}`,
+    dropped: (count: number) => plural(count, "action programmée supprimée", "actions programmées supprimées"),
     guard: (guard: string) => `Guard rempli : « ${guard} »`,
     made: (workflow: string, step: string) => `a créé cette fiche depuis le workflow « ${workflow} », à l'étape « ${step} »`,
     stayed: (workflow: string) => `n'a rien fait avancer dans « ${workflow} »`,
@@ -476,7 +499,7 @@ export default {
     event: (event: string) => `Évènement : ${event}`,
     because: (event: string) => `Tout seul, à cause de : ${event}`,
     /** Of this event. */
-    sentBy: (workflow: string, step: string) => `Déclenché par le workflow « ${workflow} », en passant à « ${step} »`,
+    sentBy: (workflow: string, step: string) => `Déclenché par le workflow « ${workflow} », à l'étape « ${step} »`,
     sent: (event: string) => `A déclenché « ${event} »`,
     button: (button: string) => `Bouton « ${button} »`,
     forced: (workflow: string, from: string, to: string) => `a forcé « ${workflow} » : ${from} → ${to}`,

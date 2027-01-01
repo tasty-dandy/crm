@@ -85,7 +85,7 @@ async fn a_record_leaves_a_step_that_expires(pool: PgPool) {
     assert_eq!(planned[0]["object_id"], *acme);
     assert_eq!(planned[0]["setting"], "workflow");
     assert_eq!(planned[0]["labels"], labels("Installation"));
-    let details = json!({ "step": labels("En attente"), "to": labels("Fermé"),
+    let details = json!({ "kind": "expiration", "step": labels("En attente"), "to": labels("Fermé"),
                           "after": { "amount": 15, "unit": "day" } });
     assert_eq!(planned[0]["details"], details);
 

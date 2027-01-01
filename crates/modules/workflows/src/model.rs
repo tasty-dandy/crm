@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::Reason;
 use crate::composing::{self, Origin};
-use crate::delay::Delay;
+use crate::delay::{Delay, Unit};
 
 /// Most days that a date can be counted from a step.
 const MAX_DAYS: u16 = 3650;
@@ -92,6 +92,11 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<Action>>")]
     pub exit_actions: Vec<Action>,
+    /// What is done while it is there, each one some time after it entered. Done in the
+    /// order of time, then in this one. Not kept when there is none, for the same reason.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<Action>>")]
+    pub timed_actions: Vec<Action>,
     /// What leads out of it. Without any, nor an expiration, it is an end.
     pub transitions: Vec<Transition>,
     /// Where a record goes by itself when it stays there too long. Not kept when there is
@@ -127,35 +132,42 @@ pub struct Action {
     /// skipped.
     #[serde(default)]
     pub guard: Option<String>,
+    /// How long after the record entered the step. Only for what is done during it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub after: Option<Delay>,
     /// By key of the field of the service. The others stay empty.
     #[serde(default)]
     pub values: Fills,
 }
 
-/// When the actions of a step are done.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// When the actions of a step are done, in this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, rename = "WorkflowMoment")]
 pub enum Moment {
     Enter,
+    During,
     Exit,
 }
 
 impl Moment {
-    pub const ALL: [Self; 2] = [Self::Enter, Self::Exit];
+    pub const ALL: [Self; 3] = [Self::Enter, Self::During, Self::Exit];
 
     /// As it is told.
     pub fn name(self) -> &'static str {
         match self {
             Self::Enter => "enter",
+            Self::During => "during",
             Self::Exit => "exit",
         }
     }
 
     /// Name of the list among the settings of a step.
-    fn list(self) -> &'static str {
+    pub fn list(self) -> &'static str {
         match self {
             Self::Enter => "actions",
+            Self::During => "timed_actions",
             Self::Exit => "exit_actions",
         }
     }
@@ -214,6 +226,11 @@ impl Action {
     pub fn starts(&self) -> Option<&str> {
         let automation = self.context.get("automation").map(String::as_str);
         automation.filter(|_| self.service == START)
+    }
+
+    /// Minutes after the record entered the step.
+    fn delay(&self) -> i64 {
+        self.after.map_or(0, |after| after.minutes())
     }
 
     pub fn waits(&self) -> bool {
@@ -277,6 +294,15 @@ impl Action {
         if self.guard.as_deref() == Some("") {
             self.guard = None;
         }
+        if moment == Moment::During {
+            let after = self.after.unwrap_or(Delay {
+                amount: None,
+                unit: Unit::Day,
+            });
+            after.validate(&format!("{path}.after"))?;
+        } else {
+            self.after = None;
+        }
         for (key, fill) in &mut self.values {
             composing::clean(fill)
                 .map_err(|error| error.within(&format!("{path}.values.{key}")))?;
@@ -291,7 +317,7 @@ impl Action {
                 // It is still there.
                 Fill::Date {
                     since: Since::Left, ..
-                } if moment == Moment::Enter => Error::invalid(Reason::UnsuitedSource),
+                } if moment != Moment::Exit => Error::invalid(Reason::UnsuitedSource),
                 Fill::Copy { source } | Fill::Link { source } | Fill::DaysAfter { source, .. }
                     if source.is_empty() =>
                 {
@@ -586,6 +612,10 @@ impl Definition {
                 }
             }
             step.settle(&format!("steps[{place}]"), reference)?;
+            if let (true, Some(_)) = (step.is_end(), step.timed_actions.first()) {
+                let path = format!("steps[{place}].timed_actions[0].after.amount");
+                return Err(Error::invalid(Reason::NothingLater).on(path));
+            }
             if let Some(one) = &step.expiration {
                 let path = format!("steps[{place}].expiration");
                 one.after.validate(&format!("{path}.after"))?;
@@ -594,6 +624,11 @@ impl Definition {
                 }
                 if one.to == step.key || !keys.contains(&one.to) {
                     return Err(Error::invalid(Reason::NoSuchStep).on(format!("{path}.to")));
+                }
+                let never = |action: &Action| action.delay() > one.after.minutes();
+                if let Some(rank) = step.timed_actions.iter().position(never) {
+                    let path = format!("steps[{place}].timed_actions[{rank}].after.amount");
+                    return Err(Error::invalid(Reason::AfterExpiration).on(path));
                 }
             }
         }
@@ -706,11 +741,8 @@ impl Definition {
         let (_, there, action) = actions.find(|(_, _, action)| action.key == key)?;
         let object = action.makes()?;
         let before = if there.step.key == spot.step.key {
-            match (there.moment, spot.moment) {
-                (Moment::Enter, Moment::Exit) => true,
-                (Moment::Exit, Moment::Enter) => false,
-                _ => there.rank < spot.rank,
-            }
+            let when = |one: &Spot<'_>| (one.moment, one.step.turn(one.moment, one.rank));
+            when(&there) < when(&spot)
         } else {
             self.reached_from(there.step.next().collect())
                 .contains(spot.step.key.as_str())
@@ -733,9 +765,11 @@ impl Definition {
         let starts = self.starts.iter().filter(move |_| knows);
         let ways = self.steps.iter().flat_map(move |from| {
             let ways = from.transitions.iter();
-            ways.filter(move |way| match enters {
-                true => way.to == spot.step.key,
-                false => from.key == spot.step.key,
+            ways.filter(move |way| match spot.moment {
+                Moment::Enter => way.to == spot.step.key,
+                // Nothing but time has them done.
+                Moment::During => false,
+                Moment::Exit => from.key == spot.step.key,
             })
         });
         starts
@@ -897,6 +931,7 @@ impl Step {
     pub fn list(&self, moment: Moment) -> &[Action] {
         match moment {
             Moment::Enter => &self.actions,
+            Moment::During => &self.timed_actions,
             Moment::Exit => &self.exit_actions,
         }
     }
@@ -904,7 +939,26 @@ impl Step {
     fn list_mut(&mut self, moment: Moment) -> &mut Vec<Action> {
         match moment {
             Moment::Enter => &mut self.actions,
+            Moment::During => &mut self.timed_actions,
             Moment::Exit => &mut self.exit_actions,
+        }
+    }
+
+    /// The ranks of what it does during it, in the order that people see: that of time.
+    pub fn in_time(&self) -> Vec<usize> {
+        let mut ranks: Vec<usize> = (0..self.timed_actions.len()).collect();
+        ranks.sort_by_key(|rank| self.timed_actions[*rank].delay());
+        ranks
+    }
+
+    /// Place of an action among those of the same moment, as they are done. From 0.
+    pub fn turn(&self, moment: Moment, rank: usize) -> usize {
+        match moment {
+            Moment::During => {
+                let turn = self.in_time().iter().position(|one| *one == rank);
+                turn.unwrap_or(rank)
+            }
+            Moment::Enter | Moment::Exit => rank,
         }
     }
 }
@@ -1517,6 +1571,68 @@ mod tests {
         left["steps"][1]["exit_actions"] = json!([action("one", values)]);
         let left = validated(left).unwrap();
         assert_eq!(left.steps[1].exit_actions[0].values.len(), 1);
+    }
+
+    #[test]
+    fn what_a_step_does_later_follows_the_order_of_time() {
+        let timed = |key: &str, amount: i64, unit: &str| {
+            let mut timed = action(key, json!({}));
+            timed["after"] = json!({ "amount": amount, "unit": unit });
+            timed
+        };
+        let set = |actions: Value| {
+            move |w: &mut Value| {
+                w["steps"][1]["timed_actions"] = actions.clone();
+                let after = json!({ "amount": 2, "unit": "day" });
+                w["steps"][1]["expiration"] = json!({ "after": after, "to": "closed" });
+            }
+        };
+        let mut definition = workflow();
+        set(json!([
+            timed("late", 48, "hour"),
+            timed("first", 90, "minute"),
+            timed("same", 2, "day"),
+        ]))(&mut definition);
+        definition["steps"][1]["actions"] = json!([action("enters", json!({}))]);
+        definition["steps"][1]["exit_actions"] = json!([action("leaves", json!({}))]);
+        let definition = validated(definition).unwrap();
+        let step = &definition.steps[1];
+        assert_eq!(step.in_time(), [1, 0, 2]);
+        assert_eq!(step.turn(Moment::During, 0), 1);
+        let spot = |moment, rank| Spot { step, moment, rank };
+        let before = Some(Maker::Before("contact"));
+        for (key, at, expected) in [
+            ("first", spot(Moment::During, 0), &before),
+            ("late", spot(Moment::During, 1), &Some(Maker::After)),
+            ("late", spot(Moment::During, 2), &before),
+            ("enters", spot(Moment::During, 1), &before),
+            ("leaves", spot(Moment::During, 2), &Some(Maker::After)),
+            ("late", spot(Moment::Enter, 0), &Some(Maker::After)),
+            ("late", spot(Moment::Exit, 0), &before),
+        ] {
+            assert_eq!(definition.maker(key, at), *expected, "{key} {at:?}");
+        }
+        assert_eq!(definition.events_to(spot(Moment::During, 0)).count(), 0);
+
+        for (actions, rank, reason) in [
+            (json!([action("a", json!({}))]), 0, "required"),
+            (json!([timed("a", 0, "day")]), 0, "out_of_range"),
+            (json!([timed("a", -2, "hour")]), 0, "out_of_range"),
+            (
+                json!([timed("a", 2, "day"), timed("b", 49, "hour")]),
+                1,
+                "after_expiration",
+            ),
+        ] {
+            let field = format!("steps[1].timed_actions[{rank}].after.amount");
+            assert_refused(set(actions), &field, reason);
+        }
+        // The workflow is over there.
+        assert_refused(
+            |w| w["steps"][2]["timed_actions"] = json!([timed("a", 1, "day")]),
+            "steps[2].timed_actions[0].after.amount",
+            "nothing_later",
+        );
     }
 
     #[test]

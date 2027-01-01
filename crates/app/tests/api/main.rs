@@ -96,4 +96,5 @@ mod workflow_records;
 mod workflow_rescue;
 mod workflow_services;
 mod workflow_texts;
+mod workflow_timed;
 mod workflows;

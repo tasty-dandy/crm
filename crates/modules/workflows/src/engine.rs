@@ -70,6 +70,8 @@ pub struct Move {
 fn action((moment, rank): (Moment, usize)) -> String {
     match moment {
         Moment::Enter => format!("enter_{rank}"),
+        // The engine knows nothing of them: no passage does them.
+        Moment::During => format!("during_{rank}"),
         Moment::Exit => format!("exit_{rank}"),
     }
 }

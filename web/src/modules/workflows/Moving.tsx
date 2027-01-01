@@ -105,6 +105,7 @@ function Choose({ kind, workflow, onClose, choices }: Props & { choices: Workflo
               {arrival?.expires_at && (
                 <span>{t.workflows.expiration.fromNow(moment(arrival.expires_at))}</span>
               )}
+              {arrival?.acts_later && <span>{t.workflows.timed.fromNow}</span>}
               {arrival?.goes_on && <strong>{texts.goesOn}</strong>}
             </output>
           </div>

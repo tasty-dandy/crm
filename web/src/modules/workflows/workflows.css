@@ -236,6 +236,14 @@ button.workflow-pill[aria-pressed="true"] {
   margin-top: 6px;
   font-size: 0.9em;
 }
+/* What a step is still to do by itself, in order. */
+.workflow-planned {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 /* A field of an action: its name, where its value comes from, then this value. */
 .workflow-fill {
   display: grid;

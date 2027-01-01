@@ -51,6 +51,10 @@ export default {
     because: (amount: number, unit: WorkflowDelayUnit, step: string) => `La fiche est restée ${time(amount, unit)} à l'étape « ${step} »`,
     goesTo: (step: string) => `Passage à « ${step} »`,
   },
+  timed: {
+    any: "Action programmée d'une étape",
+    title: (workflow: string) => `Action programmée du workflow « ${workflow} »`,
+  },
   waits: {
     started: (amount: number, unit: WorkflowDelayUnit, service: string) => `${time(amount, unit)} après le départ de « ${service} »`,
     succeeded: (amount: number, unit: WorkflowDelayUnit, service: string) => `${time(amount, unit)} après « ${service} »`,

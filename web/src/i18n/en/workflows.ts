@@ -183,10 +183,28 @@ const workflows: Texts["workflows"] = {
     told: (amount, unit) => `The step expired, after ${time(amount, unit)}`,
   },
 
-  moments: { enter: "On entering the step", exit: "On leaving the step" },
-  shortMoments: { enter: "On entering", exit: "On leaving" },
+  /** What a step does some time after a record entered it. */
+  timed: {
+    when: "When",
+    after: "After",
+    help: "Counted from when the record enters the step.",
+    dropped: "Removed if the record leaves the step.",
+    outsideHelp: "The CRM calls it when the time comes. If it does not answer, the CRM calls it again a little later, as long as the record is at this step.",
+    delay: (amount, unit) => `After ${time(amount, unit)}`,
+    line: (after, action) => `${after} · ${action}`,
+    onlyIf: (guard) => `if “${guard}”`,
+    coming: "Coming up at this step",
+    expires: (step) => `The step expires, on to “${step}”`,
+    fromNow: "The scheduled actions of this step are counted from now.",
+    told: (amount, unit, step) => `By itself, after ${time(amount, unit)}${step ? ` at “${step}”` : ""}`,
+    failed: (workflow, action) => `${workflow}: “${action}” could not be done`,
+  },
+
+  moments: { enter: "On entering the step", during: "During the step", exit: "On leaving the step" },
+  shortMoments: { enter: "On entering", during: "During the step", exit: "On leaving" },
   momentOf: {
     enter: (step) => `on entering “${step}”`,
+    during: (step) => `during “${step}”`,
     exit: (step) => `on leaving “${step}”`,
   },
   noAction: "No action.",
@@ -357,7 +375,7 @@ const workflows: Texts["workflows"] = {
     onVersion: (step, version) => `${step} (version ${version})`,
     step: "New step",
     proposed: "This is the same step, in the new version.",
-    noAction: "The actions of this step will not run. The records already created stay linked to the workflow.",
+    noAction: "The actions on entering this step will not run. The records already created stay linked to the workflow.",
     ends: "This step ends the workflow.",
     goesOn: "Its records are ready already: right after, it will go on by itself to the next step, whose actions will run.",
     submit: "Move the record",
@@ -445,6 +463,10 @@ const workflows: Texts["workflows"] = {
   },
 
   told: {
+    acted: (action, workflow) => `did in “${workflow}”: ${action}`,
+    passedOver: (action, workflow) => `skipped an action of “${workflow}”: ${action}`,
+    notActed: (action, workflow) => `could not do an action of “${workflow}”: ${action}`,
+    dropped: (count) => plural(count, "scheduled action removed", "scheduled actions removed"),
     guard: (guard) => `Guard met: “${guard}”`,
     made: (workflow, step) => `created this record from the workflow “${workflow}”, at the step “${step}”`,
     stayed: (workflow) => `moved nothing forward in “${workflow}”`,
@@ -457,7 +479,7 @@ const workflows: Texts["workflows"] = {
     event: (event) => `Event: ${event}`,
     because: (event) => `By itself, because of: ${event}`,
     /** Of this event. */
-    sentBy: (workflow, step) => `Sent by the workflow “${workflow}”, on going to “${step}”`,
+    sentBy: (workflow, step) => `Sent by the workflow “${workflow}”, at the step “${step}”`,
     sent: (event) => `Sent “${event}”`,
     button: (button) => `Button “${button}”`,
     forced: (workflow, from, to) => `forced “${workflow}”: ${from} → ${to}`,

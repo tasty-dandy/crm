@@ -15,6 +15,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { IconName } from "../../ui/Icon.tsx";
 import type { Color } from "../../ui/tiles.tsx";
 import { activeOnly, type Values, valueText } from "../schemas/values.ts";
+import { toldAction } from "../workflows/actions.ts";
 import { placeOf, whyOf } from "../workflows/calls.ts";
 import { type AnyRecord, fieldsOf, labelOf, type RecordKind, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
@@ -288,7 +289,7 @@ const madeRecords = (made: WorkflowRecord[]) =>
 
 /** What a workflow could not do for a record. */
 function failureLine(event: Event): Line | null {
-  type Failure = Pick<WorkflowFailure, "labels" | "instance_id" | "reason">;
+  type Failure = Pick<WorkflowFailure, "labels" | "instance_id" | "by" | "reason">;
   const failure = rowOf<Failure>(event, "workflows.failures").after;
   if (!failure) return null;
   const { told } = t.workflows;
@@ -296,7 +297,12 @@ function failureLine(event: Event): Line | null {
   return {
     icon: "tree",
     color: "orange",
-    verb: failure.instance_id ? told.notAdvanced(workflow) : told.notStarted(workflow),
+    verb:
+      failure.by.kind === "timed"
+        ? told.notActed(toldAction(failure.by.action), workflow)
+        : failure.instance_id
+          ? told.notAdvanced(workflow)
+          : told.notStarted(workflow),
     details: [textOf(failure.reason as unknown as Reason) ?? t.failures.invalid],
   };
 }
@@ -402,14 +408,18 @@ function passageLine(event: Event): Line | null {
             )
           : by.kind === "expired"
             ? t.workflows.expiration.told(by.after.amount ?? 0, by.after.unit)
-            : by.kind === "launch"
+            : by.kind === "timed"
+              ? t.workflows.timed.told(by.after.amount ?? 0, by.after.unit, to)
+              : by.kind === "launch"
               ? byText(by)
               : told.reason(by.reason);
   // Another workflow sent it, or this one did.
   const from = by.kind === "event" && by.from ? [senderText(by.from)] : [];
   const sent = (passage.sent_events ?? []).map(({ labels }) => told.sent(named(labels)));
   const guard = passage.guard ? [told.guard(named(passage.guard))] : [];
-  const reasons = [why, ...guard, ...from, ...sent];
+  // What the step that it left had still to do.
+  const dropped = passage.dropped ? [told.dropped(passage.dropped)] : [];
+  const reasons = [why, ...guard, ...from, ...sent, ...dropped];
   const look = {
     icon: "tree",
     color: "blue",
@@ -434,6 +444,7 @@ function passageLine(event: Event): Line | null {
         ...(by.button ? [told.button(named(by.button))] : []),
         told.unmet(unmetText(by.unmet)),
         ...sent,
+        ...dropped,
       ];
       return { ...look, color: "orange", verb: told.forced(workflow, before, to), details };
     }
@@ -443,9 +454,19 @@ function passageLine(event: Event): Line | null {
       return {
         ...look,
         verb: told.moved(workflow, by.from_version, by.to_version),
-        details: [by.same_step ? told.sameStep(to) : told.otherStep(before, to), why],
+        details: [by.same_step ? told.sameStep(to) : told.otherStep(before, to), why, ...dropped],
       };
     }
+    case "workflow_instance.acted":
+      if (by.kind !== "timed") return null;
+      return { ...look, verb: told.acted(toldAction(by.action), workflow), details: reasons };
+    case "workflow_instance.action_passed_over":
+      if (by.kind !== "timed") return null;
+      return {
+        ...look,
+        verb: told.passedOver(toldAction(by.action), workflow),
+        details: [why, ...(passage.guard ? [told.unmet(named(passage.guard))] : [])],
+      };
     case "workflow_instance.records_made":
       // Told by the records themselves: the others that it made have their own history.
       return { icon: "tree", color: "blue", verb: told.made(workflow, to), details: [] };

@@ -74,6 +74,20 @@ crm_kernel::declare_events! { INSTANCE_EVENTS:
         "Workflow läuft bereits",
         "Workflow già in corso",
     );
+    ACTED = "workflow_instance.acted", Names::new(
+        "Action programmée faite",
+        "Scheduled action done",
+        "Acción programada realizada",
+        "Geplante Aktion ausgeführt",
+        "Azione programmata eseguita",
+    );
+    PASSED_OVER = "workflow_instance.action_passed_over", Names::new(
+        "Action programmée passée",
+        "Scheduled action skipped",
+        "Acción programada omitida",
+        "Geplante Aktion übersprungen",
+        "Azione programmata saltata",
+    );
     RECORDS_MADE = "workflow_instance.records_made", Names::new(
         "Fiches créées par un workflow",
         "Records created by a workflow",

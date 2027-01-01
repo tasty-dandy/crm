@@ -5,10 +5,12 @@ import {
   type DraftAction,
   type DraftStep,
   expires,
+  inTime,
+  MOMENTS,
   type Subject,
   type WorkflowDraft,
 } from "./draft.ts";
-import { caseText, happensText, type Known, startText } from "./words.ts";
+import { afterText, caseText, guardText, happensText, type Known, startText } from "./words.ts";
 
 /** The steps from top to bottom, each with what can happen there and where it leads. */
 export function Diagram({
@@ -66,16 +68,28 @@ export function Diagram({
             {step.fields.length > 0 && (
               <span className="muted">{t.workflows.fieldCount(step.fields.length)}</span>
             )}
-            {(["enter", "exit"] as const).map(
+            {MOMENTS.map(
               (moment) =>
                 step.actions[moment].length > 0 && (
                   <span key={moment} className="workflow-does">
                     <span className="muted">{t.workflows.shortMoments[moment]}</span>
-                    {step.actions[moment].map((action, rank) => (
-                      <span key={action.id}>
-                        {rank + 1}. {textOf(action)}
-                      </span>
-                    ))}
+                    {inTime(step.actions[moment]).map((action, rank) =>
+                      moment === "during" ? (
+                        <span key={action.id}>
+                          <strong>{afterText(action)}</strong> · {textOf(action)}
+                          {action.guard !== null && (
+                            <span className="muted">
+                              {" "}
+                              · {t.workflows.timed.onlyIf(guardText(known, action.guard))}
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span key={action.id}>
+                          {rank + 1}. {textOf(action)}
+                        </span>
+                      ),
+                    )}
                   </span>
                 ),
             )}

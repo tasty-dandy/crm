@@ -49,6 +49,16 @@ impl Delay {
         Err(refused.on(format!("{path}.amount")))
     }
 
+    /// To compare two of them. A day has as many minutes as most days.
+    pub fn minutes(&self) -> i64 {
+        let minutes = match self.unit {
+            Unit::Minute => 1,
+            Unit::Hour => 60,
+            Unit::Day => 24 * 60,
+        };
+        self.amount.unwrap_or_default().saturating_mul(minutes)
+    }
+
     /// When it is over.
     pub fn from(&self, start: DateTime<Utc>, zone: Tz) -> Result<DateTime<Utc>> {
         let amount = self.amount.unwrap_or_default();
