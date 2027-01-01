@@ -9,17 +9,20 @@ interface Options {
   tenant?: string;
   /** The request goes on, even if its page is left before the answer. */
   keepalive?: boolean;
+  /** Whoever asks knows what it takes from the views that connections read. */
+  accepted?: boolean;
 }
 
 export async function request<T>(
   method: string,
   path: string,
-  { body, tenant, keepalive = false }: Options = {},
+  { body, tenant, keepalive = false, accepted = false }: Options = {},
 ): Promise<T> {
   const token = currentToken();
   const headers = new Headers();
   if (token) headers.set("authorization", `Bearer ${token}`);
   if (tenant) headers.set("x-tenant", tenant);
+  if (accepted) headers.set("x-accept-broken-views", "true");
   if (body !== undefined) headers.set("content-type", "application/json");
 
   let response: Response;

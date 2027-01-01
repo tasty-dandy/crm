@@ -35,6 +35,7 @@ pub mod timezone;
 pub mod translation;
 mod upgrades;
 pub mod uses;
+mod view_reads;
 pub mod views;
 
 pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
@@ -58,3 +59,4 @@ pub use reason::Reason;
 pub use secrets::{InvalidSecretKey, SecretKey};
 pub use standard::Follower;
 pub use upgrades::{TenantUpgrade, tenant_upgrades, upgrade_tenants};
+pub use view_reads::{BrokenView, Loss, note as note_view_read};

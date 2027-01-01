@@ -152,6 +152,20 @@ pub fn object_in(state: &SettingsState, name: &str) -> Option<Labels> {
     Labels::deserialize(&object["labels"]).ok()
 }
 
+/// Keys of the properties that an object of the tenant has in these settings, by its name,
+/// without the archived ones.
+pub fn properties_in(state: &SettingsState, object: &str) -> Vec<String> {
+    let target = object.replacen(':', ".", 1);
+    let all = Properties::of(state);
+    let mut schemas = all.schemas.iter();
+    let Some(root) = schemas.find(|schema| schema.target.as_ref() == Some(&target)) else {
+        return Vec::new();
+    };
+    let fields = all.fields.into_iter();
+    let fields = fields.filter(|field| field.schema_id == root.id && field.archived_at.is_none());
+    fields.map(|field| field.key).collect()
+}
+
 /// The objects of some settings, even put aside: the id of each one, and its name.
 pub fn objects_in(state: &SettingsState) -> Vec<(String, String)> {
     let rows = rows(state, OBJECTS).iter();

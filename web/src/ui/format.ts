@@ -19,12 +19,16 @@ const durations = perCulture((of) => {
     new Intl.NumberFormat(of, { style: "unit", unit, unitDisplay: "long" });
   return { year: format("year"), month: format("month"), day: format("day") };
 });
+const relative = perCulture((of) => new Intl.RelativeTimeFormat(of, { numeric: "auto" }));
 const short = perCulture((of) => {
   const format = (unit: string, unitDisplay: "short" | "long") =>
     new Intl.NumberFormat(of, { style: "unit", unit, unitDisplay });
   return { minute: format("minute", "short"), hour: format("hour", "short"), day: format("day", "long") };
 });
 const lists = perCulture((of) => new Intl.ListFormat(of));
+
+/** « aujourd'hui », « hier », « il y a 3 jours ». */
+export const daysAgo = (days: number) => relative().format(-days, "day");
 
 /** « Aujourd'hui, 09:12 », « 23 décembre, 15:40 »… */
 export function moment(iso: string, now = new Date()): string {
