@@ -66,7 +66,7 @@ import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { isOwn } from "./ownLists.ts";
 import { pathTo } from "./place.ts";
 import { useValueChange, useValueUses } from "./queries.ts";
-import { useObject } from "./scope.ts";
+import { useDeleting, useObject } from "./scope.ts";
 import { shortKey, useModuleName } from "./TableGrid.tsx";
 
 interface ListProps {
@@ -259,7 +259,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
   const users = listUsers(scope, list.key);
   const [typed, setTyped] = useState<Labels | null>(null);
   const [done, setDone] = useState(arrival.notice ?? null);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useDeleting();
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);

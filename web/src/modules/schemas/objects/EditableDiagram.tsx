@@ -26,6 +26,7 @@ import { keyFor, ownTableName } from "../keys.ts";
 import { useLinkedTables, useOwnObjects, useSchemaChange } from "../queries.ts";
 import { newDraft } from "./FieldGrid.tsx";
 import { useElsewhere } from "./ListGrid.tsx";
+import { useDiagramMenu } from "./diagramMenu.ts";
 import { useFieldLock } from "./Grid.tsx";
 import { addedFields, isElsewhere, schemaOf, tableOf } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
@@ -44,7 +45,14 @@ interface Given {
 const lineOf = (table: string, field = "") => `${table} ${field}`;
 
 /** In the language of reference, which is the one of the names here. */
-export function EditableDiagram({ tables, ...props }: Omit<DiagramProps, "onAdd" | "onRename">) {
+export function EditableDiagram({
+  tables,
+  used,
+  ...props
+}: Omit<DiagramProps, "menuOf" | "onAdd" | "onRename"> & {
+  /** Ids of the fields that have values. */
+  used: string[];
+}) {
   const { tenant, path, api } = useTenant();
   const { scope } = useObject();
   const navigate = useNavigate();
@@ -176,6 +184,7 @@ export function EditableDiagram({ tables, ...props }: Omit<DiagramProps, "onAdd"
     return { table: key, labels, field };
   });
 
+  const menu = useDiagramMenu(used);
   const { object } = scope.main;
   const { mutateAsync: renameIt, reset: forgetRename } = rename;
   const { mutateAsync: addIt, reset: forgetAdd } = add;
@@ -212,8 +221,8 @@ export function EditableDiagram({ tables, ...props }: Omit<DiagramProps, "onAdd"
   };
   return (
     <>
-      <ErrorNote error={rename.error ?? add.error} />
-      <Diagram {...props} tables={shown} onAdd={onAdd} onRename={onRename} />
+      <ErrorNote error={rename.error ?? add.error ?? menu.error} />
+      <Diagram {...props} tables={shown} menuOf={menu.menuOf} onAdd={onAdd} onRename={onRename} />
     </>
   );
 }

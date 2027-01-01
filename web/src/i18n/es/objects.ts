@@ -126,6 +126,14 @@ const objects: Texts["objects"] = {
   fieldDeleted: (name) => `El campo «${name}» se ha eliminado.`,
   deleteField: "Eliminar el campo",
   fieldUnused: "Ninguna ficha lo usa.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Fondo del diagrama",
+    addTable: "Añadir una tabla",
+    supplied: "Incluido en el CRM: no se puede eliminar.",
+    fieldUsed: "Hay fichas que ya tienen un valor: este campo se archiva, no se elimina.",
+  },
   fieldArchived: "Campo archivado: ya no aparece en las fichas, pero sus valores se conservan.",
   noField: "Ningún campo por ahora.",
 

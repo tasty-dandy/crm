@@ -290,3 +290,56 @@
 .dg-zoom button:hover:enabled {
   background: var(--accent-soft);
 }
+.dg-menu {
+  position: fixed;
+  inset: auto;
+  min-width: 200px;
+  max-width: 300px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgb(21 27 46 / 22%);
+  color: var(--ink);
+  font-size: 14px;
+}
+.dg-menu:focus {
+  outline: none;
+}
+.dg-menu p {
+  margin: 0;
+  padding: 4px 10px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.dg-menu .dg-menu-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dg-menu button {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dg-menu button:hover,
+.dg-menu button:focus {
+  background: var(--accent-soft);
+}
+.dg-menu button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.dg-menu .dg-danger {
+  color: var(--dg-danger, #b3261e);
+}

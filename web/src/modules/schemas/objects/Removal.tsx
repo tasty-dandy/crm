@@ -1,6 +1,5 @@
 /** Taking away a module, an object or a table that the tenant made. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { ModuleArchive } from "../../../api/types/ModuleArchive.ts";
 import type { ModuleRemoval } from "../../../api/types/ModuleRemoval.ts";
@@ -16,6 +15,7 @@ import { enumeration } from "../../../i18n/words.ts";
 import { Button, Dialog, ErrorNote, Loading } from "../../../ui/controls.tsx";
 import { heldText } from "../held.ts";
 import { addressOf } from "./archives.ts";
+import { useDeleting } from "./scope.ts";
 
 type Which = Pick<ModuleArchive, "kind" | "module" | "object" | "key">;
 
@@ -46,7 +46,7 @@ interface Props {
 
 /** Only where it can be done: elsewhere, the grid tells where to. */
 export function RemoveButton({ label = t.common.delete, ...props }: Props & { label?: string }) {
-  const [asked, setAsked] = useState(false);
+  const [asked, setAsked] = useDeleting();
   return (
     <>
       <Button danger onClick={() => setAsked(true)}>{label}</Button>
