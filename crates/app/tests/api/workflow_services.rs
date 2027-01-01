@@ -69,7 +69,8 @@ pub async fn set(pool: &PgPool, db: &Db, live: bool) -> (Company, Client, Site, 
     let site = Site::start(pool).await;
     let postal = module("postal", "Adresses postales", &["base"]);
     recette.ok("POST", MODULES, postal).await;
-    let service = recette.ok("POST", "/services", sms(&site)).await;
+    site.contract(&recette, "postal", "Site", &site.url).await;
+    let service = recette.ok("POST", "/services", sms()).await;
     let path = format!("/services/{}", id(&service));
     let key = json!({ "access_key": KEY });
     recette.ok("PUT", &format!("{path}/key"), key).await;

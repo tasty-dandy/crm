@@ -7,6 +7,10 @@ import type { WorkflowRecords } from "./WorkflowRecords";
 /**
  * Either an event or a button. With neither, the record advances by itself, as soon as
  * the records of the workflow are as expected.
+ *
+ * Those of a step that are about the same event are its cases, and so are the buttons with
+ * the same key: they are tried in their order, and the first one whose condition is met
+ * tells where the record goes. See [`Step::cases`].
  */
 export type WorkflowTransition = { event: string | null, button: WorkflowButton | null, 
 /**

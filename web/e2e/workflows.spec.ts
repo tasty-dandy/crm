@@ -91,11 +91,10 @@ test("a workflow is set in its module, then changed under the records that follo
   await expect(its(page).getByRole("link", { name: "Installation" })).toBeVisible();
   await expect(steps(page)).toContainText("Départ : Compte · Création, si « Client »");
 
-  // A second step, with the button that leads to it.
+  // A second step: only its name is asked.
   await page.getByRole("button", { name: "Ajouter une étape" }).click();
   await shows(page, "Nouvelle étape");
   await typed(page, "Nom").fill("Clôturé");
-  await typed(page, "Bouton pour y aller").fill("Clôturer");
   await button(page, "Ajouter l'étape").click();
   await expect(typed(page, "Nom en anglais")).toHaveAttribute("aria-invalid", "true");
   // Two steps never have the same key.
@@ -104,38 +103,40 @@ test("a workflow is set in its module, then changed under the records that follo
   await typed(page, "Nom en anglais").fill("Closed");
   await button(page, "Ajouter l'étape").click();
   await shows(page, "Clôturé");
-  await expect(steps(page)).toContainText("On clique sur « Clôturer »");
+  await expect(steps(page).getByText("En attente : rien n'y mène.")).toBeVisible();
+  await expect(steps(page).getByText("Fin : rien ne peut arriver ici.")).toHaveCount(2);
   await expect(onSaving(page)).toContainText("Cela crée la version 2 du workflow.");
 
-  // A way without any event, then a step that nothing leads to: each is shown.
+  // An event that leads nowhere, then a step that nothing leads to: each is shown.
   await steps(page).getByRole("button", { name: /^À préparer/ }).click();
-  await button(page, "Ajouter un passage").click();
-  await typed(page, "Alors, aller à").selectOption("Clôturé");
+  await button(page, "Ajouter ce qui peut arriver").click();
+  await button(page, "Un bouton sur la fiche").click();
+  await typed(page, "Texte du bouton").fill("Clôturer");
+  await expect(steps(page).getByText("Il manque une étape d'arrivée.")).toBeVisible();
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await says(page, "Choisissez ce qui fait passer à cette étape.");
-  await button(page, "Retirer ce passage").click();
-  await steps(page).getByRole("button", { name: /Clôturer/ }).click();
-  await button(page, "Retirer ce passage").click();
+  await expect(typed(page, "Aller à")).toHaveAttribute("aria-invalid", "true");
+  await button(page, "Retirer cet évènement").click();
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const refused = page.getByRole("alert").filter({ hasText: "Enregistrement impossible" });
   await expect(refused).toContainText("« Clôturé »");
   await shows(page, "Clôturé");
 
-  // The way comes back, with a condition, a question and a field.
+  // The button comes back, with a condition, a question and a field.
   await steps(page).getByRole("button", { name: /^À préparer/ }).click();
   await gridOf(page).getByRole("checkbox", { name: "Effectif" }).check();
-  await button(page, "Ajouter un passage").click();
-  await typed(page, "Quand").selectOption("On clique sur un bouton de la fiche");
-  await typed(page, "Nom du bouton").fill("Clôturer");
+  await button(page, "Ajouter ce qui peut arriver").click();
+  await button(page, "Un bouton sur la fiche").click();
+  await typed(page, "Texte du bouton").fill("Clôturer");
   await page.getByRole("checkbox", { name: "Demander « Êtes-vous sûr ? »" }).check();
-  await typed(page, "Si (facultatif)").selectOption("Grand compte");
-  await typed(page, "Alors, aller à").selectOption("Clôturé");
+  await typed(page, "Si").selectOption("Grand compte");
+  await typed(page, "Aller à").selectOption("Clôturé");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await expect(typed(page, "Sinon")).toHaveAttribute("aria-invalid", "true");
-  await typed(page, "Sinon").fill("Il faut plus de 100 personnes.");
+  const sentence = typed(page, "Phrase si aucun cas n'est rempli");
+  await expect(sentence).toHaveAttribute("aria-invalid", "true");
+  await sentence.fill("Il faut plus de 100 personnes.");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await says(page, "Modifications enregistrées.");
-  await expect(steps(page)).toContainText("On clique sur « Clôturer », si « Grand compte »");
+  await expect(steps(page)).toContainText("Bouton « Clôturer » si « Grand compte » → Clôturé");
   await expect(steps(page)).toContainText("1 champ à remplir");
 
   // Two accounts follow it: they finish on the version that they started with.
@@ -222,10 +223,11 @@ test("a workflow is set in its module, then changed under the records that follo
   await page.getByRole("button", { name: "Ajouter une étape" }).click();
   await typed(page, "Nom").fill("Accueilli");
   await typed(page, "Nom en anglais").fill("Greeted");
-  await typed(page, "Bouton pour y aller").fill("Accueillir");
   await button(page, "Ajouter l'étape").click();
-  await steps(page).getByRole("button", { name: /Accueillir/ }).click();
-  await typed(page, "Quand").selectOption({ label: "Modification" });
+  await steps(page).getByRole("button", { name: /^À accueillir/ }).click();
+  await button(page, "Ajouter ce qui peut arriver").click();
+  await button(page, "Compte · Modification").click();
+  await typed(page, "Aller à").selectOption("Accueilli");
   await typed(page, "Quel champ change (facultatif)").selectOption("Effectif");
   await typed(page, "à").fill("60");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();

@@ -9,7 +9,11 @@ export type ForcedWay = {
 /**
  * Its rank at this step, to give back.
  */
-transition: number, button: Labels | null, 
+transition: number, 
+/**
+ * The same for the first case of what happens: those of a button go together.
+ */
+lead: number, button: Labels | null, 
 /**
  * The step that it leads to.
  */

@@ -26,6 +26,7 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::model::name_of;
 use crate::{CONTRACT, CONTRACTS, Reason, categories, objects, store};
 
 /// Of a request: a contract inside JSON takes more room. What it says is measured
@@ -142,6 +143,26 @@ pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Stored> {
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)
+}
+
+/// The one with this full name.
+pub async fn named(tx: &mut TenantTx, name: &str) -> Result<Option<Stored>> {
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM services.contracts
+         WHERE 'm_' || module || ':' || key = $1 AND {THERE}"
+    )))
+    .bind(name)
+    .fetch_optional(tx.conn())
+    .await?)
+}
+
+/// Keys of the methods that it has now. None if it is not there.
+pub async fn methods(tx: &mut TenantTx, name: &str) -> Result<Vec<String>> {
+    let Some(stored) = named(tx, name).await? else {
+        return Ok(Vec::new());
+    };
+    let calls = told(stored.files.0, calls::names).await?;
+    Ok(calls.methods.into_iter().map(|method| method.key).collect())
 }
 
 async fn version(tx: &mut TenantTx, id: Uuid) -> Result<String> {
@@ -391,6 +412,7 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<View> {
     let stored = find(&mut tx, id).await?;
     let version = version(&mut tx, id).await?;
     let used_by = uses::of(&mut tx, setting(&stored.module, &stored.key)).await?;
+    let calling = store::calling(&mut tx, &name_of(&stored.module, &stored.key)).await?;
     let lock = module_lock(&mut tx).await?;
     drop(tx);
     let used = (!used_by.is_empty()).then(|| {
@@ -404,13 +426,17 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<View> {
             access.push(asked.clone());
         }
     }
+    let callers = |method: &str| {
+        let callers = (calling.iter()).filter(|one| one.definition.method == method);
+        callers.cloned().map(store::usage).collect()
+    };
     let row = |method: Operation| MethodRow {
+        used_by: callers(&method.key),
         key: method.key,
         verb: method.verb,
         path: method.path,
         summary: method.summary.or(method.documentation),
         deprecated: method.deprecated,
-        used_by: Vec::new(),
     };
     Ok(View {
         contract: Row {

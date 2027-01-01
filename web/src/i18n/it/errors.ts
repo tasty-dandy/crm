@@ -91,6 +91,7 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `l'automatismo «${named(use.automation)}»`;
   if ("transaction" in use) return `la transazione «${named(use.transaction)}»`;
   if ("date_rule" in use) return `la data «${named(use.date_rule)}» di un evento`;
+  if ("service" in use) return `il servizio «${named(use.service)}»`;
   return `il widget «${named(use.widget)}»`;
 }
 
@@ -159,6 +160,7 @@ export const reasons: ReasonTexts = {
   invalid_address: "È atteso un indirizzo completo, che inizi con https://, senza password né parametri.",
   no_general_address: "Il CRM non conosce il proprio indirizzo: non può inviare un link.",
   no_mailer: "Il CRM non invia e-mail al momento.",
+  storage_taken: "Un altro CRM conserva già qui i suoi backup. Scelga un bucket riservato a questo.",
   invalid_color: "È atteso un colore, come #1b7a43.",
   not_a_picture: "È attesa un'immagine PNG o JPEG.",
   file_too_large: ({ max }) => `Questa immagine è troppo pesante: ${max / 1000} KB al massimo.`,
@@ -491,14 +493,15 @@ export const reasons: ReasonTexts = {
   code_stopped: "Questo widget è fermo: il suo codice è cambiato da quando è stato accettato. Avvisi un amministratore.",
 
   address_unreadable: "Questo non è un indirizzo web.",
-  address_not_secure: "Questo indirizzo non inizia con «https://»: ciò che viene inviato potrebbe essere letto lungo il percorso.",
   address_not_public: "Questo indirizzo porta a una rete privata, o non esiste. Il CRM chiama solo siti pubblici.",
-  address_too_full: "Niente «?», «#» né password nell'indirizzo: aggiunga ogni parametro qui sotto, e la chiave in «Accesso».",
-  placeholder_empty: ({ name }) => `Nulla compila «{${name}}»: aggiunga un'informazione che va in «Parte dell'indirizzo».`,
-  placeholder_unknown: ({ name }) => `L'indirizzo non ha «{${name}}».`,
-  header_refused: ({ name }) => `L'intestazione «${name}» non è possibile: la scrive il CRM, o non è un nome di intestazione.`,
-  body_refused: "Questo metodo non invia un corpo. Scelga POST, PUT o PATCH.",
-  sent_twice: ({ name }) => `«${name}» è già inviato nello stesso posto.`,
+  body_not_written: ({ media }) => `Questo metodo si aspetta un contenuto «${media}», che il CRM non sa scrivere.`,
+  access_not_known: ({ name }) => `Questo metodo chiede un accesso che il CRM non sa dare: ${name}.`,
+  external_contract_unknown: "Questo contratto esterno non esiste, o non esiste più.",
+  external_method_unknown: "Il contratto non ha questo metodo, o non lo ha più.",
+  part_out_of_reach: ({ module }) =>
+    `Questo elemento è ${module === "base" ? "nel modulo di base" : `nel modulo con chiave «${module}»`}, che non è spuntato in «Ha bisogno di».`,
+  input_taken: ({ key }) => `La scheda ha già un campo «${key}». Cambi il nome in inglese.`,
+  service_script_wrong: ({ line, column }) => `Script errato${line === null ? "" : `: errore alla riga ${number(line)}${column === null ? "" : `, colonna ${number(column)}`}`}.`,
   service_key_taken: ({ key }) => `La chiave «${key}» è già di un altro servizio di questo modulo.`,
   part_key_twice: ({ key }) => `La chiave «${key}» è usata due volte. Cambi il nome in inglese.`,
   too_many_parts: ({ max }) => `${number(max)} al massimo.`,
@@ -524,6 +527,24 @@ export const reasons: ReasonTexts = {
   service_refuses: ({ status }) => `Il servizio rifiuta la richiesta (codice ${status}).`,
   service_too_large: "Il servizio invia una risposta troppo grande.",
   service_unreadable: "Il servizio invia una risposta che queste impostazioni non sanno leggere.",
+  service_script: ({ script, why, line, column }) => {
+    const which = { parameters: "dei parametri", body: "del corpo", keep: "di ciò che si conserva" }[script];
+    const at = line === null ? "" : ` (riga ${number(line)}${column === null ? "" : `, colonna ${number(column)}`})`;
+    if (why === "data") return `Lo script ${which} non funziona con queste informazioni${at}.`;
+    if (why === "too_heavy") return `Lo script ${which} richiede troppo tempo o spazio${at}.`;
+    return `Lo script ${which} è errato${at}.`;
+  },
+  service_unfit: ({ faults }) => {
+    if (faults.length === 0) return "Il CRM non ha potuto confrontare ciò che viene inviato con il contratto. Nulla è stato inviato.";
+    const told = {
+      missing: (field: string) => `«${field}» è obbligatorio, e lo script non lo dà.`,
+      type: (field: string) => `«${field}» non è del tipo atteso.`,
+      unknown: (field: string) => `«${field}» non esiste nel contratto.`,
+      value: (field: string) => `«${field}» ha un valore che il contratto non accetta.`,
+    };
+    return faults.map(({ field, wrong }) => told[wrong](field || "il contenuto")).join(" ");
+  },
+  service_method_gone: ({ method }) => `Il contratto non ha più il metodo «${method}». Nulla è stato inviato.`,
   service_too_many_calls: "Troppe chiamate a servizi in poco tempo. Attenda un minuto.",
 
   automation_key_taken: ({ key, name }) =>
@@ -555,6 +576,7 @@ export const reasons: ReasonTexts = {
   step_missing: "Aggiunga almeno una fase.",
   step_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra fase.`,
   trigger_missing: "Scelga ciò che porta a questa fase.",
+  condition_missing: "Scelga un guard: senza, i casi seguenti non verrebbero mai provati.",
   no_such_step: "Scelga la fase in cui andare.",
   step_out_of_reach: ({ name }) => `Non si può mai arrivare alla fase «${named(name)}».`,
   change_of_nothing: "Solo una modifica della scheda stessa può precisare un campo.",
@@ -567,7 +589,7 @@ export const reasons: ReasonTexts = {
       : `Questo modulo non ha spuntato quello con chiave «${module}» in «Ha bisogno di».`,
   step_changed: "La scheda ha cambiato fase nel frattempo. Ecco a che punto è.",
   condition_unmet: ({ otherwise }) =>
-    otherwise ? sentence(named(otherwise)) : "La condizione di questo passaggio non è soddisfatta.",
+    otherwise ? sentence(named(otherwise)) : "Nessun caso è soddisfatto: la scheda resta alla sua fase.",
   record_not_counted: "Questo workflow non attende nessuna scheda di questo oggetto.",
   nothing_to_force: "La condizione è soddisfatta: non c'è nulla da forzare.",
   newer_version: ({ version }) => `Nel frattempo questo workflow è passato alla versione ${version}. Controlli la nuova fase, poi riprovi.`,

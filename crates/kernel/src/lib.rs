@@ -4,6 +4,7 @@
 pub mod actions;
 mod assignment;
 pub mod auth;
+pub mod backups;
 pub mod conditions;
 mod connections;
 pub mod countries;

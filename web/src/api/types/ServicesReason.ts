@@ -5,7 +5,15 @@ import type { Usage } from "./Usage";
  * Why this module refuses something, besides [`crm_kernel::Reason`], those of the
  * schemas, and [`crm_kernel::services::ServiceFailure`].
  */
-export type ServicesReason = { "reason": "address_unreadable" } | { "reason": "address_not_secure" } | { "reason": "address_not_public" } | { "reason": "address_too_full" } | { "reason": "placeholder_empty", name: string, } | { "reason": "placeholder_unknown", name: string, } | { "reason": "header_refused", name: string, } | { "reason": "body_refused" } | { "reason": "sent_twice", name: string, } | { "reason": "service_key_taken", key: string, } | { "reason": "part_key_twice", key: string, } | { "reason": "too_many_parts", max: number, } | { "reason": "unknown_input", key: string, } | { "reason": "unknown_output", key: string, } | { "reason": "unknown_service" } | { "reason": "context_missing" } | { "reason": "context_unknown" } | { "reason": "service_changed" } | { "reason": "service_in_use", used_by: Array<Usage>, } | { "reason": "service_needed", used_by: Array<Usage>, } | { "reason": "service_unsuited" } | { "reason": "service_out_of_reach", 
+export type ServicesReason = { "reason": "address_unreadable" } | { "reason": "address_not_public" } | { "reason": "body_not_written", media: string, } | { "reason": "access_not_known", name: string, } | { "reason": "external_contract_unknown" } | { "reason": "external_method_unknown" } | { "reason": "part_out_of_reach", 
+/**
+ * Key of the one that it lacks.
+ */
+module: string, } | { "reason": "unknown_object" } | { "reason": "input_taken", key: string, } | { "reason": "service_script_wrong", line: number | null, column: number | null, 
+/**
+ * The words of the engine, in French.
+ */
+detail: string | null, } | { "reason": "service_key_taken", key: string, } | { "reason": "part_key_twice", key: string, } | { "reason": "too_many_parts", max: number, } | { "reason": "unknown_input", key: string, } | { "reason": "unknown_output", key: string, } | { "reason": "unknown_service" } | { "reason": "context_missing" } | { "reason": "context_unknown" } | { "reason": "service_changed" } | { "reason": "service_in_use", used_by: Array<Usage>, } | { "reason": "service_needed", used_by: Array<Usage>, } | { "reason": "service_unsuited" } | { "reason": "service_out_of_reach", 
 /**
  * Key of the module that has to need the other one.
  */

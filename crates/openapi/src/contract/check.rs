@@ -1,9 +1,13 @@
 //! Whether a message is as its contract says: each field that it must have is there, and
 //! each one has the right type. What the contract does not describe is no fault, nor is a
-//! format or a list of values that is not respected: nothing is lost with these.
+//! format or a list of values that is not respected: nothing is lost with these. What the
+//! CRM sends is looked at more closely: see [`misfits`].
+
+use std::collections::HashSet;
 
 use crm_kernel::events::{Fault, Wrong};
 
+use super::calls::{self, ParameterPlace, Writing};
 use super::{MAX_LEAPS, Place, Reader, Source, Stop};
 use crate::Reason;
 use crate::document::Node;
@@ -38,6 +42,7 @@ pub fn faults(sources: &[Source], method: &str, message: &Node) -> Result<Vec<Fa
         reader: Reader::new(sources, MAX_WORK),
         at: Vec::new(),
         faults: Vec::new(),
+        sent: false,
     };
     let item = top.at("webhooks").and_then(|all| all.at(method));
     let Some(item) = item else {
@@ -53,6 +58,34 @@ pub fn faults(sources: &[Source], method: &str, message: &Node) -> Result<Vec<Fa
         Err(stop) => passed(stop)?,
     }
     Ok(check.faults)
+}
+
+/// What is wrong in what the CRM is about to ask of a method. A name that the contract
+/// does not describe, and a value that is not among those that it lists, are faults too:
+/// the site would not understand them. `None` if the contract has no such method.
+///
+/// `parameters`: an object, by their names. `body`: `None` if nothing goes there.
+pub fn misfits(
+    sources: &[Source],
+    key: &str,
+    parameters: &Node,
+    body: Option<&Node>,
+) -> Result<Option<Vec<Fault>>, Unchecked> {
+    let mut check = Check {
+        reader: Reader::new(sources, MAX_WORK),
+        at: Vec::new(),
+        faults: Vec::new(),
+        sent: true,
+    };
+    let (item, place) = match calls::placed(&mut check.reader, sources, key) {
+        Ok(Some(found)) => found,
+        Ok(None) => return Ok(None),
+        Err(stop) => return passed(stop).map(|()| None),
+    };
+    let path = key.split_once(' ').map_or("", |(_, path)| path);
+    check.parameters(&item, &place, path, parameters)?;
+    check.body(&place, body)?;
+    Ok(Some(check.faults))
 }
 
 /// A part that is not there says nothing.
@@ -76,6 +109,8 @@ struct Check<'a, 'm> {
     reader: Reader<'a>,
     at: Vec<Step<'m>>,
     faults: Vec<Fault>,
+    /// It is what the CRM sends, and not what it is sent.
+    sent: bool,
 }
 
 impl<'a, 'm> Check<'a, 'm> {
@@ -107,6 +142,178 @@ impl<'a, 'm> Check<'a, 'm> {
         if self.faults.len() < MAX_FAULTS && !self.faults.contains(&fault) {
             self.faults.push(fault);
         }
+    }
+
+    fn parameters(
+        &mut self,
+        item: &Place<'a>,
+        place: &Place<'a>,
+        path: &str,
+        given: &'m Node,
+    ) -> Result<(), Unchecked> {
+        let known = match self.reader.places_of(item, place) {
+            Ok(known) => known,
+            Err(stop) => return passed(stop),
+        };
+        let Node::Map(given) = given else {
+            self.wrong(String::new(), Wrong::Type);
+            return Ok(());
+        };
+        let is_there = |name: &str| given.get(name).is_some_and(|value| *value != Node::Null);
+        for ((to, name), place) in &known {
+            if calls::is_required(*to, place) && !is_there(name) {
+                self.wrong(name.clone(), Wrong::Missing);
+            }
+            let (Some(schema), Some((name, value))) =
+                (calls::schema_of(place), given.get_key_value(name))
+            else {
+                continue;
+            };
+            if *value != Node::Null {
+                self.written(name, schema, value)?;
+            }
+        }
+        // Some forget to describe a part of the address.
+        let parts: Vec<&str> = calls::parts_of(path).collect();
+        for part in &parts {
+            let told = known.contains_key(&(ParameterPlace::Path, (*part).to_owned()));
+            if !told && !is_there(part) {
+                self.wrong((*part).to_owned(), Wrong::Missing);
+            }
+        }
+        for (name, value) in given {
+            let told = known.keys().any(|(_, known)| known == name);
+            if !told && !parts.contains(&name.as_str()) {
+                self.wrong(name.clone(), Wrong::Unknown);
+            }
+            let simple = |value: &Node| !matches!(value, Node::Map(_) | Node::List(_));
+            let can_be_written = match value {
+                Node::List(items) => items.iter().all(simple),
+                value => simple(value),
+            };
+            if !can_be_written {
+                self.wrong(name.clone(), Wrong::Type);
+            }
+        }
+        Ok(())
+    }
+
+    /// One that goes in an address or a header is a text there, whatever it is.
+    fn written(
+        &mut self,
+        name: &'m str,
+        schema: Place<'a>,
+        value: &'m Node,
+    ) -> Result<(), Unchecked> {
+        let before = self.faults.len();
+        self.inside(Step::Name(name), schema.clone(), value)?;
+        let Node::Text(text) = value else {
+            return Ok(());
+        };
+        let meant = match text.parse::<f64>() {
+            Ok(number) if number.is_finite() => Node::Number(number),
+            _ if text == "true" || text == "false" => Node::Bool(text == "true"),
+            _ => return Ok(()),
+        };
+        let faults = self.faults.split_off(before);
+        if faults.is_empty() {
+            return Ok(());
+        }
+        let mut other = Check {
+            reader: Reader::new(self.reader.sources, self.reader.left),
+            at: Vec::new(),
+            faults: Vec::new(),
+            sent: true,
+        };
+        other.compare(schema, &meant, 0)?;
+        if !other.faults.is_empty() {
+            self.faults.extend(faults);
+        }
+        Ok(())
+    }
+
+    fn body(&mut self, place: &Place<'a>, given: Option<&'m Node>) -> Result<(), Unchecked> {
+        let Some(body) = place.at("requestBody") else {
+            return Ok(());
+        };
+        let body = match self.reader.follow(body) {
+            Ok(body) => body,
+            Err(stop) => return passed(stop),
+        };
+        let Some(given) = given else {
+            if body.node.get("required") == Some(&Node::Bool(true)) {
+                self.wrong(String::new(), Wrong::Missing);
+            }
+            return Ok(());
+        };
+        let media = match self.reader.media_of(&body) {
+            Ok(Some((media, writing))) => {
+                if writing == Writing::Form && !matches!(given, Node::Map(_)) {
+                    self.wrong(String::new(), Wrong::Type);
+                }
+                self.reader.follow(media)
+            }
+            Ok(None) => return Ok(()),
+            Err(stop) => Err(stop),
+        };
+        match media {
+            Ok(media) => match media.at("schema") {
+                Some(schema) => self.compare(schema, given, 0),
+                None => Ok(()),
+            },
+            Err(stop) => passed(stop),
+        }
+    }
+
+    /// The names that an object can have there. `None` if it can have any.
+    fn names(
+        &mut self,
+        schema: &Place<'a>,
+        names: &mut HashSet<&'a str>,
+        leaps: usize,
+    ) -> Result<Option<()>, Unchecked> {
+        if let Err(stop) = self.reader.spend(0) {
+            return passed(stop).map(|()| None);
+        }
+        if leaps > MAX_LEAPS {
+            return Ok(None);
+        }
+        let node = schema.node;
+        let free = node.get("patternProperties").is_some()
+            || (node.get("additionalProperties"))
+                .is_some_and(|others| *others != Node::Bool(false));
+        if free {
+            return Ok(None);
+        }
+        let mut others = Vec::new();
+        for way in ["allOf", "anyOf", "oneOf"] {
+            others.extend(schema.items(way));
+        }
+        if let Some(reference) = node.text("$ref") {
+            match self.reader.target(schema, reference) {
+                Ok(target) => others.push(target),
+                Err(stop) => return passed(stop).map(|()| None),
+            }
+        }
+        let own = node.map("properties");
+        names.extend(
+            own.into_iter()
+                .flat_map(|own| own.keys().map(String::as_str)),
+        );
+        let mut told = own.is_some();
+        for other in &others {
+            // One that only says what is required says nothing of the names.
+            let silent =
+                matches!(other.node, Node::Map(all) if all.keys().all(|key| key == "required"));
+            if silent {
+                continue;
+            }
+            if self.names(other, names, leaps + 1)?.is_none() {
+                return Ok(None);
+            }
+            told = true;
+        }
+        Ok(told.then_some(()))
     }
 
     fn inside(
@@ -151,6 +358,9 @@ impl<'a, 'm> Check<'a, 'm> {
         if !has_type(node, value) {
             self.wrong(self.place(), Wrong::Type);
             return Ok(());
+        }
+        if self.sent {
+            self.closely(&schema, value, leaps)?;
         }
         for part in schema.items("allOf") {
             self.compare(part, value, leaps + 1)?;
@@ -197,6 +407,36 @@ impl<'a, 'm> Check<'a, 'm> {
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// What only counts in what the CRM sends.
+    fn closely(
+        &mut self,
+        schema: &Place<'a>,
+        value: &'m Node,
+        leaps: usize,
+    ) -> Result<(), Unchecked> {
+        let node = schema.node;
+        let among = node.list("enum");
+        let is_it = node.get("const").is_none_or(|one| one == value);
+        if !is_it || !among.is_empty() && !among.contains(value) {
+            self.wrong(self.place(), Wrong::Value);
+        }
+        // All the names are known where the value starts, and nowhere before.
+        let (Node::Map(members), 0) = (value, leaps) else {
+            return Ok(());
+        };
+        let mut names = HashSet::new();
+        if self.names(schema, &mut names, 0)?.is_some() {
+            for name in members.keys().filter(|name| !names.contains(name.as_str())) {
+                let mut field = self.place();
+                if !field.is_empty() {
+                    field.push('.');
+                }
+                self.wrong(field + name, Wrong::Unknown);
+            }
         }
         Ok(())
     }
@@ -334,6 +574,59 @@ mod tests {
         assert_eq!(told(either, MODELS, "{}"), ["missing email"]);
         let all = r##"{ "allOf": [{ "$ref": "#/components/schemas/Client" }, { "required": ["phone"] }] }"##;
         assert_eq!(told(all, MODELS, "{}"), ["missing email", "missing phone"]);
+    }
+
+    const SENDING: &str = r##"{ "openapi": "3.1.0", "paths": { "/orders/{id}": {
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "post": {
+            "parameters": [{ "name": "mode", "in": "query", "schema": { "type": "string", "enum": ["a", "b"] } }],
+            "requestBody": { "required": true, "content": { "application/json": { "schema": {
+                "allOf": [{ "$ref": "#/components/schemas/Client" }],
+                "properties": { "note": { "type": "string" }, "free": { "type": "object" },
+                    "client": { "$ref": "#/components/schemas/Client" } } } } } } } } },
+        "components": { "schemas": { "Client": { "type": "object", "required": ["email"],
+            "properties": { "email": { "type": "string" } } } } } }"##;
+
+    fn unfit(parameters: &str, body: Option<&str>) -> Vec<String> {
+        let sources = [Source {
+            address: None,
+            content: document::read(SENDING).unwrap(),
+        }];
+        let parameters = document::message(parameters).unwrap();
+        let body = body.map(|body| document::message(body).unwrap());
+        let faults = misfits(&sources, "POST /orders/{id}", &parameters, body.as_ref());
+        let faults = faults.unwrap().unwrap().into_iter();
+        faults
+            .map(|fault| format!("{:?} {}", fault.wrong, fault.field).to_lowercase())
+            .collect()
+    }
+
+    #[test]
+    fn what_is_sent_is_looked_at_closely() {
+        let good = Some(
+            r#"{ "email": "a", "note": "n", "free": { "x": 1 }, "client": { "email": "b" } }"#,
+        );
+        assert!(unfit(r#"{ "id": "12", "mode": "a" }"#, good).is_empty());
+        assert!(unfit(r#"{ "id": 12, "mode": null }"#, good).is_empty());
+        assert_eq!(
+            unfit(r#"{ "id": "x", "mode": "c", "page": 1 }"#, None),
+            ["type id", "value mode", "unknown page", "missing "]
+        );
+        assert_eq!(unfit(r#"{ "id": {} }"#, good), ["type id"]);
+        assert_eq!(
+            unfit(
+                r#"{}"#,
+                Some(r#"{ "text": "t", "client": { "email": "b", "phone": "1" } }"#)
+            ),
+            [
+                "missing id",
+                "unknown text",
+                "missing email",
+                "unknown client.phone"
+            ]
+        );
+        let none = document::message("{}").unwrap();
+        assert_eq!(misfits(&[], "POST /orders", &none, None), Ok(None));
     }
 
     #[test]

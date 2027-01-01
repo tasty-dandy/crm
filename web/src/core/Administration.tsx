@@ -21,6 +21,7 @@ import {
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
 import { Mailer } from "./Mailer.tsx";
+import { NightlyBackups } from "./NightlyBackups.tsx";
 import { MainMenu } from "./MainMenu.tsx";
 import { Countries } from "./Countries.tsx";
 import { CustomerPage } from "./CustomerPage.tsx";
@@ -48,6 +49,7 @@ const PAGES = {
   countries: <Countries />,
   translation: <Translation />,
   mailer: <Mailer />,
+  backups: <NightlyBackups />,
   servers: <Servers />,
   newServer: <NewServer />,
   server: <ServerPage />,
@@ -133,6 +135,10 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
           <Link to="/administration/e-mails" aria-current={here("mailer")}>
             <IconTile icon="mail" color="purple" />
             {t.emails.title}
+          </Link>
+          <Link to="/administration/sauvegardes" aria-current={here("backups")}>
+            <IconTile icon="box" color="teal" />
+            {t.backups.title}
           </Link>
         </div>
         <Link className="back" to="/?choix">

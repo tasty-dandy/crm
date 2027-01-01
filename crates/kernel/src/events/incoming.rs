@@ -204,6 +204,10 @@ pub struct Fault {
 pub enum Wrong {
     Missing,
     Type,
+    /// The contract does not have it. Only of what the CRM sends, like the next one.
+    Unknown,
+    /// It is not one of those that the contract lists.
+    Value,
 }
 
 /// Why a message is not of this version of the contract.

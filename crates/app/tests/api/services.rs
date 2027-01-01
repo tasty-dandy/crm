@@ -68,6 +68,17 @@ impl Site {
         self.received.lock().unwrap().len()
     }
 
+    /// What it can be asked, as « Site » in this module. `server`: where the calls go.
+    pub async fn contract(&self, client: &Client, module: &str, name: &str, server: &str) {
+        let url = format!("{}/api.json?server={server}", self.url);
+        let path = "/services/contracts";
+        let read = json!({ "url": url });
+        let read = client.ok("POST", &format!("{path}/read"), read).await;
+        let input = json!({ "module": module, "name": name, "category": null, "url": read["url"],
+                            "site": read["sites"][0], "files": read["files"] });
+        client.ok("POST", path, input).await;
+    }
+
     fn last(&self) -> Received {
         self.received.lock().unwrap().last().unwrap().clone()
     }
@@ -95,8 +106,63 @@ async fn left_open(pool: &PgPool) -> i64 {
     open
 }
 
+/// What the site tells of itself, in OpenAPI.
+fn described(server: &str) -> Value {
+    let text = json!({ "type": "string" });
+    let found = json!({ "type": "object", "properties": { "features": { "type": "array",
+        "items": { "type": "object", "properties": { "street": text, "city": text,
+                   "postcode": { "type": ["string", "integer"] } } } } } });
+    let page = |secured: bool, required: bool| {
+        let parameter = json!({ "name": "q", "in": "query", "required": required, "schema": text });
+        let security = if secured {
+            json!([{ "key": [] }])
+        } else {
+            json!([])
+        };
+        json!({ "summary": "Chercher", "parameters": [parameter], "security": security,
+                "responses": { "200": { "description": "Trouvé",
+                    "content": { "application/json": { "schema": found } } } } })
+    };
+    let post = |media: &str, schema: Value, security: Value| {
+        json!({ "post": { "summary": "Envoyer", "security": security,
+            "requestBody": { "required": true, "content": { media: { "schema": schema } } },
+            "responses": { "200": { "description": "Parti", "content": { "application/json": {
+                "schema": { "type": "object", "properties": {
+                    "id": { "type": "string", "examples": ["example-1"] } } } } } } } } })
+    };
+    let message = json!({ "type": "object", "required": ["to", "text"],
+                          "properties": { "to": text, "text": text } });
+    let typed = json!({ "type": "object", "required": ["phone"], "properties": {
+        "phone": text, "count": { "type": ["number", "string", "null"] },
+        "day": { "type": ["string", "null"] } } });
+    let mut paths = json!({
+        "/strict": { "get": page(false, true) },
+        "/private": { "get": page(true, false) },
+        "/echo": { "get": page(true, false) },
+        "/sms": post("application/json", message, json!([{ "key": [] }])),
+        "/typed": post("application/json", typed, json!([])),
+        "/upload": post("multipart/form-data", json!({ "type": "object" }), json!([])),
+        "/badge": post("application/json", json!({}), json!([{ "badge": [] }])),
+        "/cities/{city}": { "get": { "parameters": [{ "name": "city", "in": "path",
+            "required": true, "schema": text }], "responses": { "200": { "description": "x" } } } },
+    });
+    for open in [
+        "/search", "/large", "/page", "/other", "/moved", "/broken", "/closed", "/slow",
+    ] {
+        paths[open] = json!({ "get": page(false, false) });
+    }
+    json!({ "openapi": "3.1.0", "info": { "title": "Site", "version": "1" },
+            "servers": [{ "url": server }], "paths": paths,
+            "components": { "securitySchemes": { "key": { "type": "http", "scheme": "bearer" },
+                                                 "badge": { "type": "mutualTLS" } } } })
+}
+
 async fn answer(State(site): State<Site>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
+    if parts.uri.path() == "/api.json" {
+        let server = parts.uri.query().unwrap().strip_prefix("server=");
+        return axum::Json(described(server.unwrap())).into_response();
+    }
     let body: Bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
     let headers = format!("{:?}", parts.headers);
     let received = (
@@ -119,6 +185,7 @@ async fn answer(State(site): State<Site>, request: Request) -> Response {
     }
     match parts.uri.path() {
         "/private" if !headers.contains(KEY) => StatusCode::UNAUTHORIZED.into_response(),
+        "/closed" => StatusCode::UNAUTHORIZED.into_response(),
         "/slow" => {
             tokio::time::sleep(Duration::from_secs(8)).await;
             axum::Json(found).into_response()
@@ -139,36 +206,29 @@ fn labels(name: &str) -> Value {
     json!({ "fr": name })
 }
 
-fn output(key: &str, name: &str, path: &str) -> Value {
-    json!({ "key": key, "labels": labels(name), "path": [path], "example": "" })
-}
+const KEEP: &str = r#"[ { "$source": $.features, "street": $.street,
+    "postcode": $.postcode, "city": $.city } ]"#;
 
 /// « Trouver une adresse », on a page of this site.
-fn find(site: &Site, page: &str) -> Value {
+fn find(page: &str) -> Value {
     json!({ "module": "postal", "key": "find_address", "labels": labels("Trouver une adresse"),
             "definition": {
-        "effect": "reads", "several": true,
+        "type": "open_api", "effect": "reads", "contract": "m_postal:site",
+        "method": format!("GET {page}"), "object": null,
         "inputs": [{ "key": "text", "labels": labels("Texte cherché") }],
-        "method": "GET", "address": format!("{}{page}", site.url), "body": "json",
-        "sent": [{ "place": "query", "name": "q", "value": { "input": "text" } }],
-        "access": null, "rows": ["features"],
-        "outputs": [output("street", "Rue", "street"), output("postcode", "Code postal", "postcode"),
-                    output("city", "Ville", "city")],
+        "parameters": r#"{ "q": $.text }"#, "body": "", "keep": KEEP,
     } })
 }
 
-pub fn sms(site: &Site) -> Value {
+pub fn sms() -> Value {
     json!({ "module": "postal", "key": "send_sms", "labels": labels("Envoyer un SMS"),
             "definition": {
-        "effect": "changes", "several": false,
+        "type": "open_api", "effect": "changes", "contract": "m_postal:site",
+        "method": "POST /sms", "object": null,
         "inputs": [{ "key": "number", "labels": labels("Numéro") },
                    { "key": "message", "labels": labels("Message") }],
-        "method": "POST", "address": format!("{}/sms", site.url), "body": "json",
-        "sent": [{ "place": "body", "name": "to", "value": { "input": "number" } },
-                 { "place": "body", "name": "text", "value": { "input": "message" } }],
-        "access": { "place": "bearer" }, "rows": [],
-        "outputs": [{ "key": "id", "labels": labels("Identifiant"), "path": ["id"],
-                      "example": "example-1" }],
+        "parameters": "", "body": r#"{ "to": $.number, "text": $.message }"#,
+        "keep": r#"{ "id": $.id }"#,
     } })
 }
 
@@ -200,9 +260,18 @@ fn plugged() -> Value {
         { "output": "city", "field": "city" } ] })
 }
 
+/// Asks a service for good.
+fn really(inputs: &Value) -> Value {
+    json!({ "inputs": inputs, "call": true })
+}
+
+async fn listed(client: &Client) -> Value {
+    client.ok("GET", SERVICES, Value::Null).await["services"].clone()
+}
+
 fn draft(service: &Value, more: Value) -> Value {
-    let mut draft = json!({ "definition": service["definition"],
-                            "inputs": { "text": "12 quai" } });
+    let mut draft = json!({ "module": service["module"], "definition": service["definition"],
+                            "asked": really(&json!({ "text": "12 quai" })) });
     for (key, value) in more.as_object().unwrap() {
         draft[key] = value.clone();
     }
@@ -220,7 +289,9 @@ async fn ready_in(pool: &PgPool, norelia: Company) -> (Company, Value, Client, S
     open(&recette).await;
     let made = module("postal", "Adresses postales", &["base"]);
     recette.ok("POST", MODULES, made).await;
-    (norelia, copy, recette, Site::start(pool).await)
+    let site = Site::start(pool).await;
+    site.contract(&recette, "postal", "Site", &site.url).await;
+    (norelia, copy, recette, site)
 }
 
 async fn close(client: &Client, name: &str) -> i64 {
@@ -256,7 +327,7 @@ async fn search(client: &Client, text: &str) -> (StatusCode, Value) {
 async fn whoever_makes_modules_sets_services(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, _, recette, site) = ready(&pool, &db).await;
-    let input = find(&site, "/search");
+    let input = find("/search");
 
     // Only with the right to make modules, and only in a copy that is being changed.
     let role = json!({ "name": "Vente", "permissions": ["accounts.write"] });
@@ -275,76 +346,101 @@ async fn whoever_makes_modules_sets_services(pool: PgPool) {
         (&json!(true), &json!(false))
     );
     assert_eq!(made["used_by"], json!([]));
-    let all = recette.ok("GET", SERVICES, Value::Null).await;
+    let all = listed(&recette).await;
     assert_eq!(all.as_array().unwrap().len(), 1);
     let answer = recette.send("POST", SERVICES, input.clone()).await;
     assert_eq!(why(&answer), refusal(409, "key", "service_key_taken"));
 
-    let sent = |place: &str, name: &str| json!({ "sent": [{ "place": place, "name": name, "value": { "input": "text" } }] });
+    // Another module has a contract too, and this one does not need it.
+    let other = module("claims", "Réclamations", &["base"]);
+    recette.ok("POST", MODULES, other).await;
+    site.contract(&recette, "claims", "Site", &site.url).await;
+    let twice = json!({ "key": "text", "labels": labels("Autre") });
+    let named = |key: &str| json!({ "key": key, "labels": labels("Nom") });
     for (changes, field, reason) in [
-        (json!({ "address": "" }), "definition.address", "required"),
+        (json!({ "contract": "" }), "contract", "required"),
         (
-            json!({ "address": "/search" }),
-            "definition.address",
-            "address_unreadable",
+            json!({ "contract": "m_postal:none" }),
+            "contract",
+            "external_contract_unknown",
         ),
         (
-            json!({ "address": "http://api.example.com/" }),
-            "definition.address",
-            "address_not_secure",
+            json!({ "contract": "m_claims:site" }),
+            "contract",
+            "part_out_of_reach",
+        ),
+        (json!({ "method": "" }), "method", "required"),
+        (
+            json!({ "method": "GET /none" }),
+            "method",
+            "external_method_unknown",
         ),
         (
-            json!({ "address": "https://api.example.com/?key=1" }),
-            "definition.address",
-            "address_too_full",
+            json!({ "method": "POST /upload" }),
+            "method",
+            "body_not_written",
         ),
         (
-            json!({ "address": "https://me:pass@api.example.com/" }),
-            "definition.address",
-            "address_too_full",
+            json!({ "method": "POST /badge" }),
+            "method",
+            "access_not_known",
         ),
         (
-            json!({ "address": "https://api.example.com/{city}" }),
-            "definition.address",
-            "placeholder_empty",
+            json!({ "object": "m_postal:none" }),
+            "object",
+            "unknown_object",
         ),
         (
-            sent("path", "city"),
-            "definition.sent[0].name",
-            "placeholder_unknown",
+            json!({ "object": "account", "inputs": [named("name")] }),
+            "inputs[0].key",
+            "input_taken",
         ),
         (
-            sent("header", "Host"),
-            "definition.sent[0].name",
-            "header_refused",
-        ),
-        (
-            sent("body", "q"),
-            "definition.sent[0].place",
-            "body_refused",
-        ),
-        (
-            json!({ "inputs": [] }),
-            "definition.sent[0].value",
-            "unknown_input",
-        ),
-        (json!({ "outputs": [] }), "definition.outputs", "required"),
-        (
-            json!({ "outputs": [output("a", "A", "a"), output("a", "B", "b")] }),
-            "definition.outputs[1].key",
+            json!({ "inputs": [named("record")] }),
+            "inputs[0].key",
             "part_key_twice",
         ),
         (
-            json!({ "access": { "place": "query", "name": "q" } }),
-            "definition.access.name",
-            "sent_twice",
+            json!({ "inputs": [input["definition"]["inputs"][0], twice] }),
+            "inputs[1].key",
+            "part_key_twice",
+        ),
+        (
+            json!({ "method": "GET /strict", "parameters": "" }),
+            "parameters",
+            "required",
+        ),
+        (
+            json!({ "method": "POST /sms", "body": " " }),
+            "body",
+            "required",
+        ),
+        (json!({ "keep": "" }), "keep", "required"),
+        (
+            json!({ "keep": "{ \"a\": " }),
+            "keep",
+            "service_script_wrong",
+        ),
+        (
+            json!({ "parameters": r#"{ "q": record("invoice", $.text) }"# }),
+            "parameters",
+            "script_object_unknown",
         ),
     ] {
         let mut wrong = with(&input, changes.clone());
         wrong["key"] = json!("other");
         let answer = recette.send("POST", SERVICES, wrong).await;
-        assert_eq!(why(&answer), refusal(422, field, reason), "{changes}");
+        let field = format!("definition.{field}");
+        assert_eq!(why(&answer), refusal(422, &field, reason), "{changes}");
     }
+    let mut wrong = with(
+        &input,
+        json!({ "parameters": "{ \"q\": $.text\n  \"b\": 1 }" }),
+    );
+    wrong["key"] = json!("other");
+    let answer = recette.send("POST", SERVICES, wrong).await;
+    assert_eq!(answer.1["error"]["line"], 2, "{}", answer.1);
+    assert!(answer.1["error"]["column"].is_number(), "{}", answer.1);
     assert_eq!(site.calls(), 0);
 }
 
@@ -357,33 +453,71 @@ async fn a_service_is_tried_before_it_is_saved(pool: PgPool) {
         recette.ok("POST", &path, draft(service, more)).await
     };
 
-    // Nothing is said yet of the answer: it is looked at.
-    let blank = with(
-        &find(&site, "/search"),
-        json!({ "rows": [], "outputs": [] }),
-    );
-    let trial = attempt(&blank, json!({})).await;
-    assert_eq!(trial["failure"], Value::Null);
-    assert_eq!(trial["rows"], json!(["features"]));
-    let received = trial["received"].as_array().unwrap().iter();
-    let received: Vec<_> = received
-        .map(|one| (one["path"].clone(), one["sample"].as_str().unwrap()))
-        .collect();
+    // Before anything is called: what would leave, and the answer that is announced.
+    let look = |inputs: Value| json!({ "asked": { "inputs": inputs, "call": false } });
+    let trial = attempt(&find("/search"), look(json!({ "text": "12 quai" }))).await;
+    assert_eq!(trial["trouble"], Value::Null);
+    let request = json!({ "verb": "GET", "url": format!("{}/search?q=12+quai", site.url),
+                          "headers": {}, "body": null });
     assert_eq!(
-        received,
-        [
-            (json!(["city"]), "Marseille"),
-            (json!(["geo", "lat"]), "43.29"),
-            (json!(["postcode"]), "13001"),
-            (json!(["street"]), "12 quai des Belges"),
-        ]
+        (&trial["request"], &trial["example"]),
+        (&request, &json!(true))
     );
-    assert_eq!(site.last().1, "/search?q=12+quai");
+    assert!(
+        trial["answer"]["features"][0]["street"].is_string(),
+        "{trial}"
+    );
+    // What the method expects is not there: nothing would leave, and nothing does.
+    let strict = with(
+        &find("/strict"),
+        json!({ "parameters": r#"{ "query": $.text }"# }),
+    );
+    for call in [false, true] {
+        let asked = json!({ "inputs": { "text": "12" }, "call": call });
+        let trial = attempt(&strict, json!({ "asked": asked })).await;
+        let faults = json!([{ "field": "q", "wrong": "missing" },
+                            { "field": "query", "wrong": "unknown" }]);
+        let failure = json!({ "reason": "service_unfit", "faults": faults });
+        assert_eq!(trial["trouble"]["failure"], failure, "{trial}");
+    }
+    // Nor does a script that fails.
+    let broken = with(
+        &find("/search"),
+        json!({ "parameters": r#"{ "q": date($.text, "x") }"# }),
+    );
+    let trial = attempt(&broken, json!({})).await;
+    assert_eq!(
+        trial["trouble"]["failure"]["reason"], "service_script",
+        "{trial}"
+    );
+    assert_eq!(trial["trouble"]["failure"]["script"], "parameters");
+    assert_eq!(site.calls(), 0);
+    // What goes in the address stays in its place.
+    let city = with(
+        &find("/cities/{city}"),
+        json!({ "parameters": r#"{ "city": $.text }"# }),
+    );
+    let trial = attempt(&city, look(json!({ "text": "a/b?c" }))).await;
+    let url = format!("{}/cities/a%2Fb%3Fc", site.url);
+    assert_eq!(trial["request"]["url"], url, "{trial}");
 
-    let trial = attempt(&find(&site, "/search"), json!({})).await;
+    let trial = attempt(&find("/search"), json!({})).await;
+    assert_eq!(site.last().1, "/search?q=12+quai");
     let first = json!({ "street": "12 quai des Belges", "postcode": "13001", "city": "Marseille" });
     assert_eq!(trial["results"][0], first);
     assert_eq!(trial["results"].as_array().unwrap().len(), 2);
+    assert_eq!(trial["answer"]["query"], "12 quai");
+    // The script changes: the same answer is read again, without any call.
+    let calls = site.calls();
+    let shorter = json!({ "keep": r#"{ "first": $.features[0].city }"# });
+    let asked = json!({ "inputs": null, "call": false, "answer": trial["answer"] });
+    let again = attempt(&with(&find("/search"), shorter), json!({ "asked": asked })).await;
+    assert_eq!(
+        again["results"],
+        json!([{ "first": "Marseille" }]),
+        "{again}"
+    );
+    assert_eq!(site.calls(), calls);
 
     // Whatever goes wrong is told, and nothing else of the answer.
     for (page, failure) in [
@@ -399,27 +533,25 @@ async fn a_service_is_tried_before_it_is_saved(pool: PgPool) {
             json!({ "reason": "service_refuses", "status": 500 }),
         ),
         (
-            "/private",
+            "/closed",
             json!({ "reason": "service_refuses", "status": 403 }),
         ),
         ("/slow", json!({ "reason": "service_silent" })),
     ] {
-        let trial = attempt(&find(&site, page), json!({})).await;
-        assert_eq!(trial["failure"], failure, "{page}");
+        let trial = attempt(&find(page), json!({})).await;
+        let why = ["trouble", "unread"].map(|one| trial[one]["failure"].clone());
+        assert!(why.contains(&failure), "{page}: {trial}");
         assert_eq!(trial["results"], json!([]), "{page}");
     }
     // The redirection was not followed.
     assert!(!site.last().1.starts_with("/search"));
 
     // With a key that is typed, and that nobody saved.
-    let private = with(
-        &find(&site, "/private"),
-        json!({ "access": { "place": "bearer" } }),
-    );
+    let private = find("/private");
     let trial = attempt(&private, json!({})).await;
-    assert_eq!(trial["failure"]["reason"], "service_key_missing");
+    assert_eq!(trial["trouble"]["failure"]["reason"], "service_key_missing");
     let trial = attempt(&private, json!({ "access_key": "wrong" })).await;
-    assert_eq!(trial["failure"]["reason"], "service_key_refused");
+    assert_eq!(trial["trouble"]["failure"]["reason"], "service_key_refused");
     let trial = attempt(&private, json!({ "access_key": KEY })).await;
     assert_eq!(trial["results"][0]["city"], "Marseille");
     // No transaction was open while the site answered.
@@ -441,17 +573,34 @@ async fn only_public_sites_are_called(pool: PgPool) {
         token: recette.token.clone(),
         tenant: recette.tenant.clone(),
     };
-    for (address, reason) in [
-        (site.url.as_str(), "address_not_secure"),
-        ("http://api.example.com/", "address_not_secure"),
-        ("https://127.0.0.1/", "address_not_public"),
-        ("https://169.254.169.254/latest", "address_not_public"),
-        ("https://[::1]/", "address_not_public"),
-        ("https://2130706433/", "address_not_public"),
-        ("https://localhost/", "address_not_public"),
-    ] {
-        let service = with(&find(&site, ""), json!({ "address": address }));
-        let expected = refusal(422, "definition.address", reason);
+    let addresses = [
+        site.url.as_str(),
+        "http://api.example.com/",
+        "https://127.0.0.1/",
+        "https://169.254.169.254/latest",
+        "https://[::1]/",
+        "https://2130706433/",
+        "https://localhost/",
+    ];
+    // None of them can be chosen: they come from elsewhere.
+    let own = inside(&pool, "Recette").await;
+    let moved = async |address: &str| {
+        let mut tx = own.begin().await.unwrap();
+        sqlx::query("ALTER TABLE services.contracts DISABLE TRIGGER USER")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE services.contracts SET site = $1")
+            .bind(address.trim_end_matches('/'))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let service = find("/search");
+    for address in addresses {
+        moved(address).await;
+        let expected = refusal(422, "definition.method", "address_not_public");
         let answer = strict.send("POST", SERVICES, service.clone()).await;
         assert_eq!(why(&answer), expected, "{address}");
         let path = format!("{SERVICES}/try");
@@ -460,21 +609,17 @@ async fn only_public_sites_are_called(pool: PgPool) {
     }
 
     // The address is checked at each call, wherever its name leads by then.
-    let made = recette.ok("POST", SERVICES, find(&site, "/search")).await;
-    let own = inside(&pool, "Recette").await;
-    let mut tx = own.begin().await.unwrap();
-    sqlx::raw_sql(
-        "ALTER TABLE services.services DISABLE TRIGGER USER;
-         UPDATE services.services
-         SET definition = jsonb_set(definition, '{address}', '\"https://localhost/search\"')",
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    moved(&site.url).await;
+    let made = recette.ok("POST", SERVICES, service).await;
+    moved("https://localhost").await;
     let path = format!("{}/try", at(&made));
-    let trial = strict.ok("POST", &path, json!({ "text": "a" })).await;
-    assert_eq!(trial["failure"]["reason"], "service_not_public");
+    let trial = strict
+        .ok("POST", &path, really(&json!({ "text": "a" })))
+        .await;
+    assert_eq!(
+        trial["trouble"]["failure"]["reason"], "service_not_public",
+        "{trial}"
+    );
     assert_eq!(site.calls(), 0);
 }
 
@@ -483,7 +628,7 @@ async fn only_public_sites_are_called(pool: PgPool) {
 async fn a_table_is_filled_with_what_a_service_finds(pool: PgPool) {
     let db = db(&pool).await;
     let (_, _, recette, site) = ready(&pool, &db).await;
-    recette.ok("POST", SERVICES, find(&site, "/search")).await;
+    recette.ok("POST", SERVICES, find("/search")).await;
 
     let send = async |input: Value| why(&recette.send("PUT", FILL, input).await);
     let one = |output: &str, field: &str| json!({ "service": FIND, "fields": [{ "output": output, "field": field }] });
@@ -551,16 +696,16 @@ async fn a_table_is_filled_with_what_a_service_finds(pool: PgPool) {
     assert_eq!(search(&ines, "12").await.0, 403);
     assert_eq!(site.calls(), calls);
     // Nor does anyone call the service for itself.
-    let service = recette.ok("GET", SERVICES, Value::Null).await[0].clone();
+    let service = listed(&recette).await[0].clone();
     let path = format!("{}/try", at(&service));
-    assert_eq!(hugo.status("POST", &path, json!({})).await, 403);
+    assert_eq!(hugo.status("POST", &path, really(&json!({}))).await, 403);
 }
 
 #[sqlx::test(migrations = false)]
 async fn what_a_service_finds_respects_the_kinds_of_the_fields(pool: PgPool) {
     let db = db(&pool).await;
-    let (_, _, recette, site) = ready(&pool, &db).await;
-    recette.ok("POST", SERVICES, find(&site, "/search")).await;
+    let (_, _, recette, _) = ready(&pool, &db).await;
+    recette.ok("POST", SERVICES, find("/search")).await;
     add(&recette, "postal", object("depot", "Dépôt", "Dépôts")).await;
     let fields = schema_of(&recette, "m_postal.depot").await;
     for (key, kind) in [("zone", "number"), ("since", "date")] {
@@ -600,8 +745,8 @@ async fn what_a_service_finds_respects_the_kinds_of_the_fields(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_used_service_tells_where(pool: PgPool) {
     let db = db(&pool).await;
-    let (_, _, recette, site) = ready(&pool, &db).await;
-    let input = find(&site, "/search");
+    let (_, _, recette, _) = ready(&pool, &db).await;
+    let input = find("/search");
     let made = recette.ok("POST", SERVICES, input.clone()).await;
     recette.ok("PUT", FILL, plugged()).await;
     let made = recette.ok("GET", &at(&made), Value::Null).await;
@@ -612,7 +757,7 @@ async fn a_used_service_tells_where(pool: PgPool) {
     let mut named = input.clone();
     named["labels"] = labels("Chercher une adresse");
     let made = recette.ok("PUT", &version(&made), named.clone()).await;
-    let mut changed = with(&named, json!({ "address": format!("{}/other", site.url) }));
+    let mut changed = with(&named, json!({ "method": "GET /other" }));
     let answer = recette.send("PUT", &version(&made), changed.clone()).await;
     assert_eq!(why(&answer), refusal(409, "-", "service_in_use"));
     assert_eq!(answer.1["error"]["used_by"][0]["labels"]["fr"], "Adresses");
@@ -623,8 +768,8 @@ async fn a_used_service_tells_where(pool: PgPool) {
     assert_eq!(why(&answer), refusal(409, "-", "service_changed"));
 
     // What the table could not do with is refused, even confirmed.
-    let outputs = json!({ "outputs": [output("street", "Rue", "street")] });
-    let mut less = with(&named, outputs);
+    let keep = json!({ "keep": r#"[ { "$source": $.features, "street": $.street } ]"# });
+    let mut less = with(&named, keep);
     less["confirmed"] = json!(true);
     let answer = recette.send("PUT", &version(&made), less).await;
     assert_eq!(why(&answer), refusal(409, "-", "service_needed"));
@@ -642,17 +787,14 @@ async fn a_used_service_tells_where(pool: PgPool) {
 
     recette.ok("DELETE", FILL, Value::Null).await;
     recette.ok("DELETE", &at(&made), Value::Null).await;
-    assert_eq!(recette.ok("GET", SERVICES, Value::Null).await, json!([]));
+    assert_eq!(listed(&recette).await, json!([]));
 }
 
 #[sqlx::test(migrations = false)]
 async fn a_service_that_fails_is_told_to_who_sets_it(pool: PgPool) {
     let db = db(&pool).await;
     let (_, _, recette, site) = ready(&pool, &db).await;
-    let private = with(
-        &find(&site, "/private"),
-        json!({ "access": { "place": "bearer" } }),
-    );
+    let private = find("/private");
     let made = recette.ok("POST", SERVICES, private.clone()).await;
     recette.ok("PUT", FILL, plugged()).await;
     let shown = async || recette.ok("GET", &at(&made), Value::Null).await;
@@ -691,7 +833,8 @@ async fn a_service_that_fails_is_told_to_who_sets_it(pool: PgPool) {
 
     // Never elsewhere than on the site that it was given for.
     let other = site.url.replace("127.0.0.1", "localhost");
-    let mut moved = with(&private, json!({ "address": format!("{other}/private") }));
+    site.contract(&recette, "postal", "Ailleurs", &other).await;
+    let mut moved = with(&private, json!({ "contract": "m_postal:ailleurs" }));
     moved["confirmed"] = json!(true);
     let moved = recette.ok("PUT", &version(&shown().await), moved).await;
     assert_eq!(moved["has_key"], false);
@@ -701,7 +844,7 @@ async fn a_service_that_fails_is_told_to_who_sets_it(pool: PgPool) {
     assert_eq!(site.calls(), calls);
 
     // A site that says the key again does not have it shown.
-    let echo = with(&private, json!({ "address": format!("{}/echo", site.url) }));
+    let echo = find("/echo");
     let path = format!("{SERVICES}/try");
     let input = draft(&echo, json!({ "service": made["id"] }));
     let trial = recette.ok("POST", &path, input).await;
@@ -714,7 +857,7 @@ async fn a_service_that_fails_is_told_to_who_sets_it(pool: PgPool) {
 async fn nobody_calls_too_often(pool: PgPool) {
     let db = db(&pool).await;
     let (_, _, recette, site) = ready(&pool, &db).await;
-    recette.ok("POST", SERVICES, find(&site, "/search")).await;
+    recette.ok("POST", SERVICES, find("/search")).await;
     recette.ok("PUT", FILL, plugged()).await;
     let mut refused = None;
     for _ in 0..200 {
@@ -726,7 +869,8 @@ async fn nobody_calls_too_often(pool: PgPool) {
     }
     let refused = refused.expect("a limit");
     assert_eq!(why(&refused), refusal(409, "-", "service_too_many_calls"));
-    assert_eq!(site.calls(), 120);
+    // Its contract was read first: that is a call too.
+    assert_eq!(site.calls(), 119);
 }
 
 /// How many keys an environment has, all of them encrypted.
@@ -769,14 +913,14 @@ pub async fn everywhere(database: &mut PgConnection, text: &str) -> Vec<String> 
 async fn a_test_sends_nothing_unless_someone_says_so(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, _, recette, site) = ready(&pool, &db).await;
-    let made = recette.ok("POST", SERVICES, sms(&site)).await;
+    let made = recette.ok("POST", SERVICES, sms()).await;
     let path = format!("{}/try", at(&made));
     let inputs = json!({ "number": "0601", "message": "Bonjour" });
-    let trial = recette.ok("POST", &path, inputs.clone()).await;
+    let trial = recette.ok("POST", &path, really(&inputs)).await;
     assert_eq!(trial["example"], true);
     assert_eq!(trial["results"], json!([{ "id": "example-1" }]));
-    let given = json!({ "service": made["id"], "definition": sms(&site)["definition"],
-                        "inputs": inputs, "access_key": KEY });
+    let given = json!({ "module": "postal", "service": made["id"], "access_key": KEY,
+                        "definition": sms()["definition"], "asked": really(&inputs) });
     let draft = format!("{SERVICES}/try");
     let trial = recette.ok("POST", &draft, given).await;
     assert_eq!(trial["example"], true);
@@ -788,7 +932,7 @@ async fn a_test_sends_nothing_unless_someone_says_so(pool: PgPool) {
         .await;
     let live = format!("{}/live", at(&made));
     recette.ok("PUT", &live, json!({ "live": true })).await;
-    let trial = recette.ok("POST", &path, inputs.clone()).await;
+    let trial = recette.ok("POST", &path, really(&inputs)).await;
     assert_eq!(trial["example"], false);
     assert_eq!(trial["results"], json!([{ "id": "sent-1" }]));
     let (method, address, headers, body) = site.last();
@@ -807,7 +951,7 @@ async fn a_test_sends_nothing_unless_someone_says_so(pool: PgPool) {
     assert_eq!(shown["key"], "send_sms");
     assert_eq!(shown["has_key"], false);
     assert_eq!(shown["access"]["live"], false);
-    let trial = other.ok("POST", &path, inputs).await;
+    let trial = other.ok("POST", &path, really(&inputs)).await;
     assert_eq!(trial["example"], true);
     assert_eq!(site.calls(), 1);
     // The box is not for a production, that always calls.
@@ -830,10 +974,7 @@ async fn what_leaves_a_production_is_accepted_there(pool: PgPool) {
     let (hugo, _) = crate::modules::hugo(&norelia.client, maker).await;
     let (norelia, copy, recette, site) = ready_in(&pool, norelia).await;
     let claire = &norelia.client;
-    let private = with(
-        &find(&site, "/private"),
-        json!({ "access": { "place": "bearer" } }),
-    );
+    let private = find("/private");
     let made = recette.ok("POST", SERVICES, private.clone()).await;
     recette.ok("PUT", FILL, plugged()).await;
     let key = json!({ "access_key": "of the test" });
@@ -848,7 +989,8 @@ async fn what_leaves_a_production_is_accepted_there(pool: PgPool) {
     assert_eq!(
         code["sends"],
         json!({ "site": site.url, "what": [{ "fr": "Texte cherché" }], "changes": false,
-                "needs_key": true })
+                "needs_key": true,
+                "scripts": { "parameters": r#"{ "q": $.text }"#, "keep": KEEP } })
     );
     assert_eq!(code["sent"], Value::Null);
     assert_eq!(shown["keys"][0]["id"], made["id"]);
@@ -891,21 +1033,29 @@ async fn what_leaves_a_production_is_accepted_there(pool: PgPool) {
     claire.ok("PUT", &path, given).await;
     assert_eq!(search(claire, "12").await.0, 200);
 
-    // What is kept of the answer is nobody's business: it stays here.
+    // Its name sends nothing more.
     open(&recette).await;
     let made = recette.ok("GET", &at(&made), Value::Null).await;
-    let mut renamed = with(
-        &private,
-        json!({ "outputs": [
-        output("street", "Voie", "street"), output("postcode", "Code postal", "postcode"),
-        output("city", "Ville", "city")] }),
-    );
+    let mut renamed = private.clone();
+    renamed["labels"] = labels("Chercher une adresse");
     renamed["confirmed"] = json!(true);
     let made = recette.ok("PUT", &version(&made), renamed.clone()).await;
-    let number = close(&recette, "Voie").await;
+    let number = close(&recette, "Nom").await;
     let shown = claire.ok("GET", &update, Value::Null).await;
     assert_eq!((&shown["code"], &shown["keys"]), (&json!([]), &json!([])));
     put(claire, &copy, number).await;
+
+    // Another script does ask again, and the one of before is there.
+    open(&recette).await;
+    let limited = json!({ "parameters": r#"{ "q": $.text + " France" }"# });
+    let renamed = with(&renamed, limited);
+    let made = recette.ok("PUT", &version(&made), renamed.clone()).await;
+    let number = close(&recette, "Pays").await;
+    let shown = claire.ok("GET", &update, Value::Null).await;
+    let scripts = |of: &str| shown["code"][0][of]["scripts"]["parameters"].clone();
+    assert_eq!(scripts("sends"), renamed["definition"]["parameters"]);
+    assert_eq!(scripts("sent"), private["definition"]["parameters"]);
+    deliver(claire, &copy, number, json!({})).await;
 
     // One more information does ask again, and tells what was sent before.
     open(&recette).await;
@@ -926,7 +1076,8 @@ async fn what_leaves_a_production_is_accepted_there(pool: PgPool) {
     // So does another site, that has no key yet.
     open(&recette).await;
     let other = site.url.replace("127.0.0.1", "localhost");
-    let moved = with(&more, json!({ "address": format!("{other}/private") }));
+    site.contract(&recette, "postal", "Ailleurs", &other).await;
+    let moved = with(&more, json!({ "contract": "m_postal:ailleurs" }));
     recette.ok("PUT", &version(&made), moved).await;
     let number = close(&recette, "Autre site").await;
     let shown = claire.ok("GET", &update, Value::Null).await;
@@ -944,7 +1095,7 @@ async fn what_leaves_a_production_is_accepted_there(pool: PgPool) {
     sqlx::raw_sql(
         "ALTER TABLE services.services DISABLE TRIGGER USER;
          UPDATE services.services SET definition =
-             jsonb_set(definition, '{sent,0,name}', '\"other\"')",
+             jsonb_set(definition, '{parameters}', '\"{}\"')",
     )
     .execute(&mut *tx)
     .await
@@ -962,10 +1113,7 @@ async fn a_key_is_nowhere_but_in_its_environment(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, copy, recette, site) = ready(&pool, &db).await;
     let claire = &norelia.client;
-    let private = with(
-        &find(&site, "/private"),
-        json!({ "access": { "place": "bearer" } }),
-    );
+    let private = find("/private");
     let made = recette.ok("POST", SERVICES, private).await;
     recette.ok("PUT", FILL, plugged()).await;
     let path = format!("{}/key", at(&made));
@@ -1075,10 +1223,7 @@ async fn services_go_and_come_back_with_their_module(pool: PgPool) {
     let (norelia, copy, recette, site) = ready(&pool, &db).await;
     let claire = &norelia.client;
     add(&recette, "postal", object("depot", "Dépôt", "Dépôts")).await;
-    let private = with(
-        &find(&site, "/private"),
-        json!({ "access": { "place": "bearer" } }),
-    );
+    let private = find("/private");
     let made = recette.ok("POST", SERVICES, private).await;
     recette.ok("PUT", FILL, plugged()).await;
     let number = close(&recette, "Adresses").await;
@@ -1116,7 +1261,7 @@ async fn services_go_and_come_back_with_their_module(pool: PgPool) {
     assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
     let calls = site.calls();
     for client in [claire, &recette] {
-        assert_eq!(client.ok("GET", SERVICES, Value::Null).await, json!([]));
+        assert_eq!(listed(client).await, json!([]));
         assert_eq!(
             client.ok("GET", "/services/fills", Value::Null).await,
             json!([])
@@ -1140,19 +1285,16 @@ async fn services_go_and_come_back_with_their_module(pool: PgPool) {
     // A backup brings back the settings, and what is accepted stays so.
     let backups = claire.ok("GET", BACKUPS, Value::Null).await;
     go_back(claire, backups.as_array().unwrap().last().unwrap()).await;
-    assert_eq!(claire.ok("GET", SERVICES, Value::Null).await, json!([]));
+    assert_eq!(listed(claire).await, json!([]));
 }
 
 /// Once a production has a service no more, nor does it have its key.
 #[sqlx::test(migrations = false)]
 async fn the_key_goes_with_the_service(pool: PgPool) {
     let db = db(&pool).await;
-    let (norelia, copy, recette, site) = ready(&pool, &db).await;
+    let (norelia, copy, recette, _) = ready(&pool, &db).await;
     let claire = &norelia.client;
-    let private = with(
-        &find(&site, "/private"),
-        json!({ "access": { "place": "bearer" } }),
-    );
+    let private = find("/private");
     let made = recette.ok("POST", SERVICES, private).await;
     let key = json!({ "access_key": KEY });
     recette.ok("PUT", &format!("{}/key", at(&made)), key).await;
@@ -1191,7 +1333,7 @@ async fn a_form_calls_the_services_that_it_ticked(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, copy, recette, site) = ready(&pool, &db).await;
     let claire = &norelia.client;
-    let made = recette.ok("POST", SERVICES, find(&site, "/search")).await;
+    let made = recette.ok("POST", SERVICES, find("/search")).await;
     let forms = "/widgets/forms";
     let mut unknown = lookup();
     unknown["services"] = json!(["m_postal:none"]);
@@ -1281,7 +1423,7 @@ async fn a_form_calls_the_services_that_it_ticked(pool: PgPool) {
 async fn a_company_knows_nothing_of_the_services_of_another(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, _, recette, site) = ready(&pool, &db).await;
-    let made = recette.ok("POST", SERVICES, find(&site, "/search")).await;
+    let made = recette.ok("POST", SERVICES, find("/search")).await;
     recette.ok("PUT", FILL, plugged()).await;
     let key = json!({ "access_key": KEY });
 
@@ -1299,7 +1441,7 @@ async fn a_company_knows_nothing_of_the_services_of_another(pool: PgPool) {
         token: recette.token.clone(),
         tenant: Some(other["id"].as_str().unwrap().to_owned()),
     };
-    assert_eq!(other.ok("GET", SERVICES, Value::Null).await, json!([]));
+    assert_eq!(listed(&other).await, json!([]));
     assert_eq!(
         other.ok("GET", "/services/fills", Value::Null).await,
         json!([])
@@ -1308,7 +1450,7 @@ async fn a_company_knows_nothing_of_the_services_of_another(pool: PgPool) {
     assert_eq!(other.status("GET", &path, Value::Null).await, 404);
     assert_eq!(
         other
-            .status("POST", &format!("{path}/try"), json!({}))
+            .status("POST", &format!("{path}/try"), really(&json!({})))
             .await,
         404
     );
@@ -1337,11 +1479,13 @@ async fn proposed(client: &Client, by: &str) -> Vec<(String, Value)> {
 async fn every_service_says_who_proposes_it(pool: PgPool) {
     let db = db(&pool).await;
     let (_norelia, _, recette, site) = ready(&pool, &db).await;
-    recette.ok("POST", SERVICES, find(&site, "/search")).await;
+    recette.ok("POST", SERVICES, find("/search")).await;
     let other = module("claims", "Réclamations", &["base"]);
     recette.ok("POST", MODULES, other).await;
-    let mut sms = sms(&site);
+    let mut sms = sms();
     sms["module"] = json!("claims");
+    sms["definition"]["contract"] = json!("m_claims:site");
+    site.contract(&recette, "claims", "Site", &site.url).await;
     recette.ok("POST", SERVICES, sms).await;
 
     let crm = [
@@ -1405,7 +1549,7 @@ async fn what_a_service_is_given_has_a_type_and_a_norm(pool: PgPool) {
     recette.ok("POST", "/schemas/norms", norm).await;
 
     // One of before: only a key and a name.
-    let old = recette.ok("POST", SERVICES, find(&site, "/search")).await;
+    let old = recette.ok("POST", SERVICES, find("/search")).await;
     let inputs = &old["definition"]["inputs"];
     let same = json!([{ "key": "text", "labels": labels("Texte cherché") }]);
     assert_eq!(inputs, &same);
@@ -1414,7 +1558,7 @@ async fn what_a_service_is_given_has_a_type_and_a_norm(pool: PgPool) {
     assert_eq!(answer.1[0]["city"], "Marseille", "{}", answer.1);
     let answer = ask(&recette, FIND, none.clone(), json!({})).await;
     assert_eq!(answer.0, 200, "{}", answer.1);
-    assert_eq!(site.last().1, "/search?q=");
+    assert_eq!(site.last().1, "/search");
 
     let input = |key: &str, more: Value| {
         let mut input = json!({ "key": key, "labels": labels(key) });
@@ -1424,17 +1568,17 @@ async fn what_a_service_is_given_has_a_type_and_a_norm(pool: PgPool) {
         input
     };
     let typed = |phone: Value| {
-        let sent = |key| json!({ "place": "body", "name": key, "value": { "input": key } });
         let changes = json!({
-            "method": "POST",
+            "method": "POST /typed",
             "inputs": [
                 input("phone", phone),
                 input("count", json!({ "type": "number" })),
                 input("day", json!({ "type": "date" })),
             ],
-            "sent": [sent("phone"), sent("count"), sent("day")],
+            "parameters": "",
+            "body": r#"{ "phone": $.phone, "count": $.count, "day": $.day }"#,
         });
-        let mut service = with(&find(&site, "/search"), changes);
+        let mut service = with(&find("/search"), changes);
         service["key"] = json!("typed");
         service
     };
@@ -1480,10 +1624,10 @@ async fn what_a_service_is_given_has_a_type_and_a_norm(pool: PgPool) {
         let answer = ask(&recette, name, none.clone(), values.clone()).await;
         assert_eq!(why(&answer), refusal(422, field, reason));
         let answer = recette
-            .send("POST", &format!("{}/try", at(&made)), values.clone())
+            .send("POST", &format!("{}/try", at(&made)), really(&values))
             .await;
         assert_eq!(why(&answer), refusal(422, field, reason));
-        let draft = draft(&made, json!({ "inputs": values }));
+        let draft = draft(&made, json!({ "asked": really(&values) }));
         let answer = recette
             .send("POST", &format!("{SERVICES}/try"), draft)
             .await;
@@ -1526,4 +1670,102 @@ async fn what_a_service_is_given_has_a_type_and_a_norm(pool: PgPool) {
     close(&recette, "Autre type").await;
     let shown = claire.ok("GET", &update_of(&copy), Value::Null).await;
     assert_eq!(accepted(&shown).as_array().unwrap().len(), 1, "{shown}");
+}
+
+/// It starts from a record, and asks for the ones that it is linked to.
+#[sqlx::test(migrations = false)]
+async fn a_service_works_on_a_record(pool: PgPool) {
+    let (db, app) = calling(&pool).await;
+    let (_, _, mut recette, site) = ready_in(&pool, norelia(&db).await).await;
+    recette.app = app;
+    let mut service = sms();
+    service["definition"]["object"] = json!("account");
+    service["definition"]["inputs"] = json!([{ "key": "greeting", "labels": labels("Mot") }]);
+    service["definition"]["body"] = json!(
+        r#"{ "above:": record("account", $.parent_id),
+            "to": $.name, "text": $.greeting + " " + (above:$.name ?? "personne") }"#
+    );
+    let made = recette.ok("POST", SERVICES, service.clone()).await;
+    assert_eq!(made["definition"]["reads"], json!(["account"]));
+    assert_eq!(made["definition"]["gives"], json!(["id"]));
+    let key = json!({ "access_key": KEY });
+    recette.ok("PUT", &format!("{}/key", at(&made)), key).await;
+    let live = json!({ "live": true });
+    recette
+        .ok("PUT", &format!("{}/live", at(&made)), live)
+        .await;
+    let path = format!("{SERVICES}/offers/m_postal:send_sms/fields");
+    let fields = recette.ok("GET", &path, Value::Null).await;
+    assert_eq!(
+        (
+            &fields[0]["key"],
+            &fields[0]["object"],
+            &fields[0]["required"]
+        ),
+        (&json!("record"), &json!("account"), &json!(true))
+    );
+    // It does not fill a table: what someone types has no record yet.
+    let answer = recette
+        .send(
+            "PUT",
+            FILL,
+            json!({ "service": "m_postal:send_sms", "fields": [
+            { "output": "id", "field": "line1" }] }),
+        )
+        .await;
+    assert_eq!(why(&answer), refusal(422, "service", "service_unsuited"));
+    close(&recette, "SMS").await;
+
+    let group = json!({ "name": "Groupe", "status": "customer" });
+    let group = recette.ok("POST", "/accounts", group).await;
+    let acme = json!({ "name": "ACME", "status": "customer", "parent_id": group["id"] });
+    let acme = recette.ok("POST", "/accounts", acme).await;
+    let values = json!({ "record": acme["id"], "greeting": "Bonjour" });
+    let sent = json!({ "to": "ACME", "text": "Bonjour Groupe" });
+    let path = format!("{}/try", at(&made));
+    let look = json!({ "inputs": values, "call": false });
+    let trial = recette.ok("POST", &path, look).await;
+    assert_eq!(trial["request"]["body"], sent, "{trial}");
+    assert_eq!(site.calls(), 0);
+    let answer = ask(&recette, "m_postal:send_sms", json!({}), values).await;
+    assert_eq!(answer.1, json!([{ "id": "sent-1" }]));
+    let body: Value = serde_json::from_str(&site.last().3).unwrap();
+    assert_eq!(body, sent);
+    let none = json!({ "record": made["id"], "greeting": "Bonjour" });
+    let answer = ask(&recette, "m_postal:send_sms", json!({}), none).await;
+    assert_eq!(
+        why(&answer),
+        refusal(422, "inputs.record", "unknown_record")
+    );
+    assert_eq!(site.calls(), 1);
+    assert_eq!(*site.waiting.lock().unwrap(), 0);
+}
+
+/// What a service calls stays there, and a contract that changes tells whom it touches.
+#[sqlx::test(migrations = false)]
+async fn what_a_service_relies_on_stays(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette, site) = ready(&pool, &db).await;
+    let other = module("claims", "Réclamations", &["base", "postal"]);
+    recette.ok("POST", MODULES, other).await;
+    let mut far = find("/search");
+    far["module"] = json!("claims");
+    let made = recette.ok("POST", SERVICES, far).await;
+    let path = format!("{MODULES}/claims");
+    let answer = recette
+        .send("PUT", &path, change("Réclamations", &["base"]))
+        .await;
+    assert_eq!(why(&answer), refusal(409, "needs.postal", "module_in_use"));
+    let uses = &answer.1["error"]["uses"];
+    assert_eq!(uses[0]["service"]["fr"], "Trouver une adresse", "{uses}");
+
+    let contracts = recette.ok("GET", "/services/contracts", Value::Null).await;
+    let contract = contracts["contracts"][0]["id"].as_str().unwrap();
+    let path = format!("{SERVICES}/contracts/{contract}");
+    let answer = recette.send("DELETE", &path, Value::Null).await;
+    assert_eq!(why(&answer), refusal(409, "-", "setting_used"));
+    assert_eq!(answer.1["error"]["used_by"][0]["id"], made["id"]);
+    recette.ok("DELETE", &at(&made), Value::Null).await;
+    recette.ok("DELETE", &path, Value::Null).await;
+    assert_eq!(site.calls(), 0);
 }

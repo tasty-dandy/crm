@@ -77,6 +77,8 @@ export default {
     version_removed: (version: string) => `La version ${version} du contrat n'est plus acceptée.`,
     version_unsure: "Le message respecte les deux versions du contrat : rien ne dit laquelle est la sienne.",
     off_version: (version: string) => `Ce qui ne va pas pour ${version} :`,
+    unknown: (fields: string) => `Champs absents du contrat : ${fields}.`,
+    value: (fields: string) => `Valeurs que le contrat n'accepte pas : ${fields}.`,
     unchecked: "Le contrat est trop complexe pour vérifier ce message.",
     not_exposed: (method: string) => `Le service n'expose plus la méthode « ${method} ».`,
     service_gone: "Le service webhook de ce message n'existe plus.",

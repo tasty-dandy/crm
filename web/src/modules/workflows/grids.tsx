@@ -1,5 +1,4 @@
-/** On the right of a workflow: a step, or what leads from one to another. */
-import type { Labels } from "../../api/types/Labels.ts";
+/** On the right of a workflow: a step, or something that can happen there and where it leads. */
 import type { TenantAccess } from "../../api/types/TenantAccess.ts";
 import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
@@ -13,14 +12,29 @@ import type { Group, Property, Value } from "../../property-grid/index.ts";
 import type { Known as Values } from "../guards/definition.ts";
 import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
 import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
+import { Button } from "../../ui/controls.tsx";
 import { type GuardSource, guardProperty } from "../guards/guardProperty.tsx";
 import { nameValues, renamed, translations } from "../schemas/objects/Grid.tsx";
 import { CREATE, FILL, FOLLOWED, isOutside, objectText, SEND, START, WAIT } from "./actions.ts";
 import type { Startable } from "./automations/starting.ts";
 import { canChange, changeParts } from "./change.ts";
-import { type DraftAction, type DraftRecords, type DraftStep, type DraftWay, newRecords } from "./draft.ts";
+import {
+  canDoNothing,
+  canMove,
+  changedCase,
+  type DraftAction,
+  type DraftCase,
+  type DraftEvent,
+  type DraftRecords,
+  type DraftStep,
+  eventLike,
+  isOtherwise,
+  isPlain,
+  movedCase,
+  newRecords,
+} from "./draft.ts";
 import type { Sendable } from "./sending.ts";
-import { eventChoices, type Known, wayText } from "./words.ts";
+import { caseText, eventChoices, happensText, type Known } from "./words.ts";
 
 /** What a grid is made of, and what a change of it gives. */
 export interface Part<Subject> {
@@ -61,7 +75,7 @@ export function stepPart({
   nameOf,
   readOnly,
   textOf,
-  openWay,
+  openEvent,
   openAction,
 }: {
   tenant: TenantAccess;
@@ -78,7 +92,7 @@ export function stepPart({
   nameOf: (step: number | null) => string;
   readOnly: boolean;
   textOf: (action: DraftAction) => string;
-  openWay: (way: number) => void;
+  openEvent: (event: number) => void;
   /** `null`: another one. */
   openAction: (moment: WorkflowMoment, action: number | null) => void;
 }): Part<DraftStep> {
@@ -111,7 +125,7 @@ export function stepPart({
     };
   };
   // Nothing leaves the last step.
-  const leaves = step.ways.length > 0 || step.actions.exit.length > 0;
+  const leaves = step.events.length > 0 || step.actions.exit.length > 0;
   return {
     groups: [
       { key: "general", label: t.objects.general },
@@ -124,16 +138,19 @@ export function stepPart({
       done("enter"),
       ...(leaves ? [done("exit")] : []),
       {
-        key: "ways",
-        label: texts.waysOut,
+        key: "events",
+        label: texts.canHappen,
         rows: {
-          items: step.ways.map((way) => ({
-            key: String(way.id),
-            label: texts.way(nameOf(way.to)),
-            detail: wayText(known, way),
+          items: step.events.map((event) => ({
+            key: String(event.id),
+            label: happensText(known, event),
+            detail:
+              event.cases
+                .map((one) => `${caseText(known, event, one)} ${texts.cases.leadsTo(nameOf(one.to))}`)
+                .join(" · ") || texts.toChoose,
           })),
           empty: texts.isEnd,
-          onOpen: (key) => openWay(Number(key)),
+          onOpen: (key) => openEvent(Number(key)),
         },
       },
     ],
@@ -186,40 +203,50 @@ export function stepPart({
 const BUTTON = "button";
 /** Instead of an event: nothing but the records of the workflow. */
 const RECORDS = "records";
-const NOWHERE = "";
 /** Neither an object nor a field has this name. */
 const NOTHING = "-";
 /** Only the total matters. */
 const ANY = "any";
 
-/** Which guard of a way: its own, or one about the records that it waits for. */
-export type WayGuard = "guard" | "filter" | "met";
+/** Which guard of a case: its own, or one about the records that it waits for. */
+export type CaseGuard = "guard" | "filter" | "met";
 
-export const guardOfWay = (way: DraftWay, which: WayGuard, guard: string | null): Partial<DraftWay> =>
+export const guardOfCase = (
+  { records }: DraftCase,
+  which: CaseGuard,
+  guard: string | null,
+): Partial<DraftCase> =>
   which === "guard"
     ? { guard }
-    : { records: way.records && { ...way.records, [which === "met" ? "guard" : which]: guard } };
+    : { records: records && { ...records, [which === "met" ? "guard" : which]: guard } };
 
-/** What a way waits for, among the records of the workflow. */
+/** What a case waits for, among the records of the workflow. */
 function recordsPart({
-  way: { by, records },
+  by,
+  records,
   at,
+  group,
   objects,
   possible,
   guards,
   readOnly,
   onGuard,
   onLeave,
-}: Pick<WayOptions, "way" | "at" | "objects" | "possible" | "guards" | "readOnly" | "onGuard" | "onLeave">): Pick<
-  Part<DraftRecords | null>,
-  "properties" | "values"
-> & {
+}: Pick<EventOptions, "objects" | "possible" | "guards" | "readOnly"> & {
+  by: DraftEvent["by"];
+  records: DraftRecords | null;
+  at: string;
+  /** Where it is shown. */
+  group: string;
+  onGuard: (which: CaseGuard, guard: string | null) => void;
+  onLeave: (path: string, which: CaseGuard) => void;
+}): Pick<Part<DraftRecords | null>, "properties" | "values"> & {
   /** `undefined` when the property is not one of these. */
   changed: (key: string, value: Value) => DraftRecords | null | undefined;
 } {
   const texts = t.workflows.records;
   const places = `${at}.records`;
-  const line = { group: "general", readOnly } as const;
+  const line = { group, readOnly } as const;
   const about = records?.object ?? "";
   const types = possible.includes(about) || !about ? possible : [...possible, about];
   const information = objects.find((one) => one.object === about)?.information ?? [];
@@ -242,7 +269,7 @@ function recordsPart({
       onChange: (guard: string | null) => onGuard(which, guard),
       onLeave: (to: string) => onLeave(to, which),
     };
-    const options = { property: place, group: "general", label, object: about, value, none };
+    const options = { property: place, group, label, object: about, value, none };
     return { property: guardProperty(source, { ...options, ...(help && { help }) }), text: null };
   };
   const filter = guard("filter", `${places}.filter`, texts.filter, texts.noFilter);
@@ -364,10 +391,12 @@ function recordsPart({
   };
 }
 
-interface WayOptions {
+interface EventOptions {
   tenant: TenantAccess;
-  way: DraftWay;
-  at: string;
+  step: DraftStep;
+  event: DraftEvent;
+  /** Where its case of this rank is, in the words of the server. */
+  at: (rank: number) => string;
   /** Where it can lead. */
   steps: { id: number; name: string }[];
   /** Those that it can wait for. */
@@ -380,101 +409,127 @@ interface WayOptions {
   values: Values;
   guards: Omit<GuardSource, "onChange" | "onLeave">;
   readOnly: boolean;
-  onGuard: (which: WayGuard, guard: string | null) => void;
-  /** Goes to the page of a guard, that is chosen there. */
-  onLeave: (path: string, which: WayGuard) => void;
+  onChange: (more: Partial<DraftEvent>) => void;
+  /** Goes to the page of a guard, that is chosen there for one of the cases. */
+  onLeave: (path: string, one: number, which: CaseGuard) => void;
 }
 
-export function wayPart(options: WayOptions): Part<DraftWay> {
-  const { tenant, way, at, steps, events, object, values, guards, readOnly } = options;
+/** One of the steps that an event can lead to, and when. */
+function casePart(options: EventOptions, one: DraftCase, rank: number): Part<DraftCase> {
+  const { event, steps, object, values, guards, readOnly, onChange, onLeave } = options;
   const texts = t.workflows;
-  const names = `${at}.button.labels.`;
-  const otherwise = `${at}.otherwise.`;
-  const isButton = way.by === "button";
-  const expected = recordsPart(options);
-  const waits = way.guard !== null || way.records !== null;
-  const text = (labels: Labels, prefix: string) => nameValues(labels, prefix);
+  const at = options.at(rank);
+  const group = `case ${one.id}`;
+  const several = event.cases.length > 1;
+  const last = several && rank === event.cases.length - 1;
+  const number = texts.texts.caseNumber(rank + 1);
+  const set = (more: Partial<DraftCase>) => onChange(changedCase(event, one.id, more));
+  const expected = recordsPart({
+    ...options,
+    by: event.by,
+    records: one.records,
+    at,
+    group,
+    onGuard: (which, guard) => set(guardOfCase(one, which, guard)),
+    onLeave: (to, which) => onLeave(to, one.id, which),
+  });
   const change = `${at}.change.`;
   const parts =
-    way.by === "event" && canChange(way.event, object) ? changeParts(values, object, way.change) : [];
-  const guard = guards.guards.find(({ key }) => key === way.guard);
+    event.by === "event" && canChange(event.event, object)
+      ? changeParts(values, object, one.change)
+      : [];
+  const guard = guards.guards.find(({ key }) => key === one.guard);
+  // What nothing stands for: it depends on the place of the case.
+  const none = last ? texts.cases.last : several && isPlain(one) ? texts.cases.chooseGuard : texts.noCondition;
+  const move = (by: -1 | 1) => onChange(movedCase(event, one.id, by));
+  const title = isOtherwise(event, one) ? texts.texts.otherwise : texts.cases.condition;
   return {
     groups: [
-      { key: "general", label: t.objects.general },
-      ...(isButton || waits ? translations(tenant) : []),
+      {
+        key: group,
+        label: several ? `${rank + 1}. ${title}` : texts.whereTo,
+        ...(several && rank === 0 && { help: texts.inOrder }),
+      },
     ],
     properties: [
-      {
-        key: `${at}.event`,
-        label: texts.when,
-        group: "general",
-        type: "choice",
-        required: true,
-        readOnly,
-        choices: [
-          { value: BUTTON, label: texts.whenButton },
-          { value: RECORDS, label: texts.records.whenReady },
-          ...eventChoices(events, way.event).map((one) => ({ ...one, group: one.group ?? texts.event })),
-        ],
-      },
-      ...(isButton ? textProperties(tenant, readOnly, names, texts.buttonName) : []),
       ...parts.map(
         ({ key, label, help, type, choices }): Property => ({
           key: change + key,
           label,
-          group: "general",
+          group,
           readOnly,
           ...(!readOnly && { help }),
           ...(type === "choice" ? { type, choices } : { type }),
         }),
       ),
-      ...(readOnly
-        ? [
+      readOnly
+        ? ({
+            key: `${at}.guard`,
+            label: texts.cases.condition,
+            group,
+            type: "text",
+            readOnly: true,
+          } satisfies Property)
+        : guardProperty(
             {
-              key: `${at}.guard`,
-              label: texts.condition,
-              group: "general",
-              type: "text",
-              readOnly: true,
-            } satisfies Property,
-          ]
-        : [
-            guardProperty(
-              {
-                ...guards,
-                onChange: (guard) => options.onGuard("guard", guard),
-                onLeave: (to) => options.onLeave(to, "guard"),
-              },
-              {
-                property: `${at}.guard`,
-                group: "general",
-                label: texts.condition,
-                object,
-                value: way.guard ?? undefined,
-                none: texts.noCondition,
-              },
-            ),
-          ]),
+              ...guards,
+              onChange: (guard) => set({ guard }),
+              onLeave: (to) => onLeave(to, one.id, "guard"),
+            },
+            {
+              property: `${at}.guard`,
+              group,
+              label: texts.cases.condition,
+              object,
+              value: one.guard ?? undefined,
+              none,
+            },
+          ),
       ...expected.properties,
-      ...(waits
-        ? textProperties(tenant, readOnly, otherwise, texts.otherwise, texts.otherwiseHelp).map(
-            (property) =>
-              // The records tell by themselves what is missing.
-              (isButton && way.guard !== null ? property : { ...property, required: false }) as Property,
-          )
-        : []),
       {
         key: `${at}.to`,
         label: texts.goesTo,
-        group: "general",
+        group,
         type: "choice",
         required: true,
         readOnly,
         choices: steps.map(({ id, name }) => ({ value: String(id), label: name })),
       },
+      ...(several && !readOnly
+        ? [
+            {
+              key: `${at} order`,
+              label: texts.order,
+              group,
+              type: "custom",
+              render: ({ id, ...labeled }) => (
+                <fieldset id={id} aria-labelledby={labeled["aria-labelledby"]} className="row">
+                  {([-1, 1] as const).map((by) => {
+                    const name = by < 0 ? texts.earlier : texts.later;
+                    return (
+                      <Button
+                        key={by}
+                        idle={!canMove(event, one.id, by)}
+                        aria-label={`${name}, ${number}`}
+                        onClick={() => move(by)}
+                      >
+                        {name}
+                      </Button>
+                    );
+                  })}
+                  <Button
+                    aria-label={`${texts.texts.removeCase}, ${number}`}
+                    onClick={() => onChange({ cases: event.cases.filter(({ id }) => id !== one.id) })}
+                  >
+                    {texts.texts.removeCase}
+                  </Button>
+                </fieldset>
+              ),
+            } satisfies Property,
+          ]
+        : []),
     ],
     values: {
-      [`${at}.event`]: way.by === "event" ? way.event || null : way.by,
       ...expected.values,
       ...Object.fromEntries(
         parts.map(({ key, type, value }) => [
@@ -482,34 +537,104 @@ export function wayPart(options: WayOptions): Part<DraftWay> {
           value === "" ? null : type === "number" ? Number(value) : value,
         ]),
       ),
-      ...text(way.button, names),
-      [`${at}.guard`]: guard ? named(guard.labels) : (way.guard ?? texts.noCondition),
-      ...text(way.otherwise, otherwise),
-      [`${at}.to`]: way.to === null ? null : String(way.to),
+      [`${at}.guard`]: guard ? named(guard.labels) : (one.guard ?? none),
+      [`${at}.to`]: one.to === null ? null : String(one.to),
     },
     changed: (key, value) => {
-      const button = renamed(way.button, key, value, names);
-      if (button) return { button };
-      const sentence = renamed(way.otherwise, key, value, otherwise);
-      if (sentence) return { otherwise: sentence };
       const records = expected.changed(key, value);
       if (records !== undefined) return { records };
-      if (key === `${at}.event`) {
-        if (value === RECORDS) {
-          const records = way.records ?? newRecords(options.possible[0] ?? "");
-          return { by: "records", event: "", change: null, records };
-        }
-        return value === BUTTON
-          ? { by: "button", event: "", change: null }
-          : {
-              by: "event",
-              event: String(value ?? ""),
-              change: canChange(String(value), object) ? way.change : null,
-            };
-      }
       const part = parts.find((one) => change + one.key === key);
       if (part) return { change: part.after(String(value ?? "")) };
-      if (key === `${at}.to`) return { to: value === null || value === NOWHERE ? null : Number(value) };
+      return key === `${at}.to` ? { to: value === null ? null : Number(value) } : null;
+    },
+  };
+}
+
+/** What happens, then where it leads. */
+export function eventPart(options: EventOptions): Part<DraftEvent> {
+  const { tenant, step, event, events, object, possible, readOnly } = options;
+  const texts = t.workflows;
+  const at = options.at(0);
+  const names = `${at}.button.labels.`;
+  const sentence = `${at}.otherwise.`;
+  const isButton = event.by === "button";
+  const tells = canDoNothing(event);
+  const required = isButton && event.cases.some(({ guard }) => guard !== null);
+  const cases = event.cases.map((one, rank) => ({ id: one.id, part: casePart(options, one, rank) }));
+  // Two at a step are never about the same thing.
+  const isFree = (by: DraftEvent["by"], name = "") => {
+    const other = eventLike(step, { by, event: name });
+    return !other || other.id === event.id;
+  };
+  return {
+    groups: [
+      { key: "general", label: texts.event },
+      ...(isButton || tells ? translations(tenant) : []),
+      ...cases.flatMap(({ part }) => part.groups),
+    ],
+    properties: [
+      {
+        key: `${at}.event`,
+        label: texts.happens,
+        group: "general",
+        type: "choice",
+        required: true,
+        readOnly,
+        choices: [
+          { value: BUTTON, label: texts.aButton },
+          ...(isFree("records") ? [{ value: RECORDS, label: texts.recordsReady }] : []),
+          ...eventChoices(
+            events.filter(({ name }) => isFree("event", name)),
+            event.event,
+          ).map((one) => ({ ...one, group: one.group ?? texts.event })),
+        ],
+      },
+      ...(isButton ? textProperties(tenant, readOnly, names, texts.buttonName) : []),
+      ...(tells
+        ? textProperties(
+            tenant,
+            readOnly,
+            sentence,
+            texts.sentence,
+            isButton ? texts.sentenceHelp : texts.sentenceHelpEvent,
+          ).map(
+            (property) =>
+              // The records tell by themselves what is missing, and nobody waits for an event.
+              (required ? property : { ...property, required: false }) as Property,
+          )
+        : []),
+      ...cases.flatMap(({ part }) => part.properties),
+    ],
+    values: {
+      [`${at}.event`]: event.by === "event" ? event.event || null : event.by,
+      ...nameValues(event.button, names),
+      ...nameValues(event.otherwise, sentence),
+      ...Object.assign({}, ...cases.map(({ part }) => part.values)),
+    },
+    changed: (key, value) => {
+      const button = renamed(event.button, key, value, names);
+      if (button) return { button };
+      const otherwise = renamed(event.otherwise, key, value, sentence);
+      if (otherwise) {
+        return { otherwise, cases: event.cases.map((one) => ({ ...one, told: null })) };
+      }
+      if (key === `${at}.event`) {
+        const by = value === RECORDS || value === BUTTON ? value : "event";
+        const name = by === "event" ? String(value ?? "") : "";
+        return {
+          by,
+          event: name,
+          cases: event.cases.map((one) => ({
+            ...one,
+            change: by === "event" && canChange(name, object) ? one.change : null,
+            ...(by === "records" && { records: one.records ?? newRecords(possible[0] ?? "") }),
+          })),
+        };
+      }
+      for (const { id, part } of cases) {
+        const more = part.changed(key, value);
+        if (more) return changedCase(event, id, more);
+      }
       return null;
     },
   };

@@ -41,7 +41,7 @@ flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 hmac = "0.13"
-indexmap = "2"
+indexmap = { version = "2", features = ["serde"] }
 openidconnect = "4"
 oxc_allocator = "0.139"
 oxc_ast = "0.139"
@@ -56,6 +56,7 @@ percent-encoding = "2"
 rand = "0.10"
 regex = "1"
 regex-syntax = "0.8"
+rusty-s3 = { version = "0.13", default-features = false, features = ["full", "rustcrypto"] }
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
 schemars = { version = "1", features = ["chrono04", "uuid1"] }
@@ -69,7 +70,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
-ts-rs = { version = "12", features = ["chrono-impl", "serde-json-impl", "uuid-impl"] }
+ts-rs = { version = "12", features = ["chrono-impl", "indexmap-impl", "serde-json-impl", "uuid-impl"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 urban-json = "0.9"
 urban-workflow = { version = "0.3", default-features = false }

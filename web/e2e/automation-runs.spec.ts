@@ -61,10 +61,10 @@ test.beforeAll(async () => {
   });
   all = await norelia();
   recette = `${HOME}/${all.copy.slug}`;
-  await postal(all);
+  await postal(all, site);
   // The settings are open since then.
   reader = await member(all, "Paul", ["accounts.read"]);
-  const service = await add<{ id: string }>("/services", sms(`${site.state.url}/sms`));
+  const service = await add<{ id: string }>("/services", sms());
   await add(`/services/${service.id}/live`, { live: true }, "PUT");
   const needs = ["base", "postal"];
   await add("/schemas/modules", { key: "support", labels: labels("Support"), descriptions: {}, needs });

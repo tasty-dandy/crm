@@ -19,7 +19,7 @@ use crate::model::{self, Button, Definition, Moment};
 pub enum Trigger<'a> {
     /// E.g. `account.updated`.
     Event(&'a str),
-    /// Rank of its transition among those of the step.
+    /// Rank of its transition among those of the step, or of any of its cases.
     Button(usize),
     /// Nobody did anything: its records are ready.
     Records,
@@ -99,7 +99,7 @@ fn script(definition: &Definition) -> String {
             let name = match &one.event {
                 Some(name) => event(definition, name).unwrap_or_default(),
                 None if one.is_automatic() => records(&step.key),
-                None => button(&step.key, rank),
+                None => button(&step.key, step.lead(rank)),
             };
             let transition = Transition {
                 when: match one.guard.is_some() || one.change.is_some() || one.records.is_some() {
@@ -276,7 +276,10 @@ pub fn advance(
 ) -> Result<Option<Move>> {
     let name = match trigger {
         Trigger::Event(name) => event(definition, name),
-        Trigger::Button(rank) => Some(button(step, rank)),
+        Trigger::Button(rank) => {
+            let lead = definition.step(step).map(|step| step.lead(rank));
+            lead.map(|lead| button(step, lead))
+        }
         Trigger::Records => Some(records(step)),
     };
     let Some(name) = name else {
@@ -358,6 +361,33 @@ mod tests {
             go("state", Trigger::Button(1), &[1]).as_deref(),
             Some("end_2")
         );
+    }
+
+    #[test]
+    fn a_button_takes_the_first_of_its_cases_that_is_met() {
+        let mut definition = serde_json::to_value(definition()).unwrap();
+        let close = json!({ "key": "close", "labels": {} });
+        definition["steps"][0]["transitions"] = json!([
+            { "button": close, "guard": "a", "to": "end_2" },
+            { "button": { "labels": {} }, "to": "end_2" },
+            { "button": close, "guard": "b", "to": "on" },
+            { "button": close, "to": "other" },
+        ]);
+        let other = json!({ "key": "other", "labels": {}, "transitions": [] });
+        definition["steps"].as_array_mut().unwrap().push(other);
+        let definition: Definition = serde_json::from_value(definition).unwrap();
+        let go = |rank, met: &[usize]| {
+            let moved = advance(&definition, "state", Trigger::Button(rank), met).unwrap();
+            moved.map(|moved| moved.to)
+        };
+        assert_eq!(go(0, &[0, 2, 3]).as_deref(), Some("end_2"));
+        assert_eq!(go(0, &[2, 3]).as_deref(), Some("on"));
+        assert_eq!(go(0, &[3]).as_deref(), Some("other"));
+        // Any of its cases stands for it, and another button is none of them.
+        assert_eq!(go(3, &[2, 3]).as_deref(), Some("on"));
+        assert_eq!(go(1, &[1]).as_deref(), Some("end_2"));
+        let forced = force(&definition, "state", 2).unwrap().unwrap();
+        assert_eq!(forced.to, "on");
     }
 
     #[test]

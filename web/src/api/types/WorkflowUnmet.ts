@@ -9,4 +9,8 @@ export type WorkflowUnmet = {
 /**
  * Name of the guard that the record does not meet.
  */
-guard: Labels | null, records: WorkflowUnmetRecords | null, };
+guard: Labels | null, records: WorkflowUnmetRecords | null, 
+/**
+ * Nothing lacks, but another case comes first: the step where this one leads.
+ */
+first?: Labels, };

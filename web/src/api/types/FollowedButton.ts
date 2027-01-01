@@ -3,7 +3,7 @@ import type { Labels } from "./Labels";
 
 export type FollowedButton = { 
 /**
- * Its rank at this step, to give back.
+ * Its rank at this step, to give back: that of its first case, if it has several.
  */
 transition: number, labels: Labels, confirm: boolean, 
 /**
@@ -11,6 +11,7 @@ transition: number, labels: Labels, confirm: boolean,
  */
 question: string | null, 
 /**
- * Whether it does something now.
+ * Whether it does something now. It is looked at again when it is pressed: the record
+ * may change until then.
  */
 met: boolean, otherwise: Labels | null, };

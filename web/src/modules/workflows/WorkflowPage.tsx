@@ -1,4 +1,4 @@
-/** Setting a workflow in « Modules »: what starts it, its steps, and what leads from one to another. */
+/** Setting a workflow in « Modules »: what starts it, its steps, and what can happen at each. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import type { Labels } from "../../api/types/Labels.ts";
@@ -70,25 +70,31 @@ import { startablesOf } from "./automations/starting.ts";
 import { ActionFields } from "./ActionFields.tsx";
 import { Diagram } from "./Diagram.tsx";
 import {
+  addedCase,
   changedAction,
   changedActions,
+  changedCase,
+  changedEvent,
   changedStep,
-  changedWay,
   definitionOf,
   type DraftAction,
+  type DraftEvent,
   draftOf,
+  eventLike,
   movedAction,
   newAction,
+  newCase,
+  newEvent,
+  newRecords,
   newStart,
   newStep,
-  newWay,
+  rankOf,
   type Subject,
   subjectOf,
   type WorkflowDraft,
   withoutStep,
-  withStep,
 } from "./draft.ts";
-import { actionPart, guardOfWay, type Part, stepPart, textProperties, type WayGuard, wayPart } from "./grids.tsx";
+import { actionPart, type CaseGuard, eventPart, guardOfCase, type Part, stepPart, textProperties } from "./grids.tsx";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import {
   addressOf,
@@ -103,7 +109,7 @@ import { SentEvent } from "./SentEvent.tsx";
 import { guardSubjects } from "./origins.ts";
 import { Starts } from "./Starts.tsx";
 import { Versions } from "./Versions.tsx";
-import { type Known, recordsText } from "./words.ts";
+import { eventChoices, happensText, type Known, recordsText } from "./words.ts";
 import "../widgets/build/build.css";
 import "./workflows.css";
 
@@ -179,7 +185,7 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
 /** Where the guard being made goes. */
 type GuardPlace =
   | { start: number }
-  | { step: number; way: number; which: WayGuard }
+  | { step: number; event: number; case: number; which: CaseGuard }
   | { step: number; moment: WorkflowMoment; action: number }
   /** A case of the text of a field. */
   | { step: number; moment: WorkflowMoment; action: number; field: string; rank: number };
@@ -203,9 +209,12 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
   }
   const step = draft.steps.find(({ id }) => id === target.step);
   if (!step) return draft;
-  if ("way" in target) {
-    const way = step.ways.find(({ id }) => id === target.way);
-    return way ? changedWay(draft, step, way.id, guardOfWay(way, target.which, guard)) : draft;
+  if ("event" in target) {
+    const event = step.events.find(({ id }) => id === target.event);
+    const one = event?.cases.find(({ id }) => id === target.case);
+    if (!event || !one) return draft;
+    const more = guardOfCase(one, target.which, guard);
+    return changedEvent(draft, step, event.id, changedCase(event, one.id, more));
   }
   const { moment, action: id } = target;
   if (!("field" in target)) return changedAction(draft, step, moment, id, { guard });
@@ -368,7 +377,6 @@ function Editing({
 
   const refusal = question === null && save.error instanceof ApiError ? save.error : null;
   const unreachable = refusal?.reason?.reason === "step_out_of_reach";
-  const problem = (field: string) => (refusal?.field === field ? messageOf(refusal) : null);
 
   const query = new URLSearchParams(
     workflow ? {} : { [MODULE]: module.key, ...(origin && { [ORIGIN]: origin }) },
@@ -386,9 +394,17 @@ function Editing({
 
   const step =
     "step" in subject ? draft.steps.find(({ id }) => id === subject.step) : undefined;
-  const way = subject.type === "way" ? step?.ways.find(({ id }) => id === subject.way) : undefined;
+  const happening =
+    subject.type === "event" ? step?.events.find(({ id }) => id === subject.event) : undefined;
   const at = step ? `definition.steps[${draft.steps.indexOf(step)}]` : "";
-  const wayAt = step && way ? `${at}.transitions[${step.ways.indexOf(way)}]` : "";
+  const firstRank = step && happening ? rankOf(step, happening.id) : 0;
+  /** Where one of the cases of what happens is. */
+  const caseAt = (rank: number) => `${at}.transitions[${firstRank + rank}]`;
+  // All the cases of an event have the same sentence: it is only shown once.
+  const field = happening
+    ? refusal?.field?.replace(/\.transitions\[\d+\]\.otherwise\./, `${caseAt(0).slice(at.length)}.otherwise.`)
+    : refusal?.field;
+  const problem = (place: string) => (refusal && field === place ? messageOf(refusal) : null);
 
   const moment =
     subject.type === "action" || subject.type === "new action" ? subject.moment : "enter";
@@ -465,13 +481,13 @@ function Editing({
   const told = (properties: Property[]) =>
     sorted(
       save.error && question === null && !unreachable
-        ? { [refusal?.field ?? ""]: messageOf(save.error) }
+        ? { [field ?? ""]: messageOf(save.error) }
         : {},
       // Those are told in the middle.
       [
         ...properties,
         ...(refusal?.field?.startsWith("definition.starts") ? [hidden("definition.starts")] : []),
-        ...(way ? ["question", "roles"].map((key) => hidden(`${wayAt}.button.${key}`)) : []),
+        ...(happening ? ["question", "roles"].map((key) => hidden(`${caseAt(0)}.button.${key}`)) : []),
         ...(action && isReady && reads ? [hidden(`${actionAt}.values`)] : []),
       ],
     );
@@ -481,7 +497,6 @@ function Editing({
       return (
         <NewStep
           draft={draft}
-          nameOf={nameOf}
           onAdd={(next, added) => {
             change(next);
             setSubject({ type: "step", step: added });
@@ -595,13 +610,71 @@ function Editing({
         />
       );
     }
-    if (step && way) {
-      const set = (more: Parameters<typeof changedWay>[3]) =>
-        change(changedWay(draft, step, way.id, more));
-      const part = wayPart({
+    if (step && subject.type === "new event") {
+      const open = (more: Partial<DraftEvent> & Pick<DraftEvent, "by">) => {
+        const added = newEvent(step.events, more);
+        // Two at a step are never about the same thing.
+        const there = eventLike(step, added);
+        if (!there) change(changedStep(draft, step.id, { events: [...step.events, added] }));
+        setSubject({ type: "event", step: step.id, event: (there ?? added).id });
+      };
+      const rowsOf = (those: WorkflowEvent[]) => ({
+        items: eventChoices(those, "").map(({ value, label, group }) => ({
+          key: value,
+          label: group ? t.workflows.eventOf(group, label) : label,
+          ...(eventLike(step, { by: "event", event: value }) && { detail: texts.alreadyThere }),
+        })),
+        empty: texts.noEvent,
+        onOpen: (event: string) => open({ by: "event", event }),
+      });
+      return (
+        <Grid
+          {...common}
+          subject={`${at} new event`}
+          kind={texts.canHappenAt(nameOf(step.id))}
+          title={texts.addEvent}
+          groups={[
+            {
+              key: "record",
+              label: texts.onRecord,
+              rows: {
+                items: [
+                  { key: "button", label: texts.aButton },
+                  {
+                    key: "records",
+                    label: texts.recordsReady,
+                    ...(eventLike(step, { by: "records", event: "" }) && { detail: texts.alreadyThere }),
+                  },
+                ],
+                empty: "",
+                onOpen: (by) => {
+                  if (by === "button") return open({ by });
+                  const records = newRecords(possible[0]?.object ?? "");
+                  return open({ by: "records", cases: [newCase([], { records })] });
+                },
+              },
+            },
+            { key: "crm", label: texts.ofCrm, rows: rowsOf(events.filter((one) => one.module === null)) },
+            { key: "company", label: texts.ofCompany, rows: rowsOf(events.filter((one) => one.module !== null)) },
+          ]}
+          properties={[]}
+          values={{}}
+          footer={
+            <Button onClick={() => setSubject({ type: "step", step: step.id })}>
+              {t.common.cancel}
+            </Button>
+          }
+        />
+      );
+    }
+    if (step && happening) {
+      const set = (more: Partial<DraftEvent>) =>
+        change(changedEvent(draft, step, happening.id, more));
+      const part = eventPart({
         tenant,
-        way,
-        at: wayAt,
+        step,
+        event: happening,
+        at: caseAt,
         steps: draft.steps
           .filter(({ id }) => id !== step.id)
           .map(({ id }) => ({ id, name: nameOf(id) })),
@@ -612,36 +685,38 @@ function Editing({
         values,
         guards: { guards: data.guards, back, from: name },
         readOnly,
-        onGuard: (which, guard) => set(guardOfWay(way, which, guard)),
-        onLeave: (to, which) => toGuard(to, { step: step.id, way: way.id, which }),
+        onChange: set,
+        onLeave: (to, one, which) =>
+          toGuard(to, { step: step.id, event: happening.id, case: one, which }),
       });
+      const records = happening.by === "records" ? newRecords(possible[0]?.object ?? "") : null;
       return (
         <PartGrid
           {...common}
           {...told(part.properties)}
           part={part}
-          subject={wayAt}
-          kind={texts.wayFrom(nameOf(step.id))}
-          title={way.to === null ? texts.newWay : texts.way(nameOf(way.to))}
+          subject={`${at} event ${happening.id}`}
+          kind={texts.canHappenAt(nameOf(step.id))}
+          title={happensText(known, happening)}
           onChange={set}
           footer={(others) =>
             footer(
               others,
               <>
+                <Button onClick={() => set(addedCase(happening, { records }))}>
+                  {texts.texts.addCase}
+                </Button>
                 <Button onClick={() => setSubject({ type: "step", step: step.id })}>
                   {texts.backToStep(nameOf(step.id))}
                 </Button>
                 <Button
                   onClick={() => {
-                    change(
-                      changedStep(draft, step.id, {
-                        ways: step.ways.filter(({ id }) => id !== way.id),
-                      }),
-                    );
+                    const events = step.events.filter(({ id }) => id !== happening.id);
+                    change(changedStep(draft, step.id, { events }));
                     setSubject({ type: "step", step: step.id });
                   }}
                 >
-                  {texts.removeWay}
+                  {texts.removeEvent}
                 </Button>
               </>,
             )
@@ -668,7 +743,7 @@ function Editing({
               ? { type: "new action", step: step.id, moment }
               : { type: "action", step: step.id, moment, action },
           ),
-        openWay: (id) => setSubject({ type: "way", step: step.id, way: id }),
+        openEvent: (id) => setSubject({ type: "event", step: step.id, event: id }),
       });
       return (
         <PartGrid
@@ -683,14 +758,8 @@ function Editing({
             footer(
               others,
               <>
-                <Button
-                  onClick={() => {
-                    const added = newWay(step.ways);
-                    change(changedStep(draft, step.id, { ways: [...step.ways, added] }));
-                    setSubject({ type: "way", step: step.id, way: added.id });
-                  }}
-                >
-                  {texts.addWay}
+                <Button onClick={() => setSubject({ type: "new event", step: step.id })}>
+                  {texts.addEvent}
                 </Button>
                 {!isFirst && (
                   <Button
@@ -886,14 +955,14 @@ function Editing({
                   }
                 />
               )}
-              {step && way?.by === "button" && (
+              {step && happening?.by === "button" && (
                 <ButtonRules
-                  key={wayAt}
-                  rules={way}
+                  key={`${at} ${happening.id}`}
+                  rules={happening}
                   insertables={insertablesOn(data.objects, object)}
                   readOnly={readOnly}
-                  problem={(path) => problem(`${wayAt}.button.${path}`)}
-                  onChange={(more) => change(changedWay(draft, step, way.id, more))}
+                  problem={(path) => problem(`${caseAt(0)}.button.${path}`)}
+                  onChange={(more) => change(changedEvent(draft, step, happening.id, more))}
                 />
               )}
               <Diagram
@@ -966,10 +1035,12 @@ function movedTo(subject: Subject, before: WorkflowDraft, after: WorkflowDraft):
     const action = step.actions[moment][rank];
     if (action) return { type: "action", step: step.id, moment, action: action.id };
   }
-  if (subject.type !== "way") return { type: "step", step: step.id };
-  const rank = before.steps[place]!.ways.findIndex(({ id }) => id === subject.way);
-  const way = step.ways[rank];
-  return way ? { type: "way", step: step.id, way: way.id } : { type: "step", step: step.id };
+  if (subject.type !== "event") return { type: "step", step: step.id };
+  const rank = before.steps[place]!.events.findIndex(({ id }) => id === subject.event);
+  const event = step.events[rank];
+  return event
+    ? { type: "event", step: step.id, event: event.id }
+    : { type: "step", step: step.id };
 }
 
 type GridProps = Parameters<typeof Grid>[0];
@@ -1053,15 +1124,13 @@ function InProgress({
   );
 }
 
-/** Its name, and how one gets there. The rest is set once it is in the diagram. */
+/** Only its name. What leads there is set once it is in the diagram. */
 function NewStep({
   draft,
-  nameOf,
   onAdd,
   onClose,
 }: {
   draft: WorkflowDraft;
-  nameOf: (step: number | null) => string;
   onAdd: (draft: WorkflowDraft, added: number) => void;
   onClose: () => void;
 }) {
@@ -1069,55 +1138,39 @@ function NewStep({
   const { tenant } = useTenant();
   const [own] = languagesOf(tenant);
   const [labels, setLabels] = useState<Labels>({});
-  const [after, setAfter] = useState(draft.steps.at(-1)!.id);
-  const [button, setButton] = useState<Labels>({});
   const [asked, setAsked] = useState(false);
   const taken = draft.steps.map((step) => step.key);
   const key = keyOf(labels, taken, placeKeyFor);
-  const BUTTON = "button.";
   // The server says the same, but only when all of it is saved.
   const problems: Record<string, string> = {
     ...(!labels[own]?.trim() && { [LABELS + own]: t.reasons.required }),
     ...(!key && { [`${LABELS}en`]: t.reasons.required }),
-    ...(!button[own]?.trim() && { [BUTTON + own]: t.reasons.required }),
   };
   const line = { group: "general", required: true } as const;
   return (
     <Grid
       subject="new step"
       title={texts.newStep}
-      groups={[{ key: "general", label: t.objects.general }]}
+      groups={[{ key: "general", label: t.objects.general, help: texts.newStepHelp }]}
       properties={[
         { ...line, key: LABELS + own, label: t.common.name, type: "text" },
         ...englishName(tenant, false, LABELS),
         { ...READ_ONLY, key: "key", label: t.objects.key, code: true, help: t.objects.keyHelp },
-        {
-          ...line,
-          key: "after",
-          label: texts.after,
-          type: "choice",
-          choices: draft.steps.map(({ id }) => ({ value: String(id), label: nameOf(id) })),
-        },
-        { ...line, key: BUTTON + own, label: texts.buttonToGo, type: "text" },
       ]}
       values={{
         ...nameValues(labels),
         key: key || null,
-        after: String(after),
-        ...nameValues(button, BUTTON),
       }}
       errors={asked ? problems : {}}
       onChange={(property, value) => {
-        if (property === "after") return setAfter(value === null ? after : Number(value));
         setLabels(renamed(labels, property, value) ?? labels);
-        setButton(renamed(button, property, value, BUTTON) ?? button);
       }}
       onSubmit={() => {
         setAsked(true);
         if (Object.keys(problems).length > 0) return;
         const names = namesToSend(tenant, labels, LABELS);
         const step = { ...newStep(draft.steps), key, labels: names };
-        onAdd(withStep(draft, step, after, button), step.id);
+        onAdd({ ...draft, steps: [...draft.steps, step] }, step.id);
       }}
       footer={
         <>

@@ -133,6 +133,7 @@ const generalAddress = () => [
     { path: "/administration/comptes-clients/:id", element: <Administration page="customer" /> },
     { path: "/administration/traduction", element: <Administration page="translation" /> },
     { path: "/administration/e-mails", element: <Administration page="mailer" /> },
+    { path: "/administration/sauvegardes", element: <Administration page="backups" /> },
     { path: "/administration/serveurs", element: <Administration page="servers" /> },
     { path: "/administration/serveurs/nouveau", element: <Administration page="newServer" /> },
     { path: "/administration/serveurs/:id", element: <Administration page="server" /> },

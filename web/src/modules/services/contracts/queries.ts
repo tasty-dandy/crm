@@ -21,21 +21,24 @@ export function useExternalContracts(enabled = true) {
   });
 }
 
-export function useExternalContract(id: string) {
+/** `null`: none to read. */
+export function useExternalContract(id: string | null) {
   const { tenant, api } = useTenant();
   return useQuery({
     queryKey: [tenant.id, KEY, "one", id],
-    queryFn: () => api<ExternalContractView>("GET", contractAddress(id)),
+    queryFn: () => api<ExternalContractView>("GET", contractAddress(id!)),
+    enabled: id !== null,
   });
 }
 
 /** What a method asks for and answers. `version`: of the contract, that can be read again. */
-export function useExternalMethod(id: string, key: string, version: string) {
+export function useExternalMethod(id: string, key: string | null, version: string) {
   const { tenant, api } = useTenant();
   return useQuery({
     queryKey: [tenant.id, KEY, "method", id, key, version],
     queryFn: () =>
-      api<ExternalMethodView>("GET", `${contractAddress(id)}/method?${new URLSearchParams({ key })}`),
+      api<ExternalMethodView>("GET", `${contractAddress(id)}/method?${new URLSearchParams({ key: key! })}`),
+    enabled: key !== null,
   });
 }
 

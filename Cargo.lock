@@ -724,6 +724,7 @@ dependencies = [
  "openidconnect",
  "percent-encoding",
  "rand 0.10.5",
+ "rusty-s3",
  "serde",
  "serde_json",
  "sha1",
@@ -833,6 +834,7 @@ name = "crm-services"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "chrono",
  "crm-kernel",
  "crm-openapi",
@@ -840,6 +842,7 @@ dependencies = [
  "crm-schemas",
  "crm-scripts",
  "hex",
+ "indexmap 2.15.0",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -1948,6 +1951,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "instant-xml"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f10dc5024c83791391f6496f20dae41e5277bee726b3711c201e6e47add6c885"
+dependencies = [
+ "instant-xml-macros",
+ "jiff 1.1.1",
+]
+
+[[package]]
+name = "instant-xml-macros"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0968f5326fa4a5b2b42ba3f200bd0517fdc8b39e8c3ef3da866486db9da4b202"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -3523,6 +3547,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "rusty-s3"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "737c40a5d3fa93c6c372051d63cf735921ab36aca4c0d8aa05bbdda06f2d2409"
+dependencies = [
+ "base64 0.23.1",
+ "hmac 0.13.0",
+ "instant-xml",
+ "jiff 1.1.1",
+ "md-5",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4484,6 +4527,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "756050066659291d47a554a9f558125db17428b073c5ffce1daf5dcb0f7231d8"
 dependencies = [
  "chrono",
+ "indexmap 2.15.0",
  "serde_json",
  "thiserror 2.0.24",
  "ts-rs-macros",

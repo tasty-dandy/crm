@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use urban_json::ast::{Node, NodeKind, ObjectNode, PathNode};
 
-use crate::reads::names;
+use crate::reads::names_of;
 use crate::{Place, checks, script};
 
 /// The functions of the engine that give `$` another meaning in their second argument: one
@@ -145,7 +145,7 @@ impl Places {
         match &node.kind {
             NodeKind::Variable(name) => scope.of(Some(name)),
             NodeKind::Path(path) => {
-                let (names, whole) = names(&path.path);
+                let (names, whole) = names_of(&path.path);
                 let mut from = scope.of(path.variable.as_deref()).filter(|_| whole)?;
                 from.extend(names);
                 Some(from)
@@ -155,7 +155,7 @@ impl Places {
     }
 
     fn read(&mut self, node: &Node, path: &PathNode, scope: &Scope) {
-        let (names, whole) = names(&path.path);
+        let (names, whole) = names_of(&path.path);
         match scope.of(path.variable.as_deref()) {
             Some(mut from) if whole => {
                 from.extend(names);

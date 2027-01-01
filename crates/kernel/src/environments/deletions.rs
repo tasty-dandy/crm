@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::{batches, branches, copies, updates, versions};
 use crate::auth;
+use crate::db::SystemTx;
 use crate::{Context, Db, Error, Permission, Reason, Result, events};
 
 /// Between two looks at the copies to delete.
@@ -35,14 +36,7 @@ pub(super) async fn delete(db: &Db, ctx: &Context, copy: Uuid) -> Result<()> {
             if updates::is_running(&mut tx, copy).await? {
                 return Err(Error::conflict(Reason::UpdateInProgress));
             }
-            batches::drop_open(&mut tx, copy).await?;
-            branches::abandon(tx.conn(), copy).await?;
-            tx.turn_to(copy).await?;
-            sqlx::query("UPDATE system.tenants SET state = 'deleting' WHERE id = $1")
-                .bind(copy)
-                .execute(tx.conn())
-                .await?;
-            events::record_system(&mut tx, auth::TENANT_CLOSED, copy).await?;
+            close(&mut tx, copy).await?;
             tx.commit().await?;
         }
         _ => return Err(Error::NotFound),
@@ -54,6 +48,18 @@ pub(super) async fn delete(db: &Db, ctx: &Context, copy: Uuid) -> Result<()> {
     });
     let _ = tokio::time::timeout(PATIENCE, work).await;
     Ok(())
+}
+
+/// From then on, nobody enters it, and what remains of it goes away.
+pub async fn close(tx: &mut SystemTx, copy: Uuid) -> Result<()> {
+    batches::drop_open(tx, copy).await?;
+    branches::abandon(tx.conn(), copy).await?;
+    tx.turn_to(copy).await?;
+    sqlx::query("UPDATE system.tenants SET state = 'deleting' WHERE id = $1")
+        .bind(copy)
+        .execute(tx.conn())
+        .await?;
+    events::record_system(tx, auth::TENANT_CLOSED, copy).await
 }
 
 async fn check_not_copied(tx: &mut PgConnection, copy: Uuid) -> Result<()> {

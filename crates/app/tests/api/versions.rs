@@ -560,9 +560,8 @@ async fn the_first_version_goes_away(pool: PgPool) {
     let bad = message("stock.change", json!({ "numero": "C-8" }));
     shop.kept(&bad.to_string()).await;
     run().await;
-    // `total` is not the matter: the day is no date for the transaction.
-    let mut wrong = ordered("C-2", email.clone());
-    wrong["date"] = json!("2026-13-45");
+    // It follows the first one, and its transaction has no name to give.
+    let wrong = message(CLIENT, json!({ "email": "two@example.com" }));
     let wrong = shop.kept(&wrong.to_string()).await;
     run().await;
     assert_ne!(
@@ -575,11 +574,8 @@ async fn the_first_version_goes_away(pool: PgPool) {
     let now = get(recette, &this.at("")).await;
     let first = &now["versions"][0];
     assert!(first["last_received"].is_string(), "{first}");
-    let errors: i64 = (now["versions"].as_array().unwrap().iter())
-        .map(|one| one["errors"].as_i64().unwrap())
-        .sum();
-    let known = event(claire, &wrong).await["incoming"]["contract_version"].clone();
-    assert_eq!(errors, i64::from(!known.is_null()), "{now}");
+    let errors = |rank: usize| now["versions"][rank]["errors"].clone();
+    assert_eq!((errors(0), errors(1)), (json!(1), json!(0)), "{now}");
     let input = json!({ "version": now["version"] });
     let remove = |name: &str| this.at(&format!("/versions/{name}"));
     assert_eq!(

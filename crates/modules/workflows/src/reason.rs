@@ -33,6 +33,8 @@ pub enum Reason {
     },
     /// Neither an event nor a button, or both.
     TriggerMissing,
+    /// A case that is always taken, before others that would never be.
+    ConditionMissing,
     /// Goes to a step that is not there, or to the one it leaves.
     NoSuchStep,
     /// Nothing leads to this one.

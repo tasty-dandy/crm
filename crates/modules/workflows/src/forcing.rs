@@ -39,6 +39,10 @@ pub struct Unmet {
     /// Name of the guard that the record does not meet.
     guard: Option<Labels>,
     records: Option<UnmetRecords>,
+    /// Nothing lacks, but another case comes first: the step where this one leads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    first: Option<Labels>,
 }
 
 /// What the records of the workflow lack.
@@ -75,6 +79,9 @@ pub struct WayView {
     /// Its rank at this step, to give back.
     #[ts(type = "number")]
     transition: usize,
+    /// The same for the first case of what happens: those of a button go together.
+    #[ts(type = "number")]
+    lead: usize,
     button: Option<Labels>,
     /// The step that it leads to.
     to: Labels,
@@ -102,14 +109,48 @@ fn unmet_records(records: &Records, counted: &Counted) -> Option<UnmetRecords> {
     })
 }
 
-/// What a way out expects and does not have. None if all is there, or if it expects
-/// nothing.
+/// Name of the step where the record would go instead, by a case that comes before the one
+/// with this rank. None if it is the first one that is met.
+async fn first(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    catalogue: &Catalogue,
+    one: &Instance,
+    rank: usize,
+) -> Result<Option<Labels>> {
+    let step = one.step()?;
+    let sent = origin::of(tx, one.event_id).await?;
+    let known = one.known(sent.as_ref());
+    for other in step.cases(rank).into_iter().take_while(|one| *one < rank) {
+        let way = &step.transitions[other];
+        // Nobody knows yet what will change.
+        if way.change.is_some()
+            || !known
+                .meets(tx, ctx, catalogue, way.guard.as_deref())
+                .await?
+        {
+            continue;
+        }
+        let ready = match &way.records {
+            Some(records) => counting::is_met(tx, one.id, records).await?,
+            None => true,
+        };
+        if ready {
+            let to = one.definition.step(&way.to);
+            return Ok(Some(to.map(|step| step.labels.clone()).unwrap_or_default()));
+        }
+    }
+    Ok(None)
+}
+
+/// Why a record does not take a way out: what this one expects and does not have, or another
+/// case that comes before. None if it takes it.
 async fn unmet(
     tx: &mut TenantTx,
     ctx: &Context,
     catalogue: &Catalogue,
     one: &Instance,
-    way: &Transition,
+    (rank, way): (usize, &Transition),
     counted: Option<&Counted>,
 ) -> Result<Option<Unmet>> {
     let key = way.guard.as_deref();
@@ -128,8 +169,18 @@ async fn unmet(
     };
     let records = way.records.as_ref().zip(counted);
     let records = records.and_then(|(records, counted)| unmet_records(records, counted));
-    let lacks = guard.is_some() || records.is_some();
-    Ok(lacks.then_some(Unmet { guard, records }))
+    let first = match guard.is_some() || records.is_some() {
+        true => None,
+        false => match first(tx, ctx, catalogue, one, rank).await? {
+            Some(first) => Some(first),
+            None => return Ok(None),
+        },
+    };
+    Ok(Some(Unmet {
+        guard,
+        records,
+        first,
+    }))
 }
 
 /// Refuses whoever cannot force this way: the roles of a button say who decides, which is
@@ -157,15 +208,17 @@ pub async fn ways(
     if !ctx.allows(FORCE) {
         return Ok(found);
     }
-    for (transition, way) in one.step()?.transitions.iter().enumerate() {
+    let step = one.step()?;
+    for (transition, way) in step.transitions.iter().enumerate() {
         if check(ctx, kind, way).is_err() {
             continue;
         }
         let counted = counted.iter().find(|one| one.transition == transition);
-        if let Some(unmet) = unmet(tx, ctx, catalogue, one, way, counted).await? {
+        if let Some(unmet) = unmet(tx, ctx, catalogue, one, (transition, way), counted).await? {
             let to = one.definition.step(&way.to);
             found.push(WayView {
                 transition,
+                lead: step.lead(transition),
                 button: way.button.as_ref().map(|button| button.labels.clone()),
                 to: to.map(|step| step.labels.clone()).unwrap_or_default(),
                 otherwise: way.otherwise.clone(),
@@ -204,7 +257,9 @@ pub async fn force(tx: &mut TenantTx, id: Uuid, force: Force) -> Result<()> {
         Some(records) => Some(counting::look(tx, one.id, force.transition, records).await?),
         None => None,
     };
+    let way = (force.transition, way);
     let unmet = unmet(tx, &ctx, &catalogue, &one, way, counted.as_ref()).await?;
+    let (_, way) = way;
     let forced = Forced {
         reason,
         button: way.button.as_ref().map(|button| button.labels.clone()),

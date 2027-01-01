@@ -18,7 +18,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/filling` | Ce que les réglages ont en commun pour remplir et demander : copies d'une fiche, textes composés, boutons. Pas un module : il ne garde rien |
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
-| `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise décrit dans ses modules, sans code, avec les tables qu'ils remplissent |
+| `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise règle dans ses modules d'après un contrat OpenAPI, avec les tables qu'ils remplissent |
 | `crates/modules/webhooks` | Les services webhook : ce que d'autres logiciels envoient à l'entreprise, d'après leur contrat OpenAPI, et ce qui y est personnel |
 | `crates/modules/transactions` | Les transactions : ce que les modules font des messages reçus, rangés dans leurs tables en tout ou rien |
 | `crates/modules/agenda` | Les dates des fiches qui déclenchent un évènement, réglées par chaque entreprise, et leurs prochains départs |
@@ -141,6 +141,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `PUT`, `DELETE /api/auth/translation` | La clé DeepL qui sert à proposer les noms dans les autres langues : `key`. Elle est essayée avant d'être gardée, et n'est jamais rendue. `usage` donne les caractères utilisés, `failure` ce qui ne va pas. Réservé à l'administrateur général |
 | `GET`, `PUT`, `DELETE /api/auth/mailer` | Le Listmonk qui envoie les e-mails : `address`, `api_user`, `key`, `sender_name`, `sender_email`. Il est essayé avant d'être gardé, et la clé n'est jamais rendue. `unsent` donne les e-mails qui ne sont pas partis. Réservé à l'administrateur général |
 | `POST /api/auth/mailer/trial`, `POST …/unsent/retry` | S'envoyer un e-mail d'essai, réessayer ceux qui ne sont pas partis |
+| `GET`, `PUT /api/auth/backups` | Les sauvegardes de la nuit : `hour`, `timezone`, `days` (combien de jours elles sont gardées). `last` décrit la dernière nuit, `failed` les bases qui n'ont pas pu être sauvegardées. Réservé à l'administrateur général |
+| `PUT`, `DELETE /api/auth/backups/storage` | Leur second emplacement, au format S3 : `address`, `bucket`, `region`, `key_id`, `secret`. Il est essayé avant d'être gardé, et le secret n'est jamais rendu. `waiting` dit combien de sauvegardes restent à y envoyer |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
 | `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `profile_name`, `is_admin`, `permissions`, `has_connections` (la personne a des connexions API, même coupées), ses langues, son pays de référence (`country`), et l'alerte d'espace (`space`) |
 | `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
@@ -270,7 +272,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments/version` | Dans une copie : prendre la dernière version, faite dans une autre. La suite se lit dans `update` de `GET /api/environments` |
 | `GET /api/environments/{id}/update` | En production : ce que la version de cette copie y changerait. `used` : le réglage disparaît, mais des fiches l'ont |
 | `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé (pour un module, un objet ou une table : archiver ou supprimer pour de bon, et la réponse est obligatoire). `accepted` : les codes et les envois acceptés. `keys` : les clés d'accès des services qui n'en ont pas encore ici. La suite se lit dans `update` de `GET /api/environments` |
-| `GET /api/environments/backups` | En production : les 5 dernières sauvegardes, avec la version ou le retour qui les a suivies |
+| `GET /api/environments/backups` | En production : celles de la nuit (`nightly`) et les 5 dernières faites avant un changement, avec la version ou le retour qui les a suivies |
 | `GET /api/environments/backups/{id}` | Ce que ferait un retour à cette sauvegarde. `lost` : combien de fiches ont changé depuis, par type |
 | `POST /api/environments/backups/{id}` | Y revenir. La suite se lit dans `update` de `GET /api/environments` |
 | `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`, `key_expires_on` (facultatif) et `branch`, celle de la production (inchangée si absente, `crm` au départ). Rien n'est gardé si le CRM ne peut pas y écrire |
@@ -290,8 +292,9 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 - **Une copie en retard prend la dernière version** : même méthode qu'en production, sans sauvegarde ni question, car ses fiches ne servent qu'à essayer. Elles perdent ce qui correspond à des réglages supprimés.
 - **Mettre en production** : Greenmask sauvegarde la base pendant que l'équipe continue à saisir. La saisie est ensuite bloquée, les vérifications sont refaites, car une fiche a pu changer entre-temps, puis Supabase applique tout dans une seule transaction. Ce qui a été saisi pendant la sauvegarde est gardé, mais n'est pas dans cette sauvegarde : y revenir le compte parmi ce qui sera perdu. Si quelque chose échoue, rien n'a changé et la saisie est débloquée. Une propriété qui revient à une seule valeur est refusée avant de commencer, tant que des fiches de la production en ont plusieurs. Si le CRM s'arrête au milieu, il termine au redémarrage. Garder un réglage utilisé fait une version de plus, donnée aussi à la copie.
 - **Supprimer une copie** : plus personne n'y entre, puis sa base est effacée. Si son serveur ne répond pas, le CRM réessaie chaque minute. Ses versions restent, les copies faites à partir d'elle aussi, et les réglages de la production restent verrouillés.
-- **Les sauvegardes** vont dans le dossier `CRM_BACKUPS` (`backups` par défaut), lisible par le CRM seul : les 5 dernières de chaque entreprise. Elles contiennent les vraies données. Elles sont sur la même machine que le CRM : si elle est perdue, elles aussi.
+- **Les sauvegardes** vont dans le dossier `CRM_BACKUPS` (`backups` par défaut), lisible par le CRM seul : les 5 dernières de chaque entreprise faites avant un changement, et celles de la nuit. Voir « Sauvegardes ». Elles contiennent les vraies données.
 - **Revenir à une sauvegarde** : la saisie est bloquée, la base est sauvegardée, puis Greenmask remet la sauvegarde dans une base neuve du même serveur. L'entreprise passe sur cette base d'un coup, et l'ancienne est effacée. Jusque-là, rien n'a changé et la consultation reste possible. Il faut donc sur le serveur la place d'une seconde base, le temps de l'opération. Les personnes gardent l'accès qu'elles ont aujourd'hui : un retour ne rouvre jamais un accès retiré.
+- **Revenir à une sauvegarde de la nuit** marche aussi pour une entreprise qui n'a pas de copie. Si ses réglages n'étaient ceux d'aucune version, ils en deviennent une, dès qu'il y en a.
 - **Une fiche supprimée reste dans les sauvegardes déjà faites**, jusqu'à ce que de plus récentes les remplacent.
 - **Les changements se lisent en clair** grâce aux objets que déclarent les modules (`Module::objects`) : une table de réglages dont aucun objet ne parle empêche le CRM de démarrer. Pour les listes de valeurs, c'est l'objet qui porte la clé de la liste.
 - **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes et les sous-tables à créer ou à retirer. `Module::removals` dit quelles fiches ont un réglage qui disparaît, et comment le garder ou l'effacer. `Module::corrections` dit quelles fiches ne permettent pas encore un changement. Leurs clés étrangères doivent être `DEFERRABLE`.
@@ -714,15 +717,25 @@ Un contrat externe dit, au format OpenAPI (3.0 ou 3.1, en JSON ou en YAML), ce q
 
 ### Services extérieurs
 
-Un service extérieur est un appel à un autre site (chercher une adresse, envoyer un SMS), décrit sans code dans un module de l'entreprise : « Modules », puis « Services ». On dit ce qu'on lui donne (texte, nombre, date, oui ou non, obligatoire ou pas, avec une norme pour un texte), ce que le CRM envoie, puis on choisit ce qu'on garde de la réponse, que « Essayer » montre.
+Un service extérieur est un appel à un autre site (chercher une adresse, envoyer un SMS), réglé dans un module de l'entreprise : « Modules », puis « Services ». Il appelle **une seule méthode d'un contrat externe**, de son module ou d'un module de son « A besoin de ». Il travaille sur la fiche d'un objet, sur des informations à fournir (texte, nombre, date, oui ou non, obligatoire ou pas, avec une norme pour un texte), sur les deux, ou sur rien.
 
-Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remplir avec un service » de la table, dans « Modules »), être appelé par une forme avec du code qui l'a coché, et être appelé par une étape d'un workflow.
+Trois scripts JSLT au plus disent ce qu'il fait. Un script n'est demandé que si la méthode en a besoin :
+
+| Script | Ce qu'il donne |
+|---|---|
+| `parameters` | Les paramètres de la méthode (adresse, en-têtes), par leur nom : `{ "q": $.text }` |
+| `body` | Le corps envoyé |
+| `keep` | Ce qu'on garde de la réponse : un objet pour un résultat, une liste pour plusieurs. Facultatif si le service « envoie ou modifie » |
+
+Les deux premiers lisent les champs de la fiche et les informations à fournir au même niveau (`$.name`, `$.text`). Une fiche liée se demande par sa clé : `record("account", $.account)`, d'abord dans une variable. Ce qu'ils donnent est comparé au contrat **avant chaque appel** : un champ obligatoire absent, inconnu ou du mauvais type, et rien ne part (`service_unfit`).
+
+Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remplir avec un service » de la table, dans « Modules »), être appelé par une forme avec du code qui l'a coché, et être appelé par une étape d'un workflow ou une case d'un automatisme.
 
 | Appel | Effet |
 |---|---|
-| `GET /api/services`, `GET …/{id}` | Les services, puis un seul avec ce qui l'utilise, son dernier échec et si sa clé est là (`has_key`), jamais la clé. Demande `schemas.write` |
+| `GET /api/services`, `GET …/{id}` | Les services (`services`, avec les actions `add` et `try_out`), puis un seul avec ce qui l'utilise, son dernier échec et si sa clé est là (`has_key`), jamais la clé. Demande `schemas.write` |
 | `POST /api/services`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire un service, dans une copie et un lot ouvert. Demande aussi `schemas.create_modules`. `service_in_use` dit où il sert : `confirmed` l'accepte |
-| `POST /api/services/try`, `POST …/{id}/try` | L'essayer, avant de l'enregistrer ou après |
+| `POST /api/services/try`, `POST …/{id}/try` | L'essayer, avant de l'enregistrer ou après : `inputs`, et `call` pour appeler vraiment. Sans `call`, rien ne part : on voit la demande qui partirait et la réponse annoncée par le contrat, ou ce que `keep` garde de `answer` |
 | `PUT /api/services/{id}/key`, `PUT …/{id}/live` | Pour cet environnement : sa clé d'accès, et s'il est vraiment appelé depuis un test. En production, la clé est donnée par un administrateur |
 | `GET /api/services/fills` | Les tables remplies par un service. Ouvert à chaque membre |
 | `PUT /api/services/fills/{table}`, `DELETE …` | Choisir le service d'une table, et quel champ reçoit quoi |
@@ -732,10 +745,11 @@ Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remp
 - **Aucune transaction n'est ouverte** pendant qu'un site répond. Un module appelle par `crm_kernel::services::Caller`, seule sortie possible.
 - **Pas trop souvent** : 120 appels par minute et par personne, 600 par entreprise, 10 en même temps. Ces comptes sont en mémoire : ils repartent de zéro au redémarrage, et chaque programme a les siens.
 - **Chaque valeur est écrite pour sa place** : adresse, en-tête, JSON ou formulaire. Elle ne peut pas en sortir.
+- **Un contrat qui change** signale les services touchés. Si la méthode d'un service n'existe plus, il n'envoie plus rien (`service_method_gone`) et ses réglages le disent.
 - **La clé d'accès** est chiffrée avec `CRM_SECRET_KEY`, dans la base système. Elle n'est ni dans git, ni dans une copie, ni dans l'historique ou le journal, ni dans une réponse. Elle ne part que vers le site pour lequel elle a été donnée : si l'adresse change de site, il en faut une autre.
-- **Depuis un environnement de test**, un service qui « envoie ou modifie » rend sa réponse d'exemple, sauf si quelqu'un coche « Appeler le vrai service depuis ce test ». Cette case ne se copie pas.
-- **En production, seul ce qui a été accepté part.** L'administrateur voit le site et les informations envoyées, et accepte, par le même mécanisme que le code des formes. Tout changement de ce qui est envoyé le redemande ; ce qu'on garde de la réponse, les noms, ce qui est obligatoire et les normes, non. Sans clé d'accès, le service attend : ses réglages le disent.
-- **Pour remplir une table**, un service « lit seulement » et reçoit un seul texte. Ce qu'il trouve n'est que proposé : la personne corrige, puis enregistre avec ses droits et les normes des champs. S'il échoue, elle saisit à la main, et qui règle le service voit pourquoi et depuis quand.
+- **Depuis un environnement de test**, un service qui « envoie ou modifie » rend la réponse annoncée par le contrat, sauf si quelqu'un coche « Appeler le vrai service depuis ce test ». Cette case ne se copie pas.
+- **En production, seul ce qui a été accepté part.** L'administrateur voit le site, les informations à fournir et les scripts, et accepte, par le même mécanisme que le code des formes. Tout changement de la méthode, du site, de l'objet, des informations ou d'un script le redemande ; les noms, ce qui est obligatoire et les normes, non. Sans clé d'accès, le service attend : ses réglages le disent.
+- **Pour remplir une table**, un service « lit seulement », n'a pas d'objet et reçoit un seul texte. Ce qu'il trouve n'est que proposé : la personne corrige, puis enregistre avec ses droits et les normes des champs. S'il échoue, elle saisit à la main, et qui règle le service voit pourquoi et depuis quand.
 - **`Idempotency-Key`** : un appel que le CRM peut refaire de lui-même (celui d'un workflow) porte cet en-tête, le même à chaque essai, sauf si le service règle déjà le sien. Un site qui le respecte ne fait pas deux fois la même chose.
 - **À portée de son module**, comme les formes : une table, une forme ou un workflow prend les services de son module et de ceux de son « A besoin de ». Un service part, s'archive et revient avec son module.
 
@@ -754,7 +768,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `GET /api/workflows/records/{object}/{id}` | Ce que suit une fiche : ses étapes, et les boutons que la personne peut utiliser |
 | `POST /api/workflows/instances/{id}/press` | Cliquer sur un bouton : `transition`, avec `step` et `entered_at` tels qu'ils ont été montrés. Refusé (`step_changed`) si la fiche a avancé depuis |
 | `POST /api/workflows/instances/{id}/records` | Ajouter une fiche (`object`, `id`) à celles du workflow. Demande le droit de modifier la fiche suivie et de voir l'autre. Refusé (`record_not_counted`) si aucun passage n'attend de fiche de cet objet |
-| `POST /api/workflows/instances/{id}/force` | Faire avancer la fiche sans la condition : `transition`, `step`, `entered_at` et `reason`. Demande le droit `workflows.force`. Refusé (`nothing_to_force`) si la condition est remplie |
+| `POST /api/workflows/instances/{id}/force` | Faire avancer la fiche sans la condition : `transition`, `step`, `entered_at` et `reason`. Demande le droit `workflows.force`. Refusé (`nothing_to_force`) si c'est déjà là que la fiche irait. `lead`, le même pour tous les cas d'un évènement, dit lesquels vont ensemble |
 | `GET /api/workflows/instances/{id}/move` | Les étapes où déplacer la fiche dans la version d'aujourd'hui, et celle qui est proposée. Administrateur seulement, comme le suivant |
 | `POST /api/workflows/instances/{id}/move` | La déplacer : `version` montrée, `to` (clé de l'étape), `step`, `entered_at` et `reason`. Refusé (`newer_version`) si une autre version est sortie depuis |
 | `GET /api/workflows/versions/of/{id}` | Les versions d'un workflow que des fiches suivent, et combien : le même nombre pour tous, avec celles que la personne ne voit pas (`hidden`) |
@@ -775,6 +789,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **Un passage n'appelle un service qu'une fois avec succès**, même après un redémarrage ou avec deux programmes en marche. Une seule limite : si le programme s'arrête entre la réponse du site et son enregistrement, ou si le site répond trop tard, l'appel repart avec la même `Idempotency-Key`. Seul un site qui la respecte évite alors le doublon.
 - **L'historique de la fiche** dit quel service a été appelé, pas ce qui lui a été envoyé. Ce qui attend (`workflows.waiting_calls`) est effacé après l'appel, et ne se copie pas dans un autre environnement. Rien n'est appelé pendant qu'on change les réglages d'une copie ou qu'on met en production.
 - **Les actions ne dépendent pas des droits de la personne.** L'historique d'une fiche créée dit de quel workflow elle vient.
+- **Une étape se règle par ce qui peut y arriver** : un évènement, ses guards, puis l'étape d'arrivée. Dans `transitions`, les passages d'une étape sur le même `event` sont les cas de cet évènement ; ceux d'un bouton partagent la même `button.key`. Ils sont essayés dans l'ordre, et le premier rempli donne l'étape. Un cas sans condition vaut « sinon » : il doit être le dernier (`condition_missing` sinon). Aucun cas rempli : la fiche reste à son étape (`condition_unmet` pour un bouton). Le guard est regardé au moment du clic.
 - **Attendre des fiches.** Un passage peut attendre des fiches du workflow (`records`) : celles que ses actions ont créées et celles ajoutées depuis la fiche suivie. On règle leur objet, lesquelles compter (`filter`, un guard), combien doivent remplir un guard (`count` : `all`, `none` ou `at_least`) et le total d'un champ nombre (`total`). « Toutes » n'est pas rempli tant qu'il n'y en a aucune. Une fiche archivée ne compte plus.
 - **Sans évènement ni bouton**, un passage qui attend des fiches se fait tout seul dès qu'elles sont prêtes. Le workflow les regarde de nouveau quand l'une d'elles change, ou quand la fiche suivie change ; pas quand change une autre fiche que leur guard lit par un lien.
 - **Le compte est le même pour tout le monde.** Une fiche que la personne ne voit pas est comptée sans être nommée, et le total n'est alors pas montré.
@@ -1231,6 +1246,39 @@ Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seul
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.
 - **Volumes** : `databases_v2` contient la base système et toutes celles des entreprises, `backups_v2` leurs sauvegardes. Le CRM est reparti d'une base vide le 2026-12-29 : les anciens volumes `databases`, `backups` et `postgres_data` ne sont plus utilisés.
+
+## Sauvegardes
+
+Chaque nuit, le CRM sauvegarde toutes les entreprises et la base système, pendant que les gens travaillent. Les copies d'environnement n'en font pas partie. L'heure, la durée et le second emplacement se règlent dans « Administration › Sauvegardes » (`crates/kernel/src/backups/`).
+
+- **Au départ** : à 2 h, heure de Paris, gardées 30 jours. La dernière sauvegarde d'une entreprise n'est jamais effacée, même trop vieille. Si le CRM était arrêté à cette heure-là, il sauvegarde en redémarrant.
+- **Une entreprise qui échoue** n'arrête pas les autres. L'écran dit laquelle et pourquoi, et le CRM réessaie chaque heure.
+- **Le second emplacement** est un stockage en ligne au format S3. Chaque sauvegarde y part aussi, puis y est effacée en même temps que sur la machine. S'il ne répond pas, elles attendent et partent plus tard. Il en faut un par CRM : un espace déjà utilisé par un autre est refusé. Quand on en change, les sauvegardes encore sur la machine partent vers le nouveau ; celles de l'ancien y restent, à effacer chez l'hébergeur.
+- **Elles ne sont pas chiffrées par le CRM** et contiennent de vraies données personnelles : choisir un espace privé, dans un pays qui convient, et activer le chiffrement chez l'hébergeur. Elles ne se téléchargent jamais depuis le CRM.
+- **`CRM_SECRET_KEY` n'est dans aucune sauvegarde.** En garder une copie ailleurs : sans elle, il faudra saisir de nouveau les mots de passe et les clés des services reliés.
+
+### Remettre le CRM sur une machine neuve
+
+Il faut l'adresse du second emplacement, sa clé, et la même `CRM_SECRET_KEY` qu'avant.
+
+1. Installer le CRM sans le démarrer, et lancer seulement sa base :
+
+   ```bash
+   docker compose up -d postgres
+   ```
+2. Remettre les sauvegardes. Le secret du stockage se donne par la variable `CRM_STORAGE_SECRET`, pour ne pas rester dans l'historique du terminal :
+
+   ```bash
+   docker compose run --rm -e CRM_STORAGE_SECRET app rebuild --storage https://s3.exemple.eu --bucket sauvegardes --region eu-west --key-id ma-cle
+   ```
+3. La commande dit ce qu'est devenue chaque entreprise. Elle peut être relancée : une base déjà remise n'est pas touchée. Si une entreprise était sur un autre serveur de bases, il doit être joignable.
+4. Démarrer le CRM :
+
+   ```bash
+   docker compose up -d
+   ```
+
+Chacun se reconnecte comme avant et retrouve les données de la dernière nuit. Les copies d'environnement sont perdues, mais leurs versions restent.
 
 ## Tests
 

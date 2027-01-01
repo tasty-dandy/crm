@@ -45,8 +45,8 @@ test("entering a step sends a text, called again if the site does not answer", a
   test.setTimeout(240_000);
   const all = await norelia();
   const { claire, copy } = all;
-  await postal(all);
-  const sending = await claire<{ id: string }>(copy.id, "POST", "/services", sms(`${site.state.url}/sms`));
+  await postal(all, site);
+  const sending = await claire<{ id: string }>(copy.id, "POST", "/services", sms());
   await claire(copy.id, "PUT", `/services/${sending.id}/live`, { live: true });
   const module = {
     key: "support",

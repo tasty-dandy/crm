@@ -76,6 +76,8 @@ const journal: Texts["journal"] = {
     version_removed: (version) => `La versione ${version} del contratto non è più accettata.`,
     version_unsure: "Il messaggio rispetta entrambe le versioni del contratto: nulla dice quale sia la sua.",
     off_version: (version) => `Cosa non va per ${version}:`,
+    unknown: (fields) => `Campi che il contratto non ha: ${fields}.`,
+    value: (fields) => `Valori che il contratto non accetta: ${fields}.`,
     unchecked: "Il contratto è troppo complesso per verificare questo messaggio.",
     not_exposed: (method) => `Il servizio non espone più il metodo «${method}».`,
     service_gone: "Il servizio webhook di questo messaggio non esiste più.",

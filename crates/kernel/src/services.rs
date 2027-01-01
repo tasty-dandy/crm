@@ -27,6 +27,7 @@ use crate::auth::Oidc;
 use crate::culture::Labels;
 use crate::db::SystemTx;
 use crate::environments::{SERVICE_CHANGED, SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN};
+use crate::events::Fault;
 use crate::outside::{Http, Unanswered};
 use crate::{Context, Db, Error, Permission, Reason, Result, events};
 
@@ -63,6 +64,46 @@ pub enum ServiceFailure {
     ServiceUnreadable,
     /// Someone, or the tenant, calls too often.
     ServiceTooManyCalls,
+    /// One of its scripts gives nothing. The words of the engine are not here: they may
+    /// quote what it was given.
+    ServiceScript {
+        script: ServiceScript,
+        why: ScriptTrouble,
+        line: Option<usize>,
+        column: Option<usize>,
+    },
+    /// What its scripts give is not what the method expects: nothing was sent.
+    ServiceUnfit {
+        faults: Vec<Fault>,
+    },
+    /// Its contract does not have this method any more, or is not there.
+    ServiceMethodGone {
+        method: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceScriptTrouble")]
+pub enum ScriptTrouble {
+    /// It is badly written, or can never work.
+    Script,
+    /// It does not work with what it was given.
+    Data,
+    /// It takes too long, or too much room.
+    TooHeavy,
+}
+
+/// A script of a service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceScript")]
+pub enum ServiceScript {
+    /// What goes in the address and the headers.
+    Parameters,
+    Body,
+    /// What is kept of the answer.
+    Keep,
 }
 
 impl From<ServiceFailure> for Error {
@@ -123,7 +164,9 @@ impl From<Unanswered> for ServiceFailure {
     }
 }
 
-fn accepted(answer: Response<Vec<u8>>) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
+pub(crate) fn accepted(
+    answer: Response<Vec<u8>>,
+) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
     match answer.status().as_u16() {
         200..=299 => Ok(answer),
         401 | 403 => Err(ServiceFailure::ServiceKeyRefused),
@@ -148,6 +191,19 @@ impl Caller {
     /// checked once more at each call, on the addresses that it really leads to.
     pub fn allows(&self, url: &Url) -> bool {
         self.http.as_ref().is_none_or(|http| http.allows(url))
+    }
+
+    /// That of a service that someone types, in the field `address`.
+    pub(crate) fn address(&self, typed: String) -> crate::Result<Url> {
+        let typed = crate::text::required("address", typed)?;
+        let refused = || Error::invalid(crate::Reason::InvalidAddress).on("address");
+        let url = Url::parse(&typed).map_err(|_| refused())?;
+        let plain = url.query().is_none() && url.fragment().is_none() && url.username().is_empty();
+        if plain && url.password().is_none() && self.allows(&url) {
+            Ok(url)
+        } else {
+            Err(refused())
+        }
     }
 
     /// Whether its name leads out of internal networks. Told early, for whoever

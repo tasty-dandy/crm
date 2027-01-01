@@ -5,8 +5,8 @@
 use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::Result;
-use crate::db::SystemTx;
+use crate::db::{Address, SystemTx};
+use crate::{Db, Error, Result};
 
 /// The choice of names, one at a time until the end of the transaction.
 pub async fn lock_names(tx: &mut SystemTx) -> Result<()> {
@@ -61,6 +61,39 @@ pub async fn free_name(
     .bind(ending)
     .fetch_one(tx.conn())
     .await?)
+}
+
+pub async fn database_exists(server: &mut PgConnection, name: &str) -> Result<bool> {
+    Ok(names(server).await?.iter().any(|known| known == name))
+}
+
+/// Makes the database of a tenant that lost it, empty.
+pub async fn make_again(
+    db: &Db,
+    tenant: Uuid,
+    address: &Address,
+    server: &mut PgConnection,
+) -> Result<()> {
+    let mark = mark(db.system(), tenant).await?;
+    if make(server, &address.database, &mark).await? {
+        Ok(())
+    } else {
+        Err(Error::Internal(format!(
+            "another database is called {}",
+            address.database
+        )))
+    }
+}
+
+pub async fn drop_again(
+    db: &Db,
+    tenant: Uuid,
+    address: &Address,
+    server: &mut PgConnection,
+) -> Result<()> {
+    db.forget(tenant);
+    let mark = mark(db.system(), tenant).await?;
+    drop(server, &address.database, &mark).await
 }
 
 /// Whether the database is there, with this mark.

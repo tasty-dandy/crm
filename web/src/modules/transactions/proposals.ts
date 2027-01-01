@@ -17,7 +17,13 @@ export interface Readable {
 }
 
 /** What a message of this method has, as its contract tells. */
-export function readableOf(contract: WebhookContract, method: string): Readable[] {
+export function readableOf(
+  contract: {
+    models: WebhookContract["models"];
+    methods: Pick<WebhookContract["methods"][number], "name" | "body">[];
+  },
+  method: string,
+): Readable[] {
   const models = new Map(contract.models.map((model) => [model.key, model]));
   const inside = (shape: ContractShape, above: string[] = []): Readable[] => {
     const all = shape.models.flatMap((key) => {

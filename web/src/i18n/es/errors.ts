@@ -92,6 +92,7 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `el automatismo «${named(use.automation)}»`;
   if ("transaction" in use) return `la transacción «${named(use.transaction)}»`;
   if ("date_rule" in use) return `la fecha «${named(use.date_rule)}» de un evento`;
+  if ("service" in use) return `el servicio «${named(use.service)}»`;
   return `el widget «${named(use.widget)}»`;
 }
 
@@ -160,6 +161,7 @@ export const reasons: ReasonTexts = {
   invalid_address: "Se espera una dirección completa, que empiece por https://, sin contraseña ni parámetros.",
   no_general_address: "El CRM no conoce su propia dirección: no puede enviar un enlace.",
   no_mailer: "El CRM no envía correos por el momento.",
+  storage_taken: "Otro CRM ya guarda aquí sus copias de seguridad. Elija un bucket reservado a este.",
   invalid_color: "Se espera un color, como #1b7a43.",
   not_a_picture: "Se espera una imagen PNG o JPEG.",
   file_too_large: ({ max }) => `Esta imagen pesa demasiado: ${max / 1000} KB como máximo.`,
@@ -494,14 +496,15 @@ export const reasons: ReasonTexts = {
   code_stopped: "Este widget está detenido: su código ha cambiado desde que se aceptó. Avise a un administrador.",
 
   address_unreadable: "Esto no es una dirección web.",
-  address_not_secure: "Esta dirección no empieza por «https://»: lo que se envía podría leerse por el camino.",
   address_not_public: "Esta dirección lleva a una red privada, o no existe. El CRM solo llama a sitios públicos.",
-  address_too_full: "Sin «?», «#» ni contraseña en la dirección: añada cada parámetro debajo, y la clave en «Acceso».",
-  placeholder_empty: ({ name }) => `Nada rellena «{${name}}»: añada una información que vaya en «Parte de la dirección».`,
-  placeholder_unknown: ({ name }) => `La dirección no tiene «{${name}}».`,
-  header_refused: ({ name }) => `La cabecera «${name}» no es posible: el CRM la escribe él mismo, o no es un nombre de cabecera.`,
-  body_refused: "Este método no envía cuerpo. Elija POST, PUT o PATCH.",
-  sent_twice: ({ name }) => `«${name}» ya se envía en el mismo lugar.`,
+  body_not_written: ({ media }) => `Este método espera un contenido «${media}», que el CRM no sabe escribir.`,
+  access_not_known: ({ name }) => `Este método pide un acceso que el CRM no sabe dar: ${name}.`,
+  external_contract_unknown: "Este contrato externo no existe, o ya no existe.",
+  external_method_unknown: "El contrato no tiene este método, o ya no lo tiene.",
+  part_out_of_reach: ({ module }) =>
+    `Este elemento está en ${module === "base" ? "el módulo de base" : `el módulo de clave «${module}»`}, que no está marcado en «Necesita».`,
+  input_taken: ({ key }) => `La ficha ya tiene un campo «${key}». Cambie el nombre en inglés.`,
+  service_script_wrong: ({ line, column }) => `Script incorrecto${line === null ? "" : `: error en la línea ${number(line)}${column === null ? "" : `, columna ${number(column)}`}`}.`,
   service_key_taken: ({ key }) => `Otro servicio de este módulo ya tiene la clave «${key}».`,
   part_key_twice: ({ key }) => `La clave «${key}» se usa dos veces. Cambie el nombre en inglés.`,
   too_many_parts: ({ max }) => `${number(max)} como máximo.`,
@@ -527,6 +530,24 @@ export const reasons: ReasonTexts = {
   service_refuses: ({ status }) => `El servicio rechaza la petición (código ${status}).`,
   service_too_large: "El servicio envía una respuesta demasiado grande.",
   service_unreadable: "El servicio envía una respuesta que estos ajustes no saben leer.",
+  service_script: ({ script, why, line, column }) => {
+    const which = { parameters: "de los parámetros", body: "del cuerpo", keep: "de lo que se guarda" }[script];
+    const at = line === null ? "" : ` (línea ${number(line)}${column === null ? "" : `, columna ${number(column)}`})`;
+    if (why === "data") return `El script ${which} no funciona con estas informaciones${at}.`;
+    if (why === "too_heavy") return `El script ${which} ocupa demasiado tiempo o espacio${at}.`;
+    return `El script ${which} es incorrecto${at}.`;
+  },
+  service_unfit: ({ faults }) => {
+    if (faults.length === 0) return "El CRM no ha podido comparar lo que se envía con el contrato. No se ha enviado nada.";
+    const told = {
+      missing: (field: string) => `«${field}» es obligatorio, y el script no lo da.`,
+      type: (field: string) => `«${field}» no es del tipo esperado.`,
+      unknown: (field: string) => `«${field}» no existe en el contrato.`,
+      value: (field: string) => `«${field}» tiene un valor que el contrato no acepta.`,
+    };
+    return faults.map(({ field, wrong }) => told[wrong](field || "el contenido")).join(" ");
+  },
+  service_method_gone: ({ method }) => `El contrato ya no tiene el método «${method}». No se ha enviado nada.`,
   service_too_many_calls: "Demasiadas llamadas a servicios en poco tiempo. Espere un minuto.",
 
   automation_key_taken: ({ key, name }) =>
@@ -558,6 +579,7 @@ export const reasons: ReasonTexts = {
   step_missing: "Añada al menos una etapa.",
   step_key_taken: ({ key }) => `La clave «${key}» ya es la de otra etapa.`,
   trigger_missing: "Elija lo que lleva a esta etapa.",
+  condition_missing: "Elija un guard: sin él, los casos siguientes nunca se probarían.",
   no_such_step: "Elija la etapa a la que ir.",
   step_out_of_reach: ({ name }) => `Nunca se puede llegar a la etapa «${named(name)}».`,
   change_of_nothing: "Solo una modificación de la propia ficha puede precisar un campo.",
@@ -570,7 +592,7 @@ export const reasons: ReasonTexts = {
       : `Este módulo no ha marcado el de clave «${module}» en «Necesita».`,
   step_changed: "La ficha ha cambiado de etapa mientras tanto. Aquí se ve por dónde va.",
   condition_unmet: ({ otherwise }) =>
-    otherwise ? sentence(named(otherwise)) : "No se cumple la condición de este paso.",
+    otherwise ? sentence(named(otherwise)) : "No se cumple ningún caso: la ficha se queda en su etapa.",
   record_not_counted: "Este workflow no espera ninguna ficha de este objeto.",
   nothing_to_force: "La condición se cumple: no hay nada que forzar.",
   newer_version: ({ version }) => `Este workflow ha pasado a la versión ${version} mientras tanto. Compruebe la nueva etapa y vuelva a intentarlo.`,
