@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
+import { listed } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -86,6 +87,7 @@ test("a step does something some days later, as long as the record is there", as
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
   await page.goto(`${recette}/objets/workflows/${id}`);
+  await listed(page);
   const grid = page.locator(".pg");
   const steps = page.getByRole("list", { name: "Étapes" });
   const save = page.getByRole("button", { name: "Enregistrer", exact: true });
@@ -116,6 +118,7 @@ test("a step does something some days later, as long as the record is there", as
   await save.click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   await page.reload();
+  await listed(page);
   await steps.getByRole("button", { name: /^En attente/ }).click();
   await shot(page, "3-etape");
   await inCopy("POST", "/environments/batch/close", { name: "Suivi" });

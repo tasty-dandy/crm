@@ -1,7 +1,5 @@
 //! The automations that a tenant sets, in its modules.
 
-use std::collections::BTreeMap;
-
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::processes::Process;
 use crm_kernel::uses::{self, Setting};
@@ -15,6 +13,7 @@ use uuid::Uuid;
 
 use super::engine;
 use super::model::{Automation as Definition, path_of};
+use crate::drawing::{Places, drawn};
 use crate::model::check_key;
 use crate::objects::{AUTOMATION_CREATED, AUTOMATION_DELETED, AUTOMATION_UPDATED};
 use crate::store::{SHOWN, Workflow, check_links};
@@ -22,23 +21,8 @@ use crate::{AUTOMATION, AUTOMATIONS, Reason};
 
 const COLUMNS: &str = "id, module, key, labels, object, version, definition, places";
 
-/// Furthest that a box can be drawn: nobody goes there by hand.
-const FURTHEST: i32 = 100_000;
-
 /// Between the module and the key, in its full name.
 const NAMED: &str = ".automation:";
-
-/// Where a box is drawn, from the first corner of the drawing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, rename = "AutomationPlace")]
-pub struct Place {
-    x: i32,
-    y: i32,
-}
-
-/// By key of the box. The screen places the others.
-type Places = BTreeMap<String, Place>;
 
 #[derive(Clone, Debug, sqlx::FromRow, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -70,6 +54,7 @@ impl Automation {
             object: self.object.clone(),
             version: self.version,
             definition: self.definition.as_steps(),
+            places: self.places.clone(),
         }
     }
 }
@@ -195,7 +180,7 @@ pub async fn create(
     check_names(tx, &module, &labels, None).await?;
     let definition = validated(input.definition)?;
     check_uses(tx, &module, &input.object, &definition).await?;
-    let places = drawn(input.places, &definition);
+    let places = drawn(input.places, |key| definition.find(key).is_some());
     let created: Automation = sqlx::query_as(AssertSqlSafe(format!(
         "INSERT INTO workflows.automations ({COLUMNS})
          VALUES ($1, $2, $3, $4, $5, 1, $6, $7) RETURNING {COLUMNS}"
@@ -230,7 +215,7 @@ pub async fn update(
     let labels = input.labels.validated("labels", reference)?;
     check_names(tx, module, &labels, Some(before.id)).await?;
     let definition = validated(input.definition)?;
-    let places = drawn(input.places, &definition);
+    let places = drawn(input.places, |key| definition.find(key).is_some());
     let same = labels == before.labels && definition == before.definition;
     if same && places == before.places {
         return Ok(before);
@@ -296,18 +281,6 @@ async fn check_uses(
         Some(path) => error.on(path),
         None => error,
     })
-}
-
-/// Those of its boxes, no further than anyone goes.
-fn drawn(places: Places, definition: &Definition) -> Places {
-    let near = |at: i32| at.clamp(-FURTHEST, FURTHEST);
-    let places = places.into_iter();
-    let known = places.filter(|(key, _)| definition.find(key).is_some());
-    let near = known.map(|(key, at)| {
-        let (x, y) = (near(at.x), near(at.y));
-        (key, Place { x, y })
-    });
-    near.collect()
 }
 
 /// Two automations of a module never have the same name, in the same language.

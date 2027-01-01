@@ -15,3 +15,7 @@ export async function opened(page: Page, name: string) {
   await expect(line).toHaveAttribute("aria-expanded", "true");
   return family;
 }
+
+/** The steps of a workflow one after the other, rather than as boxes and arrows. */
+export const listed = (page: Page) =>
+  page.getByRole("button", { name: "Liste", exact: true }).click({ timeout: 30_000 });

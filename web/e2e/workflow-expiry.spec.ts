@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
+import { listed } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -67,6 +68,7 @@ test("a step expires after some days, and the record tells when", async ({ brows
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
   await page.goto(`${recette}/objets/workflows/${id}`);
+  await listed(page);
   const grid = page.locator(".pg");
   const steps = page.getByRole("list", { name: "Étapes" });
   const save = page.getByRole("button", { name: "Enregistrer", exact: true });

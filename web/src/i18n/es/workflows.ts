@@ -169,6 +169,32 @@ const workflows: Texts["workflows"] = {
     last: "En todos los demás casos",
   },
 
+  schema: {
+    of: (name) => `Esquema del workflow «${name}»`,
+    help: "Intro para configurarla. Alt y las flechas para mover la casilla. Las flechas del esquema se añaden desde el panel de la etapa.",
+    drag: "Arrastre un punto del borde de una casilla hasta otra casilla para añadir una flecha.",
+    tidy: "Ordenar las casillas",
+    does: {
+      enter: (count) => `${plural(count, "acción", "acciones")} al entrar`,
+      during: (count) => `${plural(count, "acción", "acciones")} durante la etapa`,
+      exit: (count) => `${plural(count, "acción", "acciones")} al salir`,
+    },
+    alone: "Nada lleva a ella",
+    missing: "Por corregir",
+    arrow: (from, what, to) => `${from}, ${what}, hacia ${to}`,
+    link: (from, to) => `De «${from}» a «${to}»`,
+    cause: "¿Qué lo provoca?",
+    there: (what) => `Un evento ya presente: ${what}`,
+    newButton: "Un botón nuevo",
+    otherEvent: "Otro evento",
+    choose: "Elegir el evento",
+    submit: "Añadir la flecha",
+    itself: (step) => `${step} (la misma etapa)`,
+    towards: (step) => `Añadir lo que puede ocurrir, hacia «${step}»`,
+  },
+  deleteStepSure: (step) => `¿Eliminar «${step}»?`,
+  deleteStepHelp: "Se pierde su configuración y desaparecen todas sus flechas: las que salen de ella y las que llevan a ella.",
+
   expiration: {
     title: "Vencimiento",
     after: "Esta etapa vence después de",

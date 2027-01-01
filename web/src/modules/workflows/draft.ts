@@ -14,6 +14,7 @@ import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
 import type { WorkflowRecords } from "../../api/types/WorkflowRecords.ts";
 import type { WorkflowTransition } from "../../api/types/WorkflowTransition.ts";
 import { changeDraft, changeOf, type DraftChange } from "./change.ts";
+import type { Places } from "./drawing.ts";
 
 export interface DraftStart {
   /** Only here, to tell them apart. */
@@ -138,6 +139,8 @@ export interface WorkflowDraft {
   starts: DraftStart[];
   /** The first one is where it starts. */
   steps: DraftStep[];
+  /** Of the steps that someone moved, by key. */
+  places: Places;
 }
 
 /** The next one: never one that something there has. */
@@ -343,7 +346,11 @@ const eventAt = ({ events }: DraftStep, rank: number) =>
     return rank >= before && rank < before + sizeOf(event);
   });
 
-export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "definition">): WorkflowDraft {
+export function draftOf({
+  labels,
+  definition,
+  places = {},
+}: Pick<Workflow, "labels" | "definition"> & Partial<Pick<Workflow, "places">>): WorkflowDraft {
   const { multiple, starts, steps } = definition;
   return {
     labels,
@@ -371,6 +378,7 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
         ? { ...expiration.after, to: steps.findIndex((step) => step.key === expiration.to) }
         : NEVER,
     })),
+    places,
   };
 }
 
@@ -584,12 +592,76 @@ export const withoutStep = (draft: WorkflowDraft, id: number): WorkflowDraft => 
     })),
 });
 
+/** Whether something is lost with a step: what it has, or what leads there. */
+export const losesWith = ({ steps }: WorkflowDraft, { id, fields, events, actions, ...step }: DraftStep) =>
+  fields.length > 0 ||
+  events.length > 0 ||
+  step.expiration.amount !== null ||
+  MOMENTS.some((moment) => actions[moment].length > 0) ||
+  steps.some((one) => one.id !== id && nextOf(one).includes(id));
+
+/** What has a record go from a step to another one, when someone draws an arrow between them. */
+export type Cause =
+  /** Something that can already happen there. */
+  | { by: "event"; event: number }
+  | { by: "button"; button: Labels }
+  | { by: "expiration"; after: DraftDelay };
+
+/** What can have a record go from a step to this one, among what happens there. Waiting for
+ * records never leads to the same step: it would go round without end. */
+export const causesOf = (step: DraftStep, to: number) => ({
+  events: step.events.filter(({ by }) => by !== "records" || to !== step.id),
+  expires: !expires(step) && to !== step.id,
+});
+
+/** One more way out of what happens: the one that led nowhere yet, or another case. */
+export function withWay(
+  event: DraftEvent,
+  to: number,
+  records: DraftRecords | null,
+): Pick<DraftEvent, "cases"> {
+  const empty = event.cases.find((one) => one.to === null);
+  if (empty) return changedCase(event, empty.id, { to });
+  return addedCase(event, { to, records: event.by === "records" ? records : null });
+}
+
+/** With an arrow more, and what is to set then. */
+export function linked(
+  draft: WorkflowDraft,
+  step: DraftStep,
+  to: number,
+  cause: Cause,
+  records: DraftRecords | null,
+): { draft: WorkflowDraft; subject: Subject } {
+  if (cause.by === "expiration") {
+    return {
+      draft: changedStep(draft, step.id, { expiration: { ...cause.after, to } }),
+      subject: { type: "step", step: step.id },
+    };
+  }
+  const subjectAt = (event: number): Subject => ({ type: "event", step: step.id, event });
+  if (cause.by === "button") {
+    const { button } = cause;
+    const added = newEvent(step.events, { by: "button", button, cases: [newCase([], { to })] });
+    return {
+      draft: changedStep(draft, step.id, { events: [...step.events, added] }),
+      subject: subjectAt(added.id),
+    };
+  }
+  const event = step.events.find(({ id }) => id === cause.event)!;
+  return {
+    draft: changedEvent(draft, step, event.id, withWay(event, to, records)),
+    subject: subjectAt(event.id),
+  };
+}
+
 /** What is on the right. */
 export type Subject =
   | { type: "workflow" }
   | { type: "step"; step: number }
   | { type: "event"; step: number; event: number }
-  | { type: "new event"; step: number }
+  /** `to`: where it will lead, when an arrow was drawn there. */
+  | { type: "new event"; step: number; to?: number }
   | { type: "action"; step: number; moment: WorkflowMoment; action: number }
   | { type: "new action"; step: number; moment: WorkflowMoment }
   | { type: "new step" };

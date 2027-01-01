@@ -46,6 +46,7 @@ import { Others } from "../../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../../widgets/arrange/queries.ts";
 import { MODULE } from "../../widgets/roundTrip.ts";
 import { called, SEND } from "../actions.ts";
+import { firstView, type View, Views } from "../Canvas.tsx";
 import { newStart } from "../draft.ts";
 import { textProperties } from "../grids.tsx";
 import { guardSubjects } from "../origins.ts";
@@ -167,6 +168,8 @@ function WithOffers(props: Omit<EditingProps, "offers">) {
 
 /** What is kept while someone makes a guard. */
 interface Kept {
+  /** The one that someone was looking at. */
+  view: View;
   first: Draft;
   draft: Draft;
   version: number;
@@ -177,7 +180,6 @@ interface Kept {
 
 const stashOf = (id: string | null) => `automation.${id ?? "new"}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const isNarrow = () => matchMedia("(max-width: 800px)").matches;
 
 function Editing({ data, events: allEvents, values, module, automation, offers, again }: EditingProps) {
   const texts = t.automations;
@@ -213,7 +215,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
       "",
   );
   const [subject, setSubject] = useState<Subject>(resumed?.subject ?? { type: "automation" });
-  const [view, setView] = useState<"chart" | "list">(() => (isNarrow() ? "list" : "chart"));
+  const [view, setView] = useState<View>(() => resumed?.view ?? firstView());
   const [question, setQuestion] = useState<"conflict" | "delete" | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const changed = !same(draft, first);
@@ -316,7 +318,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
     query,
   );
   const toGuard = (to: string, target: GuardPlace) => {
-    const stash: Kept = { first, draft, version, object, subject, target };
+    const stash: Kept = { first, draft, version, object, subject, target, view };
     keep(tenant.id, stashOf(automation?.id ?? null), stash);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", addressWith(location.pathname, query));
@@ -521,16 +523,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         <div className="building stack tight">
           <div className="row apart">
             <h2>{name}</h2>
-            {several && (
-              <fieldset className="chart-views">
-                <legend className="visually-hidden">{texts.views.label}</legend>
-                {(["chart", "list"] as const).map((one) => (
-                  <button key={one} type="button" aria-pressed={view === one} onClick={() => setView(one)}>
-                    {texts.views[one]}
-                  </button>
-                ))}
-              </fieldset>
-            )}
+            {several && <Views view={view} onChange={setView} />}
           </div>
           {refusal && refused && (
             <section role="alert" className="card failed stack tight">

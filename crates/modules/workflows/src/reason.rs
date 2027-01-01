@@ -35,7 +35,7 @@ pub enum Reason {
     TriggerMissing,
     /// A case that is always taken, before others that would never be.
     ConditionMissing,
-    /// Goes to a step that is not there, or to the one it leaves.
+    /// Goes to a step that is not there, or by itself to the one it leaves.
     NoSuchStep,
     /// Nothing leads to this one.
     StepOutOfReach {

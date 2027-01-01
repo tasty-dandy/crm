@@ -36,6 +36,7 @@ mod calling;
 mod composing;
 mod counting;
 mod delay;
+mod drawing;
 mod during;
 mod engine;
 mod following;
@@ -176,6 +177,10 @@ impl Module for Workflows {
             Migration {
                 version: 12,
                 sql: include_str!("../migrations/0012_timed_actions.sql"),
+            },
+            Migration {
+                version: 13,
+                sql: include_str!("../migrations/0013_places.sql"),
             },
         ]
     }
@@ -330,6 +335,10 @@ impl Module for Workflows {
                     .in_modules(|all| crm_schemas::rows_told(all, AUTOMATIONS, "module")),
             ]
         }
+    }
+
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        store::upgrade(state);
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {

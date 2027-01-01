@@ -29,6 +29,7 @@ use super::engine::{self, Taken};
 use super::model::{Automation as Definition, Outcome};
 use super::store::{self, Automation};
 use crate::acting::{AllMade, Doing, Done, Going, Made, Named, refused};
+use crate::drawing::Places;
 use crate::following::{ADVANCING, By, Cause, is_archived, now, point, rounds, seen};
 use crate::model::Moment;
 use crate::objects::{RUN_ENDED, RUN_FAILED, RUN_MADE, RUN_STARTED, RUN_STOPPED};
@@ -242,6 +243,7 @@ pub async fn held(tx: &mut TenantTx) -> Result<Vec<Held>> {
                 object,
                 version,
                 definition: definition.as_steps(),
+                places: Places::new(),
             };
             Held::new(AUTOMATION, workflow)
         },

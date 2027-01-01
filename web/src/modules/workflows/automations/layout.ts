@@ -1,82 +1,40 @@
 /** Where the boxes of an automation are drawn, and the arrows between them. */
 import type { AutomationBox } from "../../../api/types/AutomationBox.ts";
-import type { AutomationPlace } from "../../../api/types/AutomationPlace.ts";
+import type { DrawnPlace } from "../../../api/types/DrawnPlace.ts";
+import {
+  arranged,
+  GRID,
+  HEIGHT,
+  isUpright,
+  type Places,
+  type Point,
+  type Shape,
+  type Side,
+  WIDTH,
+} from "../drawing.ts";
 import { exitOf, OUTCOMES, type Outcome } from "./graph.ts";
 
 /** Same sizes as in automations.css. */
-export const WIDTH = 240;
-export const HEIGHT = 64;
 export const END_WIDTH = 80;
 export const END_HEIGHT = 40;
-export const GRID = 20;
 const COLUMN = 400;
 const ROW = 180;
 
-export type Places = Record<string, AutomationPlace>;
-
-export const anchored = ({ x, y }: AutomationPlace): AutomationPlace => ({
-  x: Math.round(x / GRID) * GRID,
-  y: Math.round(y / GRID) * GRID,
-});
-
-const near = (a: AutomationPlace, b: AutomationPlace) =>
-  Math.abs(a.x - b.x) < WIDTH + GRID && Math.abs(a.y - b.y) < HEIGHT + 2 * GRID;
-
-/**
- * Where each box is: a success leads to the right, the rest below. Those that someone moved
- * stay where they are, and the others make room.
- */
+/** Where each box is: a success leads to the right, the rest below. */
 export function placesOf(boxes: AutomationBox[], kept: Places): Places {
-  const places: Places = {};
-  for (const { key } of boxes) if (kept[key]) places[key] = kept[key];
-  const put = (key: string, wanted: AutomationPlace, step: AutomationPlace) => {
-    const place = { ...wanted };
-    while (Object.values(places).some((other) => near(place, other))) {
-      place.x += step.x;
-      place.y += step.y;
-    }
-    places[key] = place;
-  };
-  const known = new Map(boxes.map((box) => [box.key, box]));
-  const seen = new Set<string>();
-  const from = (first: string) => {
-    const next = [first];
-    while (next.length > 0) {
-      const box = known.get(next.shift()!);
-      if (!box || seen.has(box.key)) continue;
-      seen.add(box.key);
-      const { x, y } = places[box.key]!;
+  const leads = new Map(
+    boxes.map((box) => [
+      box.key,
       // What fails is often shorter: it takes the place just below.
-      for (const outcome of ["succeeded", "failed", "started"] as const) {
+      (["succeeded", "failed", "started"] as const).flatMap((outcome) => {
         const way = box[outcome];
-        for (const to of [way?.to, exitOf(way)]) {
-          if (!to || !known.has(to)) continue;
-          if (!places[to]) {
-            if (outcome === "succeeded" && to === way?.to) put(to, { x: x + COLUMN, y }, { x: 0, y: ROW });
-            else put(to, { x, y: y + ROW }, { x: COLUMN, y: 0 });
-          }
-          next.push(to);
-        }
-      }
-    }
-  };
-  for (const { key } of boxes) {
-    if (seen.has(key)) continue;
-    if (!places[key]) {
-      // The first one, or one that nothing leads to: below the others.
-      const bottom = Math.max(0, ...Object.values(places).map(({ y }) => y + ROW));
-      const left = Math.min(...Object.values(places).map(({ x }) => x), Infinity);
-      put(key, { x: Number.isFinite(left) ? left : 0, y: bottom }, { x: COLUMN, y: 0 });
-    }
-    from(key);
-  }
-  return places;
-}
-
-export type Side = "left" | "right" | "top" | "bottom";
-
-interface Point extends AutomationPlace {
-  side: Side;
+        return [way?.to, exitOf(way)].flatMap((to) =>
+          to ? [{ to, below: outcome !== "succeeded" || to !== way?.to }] : [],
+        );
+      }),
+    ]),
+  );
+  return arranged([...leads.keys()], (key) => leads.get(key)!, kept, { column: COLUMN, row: ROW });
 }
 
 export interface Arrow {
@@ -97,16 +55,10 @@ export interface Arrow {
   label: Point;
 }
 
-/** Something drawn, by its key. */
-interface Shape extends AutomationPlace {
-  width: number;
-  height: number;
-}
-
 export interface Drawing {
   boxes: Places;
   /** Above the first box. */
-  start: AutomationPlace | null;
+  start: DrawnPlace | null;
   /** « Fin », by key of the arrow that leads there. */
   ends: Places;
   arrows: Arrow[];
@@ -125,7 +77,7 @@ export function drawingOf(boxes: AutomationBox[], kept: Places): Drawing {
     boxes.map(({ key }) => [key, { ...places[key]!, width: WIDTH, height: HEIGHT }]),
   );
   const first = boxes[0];
-  let start: AutomationPlace | null = null;
+  let start: DrawnPlace | null = null;
   const ties: Tie[] = [];
   if (first) {
     const { x, y } = places[first.key]!;
@@ -143,7 +95,7 @@ export function drawingOf(boxes: AutomationBox[], kept: Places): Drawing {
       { x, y: y + ROW },
       { x: x - END_WIDTH - 140, y: y + 12 },
     ];
-    const free = (spot: AutomationPlace) =>
+    const free = (spot: DrawnPlace) =>
       [...shapes.values()].every(
         (one) =>
           spot.x + END_WIDTH + GRID <= one.x ||
@@ -195,8 +147,6 @@ function sidesOf(from: Shape, to: Shape): [Side, Side] {
   if (left) return [below ? "bottom" : "left", below ? "top" : "right"];
   return ["right", "right"];
 }
-
-const isUpright = (side: Side) => side === "top" || side === "bottom";
 
 /** Those of a same side share it out, in the order of where they come from or go to. */
 function tied(ties: Tie[], shapes: Map<string, Shape>): Arrow[] {

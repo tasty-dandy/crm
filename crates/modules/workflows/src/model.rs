@@ -606,7 +606,9 @@ impl Definition {
             for (rank, transition) in step.transitions.iter_mut().enumerate() {
                 let path = format!("steps[{place}].transitions[{rank}]");
                 transition.validate(&path, reference)?;
-                if transition.to == step.key || !keys.contains(&transition.to) {
+                // By itself, it would go round without end.
+                let round = transition.to == step.key && transition.is_automatic();
+                if round || !keys.contains(&transition.to) {
                     let refused = Error::invalid(Reason::NoSuchStep);
                     return Err(refused.on(format!("{path}.to")));
                 }
@@ -1231,13 +1233,25 @@ mod tests {
             "steps[0].transitions[0].event",
             "trigger_missing",
         );
-        for to in ["to_prepare", "nowhere"] {
-            assert_refused(
-                |w| w["steps"][0]["transitions"][0]["to"] = to.into(),
-                "steps[0].transitions[0].to",
-                "no_such_step",
-            );
-        }
+        assert_refused(
+            |w| w["steps"][0]["transitions"][0]["to"] = "nowhere".into(),
+            "steps[0].transitions[0].to",
+            "no_such_step",
+        );
+        let mut again = workflow();
+        again["steps"][0]["transitions"][0]["to"] = "to_prepare".into();
+        let again = validated(again).map_err(|error| error.field().map(str::to_owned));
+        // Nothing leads to the next one any more.
+        assert_eq!(again.err().flatten().as_deref(), Some("steps[1]"));
+        assert_refused(
+            |w| {
+                let ready = json!({ "object": "contact", "count": { "quantity": "all",
+                                    "least": null, "guard": "g" }, "total": null });
+                w["steps"][0]["transitions"][0] = json!({ "records": ready, "to": "to_prepare" });
+            },
+            "steps[0].transitions[0].to",
+            "no_such_step",
+        );
         assert_refused(
             |w| w["steps"][1]["transitions"] = json!([]),
             "steps[2]",
@@ -1269,6 +1283,7 @@ mod tests {
                 "required",
             ),
             (expires(days(15), ""), "to", "required"),
+            // An event can have a record enter its step again. Time alone never does.
             (expires(days(15), "running"), "to", "no_such_step"),
             (expires(days(15), "gone"), "to", "no_such_step"),
         ] {

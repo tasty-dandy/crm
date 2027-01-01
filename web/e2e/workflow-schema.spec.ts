@@ -1,0 +1,235 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./company.ts";
+import { startGit } from "./git.ts";
+import { sales } from "./installation.ts";
+import { copiesOn } from "./norelia.ts";
+import { startEmpty } from "./server.ts";
+
+// A CRM of its own: the others do not contact this machine.
+const ADDRESS = "127.0.0.1:3202";
+const HOME = `http://${ADDRESS}`;
+// On a slow computer, a page can be long to come.
+const SLOW = { timeout: 30_000 };
+
+let stop: () => void;
+let git: Awaited<ReturnType<typeof startGit>>;
+
+test.beforeAll(async () => {
+  git = await startGit();
+  stop = await startEmpty("workflow_schema", ADDRESS, {
+    CRM_PUBLIC_URL: HOME,
+    CRM_SECRET_KEY: "ab".repeat(32),
+    CRM_OIDC_ALLOW_PRIVATE_NETWORK: "true",
+  });
+});
+
+test.afterAll(() => {
+  stop();
+  git.stop();
+});
+
+const { norelia, member, pageOf } = copiesOn(HOME, () => git);
+
+const labels = (fr: string) => ({ fr, en: fr });
+const button = (text: string, to: string) => ({ button: { labels: labels(text) }, to });
+const gridOf = (page: Page) => page.locator(".pg");
+const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
+const schema = (page: Page) => page.getByRole("region", { name: "Schéma du workflow « Installation »" });
+const box = (page: Page, name: string) =>
+  schema(page).locator(".react-flow__node").getByRole("button", { name: new RegExp(`^${name}`) });
+const arrow = (page: Page, name: string) => schema(page).getByRole("button", { name, exact: true });
+const asked = (page: Page) => page.getByRole("dialog");
+const save = async (page: Page) => {
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
+};
+const shot = (page: Page, name: string) =>
+  process.env["SHOTS"]
+    ? page.screenshot({ path: `${process.env["SHOTS"]}/${name}.png`, fullPage: true })
+    : Promise.resolve();
+
+/** From the edge of a box to the middle of another one, or elsewhere. */
+async function pull(page: Page, from: string, to: Locator | { x: number; y: number }) {
+  const shape = box(page, from).locator("..");
+  await box(page, from).click();
+  const dot = (await shape.locator(".schema-dot.shown").nth(1).boundingBox())!;
+  let end: { x: number; y: number };
+  if ("x" in to) end = to;
+  else {
+    const place = (await to.boundingBox())!;
+    end = { x: place.x + place.width / 2, y: place.y + place.height / 2 };
+  }
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + 30, end.y + 15, { steps: 6 });
+  await page.mouse.move(end.x, end.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const all = await norelia();
+  const { claire, copy } = all;
+  await sales(all);
+  // With the same key, they are two ways out of a single button.
+  const close = { key: "close", labels: labels("Clôturer") };
+  const { id } = await claire<{ id: string }>(copy.id, "POST", "/workflows/sales", {
+    key: "installation",
+    labels: labels("Installation"),
+    object: "account",
+    definition: {
+      multiple: false,
+      starts: [{ event: "account.created" }],
+      steps: [
+        {
+          key: "running",
+          labels: labels("En cours"),
+          transitions: [
+            { button: close, guard: "grand_compte", to: "solved" },
+            { button: close, to: "waiting" },
+          ],
+        },
+        {
+          key: "waiting",
+          labels: labels("En attente"),
+          transitions: [button("Reprendre", "running")],
+          expiration: { after: { amount: 15, unit: "day" }, to: "closed" },
+        },
+        { key: "solved", labels: labels("Résolu"), transitions: [button("Rouvrir", "running")] },
+        { key: "closed", labels: labels("Clos"), transitions: [] },
+      ],
+    },
+  });
+  const saved = async () => {
+    const [one] = await claire<{ version: number; places: Record<string, unknown> }[]>(copy.id, "GET", "/workflows");
+    return one!;
+  };
+  const page = await pageOf(browser, all.token);
+  await page.setViewportSize({ width: 1700, height: 1000 });
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+  const address = `${HOME}/${copy.slug}/objets/workflows/${id}`;
+  await page.goto(address);
+
+  // It opens as a schema, with an arrow for each place where something leads.
+  await expect(schema(page)).toBeVisible(SLOW);
+  await expect(schema(page).locator(".schema-label")).toHaveCount(5);
+  await expect(schema(page).locator(".schema-label.expires")).toHaveText("expire après 15 jours");
+  await expect(box(page, "Départ : Compte · Création")).toBeVisible();
+  const solving = arrow(page, "En cours, Bouton « Clôturer », si « Grand compte », vers Résolu");
+  const other = arrow(page, "En cours, Bouton « Clôturer », sinon, vers En attente");
+  await shot(page, "schema-ouvert");
+  // Both ways out of what happens are told apart from the rest.
+  await solving.click();
+  await expect(solving).toHaveAttribute("aria-pressed", "true");
+  await expect(other).toHaveAttribute("aria-pressed", "true");
+  await expect(typed(page, "Texte du bouton")).toHaveValue("Clôturer");
+  await shot(page, "schema-evenement");
+  // The list shows the same one.
+  await page.getByRole("button", { name: "Liste", exact: true }).click();
+  const steps = page.getByRole("list", { name: "Étapes" });
+  await expect(steps.getByRole("button", { name: /^Bouton « Clôturer »/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Schéma", exact: true }).click();
+  await expect(solving).toHaveAttribute("aria-pressed", "true");
+
+  // An arrow that is let go in the void, or that someone gives up, changes nothing.
+  const frame = (await schema(page).boundingBox())!;
+  await pull(page, "En cours", { x: frame.x + 40, y: frame.y + frame.height - 90 });
+  await expect(asked(page)).toHaveCount(0);
+  await pull(page, "En cours", box(page, "Clos"));
+  await expect(asked(page)).toContainText("De « En cours » à « Clos »");
+  await expect(asked(page).getByRole("radio")).toHaveCount(4);
+  await shot(page, "schema-fleche");
+  await asked(page).getByRole("button", { name: "Annuler" }).click();
+  await expect(schema(page).locator(".schema-label")).toHaveCount(5);
+  await expect(page.getByRole("button", { name: "Enregistré", exact: true })).toBeVisible();
+
+  // A new button, whose text is asked for.
+  await pull(page, "En cours", box(page, "Clos"));
+  await asked(page).getByRole("radio", { name: "Un nouveau bouton" }).check();
+  await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
+  await expect(asked(page).getByLabel("Texte du bouton")).toHaveAttribute("aria-invalid", "true");
+  await asked(page).getByLabel("Texte du bouton").fill("Abandonner");
+  await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
+  await expect(typed(page, "Texte du bouton")).toHaveValue("Abandonner");
+  await expect(arrow(page, "En cours, Bouton « Abandonner », toujours, vers Clos")).toBeVisible();
+
+  // To the same step: what happens there can, the time cannot.
+  await pull(page, "Résolu", box(page, "Résolu"));
+  await expect(asked(page)).toContainText("De « Résolu » à « Résolu »");
+  await expect(asked(page).getByRole("radio", { name: "L'étape expire" })).toHaveCount(0);
+  await asked(page).getByRole("radio", { name: "Un évènement déjà là : Bouton « Rouvrir »" }).check();
+  await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
+  // One more case: its guard is asked for.
+  await expect(schema(page).getByRole("button", { name: /^Résolu, .*vers Résolu$/ })).toBeVisible();
+  await typed(page, "Si").first().selectOption("Client");
+  await shot(page, "schema-meme-etape");
+  // The time, for a step that has none.
+  await pull(page, "Résolu", box(page, "Clos"));
+  await asked(page).getByRole("radio", { name: "L'étape expire" }).check();
+  await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
+  await expect(schema(page).locator(".schema-label.expires")).toHaveCount(2);
+  // Something else, chosen on the right.
+  await pull(page, "Clos", box(page, "En cours"));
+  await asked(page).getByRole("radio", { name: "Un autre évènement" }).check();
+  await asked(page).getByRole("button", { name: "Choisir l'évènement" }).click();
+  await gridOf(page).getByRole("button", { name: "Compte · Modification", exact: true }).click();
+  await expect(arrow(page, "Clos, Compte · Modification, toujours, vers En cours")).toBeVisible();
+
+  // A step that nothing leads to says so, and loses nothing when it goes.
+  const adding = async () => {
+    await page.getByRole("button", { name: "Ajouter une étape" }).click();
+    await typed(page, "Nom").fill("Contrôle");
+    await typed(page, "Nom en anglais").fill("Check");
+    await gridOf(page).getByRole("button", { name: "Ajouter l'étape", exact: true }).click();
+  };
+  const remove = gridOf(page).getByRole("button", { name: "Supprimer l'étape", exact: true });
+  await adding();
+  await expect(box(page, "Contrôle")).toHaveClass(/alone/);
+  await expect(box(page, "Contrôle")).toContainText("Rien n'y mène");
+  await shot(page, "schema-seule");
+  await remove.click();
+  await expect(box(page, "Contrôle")).toHaveCount(0);
+  await save(page);
+  await expect.poll(async () => (await saved()).version).toBe(2);
+
+  // Moving a box keeps its place, without another version.
+  await box(page, "En attente").focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(page.getByText("Cela crée la version 3 du workflow.")).toHaveCount(0);
+  await save(page);
+  const { version, places } = await saved();
+  expect(version).toBe(2);
+  expect(Object.keys(places).toSorted()).toEqual(["closed", "running", "solved", "waiting"]);
+  await schema(page).getByRole("button", { name: "Ranger les cases" }).click();
+  await expect(schema(page).getByRole("button", { name: "Ranger les cases" })).toBeDisabled();
+
+  // A step goes with its arrows, once someone said yes.
+  await box(page, "Clos").click();
+  await remove.click();
+  await expect(asked(page)).toContainText("Supprimer « Clos » ?");
+  await asked(page).getByRole("button", { name: "Annuler" }).click();
+  await expect(box(page, "Clos")).toBeVisible();
+  await remove.click();
+  await asked(page).getByRole("button", { name: "Supprimer l'étape" }).click();
+  await expect(box(page, "Clos")).toHaveCount(0);
+  await expect(schema(page).getByRole("button", { name: /Clos/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "À corriger" })).toContainText("En cours, Bouton « Abandonner »");
+  await shot(page, "schema-a-corriger");
+
+  // Without the right, it is only read.
+  const ines = await pageOf(browser, await member(all, "Inès", ["accounts.read"]));
+  await ines.goto(address);
+  await expect(box(ines, "En cours")).toBeVisible(SLOW);
+  await box(ines, "En cours").click();
+  await expect(schema(ines).locator(".schema-dot.connectable")).toHaveCount(0);
+  await expect(schema(ines).getByRole("button", { name: "Ranger les cases" })).toBeDisabled();
+
+  // On a phone, the list comes first.
+  await ines.setViewportSize({ width: 390, height: 800 });
+  await ines.reload();
+  await expect(ines.getByRole("list", { name: "Étapes" })).toBeVisible(SLOW);
+  await expect(schema(ines)).toHaveCount(0);
+  expect(failures).toEqual([]);
+});
