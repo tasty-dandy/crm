@@ -159,6 +159,7 @@ export const reasons: ReasonTexts = {
   invalid_address: "È atteso un indirizzo completo, che inizi con https://, senza password né parametri.",
   no_general_address: "Il CRM non conosce il proprio indirizzo: non può inviare un link.",
   no_mailer: "Il CRM non invia e-mail al momento.",
+  storage_taken: "Un altro CRM conserva già qui i suoi backup. Scelga un bucket riservato a questo.",
   invalid_color: "È atteso un colore, come #1b7a43.",
   not_a_picture: "È attesa un'immagine PNG o JPEG.",
   file_too_large: ({ max }) => `Questa immagine è troppo pesante: ${max / 1000} KB al massimo.`,
@@ -400,6 +401,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Questo contatto è già collegato a questa azienda.",
   already_there: "Questo contatto ce l'ha già.",
 
+  views_read: () => "Alcune connessioni leggono ciò che sta cambiando: non è stato salvato nulla.",
   setting_used: ({ used_by }) =>
     `Alcune impostazioni lo usano: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Lo archivi, o le cambi prima.`,
   guard_key_format: "Chiave: minuscole senza accenti, cifre o trattini bassi.",

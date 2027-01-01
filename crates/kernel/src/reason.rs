@@ -4,6 +4,7 @@ use ts_rs::TS;
 use crate::culture::Labels;
 use crate::events::Title;
 use crate::uses::Usage;
+use crate::view_reads::ReadView;
 
 /// Why the kernel, or any module, refuses something. Modules have reasons of
 /// their own besides. Screens put them into words: each one needs a text in
@@ -167,6 +168,8 @@ pub enum Reason {
     NoGeneralAddress,
     /// Nothing sends the e-mails of the CRM.
     NoMailer,
+    /// Another CRM keeps its backups there.
+    StorageTaken,
     /// Not such as `#1b7a43`.
     InvalidColor,
     /// Neither a PNG nor a JPEG.
@@ -276,6 +279,10 @@ pub enum Reason {
     /// Other settings rely on this one.
     SettingUsed {
         used_by: Vec<Usage>,
+    },
+    /// Programs read them, and this takes something from them. Accepted, it is done.
+    ViewsRead {
+        views: Vec<ReadView>,
     },
     /// Something is to have a single value, and that many records have several.
     SeveralValues {

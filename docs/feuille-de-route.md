@@ -202,4 +202,6 @@ Trois niveaux, reliés par un même numéro d'opération :
 
 **Envoi d'e-mails** : avec un seul Listmonk et un seul expéditeur pour tout le CRM. Chaque entreprise change les textes, son logo et sa couleur. Une invitation dure 7 jours, un lien de mot de passe oublié 1 heure. Sans Listmonk, on remet les liens soi-même.
 
-**Pas encore étudié** : la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique, l'hébergement et les sauvegardes.
+**Sauvegardes** : chaque nuit, sans arrêter le travail, gardées 30 jours, avec une copie dans un second emplacement au format S3. Un administrateur règle l'heure et la durée. Prévenir quand le CRM est en panne viendra plus tard.
+
+**Pas encore étudié** : la double authentification, l'obligation de passer par le service de connexion de l'entreprise, l'effacement d'une personne (RGPD), la durée de conservation de l'historique et l'hébergement.

@@ -172,6 +172,14 @@ impl Oidc {
         Http::within(private, limits).map_err(|error| Error::Internal(error.to_string()))
     }
 
+    /// The same for what keeps the backups: large files, and slow lines.
+    pub(crate) fn storage(&self) -> Result<Http> {
+        let private =
+            (self.service.as_ref()).is_some_and(|service| service.http.allow_private_network);
+        Http::within(private, crate::backups::LIMITS)
+            .map_err(|error| Error::Internal(error.to_string()))
+    }
+
     pub(super) fn general_address(&self) -> Option<GeneralAddress<'_>> {
         self.service.as_ref().map(|service| GeneralAddress {
             url: &service.public_url,

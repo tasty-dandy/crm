@@ -20,6 +20,9 @@ use crate::{Db, Error, Reason, Result, TenantTx, events};
 /// Header naming the tenant a signed-in person works on.
 const TENANT_HEADER: &str = "x-tenant";
 
+/// Header of whoever accepts what a change does to the views that programs read.
+const ACCEPTS_HEADER: &str = "x-accept-broken-views";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Permission {
     /// Granted to every member of the tenant.
@@ -72,6 +75,9 @@ pub struct Context {
     pub(crate) actor: String,
     /// The program that works for the person, if it is not them.
     pub(crate) connection: Option<Uuid>,
+    /// Told before they take something from a view that programs read: see
+    /// [`crate::view_reads`]. Only a person, until they accept it.
+    pub(crate) is_warned: bool,
     pub(crate) rights: Rights,
     /// That of the profile of the person. None for whoever has all of them, even through a
     /// program that has not every right.
@@ -110,6 +116,7 @@ impl Context {
             tenant_id,
             actor: actor.into(),
             connection: None,
+            is_warned: false,
             rights: Rights::Everything,
             role: None,
             sight: Sight::default(),
@@ -206,7 +213,7 @@ pub(crate) async fn authenticate(
                 .ok_or_else(|| Error::invalid(Reason::InvalidTenant).on("X-Tenant"))?,
         ),
     };
-    let context = if token.starts_with("crm_") {
+    let mut context = if token.starts_with("crm_") {
         api_token(&db, token, tenant_id).await?
     } else if connections::is_key(token) {
         connections::authenticate(&db, token, tenant_id).await?
@@ -218,6 +225,9 @@ pub(crate) async fn authenticate(
         return Err(Error::forbidden(Reason::ForScreens {
             message: FOR_SCREENS,
         }));
+    }
+    if request.headers().contains_key(ACCEPTS_HEADER) {
+        context.is_warned = false;
     }
     if request.uri().path() != BY_AGENTS {
         check_entry(&db, context.tenant_id, request.method()).await?;
@@ -322,6 +332,7 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
         tenant_id,
         actor: format!("user:{user_id}"),
         connection: None,
+        is_warned: true,
         role,
         rights,
     })

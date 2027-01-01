@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use axum::http::HeaderMap;
-use crm_kernel::{Context, Db, Permission, Result, TenantTx, views};
+use crm_kernel::{Context, Db, Permission, Result, TenantTx, note_view_read, views};
 use crm_widgets::Component;
 use serde::Deserialize;
 
@@ -40,7 +40,9 @@ pub async fn all(db: &Db, ctx: &Context, headers: &HeaderMap) -> Result<Views> {
 pub async fn describe(db: &Db, ctx: &Context, headers: &HeaderMap, view: &str) -> Result<View> {
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let view = menu::find(views, view)?;
-    listing::describe(&mut tx, &mut teller, &view).await
+    let told = listing::describe(&mut tx, &mut teller, &view).await?;
+    note_view_read(db, ctx, &view.summary.name);
+    Ok(told)
 }
 
 /// `parameters`: the filters by their name, with `sort`, `limit` and `offset`.
@@ -58,11 +60,14 @@ pub async fn records(
     let listing = listing::listing(tx, object, view.columns.as_deref()).await?;
     let asked = listing::asked(tx, teller, &view, &listing, parameters).await?;
     let lines = views::lines(tx, object, &asked).await?;
+    let (total, page) = (lines.total, asked.page);
+    let records = teller.lines(tx, &listing.columns, lines).await?;
+    note_view_read(db, ctx, &view.summary.name);
     Ok(Records {
-        total: lines.total,
-        records: teller.lines(tx, &listing.columns, lines).await?,
-        limit: asked.page.limit,
-        offset: asked.page.offset,
+        total,
+        records,
+        limit: page.limit,
+        offset: page.offset,
     })
 }
 
@@ -99,5 +104,7 @@ pub async fn open(
     };
     let id = teller::id(key)?;
     let (tx, teller) = (&mut tx, &mut teller);
-    sheet::open(tx, ctx, teller, components, &view, id, &wanted).await
+    let opened = sheet::open(tx, ctx, teller, components, &view, id, &wanted).await?;
+    note_view_read(db, ctx, &view.summary.name);
+    Ok(opened)
 }

@@ -160,6 +160,7 @@ export const reasons: ReasonTexts = {
   invalid_address: "Erwartet wird eine vollständige Adresse, die mit https:// beginnt, ohne Passwort und Parameter.",
   no_general_address: "Das CRM kennt seine eigene Adresse nicht: Es kann keinen Link senden.",
   no_mailer: "Das CRM sendet zurzeit keine E-Mails.",
+  storage_taken: "Ein anderes CRM bewahrt hier schon seine Sicherungen auf. Wählen Sie einen Bucket nur für dieses.",
   invalid_color: "Erwartet wird eine Farbe, zum Beispiel #1b7a43.",
   not_a_picture: "Erwartet wird ein PNG- oder JPEG-Bild.",
   file_too_large: ({ max }) => `Dieses Bild ist zu groß: höchstens ${max / 1000} KB.`,
@@ -406,6 +407,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Dieser Kontakt ist bereits mit dieser Firma verknüpft.",
   already_there: "Dieser Kontakt hat sie bereits.",
 
+  views_read: () => "Verbindungen lesen, was Sie ändern: Es wurde nichts gespeichert.",
   setting_used: ({ used_by }) =>
     `Einstellungen verwenden dies: ${used_by.map(({ labels }) => `„${named(labels)}“`).join(", ")}. Archivieren Sie es, oder ändern Sie diese zuerst.`,
   guard_key_format: "Schlüssel: Kleinbuchstaben ohne Akzente, Ziffern oder Unterstriche.",

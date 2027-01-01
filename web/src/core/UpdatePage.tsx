@@ -34,6 +34,7 @@ import {
   pageOf,
   versionName,
 } from "./environments.ts";
+import { BrokenViews } from "./ViewReaders.tsx";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 import { WidgetDeliveries } from "./WidgetDeliveries.tsx";
@@ -155,6 +156,7 @@ function Update({ copy }: { copy: Environment }) {
           </section>
           <Deliveries deliveries={preview.data.deliveries} copy={environmentName(copy)} />
           <WidgetDeliveries deliveries={preview.data.widgets} />
+          <BrokenViews views={preview.data.views} />
           {code.map((one) =>
             one.sends ? (
               <ServiceAcceptance
@@ -202,7 +204,7 @@ function Update({ copy }: { copy: Environment }) {
                   start.mutate({ version: preview.data.to.number, choices, accepted, keys })
                 }
               >
-                {texts.put}
+                {preview.data.views.length > 0 ? t.readers.applyAnyway : texts.put}
               </Button>
               <LinkButton to={path(pageOf(copy))}>{t.common.cancel}</LinkButton>
             </div>

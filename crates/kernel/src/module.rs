@@ -18,9 +18,9 @@ use crate::events::{
     Listener, ObjectType, Processing, Received, Told,
 };
 use crate::{
-    Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
-    Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery, countries,
-    environments, events,
+    Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Migration,
+    Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery,
+    countries, environments, events,
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
@@ -492,6 +492,18 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// The views that such a change takes something from, for the programs that read them in
+    /// a tenant that has the settings `before`.
+    fn broken_views<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<BrokenView>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Which of its records go into a copy of a tenant with these settings, and
     /// what is masked there. Nothing else leaves: a table of records that is not
     /// here is empty in the copy.
@@ -772,6 +784,10 @@ impl Registry {
     pub fn with_backups(mut self, folder: PathBuf) -> Self {
         self.backups = folder;
         self
+    }
+
+    pub(crate) fn backups(&self) -> &std::path::Path {
+        &self.backups
     }
 
     /// Most connections to one server, with those to the system database. Those
