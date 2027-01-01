@@ -66,6 +66,28 @@ const contacts: Texts["contacts"] = {
   jobTitleChanged: "ha cambiato il ruolo",
   linkChanged: "ha modificato il collegamento con un'azienda",
 
+  /** Nobody can tell who it was any more. */
+  anonymising: {
+    title: (name) => `Anonimizzare ${name}?`,
+    gone: "Il nome, le e-mail, i telefoni e gli altri dati personali scompaiono dalla scheda, dalla cronologia e dai messaggi ricevuti.",
+    shared: (count) =>
+      count === 1
+        ? "1 messaggio ricevuto parla anche di un'altra persona."
+        : `${count} messaggi ricevuti parlano anche di altre persone.`,
+    /** About the data of the others there. */
+    sharedHelp: (count) =>
+      count === 1
+        ? "Anche i suoi dati verranno svuotati."
+        : "Anche i loro dati verranno svuotati.",
+    see: "Vederlo",
+    final: "È definitivo.",
+    finalHelp: "Nessuno potrà tornare indietro.",
+    inactive: "Disattivata",
+    by: (when, person) => (person ? `Anonimizzata il ${when} da ${person}.` : `Anonimizzata il ${when}.`),
+    closed: "Questa scheda non si può più modificare.",
+    told: "ha anonimizzato la persona",
+  },
+
   reach: "Recapiti",
   noReach: "Nessuna e-mail e nessun telefono",
   emails: {

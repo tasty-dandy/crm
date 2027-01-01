@@ -1,11 +1,13 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::Result;
+use crm_kernel::actions::Action;
 use crm_kernel::text::{optional, required};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::anonymising::{ContactAction, Done};
 use crate::reach::{ExtendedReach, ReachInput};
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
@@ -21,6 +23,9 @@ pub struct Contact {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
+    /// Nobody can tell who it was: their name is gone, and nothing changes any more.
+    #[serde(default)]
+    pub anonymised_at: Option<DateTime<Utc>>,
 }
 
 /// A contact with the values of its custom properties.
@@ -68,6 +73,9 @@ pub struct Detail {
     pub phones: Vec<ExtendedReach>,
     /// Empty for people who may not see accounts.
     pub accounts: Vec<ContactAccount>,
+    pub anonymised: Option<Done>,
+    /// What the person can do with it, if it is as it is now.
+    pub actions: Vec<Action<ContactAction>>,
 }
 
 /// Editable fields, as sent by the client.

@@ -38,6 +38,9 @@ export default {
     "Exemple : des sites, avec une ville et une surface. Vous choisirez ses champs juste après.",
   repeatable: "Répétable dans une fiche",
   several: "Plusieurs valeurs possibles",
+  personal: "Donnée personnelle",
+  personalHelp:
+    "Vidée quand la personne est anonymisée. Toujours personnels : le nom, le prénom, les e-mails et les téléphones. Une nouvelle propriété d'un contact l'est au départ : vous pouvez choisir Non.",
 
   addTo: (name: string) => `Ajouter : ${name}`,
   addRow: "Ajouter une ligne",

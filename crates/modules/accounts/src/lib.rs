@@ -160,6 +160,7 @@ pub const TABLE: Table = Table {
     object: "accounts.accounts",
     read: READ,
     owner: None,
+    people: false,
 };
 
 const COUNTRY: Names = Names::new("Pays", "Country", "País", "Land", "Paese");
@@ -231,6 +232,7 @@ pub const ADDRESSES: Table = Table {
         key: "account_id",
         names: ACCOUNT,
     }),
+    people: false,
 };
 
 /// The accounts that a copy of a tenant has: the latest ones, never without

@@ -121,9 +121,9 @@ pub fn method_field(source: MethodSource, name: &str) -> Option<&str> {
 
 /// Whether a script reads something about people. What nobody can tell is: an identifier
 /// that is wrongly said to be about nobody would outlive them.
-struct About<'a> {
-    contract: &'a Contract,
-    marks: &'a Marks,
+pub struct About<'a> {
+    pub contract: &'a Contract,
+    pub marks: &'a Marks,
 }
 
 impl<'a> About<'a> {
@@ -179,7 +179,7 @@ impl<'a> About<'a> {
 
     /// Whether this property is marked, or all of its model, or for a model without any
     /// name, anything of it.
-    fn is_marked(&self, model: &str, name: Option<&String>) -> bool {
+    pub fn is_marked(&self, model: &str, name: Option<&String>) -> bool {
         self.marks.get(model).is_some_and(|properties| {
             properties.is_empty() || name.is_none_or(|name| properties.contains(name))
         })
@@ -204,7 +204,10 @@ impl<'a> About<'a> {
     }
 
     /// With the models whose properties they have too.
-    fn with_parts<'m>(&'m self, models: &'m [String]) -> BTreeSet<&'m str> {
+    pub fn with_parts<'m>(&self, models: &'m [String]) -> BTreeSet<&'m str>
+    where
+        'a: 'm,
+    {
         let mut all: BTreeSet<&str> = BTreeSet::new();
         let mut left: Vec<&str> = models.iter().map(String::as_str).collect();
         while let Some(key) = left.pop() {

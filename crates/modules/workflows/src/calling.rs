@@ -17,6 +17,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
 use crm_kernel::events::{self, CalledOut};
+use crm_kernel::people::Person;
 use crm_kernel::services::{Caller, ServiceFailure};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
 use crm_services::{Answer, Call, Given, Inputs};
@@ -262,6 +263,23 @@ async fn later(
     .bind(claimed.call_id)
     .bind(attempts)
     .bind(retry_in)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Someone is anonymised: the calls that wait, from their record or with one of their e-mails
+/// or phones, are never made. What was asked stays told, without what it would have sent.
+pub async fn forget(tx: &mut TenantTx, person: &Person) -> Result<()> {
+    sqlx::query(
+        "DELETE FROM workflows.waiting_calls w USING workflows.calls c
+         WHERE c.id = w.call_id AND ((c.object = $1 AND c.record_id = $2)
+             OR kernel.speaks_of(jsonb_build_array(w.context, w.values), $3, $4))",
+    )
+    .bind(person.object)
+    .bind(person.id)
+    .bind(&person.emails)
+    .bind(&person.phones)
     .execute(tx.conn())
     .await?;
     Ok(())

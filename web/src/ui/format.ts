@@ -52,6 +52,9 @@ export function dayOf(iso: string, now = new Date()): string {
   return (date.getFullYear() === now.getFullYear() ? day() : dayAndYear()).format(date);
 }
 
+/** « 5 janvier 2027 », whatever the year. */
+export const dayAndYearOf = (iso: string) => dayAndYear().format(new Date(iso));
+
 /** « lundi 1er juin »: French only says so of the first day, and Intl does not. */
 const ordinal = (text: string) =>
   languageOf(culture) === "fr" ? text.replace(/ 1 (?=\p{L})/u, " 1er ") : text;

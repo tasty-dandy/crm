@@ -8,4 +8,8 @@ assigned_user_id: string | null,
 /**
  * Incremented by each change, to detect concurrent edits.
  */
-version: number, created_at: string, updated_at: string, archived_at: string | null, };
+version: number, created_at: string, updated_at: string, archived_at: string | null, 
+/**
+ * Nobody can tell who it was: their name is gone, and nothing changes any more.
+ */
+anonymised_at: string | null, };

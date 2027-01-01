@@ -119,6 +119,7 @@ pub const TABLE: Table = Table {
     object: "sites.sites",
     read: READ,
     owner: None,
+    people: false,
 };
 
 static OBJECTS: [ObjectType; 1] = [ObjectType {
