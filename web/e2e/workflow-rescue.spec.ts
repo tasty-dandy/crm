@@ -124,7 +124,11 @@ test("a record that is stuck is forced, or goes to the new version", async ({ br
   const hugo = await opening(helper, made[0]!);
   await hugo.card.getByRole("button", { name: "Lancer", exact: true }).click(SLOW);
   await expect(hugo.at).toHaveText("En cours", SLOW);
-  await expect(hugo.card.getByText("Il reste un ticket à clôturer.")).toBeVisible();
+  // The sentence comes with the click, not before.
+  await expect(hugo.card.getByText("Il reste un ticket à clôturer.")).toHaveCount(0);
+  await hugo.card.getByRole("button", { name: "Clôturer", exact: true }).click();
+  await expect(hugo.card.getByRole("alert")).toHaveText("Il reste un ticket à clôturer.", SLOW);
+  await expect(hugo.at).toHaveText("En cours");
   const force = hugo.card.getByRole("button", { name: "Forcer « Clôturer »" });
   await force.press("Enter");
   const forcing = hugo.page.getByRole("dialog", { name: "Forcer « Clôturer » ?" });

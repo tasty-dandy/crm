@@ -161,6 +161,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
             to_version: workflow.version,
             same_step: to.key == one.step,
         }),
+        guard: None,
         at,
         made: None,
         sent_events: None,

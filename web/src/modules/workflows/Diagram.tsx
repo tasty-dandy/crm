@@ -1,10 +1,9 @@
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { Icon } from "../../ui/Icon.tsx";
-import type { DraftAction, DraftStep, Subject, WorkflowDraft } from "./draft.ts";
-import { type Known, startText, wayText } from "./words.ts";
+import { aloneIn, type DraftAction, type DraftStep, type Subject, type WorkflowDraft } from "./draft.ts";
+import { caseText, happensText, type Known, startText } from "./words.ts";
 
-/** The steps from top to bottom, each with what makes a record leave it. */
+/** The steps from top to bottom, each with what can happen there and where it leads. */
 export function Diagram({
   draft,
   known,
@@ -23,6 +22,7 @@ export function Diagram({
     const step = steps.find((one) => one.id === id);
     return step ? named(step.labels) || t.workflows.unnamed : t.workflows.toChoose;
   };
+  const alone = aloneIn(draft);
   return (
     <ol className="workflow-diagram" aria-label={t.workflows.steps}>
       <li>
@@ -36,14 +36,13 @@ export function Diagram({
             <span key={start.id}>{t.workflows.start(startText(known, start))}</span>
           ))}
         </button>
-        <span className="workflow-line" />
       </li>
-      {steps.map((step, place) => (
-        <li key={step.id}>
+      {steps.map((step) => (
+        <li key={step.id} className="workflow-card">
           <button
             type="button"
             className="workflow-step"
-            aria-pressed={"step" in subject && subject.type !== "way" && subject.step === step.id}
+            aria-pressed={"step" in subject && subject.type !== "event" && subject.step === step.id}
             onClick={() => onOpen({ type: "step", step: step.id })}
           >
             <strong>{nameOf(step.id)}</strong>
@@ -64,55 +63,53 @@ export function Diagram({
                 ),
             )}
           </button>
-          <Ways
-            step={step}
-            known={known}
-            next={steps[place + 1]?.id ?? null}
-            subject={subject}
-            nameOf={nameOf}
-            onOpen={onOpen}
-          />
+          {alone.has(step.id) && <p className="workflow-missing">{t.workflows.alone}</p>}
+          <Events step={step} known={known} subject={subject} nameOf={nameOf} onOpen={onOpen} />
         </li>
       ))}
     </ol>
   );
 }
 
-function Ways({
+function Events({
   step,
   known,
-  next,
   subject,
   nameOf,
   onOpen,
 }: {
   step: DraftStep;
   known: Known;
-  /** The step just below. */
-  next: number | null;
   subject: Subject;
   nameOf: (id: number | null) => string;
   onOpen: (subject: Subject) => void;
 }) {
-  if (step.ways.length === 0) return next === null ? null : <span className="workflow-gap" />;
+  const texts = t.workflows;
+  if (step.events.length === 0) return <p className="workflow-end muted">{texts.isEnd}</p>;
   return (
-    <ul className="workflow-ways">
-      {step.ways.map((way) => (
-        <li key={way.id}>
+    <ul className="workflow-events" aria-label={texts.canHappenAt(nameOf(step.id))}>
+      {step.events.map((event) => (
+        <li key={event.id}>
           <button
             type="button"
             aria-pressed={
-              subject.type === "way" && subject.step === step.id && subject.way === way.id
+              subject.type === "event" && subject.step === step.id && subject.event === event.id
             }
-            onClick={() => onOpen({ type: "way", step: step.id, way: way.id })}
+            onClick={() => onOpen({ type: "event", step: step.id, event: event.id })}
           >
-            {wayText(known, way)}
-            {way.to === next && next !== null ? (
-              <Icon name="down" size={16} />
-            ) : (
-              <span className="muted"> {t.workflows.goesElsewhere(nameOf(way.to))}</span>
-            )}
+            <span className="workflow-happens">{happensText(known, event)}</span>{" "}
+            <span className="workflow-leads">
+              {event.cases.map((one) => (
+                <span key={one.id} className="workflow-lead">
+                  <span className="muted">{caseText(known, event, one)}</span>{" "}
+                  <strong>{texts.cases.leadsTo(nameOf(one.to))}</strong>{" "}
+                </span>
+              ))}
+            </span>
           </button>
+          {(event.cases.length === 0 || event.cases.some(({ to }) => to === null)) && (
+            <p className="workflow-missing">{texts.nowhere}</p>
+          )}
         </li>
       ))}
     </ul>

@@ -554,6 +554,7 @@ export const reasons: ReasonTexts = {
   step_missing: "Aggiunga almeno una fase.",
   step_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra fase.`,
   trigger_missing: "Scelga ciò che porta a questa fase.",
+  condition_missing: "Scelga un guard: senza, i casi seguenti non verrebbero mai provati.",
   no_such_step: "Scelga la fase in cui andare.",
   step_out_of_reach: ({ name }) => `Non si può mai arrivare alla fase «${named(name)}».`,
   change_of_nothing: "Solo una modifica della scheda stessa può precisare un campo.",
@@ -566,7 +567,7 @@ export const reasons: ReasonTexts = {
       : `Questo modulo non ha spuntato quello con chiave «${module}» in «Ha bisogno di».`,
   step_changed: "La scheda ha cambiato fase nel frattempo. Ecco a che punto è.",
   condition_unmet: ({ otherwise }) =>
-    otherwise ? sentence(named(otherwise)) : "La condizione di questo passaggio non è soddisfatta.",
+    otherwise ? sentence(named(otherwise)) : "Nessun caso è soddisfatto: la scheda resta alla sua fase.",
   record_not_counted: "Questo workflow non attende nessuna scheda di questo oggetto.",
   nothing_to_force: "La condizione è soddisfatta: non c'è nulla da forzare.",
   newer_version: ({ version }) => `Nel frattempo questo workflow è passato alla versione ${version}. Controlli la nuova fase, poi riprovi.`,

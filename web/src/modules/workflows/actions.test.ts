@@ -16,7 +16,7 @@ import {
   sourcesOf,
   suits,
 } from "./actions.ts";
-import { type DraftAction, type DraftStep, newStep, newWay, type WorkflowDraft } from "./draft.ts";
+import { type DraftAction, type DraftStep, newCase, newEvent, newStep, type WorkflowDraft } from "./draft.ts";
 
 const [TICKET, DELIVERY] = ["m_support:ticket", "m_support:delivery"];
 const objects = [
@@ -66,9 +66,9 @@ const draft: WorkflowDraft = {
   multiple: false,
   starts: [{ id: 0, event: "contact.account_added", change: null, guard: null, follows: {} }],
   steps: [
-    step(0, { ways: [newWay([], { by: "button", to: 1 })] }),
+    step(0, { events: [newEvent([], { by: "button", cases: [newCase([], { to: 1 })] })] }),
     step(1, {
-      ways: [newWay([], { event: "ticket.closed", to: 2 })],
+      events: [newEvent([], { event: "ticket.closed", cases: [newCase([], { to: 2 })] })],
       actions: {
         enter: [create(0, DELIVERY!, "Livraison"), create(1, TICKET!), create(2, TICKET!)],
         exit: [create(3, TICKET!, "Bilan")],

@@ -560,6 +560,7 @@ export const reasons: ReasonTexts = {
   step_missing: "Fügen Sie mindestens einen Schritt hinzu.",
   step_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einem anderen Schritt.`,
   trigger_missing: "Wählen Sie, was zu diesem Schritt führt.",
+  condition_missing: "Wählen Sie einen Guard: Ohne ihn würden die folgenden Fälle nie geprüft.",
   no_such_step: "Wählen Sie den Schritt, zu dem es weitergeht.",
   step_out_of_reach: ({ name }) => `Nichts führt je zum Schritt „${named(name)}“.`,
   change_of_nothing: "Nur eine Änderung des Datensatzes selbst kann ein Feld angeben.",
@@ -572,7 +573,7 @@ export const reasons: ReasonTexts = {
       : `Dieses Modul hat das Modul mit dem Schlüssel „${module}“ unter „Benötigt“ nicht angekreuzt.`,
   step_changed: "Der Eintrag hat inzwischen den Schritt gewechselt. Hier sehen Sie, wo er steht.",
   condition_unmet: ({ otherwise }) =>
-    otherwise ? sentence(named(otherwise)) : "Die Bedingung für diesen Übergang ist nicht erfüllt.",
+    otherwise ? sentence(named(otherwise)) : "Kein Fall ist erfüllt: Der Eintrag bleibt bei seinem Schritt.",
   record_not_counted: "Dieser Workflow wartet auf keinen Eintrag dieses Objekts.",
   nothing_to_force: "Die Bedingung ist erfüllt: Es gibt nichts zu erzwingen.",
   newer_version: ({ version }) => `Dieser Workflow ist inzwischen bei Version ${version}. Prüfen Sie den neuen Schritt und versuchen Sie es erneut.`,

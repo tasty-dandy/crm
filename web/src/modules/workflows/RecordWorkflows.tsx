@@ -1,15 +1,16 @@
 /** On the page of a record: the workflows that it follows, what makes it advance, and what the
  *  automations did. */
-import { type RefObject, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import type { FollowedButton } from "../../api/types/FollowedButton.ts";
 import type { FollowedStep } from "../../api/types/FollowedStep.ts";
 import type { FollowedWorkflow } from "../../api/types/FollowedWorkflow.ts";
 import type { ForcedWay } from "../../api/types/ForcedWay.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
+import { ApiError } from "../../api/error.ts";
 import { useBlockTitle } from "../../core/block.ts";
 import { t } from "../../i18n/index.ts";
-import { textOf } from "../../i18n/messages.ts";
+import { messageOf, textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
 import type { Reason } from "../../i18n/words.ts";
 import {
@@ -331,7 +332,7 @@ function Followed({
           workflow={workflow}
           waiting={waiting}
           typing={form?.typing ?? false}
-          onForce={(way) => setForced({ way, at: workflow })}
+          onForce={(ways) => setForced({ ways, at: workflow })}
         />
       )}
       {/* Whatever happens to the record meanwhile, they tell it. */}
@@ -419,6 +420,10 @@ function Fields({
   );
 }
 
+/** Nothing happened: no case of the button is met. */
+const isUnmet = (error: unknown) =>
+  error instanceof ApiError && error.reason?.reason === "condition_unmet";
+
 function Buttons({
   kind,
   workflow,
@@ -430,16 +435,27 @@ function Buttons({
   workflow: FollowedWorkflow;
   waiting: boolean;
   typing: boolean;
-  onForce: (way: ForcedWay) => void;
+  /** The cases of the same event. */
+  onForce: (ways: ForcedWay[]) => void;
 }) {
   const texts = t.workflows;
   /** The button whose step is to be confirmed. */
   const [sure, setSure] = useState<FollowedButton | null>(null);
   const press = usePress(kind, () => setSure(null));
+  const { reset } = press;
+  // What was missing may be what is being typed.
+  useEffect(() => {
+    if (typing) reset();
+  }, [typing, reset]);
   const { id, step, entered_at, buttons, forced } = workflow;
   if (buttons.length === 0 && forced.length === 0 && !press.error) return null;
-  const go = ({ transition }: FollowedButton) => press.mutate({ id, step, entered_at, transition });
-  const missing = buttons.filter(({ met }) => !met);
+  // Its guards are looked at now, not when the page was shown.
+  const go = ({ transition }: FollowedButton) =>
+    press.mutate(
+      { id, step, entered_at, transition },
+      { onError: (error) => isUnmet(error) && setSure(null) },
+    );
+  const leads = [...new Set(forced.map(({ lead }) => lead))];
   return (
     <div className="stack tight">
       <div className="row">
@@ -448,38 +464,40 @@ function Buttons({
             key={button.transition}
             primary
             writes
-            idle={!button.met || typing || waiting}
+            idle={typing || waiting}
             busy={press.isPending}
             onClick={() => (button.confirm ? setSure(button) : go(button))}
           >
             {named(button.labels)}
           </Button>
         ))}
-        {forced.map((way) => (
-          <Button
-            key={`force ${way.transition}`}
-            writes
-            idle={typing || waiting}
-            aria-label={forceName(way)}
-            onClick={() => onForce(way)}
-          >
-            {/* Beside the only button, it is clear which one. */}
-            {forced.length === 1 && buttons.length === 1 && way.transition === buttons[0]!.transition
-              ? texts.force.short
-              : forceName(way)}
-          </Button>
-        ))}
+        {leads.map((lead) => {
+          const ways = forced.filter((way) => way.lead === lead);
+          return (
+            <Button
+              key={`force ${lead}`}
+              writes
+              idle={typing || waiting}
+              aria-label={forceName(ways)}
+              onClick={() => onForce(ways)}
+            >
+              {/* Beside the only button, it is clear which one. */}
+              {leads.length === 1 && buttons.length === 1 && lead === buttons[0]!.transition
+                ? texts.force.short
+                : forceName(ways)}
+            </Button>
+          );
+        })}
       </div>
-      {missing.map(
-        ({ transition, otherwise }) =>
-          otherwise && (
-            <p key={transition} className="muted">
-              {named(otherwise)}
-            </p>
-          ),
-      )}
       {typing && buttons.length + forced.length > 0 && <p className="muted">{texts.saveFirst}</p>}
-      {!sure && <ErrorNote error={press.error} />}
+      {!sure &&
+        (isUnmet(press.error) ? (
+          <p role="alert" className="workflow-missing">
+            {messageOf(press.error)}
+          </p>
+        ) : (
+          <ErrorNote error={press.error} />
+        ))}
       {sure && (
         <PressDialog
           name={named(sure.labels)}

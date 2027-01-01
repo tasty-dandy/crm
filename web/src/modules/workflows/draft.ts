@@ -9,6 +9,7 @@ import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
 import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
 import type { WorkflowRecords } from "../../api/types/WorkflowRecords.ts";
+import type { WorkflowTransition } from "../../api/types/WorkflowTransition.ts";
 import { changeDraft, changeOf, type DraftChange } from "./change.ts";
 
 export interface DraftStart {
@@ -24,7 +25,7 @@ export interface DraftStart {
   follows: Record<string, string>;
 }
 
-/** What a way waits for, among the records of the workflow. */
+/** What a case waits for, among the records of the workflow. */
 export interface DraftRecords {
   object: string;
   /** Key of a guard, without which all of them count. */
@@ -40,22 +41,36 @@ export interface DraftRecords {
   value: number | null;
 }
 
-export interface DraftWay {
+/** Where something leads, and when. The first one that is met is taken. */
+export interface DraftCase {
+  /** Among those of the same event. */
+  id: number;
+  change: DraftChange | null;
+  guard: string | null;
+  records: DraftRecords | null;
+  /** What it tells on its own. `null`: the same as the event. */
+  told: Labels | null;
+  /** `id` of a step. `null` until it is chosen. */
+  to: number | null;
+}
+
+/** Something that can happen at a step. Two of them are never about the same event. */
+export interface DraftEvent {
   id: number;
   /** `records`: by itself, once they are ready. */
   by: "button" | "event" | "records";
+  /** Of a button that has several cases, once it is saved. */
+  key: string;
   button: Labels;
   confirm: boolean;
   question: TextPart[];
   /** Their ids. Without any, those who can change the record. */
   roles: string[];
   event: string;
-  change: DraftChange | null;
-  guard: string | null;
-  records: DraftRecords | null;
+  /** What people read when no case is met. */
   otherwise: Labels;
-  /** `id` of a step. `null` until it is chosen. */
-  to: number | null;
+  /** In the order that they are tried. None at all when the steps that they led to are gone. */
+  cases: DraftCase[];
 }
 
 /** The call of a service on entering a step, or on leaving it. */
@@ -78,7 +93,7 @@ export interface DraftStep {
   saved: boolean;
   labels: Labels;
   fields: string[];
-  ways: DraftWay[];
+  events: DraftEvent[];
   /** On entering it, and on leaving it. */
   actions: Record<WorkflowMoment, DraftAction[]>;
 }
@@ -108,7 +123,7 @@ export const newStep = (steps: DraftStep[]): DraftStep => ({
   saved: false,
   labels: {},
   fields: [],
-  ways: [],
+  events: [],
   actions: { enter: [], exit: [] },
 });
 
@@ -123,19 +138,28 @@ export const newRecords = (object: string): DraftRecords => ({
   value: null,
 });
 
-export const newWay = (ways: DraftWay[], more: Partial<DraftWay> = {}): DraftWay => ({
-  id: nextId(ways),
+export const newCase = (cases: DraftCase[], more: Partial<DraftCase> = {}): DraftCase => ({
+  id: nextId(cases),
+  change: null,
+  guard: null,
+  records: null,
+  told: null,
+  to: null,
+  ...more,
+});
+
+/** Something more that can happen, whose only case is still to be set. */
+export const newEvent = (events: DraftEvent[], more: Partial<DraftEvent> = {}): DraftEvent => ({
+  id: nextId(events),
   by: "event",
+  key: "",
   button: {},
   confirm: false,
   question: [],
   roles: [],
   event: "",
-  change: null,
-  guard: null,
-  records: null,
   otherwise: {},
-  to: null,
+  cases: [newCase([])],
   ...more,
 });
 
@@ -190,6 +214,84 @@ function recordsOf(records: DraftRecords): WorkflowRecords {
   };
 }
 
+const hasText = (labels: Labels) => Object.values(labels).some((text) => text?.trim());
+const same = (one: Labels, other: Labels) => JSON.stringify(one) === JSON.stringify(other);
+
+/** It is met whatever the record is. */
+export const isPlain = ({ change, guard, records }: DraftCase) =>
+  change === null && guard === null && records === null;
+/** It expects something that can be told. */
+const expects = ({ guard, records }: DraftCase) => guard !== null || records !== null;
+
+/** The last of several cases, for when no other is met. */
+export const isOtherwise = ({ cases }: DraftEvent, one: DraftCase) =>
+  cases.length > 1 && one === cases.at(-1) && isPlain(one);
+
+/** Whether someone can press it for nothing. */
+export const canDoNothing = ({ by, cases }: DraftEvent) =>
+  by === "button" ? !cases.some(isPlain) && cases.some(expects) : cases.some(expects);
+
+/** The transitions of a step, by what happens. */
+function eventsOf(
+  transitions: WorkflowTransition[],
+  steps: WorkflowDefinition["steps"],
+): DraftEvent[] {
+  const events: DraftEvent[] = [];
+  const sentences = new Map<DraftCase, Labels>();
+  for (const { event, change, button, guard, records, otherwise, to } of transitions) {
+    const by = button ? "button" : event ? "event" : "records";
+    const key = button?.key ?? "";
+    let its = events.find(
+      (one) => one.by === by && (by === "button" ? key && one.key === key : one.event === (event ?? "")),
+    );
+    if (!its) {
+      its = newEvent(events, {
+        by,
+        key,
+        button: button?.labels ?? {},
+        confirm: button?.confirm ?? false,
+        question: button?.question ?? [],
+        roles: button?.roles ?? [],
+        event: event ?? "",
+        cases: [],
+      });
+      events.push(its);
+    }
+    const one = newCase(its.cases, {
+      change: change ? changeDraft(change) : null,
+      guard,
+      records: records ? recordsDraft(records) : null,
+      to: steps.findIndex((step) => step.key === to),
+    });
+    its.cases.push(one);
+    sentences.set(one, otherwise ?? {});
+    if (!hasText(its.otherwise) && otherwise) its.otherwise = otherwise;
+  }
+  for (const { by, otherwise, cases } of events) {
+    for (const one of cases) {
+      const own = sentences.get(one)!;
+      if (by !== "button" && expects(one) && !same(own, otherwise)) one.told = own;
+    }
+  }
+  return events;
+}
+
+/** The server knows one rank for each case, and one for an event without any. */
+const sizeOf = ({ cases }: DraftEvent) => Math.max(1, cases.length);
+
+/** The rank of the first case of an event, among the transitions of the step. */
+export function rankOf({ events }: DraftStep, id: number): number {
+  const before = events.slice(0, events.findIndex((event) => event.id === id));
+  return before.reduce((rank, event) => rank + sizeOf(event), 0);
+}
+
+/** The event that has a transition. */
+const eventAt = ({ events }: DraftStep, rank: number) =>
+  events.find((event, place) => {
+    const before = events.slice(0, place).reduce((all, one) => all + sizeOf(one), 0);
+    return rank >= before && rank < before + sizeOf(event);
+  });
+
 export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "definition">): WorkflowDraft {
   const { multiple, starts, steps } = definition;
   return {
@@ -208,41 +310,51 @@ export function draftOf({ labels, definition }: Pick<Workflow, "labels" | "defin
       saved: true,
       labels,
       fields,
-      ways: transitions.map(({ event, change, button, guard, records, otherwise, to }, id) => ({
-        id,
-        by: button ? "button" : event ? "event" : "records",
-        button: button?.labels ?? {},
-        confirm: button?.confirm ?? false,
-        question: button?.question ?? [],
-        roles: button?.roles ?? [],
-        event: event ?? "",
-        change: change ? changeDraft(change) : null,
-        guard,
-        records: records ? recordsDraft(records) : null,
-        otherwise: otherwise ?? {},
-        to: steps.findIndex((step) => step.key === to),
-      })),
+      events: eventsOf(transitions, steps),
       actions: { enter: actionsOf(actions), exit: actionsOf(exit_actions) },
     })),
   };
 }
 
-/** The records already tell what is missing: nothing has to be added. */
-const hasText = (otherwise: Labels, records: DraftRecords | null) =>
-  records !== null && Object.values(otherwise).some((text) => text?.trim());
-
 /** What the server knows. It tells what is missing. */
-const buttonOf = ({
-  button,
-  confirm,
-  question,
-  roles,
-}: Pick<DraftWay, "button" | "confirm" | "question" | "roles">) => ({
+const buttonOf = ({ button, confirm, question, roles }: DraftEvent, key: string) => ({
+  ...(key && { key }),
   labels: button,
   confirm,
   ...(confirm && question.length > 0 && { question }),
   ...(roles.length > 0 && { roles }),
 });
+
+/** Each case of what happens at a step, one after the other. */
+function transitionsOf({ events }: DraftStep, steps: DraftStep[]): WorkflowTransition[] {
+  const taken = new Set(events.map(({ key }) => key));
+  const nextButton = () => {
+    let rank = 1;
+    while (taken.has(`button_${rank}`)) rank++;
+    taken.add(`button_${rank}`);
+    return `button_${rank}`;
+  };
+  return events.flatMap((its) => {
+    const { by, event, otherwise, cases } = its;
+    // Its cases are only known to be together by its key.
+    const key = by === "button" && cases.length > 1 ? its.key || nextButton() : "";
+    const waits = canDoNothing(its);
+    // The server refuses an event that leads nowhere.
+    return (cases.length > 0 ? cases : [newCase([])]).map((one) => {
+      const sentence = one.told ?? otherwise;
+      const tells = waits && hasText(sentence) && (by === "button" || expects(one));
+      return {
+        event: by === "event" && event ? event : null,
+        ...(by === "event" && one.change && { change: changeOf(one.change) }),
+        button: by === "button" ? buttonOf(its, key) : null,
+        guard: one.guard,
+        ...(one.records && { records: recordsOf(one.records) }),
+        otherwise: tells ? sentence : null,
+        to: steps.find(({ id }) => id === one.to)?.key ?? "",
+      };
+    });
+  });
+}
 
 export function definitionOf({ multiple, starts, steps }: WorkflowDraft): WorkflowDefinition {
   return {
@@ -253,22 +365,17 @@ export function definitionOf({ multiple, starts, steps }: WorkflowDraft): Workfl
       guard,
       ...(Object.keys(follows).length > 0 && { follows }),
     })),
-    steps: steps.map(({ key, labels, fields, ways, actions }) => ({
+    steps: steps.map((step) => {
+      const { key, labels, fields, actions } = step;
+      return {
       key,
       labels,
       fields,
       actions: sentActions(actions.enter),
       ...(actions.exit.length > 0 && { exit_actions: sentActions(actions.exit) }),
-      transitions: ways.map(({ by, event, change, guard, records, otherwise, to, ...way }) => ({
-        event: by === "event" && event ? event : null,
-        ...(by === "event" && change && { change: changeOf(change) }),
-        button: by === "button" ? buttonOf(way) : null,
-        guard,
-        ...(records && { records: recordsOf(records) }),
-        otherwise: guard === null && !hasText(otherwise, records) ? null : otherwise,
-        to: steps.find(({ id }) => id === to)?.key ?? "",
-      })),
-    })),
+      transitions: transitionsOf(step, steps),
+      };
+    }),
   };
 }
 
@@ -277,15 +384,68 @@ export const changedStep = (draft: WorkflowDraft, id: number, more: Partial<Draf
   steps: draft.steps.map((step) => (step.id === id ? { ...step, ...more } : step)),
 });
 
-export const changedWay = (
+export const changedEvent = (
   draft: WorkflowDraft,
   step: DraftStep,
   id: number,
-  more: Partial<DraftWay>,
+  more: Partial<DraftEvent>,
 ) =>
   changedStep(draft, step.id, {
-    ways: step.ways.map((way) => (way.id === id ? { ...way, ...more } : way)),
+    events: step.events.map((event) => (event.id === id ? { ...event, ...more } : event)),
   });
+
+/** The cases of an event once one of them is changed. */
+export const changedCase = (
+  { cases }: DraftEvent,
+  id: number,
+  more: Partial<DraftCase>,
+): Pick<DraftEvent, "cases"> => ({
+  cases: cases.map((one) => (one.id === id ? { ...one, ...more } : one)),
+});
+
+/** One more case: before « otherwise », that stays the last one. */
+export function addedCase(event: DraftEvent, more: Partial<DraftCase> = {}): Pick<DraftEvent, "cases"> {
+  const { cases } = event;
+  const last = cases.at(-1);
+  const place = last && isPlain(last) ? cases.length - 1 : cases.length;
+  return { cases: cases.toSpliced(place, 0, newCase(cases, more)) };
+}
+
+/** Whether a case can be tried earlier or later. */
+export function canMove(event: DraftEvent, id: number, by: -1 | 1): boolean {
+  const from = event.cases.findIndex((one) => one.id === id);
+  const [one, other] = [event.cases[from], event.cases[from + by]];
+  return !!one && !!other && !isOtherwise(event, one) && !isOtherwise(event, other);
+}
+
+export function movedCase(event: DraftEvent, id: number, by: -1 | 1): Pick<DraftEvent, "cases"> {
+  const { cases } = event;
+  if (!canMove(event, id, by)) return { cases };
+  const from = cases.findIndex((one) => one.id === id);
+  return { cases: cases.toSpliced(from, 1).toSpliced(from + by, 0, cases[from]!) };
+}
+
+/** What it is about, if that is not already at the step: a button is never the same one. */
+export const eventLike = (
+  { events }: DraftStep,
+  { by, event }: Pick<DraftEvent, "by" | "event">,
+) => (by === "button" ? undefined : events.find((one) => one.by === by && one.event === event));
+
+/** The steps where a record can go from this one, whatever happens. */
+export const nextOf = ({ events }: DraftStep): number[] =>
+  events.flatMap(({ cases }) => cases.flatMap(({ to }) => (to === null ? [] : [to])));
+
+/** Those that no record can ever reach. The server refuses to save them. */
+export function aloneIn({ steps }: WorkflowDraft): Set<number> {
+  const alone = new Set(steps.map(({ id }) => id));
+  const next = steps.slice(0, 1).map(({ id }) => id);
+  while (next.length > 0) {
+    const id = next.pop()!;
+    if (!alone.delete(id)) continue;
+    next.push(...nextOf(steps.find((step) => step.id === id)!));
+  }
+  return alone;
+}
 
 export const changedActions = (
   draft: WorkflowDraft,
@@ -316,29 +476,29 @@ export function movedAction(actions: DraftAction[], id: number, by: -1 | 1): Dra
   return actions.toSpliced(from, 1).toSpliced(to, 0, actions[from]!);
 }
 
-/** Without a step, nor what led to it. */
+/**
+ * Without a step, nor the cases that led to it. What happened there stays, even without any case:
+ * it is for people to tell where it leads now.
+ */
 export const withoutStep = (draft: WorkflowDraft, id: number): WorkflowDraft => ({
   ...draft,
   steps: draft.steps
     .filter((step) => step.id !== id)
-    .map((step) => ({ ...step, ways: step.ways.filter(({ to }) => to !== id) })),
+    .map((step) => ({
+      ...step,
+      events: step.events.map((event) => ({
+        ...event,
+        cases: event.cases.filter(({ to }) => to !== id),
+      })),
+    })),
 });
-
-/** A step just after another one, whose button leads there. */
-export function withStep(draft: WorkflowDraft, step: DraftStep, after: number, button: Labels) {
-  const place = draft.steps.findIndex(({ id }) => id === after);
-  const steps = draft.steps.map((one) =>
-    one.id === after ? { ...one, ways: [...one.ways, newWay(one.ways, { by: "button", button, to: step.id })] } : one,
-  );
-  steps.splice(place + 1, 0, step);
-  return { ...draft, steps };
-}
 
 /** What is on the right. */
 export type Subject =
   | { type: "workflow" }
   | { type: "step"; step: number }
-  | { type: "way"; step: number; way: number }
+  | { type: "event"; step: number; event: number }
+  | { type: "new event"; step: number }
   | { type: "action"; step: number; moment: WorkflowMoment; action: number }
   | { type: "new action"; step: number; moment: WorkflowMoment }
   | { type: "new step" };
@@ -351,8 +511,8 @@ export function subjectOf(field: string, { steps }: WorkflowDraft): Subject {
   const step = place === undefined ? undefined : steps[Number(place)];
   if (!step) return { type: "workflow" };
   if (list === "transitions") {
-    const way = step.ways[Number(rank)];
-    if (way) return { type: "way", step: step.id, way: way.id };
+    const event = eventAt(step, Number(rank));
+    if (event) return { type: "event", step: step.id, event: event.id };
   } else if (list) {
     const moment = list === "actions" ? "enter" : "exit";
     const action = step.actions[moment][Number(rank)];

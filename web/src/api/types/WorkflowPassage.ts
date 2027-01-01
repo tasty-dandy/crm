@@ -18,6 +18,10 @@ from: Labels | null,
  */
 to: Labels, by: WorkflowTrigger, 
 /**
+ * Name of the guard that was met, if this one told where to go.
+ */
+guard?: Labels, 
+/**
  * Twice the same is still two things that happened.
  */
 at: string, 

@@ -181,9 +181,9 @@ async fn only_a_condition_that_is_not_met_is_forced(pool: PgPool) {
     let ways = json!([
         button("Clôturer", "closed"),
         kept,
-        // The first one is always taken by the event: it is not what is forced.
-        { "event": "account.archived", "to": "other" },
+        // The last one is taken by the event: it is not what is forced.
         { "event": "account.archived", "guard": "client", "to": "closed" },
+        { "event": "account.archived", "to": "other" },
         { "records": spent, "to": "closed" },
     ]);
     let mut input = site(ways);
@@ -199,7 +199,7 @@ async fn only_a_condition_that_is_not_met_is_forced(pool: PgPool) {
             .collect()
     };
     let one = only(&recette, &first).await;
-    assert_eq!(ranks(&one), [1, 3, 4]);
+    assert_eq!(ranks(&one), [1, 2, 4]);
     let total = &one["forced"][2]["unmet"]["records"];
     assert_eq!(total["expected"], Value::Null);
     assert_eq!(total["total"]["value"], 100.0);
@@ -210,7 +210,7 @@ async fn only_a_condition_that_is_not_met_is_forced(pool: PgPool) {
     assert_eq!(why(&refused), refusal(409, "-", "record_changed"));
     // The roles of a button still say who decides.
     let hers = only(&lea, &first).await;
-    assert_eq!(ranks(&hers), [3, 4]);
+    assert_eq!(ranks(&hers), [2, 4]);
     let refused = force(&lea, &hers, 1).await;
     assert_eq!(why(&refused), refusal(403, "-", "role_not_allowed"));
 
@@ -223,7 +223,7 @@ async fn only_a_condition_that_is_not_met_is_forced(pool: PgPool) {
     assert_eq!(only(&recette, &first).await["forced"], json!([]));
 
     // An event that did not come, records that are not ready, and a button.
-    for (client, rank) in [(&lea, 3), (&lea, 4), (&recette, 1)] {
+    for (client, rank) in [(&lea, 2), (&lea, 4), (&recette, 1)] {
         let acme = acme(&db, &recette).await;
         let one = only(client, &acme).await;
         assert_eq!(force(client, &one, rank).await.0, 204);
@@ -237,7 +237,10 @@ async fn only_a_condition_that_is_not_met_is_forced(pool: PgPool) {
     save(&recette, &other, "customer", Some("D-7")).await;
     settle(&db).await;
     let one = only(&recette, &other).await;
-    assert_eq!(ranks(&one), [4]);
+    // The event would now lead by its first case: its other one is what is forced.
+    assert_eq!(ranks(&one), [3, 4]);
+    assert_eq!(one["forced"][0]["lead"], 2);
+    assert_eq!(one["forced"][0]["unmet"]["first"]["fr"], "Clôturé");
     let refused = force(&recette, &one, 1).await;
     assert_eq!(why(&refused), refusal(409, "-", "nothing_to_force"));
 }

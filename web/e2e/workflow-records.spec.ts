@@ -101,7 +101,7 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   await its.getByRole("link", { name: "Installation", exact: true }).click(SLOW);
 
   // The button waits for all of the tickets. What lacks is told where it is.
-  await steps(page).getByRole("button", { name: /^On clique sur « Clôturer »/ }).click(SLOW);
+  await steps(page).getByRole("button", { name: /^Bouton « Clôturer »/ }).click(SLOW);
   await typed(page, "Fiches du workflow à attendre").selectOption("Ticket");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(typed(page, "Remplissent")).toHaveAccessibleDescription(/À remplir\./);
@@ -113,8 +113,8 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   ).toBeVisible();
 
   // The next step goes on by itself, once enough was spent.
-  await steps(page).getByRole("button", { name: /^On clique sur « Forcer »/ }).click();
-  await typed(page, "Quand").selectOption("Tout seul, dès que les fiches attendues sont prêtes");
+  await steps(page).getByRole("button", { name: /^Bouton « Forcer »/ }).click();
+  await typed(page, "Ce qui arrive").selectOption("Les fiches sont prêtes");
   await typed(page, "Fiches du workflow à attendre").selectOption("Ticket");
   await typed(page, "Combien").selectOption("Peu importe : seul le total compte");
   await typed(page, "Total du champ (facultatif)").selectOption("Coût");
@@ -142,10 +142,7 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   };
   await each("archive");
   await expect(waits).toContainText("Aucune fiche pour l'instant. Il en faut au moins une", SLOW);
-  await expect(card.getByRole("button", { name: "Clôturer", exact: true })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  const close = card.getByRole("button", { name: "Clôturer", exact: true });
   await each("restore");
   await expect(waits.getByRole("listitem")).toHaveCount(3, SLOW);
 
@@ -167,8 +164,13 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   await expect(waits.getByRole("listitem").filter({ hasText: "Pas encore" })).toHaveText(
     /^Brancher la tireuse/,
   );
-  const close = card.getByRole("button", { name: "Clôturer", exact: true });
-  await expect(close).toHaveAttribute("aria-disabled", "true");
+  // What is expected is looked at when someone clicks: the record stays where it is.
+  await close.click();
+  await expect(card.getByRole("alert")).toHaveText(
+    "Aucun cas n'est rempli : la fiche reste à son étape.",
+    SLOW,
+  );
+  await expect(card.locator("[aria-current=step]")).toHaveText("En cours");
 
   // Hugo knows how many there are, not which ones.
   const hugo = await pageOf(browser, seller);
@@ -187,11 +189,10 @@ test("a workflow waits for its tickets, then goes on", async ({ browser }) => {
   await expect(waits).toContainText("2 sur 4", SLOW);
   await expect(page.getByText("a ajouté une fiche au workflow « Installation »")).toBeVisible(SLOW);
 
-  // The last ones are closed elsewhere: the button can be used, without reading the page again.
+  // The last ones are closed elsewhere: the button now goes on, without reading the page again.
   await change("Brancher la tireuse", { closed: true, cost: 600 });
   await change("Rappeler le client", { closed: true });
   await expect(waits).toContainText("4 sur 4", SLOW);
-  await expect(close).not.toHaveAttribute("aria-disabled", "true");
   await close.click();
   await expect(card.locator("[aria-current=step]")).toHaveText("Contrôle", SLOW);
   await expect(waits).toContainText("Total de « Coût » : 600. Il doit être au moins 1");

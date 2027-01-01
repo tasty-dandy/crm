@@ -401,7 +401,8 @@ function passageLine(event: Event): Line | null {
   // Another workflow sent it, or this one did.
   const from = by.kind === "event" && by.from ? [senderText(by.from)] : [];
   const sent = (passage.sent_events ?? []).map(({ labels }) => told.sent(named(labels)));
-  const reasons = [why, ...from, ...sent];
+  const guard = passage.guard ? [told.guard(named(passage.guard))] : [];
+  const reasons = [why, ...guard, ...from, ...sent];
   const look = {
     icon: "tree",
     color: "blue",
