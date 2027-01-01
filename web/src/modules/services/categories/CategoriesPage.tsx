@@ -48,9 +48,11 @@ function List({ data, all }: { data: Building; all: ServiceCategories }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const lock = useFieldLock();
-  const [deleting, setDeleting] = useState<ServiceCategory | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
   const { categories, add } = all;
   const open = categories.find((one) => one.id === id);
+  // As the list says now: what kept it may be gone since someone asked.
+  const deleting = categories.find((one) => one.id === asked);
   const close = () => void navigate(path(CATEGORIES_PATH));
   const create = (
     <Button
@@ -111,7 +113,7 @@ function List({ data, all }: { data: Building; all: ServiceCategories }) {
                       <Line
                         key={category.id}
                         category={category}
-                        onDelete={() => setDeleting(category)}
+                        onDelete={() => setAsked(category.id)}
                       />
                     ))}
                 </tbody>
@@ -127,8 +129,8 @@ function List({ data, all }: { data: Building; all: ServiceCategories }) {
       {deleting && (
         <DeleteCategory
           category={deleting}
-          onClose={() => setDeleting(null)}
-          onDone={() => setDeleting(null)}
+          onClose={() => setAsked(null)}
+          onDone={() => setAsked(null)}
         />
       )}
     </Layout>
