@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 
 use crate::access_profiles::{bob, input};
-use crate::backups::{BACKUPS, go_back, put};
+use crate::backups::{BACKUPS, go_back, join_as, put};
 use crate::common::{Client, app, as_tenant, db, inside};
 use crate::copies::{company, count};
 use crate::modules::{refusal, why};
@@ -20,6 +20,8 @@ use crate::users::tenant;
 
 const PATH: &str = "/connections";
 const PROFILES: &str = "/access-profiles";
+/// Those of everyone.
+const ALL: &str = "/connections/all";
 
 async fn profile(client: &Client, name: &str, permissions: &[&str]) -> Value {
     client.ok("POST", PROFILES, input(name, permissions)).await
@@ -125,6 +127,8 @@ async fn a_key_does_what_its_profile_allows(pool: PgPool) {
             asking("X", &reading, json!("never")),
         ),
         ("DELETE", path(&shown), Value::Null),
+        ("GET", path(&shown), Value::Null),
+        ("GET", ALL.to_owned(), Value::Null),
         ("GET", PROFILES.to_owned(), Value::Null),
         ("POST", PROFILES.to_owned(), input("X", &["accounts.read"])),
         ("PUT", changed.clone(), input("X", &["accounts.read"])),
@@ -214,7 +218,7 @@ async fn it_stops_with_its_end_its_cut_or_the_right(pool: PgPool) {
     let (bob, role) = bob(&ada, &allowed).await;
     let reading = profile(&bob, "Reading", &["accounts.read"]).await;
     let (first, shown) = key(&bob, "First", &reading).await;
-    let (second, other) = key(&bob, "Second", &reading).await;
+    let (second, _) = key(&bob, "Second", &reading).await;
 
     // Losing the right suspends them, and their owner still sees them.
     allow(&ada, &role, &["accounts.read"]).await;
@@ -261,8 +265,7 @@ async fn it_stops_with_its_end_its_cut_or_the_right(pool: PgPool) {
     let profiles = bob.ok("GET", PROFILES, Value::Null).await;
     assert_eq!(profiles["profiles"][0]["used_by"], json!(["Short"]));
 
-    // Nobody reaches those of someone else.
-    assert_eq!(ada.status("DELETE", &path(&other), Value::Null).await, 404);
+    // Hers are not those of someone else.
     assert_eq!(states(&ada).await, []);
     let theirs = ada.send("POST", PATH, asking("X", &reading, json!("never")));
     let expected = refusal(422, "access_profile_id", "unknown_access_profile");
@@ -293,6 +296,14 @@ async fn whoever_leaves_loses_them_for_good(pool: PgPool) {
         .await;
     assert!(!works(&program).await);
     assert_eq!(states(&bob).await, [state("Site web", "cut")]);
+    let cut = ada
+        .ok("GET", &format!("{ALL}?state=cut"), Value::Null)
+        .await;
+    let cut = &cut["items"][0];
+    assert_eq!(
+        (&cut["owner"], &cut["cut_by"]),
+        (&json!("bob"), &json!("Ada"))
+    );
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM system.connection_keys")
         .fetch_one(&mut *as_tenant(&pool, tenant_id).await)
         .await
@@ -434,4 +445,123 @@ async fn going_back_to_a_backup_opens_nothing_again(pool: PgPool) {
     go_back(claire, &backups[0]).await;
     assert_eq!(claire.ok("GET", PATH, Value::Null).await, before);
     assert!(works(&kept).await && !works(&cut).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn those_of_everyone_are_managed_with_a_right(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let empty = ada.ok("GET", ALL, Value::Null).await;
+    assert_eq!(empty, json!({ "items": [], "total": 0, "has_any": false }));
+
+    let allowed = ["accounts.write", "contacts.read", "api.create_key"];
+    let (bob, role) = bob(&ada, &allowed).await;
+    let manager = input("Manager", &["api.manage_connections"]);
+    let manager = ada.ok("POST", "/roles", manager).await;
+    let carol = join_as(&ada, "carol", &manager["id"]).await;
+    let dan = input("Dan", &["accounts.read"]);
+    let dan = ada.ok("POST", "/roles", dan).await;
+    let dan = join_as(&ada, "dan", &dan["id"]).await;
+
+    let wide = ["accounts.write", "contacts.read"];
+    let wide = profile(&bob, "Wide", &wide).await;
+    let hers = profile(&ada, "Hers", &["accounts.read"]).await;
+    let (first, shown) = key(&bob, "Site web", &wide).await;
+    let (second, other) = key(&bob, "Export", &wide).await;
+    let (_, of_ada) = key(&ada, "100%", &hers).await;
+
+    // Only with the right. Without it, those of the others do not exist.
+    for client in [&bob, &dan] {
+        let answer = client.get(ALL).await;
+        assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
+    }
+    for method in ["GET", "DELETE"] {
+        let status = dan.status(method, &path(&shown), Value::Null).await;
+        assert_eq!(status, 404, "{method}");
+    }
+    assert!(works(&first).await);
+
+    let found = async |query: &str| {
+        let page = carol.ok("GET", &format!("{ALL}{query}"), Value::Null).await;
+        assert_eq!(page["has_any"], true, "{query}");
+        let items = page["items"].as_array().unwrap();
+        let names = items.iter().map(|one| one["name"].as_str().unwrap());
+        (names.collect::<Vec<_>>().join(" "), page["total"].clone())
+    };
+    for (query, names, total) in [
+        ("", "100% Export Site web", 3),
+        ("?search=%20BOB", "Export Site web", 2),
+        ("?search=site", "Site web", 1),
+        ("?search=%25", "100%", 1),
+        ("?kind=agent", "", 0),
+        ("?kind=key&state=active&limit=1&offset=1", "Export", 3),
+        ("?state=cut", "", 0),
+    ] {
+        assert_eq!(
+            found(query).await,
+            (names.to_owned(), json!(total)),
+            "{query}"
+        );
+    }
+    for wrong in ["limit=0", "limit=201", "offset=-1", "search=%00"] {
+        let wrong = format!("{ALL}?{wrong}");
+        assert_eq!(
+            carol.status("GET", &wrong, Value::Null).await,
+            422,
+            "{wrong}"
+        );
+    }
+
+    // What it may do today: within what its owner may do, and only the records they see.
+    let whole = json!(["accounts.read", "accounts.write", "contacts.read"]);
+    let seen = carol.ok("GET", &path(&shown), Value::Null).await;
+    let mut permissions = seen["permissions"].clone();
+    permissions
+        .as_array_mut()
+        .unwrap()
+        .sort_by_key(ToString::to_string);
+    assert_eq!((&seen["owner"], permissions), (&json!("bob"), whole));
+    assert!(!seen.to_string().contains(&first.token) && !seen.to_string().contains("hash"));
+    let mut less = input("Bob", &["accounts.read", "api.create_key"]);
+    less["scopes"] = json!({ "accounts.read": "own" });
+    ada.ok("PUT", &role, less).await;
+    let seen = carol.ok("GET", &path(&shown), Value::Null).await;
+    assert_eq!(seen["permissions"], json!(["accounts.read"]));
+    assert_eq!(seen["scopes"], json!({ "accounts.read": "own" }));
+
+    // The state is that of its owner, not of who looks.
+    allow(&ada, &role, &["accounts.read"]).await;
+    assert_eq!(found("?state=suspended").await.1, 2);
+    assert_eq!(found("?state=active").await.0, "100%");
+    allow(&ada, &role, &allowed).await;
+
+    // Cut off by someone else, then again: the first one stays who did it.
+    for client in [&carol, &ada] {
+        let status = client.status("DELETE", &path(&shown), Value::Null).await;
+        assert_eq!(status, 204);
+    }
+    assert!(!works(&first).await && works(&second).await);
+    let mine = bob.ok("GET", PATH, Value::Null).await;
+    assert_eq!(mine[1]["cut_by"], "carol");
+    assert_eq!(mine[0]["cut_by"], Value::Null);
+    let seen = carol.ok("GET", &path(&shown), Value::Null).await;
+    assert!(seen["cut_at"].is_string());
+    assert_eq!(seen["permissions"], json!([]));
+    let inside = inside(&pool, "Tenant").await;
+    let told = "SELECT count(*) FROM kernel.events WHERE kind = 'connection.cut'";
+    let told: i64 = sqlx::query_scalar(told).fetch_one(&inside).await.unwrap();
+    assert_eq!(told, 1);
+
+    // Even that of an administrator, and the right opens nothing else.
+    assert_eq!(
+        carol.status("DELETE", &path(&of_ada), Value::Null).await,
+        204
+    );
+    let profile = format!("{PROFILES}/{}", id(&wide));
+    for (method, path) in [("DELETE", profile.as_str()), ("GET", PROFILES)] {
+        assert_eq!(carol.status(method, path, Value::Null).await, 403);
+    }
+    assert_eq!(found("?state=active").await.0, "Export");
+    assert_eq!(bob.status("DELETE", &path(&other), Value::Null).await, 204);
 }

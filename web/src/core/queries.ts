@@ -1,7 +1,9 @@
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../api/client.ts";
 import type { AccessProfiles } from "../api/types/AccessProfiles.ts";
 import type { Connection } from "../api/types/Connection.ts";
+import type { ConnectionDetail } from "../api/types/ConnectionDetail.ts";
+import type { ConnectionPage } from "../api/types/ConnectionPage.ts";
 import type { Grant } from "../api/types/Grant.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { SettingsVersion } from "../api/types/SettingsVersion.ts";
@@ -82,6 +84,24 @@ export function useConnections() {
   return useQuery({
     queryKey: [tenant.id, "connections"],
     queryFn: () => api<Connection[]>("GET", "/connections"),
+  });
+}
+
+/** Those of everyone, for whoever manages them. */
+export function useCompanyConnections(query: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "connections", "all", query],
+    queryFn: () => api<ConnectionPage>("GET", `/connections/all?${query}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useConnection(id: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "connections", "one", id],
+    queryFn: () => api<ConnectionDetail>("GET", `/connections/${encodeURIComponent(id)}`),
   });
 }
 

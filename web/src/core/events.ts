@@ -11,6 +11,7 @@ import { named, ownName, titleText } from "../i18n/names.ts";
 import { countryName, cultureName, number, type PermissionTexts } from "../i18n/words.ts";
 import { moment } from "../ui/format.ts";
 import type { SettingChange } from "../api/types/SettingChange.ts";
+import { COMPANY_CONNECTIONS_PAGE } from "./apiAccess.ts";
 import type { Changed, ObjectLook, ScreenModule } from "./module.ts";
 
 /** What is about the company itself. */
@@ -25,6 +26,12 @@ const OWN: Record<string, ObjectLook> = {
   settings: { icon: "gear", color: "teal", path: () => "reglages" },
   tenant: { icon: "gear", color: "teal", path: () => "reglages" },
   token: { icon: "key", color: "orange" },
+  access_profile: { icon: "key", color: "purple" },
+  connection: {
+    icon: "key",
+    color: "purple",
+    path: (id) => `${COMPANY_CONNECTIONS_PAGE}/${id}`,
+  },
 };
 /** Of an object that no block shows. */
 const UNKNOWN: ObjectLook = { icon: "box", color: "ink" };

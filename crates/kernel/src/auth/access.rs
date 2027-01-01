@@ -239,33 +239,40 @@ pub(super) struct Standing {
 impl Standing {
     /// `None` for whoever is no longer a member.
     pub async fn read(tx: &mut TenantTx, user_id: Uuid) -> Result<Option<Self>> {
-        type Role = (Uuid, bool, Vec<String>, Json<Scopes>);
-        let role: Option<Role> = sqlx::query_as(
-            "SELECT r.id, r.is_admin, r.permissions, r.scopes
-             FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
-                  JOIN kernel.roles r ON r.id = p.role_id
-             WHERE m.user_id = $1 AND m.active",
-        )
-        .bind(user_id)
-        .fetch_optional(tx.conn())
-        .await?;
-        let Some((role, is_admin, permissions, Json(scopes))) = role else {
+        let Some((role, rights, scopes)) = role_of(tx, user_id).await? else {
             return Ok(None);
         };
-        Ok(Some(if is_admin {
-            Self {
-                role: None,
-                rights: Rights::Everything,
-                sight: Sight::default(),
-            }
-        } else {
-            Self {
-                role: Some(role),
-                rights: Rights::Granted(Arc::new(permissions.into_iter().collect())),
-                sight: Sight::read(tx, user_id, scopes).await?,
-            }
+        Ok(Some(Self {
+            role,
+            rights,
+            sight: Sight::read(tx, user_id, scopes).await?,
         }))
     }
+}
+
+/// The role of a member, what it allows, and which records it limits them to. The role is
+/// `None` for an administrator, and everything is `None` for whoever is no longer a member.
+pub(super) async fn role_of(
+    tx: &mut TenantTx,
+    user_id: Uuid,
+) -> Result<Option<(Option<Uuid>, Rights, Scopes)>> {
+    type Role = (Uuid, bool, Vec<String>, Json<Scopes>);
+    let role: Option<Role> = sqlx::query_as(
+        "SELECT r.id, r.is_admin, r.permissions, r.scopes
+         FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
+              JOIN kernel.roles r ON r.id = p.role_id
+         WHERE m.user_id = $1 AND m.active",
+    )
+    .bind(user_id)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(role.map(|(role, is_admin, permissions, Json(scopes))| {
+        if is_admin {
+            return (None, Rights::Everything, Scopes::new());
+        }
+        let granted = Arc::new(permissions.into_iter().collect());
+        (Some(role), Rights::Granted(granted), scopes)
+    }))
 }
 
 async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Context> {
