@@ -194,7 +194,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Fügen Sie den Wert in einer Testumgebung hinzu und übernehmen Sie ihn dann in die Produktion.",
   changeInCopy:
     "Die Einstellungen der Produktion sind gesperrt. Ändern Sie die Liste in einer Testumgebung und übernehmen Sie sie dann in die Produktion.",
-  renameListHelp: "Die Einträge ändern sich nicht.",
   listNameTaken: (name) => `„${name}“ gibt es bereits: Wählen Sie einen anderen Namen.`,
   listStays: (fields) =>
     fields === 1

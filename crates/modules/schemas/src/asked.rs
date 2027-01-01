@@ -16,7 +16,7 @@ use crate::menus::{Locks, ModuleAction, Told};
 use crate::modules::{self, Needable};
 use crate::reach::block_of;
 use crate::routes::Tables;
-use crate::{linked, own};
+use crate::{linked, lists, own};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -33,6 +33,8 @@ pub fn routes() -> Router<Db> {
             "/tables/{target}/new-linked-table/form",
             get(new_linked_table),
         )
+        .route("/new-list/form", get(new_list))
+        .route("/lists/{list}/form", get(list))
 }
 
 /// What an action needs to know.
@@ -190,6 +192,35 @@ async fn of_linked(
     ))
 }
 
+async fn new_list(State(db): State<Db>, ctx: Context) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    of_list(&mut tx, ModuleAction::AddList).await
+}
+
+/// Only for those that the tenant made: the others keep their names.
+async fn list(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(list): Path<String>,
+) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    if !lists::is_own(&mut tx, &list).await? {
+        return Err(Error::NotFound);
+    }
+    of_list(&mut tx, ModuleAction::Update).await
+}
+
+async fn of_list(tx: &mut TenantTx, action: ModuleAction) -> Result<Json<ActionForm>> {
+    let locks = Locks::of(tx).await?;
+    let languages = culture::languages(tx).await?;
+    let new = action != ModuleAction::Update;
+    let parameters = of_list_named(names(&languages, new), new);
+    Ok(ActionForm::new(
+        action.told(locks.fields.as_ref()),
+        parameters,
+    ))
+}
+
 /// Only those that have something.
 fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
     let all = [
@@ -231,6 +262,34 @@ fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
     all.into_iter().filter(used).collect()
 }
 
+const TREE: Names = Names::new(
+    "Hiérarchie",
+    "Hierarchy",
+    "Jerarquía",
+    "Hierarchie",
+    "Gerarchia",
+);
+const TREE_HELP: Names = Names::new(
+    "Une valeur peut faire partie d'une autre.",
+    "A value can be part of another.",
+    "Un valor puede formar parte de otro.",
+    "Ein Wert kann zu einem anderen gehören.",
+    "Un valore può far parte di un altro.",
+);
+const LIST_EXAMPLE: Names = Names::new(
+    "Exemple : Origines du contact",
+    "Example: Contact sources",
+    "Ejemplo: Orígenes del contacto",
+    "Beispiel: Herkunft des Kontakts",
+    "Esempio: Origini del contatto",
+);
+const LIST_RENAMED: Names = Names::new(
+    "Les fiches ne changent pas.",
+    "The records do not change.",
+    "Las fichas no cambian.",
+    "Die Einträge ändern sich nicht.",
+    "Le schede non cambiano.",
+);
 const NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
 const ENGLISH_NAME: Names = Names::new(
     "Nom en anglais",
@@ -354,6 +413,23 @@ fn descriptions(languages: &[Language]) -> Vec<Parameter> {
     languages.iter().enumerate().map(describe).collect()
 }
 
+/// What a list asks for, with these names. Whether it is a tree never changes.
+fn of_list_named(names: Vec<Parameter>, new: bool) -> Vec<Parameter> {
+    let help = if new { LIST_EXAMPLE } else { LIST_RENAMED };
+    let mut all = names.into_iter();
+    let first = all.next().map(|name| {
+        // What makes the key is told first, where it has to be.
+        let told = name.help.clone().unwrap_or_default();
+        name.help(Labels::in_each(|read| {
+            told.get(read).unwrap_or(help.get(read)).to_owned()
+        }))
+    });
+    let tree = Parameter::new("tree", TREE, GENERAL, ParameterKind::YesNo);
+    let tree = new.then(|| tree.help(TREE_HELP));
+    let rest = all.chain([key(new)]).chain(tree);
+    first.into_iter().chain(rest).collect()
+}
+
 /// The module that will have a linked table.
 fn home(homes: Vec<(String, Labels)>) -> Parameter {
     let names = Names::new("Module", "Module", "Módulo", "Modul", "Modulo");
@@ -469,6 +545,16 @@ mod tests {
         assert_eq!(help.get(Language::En), None);
         assert_eq!(help.get(Language::Fr), Some("Sert à créer la clé."));
         assert!(!groups(&all).iter().any(|group| group.key == TRANSLATIONS));
+    }
+
+    #[test]
+    fn only_a_new_list_says_whether_it_is_a_tree() {
+        let new = of_list_named(names(&THREE, true), true);
+        let expected = ["labels.fr", "labels.en", "labels.de", "key", "tree"];
+        assert_eq!(keys(&new), expected);
+        assert!(of(&new, "labels.fr").help.is_some());
+        let known = of_list_named(names(&THREE, false), false);
+        assert_eq!(keys(&known), ["labels.fr", "labels.en", "labels.de", "key"]);
     }
 
     #[test]

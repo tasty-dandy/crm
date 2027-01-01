@@ -128,7 +128,7 @@ struct ModuleActions {
 pub struct Locks {
     pub modules: Option<Error>,
     /// Also for the lists that the tenant made.
-    fields: Option<Error>,
+    pub fields: Option<Error>,
     /// For the lists of the program.
     supplied_lists: Option<Error>,
 }
@@ -194,6 +194,9 @@ impl Table {
                     (&locks.fields, Some(used))
                 }
             };
+            if self.own {
+                all.push(Update.told(lock.as_ref()));
+            }
             all.push(AddValues.told(lock.as_ref()));
             all.push(Delete.told(held.as_ref().or(lock.as_ref())));
             return all;
@@ -439,10 +442,16 @@ mod tests {
     #[test]
     fn a_list_stays_while_a_field_has_it() {
         let free = table(TableKind::List(0), true);
-        assert_eq!(told(&free.actions(&OPEN)), ["add_values", "delete"]);
+        assert_eq!(
+            told(&free.actions(&OPEN)),
+            ["update", "add_values", "delete"]
+        );
         let used = table(TableKind::List(2), true).actions(&OPEN);
-        assert_eq!(told(&used), ["add_values", "delete: list_has_fields"]);
-        assert_eq!(used[1].off.as_ref().unwrap()["count"], 2);
+        assert_eq!(
+            told(&used),
+            ["update", "add_values", "delete: list_has_fields"]
+        );
+        assert_eq!(used[2].off.as_ref().unwrap()["count"], 2);
     }
 
     #[test]
