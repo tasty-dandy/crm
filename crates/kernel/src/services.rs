@@ -164,7 +164,9 @@ impl From<Unanswered> for ServiceFailure {
     }
 }
 
-fn accepted(answer: Response<Vec<u8>>) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
+pub(crate) fn accepted(
+    answer: Response<Vec<u8>>,
+) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
     match answer.status().as_u16() {
         200..=299 => Ok(answer),
         401 | 403 => Err(ServiceFailure::ServiceKeyRefused),
@@ -189,6 +191,19 @@ impl Caller {
     /// checked once more at each call, on the addresses that it really leads to.
     pub fn allows(&self, url: &Url) -> bool {
         self.http.as_ref().is_none_or(|http| http.allows(url))
+    }
+
+    /// That of a service that someone types, in the field `address`.
+    pub(crate) fn address(&self, typed: String) -> crate::Result<Url> {
+        let typed = crate::text::required("address", typed)?;
+        let refused = || Error::invalid(crate::Reason::InvalidAddress).on("address");
+        let url = Url::parse(&typed).map_err(|_| refused())?;
+        let plain = url.query().is_none() && url.fragment().is_none() && url.username().is_empty();
+        if plain && url.password().is_none() && self.allows(&url) {
+            Ok(url)
+        } else {
+            Err(refused())
+        }
     }
 
     /// Whether its name leads out of internal networks. Told early, for whoever

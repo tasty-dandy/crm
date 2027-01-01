@@ -88,6 +88,7 @@ export const PEOPLE_ONLY: Calls = {
   ],
   "core/NewCustomer.tsx": ['POST "/auth/customers"'],
   "core/NewTenant.tsx": ['POST "/auth/tenants"'],
+  "core/NightlyBackups.tsx": ["PUT PATH", "PUT STORAGE", "DELETE STORAGE"],
   "core/Profiles.tsx": [
     "PUT `/profiles/${made.current}`",
     'POST "/profiles"',

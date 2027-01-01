@@ -168,6 +168,8 @@ pub enum Reason {
     NoGeneralAddress,
     /// Nothing sends the e-mails of the CRM.
     NoMailer,
+    /// Another CRM keeps its backups there.
+    StorageTaken,
     /// Not such as `#1b7a43`.
     InvalidColor,
     /// Neither a PNG nor a JPEG.

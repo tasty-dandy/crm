@@ -141,6 +141,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `PUT`, `DELETE /api/auth/translation` | La clé DeepL qui sert à proposer les noms dans les autres langues : `key`. Elle est essayée avant d'être gardée, et n'est jamais rendue. `usage` donne les caractères utilisés, `failure` ce qui ne va pas. Réservé à l'administrateur général |
 | `GET`, `PUT`, `DELETE /api/auth/mailer` | Le Listmonk qui envoie les e-mails : `address`, `api_user`, `key`, `sender_name`, `sender_email`. Il est essayé avant d'être gardé, et la clé n'est jamais rendue. `unsent` donne les e-mails qui ne sont pas partis. Réservé à l'administrateur général |
 | `POST /api/auth/mailer/trial`, `POST …/unsent/retry` | S'envoyer un e-mail d'essai, réessayer ceux qui ne sont pas partis |
+| `GET`, `PUT /api/auth/backups` | Les sauvegardes de la nuit : `hour`, `timezone`, `days` (combien de jours elles sont gardées). `last` décrit la dernière nuit, `failed` les bases qui n'ont pas pu être sauvegardées. Réservé à l'administrateur général |
+| `PUT`, `DELETE /api/auth/backups/storage` | Leur second emplacement, au format S3 : `address`, `bucket`, `region`, `key_id`, `secret`. Il est essayé avant d'être gardé, et le secret n'est jamais rendu. `waiting` dit combien de sauvegardes restent à y envoyer |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
 | `GET /api/auth/access/{entreprise}` | Ce qu'on peut faire dans une entreprise : `profile_name`, `is_admin`, `permissions`, `has_connections` (la personne a des connexions API, même coupées), ses langues, son pays de référence (`country`), et l'alerte d'espace (`space`) |
 | `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
@@ -270,7 +272,7 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments/version` | Dans une copie : prendre la dernière version, faite dans une autre. La suite se lit dans `update` de `GET /api/environments` |
 | `GET /api/environments/{id}/update` | En production : ce que la version de cette copie y changerait. `used` : le réglage disparaît, mais des fiches l'ont |
 | `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé (pour un module, un objet ou une table : archiver ou supprimer pour de bon, et la réponse est obligatoire). `accepted` : les codes et les envois acceptés. `keys` : les clés d'accès des services qui n'en ont pas encore ici. La suite se lit dans `update` de `GET /api/environments` |
-| `GET /api/environments/backups` | En production : les 5 dernières sauvegardes, avec la version ou le retour qui les a suivies |
+| `GET /api/environments/backups` | En production : celles de la nuit (`nightly`) et les 5 dernières faites avant un changement, avec la version ou le retour qui les a suivies |
 | `GET /api/environments/backups/{id}` | Ce que ferait un retour à cette sauvegarde. `lost` : combien de fiches ont changé depuis, par type |
 | `POST /api/environments/backups/{id}` | Y revenir. La suite se lit dans `update` de `GET /api/environments` |
 | `PUT /api/environments/repository` | Relier un dépôt ou changer sa clé : `url`, `username`, `key`, `key_expires_on` (facultatif) et `branch`, celle de la production (inchangée si absente, `crm` au départ). Rien n'est gardé si le CRM ne peut pas y écrire |
@@ -290,8 +292,9 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 - **Une copie en retard prend la dernière version** : même méthode qu'en production, sans sauvegarde ni question, car ses fiches ne servent qu'à essayer. Elles perdent ce qui correspond à des réglages supprimés.
 - **Mettre en production** : Greenmask sauvegarde la base pendant que l'équipe continue à saisir. La saisie est ensuite bloquée, les vérifications sont refaites, car une fiche a pu changer entre-temps, puis Supabase applique tout dans une seule transaction. Ce qui a été saisi pendant la sauvegarde est gardé, mais n'est pas dans cette sauvegarde : y revenir le compte parmi ce qui sera perdu. Si quelque chose échoue, rien n'a changé et la saisie est débloquée. Une propriété qui revient à une seule valeur est refusée avant de commencer, tant que des fiches de la production en ont plusieurs. Si le CRM s'arrête au milieu, il termine au redémarrage. Garder un réglage utilisé fait une version de plus, donnée aussi à la copie.
 - **Supprimer une copie** : plus personne n'y entre, puis sa base est effacée. Si son serveur ne répond pas, le CRM réessaie chaque minute. Ses versions restent, les copies faites à partir d'elle aussi, et les réglages de la production restent verrouillés.
-- **Les sauvegardes** vont dans le dossier `CRM_BACKUPS` (`backups` par défaut), lisible par le CRM seul : les 5 dernières de chaque entreprise. Elles contiennent les vraies données. Elles sont sur la même machine que le CRM : si elle est perdue, elles aussi.
+- **Les sauvegardes** vont dans le dossier `CRM_BACKUPS` (`backups` par défaut), lisible par le CRM seul : les 5 dernières de chaque entreprise faites avant un changement, et celles de la nuit. Voir « Sauvegardes ». Elles contiennent les vraies données.
 - **Revenir à une sauvegarde** : la saisie est bloquée, la base est sauvegardée, puis Greenmask remet la sauvegarde dans une base neuve du même serveur. L'entreprise passe sur cette base d'un coup, et l'ancienne est effacée. Jusque-là, rien n'a changé et la consultation reste possible. Il faut donc sur le serveur la place d'une seconde base, le temps de l'opération. Les personnes gardent l'accès qu'elles ont aujourd'hui : un retour ne rouvre jamais un accès retiré.
+- **Revenir à une sauvegarde de la nuit** marche aussi pour une entreprise qui n'a pas de copie. Si ses réglages n'étaient ceux d'aucune version, ils en deviennent une, dès qu'il y en a.
 - **Une fiche supprimée reste dans les sauvegardes déjà faites**, jusqu'à ce que de plus récentes les remplacent.
 - **Les changements se lisent en clair** grâce aux objets que déclarent les modules (`Module::objects`) : une table de réglages dont aucun objet ne parle empêche le CRM de démarrer. Pour les listes de valeurs, c'est l'objet qui porte la clé de la liste.
 - **Un module déclare ses réglages** avec `Module::settings` : ses tables, chacune après celles dont elle dépend. `Module::restructure` donne les colonnes et les sous-tables à créer ou à retirer. `Module::removals` dit quelles fiches ont un réglage qui disparaît, et comment le garder ou l'effacer. `Module::corrections` dit quelles fiches ne permettent pas encore un changement. Leurs clés étrangères doivent être `DEFERRABLE`.
@@ -1223,6 +1226,39 @@ Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seul
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.
 - **Volumes** : `databases_v2` contient la base système et toutes celles des entreprises, `backups_v2` leurs sauvegardes. Le CRM est reparti d'une base vide le 2026-12-29 : les anciens volumes `databases`, `backups` et `postgres_data` ne sont plus utilisés.
+
+## Sauvegardes
+
+Chaque nuit, le CRM sauvegarde toutes les entreprises et la base système, pendant que les gens travaillent. Les copies d'environnement n'en font pas partie. L'heure, la durée et le second emplacement se règlent dans « Administration › Sauvegardes » (`crates/kernel/src/backups/`).
+
+- **Au départ** : à 2 h, heure de Paris, gardées 30 jours. La dernière sauvegarde d'une entreprise n'est jamais effacée, même trop vieille. Si le CRM était arrêté à cette heure-là, il sauvegarde en redémarrant.
+- **Une entreprise qui échoue** n'arrête pas les autres. L'écran dit laquelle et pourquoi, et le CRM réessaie chaque heure.
+- **Le second emplacement** est un stockage en ligne au format S3. Chaque sauvegarde y part aussi, puis y est effacée en même temps que sur la machine. S'il ne répond pas, elles attendent et partent plus tard. Il en faut un par CRM : un espace déjà utilisé par un autre est refusé. Quand on en change, les sauvegardes encore sur la machine partent vers le nouveau ; celles de l'ancien y restent, à effacer chez l'hébergeur.
+- **Elles ne sont pas chiffrées par le CRM** et contiennent de vraies données personnelles : choisir un espace privé, dans un pays qui convient, et activer le chiffrement chez l'hébergeur. Elles ne se téléchargent jamais depuis le CRM.
+- **`CRM_SECRET_KEY` n'est dans aucune sauvegarde.** En garder une copie ailleurs : sans elle, il faudra saisir de nouveau les mots de passe et les clés des services reliés.
+
+### Remettre le CRM sur une machine neuve
+
+Il faut l'adresse du second emplacement, sa clé, et la même `CRM_SECRET_KEY` qu'avant.
+
+1. Installer le CRM sans le démarrer, et lancer seulement sa base :
+
+   ```bash
+   docker compose up -d postgres
+   ```
+2. Remettre les sauvegardes. Le secret du stockage se donne par la variable `CRM_STORAGE_SECRET`, pour ne pas rester dans l'historique du terminal :
+
+   ```bash
+   docker compose run --rm -e CRM_STORAGE_SECRET app rebuild --storage https://s3.exemple.eu --bucket sauvegardes --region eu-west --key-id ma-cle
+   ```
+3. La commande dit ce qu'est devenue chaque entreprise. Elle peut être relancée : une base déjà remise n'est pas touchée. Si une entreprise était sur un autre serveur de bases, il doit être joignable.
+4. Démarrer le CRM :
+
+   ```bash
+   docker compose up -d
+   ```
+
+Chacun se reconnecte comme avant et retrouve les données de la dernière nuit. Les copies d'environnement sont perdues, mais leurs versions restent.
 
 ## Tests
 

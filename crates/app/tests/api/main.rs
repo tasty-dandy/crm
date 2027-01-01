@@ -48,6 +48,7 @@ mod lists;
 mod menus;
 mod module_widgets;
 mod modules;
+mod nightly;
 mod norms;
 mod objects;
 mod oidc;

@@ -150,6 +150,25 @@ pub async fn give(tx: &mut SystemTx, tenant: Uuid, version: Uuid) -> Result<()> 
     events::record_system(tx, auth::TENANT_VERSION_CHANGED, tenant).await
 }
 
+/// Records which version a production has once it went back to settings of before: the one that
+/// was `known` then, unless they had changed since. None, as long as there is no version at all.
+pub async fn bring_back(
+    tx: &mut SystemTx,
+    settings: &Settings,
+    known: Option<Uuid>,
+    now: &SettingsState,
+) -> Result<()> {
+    if let Some(known) = known
+        && state(tx, settings, known).await? == *now
+    {
+        return give(tx, tx.tenant_id(), known).await;
+    }
+    if last(tx).await?.is_some() {
+        adopt(tx, settings, now).await?;
+    }
+    Ok(())
+}
+
 /// The files that lead from nothing to a version, in order, with the settings
 /// that they give.
 ///

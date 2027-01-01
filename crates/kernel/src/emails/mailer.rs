@@ -252,18 +252,6 @@ pub(super) struct MailerInput {
     sender_email: String,
 }
 
-fn address(typed: String, caller: &Caller) -> Result<Url> {
-    let typed = required("address", typed)?;
-    let refused = || Error::invalid(Reason::InvalidAddress).on("address");
-    let url = Url::parse(&typed).map_err(|_| refused())?;
-    let plain = url.query().is_none() && url.fragment().is_none() && url.username().is_empty();
-    if plain && url.password().is_none() && caller.allows(&url) {
-        Ok(url)
-    } else {
-        Err(refused())
-    }
-}
-
 /// Nothing is kept unless Listmonk answers, with this key.
 pub(super) async fn link(
     State(Services { db, oidc }): State<Services>,
@@ -276,7 +264,7 @@ pub(super) async fn link(
         return Err(Error::conflict(Reason::NoGeneralAddress));
     }
     let caller = oidc.caller();
-    let address = address(input.address, &caller)?;
+    let address = caller.address(input.address)?;
     let api_user = required("api_user", input.api_user)?;
     if api_user.contains(':') {
         return Err(Error::invalid(Reason::ForbiddenCharacter).on("api_user"));
