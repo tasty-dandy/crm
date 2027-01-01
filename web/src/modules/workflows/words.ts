@@ -11,6 +11,7 @@ import { countOf } from "../schemas/objects/model.ts";
 import type { Known as Values } from "../guards/definition.ts";
 import { changeText, type DraftChange } from "./change.ts";
 import { objectText } from "./actions.ts";
+import { sourceOf } from "./origins.ts";
 import {
   type DraftCase,
   type DraftEvent,
@@ -109,7 +110,7 @@ export function caseText(known: Known, event: DraftEvent, one: DraftCase): strin
     if (isOtherwise(event, one)) return texts.otherwise;
     return event.cases.length > 1 ? texts.ifNone : texts.always;
   }
-  const object = event.event.slice(0, event.event.lastIndexOf("."));
+  const object = sourceOf(event) ?? event.event.slice(0, event.event.lastIndexOf("."));
   return [
     ...(change ? [changeText(known.values, object, change)] : []),
     ...(guard === null ? [] : [texts.if(guardText(known, guard))]),

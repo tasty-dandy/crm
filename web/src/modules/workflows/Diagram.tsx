@@ -8,11 +8,14 @@ export function Diagram({
   draft,
   known,
   subject,
+  unsent,
   textOf,
   onOpen,
 }: {
   draft: WorkflowDraft;
   known: Known;
+  /** Names of the events that nothing sends yet. */
+  unsent: Set<string>;
   textOf: (action: DraftAction) => string;
   subject: Subject;
   onOpen: (subject: Subject) => void;
@@ -64,7 +67,14 @@ export function Diagram({
             )}
           </button>
           {alone.has(step.id) && <p className="workflow-missing">{t.workflows.alone}</p>}
-          <Events step={step} known={known} subject={subject} nameOf={nameOf} onOpen={onOpen} />
+          <Events
+            step={step}
+            known={known}
+            subject={subject}
+            unsent={unsent}
+            nameOf={nameOf}
+            onOpen={onOpen}
+          />
         </li>
       ))}
     </ol>
@@ -75,12 +85,14 @@ function Events({
   step,
   known,
   subject,
+  unsent,
   nameOf,
   onOpen,
 }: {
   step: DraftStep;
   known: Known;
   subject: Subject;
+  unsent: Set<string>;
   nameOf: (id: number | null) => string;
   onOpen: (subject: Subject) => void;
 }) {
@@ -97,7 +109,15 @@ function Events({
             }
             onClick={() => onOpen({ type: "event", step: step.id, event: event.id })}
           >
-            <span className="workflow-happens">{happensText(known, event)}</span>{" "}
+            <span className="workflow-happens">
+              {happensText(known, event)}
+              {unsent.has(event.event) && (
+                <>
+                  {" "}
+                  <span className="workflow-missing">{texts.arriving.unsentShort}</span>
+                </>
+              )}
+            </span>{" "}
             <span className="workflow-leads">
               {event.cases.map((one) => (
                 <span key={one.id} className="workflow-lead">

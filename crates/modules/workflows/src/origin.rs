@@ -6,28 +6,35 @@
 //!   record that follows the workflow only knows which event it was.
 //! - What the actions and the guards read of « the event » is always this one, whatever has
 //!   the record advance later.
+//! - An event finds the record that it has advance the same way, or by a value: see
+//!   [`Reach`]. What it says, and the record that it comes from, are only known then.
 //! - When nothing starts, the record that the event was sent from says why. It names no
 //!   other record: not everyone sees it.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use crm_guards::{Catalogue, Subject};
-use crm_kernel::culture::Labels;
+use crm_kernel::culture::{Labels, Language};
 use crm_kernel::events::{self, Occurrence, Sent, SentEvent};
+use crm_kernel::records::EXTENDED;
 use crm_kernel::{Context, Error, Reason as Common, Result, TenantTx};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::automations::{self, Automation};
 use crate::following::By;
-use crate::model::{Definition, Start};
-use crate::objects::{REFUSED, RUN_REFUSED};
+use crate::model::{Change, Definition, Match, Relied, Transition};
+use crate::objects::{REFUSED, RUN_REFUSED, STAYED};
 use crate::sources::{self, RECORD};
 use crate::store::{self, Workflow};
 use crate::{AUTOMATION, Reason, WORKFLOW};
 
-/// Why an event had nothing start.
+/// Why an event had nothing start, or advance.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "reason", rename_all = "snake_case")]
 #[ts(export, rename = "WorkflowRefused")]
@@ -41,6 +48,8 @@ pub enum Why {
     /// The one that would follow the workflow is archived. No link if it is the one that
     /// the event was sent from.
     Archived { link: Option<Labels> },
+    /// No record has the value that the event gives for this field, or it gives none.
+    NoMatch { field: Labels },
     /// It does not meet the condition of the start.
     ConditionUnmet,
     /// The linked record follows this workflow already.
@@ -75,6 +84,18 @@ pub struct Known<'a> {
     /// The record that follows it, or would.
     pub object: &'a str,
     pub record: Uuid,
+    /// What the workflow started with.
+    pub sent: Option<&'a Sent>,
+    /// What has it take this way out, if an event does.
+    pub arrived: Option<(&'a Transition, Arrival<'a>)>,
+}
+
+/// An event that arrives at a step.
+#[derive(Clone, Copy, Default)]
+pub struct Arrival<'a> {
+    /// The record that it comes from.
+    pub from: Option<(&'a str, Uuid)>,
+    /// What it says, if the tenant made it.
     pub sent: Option<&'a Sent>,
 }
 
@@ -91,19 +112,57 @@ impl Known<'_> {
             return Ok(true);
         };
         let mut known = vec![(self.object, Subject::Saved(self.record))];
+        // Someone who has no right to its type learns nothing of it.
+        let seen = |object: &str| {
+            let record = catalogue.record(object);
+            record.is_ok_and(|record| ctx.allows(record.table.read))
+        };
+        let says = |sent| {
+            let sent: &Sent = sent;
+            let event = catalogue.event(&sent.key)?;
+            Some((event.target, Subject::Sent(&sent.values)))
+        };
+        // The event that arrives rather than the one that started it: what this one does
+        // not tell is not read in the other.
+        let mut arriving = Vec::new();
+        if let Some((way, arrival)) = self.arrived {
+            arriving = about_event(catalogue, way);
+            let from = arrival.from.filter(|(object, _)| seen(object));
+            known.extend(from.map(|(object, id)| (object, Subject::Saved(id))));
+            known.extend(arrival.sent.and_then(says));
+        }
         if let Some(sent) = self.sent {
-            // Someone who has no right to its type learns nothing of it.
-            let seen = |object: &str| {
-                let record = catalogue.record(object);
-                record.is_ok_and(|record| ctx.allows(record.table.read))
-            };
             let from = sent.record.as_ref().filter(|(object, _)| seen(object));
-            known.extend(from.map(|(object, id)| (object.as_str(), Subject::Saved(*id))));
-            let event = catalogue.event(&sent.key);
-            known.extend(event.map(|event| (event.target, Subject::Sent(&sent.values))));
+            let from = from.map(|(object, id)| (object.as_str(), Subject::Saved(*id)));
+            let before = from.into_iter().chain(says(sent));
+            known.extend(before.filter(|(object, _)| !arriving.contains(object)));
         }
         crm_guards::is_met_among(tx, ctx, key, &known).await
     }
+}
+
+/// What a guard of a way out can be about thanks to its event: the types of record that it
+/// can come from, and what it says.
+fn about_event<'a>(catalogue: &'a Catalogue, way: &'a Transition) -> Vec<&'a str> {
+    let event = way.event.as_deref().and_then(crm_schemas::key_of);
+    let event = event.and_then(|key| catalogue.event(key));
+    let from = way.follows.keys().map(String::as_str);
+    from.chain(event.map(|event| event.target)).collect()
+}
+
+/// Whether the guard of a way out is about its event, which nobody knows before it happens.
+pub async fn is_to_come(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    object: &str,
+    way: &Transition,
+) -> Result<bool> {
+    let about = about_event(catalogue, way);
+    let Some(guard) = way.guard.as_deref().filter(|_| !about.is_empty()) else {
+        return Ok(false);
+    };
+    let on = crm_guards::object_of(tx, guard).await?;
+    Ok(on.is_some_and(|on| on != object && about.contains(&&*on)))
 }
 
 /// What an event of the tenant says, as it is handled. `None` for another one.
@@ -126,18 +185,19 @@ pub async fn of(tx: &mut TenantTx, event: Option<Uuid>) -> Result<Option<Sent>> 
     }
 }
 
-/// The record that a start has follow the workflow, whose records are of this type.
-pub async fn aim(
+/// The record that follows a workflow, whose records are of this type, for an event that
+/// comes from this one.
+async fn aim(
     tx: &mut TenantTx,
     catalogue: &Catalogue,
     object: &str,
-    start: &Start,
-    sent: &Sent,
+    follows: &BTreeMap<String, String>,
+    from: Option<(&str, Uuid)>,
 ) -> Result<std::result::Result<Uuid, Why>> {
-    let Some((from, id)) = &sent.record else {
+    let Some((from, id)) = from else {
         return Ok(Err(Why::NoRecord));
     };
-    let place = match start.follows.get(from) {
+    let place = match follows.get(from) {
         Some(place) => place,
         None if from == object => RECORD,
         None => return Ok(Err(not_foreseen(catalogue, from))),
@@ -149,11 +209,11 @@ pub async fn aim(
     };
     let link = link_of(catalogue, from, place);
     let id = match column {
-        None => Some(*id),
+        None => Some(id),
         Some(column) => {
             let ctx = tx.context().clone();
             let record = catalogue.record(from).map_err(Error::conflict)?;
-            let row = crm_presets::row(tx, &ctx, record, *id).await?;
+            let row = crm_presets::row(tx, &ctx, record, id).await?;
             row.and_then(|row| row.value(column)?.as_str()?.parse().ok())
         }
     };
@@ -170,6 +230,148 @@ pub async fn aim(
             link: link.unwrap_or_default(),
         }),
     })
+}
+
+/// The one that has the value that an event gives.
+async fn matched(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    object: &str,
+    one: &Match,
+    sent: &Sent,
+) -> Result<std::result::Result<Uuid, Why>> {
+    let unknown = |field: &str| Why::NoMatch {
+        field: Labels::from_iter([(Language::En, field.to_owned())]),
+    };
+    let Ok(field) = crm_guards::find(catalogue.all_of(object), &one.to) else {
+        return Ok(Err(unknown(&one.to)));
+    };
+    let none = || Why::NoMatch {
+        field: field.labels.clone(),
+    };
+    let key = one.field.strip_prefix(EXTENDED);
+    let key = key.and_then(|key| key.strip_prefix('.'));
+    let value = match key.and_then(|key| sent.values.get(key)) {
+        Some(Value::String(text)) if !text.trim().is_empty() => text.trim().to_owned(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => return Ok(Err(none())),
+    };
+    let Some(column) = sources::column_of(field) else {
+        return Ok(Err(none()));
+    };
+    let table = catalogue
+        .record(object)
+        .map_err(Error::conflict)?
+        .object
+        .table;
+    let kind = field.kind.sql();
+    let sql = format!("SELECT t.id FROM {table} t WHERE t.\"{column}\" = $1::text::{kind} LIMIT 2");
+    let found: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(sql))
+        .bind(value)
+        .fetch_all(tx.conn())
+        .await?;
+    // Two could only be there if their field was changed since.
+    let [id] = found[..] else {
+        return Ok(Err(none()));
+    };
+    Ok(match is_archived(tx, catalogue, object, id).await? {
+        Some(false) => Ok(id),
+        Some(true) => Err(Why::Archived {
+            link: Some(field.labels.clone()),
+        }),
+        None => Err(none()),
+    })
+}
+
+/// Where an event leads from a step at which records are: see [`Transition::aims`].
+pub struct Reach {
+    /// The workflow, and the type of the records that follow it.
+    pub workflow: Uuid,
+    pub labels: Labels,
+    object: String,
+    follows: BTreeMap<String, String>,
+    matches: Option<Match>,
+    /// The changes that the ways out wait for. None as soon as one does not.
+    changes: Option<Vec<Change>>,
+    pub to: std::result::Result<Uuid, Why>,
+}
+
+impl Reach {
+    /// Whether the event has this record take this way.
+    pub fn leads(&self, way: &Transition, (object, record): (&str, Uuid)) -> bool {
+        self.to == Ok(record)
+            && self.object == object
+            && self.follows == way.follows
+            && self.matches == way.matches
+    }
+
+    pub fn place(&self) -> Option<(String, Uuid)> {
+        let id = self.to.as_ref().ok()?;
+        Some((self.object.clone(), *id))
+    }
+
+    /// Whether what it waits for is there.
+    pub fn is_awaited(&self, tells: impl Fn(&Change) -> bool) -> bool {
+        let changes = self.changes.as_ref();
+        changes.is_none_or(|changes| changes.iter().any(tells))
+    }
+}
+
+/// All the records that this event leads to, for the steps where some are now.
+pub async fn reached(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    event: &str,
+    arrival: Arrival<'_>,
+) -> Result<Vec<Reach>> {
+    type Row = (Uuid, Json<Labels>, String, Json<Definition>, Vec<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT v.workflow_id, v.labels, v.object, v.definition, here.steps
+         FROM workflows.versions v CROSS JOIN LATERAL (
+             SELECT array_agg(DISTINCT i.step) AS steps FROM workflows.instances i
+             WHERE i.version_id = v.id AND i.ended_at IS NULL
+         ) here
+         WHERE here.steps IS NOT NULL AND jsonb_path_exists(
+             v.definition,
+             '$.steps[*].transitions[*]
+                 ? (@.event == $event && (exists(@.follows) || exists(@.matches)))',
+             jsonb_build_object('event', $1::text))
+         ORDER BY v.id",
+    )
+    .bind(event)
+    .fetch_all(tx.conn())
+    .await?;
+    let mut all: Vec<Reach> = Vec::new();
+    for (workflow, Json(labels), object, Json(definition), steps) in rows {
+        let here = definition
+            .steps
+            .iter()
+            .filter(|one| steps.contains(&one.key));
+        for step in here {
+            let ways = step.transitions.iter();
+            let ways: Vec<_> = ways
+                .filter(|way| way.event.as_deref() == Some(event))
+                .collect();
+            let Some(way) = ways.first().filter(|way| way.aims()) else {
+                continue;
+            };
+            let to = match (&way.matches, arrival.sent) {
+                (Some(one), Some(sent)) => matched(tx, catalogue, &object, one, sent).await?,
+                (Some(_), None) => continue,
+                (None, _) => aim(tx, catalogue, &object, &way.follows, arrival.from).await?,
+            };
+            all.push(Reach {
+                workflow,
+                labels: labels.clone(),
+                object: object.clone(),
+                follows: way.follows.clone(),
+                matches: way.matches.clone(),
+                changes: ways.iter().map(|way| way.change.clone()).collect(),
+                to,
+            });
+        }
+    }
+    Ok(all)
 }
 
 fn not_foreseen(catalogue: &Catalogue, object: &str) -> Why {
@@ -226,6 +428,7 @@ pub async fn starts(
         object: &workflow.object,
         record,
         sent: Some(sent),
+        arrived: None,
     };
     let starts = workflow.definition.starts.iter();
     for start in starts.filter(|start| crm_schemas::key_of(&start.event) == Some(&*sent.key)) {
@@ -246,12 +449,16 @@ pub async fn aimed(tx: &mut TenantTx, catalogue: &Catalogue, sent: &Sent) -> Res
     let workflows = store::started_by(tx, &name, None).await?.into_iter();
     let automations = automations::started_by(tx, &name, None).await?.into_iter();
     let automations = automations.map(|one| (one.as_workflow(), Some(one)));
+    let from = sent
+        .record
+        .as_ref()
+        .map(|(object, id)| (object.as_str(), *id));
     let both = workflows.map(|one| (one, None)).chain(automations);
     for (workflow, automation) in both {
         let mut starts = Vec::new();
         for (rank, start) in workflow.definition.starts.iter().enumerate() {
             if start.event == name {
-                let to = aim(tx, catalogue, &workflow.object, start, sent).await?;
+                let to = aim(tx, catalogue, &workflow.object, &start.follows, from).await?;
                 starts.push((rank, to));
             }
         }
@@ -264,9 +471,19 @@ pub async fn aimed(tx: &mut TenantTx, catalogue: &Catalogue, sent: &Sent) -> Res
     Ok(all)
 }
 
-/// What an event had not start: a workflow or an automation.
+/// What an event had no effect on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Left {
+    /// This workflow did not start.
+    Workflow,
+    Automation,
+    /// No record of this workflow advanced.
+    Step,
+}
+
+/// What an event had not start or advance: a workflow or an automation.
 pub struct Unstarted {
-    pub is_automation: bool,
+    pub left: Left,
     pub id: Uuid,
     pub labels: Labels,
 }
@@ -275,14 +492,14 @@ pub struct Unstarted {
 /// of the workflow does for an event sent from no record.
 pub async fn refuse(
     tx: &mut TenantTx,
-    sent: &Sent,
+    from: Option<(&str, Uuid)>,
     unstarted: &Unstarted,
     (by, why, at): (&By, &Why, DateTime<Utc>),
 ) -> Result<()> {
-    let (object, record) = match &sent.record {
-        Some((object, id)) => (object.as_str(), *id),
-        None if unstarted.is_automation => (AUTOMATION, unstarted.id),
-        None => (WORKFLOW, unstarted.id),
+    let (object, record) = match (from, unstarted.left) {
+        (Some(from), _) => from,
+        (None, Left::Automation) => (AUTOMATION, unstarted.id),
+        (None, _) => (WORKFLOW, unstarted.id),
     };
     let id = sqlx::query_scalar(
         "INSERT INTO workflows.refusals
@@ -303,20 +520,68 @@ pub async fn refuse(
     .bind(at)
     .fetch_one(tx.conn())
     .await?;
-    let event = match unstarted.is_automation {
-        true => RUN_REFUSED,
-        false => REFUSED,
+    let event = match unstarted.left {
+        Left::Automation => RUN_REFUSED,
+        Left::Workflow => REFUSED,
+        Left::Step => STAYED,
     };
     events::record_about(tx, event, id, &[(object, record)]).await
 }
 
-/// Refuses a start that could never find the record to follow, or that would not know which
-/// one among several.
+/// Refuses a start or a way out that could never find the record to follow, or that would
+/// not know which one among several.
 pub fn check(catalogue: &Catalogue, object: &str, definition: &Definition) -> Result<()> {
-    for (rank, start) in definition.starts.iter().enumerate() {
-        for (from, place) in &start.follows {
+    for one in definition.awaited() {
+        for (from, place) in one.follows {
             check_place(catalogue, object, from, place)
-                .map_err(|error| error.on(format!("starts[{rank}].follows.{from}")))?;
+                .map_err(|error| error.on(format!("{}.follows.{from}", one.path)))?;
+        }
+        if let Some(both) = one.matches {
+            check_match(catalogue, object, one.event, both)
+                .map_err(|error| error.within(&format!("{}.matches", one.path)))?;
+        }
+    }
+    Ok(())
+}
+
+/// The two fields are there, and hold the same kind of value.
+fn check_match(catalogue: &Catalogue, object: &str, event: &str, both: &Match) -> Result<()> {
+    let event = crm_schemas::key_of(event).and_then(|key| catalogue.event(key));
+    let there = |object: &str, key: &str| {
+        let field = crm_guards::find(catalogue.all_of(object), key).ok();
+        field.filter(|one| !one.archived && sources::column_of(one).is_some())
+    };
+    let unknown = |place: &str| Error::invalid(Reason::UnknownField).on(place);
+    let field = event.and_then(|event| there(event.target, &both.field));
+    let field = field.ok_or_else(|| unknown("field"))?;
+    let to = there(object, &both.to).ok_or_else(|| unknown("to"))?;
+    match field.kind == to.kind {
+        true => Ok(()),
+        false => Err(Error::invalid(Reason::UnlikeFields).on("to")),
+    }
+}
+
+/// Refuses to find a record by a field that two of them can have the same of.
+pub async fn check_single(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    object: &str,
+    definition: &Definition,
+) -> Result<()> {
+    let found: Vec<_> = definition
+        .awaited()
+        .filter_map(|one| Some((one.path, one.matches?)))
+        .collect();
+    if found.is_empty() {
+        return Ok(());
+    }
+    let single = sources::single(tx, catalogue, object).await?;
+    for (path, both) in found {
+        if single.iter().all(|one| one.key != both.to) {
+            let to = crm_guards::find(catalogue.all_of(object), &both.to);
+            let name = to.map_err(Error::invalid)?.labels.clone();
+            let refused = Error::invalid(Reason::NotSingle { name });
+            return Err(refused.on(format!("{path}.matches.to")));
         }
     }
     Ok(())
@@ -349,16 +614,23 @@ fn check_place(catalogue: &Catalogue, object: &str, from: &str, place: &str) -> 
 }
 
 /// What a guard of a workflow can be about there: the types of record, then the events. A
-/// start only knows its own event.
+/// start only knows its own event, and a way out also knows the one that arrives.
 pub fn among<'a>(
     catalogue: &'a Catalogue,
     object: &'a str,
     definition: &'a Definition,
-    start: Option<usize>,
+    relied: &Relied<'a>,
 ) -> Vec<&'a str> {
+    let start = relied.start;
     let starts = definition.starts.iter().enumerate();
     let starts = starts.filter(|(rank, _)| start.is_none_or(|start| start == *rank));
     let mut among = vec![object];
+    among.extend(
+        relied
+            .way
+            .into_iter()
+            .flat_map(|way| about_event(catalogue, way)),
+    );
     for (_, start) in starts {
         if let Some(key) = crm_schemas::key_of(&start.event) {
             among.extend(start.follows.keys().map(String::as_str));

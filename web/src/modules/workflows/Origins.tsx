@@ -13,35 +13,43 @@ import { linksTo, originsLeft, refusalOf } from "./origins.ts";
 export function Origins({
   follows,
   object,
+  followed = object,
   objects,
   help,
+  labelledBy,
   problem,
   onChange,
 }: {
   follows: DraftStart["follows"];
-  /** Type of record that follows the workflow. */
+  /** Type of record that is shown first: most often, the one that follows the workflow. */
   object: string;
+  /** Type of record that follows the workflow. When it is another one, the event only comes from
+   * `object`. */
+  followed?: string;
   objects: WidgetObject[];
   /** What happens from anywhere else. */
   help: string;
+  /** Id of the title that it already has there. */
+  labelledBy?: string;
   /** Why the server refuses what a type of record leads to. */
   problem: (from: string) => string | null;
   onChange: (follows: DraftStart["follows"]) => void;
 }) {
   const texts = t.workflows.origins;
   const title = useId();
-  const left = originsLeft(objects, { follows }, object);
+  const only = object !== followed;
+  const left = only ? [] : originsLeft(objects, { follows }, followed);
   const others = Object.keys(follows).filter((from) => from !== object);
   const without = (from: string) => {
     const { [from]: _, ...left } = follows;
     return left;
   };
   return (
-    <fieldset className="stack tight" aria-labelledby={title}>
-      <strong id={title}>{texts.title}</strong>
+    <fieldset className="stack tight" aria-labelledby={labelledBy ?? title}>
+      {!labelledBy && <strong id={title}>{texts.title}</strong>}
       {[object, ...others].map((from) => {
-        const itself = from === object;
-        const links = linksTo(objects, from, object);
+        const itself = from === followed;
+        const links = linksTo(objects, from, followed);
         const chosen = follows[from] ?? FOLLOWED;
         const name = objectText(objects, from);
         if (itself && links.length === 0) {
@@ -52,7 +60,7 @@ export function Origins({
         return (
           <div key={from} className="workflow-origin">
             <Select
-              label={texts.sentFrom(name)}
+              label={only ? t.workflows.arriving.fromIt(name) : texts.sentFrom(name)}
               value={chosen}
               error={(refused && textOf(refused)) ?? problem(from)}
               options={[
@@ -69,7 +77,7 @@ export function Origins({
                 )
               }
             />
-            {!itself && (
+            {!itself && !only && (
               <Button
                 aria-label={t.common.removeThis(texts.sentFrom(name))}
                 onClick={() => onChange(without(from))}
@@ -86,7 +94,7 @@ export function Origins({
             <Button
               key={from}
               onClick={() =>
-                onChange({ ...follows, [from]: linksTo(objects, from, object)[0]!.key })
+                onChange({ ...follows, [from]: linksTo(objects, from, followed)[0]!.key })
               }
             >
               <Icon name="plus" size={16} /> {texts.sentFrom(objectText(objects, from))}
@@ -94,7 +102,7 @@ export function Origins({
           ))}
         </div>
       )}
-      <p className="muted">{help}</p>
+      {!only && <p className="muted">{help}</p>}
     </fieldset>
   );
 }

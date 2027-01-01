@@ -19,6 +19,7 @@ import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { Structure } from "../../api/types/Structure.ts";
 import type { StructureTable } from "../../api/types/StructureTable.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
+import { languagesOf } from "../../core/languages.ts";
 import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
@@ -64,6 +65,7 @@ import { MODULE } from "../widgets/roundTrip.ts";
 import { lastModule } from "../schemas/objects/lastModule.ts";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { useGuards } from "../guards/queries.ts";
+import { type EventTrip, eventTripOf, type MadeEvent } from "./roundTrip.ts";
 import { eventPath, EVENTS, eventsPath, NEW_DATE, withoutDate } from "./address.ts";
 import { Around, DatePanel, useDateRules } from "./DateRules.tsx";
 import { DeparturesOf } from "./Departures.tsx";
@@ -113,7 +115,7 @@ export function NewEvent() {
   const [params] = useSearchParams();
   const { data, waiting } = useData();
   if (!data) return waiting;
-  return <Making {...data} first={params.get(MODULE) ?? ""} />;
+  return <Making {...data} first={params.get(MODULE) ?? ""} trip={eventTripOf(params)} />;
 }
 
 const keyProperty = (help?: string): Property => ({
@@ -126,7 +128,8 @@ const keyProperty = (help?: string): Property => ({
   ...(help && { help }),
 });
 
-function Making({ modules, structure, first }: Data & { first: string }) {
+function Making({ modules, structure, first, trip }: Data & { first: string; trip: EventTrip | null }) {
+  const [own] = languagesOf(useTenant().tenant);
   const { tenant, api, path } = useTenant();
   const { pathname } = useLocation();
   const lock = useModuleLock();
@@ -135,7 +138,7 @@ function Making({ modules, structure, first }: Data & { first: string }) {
   usePageTitle(t.events.create);
   const only = modules.length === 1 ? modules[0]!.key : "";
   const empty = {
-    labels: {} as Labels,
+    labels: (trip?.name ? { [own]: trip.name } : {}) as Labels,
     module: modules.some(({ key }) => key === first) ? first : only,
   };
   const [typed, setTyped] = useState<typeof empty | null>(null);
@@ -153,8 +156,12 @@ function Making({ modules, structure, first }: Data & { first: string }) {
       };
       return api<BusinessEvent>("POST", EVENTS_API, input);
     },
-    ({ id }) => {
+    ({ id, key }) => {
       leaving.release();
+      if (trip) {
+        const state: MadeEvent = { event: `event.${key}` };
+        return leaving.leave(path(trip.back), { state });
+      }
       const state: Arrival = { notice: t.events.created };
       leaving.leave(path(eventPath(id)), { replace: true, state });
     },
@@ -168,7 +175,8 @@ function Making({ modules, structure, first }: Data & { first: string }) {
       group: "general",
       type: "choice",
       required: true,
-      readOnly,
+      // The workflow that asked for it is in this one.
+      readOnly: readOnly || trip !== null,
       choices: modules
         .map((module) => ({ value: module.key, label: named(module.labels) }))
         .toSorted((a, b) => a.label.localeCompare(b.label, culture)),
@@ -177,7 +185,11 @@ function Making({ modules, structure, first }: Data & { first: string }) {
   ];
   const page = (
     <div className="building stack">
-      <BackLink to={path(eventsPath)}>{t.events.title}</BackLink>
+      {trip ? (
+        <BackLink to={path(trip.back)}>{trip.from}</BackLink>
+      ) : (
+        <BackLink to={path(eventsPath)}>{t.events.title}</BackLink>
+      )}
       <div className="card">
         {modules.length === 0 ? (
           <p>{t.events.noModule}</p>
@@ -210,9 +222,9 @@ function Making({ modules, structure, first }: Data & { first: string }) {
                 <>
                   <OtherError error={add.error} properties={properties} />
                   <Button type="submit" primary busy={add.isPending}>
-                    {t.events.submit}
+                    {trip ? t.guards.createAndReturn : t.events.submit}
                   </Button>
-                  <LinkButton to={path(origin ?? eventsPath)}>{t.common.cancel}</LinkButton>
+                  <LinkButton to={path(trip?.back ?? origin ?? eventsPath)}>{t.common.cancel}</LinkButton>
                 </>
               )
             }

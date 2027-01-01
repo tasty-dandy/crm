@@ -615,6 +615,8 @@ export const reasons: ReasonTexts = {
       ? `Wählen Sie stattdessen ${enumeration(instead.map((one) => `„${named(one)}“`))}, das zu einem einzigen führt.`
       : "Fügen Sie dieser Art von Eintrag ein Feld „Verknüpfung“ zu einem einzigen Eintrag hinzu und wählen Sie es dann."),
   follows_another: "Diese Verknüpfung führt zu einer anderen Art von Eintrag als der, dem gefolgt werden soll.",
+  not_single: ({ name }) => `Zwei Einträge können denselben Wert in „${named(name)}“ haben: Es wäre unklar, welcher weitergehen soll.`,
+  unlike_fields: "Diese beiden Felder sind nicht vom selben Typ.",
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>

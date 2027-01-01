@@ -612,6 +612,8 @@ export const reasons: ReasonTexts = {
       ? `Choose ${enumeration(instead.map((one) => `“${named(one)}”`))} instead, which leads to a single one.`
       : "Add a “Link” field to a single record to this type of record, then choose it."),
   follows_another: "This link leads to another type of record than the one to follow.",
+  not_single: ({ name }) => `Two records can have the same value in “${named(name)}”: nothing would tell which one to move forward.`,
+  unlike_fields: "These two fields are not of the same type.",
   no_fixed_record: "A setting never names a given record or person. Choose where it comes from.",
   too_many_days: ({ max }) => `${number(max)} days at most.`,
   action_failed: (details) =>

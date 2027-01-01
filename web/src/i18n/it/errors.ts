@@ -609,6 +609,8 @@ export const reasons: ReasonTexts = {
       ? `Scelga piuttosto ${enumeration(instead.map((one) => `«${named(one)}»`))}, che porta a una sola.`
       : "Aggiunga a questo tipo di scheda un campo «Collegamento» verso una sola scheda, poi lo scelga."),
   follows_another: "Questo collegamento porta a un altro tipo di scheda rispetto a quello da seguire.",
+  not_single: ({ name }) => `Due schede possono avere lo stesso valore in «${named(name)}»: non si saprebbe quale far avanzare.`,
+  unlike_fields: "Questi due campi non sono dello stesso tipo.",
   no_fixed_record: "Un'impostazione non indica mai una scheda o una persona precisa. Scelga da dove viene.",
   too_many_days: ({ max }) => `Al massimo ${number(max)} giorni.`,
   action_failed: (details) =>

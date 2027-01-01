@@ -615,6 +615,8 @@ export const reasons: ReasonTexts = {
       ? `Choisissez plutôt ${enumeration(instead.map((one) => `« ${named(one)} »`))}, qui mène à une seule.`
       : "Ajoutez à ce type de fiche un champ « Lien » vers une seule fiche, puis choisissez-le."),
   follows_another: "Ce lien mène à un autre type de fiche que celui à suivre.",
+  not_single: ({ name }) => `Deux fiches peuvent avoir la même valeur dans « ${named(name)} » : on ne saurait pas laquelle faire avancer.`,
+  unlike_fields: "Ces deux champs ne sont pas du même type.",
   no_fixed_record: "Un réglage ne désigne jamais une fiche ni une personne précise. Choisissez d'où elle vient.",
   too_many_days: ({ max }) => `Au plus ${number(max)} jours.`,
   action_failed: (details) =>

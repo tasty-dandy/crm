@@ -147,9 +147,7 @@ export default {
   backToStep: (step: string) => `Revenir à « ${step} »`,
   onRecord: "Sur la fiche",
   aButton: "Un bouton sur la fiche",
-  ofCrm: "Un évènement du CRM",
   ofCompany: "Un évènement de l'entreprise",
-  noEvent: "Aucun évènement.",
   alreadyThere: "Déjà là",
   recordsReady: "Les fiches sont prêtes",
   happens: "Ce qui arrive",
@@ -382,6 +380,31 @@ export default {
   failedAt: (what: string, when: string) => `${what} · ${when}`,
   correctThenRetry: "Corrigez ce qui manque, puis réessayez.",
 
+  /** What arrives at a step from elsewhere, and which record advances then. */
+  arriving: {
+    choose: "Ce qui peut arriver",
+    search: "Chercher un évènement",
+    onLinked: "Sur une fiche reliée",
+    missing: "Aucun évènement de ce nom",
+    create: (name: string) => `Créer « ${name} »`,
+    which: (object: string) => `Quelle fiche avance (${object})`,
+    alone: "Il arrive tout seul : personne ne clique sur la fiche.",
+    unsent: "Rien ne déclenche encore cet évènement : en attendant, aucune fiche n'avance par lui.",
+    unsentShort: "Rien ne le déclenche encore",
+    how: "Comment la trouver",
+    byLink: "Par un lien",
+    byValue: "Par une valeur",
+    fromIt: (object: string) => `Depuis : ${object}`,
+    otherwise: "Depuis un autre type de fiche, ou sans fiche, rien n'avance.",
+    itsField: (object: string) => `Champ de la fiche (${object})`,
+    eventField: "Champ de l'évènement",
+    eventFieldHelp: "La fiche qui a la même valeur avance.",
+    singleHelp: "Seulement ceux qui ne peuvent pas être identiques sur deux fiches.",
+    noSingle: "Aucun champ de cette fiche n'est garanti unique : on ne saurait pas laquelle faire avancer. Utilisez un lien.",
+    /** What a guard can be about there. */
+    source: (object: string) => `${object} d'où vient l'évènement`,
+    event: (event: string) => `Évènement « ${event} »`,
+  },
   /** Which record is followed, by type of the one that sends an event of the company. */
   origins: {
     title: "La fiche suivie",
@@ -400,6 +423,7 @@ export default {
     no_record: "L'évènement n'a été envoyé depuis aucune fiche.",
     not_foreseen: (object: string) => `Le départ ne dit pas quelle fiche suivre depuis ce type de fiche : ${object}.`,
     no_linked: (link: string) => `« ${link} » est vide sur cette fiche : il n'y a aucune fiche à suivre.`,
+    no_match: (field: string) => `Aucune fiche n'a cette valeur dans « ${field} ».`,
     archived: "Cette fiche est archivée.",
     linkedArchived: (link: string) => `La fiche liée par « ${link} » est archivée.`,
     condition_unmet: "La condition du départ n'est pas remplie.",
@@ -423,6 +447,7 @@ export default {
   told: {
     guard: (guard: string) => `Guard rempli : « ${guard} »`,
     made: (workflow: string, step: string) => `a créé cette fiche depuis le workflow « ${workflow} », à l'étape « ${step} »`,
+    stayed: (workflow: string) => `n'a rien fait avancer dans « ${workflow} »`,
     notAdvanced: (workflow: string) => `n'a pas pu faire avancer « ${workflow} »`,
     notStarted: (workflow: string) => `n'a pas pu démarrer le workflow « ${workflow} »`,
     started: (workflow: string, step: string) =>
@@ -432,6 +457,7 @@ export default {
     refused: (workflow: string) => `n'a pas redémarré le workflow « ${workflow} »`,
     already: (step: string) => `Il est déjà en cours, à l'étape « ${step} ».`,
     event: (event: string) => `Évènement : ${event}`,
+    because: (event: string) => `Tout seul, à cause de : ${event}`,
     /** Of this event. */
     sentBy: (workflow: string, step: string) => `Déclenché par le workflow « ${workflow} », en passant à « ${step} »`,
     sent: (event: string) => `A déclenché « ${event} »`,
