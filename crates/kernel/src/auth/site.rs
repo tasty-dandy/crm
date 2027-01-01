@@ -21,7 +21,7 @@ use super::sign_in::SignedIn;
 use super::{Context, Permission};
 use crate::http::Json;
 use crate::outside::PublicOnly;
-use crate::{Db, Error, Reason, Result};
+use crate::{Db, Error, Reason, Result, emails};
 
 const MAX_ANSWER_BYTES: usize = 4096;
 const MAX_NAMES: usize = 200;
@@ -45,10 +45,15 @@ pub struct Site {
     /// Origin of the general address, such as `https://crm.example.com`.
     #[sqlx(skip)]
     general: Option<String>,
+    /// Whether invitations and forgotten passwords leave by e-mail.
+    #[sqlx(skip)]
+    sends_emails: bool,
 }
 
 pub async fn site(State(db): State<Db>, State(oidc): State<Arc<Oidc>>) -> Result<Json<Site>> {
-    Ok(Json(find(&db, &oidc).await?))
+    let mut site = find(&db, &oidc).await?;
+    site.sends_emails = emails::is_ready(&db, &oidc).await?;
+    Ok(Json(site))
 }
 
 async fn find(db: &Db, oidc: &Oidc) -> Result<Site> {

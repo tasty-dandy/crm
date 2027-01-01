@@ -188,7 +188,9 @@ mod tests {
     use super::*;
 
     fn places(text: &str) -> Places {
-        of(crate::script::read(text).unwrap().ast())
+        of(crate::script::read(text, &crate::records::KNOWN)
+            .unwrap()
+            .ast())
     }
 
     /// `1:1 client.email`

@@ -15,12 +15,11 @@
 use std::sync::{Arc, OnceLock};
 
 use crm_kernel::events::{FIELDS, IncomingError, Known, OffVersion, VersionFrom};
+use crm_openapi::document::Node;
+use crm_openapi::{Contract, MAX_VERSION, Source, Told, check, compare};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::compare;
-use crate::contract::{self, Contract, MAX_VERSION, Source, check};
-use crate::document::Node;
 use crate::receiving::MAX_METHOD;
 
 /// What to do with a message that may be of both versions.
@@ -53,7 +52,7 @@ impl Ready {
     fn told(&self) -> &Contract {
         // It was read before it was kept.
         self.told
-            .get_or_init(|| contract::read(&self.sources).unwrap_or_default())
+            .get_or_init(|| Contract::read(&self.sources).unwrap_or_default())
     }
 }
 
@@ -312,9 +311,30 @@ fn within(
 
 #[cfg(test)]
 mod tests {
+    use crm_openapi::document;
+
     use super::*;
-    use crate::compare::tests::sources;
-    use crate::document;
+
+    fn sources(schemas: &str, methods: &[(&str, &str)]) -> Vec<Source> {
+        let methods: Vec<String> = (methods.iter())
+            .map(|(name, model)| {
+                format!(
+                    r##""{name}": {{ "post": {{ "requestBody": {{ "content": {{
+                    "application/json": {{ "schema": {{
+                        "$ref": "#/components/schemas/{model}" }} }} }} }} }} }}"##
+                )
+            })
+            .collect();
+        let text = format!(
+            r#"{{ "openapi": "3.1.0", "info": {{ "version": "4.0" }},
+                "webhooks": {{ {} }}, "components": {{ "schemas": {{ {schemas} }} }} }}"#,
+            methods.join(", ")
+        );
+        vec![Source {
+            address: None,
+            content: document::read(&text).unwrap(),
+        }]
+    }
 
     /// `client.email` is required in the first one. The second one has `client.courriel`
     /// instead, that it does not require.

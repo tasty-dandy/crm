@@ -153,6 +153,13 @@ export const reasons: ReasonTexts = {
   wrong_credentials: "E-mail o password errata.",
   invalid_challenge: "L'accesso non è stato completato. Ricominci.",
   invalid_invitation: "Questo invito non è più valido.",
+  invalid_password_link: "Questo link non serve più. Durava 1 ora e serviva una sola volta.",
+  invalid_address: "È atteso un indirizzo completo, che inizi con https://, senza password né parametri.",
+  no_general_address: "Il CRM non conosce il proprio indirizzo: non può inviare un link.",
+  no_mailer: "Il CRM non invia e-mail al momento.",
+  invalid_color: "È atteso un colore, come #1b7a43.",
+  not_a_picture: "È attesa un'immagine PNG o JPEG.",
+  file_too_large: ({ max }) => `Questa immagine è troppo pesante: ${max / 1000} KB al massimo.`,
   already_joined: "Ha già accesso a questa società. Acceda.",
   account_exists: "Esiste già un accesso con questa e-mail. Inserisca la relativa password.",
   no_password: "Questa e-mail accede senza password. Ne chieda una al supporto del CRM, poi riapra questo link.",
@@ -605,6 +612,20 @@ export const reasons: ReasonTexts = {
       ? "Questo non è un contratto OpenAPI. Serve un contratto OpenAPI 3.1."
       : `Questo contratto è in versione ${found}. Serve un contratto OpenAPI 3.1.`,
   contract_without_webhook: "Questo contratto non descrive alcun webhook.",
+  calls_version: ({ found }) =>
+    found === null
+      ? "Questo non è un contratto OpenAPI. Serve un contratto OpenAPI 3.0 o 3.1."
+      : `Questo contratto è in versione ${found}. Serve un contratto OpenAPI 3.0 o 3.1.`,
+  contract_without_method: "Questo non è un contratto OpenAPI utilizzabile: non descrive alcun metodo da chiamare.",
+  contract_without_site: "Questo contratto non nomina alcun sito che il CRM possa chiamare. Serve un indirizzo completo, in https.",
+  script_object_unknown: ({ object }) => `Lo script legge una scheda dell'oggetto «${object}», che non esiste.`,
+  script_object_out_of_reach: ({ object, module }) =>
+    `Lo script legge una scheda dell'oggetto «${object}», ma questo modulo non ha spuntato ${module === "base" ? "il modulo di base" : `quello con chiave «${module}»`} in «Ha bisogno di».`,
+  category_exists: ({ name }) => `C'è già una categoria chiamata «${name}».`,
+  unknown_category: "Questa categoria non esiste più. Ne scelga un'altra.",
+  external_contract_name_taken: "Un contratto con questo nome è già in questo modulo.",
+  external_contract_changed: "Qualcuno ha salvato questo contratto nel frattempo.",
+  site_unknown: "Scelga uno dei siti del contratto.",
   contract_part_missing: ({ part }) => `Questo contratto rimanda a una parte introvabile: ${part}.`,
   contract_too_scattered: ({ max }) => `Questo contratto rimanda a troppi file: al massimo ${number(max)}.`,
   unknown_contract: "Questo contratto non è più in «Contratti in entrata».",

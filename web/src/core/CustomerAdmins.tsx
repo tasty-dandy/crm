@@ -8,11 +8,12 @@ import type { Customer } from "../api/types/Customer.ts";
 import type { CustomerAdmins as Admins } from "../api/types/CustomerAdmins.ts";
 import type { CustomerInvitation } from "../api/types/CustomerInvitation.ts";
 import type { CustomerInvitationInput } from "../api/types/CustomerInvitationInput.ts";
+import type { InvitationRenewal } from "../api/types/InvitationRenewal.ts";
 import type { NewCustomerInvitation } from "../api/types/NewCustomerInvitation.ts";
 import type { Profile } from "../api/types/Profile.ts";
 import type { User } from "../api/types/User.ts";
 import { useAction } from "../api/useAction.ts";
-import { t } from "../i18n/index.ts";
+import { culture, languageOf, t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 import {
   Button,
@@ -28,8 +29,9 @@ import { Avatar, IconTile } from "../ui/tiles.tsx";
 import { CustomerShell } from "./CustomerShell.tsx";
 import { useCustomerShown } from "./customers.ts";
 import { Entrance } from "./Entrance.tsx";
-import { InvitationLink, PendingInvitation } from "./invitations.tsx";
+import { InvitationLink, lookAgain, PendingInvitation } from "./invitations.tsx";
 import { profileQuery } from "./queries.ts";
+import { usePlace } from "./site.ts";
 import { AnySignIn } from "./SignIn.tsx";
 
 /** Those who administer a customer account, for one of them. */
@@ -66,6 +68,7 @@ function Page({ profile, customer }: { profile: Profile; customer: Customer }) {
   const admins = useQuery({
     queryKey: adminsKey(customer),
     queryFn: () => request<Admins>("GET", `/auth/customers/${customer.id}/admins`),
+    refetchInterval: ({ state: { data } }) => lookAgain(data?.invitations),
   });
   const removed = admins.error instanceof ApiError && admins.error.status === 404;
   useEffect(() => {
@@ -103,7 +106,10 @@ function People({
   const [removing, setRemoving] = useState<User | null>(null);
   // Never asked again to the server, which does not know it.
   const [created, setCreated] = useState<NewCustomerInvitation | null>(null);
-  const useful = created && invitations.some(({ id }) => id === created.id);
+  const link =
+    created?.token && invitations.some(({ id }) => id === created.id)
+      ? { email: created.email, token: created.token }
+      : null;
   const alone = admins.length === 1 && invitations.length === 0;
   return (
     <>
@@ -130,12 +136,17 @@ function People({
           </li>
         ))}
         {invitations.map((invitation) => (
-          <Pending key={invitation.id} customer={customer} invitation={invitation} />
+          <Pending
+            key={invitation.id}
+            customer={customer}
+            invitation={invitation}
+            onRenewed={setCreated}
+          />
         ))}
       </ul>
       {alone && !asked && <p className="banner info">{texts.alone}</p>}
-      {useful ? (
-        <InvitationLink key={created.id} {...created} onClose={() => setCreated(null)} />
+      {link ? (
+        <InvitationLink key={link.token} {...link} onClose={() => setCreated(null)} />
       ) : asked ? (
         <Invite
           customer={customer}
@@ -168,16 +179,38 @@ function useRefresh(customer: Customer) {
 function Pending({
   customer,
   invitation,
+  onRenewed,
 }: {
   customer: Customer;
   invitation: CustomerInvitation;
+  onRenewed: (invitation: NewCustomerInvitation) => void;
 }) {
+  const refresh = useRefresh(customer);
   const cancel = useAction({
     mutationFn: () =>
       request<void>("DELETE", `/auth/customers/${customer.id}/invitations/${invitation.id}`),
-    onSettled: useRefresh(customer),
+    onSettled: refresh,
   });
-  return <PendingInvitation invitation={invitation} cancel={cancel} />;
+  const renew = useAction({
+    mutationFn: (byEmail: boolean) => {
+      const body: InvitationRenewal = { by_email: byEmail };
+      return request<NewCustomerInvitation>(
+        "POST",
+        `/auth/customers/${customer.id}/invitations/${invitation.id}/renew`,
+        { body },
+      );
+    },
+    onSettled: refresh,
+    onDone: onRenewed,
+  });
+  return (
+    <PendingInvitation
+      invitation={invitation}
+      cancel={cancel}
+      renew={renew}
+      sends={usePlace().site.sends_emails}
+    />
+  );
 }
 
 function Invite({
@@ -190,6 +223,7 @@ function Invite({
   onCancel: () => void;
 }) {
   const refresh = useRefresh(customer);
+  const { sends_emails: sends } = usePlace().site;
   const [email, setEmail] = useState("");
   const invite = useAction({
     mutationFn: (body: CustomerInvitationInput) =>
@@ -209,12 +243,12 @@ function Invite({
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!invite.isPending) invite.mutate({ email });
+          if (!invite.isPending) invite.mutate({ email, language: languageOf(culture) });
         }}
       >
         <TextInput
           label={t.core.email}
-          help={t.members.emailHelp}
+          help={sends ? t.members.sentHelp : t.members.emailHelp}
           type="email"
           autoComplete="off"
           required
@@ -225,7 +259,7 @@ function Invite({
         {!problem && <ErrorNote error={invite.error} />}
         <div className="row">
           <Button type="submit" primary busy={invite.isPending}>
-            {t.members.createLink}
+            {sends ? t.members.send : t.members.createLink}
           </Button>
           <Button onClick={onCancel}>{t.common.cancel}</Button>
         </div>

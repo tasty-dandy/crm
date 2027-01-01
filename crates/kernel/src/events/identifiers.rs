@@ -128,9 +128,10 @@ fn told(failure: &Failure, shorten: bool) -> Option<IncomingError> {
         Failure::TooBig(Big::Script) => script(None),
         Failure::TooBig(Big::Result) => too_long(shorten),
         Failure::Data { .. } | Failure::Refused(_) => IncomingError::IdentifierData,
-        Failure::TooBig(Big::Data) | Failure::TooLong | Failure::TooMuchMemory => {
-            IncomingError::IdentifierTooHeavy
-        }
+        Failure::TooBig(Big::Data)
+        | Failure::TooLong
+        | Failure::TooMuchMemory
+        | Failure::TooManyRecords { .. } => IncomingError::IdentifierTooHeavy,
         Failure::Busy | Failure::Stopped => return None,
     })
 }

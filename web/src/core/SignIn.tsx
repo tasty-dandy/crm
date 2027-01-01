@@ -14,6 +14,7 @@ import { ProviderButtons } from "./oidc.tsx";
 import { useProviderByEmail } from "./ProviderByEmail.tsx";
 import { GeneralLink, Moved } from "./moves.tsx";
 import { profileQuery, signInPageQuery } from "./queries.ts";
+import { usePlace } from "./site.ts";
 import { t } from "../i18n/index.ts";
 
 /** Remembers the session and who opened it. */
@@ -63,7 +64,7 @@ export function TenantSignIn({ slug }: { slug: string }) {
           </p>
         )}
         <ProviderButtons page={page.data} verb={t.core.continueWith} />
-        <LostPassword />
+        <LostPassword slug={slug} />
       </div>
     </Entrance>
   );
@@ -86,8 +87,16 @@ export function AnySignIn() {
   );
 }
 
-function LostPassword() {
-  return <p className="muted">{t.core.lostPassword}</p>;
+/** `slug` is that of the company whose page this is, if any. */
+function LostPassword({ slug }: { slug?: string }) {
+  if (!usePlace().site.sends_emails) return <p className="muted">{t.core.lostPassword}</p>;
+  return (
+    <p>
+      <Link to="/mot-de-passe" state={slug ? { slug } : null}>
+        {t.core.forgottenPassword}
+      </Link>
+    </p>
+  );
 }
 
 /** `page` is that of the tenant whose address this is, if any. */

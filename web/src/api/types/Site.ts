@@ -15,4 +15,8 @@ host: string | null,
 /**
  * Origin of the general address, such as `https://crm.example.com`.
  */
-general: string | null, };
+general: string | null, 
+/**
+ * Whether invitations and forgotten passwords leave by e-mail.
+ */
+sends_emails: boolean, };

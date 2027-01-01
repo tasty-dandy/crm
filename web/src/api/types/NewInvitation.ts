@@ -2,6 +2,6 @@
 
 export type NewInvitation = { id: string, 
 /**
- * To give to the person. Shown once: only its hash is stored.
+ * To give to the person, when no e-mail does it. Shown once: only its hash is stored.
  */
-token: string, expires_at: string, };
+token: string | null, expires_at: string, };

@@ -9,6 +9,8 @@ use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::receivers::{self, ReceiverView};
 use crm_kernel::services::{Caller, Secret};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, text};
+use crm_openapi::Told;
+use crm_openapi::reading::{self, File};
 use crm_schemas::CREATE_MODULES;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -16,7 +18,6 @@ use uuid::Uuid;
 
 use crate::changing::{self, Versions};
 use crate::identifiers::{self, Checked, Identifiers, Typed};
-use crate::reading::{self, File};
 use crate::receiving::MAX_METHOD;
 use crate::store::{
     self, ContractRow, Exposed, Marks, MethodSource, Reception, ServiceRow, Source, Stored,
@@ -30,7 +31,7 @@ pub type Uses = &'static [&'static dyn VersionUses];
 
 /// Of a request: a contract inside JSON takes more room, twice at worst for one that is
 /// JSON itself. What it says is measured afterwards.
-const MAX_BODY: usize = 3 * reading::MAX_SIZE;
+const MAX_BODY: usize = 3 * <Contract as Told>::MAX_SIZE;
 /// Of a secret, in bytes.
 const MIN_SECRET: usize = 16;
 

@@ -2,31 +2,44 @@
 
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
+use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
 use rustix::process::{Resource, Rlimit, nice, setrlimit};
+use urban_json::{FunctionRegistry, Template};
 
-use urban_json::Template;
-
-use crate::{Ask, Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, Warnings, reads, script};
+use crate::{Ask, Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, Warnings};
+use crate::{checks, reads, records, script};
 
 /// Before its answer, one byte says what it is, then come its warnings, in JSON, after their
 /// size.
 pub const DONE: u8 = b'+';
 pub const FAILED: u8 = b'-';
+/// Instead, with a size: a record that it wants before it goes on.
+pub const WANTED: u8 = b'<';
 
 /// The engine goes down into nested values: its own stack, whatever the machine.
 const STACK: usize = 32 * 1024 * 1024;
 
-/// What is asked, then the size of the script, of the data, and both. What a script
-/// reads is told as [`crate::Reads`].
-pub fn request(ask: Ask, script: &str, data: &str) -> Vec<u8> {
-    let mut request = Vec::with_capacity(9 + script.len() + data.len());
+/// What it is, its size, and the text.
+pub fn framed(kind: u8, text: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(5 + text.len());
+    frame.push(kind);
+    frame.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    frame.extend_from_slice(text);
+    frame
+}
+
+/// What is asked, whether the script can read records, then the size of the script, of the
+/// data, and both. What a script reads is told as [`crate::Reads`].
+pub fn request(ask: Ask, records: bool, script: &str, data: &str) -> Vec<u8> {
+    let mut request = Vec::with_capacity(10 + script.len() + data.len());
     request.push(match ask {
         Ask::Reads => b'?',
         Ask::Value => b'=',
         Ask::Rows => b'[',
     });
+    request.push(u8::from(records));
     request.extend_from_slice(&(script.len() as u32).to_le_bytes());
     request.extend_from_slice(&(data.len() as u32).to_le_bytes());
     request.extend_from_slice(script.as_bytes());
@@ -45,16 +58,21 @@ pub fn run_apart() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let mut input = io::stdin().lock();
-    let Ok((ask, script, data)) = read(&mut input) else {
+    let Ok(asked) = read(&mut input) else {
         return ExitCode::FAILURE;
     };
+    let (give, given) = channel();
     let started = thread::Builder::new()
         .stack_size(STACK)
-        .spawn(move || std::process::exit(answer(ask, &script, &data)));
+        .spawn(move || std::process::exit(answer(&asked, given)));
     if started.is_err() {
         return ExitCode::FAILURE;
     }
-    let _ = io::copy(&mut input, &mut io::sink());
+    while let Ok(record) = read_record(&mut input) {
+        if give.send(record).is_err() {
+            break;
+        }
+    }
     ExitCode::FAILURE
 }
 
@@ -80,13 +98,33 @@ fn give_up_rights() -> io::Result<()> {
     Ok(())
 }
 
-fn read(input: &mut impl Read) -> io::Result<(Ask, String, String)> {
-    let mut ask = [0];
-    input.read_exact(&mut ask)?;
+/// A record that the CRM hands over.
+fn read_record(input: &mut impl Read) -> io::Result<String> {
+    let mut size = [0; 4];
+    input.read_exact(&mut size)?;
+    let size = u32::from_le_bytes(size) as usize;
+    if size > MAX_DATA {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    read_text(input, size)
+}
+
+#[derive(Debug, PartialEq)]
+struct Asked {
+    ask: Ask,
+    records: bool,
+    script: String,
+    data: String,
+}
+
+fn read(input: &mut impl Read) -> io::Result<Asked> {
+    let mut start = [0; 2];
+    input.read_exact(&mut start)?;
+    let [ask, records] = start;
     let ask = match ask {
-        [b'?'] => Ask::Reads,
-        [b'='] => Ask::Value,
-        [b'['] => Ask::Rows,
+        b'?' => Ask::Reads,
+        b'=' => Ask::Value,
+        b'[' => Ask::Rows,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let mut size = [0; 4];
@@ -99,7 +137,12 @@ fn read(input: &mut impl Read) -> io::Result<(Ask, String, String)> {
     }
     let script = read_text(input, script_size)?;
     let data = read_text(input, data_size)?;
-    Ok((ask, script, data))
+    Ok(Asked {
+        ask,
+        records: records == 1,
+        script,
+        data,
+    })
 }
 
 fn read_text(input: &mut impl Read, size: usize) -> io::Result<String> {
@@ -108,11 +151,19 @@ fn read_text(input: &mut impl Read, size: usize) -> io::Result<String> {
     String::from_utf8(text).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
-fn answer(ask: Ask, text: &str, data: &str) -> i32 {
-    let (result, warnings) = match ask {
-        Ask::Value | Ask::Rows => script::run(text, data, ask),
+fn answer(asked: &Asked, given: Receiver<String>) -> i32 {
+    let reading;
+    let functions: &FunctionRegistry = match asked.records {
+        true => {
+            reading = records::asking(given);
+            &reading
+        }
+        false => &checks::FUNCTIONS,
+    };
+    let (result, warnings) = match asked.ask {
+        ask @ (Ask::Value | Ask::Rows) => script::run(&asked.script, &asked.data, ask, functions),
         Ask::Reads => {
-            let read = script::read(text);
+            let read = script::read(&asked.script, functions);
             let told = |script: Template| serde_json::to_string(&reads::of(script.ast()));
             let read = read.map(|script| told(script).unwrap_or_default());
             (read, Warnings::default())
@@ -165,12 +216,16 @@ mod tests {
             (Ask::Reads, "$", ""),
             (Ask::Value, "", ""),
         ] {
-            let request = request(ask, script, data);
-            let (to_do, text, content) = read(&mut request.as_slice()).unwrap();
-            assert_eq!(
-                (to_do, text.as_str(), content.as_str()),
-                (ask, script, data)
-            );
+            for records in [true, false] {
+                let request = request(ask, records, script, data);
+                let asked = Asked {
+                    ask,
+                    records,
+                    script: script.to_owned(),
+                    data: data.to_owned(),
+                };
+                assert_eq!(read(&mut request.as_slice()).unwrap(), asked);
+            }
         }
     }
 

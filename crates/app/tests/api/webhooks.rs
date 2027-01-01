@@ -74,13 +74,13 @@ components:
 
 /// What publishes contracts, on this machine.
 #[derive(Clone)]
-struct Site {
-    url: String,
+pub struct Site {
+    pub url: String,
     pages: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl Site {
-    async fn start() -> Self {
+    pub async fn start() -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let site = Self {
             url: format!("http://{}", listener.local_addr().unwrap()),
@@ -92,12 +92,12 @@ impl Site {
         site
     }
 
-    fn has(&self, path: &str, text: &str) {
+    pub fn has(&self, path: &str, text: &str) {
         let mut pages = self.pages.lock().unwrap();
         pages.insert(path.to_owned(), text.to_owned());
     }
 
-    fn at(&self, path: &str) -> Value {
+    pub fn at(&self, path: &str) -> Value {
         json!({ "url": format!("{}{path}", self.url) })
     }
 }

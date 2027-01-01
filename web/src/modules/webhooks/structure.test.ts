@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
-import type { WebhookField } from "../../api/types/WebhookField.ts";
-import type { WebhookModel } from "../../api/types/WebhookModel.ts";
-import type { WebhookShape } from "../../api/types/WebhookShape.ts";
+import type { ContractField } from "../../api/types/ContractField.ts";
+import type { ContractModel } from "../../api/types/ContractModel.ts";
+import type { ContractShape } from "../../api/types/ContractShape.ts";
 import { carried, markField, markModel, sameMarks, sectionsOf, sharedWith } from "./structure.ts";
 
-const shape = (more: Partial<WebhookShape> = {}): WebhookShape => ({
+const shape = (more: Partial<ContractShape> = {}): ContractShape => ({
   wraps: [],
   kinds: ["text"],
   format: null,
@@ -14,13 +14,13 @@ const shape = (more: Partial<WebhookShape> = {}): WebhookShape => ({
   ...more,
 });
 const of = (...models: string[]) => shape({ kinds: ["object"], models });
-const field = (key: string, its = shape(), required = false): WebhookField => ({
+const field = (key: string, its = shape(), required = false): ContractField => ({
   key,
   required,
   documentation: null,
   shape: its,
 });
-const model = (key: string, fields: WebhookField[], more: Partial<WebhookModel> = {}) => ({
+const model = (key: string, fields: ContractField[], more: Partial<ContractModel> = {}) => ({
   key,
   name: key,
   documentation: null,

@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::auth::{self, Calls, Oidc};
 use crate::conditions::{Asked, Condition};
 use crate::db::Content;
+use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
     BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
@@ -821,9 +822,14 @@ impl Registry {
                     structure.with(&own, &parts, &catalogue).map(Json)
                 }),
             )
-            .merge(auth::member_routes(self.permissions(), self.assignments()))
+            .merge(auth::member_routes(
+                self.permissions(),
+                self.assignments(),
+                oidc.clone(),
+            ))
             .merge(auth::provider_routes(oidc.clone()))
             .merge(auth::site_routes(oidc.clone()))
+            .merge(emails::company_routes(oidc.clone()))
             .merge(environments::routes(oidc.clone()))
             .merge(events::routes(
                 self.catalogue.clone(),

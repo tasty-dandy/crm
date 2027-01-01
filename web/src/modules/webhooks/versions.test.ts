@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
 import type { TransactionReview } from "../../api/types/TransactionReview.ts";
 import type { TransactionShown } from "../../api/types/TransactionShown.ts";
-import type { WebhookShape } from "../../api/types/WebhookShape.ts";
+import type { ContractShape } from "../../api/types/ContractShape.ts";
 import { linesOf, sameVersioning, statesOf, versioningInput, versioningOf } from "./versions.ts";
 
-const shape = (kind: "text" | "number"): WebhookShape => ({
+const shape = (kind: "text" | "number"): ContractShape => ({
   wraps: [],
   kinds: [kind],
   format: null,

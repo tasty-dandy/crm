@@ -6,6 +6,7 @@ use urban_json::ast::{Node, NodeKind, PathNode};
 use urban_json::jsonpath::{JsonPath, PathFunction, Segment, Selector};
 
 use crate::places::{self, Places};
+use crate::records::object_in;
 
 /// The functions of the engine that give another result each time.
 const CHANGING: [&str; 3] = ["now", "today", "uuid"];
@@ -25,6 +26,9 @@ pub struct Reads {
     /// The same as `paths`, each time that the script reads something: inside a list too.
     #[serde(default)]
     pub places: Places,
+    /// The types of the records that it reads in the CRM: see [`crate::Records`].
+    #[serde(default)]
+    pub records: Vec<String>,
 }
 
 /// Where the rows that a script gives come from. The engine gives an empty list for one
@@ -111,6 +115,11 @@ pub fn of(script: &Node) -> Reads {
         NodeKind::Call(call) => {
             let name = call.name.to_lowercase();
             reads.changes |= CHANGING.contains(&name.as_str());
+            if let Some(Ok(object)) = object_in(call)
+                && !reads.records.iter().any(|known| known == object)
+            {
+                reads.records.push(object.to_owned());
+            }
         }
         _ => {}
     });
@@ -152,7 +161,8 @@ mod tests {
     use super::*;
 
     fn read(script: &str) -> Reads {
-        of(crate::script::read(script).unwrap().ast())
+        let functions = &crate::records::KNOWN;
+        of(crate::script::read(script, functions).unwrap().ast())
     }
 
     #[test]
@@ -217,6 +227,13 @@ mod tests {
                 "{script}"
             );
         }
+    }
+
+    #[test]
+    fn the_records_that_a_script_reads_are_told() {
+        let script = r#"{ "t:": record("m_support:ticket", $.ticket),
+            "a": record("account", t:$.account), "b": RECORD("account", t:$.parent) }"#;
+        assert_eq!(read(script).records, ["m_support:ticket", "account"]);
     }
 
     #[test]

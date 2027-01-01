@@ -208,7 +208,7 @@ mod tests {
     use crate::{Ask, Failure, script};
 
     fn run(text: &str, data: &str) -> (Result<String, Failure>, Warnings) {
-        script::run(text, data, Ask::Rows)
+        script::run(text, data, Ask::Rows, &FUNCTIONS)
     }
 
     fn said(row: Option<usize>, message: &str) -> Written {

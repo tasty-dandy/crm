@@ -11,6 +11,7 @@ import { CustomerAdmins } from "./core/CustomerAdmins.tsx";
 import { ChangesPage } from "./core/Changes.tsx";
 import { browserCulture } from "./core/culture.ts";
 import { CHANGES_PAGE } from "./core/environments.ts";
+import { EmailLookPage, EmailPage, Emails } from "./core/Emails.tsx";
 import { EnvironmentPage, NewCopyPage } from "./core/EnvironmentPage.tsx";
 import { UpdatePage } from "./core/UpdatePage.tsx";
 import { EnvironmentsPage, RepositoryPage } from "./core/Environments.tsx";
@@ -18,6 +19,7 @@ import { BlockedQueue } from "./core/BlockedQueue.tsx";
 import { Blockages } from "./core/Blockages.tsx";
 import { Coming } from "./core/Coming.tsx";
 import { EventCatalogue } from "./core/EventCatalogue.tsx";
+import { FORGOTTEN_PAGE, ForgottenPassword } from "./core/ForgottenPassword.tsx";
 import { Home } from "./core/Home.tsx";
 import { Invitation } from "./core/Invitation.tsx";
 import { Journal, JournalEntry } from "./core/Journal.tsx";
@@ -77,6 +79,9 @@ const tenantPages = {
         { path: "connexion", element: <Providers /> },
         { path: "connexion/nouveau", element: <NewProvider /> },
         { path: "connexion/:id", element: <ProviderPage /> },
+        { path: "emails", element: <Emails /> },
+        { path: "emails/apparence", element: <EmailLookPage /> },
+        { path: "emails/:message/:language", element: <EmailPage /> },
         { path: "services-webhook", element: <Webhooks /> },
         { path: "services-webhook/nouveau", element: <NewWebhookService /> },
         { path: "services-webhook/:id", element: <WebhookServicePage /> },
@@ -101,6 +106,7 @@ const tenantPages = {
 const everywhere = [
   { path: "/connexion/:providerId", element: <ProviderReturn /> },
   { path: "/invitation", element: <Invitation /> },
+  { path: FORGOTTEN_PAGE, element: <ForgottenPassword /> },
   { path: "/relais", element: <Relay /> },
 ];
 /** Outside a tenant, in the language of the browser. */
@@ -126,6 +132,7 @@ const generalAddress = () => [
     { path: "/administration/comptes-clients", element: <Administration page="customers" /> },
     { path: "/administration/comptes-clients/:id", element: <Administration page="customer" /> },
     { path: "/administration/traduction", element: <Administration page="translation" /> },
+    { path: "/administration/e-mails", element: <Administration page="mailer" /> },
     { path: "/administration/serveurs", element: <Administration page="servers" /> },
     { path: "/administration/serveurs/nouveau", element: <Administration page="newServer" /> },
     { path: "/administration/serveurs/:id", element: <Administration page="server" /> },

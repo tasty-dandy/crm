@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
-import type { WebhookShape } from "../../api/types/WebhookShape.ts";
+import type { ContractShape } from "../../api/types/ContractShape.ts";
 import {
   changedIn,
   choicesOf,
@@ -54,7 +54,7 @@ test("what was saved is found again, and what changes is told", () => {
 });
 
 test("only a single value that is always there can be chosen", () => {
-  const of = (...models: string[]): WebhookShape => ({
+  const of = (...models: string[]): ContractShape => ({
     wraps: [],
     kinds: models.length ? ["object"] : ["text"],
     format: null,

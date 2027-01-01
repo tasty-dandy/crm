@@ -14,24 +14,18 @@
 //! - An **identifier** tells what a message is about, such as an order: a script of the
 //!   tenant works it out. See `identifiers` for its settings.
 //!
-//! A contract is not trusted: its size, its depth, what it repeats and where it leads
-//! are limited. See `document` for how it is read, `contract` for what it says, and
-//! `reading` for the files that it leads to.
+//! A contract is not trusted: see [`crm_openapi`] for how it is read.
 //!
 //! What uses a service tells it in [`Module::uses`], for a setting of the kind
 //! [`SERVICE`] whose key is its id: it is not deleted meanwhile. The same for a method, of
 //! the kind [`METHOD`]: it stays exposed.
 
 mod changing;
-mod compare;
-mod contract;
-mod document;
 mod gate;
 mod identifiers;
 mod keys;
 mod objects;
 mod proof;
-mod reading;
 mod reason;
 mod receiving;
 mod routes;
@@ -44,14 +38,13 @@ use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx};
 use uuid::Uuid;
 
-pub use compare::{Fate, fate, is_same};
-pub use contract::{Contract, Field, Kind, Method, Model, Shape, Wrap};
+pub use crm_openapi::compare::{Fate, fate, is_same};
+pub use crm_openapi::{Contract, Field, Kind, Method, Model, Shape, Wrap};
 pub use proof::Proof;
 pub use reason::{Reason, Refusal};
 pub use receiving::{MAX_BODY as MAX_MESSAGE, Rehearsal, Rehearsed};
 pub use store::{
-    Exposed, Marks, Methods, Successive, exposed, in_every_language, methods, methods_in,
-    successive, version_within,
+    Exposed, Marks, Methods, Successive, exposed, methods, methods_in, successive, version_within,
 };
 
 /// Kind of a service among the settings that others use.

@@ -2,11 +2,7 @@
 import type { Usage } from "./Usage";
 
 /**
- * Why this module refuses something, besides [`crm_kernel::Reason`] and
- * [`crm_kernel::services::ServiceFailure`].
+ * Why this module refuses something, besides [`crm_kernel::Reason`],
+ * [`crm_openapi::Reason`] and [`crm_kernel::services::ServiceFailure`].
  */
-export type WebhookReason = { "reason": "webhook_name_taken" } | { "reason": "contract_address" } | { "reason": "contract_not_public" } | { "reason": "contract_silent" } | { "reason": "contract_refused", status: number, } | { "reason": "contract_too_large", 
-/**
- * In bytes.
- */
-max: number, } | { "reason": "contract_unreadable", line: number | null, column: number | null, } | { "reason": "contract_too_complex" } | { "reason": "contract_version", found: string | null, } | { "reason": "contract_without_webhook" } | { "reason": "contract_part_missing", part: string, } | { "reason": "contract_too_scattered", max: number, } | { "reason": "unknown_contract" } | { "reason": "unknown_method", name: string, } | { "reason": "identifier_script", method: string, line: number | null, column: number | null, detail: string | null, } | { "reason": "identifier_changes", method: string, } | { "reason": "unknown_model" } | { "reason": "contract_not_read" } | { "reason": "contract_name_taken" } | { "reason": "contract_used", used_by: Array<Usage>, } | { "reason": "webhook_service_used", used_by: Array<Usage>, } | { "reason": "webhook_method_used", method: string, used_by: Array<Usage>, } | { "reason": "webhook_service_changed" } | { "reason": "webhook_versions_full", max: number, } | { "reason": "webhook_last_version" } | { "reason": "webhook_same_contract" } | { "reason": "sender_format", max: number, } | { "reason": "sender_taken" } | { "reason": "header_format" } | { "reason": "secret_too_short", min: number, };
+export type WebhookReason = { "reason": "webhook_name_taken" } | { "reason": "unknown_contract" } | { "reason": "unknown_method", name: string, } | { "reason": "identifier_script", method: string, line: number | null, column: number | null, detail: string | null, } | { "reason": "identifier_changes", method: string, } | { "reason": "unknown_model" } | { "reason": "contract_not_read" } | { "reason": "contract_name_taken" } | { "reason": "contract_used", used_by: Array<Usage>, } | { "reason": "webhook_service_used", used_by: Array<Usage>, } | { "reason": "webhook_method_used", method: string, used_by: Array<Usage>, } | { "reason": "webhook_service_changed" } | { "reason": "webhook_versions_full", max: number, } | { "reason": "webhook_last_version" } | { "reason": "webhook_same_contract" } | { "reason": "sender_format", max: number, } | { "reason": "sender_taken" } | { "reason": "header_format" } | { "reason": "secret_too_short", min: number, };

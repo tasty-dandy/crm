@@ -281,6 +281,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/schemas.lists.json",
             "settings/schemas.norms.json",
             "settings/schemas.schemas.json",
+            "settings/services.categories.json",
             "settings/webhooks.contracts.json",
             "settings/webhooks.former_keys.json",
             "settings/webhooks.services.json",

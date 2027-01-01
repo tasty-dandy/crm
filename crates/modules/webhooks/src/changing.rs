@@ -13,14 +13,15 @@ use crm_kernel::culture::Names;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Error, Permission, Result, SettingsLock, TenantTx, events, uses};
+use crm_openapi::compare::{self, Comparison};
+use crm_openapi::reading;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::compare::{self, Comparison};
 use crate::routes::{self, ServiceView, Uses};
 use crate::store::{self, Marks, Service, Source, WantedVersion};
-use crate::{Contract, Reason, identifiers, reading};
+use crate::{Contract, Reason, identifiers};
 
 /// What is changed here. The screens have something to do for each one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -120,7 +121,7 @@ pub async fn told(
     drop(tx);
     let mut contracts = Vec::with_capacity(files.len());
     for files in files {
-        contracts.push(reading::again(files).await?.1);
+        contracts.push(reading::again::<Contract>(files).await?.1);
     }
     let comparison = match &contracts[..] {
         [before, after] => Some(compared(before.clone(), after.clone()).await?),
@@ -204,7 +205,7 @@ async fn both(db: &Db, ctx: &Context, caller: &Caller, id: Uuid, source: &Source
         tenant,
         service,
         before: reading::again(now).await?.1,
-        after: reading::again(files).await?.1,
+        after: reading::again::<Contract>(files).await?.1,
     })
 }
 
@@ -361,7 +362,7 @@ pub async fn copy_method(
     if !former.exposed.contains(&from) {
         return unknown(&from, "from");
     }
-    let (_, contract) = reading::again(files).await?;
+    let (_, contract) = reading::again::<Contract>(files).await?;
     if !contract.methods.iter().any(|method| method.name == to) {
         return unknown(&to, "to");
     }
@@ -397,7 +398,7 @@ pub async fn copy_method(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contract::{Field, Model, Shape};
+    use crate::{Field, Model, Shape};
 
     #[test]
     fn the_marks_that_are_left_go_with_a_new_version() {

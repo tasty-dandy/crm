@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import type { Assigned } from "../api/types/Assigned.ts";
+import type { InvitationRenewal } from "../api/types/InvitationRenewal.ts";
 import type { InvitationInput } from "../api/types/InvitationInput.ts";
+import type { Language } from "../api/types/Language.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { MemberUpdate } from "../api/types/MemberUpdate.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
@@ -12,6 +14,7 @@ import type { Team } from "../api/types/Team.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
+import { languageName } from "../i18n/words.ts";
 import {
   Button,
   Dialog,
@@ -27,6 +30,7 @@ import {
 import { list } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar } from "../ui/tiles.tsx";
+import { languagesOf } from "./languages.ts";
 import { InvitationLink, PendingInvitation } from "./invitations.tsx";
 import { Modules } from "./module.ts";
 import {
@@ -37,7 +41,17 @@ import {
   useRoles,
   useTeams,
 } from "./queries.ts";
+import { usePlace } from "./site.ts";
 import { profileName, roleName, useTenant } from "./tenant.ts";
+
+/** Whether invitations leave by e-mail. Those to a copy never do. */
+function useSends(): boolean {
+  const { production } = useTenant();
+  return usePlace().site.sends_emails && !production;
+}
+
+/** A link that was just made. It has no token when it left by e-mail. */
+type Created = NewInvitation & { email: string };
 
 /** Those who work in the tenant, and what they may do. */
 export function Members() {
@@ -95,8 +109,11 @@ function People({
   const [changing, setChanging] = useState<Member | null>(null);
   const [leaving, setLeaving] = useState<Member | null>(null);
   // Never asked again to the server, which does not know its link.
-  const [created, setCreated] = useState<(NewInvitation & { email: string }) | null>(null);
-  const useful = created && invitations.some(({ id }) => id === created.id);
+  const [created, setCreated] = useState<Created | null>(null);
+  const link =
+    created?.token && invitations.some(({ id }) => id === created.id)
+      ? { email: created.email, token: created.token }
+      : null;
   const active = members.filter((member) => member.active);
   const removed = members.filter((member) => !member.active);
   const profileNamed = (id: string) => {
@@ -129,11 +146,12 @@ function People({
             key={invitation.id}
             invitation={invitation}
             profile={profileNamed(invitation.profile_id)}
+            onRenewed={setCreated}
           />
         ))}
       </ul>
-      {useful ? (
-        <InvitationLink key={created.id} {...created} onClose={() => setCreated(null)} />
+      {link ? (
+        <InvitationLink key={link.token} {...link} onClose={() => setCreated(null)} />
       ) : asked ? (
         <Invite
           profiles={profiles}
@@ -209,16 +227,40 @@ function Identity({
 function Invited({
   invitation,
   profile,
+  onRenewed,
 }: {
   invitation: Pending;
   profile: string | undefined;
+  onRenewed: (created: Created) => void;
 }) {
   const { api } = useTenant();
+  const refresh = useRefresh();
   const cancel = useAction({
     mutationFn: () => api<void>("DELETE", `/users/invitations/${invitation.id}`),
-    onSettled: useRefresh(),
+    onSettled: refresh,
   });
-  return <PendingInvitation invitation={invitation} profile={profile} cancel={cancel} />;
+  const renew = useAction({
+    mutationFn: async (byEmail: boolean) => {
+      const body: InvitationRenewal = { by_email: byEmail };
+      const made = await api<NewInvitation>(
+        "POST",
+        `/users/invitations/${invitation.id}/renew`,
+        body,
+      );
+      return { ...made, email: invitation.email };
+    },
+    onSettled: refresh,
+    onDone: onRenewed,
+  });
+  return (
+    <PendingInvitation
+      invitation={invitation}
+      profile={profile}
+      cancel={cancel}
+      renew={renew}
+      sends={useSends()}
+    />
+  );
 }
 
 function Removed({ member }: { member: Member }) {
@@ -286,12 +328,15 @@ function Invite({
 }: {
   profiles: MemberProfile[];
   roles: Role[];
-  onCreated: (invitation: NewInvitation & { email: string }) => void;
+  onCreated: (invitation: Created) => void;
   onCancel: () => void;
 }) {
   const texts = t.members;
-  const { api } = useTenant();
+  const { api, tenant } = useTenant();
   const refresh = useRefresh();
+  const sends = useSends();
+  const languages = languagesOf(tenant);
+  const [language, setLanguage] = useState<Language>(languages[0]);
   const [email, setEmail] = useState("");
   const [profile, setProfile] = useState(
     profiles.find(({ builtin }) => builtin === "default")?.id ?? "",
@@ -314,12 +359,12 @@ function Invite({
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!invite.isPending) invite.mutate({ email, profile_id: profile });
+          if (!invite.isPending) invite.mutate({ email, profile_id: profile, language });
         }}
       >
         <TextInput
           label={t.core.email}
-          help={texts.emailHelp}
+          help={sends ? texts.sentHelp : texts.emailHelp}
           type="email"
           autoComplete="off"
           required
@@ -333,10 +378,18 @@ function Invite({
           value={profile}
           onChange={setProfile}
         />
+        {sends && languages.length > 1 && (
+          <Select
+            label={texts.emailLanguage}
+            value={language}
+            onChange={(chosen) => setLanguage(chosen as Language)}
+            options={languages.map((one) => ({ value: one, label: languageName(one) }))}
+          />
+        )}
         {!problem && <ErrorNote error={invite.error} />}
         <div className="row">
           <Button type="submit" primary busy={invite.isPending}>
-            {texts.createLink}
+            {sends ? texts.send : texts.createLink}
           </Button>
           <Button onClick={onCancel}>{t.common.cancel}</Button>
         </div>

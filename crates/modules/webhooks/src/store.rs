@@ -1,16 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use crm_kernel::culture::{Labels, Language};
+use crm_kernel::culture::Labels;
 use crm_kernel::events::{self, EventType};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Error, Result, SettingsState, TenantTx};
+use crm_openapi::reading::{self, File};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::identifiers::Identifiers;
-use crate::reading::File;
 use crate::versions::Policy;
 use crate::{
     CONTRACT, Contract, METHOD, Proof, Reason, SERVICE, SERVICES, VERSIONS, keys, objects,
@@ -743,7 +743,7 @@ pub async fn exposed(tx: &mut TenantTx) -> Result<Vec<Exposed>> {
             row;
         let (Json(mut personal), Json(mut identifiers), Json(files)) =
             (personal, identifiers, files);
-        let (_, contract) = crate::reading::again(files).await?;
+        let (_, contract): (_, Contract) = reading::again(files).await?;
         let contract = contract.only(&exposed);
         personal.retain(|key, _| contract.models.iter().any(|model| model.key == *key));
         identifiers.retain(|method, _| exposed.contains(method));
@@ -810,8 +810,8 @@ pub struct Successive {
 impl Successive {
     /// The contract of the version before, and its own.
     pub async fn read(self) -> Result<(Contract, Contract)> {
-        let (_, before) = crate::reading::again(self.before).await?;
-        let (_, after) = crate::reading::again(self.after).await?;
+        let (_, before) = reading::again::<Contract>(self.before).await?;
+        let (_, after) = reading::again::<Contract>(self.after).await?;
         Ok((before, after))
     }
 }
@@ -840,20 +840,6 @@ pub async fn successive(tx: &mut TenantTx) -> Result<Vec<Successive>> {
     Ok(pairs.collect())
 }
 
-/// The names of something that someone typed: the same in every language.
-pub fn in_every_language(name: &str) -> Labels {
-    let names = LANGUAGES.map(|one| (one, name.to_owned()));
-    names.into_iter().collect()
-}
-
-const LANGUAGES: [Language; 5] = [
-    Language::Fr,
-    Language::En,
-    Language::Es,
-    Language::De,
-    Language::It,
-];
-
 /// The services that have this contract.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     let Some(id) = (setting.kind == CONTRACT)
@@ -874,7 +860,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     let usage = |(id, name): (Uuid, String)| Usage {
         object: SERVICE,
         id,
-        labels: in_every_language(&name),
+        labels: Labels::in_every_language(&name),
     };
     Ok(found.into_iter().map(usage).collect())
 }

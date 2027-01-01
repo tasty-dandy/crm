@@ -1,15 +1,15 @@
 import { expect, test } from "vitest";
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
-import type { WebhookField } from "../../api/types/WebhookField.ts";
+import type { ContractField } from "../../api/types/ContractField.ts";
 import { proposalsFor, type Readable, readableOf } from "./proposals.ts";
 
-const field = (key: string, more: Partial<WebhookField["shape"]> = {}): WebhookField => ({
+const field = (key: string, more: Partial<ContractField["shape"]> = {}): ContractField => ({
   key,
   required: false,
   documentation: null,
   shape: { wraps: [], kinds: ["text"], format: null, nullable: false, models: [], ...more },
 });
-const model = (key: string, fields: WebhookField[]) => ({
+const model = (key: string, fields: ContractField[]) => ({
   key,
   name: key,
   documentation: null,

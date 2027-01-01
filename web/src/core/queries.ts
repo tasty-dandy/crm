@@ -19,6 +19,7 @@ import type { Team } from "../api/types/Team.ts";
 import type { SetupState } from "../api/types/SetupState.ts";
 import type { SignInPage } from "../api/types/SignInPage.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
+import { lookAgain } from "./invitations.tsx";
 import { useTenant } from "./tenant.ts";
 
 export const profileQuery = queryOptions({
@@ -143,6 +144,7 @@ export function useInvitations() {
   return useQuery({
     queryKey: [tenant.id, "invitations"],
     queryFn: () => api<PendingInvitation[]>("GET", "/users/invitations"),
+    refetchInterval: ({ state: { data } }) => lookAgain(data),
   });
 }
 
