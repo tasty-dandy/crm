@@ -345,31 +345,9 @@ fn section(key: &'static str, names: Names, columns: Vec<Column>, lines: Vec<Lin
     }
 }
 
-async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element) -> Result<Detail> {
-    let tables = Tables::read(tx, known, element.archived_at.is_some()).await?;
-    let table = tables.of(element.id).ok_or(Error::NotFound)?;
-    let is_object = table.kind == TableKind::Object;
-    let object = tables.objects.iter().find(|one| one.id == element.id);
-    let plurals = object.map_or_else(|| table.names.into(), |object| object.plurals.clone());
-
-    let schema = match table.target {
-        Some(target) => store::for_target(tx, target).await?,
-        None => None,
-    };
-    let schema = schema.map(|definition| definition.schema.id);
-    let all = store::all_fields(tx).await?;
-    let personal = Personal::read(tx).await?;
-    let mut added = Added::default();
-    if let Some(schema) = schema {
-        added.read(&all, &personal, schema, "", false);
-    }
-    let mut fields: Vec<Line> = table
-        .fields
-        .iter()
-        .map(|f| native(&tables, &personal, table, f))
-        .collect();
-    fields.extend(added.active);
-
+/// What a table leads to: with what the program arranged, then with the fields that the tenant
+/// added to it.
+fn links_of(tables: &Tables, table: &TableView, all: &[Field], schema: Option<Uuid>) -> Vec<Line> {
     let mut links = Vec::new();
     for link in &tables.structure.links {
         let (from, to) = (tables.with_key(link.from), tables.with_key(link.to));
@@ -415,7 +393,35 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
             links.push(tables.link(field.labels.clone(), to, link));
         }
     }
+    links
+}
 
+async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element) -> Result<Detail> {
+    let tables = Tables::read(tx, known, element.archived_at.is_some()).await?;
+    let table = tables.of(element.id).ok_or(Error::NotFound)?;
+    let is_object = table.kind == TableKind::Object;
+    let object = tables.objects.iter().find(|one| one.id == element.id);
+    let plurals = object.map_or_else(|| table.names.into(), |object| object.plurals.clone());
+
+    let schema = match table.target {
+        Some(target) => store::for_target(tx, target).await?,
+        None => None,
+    };
+    let schema = schema.map(|definition| definition.schema.id);
+    let all = store::all_fields(tx).await?;
+    let personal = Personal::read(tx).await?;
+    let mut added = Added::default();
+    if let Some(schema) = schema {
+        added.read(&all, &personal, schema, "", false);
+    }
+    let mut fields: Vec<Line> = table
+        .fields
+        .iter()
+        .map(|f| native(&tables, &personal, table, f))
+        .collect();
+    fields.extend(added.active);
+
+    let links = links_of(&tables, table, &all, schema);
     let mut columns = vec![
         Column::new(
             "standard",
@@ -681,14 +687,16 @@ async fn of_list(tx: &mut TenantTx, element: &Element) -> Result<Detail> {
         .bind(element.id)
         .fetch_one(tx.conn())
         .await?;
-    let found: Vec<(
-        Uuid,
-        String,
-        sqlx::types::Json<Labels>,
-        Option<String>,
-        bool,
-    )> = sqlx::query_as(
-        "SELECT v.id, v.key, v.labels, p.key, v.archived_at IS NOT NULL
+    #[derive(sqlx::FromRow)]
+    struct Found {
+        key: String,
+        #[sqlx(json)]
+        labels: Labels,
+        parent: Option<String>,
+        archived: bool,
+    }
+    let found: Vec<Found> = sqlx::query_as(
+        "SELECT v.key, v.labels, p.key AS parent, v.archived_at IS NOT NULL AS archived
              FROM schemas.list_values v LEFT JOIN schemas.list_values p ON p.id = v.parent_id
              WHERE v.list = $1 ORDER BY v.position, v.id",
     )
@@ -696,14 +704,16 @@ async fn of_list(tx: &mut TenantTx, element: &Element) -> Result<Detail> {
     .fetch_all(tx.conn())
     .await?;
     let (mut active, mut archived) = (Vec::new(), Vec::new());
-    for (id, key, names, parent, is_archived) in found {
-        let values = json!({ "name": names, "key": key, "parent": parent, "names": names });
-        let lines = if is_archived {
+    for one in found {
+        let values = json!({
+            "name": one.labels, "key": one.key, "parent": one.parent, "names": one.labels,
+        });
+        let lines = if one.archived {
             &mut archived
         } else {
             &mut active
         };
-        lines.push(line(Some(id), values));
+        lines.push(line(None, values));
     }
     let columns = || {
         vec![
