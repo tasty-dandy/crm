@@ -1,35 +1,57 @@
 //! From a service to a request, and from an answer to what is kept of it.
+//!
+//! Nothing leaves that the contract does not expect: see [`crm_openapi::check::misfits`].
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use axum::http::{HeaderValue, Request, header};
-use crm_kernel::services::{self, Caller, Opened, Secret, ServiceFailure, Url};
-use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, check_code};
-use crm_schemas::Norm;
+use axum::http::{HeaderName, HeaderValue, Request, header};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use crm_kernel::events::{Fault, Wrong};
+use crm_kernel::services::{self, Caller, Opened, Secret, ServiceFailure, ServiceScript, Url};
+use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, check_code};
+use crm_openapi::{KeyPlace, ParameterPlace, Writing, check, document, sample};
+use crm_schemas::{Norm, Reason as Values};
+use percent_encoding::percent_decode_str;
 use serde_json::{Map, Value as Json};
 use uuid::Uuid;
 
-use crate::Reason;
-use crate::base::{self, Field};
+use crate::base::{self, Field, Kind};
 use crate::model::{
-    Body, Definition, Effect, Found, Input, InputType, KeyPlace, Method, Place, Received, Service,
-    ServiceTrial, Value, segments, site,
+    Definition, Effect, Found, Input, Leaving, Service, ServiceTrial, ServiceTry, Trouble,
 };
+use crate::native::RECORD;
+use crate::records::{self, Reading};
+use crate::way::{Opening, Parameter, Way};
+use crate::{Reason, scripts, store};
 
 /// Of what is given to a service, in characters.
 pub const MAX_INPUT: usize = 2000;
 /// Results that are kept, and the length of each value.
 const MAX_ROWS: usize = 20;
 const MAX_VALUE: usize = 1000;
-/// Values that are shown to who sets a service, and how deep they are looked for.
-const MAX_RECEIVED: usize = 60;
-const MAX_DEPTH: usize = 5;
 
 /// What a service is given, by the keys of its fields.
 pub type Inputs = Map<String, Json>;
 
-/// What an outside service takes: it always asks the same.
-pub fn fields(definition: &Definition) -> Vec<Field> {
+/// What goes wrong before or after a call, apart from the errors of whoever asks.
+type Tried<T> = std::result::Result<T, Trouble>;
+
+/// What an outside service takes: it always asks the same. One that works on a record is
+/// given it first, as the services of the CRM are.
+pub async fn fields(tx: &mut TenantTx, definition: &Definition) -> Result<Vec<Field>> {
+    let mut fields = Vec::new();
+    if let Some(object) = &definition.object {
+        let records = tx.records().await?;
+        let record = (records.iter()).find(|record| record.object.name == object);
+        let record = record.ok_or_else(|| Error::invalid(Reason::UnknownObject))?;
+        let record = Field {
+            object: Some(object.clone()),
+            ..Field::new(RECORD, record.object.names, Kind::Record)
+        };
+        fields.push(record.required());
+    }
     let field = |input: &Input| Field {
         required: input.required,
         norm: input.norm.clone(),
@@ -39,13 +61,14 @@ pub fn fields(definition: &Definition) -> Vec<Field> {
             input.input_type.into(),
         )
     };
-    definition.inputs.iter().map(field).collect()
+    fields.extend(definition.inputs.iter().map(field));
+    Ok(fields)
 }
 
-/// The values as they are sent, or why they are refused. `norms`: those that its texts
-/// respect.
-pub fn check_inputs(definition: &Definition, norms: &[Norm], inputs: &Inputs) -> Result<Inputs> {
-    let checked = base::check(&fields(definition), norms, inputs)?;
+/// The values as the scripts have them, or why they are refused. `norms`: those that its
+/// texts respect.
+pub fn check_inputs(fields: &[Field], norms: &[Norm], inputs: &Inputs) -> Result<Inputs> {
+    let checked = base::check(fields, norms, inputs)?;
     for (key, value) in &checked {
         if written(value).chars().count() > MAX_INPUT {
             let error = Error::invalid(Common::TooLong { max: MAX_INPUT });
@@ -55,6 +78,16 @@ pub fn check_inputs(definition: &Definition, norms: &[Norm], inputs: &Inputs) ->
     Ok(checked)
 }
 
+pub async fn prepared(
+    tx: &mut TenantTx,
+    definition: &Definition,
+    inputs: &Inputs,
+) -> Result<Inputs> {
+    let fields = fields(tx, definition).await?;
+    let norms = crm_schemas::norms(tx, &definition.norms()).await?;
+    check_inputs(&fields, &norms, inputs)
+}
+
 /// The same for whoever has no transaction open.
 async fn checked(
     db: &Db,
@@ -62,15 +95,8 @@ async fn checked(
     definition: &Definition,
     inputs: &Inputs,
 ) -> Result<Inputs> {
-    let keys = definition.norms();
-    let norms = match keys.is_empty() {
-        true => Vec::new(),
-        false => {
-            let mut tx = db.begin(ctx, Permission::Member).await?;
-            crm_schemas::norms(&mut tx, &keys).await?
-        }
-    };
-    check_inputs(definition, &norms, inputs)
+    let mut tx = db.begin(ctx, Permission::Member).await?;
+    prepared(&mut tx, definition, inputs).await
 }
 
 /// A value where only a text goes. Nothing is an empty one.
@@ -86,88 +112,142 @@ fn written(value: &Json) -> String {
 /// it does nothing twice.
 const SAME_CALL: &str = "Idempotency-Key";
 
+/// What the first scripts gave.
+#[derive(Debug, Default)]
+struct Given {
+    parameters: Map<String, Json>,
+    /// As it was written: numbers stay exact.
+    body: Option<String>,
+}
+
+fn unfit(field: &str, wrong: Wrong) -> Trouble {
+    let field = field.to_owned();
+    let faults = vec![Fault { field, wrong }];
+    ServiceFailure::ServiceUnfit { faults }.into()
+}
+
 /// Every value is written the way that its place asks for: none can change where the
 /// request goes, nor add anything to it.
-pub fn request(
-    definition: &Definition,
-    inputs: &Inputs,
-    key: Option<&Secret>,
-    same: Option<Uuid>,
-) -> Result<Request<Vec<u8>>> {
-    let mut url = definition.url()?;
-    let refused = |value: &Value, reason: Common| {
-        let error = Error::invalid(reason);
-        match value {
-            Value::Input(key) => error.on(format!("inputs.{key}")),
-            Value::Text(_) => error.on("definition.sent"),
-        }
+fn address(way: &Way, parameters: &Map<String, Json>) -> Tried<(Url, BTreeMap<String, String>)> {
+    let gone = || Trouble::from(ServiceFailure::ServiceNotPublic);
+    let mut url = Url::parse(&way.site).map_err(|_| gone())?;
+    let sent = |place: ParameterPlace| {
+        let all = way.parameters.iter().filter(move |one| one.place == place);
+        all.filter_map(|one: &Parameter| {
+            let value = parameters.get(&one.name)?;
+            (!value.is_null()).then_some((&one.name, value))
+        })
     };
-    let given = |value: &Value| match value {
-        Value::Input(key) => inputs.get(key).cloned().unwrap_or_else(|| {
-            // A site was always given an empty text for one that is missing.
-            let input = definition.input(key);
-            match input.is_none_or(|input| input.input_type == InputType::Text) {
-                true => "".into(),
-                false => Json::Null,
-            }
-        }),
-        Value::Text(text) => text.as_str().into(),
+    let several = |value: &Json| match value {
+        Json::Array(items) => items.iter().map(written).collect::<Vec<_>>(),
+        value => vec![written(value)],
     };
-    let value = |value: &Value| written(&given(value));
-    let sent = |place: Place| definition.sent.iter().filter(move |one| one.place == place);
 
-    let mut path = segments(&url);
-    for one in sent(Place::Path) {
-        let value = value(&one.value);
+    let parts = way.path.trim_start_matches('/').split('/');
+    let mut parts: Vec<String> = parts
+        .map(|part| percent_decode_str(part).decode_utf8_lossy().into_owned())
+        .collect();
+    for (name, value) in sent(ParameterPlace::Path) {
+        let value = several(value).join(",");
         if value.is_empty() {
-            return Err(refused(&one.value, Common::Required));
+            return Err(unfit(name, Wrong::Missing));
         }
-        let hole = format!("{{{}}}", one.name);
-        for part in path.iter_mut().filter(|part| part.contains(&hole)) {
+        let hole = format!("{{{name}}}");
+        for part in parts.iter_mut().filter(|part| part.contains(&hole)) {
             *part = part.replace(&hole, &value);
             // They would lead to another part of the site.
             if matches!(part.as_str(), "." | "..") {
-                return Err(refused(&one.value, Common::ForbiddenCharacter));
+                return Err(unfit(name, Wrong::Value));
             }
         }
     }
-    if let Ok(mut parts) = url.path_segments_mut() {
-        parts.clear().extend(&path);
+    (url.path_segments_mut().map_err(|()| gone())?)
+        .pop_if_empty()
+        .extend(&parts);
+    for (name, value) in sent(ParameterPlace::Query) {
+        for value in several(value) {
+            url.query_pairs_mut().append_pair(name, &value);
+        }
     }
-    for one in sent(Place::Query) {
-        url.query_pairs_mut()
-            .append_pair(&one.name, &value(&one.value));
+    let mut headers = BTreeMap::new();
+    for (name, value) in sent(ParameterPlace::Header) {
+        let value = several(value).join(",");
+        if HeaderValue::from_str(&value).is_err() {
+            return Err(unfit(name, Wrong::Value));
+        }
+        headers.insert(name.clone(), value);
     }
-    let access = definition.access.as_ref().zip(key);
-    if let Some((access, key)) = access
-        && access.place == KeyPlace::Query
-    {
-        url.query_pairs_mut()
-            .append_pair(&access.name, key.reveal());
-    }
+    Ok((url, headers))
+}
 
+/// What a request has in it, and how it is written.
+fn content(way: &Way, body: &str) -> Result<(String, Vec<u8>)> {
+    let Some(told) = way.body().filter(|body| body.writing == Writing::Form) else {
+        // Some contracts only say that it is JSON of some kind.
+        let media = way.body().map(|body| body.media.as_str());
+        let media = media.filter(|media| !media.contains('*'));
+        let media = media.unwrap_or("application/json").to_owned();
+        return Ok((media, body.as_bytes().to_vec()));
+    };
+    let pairs: Map<String, Json> = serde_json::from_str(body)?;
+    // What a form is written like is what the parameters of an address are.
+    let mut form = Url::parse("https://form/").map_err(|_| Error::Unavailable)?;
+    for (name, value) in &pairs {
+        let values = match value {
+            Json::Null => continue,
+            Json::Array(items) => items.iter().collect(),
+            value => vec![value],
+        };
+        for value in values {
+            form.query_pairs_mut().append_pair(name, &written(value));
+        }
+    }
+    let form = form.query().unwrap_or_default();
+    Ok((told.media.clone(), form.into()))
+}
+
+/// The whole of it, with the key. `same` tells that two calls are the same one.
+fn request(
+    way: &Way,
+    url: &Url,
+    headers: &BTreeMap<String, String>,
+    body: Option<&str>,
+    key: Option<&Secret>,
+    same: Option<Uuid>,
+) -> Result<Request<Vec<u8>>> {
+    let mut url = url.clone();
+    let access = way.key_place().zip(key);
+    if let Some((KeyPlace::Query { name }, key)) = access {
+        url.query_pairs_mut().append_pair(name, key.reveal());
+    }
     let mut request = Request::builder()
-        .method(definition.method.told())
+        .method(way.verb.as_str())
         .uri(url.as_str())
         .header(header::ACCEPT, "application/json")
         .header(header::USER_AGENT, "crm");
-    for one in sent(Place::Header) {
-        let value = HeaderValue::from_bytes(value(&one.value).as_bytes())
-            .map_err(|_| refused(&one.value, Common::ForbiddenCharacter))?;
-        request = request.header(&one.name, value);
+    for (name, value) in headers {
+        request = request.header(name, value);
     }
-    if let Some((access, key)) = access {
-        let written = match access.place {
-            KeyPlace::Bearer => Some((header::AUTHORIZATION.as_str(), "Bearer ")),
-            KeyPlace::Header => Some((access.name.as_str(), "")),
-            KeyPlace::Query => None,
-        };
-        if let Some((name, before)) = written {
-            let value = HeaderValue::from_bytes(format!("{before}{}", key.reveal()).as_bytes());
-            let mut value = value.map_err(|_| Error::invalid(Common::ForbiddenCharacter))?;
-            value.set_sensitive(true);
-            request = request.header(name, value);
-        }
+    let written = access.and_then(|(place, key)| {
+        let key = key.reveal();
+        Some(match place {
+            KeyPlace::Bearer => (header::AUTHORIZATION, format!("Bearer {key}")),
+            KeyPlace::Basic => {
+                let key = STANDARD.encode(key);
+                (header::AUTHORIZATION, format!("Basic {key}"))
+            }
+            KeyPlace::Header { name } => (
+                HeaderName::from_bytes(name.as_bytes()).ok()?,
+                key.to_owned(),
+            ),
+            KeyPlace::Query { .. } | KeyPlace::Unknown { .. } => return None,
+        })
+    });
+    if let Some((name, value)) = written {
+        let value = HeaderValue::from_bytes(value.as_bytes());
+        let mut value = value.map_err(|_| Error::invalid(Common::ForbiddenCharacter))?;
+        value.set_sensitive(true);
+        request = request.header(name, value);
     }
     if let Some(id) = same
         // Whoever described the service knows better what this site expects.
@@ -175,39 +255,15 @@ pub fn request(
     {
         request = request.header(SAME_CALL, id.to_string());
     }
-    let has_body = matches!(
-        definition.method,
-        Method::Post | Method::Put | Method::Patch
-    );
-    let pairs = sent(Place::Body).map(|one| (one.name.clone(), given(&one.value)));
-    let body = match definition.body {
-        _ if !has_body => Vec::new(),
-        Body::Json => {
-            request = request.header(header::CONTENT_TYPE, "application/json");
-            // Always in the same order.
-            serde_json::to_vec(&pairs.collect::<BTreeMap<_, _>>())?
+    let body = match body {
+        Some(body) => {
+            let (media, body) = content(way, body)?;
+            request = request.header(header::CONTENT_TYPE, media);
+            body
         }
-        Body::Form => {
-            let form = "application/x-www-form-urlencoded";
-            request = request.header(header::CONTENT_TYPE, form);
-            // What a form is written like is what the parameters of an address are.
-            let mut form_url = Url::parse("https://form/").map_err(|_| Error::Unavailable)?;
-            form_url
-                .query_pairs_mut()
-                .extend_pairs(pairs.map(|(name, value)| (name, self::written(&value))));
-            form_url.query().unwrap_or_default().into()
-        }
+        None => Vec::new(),
     };
-    request
-        .body(body)
-        .map_err(|_| Error::invalid(Reason::AddressUnreadable).on("definition.address"))
-}
-
-fn at<'a>(value: &'a Json, path: &[String]) -> Option<&'a Json> {
-    path.iter().try_fold(value, |value, name| match value {
-        Json::Array(items) => items.get(name.parse::<usize>().ok()?),
-        _ => value.get(name),
-    })
+    (request.body(body)).map_err(|error| Error::Internal(format!("no request: {error}")))
 }
 
 /// A text, whatever it was. `Err` for what has other values inside.
@@ -223,91 +279,34 @@ fn told(value: &Json) -> std::result::Result<Option<String>, ServiceFailure> {
     Ok(kept.then_some(text))
 }
 
-/// What is kept of an answer, or that it is not what the service says.
-fn read(definition: &Definition, answer: &Json) -> std::result::Result<Vec<Found>, ServiceFailure> {
+/// What the last script gave: an object for one result, a list for several.
+fn results(given: &str) -> std::result::Result<Vec<Found>, ServiceFailure> {
     let unreadable = ServiceFailure::ServiceUnreadable;
-    let rows = at(answer, &definition.rows).ok_or(unreadable.clone())?;
-    let rows = match rows {
-        Json::Array(rows) if definition.several => rows.iter().collect(),
-        Json::Null => Vec::new(),
-        _ if definition.several => return Err(unreadable),
+    let rows = match serde_json::from_str(given).map_err(|_| unreadable.clone())? {
+        Json::Array(rows) => rows,
         one => vec![one],
     };
     let mut found = Vec::new();
-    let (mut some, mut any) = (false, false);
     for row in rows.into_iter().take(MAX_ROWS) {
+        let row = match row {
+            Json::Null => continue,
+            Json::Object(row) => row,
+            _ => return Err(unreadable),
+        };
         let mut values = Found::new();
-        for output in &definition.outputs {
-            if let Some(value) = at(row, &output.path) {
-                some = true;
-                values.extend(told(value)?.map(|text| (output.key.clone(), text)));
-            }
+        for (name, value) in row {
+            values.extend(told(&value)?.map(|text| (name, text)));
         }
-        any = true;
         if !values.is_empty() {
             found.push(values);
         }
     }
-    // Nothing of what was said to be there is: this is something else.
-    if any && !some && !definition.outputs.is_empty() {
-        return Err(unreadable);
-    }
     Ok(found)
 }
 
-/// The longest list of objects of an answer, the closest to its top first.
-fn list_in(answer: &Json) -> Vec<String> {
-    let mut left = VecDeque::from([(Vec::new(), answer)]);
-    let mut best: Option<(usize, Vec<String>)> = None;
-    while let Some((path, value)) = left.pop_front() {
-        match value {
-            Json::Array(items) if items.iter().any(Json::is_object) => {
-                if best.as_ref().is_none_or(|(count, _)| items.len() > *count) {
-                    best = Some((items.len(), path));
-                }
-            }
-            Json::Object(fields) if path.len() < MAX_DEPTH => {
-                left.extend(fields.iter().map(|(name, value)| {
-                    let path = path.iter().cloned().chain([name.clone()]);
-                    (path.collect::<Vec<_>>(), value)
-                }));
-            }
-            _ => {}
-        }
-    }
-    best.map(|(_, path)| path).unwrap_or_default()
-}
-
-fn values_in(value: &Json, path: &mut Vec<String>, found: &mut Vec<Received>) {
-    if found.len() >= MAX_RECEIVED {
-        return;
-    }
-    let mut inside = |name: String, value: &Json| {
-        path.push(name);
-        values_in(value, path, found);
-        path.pop();
-    };
-    match value {
-        Json::Object(fields) => {
-            for (name, value) in fields {
-                inside(name.clone(), value);
-            }
-        }
-        Json::Array(items) => {
-            for (i, value) in items.iter().enumerate().take(2) {
-                inside(i.to_string(), value);
-            }
-        }
-        value => {
-            if let Ok(Some(sample)) = told(value)
-                && !path.is_empty()
-                && path.len() <= MAX_DEPTH
-            {
-                let path = path.clone();
-                found.push(Received { path, sample });
-            }
-        }
-    }
+/// Whether a script gave something, even without any value in it.
+fn has_rows(given: &str) -> bool {
+    !matches!(given.trim(), "null" | "[]" | "{}")
 }
 
 /// What a site gives back of the key goes nowhere.
@@ -323,65 +322,254 @@ fn without_key(answer: &mut Json, key: &Secret) {
     }
 }
 
-/// What a service that changes something gives while it is not called.
-fn example(definition: &Definition) -> Vec<Found> {
-    let values = definition.outputs.iter();
-    let values = values.filter(|output| !output.example.is_empty());
-    let values: Found = values
-        .map(|output| (output.key.clone(), output.example.clone()))
-        .collect();
-    vec![values]
-}
-
-/// `key` is the one that this environment has, and `same` what tells that two calls are
-/// the same one. Without any transaction open.
-async fn ask(
-    caller: &Caller,
-    ctx: &Context,
-    definition: &Definition,
-    inputs: &Inputs,
-    key: Option<&Secret>,
-    same: Option<Uuid>,
-) -> Result<std::result::Result<Json, ServiceFailure>> {
-    if definition.access.is_some() && key.is_none() {
-        return Ok(Err(ServiceFailure::ServiceKeyMissing));
-    }
-    let request = request(definition, inputs, key, same)?;
-    let answer = match caller.call(ctx, request).await {
-        Ok(answer) => answer,
-        // It never had one.
-        Err(ServiceFailure::ServiceKeyRefused) if key.is_none() => {
-            return Ok(Err(ServiceFailure::ServiceRefuses { status: 403 }));
-        }
-        Err(failure) => return Ok(Err(failure)),
-    };
-    let body = answer.into_body();
-    if definition.outputs.is_empty() && definition.effect == Effect::Changes {
-        // Many say nothing once it is done.
-        let read = serde_json::from_slice(&body).unwrap_or_default();
-        return Ok(Ok(cleaned(read, key)));
-    }
-    Ok(match serde_json::from_slice(&body) {
-        Ok(read) => Ok(cleaned(read, key)),
-        Err(_) => Err(ServiceFailure::ServiceUnreadable),
-    })
-}
-
-fn cleaned(mut answer: Json, key: Option<&Secret>) -> Json {
-    if let Some(key) = key {
-        without_key(&mut answer, key);
-    }
-    answer
-}
-
 /// Whether it is only the example that is given: in a copy, unless someone there said
 /// to really call it.
 fn stays_here(definition: &Definition, opened: &Opened) -> bool {
     definition.effect == Effect::Changes && opened.copy && !opened.access.live
 }
 
-async fn opened(db: &Db, ctx: &Context, id: Uuid, definition: &Definition) -> Result<Opened> {
-    services::open(db, ctx, id, &site(&definition.url()?)).await
+/// A service at work, for someone. No transaction is open.
+struct Work<'a> {
+    db: &'a Db,
+    caller: &'a Caller,
+    ctx: &'a Context,
+    /// Key of its module.
+    module: &'a str,
+    definition: &'a Definition,
+    opening: &'a Opening,
+}
+
+/// How a site is really called.
+struct Real {
+    key: Option<Secret>,
+    same: Option<Uuid>,
+}
+
+impl Work<'_> {
+    /// What the first scripts have: the record, with what was given next to its fields.
+    async fn data(&self, inputs: &Inputs) -> Result<String> {
+        let mut data = Map::new();
+        if let Some(object) = &self.definition.object {
+            let id = inputs.get(RECORD).and_then(Json::as_str);
+            let id = id.and_then(|id| Uuid::parse_str(id).ok());
+            let mut tx = self.db.begin(self.ctx, Permission::Member).await?;
+            let records = tx.records().await?;
+            let record = (records.iter()).find(|record| record.object.name == object);
+            if let (Some(record), Some(id)) = (record, id) {
+                let found = records::read(&mut tx, self.ctx, record, id).await?;
+                data = found.unwrap_or_default();
+            }
+            if data.is_empty() {
+                let error = Error::invalid(Values::UnknownRecord);
+                return Err(error.on(format!("inputs.{RECORD}")));
+            }
+        }
+        let given = inputs.iter().filter(|(key, _)| *key != RECORD);
+        data.extend(given.map(|(key, value)| (key.clone(), value.clone())));
+        Ok(Json::Object(data).to_string())
+    }
+
+    async fn first(&self, script: ServiceScript, text: &str, data: &str) -> Result<Tried<String>> {
+        let records = Reading {
+            db: self.db,
+            ctx: self.ctx,
+            module: self.module,
+        };
+        let scripts = self.db.scripts();
+        let run = scripts.run_with(self.ctx.tenant_id(), text, data, &records);
+        match run.await {
+            Ok(given) => Ok(Ok(given)),
+            Err(failure) => match scripts::trouble(script, failure) {
+                Some(trouble) => Ok(Err(trouble)),
+                None => Err(Error::Unavailable),
+            },
+        }
+    }
+
+    /// What its scripts give, if the contract expects it.
+    async fn given(&self, inputs: &Inputs) -> Result<Tried<Given>> {
+        let data = self.data(inputs).await?;
+        let Definition {
+            parameters, body, ..
+        } = self.definition;
+        let mut asked = "{}".to_owned();
+        if !parameters.is_empty() {
+            asked = match (self.first(ServiceScript::Parameters, parameters, &data)).await? {
+                Ok(given) => given,
+                Err(trouble) => return Ok(Err(trouble)),
+            };
+        }
+        let mut sent = None;
+        if !body.is_empty() {
+            sent = match self.first(ServiceScript::Body, body, &data).await? {
+                Ok(given) => Some(given).filter(|given| given != "null"),
+                Err(trouble) => return Ok(Err(trouble)),
+            };
+        }
+        let failure = self.misfits(asked.clone(), sent.clone()).await?;
+        if let Some(failure) = failure {
+            return Ok(Err(failure.into()));
+        }
+        Ok(Ok(Given {
+            parameters: serde_json::from_str(&asked)?,
+            body: sent,
+        }))
+    }
+
+    async fn misfits(
+        &self,
+        parameters: String,
+        body: Option<String>,
+    ) -> Result<Option<ServiceFailure>> {
+        let sources = Arc::clone(&self.opening.sources);
+        let method = self.definition.method.clone();
+        // A big one takes a while, and everyone else would wait.
+        let compared = tokio::task::spawn_blocking(move || {
+            // Something that could not be looked at does not leave.
+            let unchecked = ServiceFailure::ServiceUnfit { faults: Vec::new() };
+            let Some(parameters) = document::message(&parameters) else {
+                return Some(unchecked);
+            };
+            let body = match body.as_deref().map(document::message) {
+                Some(None) => return Some(unchecked),
+                Some(body) => body,
+                None => None,
+            };
+            match check::misfits(&sources, &method, &parameters, body.as_ref()) {
+                Ok(Some(faults)) if faults.is_empty() => None,
+                Ok(Some(faults)) => Some(ServiceFailure::ServiceUnfit { faults }),
+                Ok(None) => Some(ServiceFailure::ServiceMethodGone { method }),
+                Err(check::Unchecked) => Some(unchecked),
+            }
+        });
+        let compared = compared.await;
+        compared.map_err(|error| Error::Internal(error.to_string()))
+    }
+
+    /// What is kept of an answer.
+    async fn kept(&self, answer: &Json) -> Tried<Vec<Found>> {
+        let keep = &self.definition.keep;
+        if keep.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (scripts, answer) = (self.db.scripts(), answer.to_string());
+        let run = scripts.run(self.ctx.tenant_id(), keep, &answer);
+        let given = run.await.map_err(|failure| {
+            // The site did its part already: nobody tries again.
+            let trouble = scripts::trouble(ServiceScript::Keep, failure);
+            trouble.unwrap_or_else(|| ServiceFailure::ServiceUnreadable.into())
+        })?;
+        let found = results(&given)?;
+        // Something is there, and nothing of it is what someone looks for. What changes
+        // something did it, whatever it says of it.
+        let is_empty = found.is_empty() && self.definition.effect == Effect::Reads;
+        match is_empty && has_rows(&given) && answer != "null" {
+            true => Err(ServiceFailure::ServiceUnreadable.into()),
+            false => Ok(found),
+        }
+    }
+
+    /// The answer that the contract announces.
+    async fn announced(&self) -> Result<Json> {
+        let sources = Arc::clone(&self.opening.sources);
+        let method = self.definition.method.clone();
+        let told = tokio::task::spawn_blocking(move || sample::answer(&sources, &method)).await;
+        // It is only an example: too much to read is none.
+        Ok(told
+            .map_err(|error| Error::Internal(error.to_string()))?
+            .unwrap_or_default())
+    }
+
+    /// What the site answered.
+    async fn ask(
+        &self,
+        url: &Url,
+        headers: &BTreeMap<String, String>,
+        body: Option<&str>,
+        Real { key, same }: &Real,
+    ) -> Result<std::result::Result<Json, ServiceFailure>> {
+        let way = &self.opening.way;
+        if way.needs_key() && key.is_none() {
+            return Ok(Err(ServiceFailure::ServiceKeyMissing));
+        }
+        let request = request(way, url, headers, body, key.as_ref(), *same)?;
+        let answer = match self.caller.call(self.ctx, request).await {
+            Ok(answer) => answer.into_body(),
+            // It never had one.
+            Err(ServiceFailure::ServiceKeyRefused) if key.is_none() => {
+                return Ok(Err(ServiceFailure::ServiceRefuses { status: 403 }));
+            }
+            Err(failure) => return Ok(Err(failure)),
+        };
+        // Many say nothing once it is done.
+        let silent = answer.iter().all(u8::is_ascii_whitespace);
+        let mut read = match serde_json::from_slice(&answer) {
+            Ok(read) => read,
+            Err(_) if silent || self.definition.keep.is_empty() => Json::Null,
+            Err(_) => return Ok(Err(ServiceFailure::ServiceUnreadable)),
+        };
+        if let Some(key) = key {
+            without_key(&mut read, key);
+        }
+        Ok(Ok(read))
+    }
+
+    /// All of it. `inputs` are checked: without any, only what is kept is looked at.
+    /// Without `real`, nothing leaves, and the answer is `known` or an example.
+    async fn run(
+        &self,
+        inputs: Option<&Inputs>,
+        known: Option<Json>,
+        real: Option<Real>,
+    ) -> Result<ServiceTrial> {
+        let mut trial = ServiceTrial::default();
+        let mut asked = None;
+        if let Some(inputs) = inputs {
+            let ready = match self.given(inputs).await? {
+                Ok(given) => address(&self.opening.way, &given.parameters)
+                    .map(|(url, headers)| (url, headers, given.body)),
+                Err(trouble) => Err(trouble),
+            };
+            match ready {
+                Ok((url, headers, body)) => {
+                    trial.request = Some(Leaving {
+                        verb: self.opening.way.verb.clone(),
+                        url: url.to_string(),
+                        headers: headers.clone(),
+                        body: body.as_deref().map(serde_json::from_str).transpose()?,
+                    });
+                    asked = Some((url, headers, body));
+                }
+                Err(trouble) => trial.trouble = Some(trouble),
+            }
+        }
+        let answer = match (real, asked) {
+            (Some(real), Some((url, headers, body))) => {
+                match self.ask(&url, &headers, body.as_deref(), &real).await? {
+                    Ok(answer) => answer,
+                    Err(failure) => {
+                        trial.trouble = Some(failure.into());
+                        return Ok(trial);
+                    }
+                }
+            }
+            // Nothing left.
+            (Some(_), None) => return Ok(trial),
+            (None, _) => {
+                trial.example = known.is_none();
+                match known {
+                    Some(known) => known,
+                    None => self.announced().await?,
+                }
+            }
+        };
+        match self.kept(&answer).await {
+            Ok(results) => trial.results = results,
+            Err(trouble) => trial.unread = Some(trouble),
+        }
+        trial.answer = Some(answer);
+        Ok(trial)
+    }
 }
 
 /// Calls a service that is saved, for a use that the person was found to have. In a
@@ -417,12 +605,20 @@ pub async fn call_checked(
     same: Option<Uuid>,
 ) -> Result<Answer> {
     let trial = sent(db, caller, ctx, service, inputs, same).await?;
-    match trial.failure {
-        Some(failure) => Err(failure.into()),
+    match trial.trouble.or(trial.unread) {
+        Some(trouble) => Err(trouble.failure.into()),
         None => Ok(Answer {
             found: trial.results,
             example: trial.example,
         }),
+    }
+}
+
+fn gone(definition: &Definition) -> ServiceTrial {
+    let method = definition.method.clone();
+    ServiceTrial {
+        trouble: Some(ServiceFailure::ServiceMethodGone { method }.into()),
+        ..ServiceTrial::default()
     }
 }
 
@@ -432,10 +628,28 @@ pub async fn tried(
     caller: &Caller,
     ctx: &Context,
     service: &Service,
-    inputs: &Inputs,
+    asked: ServiceTry,
 ) -> Result<ServiceTrial> {
-    let inputs = checked(db, ctx, &service.definition, inputs).await?;
-    sent(db, caller, ctx, service, &inputs, None).await
+    let definition = &service.definition.0;
+    let inputs = match &asked.inputs {
+        Some(inputs) => Some(checked(db, ctx, definition, inputs).await?),
+        None => None,
+    };
+    if let (true, Some(inputs)) = (asked.call, &inputs) {
+        return sent(db, caller, ctx, service, inputs, None).await;
+    }
+    let Some(opening) = store::opening(db, ctx, definition).await? else {
+        return Ok(gone(definition));
+    };
+    let work = Work {
+        db,
+        caller,
+        ctx,
+        module: &service.module,
+        definition,
+        opening: &opening,
+    };
+    work.run(inputs.as_ref(), asked.answer, None).await
 }
 
 /// `inputs` are checked.
@@ -448,97 +662,93 @@ async fn sent(
     same: Option<Uuid>,
 ) -> Result<ServiceTrial> {
     let definition = &service.definition.0;
-    check_code(db, ctx, &service.code(Default::default(), true)?).await?;
-    let opened = opened(db, ctx, service.id, definition).await?;
-    if stays_here(definition, &opened) {
-        return Ok(ServiceTrial {
-            example: true,
-            results: example(definition),
-            ..ServiceTrial::default()
-        });
-    }
-    let answer = ask(caller, ctx, definition, inputs, opened.key.as_ref(), same).await?;
-    let trial = trial(definition, answer);
+    let mut before = None;
+    let trial = match store::opening(db, ctx, definition).await? {
+        None => gone(definition),
+        Some(opening) => {
+            let code = service.code(Some(&opening.way), Default::default(), true)?;
+            check_code(db, ctx, &code).await?;
+            let opened = services::open(db, ctx, service.id, &opening.way.origin()).await?;
+            let stays = stays_here(definition, &opened);
+            before = opened.access.failure;
+            let real = Real {
+                key: opened.key,
+                same,
+            };
+            let work = Work {
+                db,
+                caller,
+                ctx,
+                module: &service.module,
+                definition,
+                opening: &opening,
+            };
+            work.run(Some(inputs), None, (!stays).then_some(real))
+                .await?
+        }
+    };
+    let failure = (trial.trouble.as_ref().or(trial.unread.as_ref())).map(|one| &one.failure);
     // Neither is its fault, and what is missing is told already.
     let told = matches!(
-        trial.failure,
+        failure,
         Some(ServiceFailure::ServiceKeyMissing | ServiceFailure::ServiceTooManyCalls)
     );
-    if !told && trial.failure != opened.access.failure {
-        services::note_call(db, ctx, service.id, trial.failure.as_ref()).await?;
+    if !told && failure != before.as_ref() {
+        services::note_call(db, ctx, service.id, failure).await?;
     }
     Ok(trial)
 }
 
-/// The same for one that nobody saved. `typed`: a key that nobody saved either.
+/// The same for one that nobody saved.
+pub struct Draft<'a> {
+    pub module: &'a str,
+    pub definition: &'a Definition,
+    pub saved: Option<Uuid>,
+    /// A key that nobody saved either.
+    pub typed: Option<Secret>,
+}
+
 pub async fn drafted(
     db: &Db,
     caller: &Caller,
     ctx: &Context,
-    definition: &Definition,
-    saved: Option<Uuid>,
-    typed: Option<Secret>,
-    inputs: &Inputs,
+    draft: Draft<'_>,
+    asked: ServiceTry,
 ) -> Result<ServiceTrial> {
-    let inputs = &checked(db, ctx, definition, inputs).await?;
-    let opened = opened(db, ctx, saved.unwrap_or_default(), definition).await?;
-    if stays_here(definition, &opened) {
-        return Ok(ServiceTrial {
-            example: true,
-            results: example(definition),
-            ..ServiceTrial::default()
-        });
-    }
-    let key = typed.or(opened.key);
-    let answer = ask(caller, ctx, definition, inputs, key.as_ref(), None).await?;
-    Ok(trial(definition, answer))
-}
-
-fn trial(
-    definition: &Definition,
-    answer: std::result::Result<Json, ServiceFailure>,
-) -> ServiceTrial {
-    let answer = match answer {
-        Ok(mut answer) => {
-            // What is offered is always in the same order, to be found again.
-            answer.sort_all_objects();
-            answer
+    let Draft {
+        module,
+        definition,
+        saved,
+        typed,
+    } = draft;
+    let inputs = match &asked.inputs {
+        Some(inputs) => Some(checked(db, ctx, definition, inputs).await?),
+        None => None,
+    };
+    let Some(opening) = store::opening(db, ctx, definition).await? else {
+        return Ok(gone(definition));
+    };
+    let mut real = None;
+    if asked.call {
+        opening.way.check(caller).await?;
+        let site = opening.way.origin();
+        let opened = services::open(db, ctx, saved.unwrap_or_default(), &site).await?;
+        if !stays_here(definition, &opened) {
+            real = Some(Real {
+                key: typed.or(opened.key),
+                same: None,
+            });
         }
-        Err(failure) => {
-            return ServiceTrial {
-                failure: Some(failure),
-                ..ServiceTrial::default()
-            };
-        }
-    };
-    let (failure, results) = match read(definition, &answer) {
-        Ok(results) => (None, results),
-        // Nobody said yet what it looks like.
-        Err(_) if definition.outputs.is_empty() => (None, Vec::new()),
-        Err(failure) => (Some(failure), Vec::new()),
-    };
-    let known = at(&answer, &definition.rows);
-    let suits = |value: &&Json| !definition.several || value.is_array();
-    let rows = match known.filter(suits) {
-        Some(_) => definition.rows.clone(),
-        None if definition.several => list_in(&answer),
-        None => Vec::new(),
-    };
-    let first = at(&answer, &rows).and_then(|value| match value {
-        Json::Array(items) if definition.several => items.first(),
-        value => Some(value),
-    });
-    let mut received = Vec::new();
-    if let Some(first) = first {
-        values_in(first, &mut Vec::new(), &mut received);
     }
-    ServiceTrial {
-        failure,
-        example: false,
-        results,
-        rows,
-        received,
-    }
+    let work = Work {
+        db,
+        caller,
+        ctx,
+        module,
+        definition,
+        opening: &opening,
+    };
+    work.run(inputs.as_ref(), asked.answer, real).await
 }
 
 #[cfg(test)]
@@ -547,246 +757,135 @@ mod tests {
 
     use super::*;
 
-    fn service(value: Json) -> Definition {
+    fn way(value: Json) -> Way {
         let mut whole = json!({
-            "effect": "reads", "several": true, "method": "GET", "body": "json",
-            "inputs": [{ "key": "q", "labels": { "en": "Text" } }],
-            "address": "https://api.example.com/search", "sent": [], "access": null,
-            "rows": [], "outputs": [],
+            "site": "https://api.example.com/v2", "verb": "POST", "path": "/messages",
+            "parameters": [], "body": null, "access": null,
         });
         for (key, value) in value.as_object().unwrap() {
             whole[key] = value.clone();
         }
-        serde_json::from_value(whole).unwrap()
+        let text = |key: &str| whole[key].as_str().unwrap().to_owned();
+        let parameters = whole["parameters"].as_array().unwrap().iter();
+        let parameters = parameters.map(|one| Parameter {
+            place: serde_json::from_value(one[0].clone()).unwrap(),
+            name: one[1].as_str().unwrap().to_owned(),
+            required: false,
+        });
+        Way {
+            site: text("site"),
+            verb: text("verb"),
+            path: text("path"),
+            parameters: parameters.collect(),
+            body: whole["body"].as_str().map(|media| crate::way::Body {
+                writing: match media.contains("form") {
+                    true => Writing::Form,
+                    false => Writing::Json,
+                },
+                media: media.to_owned(),
+                required: false,
+            }),
+            access: None,
+        }
     }
 
-    fn given(q: &str) -> Inputs {
-        Inputs::from_iter([("q".to_owned(), q.into())])
-    }
-
-    fn sent(place: &str, name: &str) -> Json {
-        json!([{ "place": place, "name": name, "value": { "input": "q" } }])
+    fn url(way: &Way, parameters: Json) -> Tried<String> {
+        let parameters = parameters.as_object().unwrap();
+        address(way, parameters).map(|(url, _)| url.to_string())
     }
 
     #[test]
     fn a_value_never_leaves_its_place() {
         let nasty = "a&key=x#y/../z?é %2F\"}";
-        let key = Secret::new("key", "k&1=2").unwrap();
-        let query = service(json!({
-            "sent": sent("query", "q"), "access": { "place": "query", "name": "key" },
-        }));
-        let uri = request(&query, &given(nasty), Some(&key), None).unwrap();
-        let url = Url::parse(&uri.uri().to_string()).unwrap();
-        let pairs: Vec<_> = url.query_pairs().into_owned().collect();
-        assert_eq!(
-            pairs,
-            [("q", nasty), ("key", "k&1=2")].map(|(a, b)| (a.to_owned(), b.to_owned()))
-        );
-        assert_eq!(url.path(), "/search");
+        let query = way(json!({ "parameters": [["query", "q"], ["query", "tags"]] }));
+        let sent = url(
+            &query,
+            json!({ "q": nasty, "tags": ["a", 2], "other": null }),
+        )
+        .unwrap();
+        let sent = Url::parse(&sent).unwrap();
+        let pairs: Vec<_> = sent.query_pairs().into_owned().collect();
+        let expected = [("q", nasty), ("tags", "a"), ("tags", "2")];
+        assert_eq!(pairs, expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
+        assert_eq!(sent.path(), "/v2/messages");
 
-        let path = service(json!({
-            "address": "https://api.example.com/cities/{q}/streets", "sent": sent("path", "q"),
-        }));
-        let url = request(&path, &given(nasty), None, None)
-            .unwrap()
-            .uri()
-            .to_string();
+        let path = way(json!({ "path": "/cities/{q}/streets", "parameters": [["path", "q"]] }));
         assert_eq!(
-            url,
-            "https://api.example.com/cities/a&key=x%23y%2F..%2Fz%3F%C3%A9%20%252F%22%7D/streets"
+            url(&path, json!({ "q": nasty })).unwrap(),
+            "https://api.example.com/v2/cities/a&key=x%23y%2F..%2Fz%3F%C3%A9%20%252F%22%7D/streets"
         );
         for nowhere in ["", ".", ".."] {
-            assert!(
-                request(&path, &given(nowhere), None, None).is_err(),
-                "{nowhere}"
-            );
+            assert!(url(&path, json!({ "q": nowhere })).is_err(), "{nowhere}");
         }
 
-        let header = service(json!({ "sent": sent("header", "X-Text") }));
-        assert!(request(&header, &given("a\r\nHost: other"), None, None).is_err());
-        assert_eq!(
-            request(&header, &given("a"), None, None).unwrap().headers()["x-text"],
-            "a"
-        );
+        let header = way(json!({ "parameters": [["header", "X-Text"]] }));
+        assert!(url(&header, json!({ "X-Text": "a\r\nHost: other" })).is_err());
 
-        let body = |body: &str| {
-            let service = service(json!({
-                "method": "POST", "effect": "changes", "body": body, "sent": sent("body", "text"),
-            }));
-            request(&service, &given(nasty), None, None)
-                .unwrap()
-                .into_body()
-        };
-        let read: Json = serde_json::from_slice(&body("json")).unwrap();
-        assert_eq!(read, json!({ "text": nasty }));
-        let form = String::from_utf8(body("form")).unwrap();
+        let form = way(json!({ "body": "application/x-www-form-urlencoded" }));
+        let body = json!({ "text": nasty, "none": null }).to_string();
+        let (media, form) = content(&form, &body).unwrap();
+        assert_eq!(media, "application/x-www-form-urlencoded");
+        let form = String::from_utf8(form).unwrap();
         let read = Url::parse(&format!("https://a.com/?{form}")).unwrap();
-        assert_eq!(read.query_pairs().count(), 1);
-        assert_eq!(read.query_pairs().next().unwrap().1, nasty);
-    }
-
-    #[test]
-    fn a_value_is_sent_as_its_type() {
-        let input = |key: &str, more: Json| {
-            let mut input = json!({ "key": key, "labels": { "en": key } });
-            input
-                .as_object_mut()
-                .unwrap()
-                .extend(more.as_object().unwrap().clone());
-            input
-        };
-        let sent = |place: &str| -> Json {
-            let sent = ["count", "urgent", "day", "text"];
-            let one = |key| json!({ "place": place, "name": key, "value": { "input": key } });
-            sent.map(one).into_iter().collect()
-        };
-        let inputs = json!([
-            input("count", json!({ "type": "number", "required": true })),
-            input("urgent", json!({ "type": "boolean" })),
-            input("day", json!({ "type": "date" })),
-            input("text", json!({})),
-        ]);
-        let of = |place: &str| {
-            service(json!({
-                "method": "POST", "effect": "changes", "inputs": inputs, "sent": sent(place),
-            }))
-        };
-        let given = |values: Json| values.as_object().unwrap().clone();
-        let body = |values: Json| -> Json {
-            let service = of("body");
-            let checked = check_inputs(&service, &[], &given(values)).unwrap();
-            serde_json::from_slice(request(&service, &checked, None, None).unwrap().body()).unwrap()
-        };
-        let all = json!({ "count": 2.5, "urgent": false, "day": "2026-03-01", "text": "a" });
-        assert_eq!(body(all.clone()), all);
-        // A form that only knows texts is understood.
-        assert_eq!(
-            body(json!({ "count": " 12 ", "urgent": "true", "day": "" })),
-            json!({ "count": 12, "urgent": true, "day": null, "text": "" })
-        );
-        let query = request(&of("query"), &given(all), None, None).unwrap();
-        assert_eq!(
-            query.uri().query(),
-            Some("count=2.5&urgent=false&day=2026-03-01&text=a")
-        );
-
-        for (values, field) in [
-            (json!({}), "inputs.count"),
-            (json!({ "count": "" }), "inputs.count"),
-            (json!({ "count": "a lot" }), "inputs.count"),
-            (json!({ "count": 1, "urgent": "maybe" }), "inputs.urgent"),
-            (json!({ "count": 1, "day": "2026-02-30" }), "inputs.day"),
-            (json!({ "count": 1, "text": 3 }), "inputs.text"),
-            (json!({ "count": 1, "other": "a" }), "inputs.other"),
-        ] {
-            let refused = check_inputs(&of("body"), &[], &given(values)).unwrap_err();
-            assert_eq!(refused.field(), Some(field));
-        }
+        let pairs: Vec<_> = read.query_pairs().into_owned().collect();
+        assert_eq!(pairs, [("text".to_owned(), nasty.to_owned())]);
     }
 
     #[test]
     fn a_key_goes_where_the_site_wants_it() {
         let key = Secret::new("key", "s3cret").unwrap();
-        for (access, header, value) in [
-            (
-                json!({ "place": "bearer" }),
-                "authorization",
-                "Bearer s3cret",
-            ),
-            (
-                json!({ "place": "header", "name": "X-Key" }),
-                "x-key",
-                "s3cret",
-            ),
+        let name = || "X-Key".to_owned();
+        for (place, header, value) in [
+            (KeyPlace::Bearer, "authorization", "Bearer s3cret"),
+            (KeyPlace::Basic, "authorization", "Basic czNjcmV0"),
+            (KeyPlace::Header { name: name() }, "x-key", "s3cret"),
         ] {
-            let request = request(
-                &service(json!({ "access": access })),
-                &given("a"),
-                Some(&key),
-                None,
-            );
-            let request = request.unwrap();
+            let mut way = way(json!({}));
+            way.access = Some(crm_openapi::Access {
+                place,
+                optional: false,
+            });
+            let url = Url::parse(&way.site).unwrap();
+            let request = request(&way, &url, &BTreeMap::new(), None, Some(&key), None).unwrap();
             assert_eq!(request.headers()[header], value);
             // Nobody reads it in what is told of the request.
-            assert!(!format!("{request:?}").contains("s3cret"));
+            assert!(!format!("{request:?}").contains(value));
         }
+        let mut answer = json!({ "echo": "key=s3cret", "s3cret": 1, "all": ["s3cret", 2] });
+        without_key(&mut answer, &key);
+        assert_eq!(answer, json!({ "echo": null, "all": [null, 2] }));
     }
 
     #[test]
     fn the_same_call_tells_it() {
         let id = Uuid::now_v7();
-        let of = |service: &Definition, same| {
-            let request = request(service, &given("a"), None, same).unwrap();
+        let of = |headers: BTreeMap<String, String>, same| {
+            let way = way(json!({}));
+            let url = Url::parse(&way.site).unwrap();
+            let request = request(&way, &url, &headers, None, None, same).unwrap();
             let told = request.headers().get_all(SAME_CALL).iter();
             told.map(|value| value.to_str().unwrap().to_owned())
                 .collect::<Vec<_>>()
         };
-        let plain = service(json!({}));
-        assert_eq!(of(&plain, Some(id)), [id.to_string()]);
-        assert_eq!(of(&plain, None), [] as [&str; 0]);
+        assert_eq!(of(BTreeMap::new(), Some(id)), [id.to_string()]);
+        assert_eq!(of(BTreeMap::new(), None), [] as [&str; 0]);
         // The service says what it is itself.
-        let own = service(json!({ "sent": sent("header", "idempotency-key") }));
-        assert_eq!(of(&own, Some(id)), ["a"]);
+        let own = BTreeMap::from([("idempotency-key".to_owned(), "a".to_owned())]);
+        assert_eq!(of(own, Some(id)), ["a"]);
     }
 
     #[test]
-    fn only_what_was_asked_for_is_kept() {
-        let output =
-            |key: &str, path: &[&str]| json!({ "key": key, "labels": { "en": key }, "path": path });
-        let service = service(json!({
-            "rows": ["features"],
-            "outputs": [output("street", &["properties", "name"]), output("lon", &["at", "0"])],
-        }));
-        let answer = json!({ "count": 2, "features": [
-            { "properties": { "name": " 12 quai " }, "at": [5.3, 43.2] },
-            { "properties": { "name": null }, "at": [] },
-        ] });
-        let found = read(&service, &answer).unwrap();
-        assert_eq!(found.len(), 1);
-        assert_eq!(
-            (&*found[0]["street"], &*found[0]["lon"]),
-            ("12 quai", "5.3")
-        );
-
-        for other in [
-            json!({}),
-            json!({ "features": {} }),
-            json!({ "features": [{ "other": 1 }] }),
-            json!({ "features": [{ "properties": { "name": { "a": 1 } } }] }),
-            json!([1]),
-        ] {
-            let failure = read(&service, &other).unwrap_err();
-            assert_eq!(failure, ServiceFailure::ServiceUnreadable, "{other}");
+    fn only_what_the_script_gives_is_kept() {
+        let one = results(r#"{ "street": " 12 quai ", "lon": 5.3, "none": null }"#).unwrap();
+        let values = [("street", "12 quai"), ("lon", "5.3")];
+        let values = values.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        assert_eq!(one, [Found::from(values)]);
+        for (given, count) in [("null", 0), ("[]", 0), (r#"[{ "a": 1 }, null, {}]"#, 1)] {
+            assert_eq!(results(given).unwrap().len(), count, "{given}");
         }
-        // Nothing found is no failure.
-        assert_eq!(read(&service, &json!({ "features": [] })).unwrap().len(), 0);
-    }
-
-    #[test]
-    fn what_came_is_offered() {
-        let answer = json!({ "query": "x", "tags": ["a"], "data": { "results": [
-            { "street": "12 quai", "geo": { "lat": 1.5 }, "none": null },
-        ] } });
-        let trial = trial(&service(json!({})), Ok(answer));
-        assert_eq!(trial.failure, None);
-        assert_eq!(trial.rows, ["data", "results"]);
-        let received: Vec<_> = trial
-            .received
-            .iter()
-            .map(|one| one.path.join("."))
-            .collect();
-        assert_eq!(received, ["geo.lat", "street"]);
-    }
-
-    #[test]
-    fn a_key_that_comes_back_is_lost() {
-        let key = Secret::new("key", "s3cret").unwrap();
-        let answer =
-            json!({ "a": "Bearer s3cret", "s3cret": 1, "b": [{ "c": "s3cret" }], "d": "x" });
-        let cleaned = cleaned(answer, Some(&key));
-        assert_eq!(
-            cleaned,
-            json!({ "a": null, "b": [{ "c": null }], "d": "x" })
-        );
+        for other in ["3", r#"["a"]"#, r#"{ "a": { "b": 1 } }"#] {
+            let failure = ServiceFailure::ServiceUnreadable;
+            assert_eq!(results(other).unwrap_err(), failure, "{other}");
+        }
     }
 }

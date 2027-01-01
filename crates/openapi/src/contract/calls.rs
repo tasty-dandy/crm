@@ -305,14 +305,13 @@ impl<'a> Reader<'a> {
         Ok(told)
     }
 
-    fn parameters(
+    /// Where each one is described. Those of the method take the place of those of its path.
+    pub(super) fn places_of(
         &mut self,
         item: &Place<'a>,
         place: &Place<'a>,
-        path: &str,
-    ) -> Result<Vec<Parameter>, Stop> {
-        // Those of the method take the place of those of its path.
-        let mut all: IndexMap<(ParameterPlace, String), Parameter> = IndexMap::new();
+    ) -> Result<IndexMap<(ParameterPlace, String), Place<'a>>, Stop> {
+        let mut all = IndexMap::new();
         let mut places = item.items("parameters");
         places.extend(place.items("parameters"));
         for place in places {
@@ -328,24 +327,31 @@ impl<'a> Reader<'a> {
                 "header" if !is_own_header(name) => ParameterPlace::Header,
                 _ => continue,
             };
-            let schema = place.at("schema");
-            let schema = match (schema, place.at("content")) {
-                (None, Some(content)) => json_of(&content).and_then(|media| media.at("schema")),
-                (schema, _) => schema,
-            };
+            self.spend(name.len())?;
+            all.insert((to, name.to_owned()), place);
+        }
+        Ok(all)
+    }
+
+    fn parameters(
+        &mut self,
+        item: &Place<'a>,
+        place: &Place<'a>,
+        path: &str,
+    ) -> Result<Vec<Parameter>, Stop> {
+        let mut all: IndexMap<(ParameterPlace, String), Parameter> = IndexMap::new();
+        for ((to, name), place) in self.places_of(item, place)? {
             let parameter = Parameter {
                 place: to,
-                name: self.told(Some(name))?.unwrap_or_default(),
-                // An address without one of its parts leads nowhere.
-                required: to == ParameterPlace::Path
-                    || node.get("required") == Some(&Node::Bool(true)),
-                documentation: self.told(node.text("description"))?,
-                shape: match schema {
+                name: self.told(Some(&name))?.unwrap_or_default(),
+                required: is_required(to, &place),
+                documentation: self.told(place.node.text("description"))?,
+                shape: match schema_of(&place) {
                     Some(schema) => self.shape(schema)?,
                     None => Shape::default(),
                 },
             };
-            all.insert((to, name.to_owned()), parameter);
+            all.insert((to, name), parameter);
         }
         // Some forget to describe a part of the address.
         for name in parts_of(path) {
@@ -363,7 +369,10 @@ impl<'a> Reader<'a> {
     }
 
     /// Its body, and the way to write it that the CRM uses.
-    fn media_of(&mut self, place: &Place<'a>) -> Result<Option<(Place<'a>, Writing)>, Stop> {
+    pub(super) fn media_of(
+        &mut self,
+        place: &Place<'a>,
+    ) -> Result<Option<(Place<'a>, Writing)>, Stop> {
         let Some(content) = place.at("content") else {
             return Ok(None);
         };
@@ -487,6 +496,39 @@ impl<'a> Reader<'a> {
             _ => None,
         })
     }
+}
+
+/// An address without one of its parts leads nowhere.
+pub(super) fn is_required(to: ParameterPlace, place: &Place<'_>) -> bool {
+    to == ParameterPlace::Path || place.node.get("required") == Some(&Node::Bool(true))
+}
+
+/// Of a parameter, that can also be described like a body.
+pub(super) fn schema_of<'a>(place: &Place<'a>) -> Option<Place<'a>> {
+    place.at("schema").or_else(|| {
+        let content = place.at("content")?;
+        json_of(&content)?.at("schema")
+    })
+}
+
+/// A method in its contract, after what is common to those of its path.
+pub(super) fn placed<'a>(
+    reader: &mut Reader<'a>,
+    sources: &'a [Source],
+    key: &str,
+) -> Result<Option<(Place<'a>, Place<'a>)>, Stop> {
+    let (Some(main), Some((verb, path))) = (sources.first(), key.split_once(' ')) else {
+        return Ok(None);
+    };
+    let paths = Place::top(&main.content).at("paths");
+    let Some(item) = paths.and_then(|paths| paths.at(path)) else {
+        return Ok(None);
+    };
+    let item = reader.follow(item)?;
+    let verb = verb.to_ascii_lowercase();
+    let known = VERBS.contains(&verb.as_str());
+    let place = item.at(&verb).filter(|_| known);
+    Ok(place.map(|place| (item, place)))
 }
 
 fn sites_of(node: &Node, main: &Source) -> Vec<String> {

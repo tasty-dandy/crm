@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use urban_json::ast::{Node, NodeKind, PathNode};
+use urban_json::ast::{Node, NodeKind, Operator, PathNode};
 use urban_json::jsonpath::{JsonPath, PathFunction, Segment, Selector};
 
 use crate::records::object_in;
@@ -25,6 +25,10 @@ pub struct Reads {
     /// The types of the records that it reads in the CRM: see [`crate::Records`].
     #[serde(default)]
     pub records: Vec<String>,
+    /// The names of what it gives, for an object or a list of objects. `None` when they
+    /// cannot be told.
+    #[serde(default)]
+    pub gives: Option<Vec<String>>,
 }
 
 /// Where the rows that a script gives come from. The engine gives an empty list for one
@@ -56,7 +60,7 @@ impl Rows {
             self.unknown = true;
             return;
         }
-        let (names, whole) = names(&path.path);
+        let (names, whole) = names_of(&path.path);
         self.unknown |= !whole && names.is_empty();
         if !self.from.contains(&names) {
             self.from.push(names);
@@ -93,12 +97,43 @@ fn is_there(data: &Value, names: &[String]) -> bool {
     }
 }
 
+/// Adds the names that a result has, whichever way it is made. `None`: something else can
+/// come out of it.
+fn gives(node: &Node, names: &mut Vec<String>) -> Option<()> {
+    match &node.kind {
+        NodeKind::Object(object) => {
+            for name in object.properties.keys() {
+                if !names.iter().any(|known| **known == **name) {
+                    names.push(name.to_string());
+                }
+            }
+            Some(())
+        }
+        NodeKind::Array(items) => items.iter().try_for_each(|item| gives(item, names)),
+        NodeKind::Constant(value) if value.is_null() => Some(()),
+        NodeKind::Switch(switch) => {
+            let mut results = switch.cases.values().chain(&switch.default);
+            results.try_for_each(|result| gives(result, names))
+        }
+        NodeKind::Binary {
+            operator: Operator::Coalesce,
+            left,
+            right,
+        } => gives(left, names).and_then(|()| gives(right, names)),
+        _ => None,
+    }
+}
+
 pub fn of(script: &Node) -> Reads {
-    let mut reads = Reads::default();
+    let mut names = Vec::new();
+    let mut reads = Reads {
+        gives: gives(script, &mut names).map(|()| names),
+        ..Reads::default()
+    };
     script.walk(&mut |node| match &node.kind {
         // What a variable has is read where it is declared, with all that is under it.
         NodeKind::Path(path) if path.variable.is_some() => {}
-        NodeKind::Path(path) => match names(&path.path) {
+        NodeKind::Path(path) => match names_of(&path.path) {
             (names, true) if !reads.paths.contains(&names) => reads.paths.push(names),
             (_, true) => {}
             (_, false) => reads.unknown = true,
@@ -129,7 +164,7 @@ pub fn of(script: &Node) -> Reads {
 
 /// The names that it goes through, and whether they are all of it: only the data say
 /// where the rest leads.
-fn names(path: &JsonPath) -> (Vec<String>, bool) {
+fn names_of(path: &JsonPath) -> (Vec<String>, bool) {
     let mut names = Vec::new();
     for Segment {
         selector,
@@ -227,6 +262,25 @@ mod tests {
         let script = r#"{ "t:": record("m_support:ticket", $.ticket),
             "a": record("account", t:$.account), "b": RECORD("account", t:$.parent) }"#;
         assert_eq!(read(script).records, ["m_support:ticket", "account"]);
+    }
+
+    #[test]
+    fn what_a_script_gives_is_named() {
+        for (script, names) in [
+            (
+                r#"{ "x:": $.a, "reference": $.id, "state": x: }"#,
+                "reference state",
+            ),
+            (r#"[ { "$source": $.lines, "a": $.b }, { "c": 1 } ]"#, "a c"),
+            (r#"when($.a) { "x": { "b": 1 }, "default": null }"#, "b"),
+            ("null", ""),
+        ] {
+            let gives = read(script).gives.map(|names| names.join(" "));
+            assert_eq!(gives.as_deref(), Some(names), "{script}");
+        }
+        for script in ["$", "$.lines", r#"[ { "a": 1 }, $.b ]"#, "\"a\""] {
+            assert_eq!(read(script).gives, None, "{script}");
+        }
     }
 
     #[test]

@@ -270,7 +270,7 @@ impl Offer {
             What::Native(native) => Ok(native.within(tx, given).await?.fields()),
             What::Sending => Ok(sending::within(tx, given).await?.fields()),
             What::Lasting(lasting) => Ok(lasting.within(tx, given).await?.fields()),
-            What::Outside(service) => Ok(call::fields(&service.definition)),
+            What::Outside(service) => call::fields(tx, &service.definition).await,
         }
     }
 
@@ -294,8 +294,7 @@ impl Offer {
                 Ready::Asking(within.asks(&values)?)
             }
             What::Outside(service) => {
-                let norms = crm_schemas::norms(tx, &service.definition.norms()).await?;
-                let values = call::check_inputs(&service.definition, &norms, values)?;
+                let values = call::prepared(tx, &service.definition, values).await?;
                 Ready::Outside(service.clone(), values)
             }
         }))

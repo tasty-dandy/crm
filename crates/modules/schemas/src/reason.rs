@@ -22,6 +22,8 @@ pub enum ModuleUse {
     Form(Labels),
     /// Filled in with one of its services.
     Fill(Labels),
+    /// Calls one of its contracts, or reads one of its records.
+    Service(Labels),
     Guard(Labels),
     /// On one of its objects.
     Workflow(Labels),

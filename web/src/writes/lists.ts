@@ -140,7 +140,7 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 112;
+export const WAITING_COUNT = 105;
 export const WAITING: Calls = {
   "core/Batch.tsx": ["POST BATCH"],
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
@@ -230,14 +230,6 @@ export const WAITING: Calls = {
   ],
   "modules/schemas/objects/Removal.tsx": ["DELETE address"],
   "modules/services/FillGroup.tsx": ["PUT fillAddress(target)", "DELETE fillAddress(target)"],
-  "modules/services/ServicePage.tsx": [
-    "PUT `${serviceAddress(service.id)}?${new URLSearchParams({ version })}`",
-    "POST SERVICES",
-    "DELETE serviceAddress(service!.id)",
-    "PUT `${serviceAddress(service!.id)}/live`",
-    "POST `${serviceAddress(service.id)}/try`",
-    "POST `${SERVICES}/try`",
-  ],
   "modules/transactions/TransactionPage.tsx": [
     "PUT `${TRANSACTIONS}/${module.key}/${transaction.id}`",
     "POST `${TRANSACTIONS}/${module.key}`",
@@ -271,7 +263,6 @@ export const WAITING: Calls = {
     'POST "/widgets/forms"',
     "DELETE formAddress(form!.id)",
   ],
-  "modules/widgets/forms/FormTry.tsx": ["POST address"],
   "modules/widgets/pages/PagesPage.tsx": [
     "PUT `/widgets/pages/${page.module}/${page.key}`",
     "POST `/widgets/pages/${module.key}`",
