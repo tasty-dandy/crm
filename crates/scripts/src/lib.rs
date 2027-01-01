@@ -8,12 +8,14 @@
 
 mod apart;
 mod blame;
+mod checks;
 mod reads;
 mod rows;
 mod runner;
 mod script;
 
 pub use apart::run_apart;
+pub use checks::{MAX_WARNINGS, Warnings, Written};
 pub use reads::{Reads, Rows};
 pub use runner::Runner;
 
@@ -88,6 +90,9 @@ pub enum Failure {
     /// The data are not what the script expects, or not JSON.
     #[error("the data do not suit the script: {detail}")]
     Data { detail: String },
+    /// A check of the script itself: see [`Written`].
+    #[error("a check of the script stopped it")]
+    Refused(Written),
     #[error("too big: {0:?}")]
     TooBig(Big),
     #[error("the script computed for too long")]
@@ -110,7 +115,7 @@ impl Failure {
             | Self::TooBig(Big::Script | Big::Result)
             | Self::TooLong
             | Self::TooMuchMemory => Origin::Script,
-            Self::Data { .. } | Self::TooBig(Big::Data) => Origin::Data,
+            Self::Data { .. } | Self::Refused(_) | Self::TooBig(Big::Data) => Origin::Data,
             Self::Busy | Self::Stopped => Origin::Crm,
         }
     }

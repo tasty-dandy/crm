@@ -25,7 +25,7 @@ import { number } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
 import { BLOCKAGES, useBlockageSummary } from "./blockages.ts";
 import { whenOf } from "./outcomes.ts";
-import { IncomingProblem } from "./IncomingProblem.tsx";
+import { IncomingProblem, IncomingWarnings } from "./IncomingProblem.tsx";
 import { eventName, lookOf, nameOr, told } from "./events.ts";
 import { Modules, useTellingModules } from "./module.ts";
 import { useTenant } from "./tenant.ts";
@@ -44,6 +44,7 @@ const INCOMING_FILTERS = {
   contrat: "contract",
   version: "version",
   methode: "method",
+  avertissement: "warned",
 } as const;
 
 export function useEventCatalogue() {
@@ -243,6 +244,7 @@ function Events() {
               t.journal.anyMethod,
               known(sources.map(({ method }) => method)),
             )}
+            {select("avertissement", t.journal.warned, t.journal.anyWarned, [["true", t.journal.onlyWarned]])}
           </>
         )}
       </search>
@@ -316,6 +318,12 @@ function MessageTags({ event: { incoming: told, waits_for: blocking } }: { event
         told.processing && !told.identifying && <span className="chip inactive">{t.journal.processing}</span>
       )}
       {told.processed && <span className="chip customer">{t.journal.processed}</span>}
+      {told.warned && !told.processing && (
+        <>
+          {" "}
+          <span className="chip prospect">{t.journal.warned}</span>
+        </>
+      )}
     </>
   );
 }
@@ -504,7 +512,7 @@ function Message({
 }: {
   told: IncomingTold;
   content: JsonValue;
-  event: JournalEvent;
+  event: JournalDetail;
 }) {
   const { path } = useTenant();
   const { error } = told;
@@ -516,6 +524,14 @@ function Message({
   const full = field("_external_id_full");
   return (
     <>
+      {event.warnings && (
+        <section>
+          <h3>{t.journal.warnings}</h3>
+          <ul>
+            <IncomingWarnings warnings={event.warnings} />
+          </ul>
+        </section>
+      )}
       {error && (
         <section>
           <h3>{t.journal.why}</h3>

@@ -10,6 +10,7 @@ mod batches;
 mod blockages;
 mod business_events;
 mod buttons;
+mod checks;
 mod common;
 mod connections;
 mod contact_page;

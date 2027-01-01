@@ -2,6 +2,7 @@
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
 import type { WebhookShape } from "../../api/types/WebhookShape.ts";
 import type { Proposal, Proposals } from "../../ui/code/index.tsx";
+import { t } from "../../i18n/index.ts";
 import { typeOf } from "../webhooks/structure.ts";
 import { pathPart } from "./steps.ts";
 
@@ -134,17 +135,20 @@ function current(root: Readable, written: Written | null, cursor: number): Reada
 
 /** A path, up to the name that someone is writing. */
 const BEFORE = /\$((?:\.[\p{L}_][\p{L}\p{N}_]*|\[(?:\d+|\*|"(?:[^"\\]|\\.)*")\])*?)(\.[\p{L}\p{N}_]*)?$/u;
+/** A word that could be the one of a function: where a value can begin. */
+const WORD = /(?:^|[{,[(:+!=<>&|?-])\s*([a-z]+)$/i;
 const ASKED = /(?:^|[{,[(:\s+])\s*$/;
 
 /**
  * `readable`: what `$` has at the top. `fields`: those of the record, for who writes what the
- * script gives.
+ * script gives. `functions`: what it can call.
  */
 export function proposalsFor(
   script: string,
   cursor: number,
   readable: Readable[],
   fields: Proposal[],
+  functions: Proposal[] = [],
 ): Proposals | null {
   const { written, text } = find(script, cursor);
   if (text !== null) {
@@ -161,9 +165,14 @@ export function proposalsFor(
   const here = current(root, written, cursor);
   const before = BEFORE.exec(script.slice(0, cursor));
   if (!before) {
+    const word = WORD.exec(script.slice(0, cursor))?.[1];
+    if (word) {
+      const options = functions.filter(({ name }) => name.startsWith(word.toLowerCase()));
+      return options.length > 0 ? { from: cursor - word.length, options } : null;
+    }
     // Nothing is written yet, and someone asks.
     if (!here || !ASKED.test(script.slice(0, cursor))) return null;
-    return { from: cursor, asked: true, options: optionsOf(here, "$") };
+    return { from: cursor, asked: true, options: [...optionsOf(here, "$"), ...functions] };
   }
   const { path } = pathAt(before[1]!, 0);
   const place = follow(here, path);
@@ -176,4 +185,23 @@ const optionsOf = ({ fields }: Readable, start: string): Proposal[] =>
     name: `${start}.${name}`,
     about,
     insert: start + pathPart(name),
+  }));
+
+/** What checks the data, with the message of whoever writes the script. */
+const CHECKS = {
+  warn: "value, condition, message",
+  ensure: "value, condition, message",
+  require: "value, message",
+  requirethat: "condition, message",
+  isemail: "text",
+  isurl: "text",
+  isuuid: "text",
+  isiban: "text",
+} as const;
+
+export const checks = (): Proposal[] =>
+  Object.entries(CHECKS).map(([name, given]) => ({
+    name: `${name}(${given})`,
+    about: t.transactions.checks[name as keyof typeof CHECKS],
+    insert: `${name}(`,
   }));

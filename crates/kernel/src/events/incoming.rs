@@ -129,6 +129,46 @@ pub enum StepFailure {
     },
     /// The database cannot keep it.
     Unsaved,
+    /// A check of its script stopped it.
+    Check {
+        /// As whoever wrote the script says it. Missing when they say nothing, and once the
+        /// message is erased: it can repeat what it held.
+        #[serde(default)]
+        message: Option<String>,
+        /// It was longer.
+        cut: bool,
+    },
+}
+
+/// What a script of a transaction warns about: it was done even so.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct StepWarning {
+    /// The first one is 1.
+    pub step: usize,
+    /// Name in the schemas of the table that it writes in.
+    pub table: String,
+    /// Rank in the list that its script gave, if it is about one. The first one is 1.
+    pub row: Option<usize>,
+    /// As whoever wrote the script says it. Missing when they say nothing.
+    pub message: Option<String>,
+    /// It was longer.
+    pub cut: bool,
+}
+
+/// Those of all the steps.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct StepWarnings {
+    pub told: Vec<StepWarning>,
+    /// Others, only counted.
+    pub more: usize,
+}
+
+impl StepWarnings {
+    pub fn is_empty(&self) -> bool {
+        self.told.is_empty() && self.more == 0
+    }
 }
 
 /// A field that is not as the contract says.
@@ -349,6 +389,8 @@ pub struct IncomingTold {
     pub processing: bool,
     /// It was done.
     pub processed: bool,
+    /// A check of a script says something of it, without stopping it.
+    pub warned: bool,
     /// Someone gave it up, or what it held was erased before its error was corrected:
     /// nothing will ever be done with it.
     pub abandoned: bool,
@@ -374,6 +416,16 @@ pub(super) async fn sources(tx: &mut TenantTx) -> Result<Vec<IncomingSource>> {
 }
 
 /// What a message holds. None once it is erased.
+/// What the scripts warned about.
+pub(super) async fn warnings(tx: &mut TenantTx, event: Uuid) -> Result<Option<StepWarnings>> {
+    let warnings: Option<Option<sqlx::types::Json<StepWarnings>>> =
+        sqlx::query_scalar("SELECT warnings FROM kernel.incoming WHERE event_id = $1")
+            .bind(event)
+            .fetch_optional(tx.conn())
+            .await?;
+    Ok(warnings.flatten().map(|warnings| warnings.0))
+}
+
 pub(super) async fn content(tx: &mut TenantTx, event: Uuid) -> Result<Option<Value>> {
     let content: Option<Option<Value>> =
         sqlx::query_scalar("SELECT content FROM kernel.incoming WHERE event_id = $1")

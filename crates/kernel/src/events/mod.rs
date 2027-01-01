@@ -51,7 +51,7 @@ pub use identifiers::{
 };
 pub use incoming::{
     FIELDS, FIELDS as MESSAGE_FIELDS, Fault, INCOMING, Identifying, IncomingError, Known, Message,
-    StepFailure, Wrong, is_unreadable, receive,
+    StepFailure, StepWarning, StepWarnings, Wrong, is_unreadable, receive,
 };
 pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};

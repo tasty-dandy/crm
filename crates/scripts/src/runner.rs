@@ -13,11 +13,11 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use crate::apart::{DONE, FAILED, request};
+use crate::apart::{DONE, FAILED, parts, request};
 use crate::{
     AT_ONCE, AT_ONCE_BY_TENANT, Ask, Big, COMMAND, Failure, MAX_DATA, MAX_JSON, MAX_SCRIPT,
 };
-use crate::{MAX_SECONDS, Reads};
+use crate::{MAX_SECONDS, Reads, Warnings};
 
 /// How long a process lives at most, whatever it does. Its limit of processor
 /// comes first, unless the machine is very busy.
@@ -27,6 +27,9 @@ const WAIT: Duration = Duration::from_secs(30);
 
 /// Linux leads there to the program that runs, even once its file was replaced.
 const THIS_PROGRAM: &str = "/proc/self/exe";
+
+/// How big the warnings of a script are at most, once written: they are cut before.
+const MAX_WARNED: usize = 256 * 1024;
 
 const SIGABRT: i32 = 6;
 const SIGKILL: i32 = 9;
@@ -64,18 +67,24 @@ impl Runner {
 
     /// The same, and tells what it reads.
     pub async fn reads(&self, tenant: Uuid, script: &str) -> Result<Reads, Failure> {
-        let told = self.ask(tenant, Ask::Reads, script, "").await?;
+        let told = self.ask(tenant, Ask::Reads, script, "").await.0?;
         serde_json::from_str(&told).map_err(|_| Failure::Stopped)
     }
 
     /// Runs a script on data, both as texts: numbers stay exact, whatever their
     /// size. Gives JSON back.
     pub async fn run(&self, tenant: Uuid, script: &str, data: &str) -> Result<String, Failure> {
-        self.ask(tenant, Ask::Value, script, data).await
+        self.ask(tenant, Ask::Value, script, data).await.0
     }
 
-    /// The same, for rows to write in records: see [`Ask::Rows`].
-    pub async fn rows(&self, tenant: Uuid, script: &str, data: &str) -> Result<String, Failure> {
+    /// The same, for rows to write in records: see [`Ask::Rows`]. With what the script warns
+    /// about, whatever it gives.
+    pub async fn rows(
+        &self,
+        tenant: Uuid,
+        script: &str,
+        data: &str,
+    ) -> (Result<String, Failure>, Warnings) {
         self.ask(tenant, Ask::Rows, script, data).await
     }
 
@@ -85,17 +94,19 @@ impl Runner {
         ask: Ask,
         script: &str,
         data: &str,
-    ) -> Result<String, Failure> {
+    ) -> (Result<String, Failure>, Warnings) {
+        let failed = |failure| (Err(failure), Warnings::default());
         if script.len() > MAX_SCRIPT {
-            return Err(Failure::TooBig(Big::Script));
+            return failed(Failure::TooBig(Big::Script));
         }
         if data.len() > MAX_DATA {
-            return Err(Failure::TooBig(Big::Data));
+            return failed(Failure::TooBig(Big::Data));
         }
-        let _turn = timeout(WAIT, self.turn(tenant))
-            .await
-            .map_err(|_| Failure::Busy)?;
-        self.start(&request(ask, script, data)).await
+        let Ok(_turn) = timeout(WAIT, self.turn(tenant)).await else {
+            return failed(Failure::Busy);
+        };
+        let answer = self.start(&request(ask, script, data)).await;
+        answer.unwrap_or_else(failed)
     }
 
     /// Its own turn comes first: the scripts of a tenant that wait take the place
@@ -114,7 +125,7 @@ impl Runner {
         Some([own, all])
     }
 
-    async fn start(&self, request: &[u8]) -> Result<String, Failure> {
+    async fn start(&self, request: &[u8]) -> Result<(Result<String, Failure>, Warnings), Failure> {
         let mut process = Command::new(&self.program)
             .arg(COMMAND)
             .env_clear()
@@ -139,7 +150,8 @@ impl Runner {
         let exchange = async {
             // It may stop before it has read everything: its status tells why.
             let _ = input.write_all(request).await;
-            let (output, errors) = tokio::join!(read(output, MAX_JSON + 1), read(errors, 4096));
+            let (output, errors) =
+                tokio::join!(read(output, 5 + MAX_WARNED + MAX_JSON), read(errors, 4096));
             let status = process.wait().await;
             // Closed before, the process would believe that the CRM has stopped.
             drop(input);
@@ -154,12 +166,14 @@ impl Runner {
             tracing::error!(%error, "a script was lost");
             Failure::Stopped
         })?;
-        match output.split_first() {
-            Some((&DONE, result)) if status.success() => {
-                String::from_utf8(result.to_vec()).map_err(|_| Failure::Stopped)
+        match parts(&output) {
+            Some((DONE, warnings, result)) if status.success() => {
+                let result = String::from_utf8(result.to_vec());
+                Ok((result.map_err(|_| Failure::Stopped), warnings))
             }
-            Some((&FAILED, failure)) if status.success() => {
-                Err(serde_json::from_slice(failure).unwrap_or(Failure::Stopped))
+            Some((FAILED, warnings, failure)) if status.success() => {
+                let failure = serde_json::from_slice(failure).unwrap_or(Failure::Stopped);
+                Ok((Err(failure), warnings))
             }
             _ => Err(stopped(status, &errors)),
         }

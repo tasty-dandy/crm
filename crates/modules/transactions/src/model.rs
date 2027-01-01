@@ -1,7 +1,7 @@
 //! The steps of a transaction, and what its scripts read and give.
 
-use crm_kernel::events::StepFailure;
-use crm_scripts::{Big, Failure, Reads};
+use crm_kernel::events::{StepFailure, StepWarning, StepWarnings};
+use crm_scripts::{Big, Failure, MAX_WARNINGS, Reads, Warnings};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -155,11 +155,29 @@ pub fn told(failure: &Failure) -> Option<StepFailure> {
             column: None,
         },
         Failure::Data { .. } => StepFailure::Data,
+        Failure::Refused(written) => StepFailure::Check {
+            message: written.message.clone(),
+            cut: written.cut,
+        },
         Failure::TooBig(Big::Data | Big::Result) | Failure::TooLong | Failure::TooMuchMemory => {
             StepFailure::TooHeavy
         }
         Failure::Busy | Failure::Stopped => return None,
     })
+}
+
+/// Adds what the script of the step with this rank, from 0, warned about.
+pub fn warn(all: &mut StepWarnings, rank: usize, table: &str, warnings: Warnings) {
+    let left = MAX_WARNINGS.saturating_sub(all.told.len());
+    all.more += warnings.more + warnings.told.len().saturating_sub(left);
+    let told = warnings.told.into_iter().take(left);
+    all.told.extend(told.map(|one| StepWarning {
+        step: rank + 1,
+        table: table.to_owned(),
+        row: one.row,
+        message: one.message,
+        cut: one.cut,
+    }));
 }
 
 /// Why the script of a step is not saved. `None` when the CRM is the one that fails.

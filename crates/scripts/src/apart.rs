@@ -6,9 +6,12 @@ use std::thread;
 
 use rustix::process::{Resource, Rlimit, nice, setrlimit};
 
-use crate::{Ask, Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, reads, script};
+use urban_json::Template;
 
-/// Before its answer, one byte says what it is.
+use crate::{Ask, Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, Warnings, reads, script};
+
+/// Before its answer, one byte says what it is, then come its warnings, in JSON, after their
+/// size.
 pub const DONE: u8 = b'+';
 pub const FAILED: u8 = b'-';
 
@@ -106,20 +109,35 @@ fn read_text(input: &mut impl Read, size: usize) -> io::Result<String> {
 }
 
 fn answer(ask: Ask, text: &str, data: &str) -> i32 {
-    let result = match ask {
+    let (result, warnings) = match ask {
         Ask::Value | Ask::Rows => script::run(text, data, ask),
-        Ask::Reads => script::read(text)
-            .map(|script| serde_json::to_string(&reads::of(script.ast())).unwrap_or_default()),
+        Ask::Reads => {
+            let read = script::read(text);
+            let told = |script: Template| serde_json::to_string(&reads::of(script.ast()));
+            let read = read.map(|script| told(script).unwrap_or_default());
+            (read, Warnings::default())
+        }
     };
+    let warnings = serde_json::to_vec(&warnings).unwrap_or_default();
     let (kind, content) = match result {
         Ok(result) => (DONE, result),
         Err(failure) => (FAILED, failure_text(&failure)),
     };
     let mut output = io::stdout().lock();
     let sent = (output.write_all(&[kind]))
+        .and_then(|()| output.write_all(&(warnings.len() as u32).to_le_bytes()))
+        .and_then(|()| output.write_all(&warnings))
         .and_then(|()| output.write_all(content.as_bytes()))
         .and_then(|()| output.flush());
     i32::from(sent.is_err())
+}
+
+/// The three parts of an answer: what it is, its warnings, and the rest.
+pub fn parts(answer: &[u8]) -> Option<(u8, Warnings, &[u8])> {
+    let (kind, rest) = answer.split_first()?;
+    let (size, rest) = rest.split_first_chunk()?;
+    let (warnings, rest) = rest.split_at_checked(u32::from_le_bytes(*size) as usize)?;
+    Some((*kind, serde_json::from_slice(warnings).ok()?, rest))
 }
 
 /// What the engine says can repeat the data: it is cut.

@@ -20,7 +20,9 @@ use super::business::SentEvent;
 use super::catalogue::{Catalogue, Links, ListKey, ObjectType, link_of};
 use super::failures::Known;
 use super::history::Change;
-use super::incoming::{self, INCOMING, IncomingError, IncomingSource, IncomingTold, StepFailure};
+use super::incoming::{
+    self, INCOMING, IncomingError, IncomingSource, IncomingTold, StepFailure, StepWarnings,
+};
 use super::{occurrence, queues};
 use crate::culture::{Labels, Names};
 use crate::db::SystemTx;
@@ -46,6 +48,9 @@ pub(super) struct Filters {
     contract: Option<String>,
     version: Option<String>,
     method: Option<String>,
+    /// Only the messages that were done with a warning.
+    #[serde(default)]
+    warned: bool,
     /// Only what happened in the last days.
     days: Option<i32>,
     /// Id of the last event already read.
@@ -178,6 +183,8 @@ pub(super) struct JournalDetail {
     sent: Option<SentEvent>,
     /// What a message received holds. `null` too once it is erased.
     received: Option<Value>,
+    /// What the scripts warned about for this message.
+    warnings: Option<StepWarnings>,
     changes: Vec<FieldChange>,
     /// What is still to handle it.
     reactions: Vec<Reaction>,
@@ -323,6 +330,10 @@ pub(super) async fn detail(
         Some(_) => incoming::content(&mut journal.company, id).await?,
         None => None,
     };
+    let warnings = match &row.incoming {
+        Some(told) if told.warned => incoming::warnings(&mut journal.company, id).await?,
+        _ => None,
+    };
     let reactions = reactions.into_iter().map(|(name, set_aside)| Reaction {
         listener_names: known
             .listeners
@@ -339,6 +350,7 @@ pub(super) async fn detail(
         operation_id,
         sent,
         received,
+        warnings,
         changes,
         reactions,
         led_to: journal.told(led_to).await?,
@@ -507,6 +519,7 @@ fn rows(place: Place) -> QueryBuilder<Postgres> {
                              'processing', i.content IS NOT NULL
                                  AND (i.process_at IS NOT NULL OR i.replay_at IS NOT NULL),
                              'processed', i.processed_at IS NOT NULL,
+                             'warned', i.warnings IS NOT NULL,
                              'abandoned', i.error IS NOT NULL
                                  AND (i.abandoned_at IS NOT NULL OR i.content IS NULL))
                          FROM kernel.incoming i WHERE i.event_id = e.uid) END AS incoming
@@ -539,7 +552,7 @@ fn select(
         query.push(" AND kind = ").push_bind(event.clone());
     }
     let asked = filters.incoming();
-    if !asked.is_empty() {
+    if !asked.is_empty() || filters.warned {
         match place {
             Place::System => {
                 query.push(" AND false");
@@ -549,6 +562,9 @@ fn select(
                 for (column, value) in asked {
                     query.push(format!(" AND {column} = "));
                     query.push_bind(value.clone());
+                }
+                if filters.warned {
+                    query.push(" AND warnings IS NOT NULL AND processed_at IS NOT NULL");
                 }
                 query.push(")");
             }

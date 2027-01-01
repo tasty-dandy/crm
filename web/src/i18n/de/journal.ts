@@ -97,6 +97,12 @@ const journal: Texts["journal"] = {
   processed: "Gespeichert",
   stuckOn: "Archivierten Datensatz ansehen",
   stepAt: (step, table, row) => `Schritt ${number(step)}${table ? ` (${table})` : ""}${row === null ? "" : `, Element ${number(row)}`}: `,
+  warned: "Warnung",
+  warnings: "Warnungen",
+  warning: (message, cut) => message === null ? "Eine Prüfung des Skripts ist nicht erfüllt." : `${message}${cut ? "… (Text gekürzt)" : ""}`,
+  moreWarnings: (count) => `${plural(count, "weitere Warnung wird nicht angezeigt", "weitere Warnungen werden nicht angezeigt")}.`,
+  onlyWarned: "Mit Warnung",
+  anyWarned: "Mit oder ohne Warnung",
   nothingKept: "Es wurde nichts gespeichert.",
   steps: {
     script: ({ line, column }) =>
@@ -114,6 +120,7 @@ const journal: Texts["journal"] = {
     several_parents: "Mehrere Datensätze könnten diese Zeilen erhalten.",
     refused: (field, why) => field ? `Feld „${field}“. ${why}` : why,
     unsaved: "Die Datenbank lehnt diese Werte ab.",
+    check: (message, cut) => message === null ? "Eine Prüfung des Skripts ist fehlgeschlagen." : `${message}${cut ? "… (Text gekürzt)" : ""}`,
   },
   lastMessage: "Letzte empfangene Nachricht",
   noMessage: "Es wurde noch keine fehlerfreie Nachricht empfangen.",

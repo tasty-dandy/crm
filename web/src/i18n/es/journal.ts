@@ -97,6 +97,12 @@ const journal: Texts["journal"] = {
   processed: "Guardado",
   stuckOn: "Ver la ficha archivada",
   stepAt: (step, table, row) => `Etapa ${number(step)}${table ? ` (${table})` : ""}${row === null ? "" : `, elemento ${number(row)}`}: `,
+  warned: "Advertencia",
+  warnings: "Advertencias",
+  warning: (message, cut) => message === null ? "una comprobación del script no se cumple." : `${message}${cut ? "… (texto cortado)" : ""}`,
+  moreWarnings: (count) => `${plural(count, "advertencia más no se muestra", "advertencias más no se muestran")}.`,
+  onlyWarned: "Con advertencia",
+  anyWarned: "Con o sin advertencia",
   nothingKept: "No se ha guardado nada.",
   steps: {
     script: ({ line, column }) =>
@@ -114,6 +120,7 @@ const journal: Texts["journal"] = {
     several_parents: "varias fichas podrían recibir estas líneas.",
     refused: (field, why) => field ? `campo «${field}». ${why}` : why,
     unsaved: "la base de datos rechaza estos valores.",
+    check: (message, cut) => message === null ? "una comprobación del script ha fallado." : `${message}${cut ? "… (texto cortado)" : ""}`,
   },
   lastMessage: "Último mensaje recibido",
   noMessage: "Todavía no se ha recibido ningún mensaje sin error.",

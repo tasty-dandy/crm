@@ -17,7 +17,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::queues::{AllExpected, expected, held, with_expected};
-use super::{CalledOut, IncomingError, SYSTEM, identifiers, reminders};
+use super::{CalledOut, IncomingError, SYSTEM, StepWarnings, identifiers, reminders};
 use crate::{Context, Db, Error, Permission, Result, TenantTx};
 
 /// Whoever takes a message keeps it for this long, and says again and again that it still
@@ -51,8 +51,8 @@ pub enum Processing {
     Nothing,
     /// [`Received::done`] was saved with what was done.
     Done,
-    /// It never can be: nothing was saved.
-    Failed(IncomingError),
+    /// It never can be: nothing was saved. With what the scripts warned about before.
+    Failed(IncomingError, StepWarnings),
     /// The CRM could not do it now: nothing was saved, and it is tried again.
     Later,
 }
@@ -67,16 +67,18 @@ impl Received {
         Ok(tx)
     }
 
-    /// Crosses the message off, in the transaction that has all that was done with it. It
-    /// fails if someone else took the message meanwhile.
-    pub async fn done(&self, tx: &mut TenantTx) -> Result<()> {
+    /// Crosses the message off, in the transaction that has all that was done with it, and
+    /// keeps what the scripts warned about. It fails if someone else took the message
+    /// meanwhile.
+    pub async fn done(&self, tx: &mut TenantTx, warnings: StepWarnings) -> Result<()> {
         let done = sqlx::query(
             "UPDATE kernel.incoming SET process_at = NULL, taken_by = NULL, taken_until = NULL,
-                 processed_at = now()
+                 processed_at = now(), warnings = CASE WHEN content IS NOT NULL THEN $3 END
              WHERE event_id = $1 AND taken_by = $2",
         )
         .bind(self.event)
         .bind(self.taken_by)
+        .bind(kept(warnings))
         .execute(tx.conn())
         .await?;
         match done.rows_affected() {
@@ -114,8 +116,10 @@ pub(super) async fn process_next(db: &Db, tenant: Uuid) -> Result<CalledOut> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     match done {
         Processing::Done => return Ok(CalledOut::One),
-        Processing::Nothing => end(&mut tx, &message, None).await?,
-        Processing::Failed(error) => end(&mut tx, &message, Some(error)).await?,
+        Processing::Nothing => end(&mut tx, &message, None, StepWarnings::default()).await?,
+        Processing::Failed(error, warnings) => {
+            end(&mut tx, &message, Some(error), warnings).await?;
+        }
         Processing::Later => put_off(&mut tx, &message).await?,
     }
     tx.commit().await?;
@@ -232,16 +236,26 @@ async fn next_in(tx: &mut TenantTx, all: &AllExpected) -> Result<Option<Duration
     Ok(seconds.map(wait))
 }
 
+fn kept(warnings: StepWarnings) -> Option<Json<StepWarnings>> {
+    (!warnings.is_empty()).then_some(Json(warnings))
+}
+
 /// There is nothing more to do with it, or nothing can be done.
-async fn end(tx: &mut TenantTx, message: &Received, error: Option<IncomingError>) -> Result<()> {
+async fn end(
+    tx: &mut TenantTx,
+    message: &Received,
+    error: Option<IncomingError>,
+    warnings: StepWarnings,
+) -> Result<()> {
     sqlx::query(
         "UPDATE kernel.incoming SET process_at = NULL, taken_by = NULL, taken_until = NULL,
-             error = $3
+             error = $3, warnings = CASE WHEN content IS NOT NULL THEN $4 END
          WHERE event_id = $1 AND taken_by = $2",
     )
     .bind(message.event)
     .bind(message.taken_by)
     .bind(error.map(Json))
+    .bind(kept(warnings))
     .execute(tx.conn())
     .await?;
     Ok(())

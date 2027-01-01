@@ -115,13 +115,13 @@ impl Sales {
         }
     }
 
-    async fn saved(&self, steps: &Value) -> Value {
+    pub async fn saved(&self, steps: &Value) -> Value {
         let input = input(&self.made, steps);
         self.recette.ok("POST", SALES, input).await
     }
 
     /// The same, with these steps and the settings finished.
-    async fn working(pool: &PgPool, steps: &Value) -> Self {
+    pub async fn working(pool: &PgPool, steps: &Value) -> Self {
         let sales = Self::ready(pool).await;
         sales.saved(steps).await;
         ended_batch(&sales.recette).await;
@@ -156,7 +156,7 @@ impl Sales {
         page["items"].as_array().unwrap().clone()
     }
 
-    async fn lines(&self, order: &Value) -> Vec<Value> {
+    pub async fn lines(&self, order: &Value) -> Vec<Value> {
         let path = format!("/linked/{LINES}/{}", id(order));
         let rows = get(&self.recette, &path).await;
         rows.as_array().unwrap().clone()
@@ -196,7 +196,7 @@ fn owned(lines: &[(&str, f64)]) -> Vec<(String, f64)> {
         .collect()
 }
 
-fn failed(step: usize, row: Value, failure: &Value) -> Value {
+pub fn failed(step: usize, row: Value, failure: &Value) -> Value {
     let table = if step == 1 { ORDER } else { LINES };
     json!({ "reason": "step", "step": step, "table": table, "row": row, "failure": failure })
 }
@@ -1117,7 +1117,8 @@ async fn a_trial_checks_a_message_as_if_it_came(pool: PgPool) {
         (nobody, json!({ "reason": "identifier_empty" })),
     ] {
         let tried = send(message.to_string()).await;
-        let expected = json!({ "error": error, "rows": [], "more": 0 });
+        let expected = json!({ "error": error, "rows": [], "more": 0,
+                                 "warnings": { "told": [], "more": 0 } });
         assert_eq!(tried, (200.try_into().unwrap(), expected));
     }
     let mut other = good.clone();

@@ -230,7 +230,7 @@ async fn save(tx: &mut TenantTx, taken: &Taken, checked: Checked) -> Result<()> 
     let fields = json!({ "_contract_version": version, "_method": method, "_source": source });
     let saved = sqlx::query(
         "UPDATE kernel.incoming
-         SET replay_at = NULL, error = $3, contract_version = $4, method = $5,
+         SET replay_at = NULL, error = $3, warnings = NULL, contract_version = $4, method = $5,
              content = (content - CASE WHEN $6 THEN ARRAY['_external_id', '_external_id_full']
                                        ELSE '{}' END) || $7,
              identifying = COALESCE($8, identifying),

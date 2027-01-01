@@ -16,15 +16,18 @@
 
 use std::collections::BTreeSet;
 
-use crm_kernel::events::{BoxFuture, IncomingError, Processing, Received, StepFailure};
+use crm_kernel::events::{
+    BoxFuture, IncomingError, Processing, Received, StepFailure, StepWarnings,
+};
 use crm_kernel::records::{EXTENDED, Values};
 use crm_kernel::{Db, Error, Reason as Common, Result, TenantTx};
 use crm_linked::Place;
 use crm_schemas::{Definition, Own, Reason as Schemas, Table};
+use crm_scripts::Failure;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::model::{Action, EVENT, Given, ID, Missing, Step, name_of, object_of, told};
+use crate::model::{Action, EVENT, Given, ID, Missing, Step, name_of, object_of, told, warn};
 use crate::store::{self, NAME};
 
 /// The member in charge, that every record of an object has beside its name.
@@ -58,9 +61,17 @@ pub enum Stop {
         error: IncomingError,
         /// What the steps before would do.
         before: Vec<Planned>,
+        warnings: StepWarnings,
     },
     /// The CRM could not do it now.
     Later,
+}
+
+/// All the steps, done and not saved yet.
+pub struct Played {
+    pub tx: TenantTx,
+    pub planned: Vec<Planned>,
+    pub warnings: StepWarnings,
 }
 
 /// What a step does, decided before anything is written.
@@ -207,16 +218,20 @@ pub async fn receive(db: &Db, tables: &'static [Table], message: &Received) -> R
         &transaction.steps,
         content,
     );
-    let mut tx = match played.await {
-        Ok((tx, _)) => tx,
-        Err(Stop::Failed { error, .. }) => return Ok(Processing::Failed(error)),
+    let Played {
+        mut tx, warnings, ..
+    } = match played.await {
+        Ok(played) => played,
+        Err(Stop::Failed {
+            error, warnings, ..
+        }) => return Ok(Processing::Failed(error, warnings)),
         Err(Stop::Later) => return Ok(Processing::Later),
     };
     // Its steps may have changed meanwhile.
     if !store::is_same(&mut tx, &transaction).await? {
         return Ok(Processing::Later);
     }
-    message.done(&mut tx).await?;
+    message.done(&mut tx, warnings).await?;
     tx.commit().await?;
     Ok(Processing::Done)
 }
@@ -230,18 +245,26 @@ pub async fn play(
     tables: &'static [Table],
     steps: &[Step],
     content: Option<&str>,
-) -> std::result::Result<(TenantTx, Vec<Planned>), Stop> {
+) -> std::result::Result<Played, Stop> {
     for _ in 0..TRIES {
         let mut planned = Vec::new();
+        let mut warnings = StepWarnings::default();
         let done = async {
-            plan(db, tenant, opens, tables, steps, content, &mut planned).await?;
+            let told = (&mut planned, &mut warnings);
+            plan(db, tenant, opens, tables, steps, content, told).await?;
             let opened = opens.open().await;
             let mut tx = opened.map_err(|error| at(0, None, error))?;
             write(&mut tx, tables, &planned).await?;
             Ok(tx)
         };
         let Halted { step, row, why } = match done.await {
-            Ok(tx) => return Ok((tx, planned)),
+            Ok(tx) => {
+                return Ok(Played {
+                    tx,
+                    planned,
+                    warnings,
+                });
+            }
             Err(halted) => halted,
         };
         match why {
@@ -259,7 +282,11 @@ pub async fn play(
                 };
                 planned.truncate(step - 1);
                 let before = planned;
-                return Err(Stop::Failed { error, before });
+                return Err(Stop::Failed {
+                    error,
+                    before,
+                    warnings,
+                });
             }
         }
     }
@@ -321,7 +348,7 @@ async fn plan(
     tables: &'static [Table],
     steps: &[Step],
     content: Option<&str>,
-    planned: &mut Vec<Planned>,
+    (planned, warnings): (&mut Vec<Planned>, &mut StepWarnings),
 ) -> std::result::Result<(), Halted> {
     let content = content.ok_or_else(|| at(0, None, StepFailure::TooHeavy))?;
     // As texts: the numbers of the message stay as they were written.
@@ -329,11 +356,18 @@ async fn plan(
     let mut touched: Vec<Touched> = Vec::new();
     for (rank, step) in steps.iter().enumerate() {
         let data = format!("{input}}}");
-        let given = match db.scripts().rows(tenant, &step.script, &data).await {
+        let (given, warned) = db.scripts().rows(tenant, &step.script, &data).await;
+        warn(warnings, rank, &step.table, warned);
+        let given = match given {
             Ok(result) => Given::read(&result).map_err(|failure| at(rank, None, failure))?,
             Err(failure) => {
                 let why = told(&failure).map_or(Halt::Later, Halt::Failed);
-                return Err(at(rank, None, why));
+                // A check can say which row it is about.
+                let row = match &failure {
+                    Failure::Refused(written) => written.row.map(|row| row - 1),
+                    _ => None,
+                };
+                return Err(at(rank, row, why));
             }
         };
         // Apart: no transaction waits for it.

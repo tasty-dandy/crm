@@ -3,9 +3,9 @@
 
 use serde::de::IgnoredAny;
 use urban_json::ast::{Node, NodeKind, ObjectNode, Operator};
-use urban_json::{Error, FunctionKind, FunctionRegistry, Template, Value};
+use urban_json::{Error, FunctionKind, Options, Template, Value};
 
-use crate::{Ask, Big, Failure, MAX_JSON, Place, blame, rows};
+use crate::{Ask, Big, Failure, MAX_JSON, Place, Warnings, blame, checks, rows};
 
 /// Reads a script, and refuses what can be seen without running it: the engine
 /// only looks for a function when it calls it.
@@ -15,15 +15,26 @@ pub fn read(text: &str) -> Result<Template, Failure> {
     Ok(template)
 }
 
-/// Runs a script on data, both as they were given.
-pub fn run(script: &str, data: &str, ask: Ask) -> Result<String, Failure> {
+/// Runs a script on data, both as they were given. What it warned about is told even if it
+/// gave nothing.
+pub fn run(script: &str, data: &str, ask: Ask) -> (Result<String, Failure>, Warnings) {
+    checks::listen(|| transform(script, data, ask))
+}
+
+fn transform(script: &str, data: &str, ask: Ask) -> Result<String, Failure> {
     let template = read(script)?;
     let data = Value::parse(data).map_err(|error| Failure::Data {
         detail: error.to_string(),
     })?;
     let result = match ask {
         Ask::Rows => rows::transform(script, &template, &data),
-        Ask::Reads | Ask::Value => template.transform(&data),
+        Ask::Reads | Ask::Value => {
+            let options = Options {
+                functions: Some(&checks::FUNCTIONS),
+                ..Options::default()
+            };
+            template.transform_with(&data, options)
+        }
     };
     let result = result
         .map_err(|error| blame::failure(script, &template, &error))?
@@ -84,7 +95,7 @@ fn check(node: &Node) -> Result<(), Failure> {
         return Err(refuse("division par zéro".to_owned()));
     }
     if let NodeKind::Call(call) = &node.kind {
-        let Some(function) = FunctionRegistry::builtin().describe(&call.name) else {
+        let Some(function) = checks::FUNCTIONS.describe(&call.name) else {
             return Err(refuse(format!("fonction inconnue : {}", call.name)));
         };
         let given = call.arguments.len();
@@ -109,11 +120,13 @@ fn check(node: &Node) -> Result<(), Failure> {
 
 #[cfg(test)]
 mod tests {
+    use urban_json::FunctionRegistry;
+
     use super::*;
     use crate::Origin;
 
     fn run(script: &str, data: &str) -> Result<String, Failure> {
-        super::run(script, data, Ask::Value)
+        super::run(script, data, Ask::Value).0
     }
 
     fn refusal(script: &str) -> Place {

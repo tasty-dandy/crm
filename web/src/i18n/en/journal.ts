@@ -97,6 +97,12 @@ const journal: Texts["journal"] = {
   processed: "Saved",
   stuckOn: "See the archived record",
   stepAt: (step, table, row) => `Step ${number(step)}${table ? ` (${table})` : ""}${row === null ? "" : `, item ${number(row)}`}: `,
+  warned: "Warning",
+  warnings: "Warnings",
+  warning: (message, cut) => message === null ? "a check of the script is not satisfied." : `${message}${cut ? "… (text cut)" : ""}`,
+  moreWarnings: (count) => `${plural(count, "other warning is not shown", "other warnings are not shown")}.`,
+  onlyWarned: "With a warning",
+  anyWarned: "With or without a warning",
   nothingKept: "Nothing was saved.",
   steps: {
     script: ({ line, column }) =>
@@ -114,6 +120,7 @@ const journal: Texts["journal"] = {
     several_parents: "several records could receive these rows.",
     refused: (field, why) => field ? `field “${field}”. ${why}` : why,
     unsaved: "the database refuses these values.",
+    check: (message, cut) => message === null ? "a check of the script failed." : `${message}${cut ? "… (text cut)" : ""}`,
   },
   lastMessage: "Last message received",
   noMessage: "No message without error has been received yet.",
