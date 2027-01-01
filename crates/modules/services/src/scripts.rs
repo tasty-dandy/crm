@@ -95,6 +95,8 @@ pub fn trouble(script: ServiceScript, failure: Failure) -> Option<Trouble> {
         Failure::Script { at, detail } => (ScriptTrouble::Script, at, Some(detail)),
         Failure::TooBig(Big::Script) => (ScriptTrouble::Script, None, None),
         Failure::Data { detail } => (ScriptTrouble::Data, None, Some(detail)),
+        // In the words of whoever wrote the script.
+        Failure::Refused(written) => (ScriptTrouble::Data, None, written.message),
         Failure::TooBig(Big::Data | Big::Result)
         | Failure::TooLong
         | Failure::TooMuchMemory
