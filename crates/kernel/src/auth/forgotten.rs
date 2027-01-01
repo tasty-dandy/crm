@@ -15,7 +15,8 @@ use uuid::Uuid;
 
 use super::access::has_access;
 use super::client_address::ClientAddress;
-use super::sign_in::{NewSession, Services, User, find_by_email, open_session};
+use super::codes::{self, Proof};
+use super::sign_in::{NewSession, Services, User, Way, find_by_email, open_session};
 use super::sign_up::count;
 use super::{hash_secret, new_secret, password};
 use crate::culture::Language;
@@ -214,11 +215,12 @@ struct PasswordReset {
     password: String,
 }
 
-/// Uses the link, and signs in.
+/// Uses the link, and signs in. Nothing is opened to those who have a code: they give it with
+/// their new password, on the sign-in page.
 async fn reset(
     State(Services { db, .. }): State<Services>,
     Json(input): Json<PasswordReset>,
-) -> Result<Json<NewSession>> {
+) -> Result<Json<Option<NewSession>>> {
     password::check_strength(&input.password)?;
     let token_hash = hash_secret(&input.token);
     // Before the slow part, which anyone could ask for otherwise.
@@ -253,7 +255,15 @@ async fn reset(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Json(open_session(&db, user, None).await?))
+    let has_code = match codes::check(&db, user.id, None).await {
+        Err(Error::Forbidden(_)) => true,
+        checked => checked.map(|_| false)?,
+    };
+    if has_code {
+        return Ok(Json(None));
+    }
+    let way = Way::Password(Proof::default());
+    Ok(Json(Some(open_session(&db, user, way).await?)))
 }
 
 /// Whatever was open with the former password.

@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use super::new_tenant::{Creation, NewTenant};
 use super::profiles::{self, BuiltinProfile};
-use super::{Context, Permission, forgotten, hash_secret, members, new_secret, objects, password};
+use super::{
+    Context, Permission, codes, forgotten, hash_secret, members, new_secret, objects, password,
+};
 use crate::culture::Culture;
 use crate::db::SystemTx;
 use crate::text::{normalized_email, required};
@@ -141,6 +143,15 @@ pub async fn reset_password(db: &Db, email: &str) -> Result<String> {
     forgotten::close_everything(&mut tx, user_id).await?;
     tx.commit().await?;
     Ok(new_password)
+}
+
+/// Removes the code of someone who lost their phone and their backup codes, and signs them
+/// out everywhere. For the last administrator of the CRM: they do it for the others.
+pub async fn remove_code(db: &Db, email: &str) -> Result<()> {
+    let mut tx = db.system().begin().await?;
+    codes::remove_from(&mut tx, email).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Lets a person administer the CRM, or not any more.

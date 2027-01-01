@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
+use crate::codes::{activate, login, reason, shown};
 use crate::common::{Client, app_with, db, secret_key};
 
 const PASSWORD: &str = "a long enough password";
@@ -636,4 +637,56 @@ async fn a_link_to_a_password_lasts_an_hour_and_a_company_only_writes_to_its_mem
         .await
         .unwrap();
     assert_eq!(ada.status("POST", path, link).await, 422);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_lost_code_is_removed_and_the_person_is_told(pool: PgPool) {
+    let site = Site::linked(&pool).await;
+    site.invite("bob@example.com").await;
+    let link = token(&site.soon().await, "invitation");
+    let someone = site.someone();
+    let accept = json!({ "token": link, "password": PASSWORD, "name": "Bob" });
+    let session = someone.ok("POST", "/auth/invitation", accept).await;
+    let bob = Client {
+        token: session["token"].as_str().unwrap().to_owned(),
+        tenant: site.ada.tenant.clone(),
+        ..site.someone()
+    };
+    let (path, body) = (
+        "/auth/codes/remove",
+        json!({ "email": "Bob@example.com", "language": "fr" }),
+    );
+    assert_eq!(
+        reason(&site.ada, "POST", path, body.clone()).await,
+        "no_code"
+    );
+    activate(&pool, &bob).await;
+    // Not even for an administrator of his company.
+    assert_eq!(bob.status("POST", path, body.clone()).await, 403);
+    let removed = site.ada.ok("POST", path, body).await;
+    assert_eq!(removed, json!({ "name": "Bob", "told": true }));
+    assert_eq!(bob.get("/auth/me").await.0, 401);
+    let email = site.soon().await;
+    assert_eq!(
+        email["data"]["subject"],
+        "Votre code de connexion a été retiré"
+    );
+    someone
+        .ok("POST", "/auth/login", login("bob@example.com", None))
+        .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_password_does_not_replace_the_code(pool: PgPool) {
+    let site = Site::linked(&pool).await;
+    let (key, _) = activate(&pool, &site.ada).await;
+    site.ask_password("ada@example.com", None).await;
+    let link = token(&site.soon().await, "mot-de-passe");
+    let someone = site.someone();
+    let chosen = json!({ "token": link, "password": PASSWORD });
+    let answer = someone.ok("POST", "/auth/password/reset", chosen).await;
+    assert!(answer.is_null());
+    let signing = |code| someone.send("POST", "/auth/login", login("ada@example.com", code));
+    assert_eq!(signing(None).await.0, 403);
+    assert_eq!(signing(Some(&shown(&key))).await.0, 200);
 }

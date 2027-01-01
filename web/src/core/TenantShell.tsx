@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useParams } from "react-router";
-import { ApiError } from "../api/error.ts";
+import { ApiError, isRefused } from "../api/error.ts";
 import { useToken } from "../api/session.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { EntryBlocked, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
@@ -9,10 +9,12 @@ import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
 import { API_ACCESS_PAGE, MANAGE_CONNECTIONS, opensApiAccess } from "./apiAccess.ts";
 import { Entrance } from "./Entrance.tsx";
+import { CodeMissing, ProviderOnly } from "./Barred.tsx";
 import { MainMenu } from "./MainMenu.tsx";
 import { type Branch, branches, inOrder } from "./menu.ts";
 import { type MenuItem, Modules, type ScreenModule, useModules } from "./module.ts";
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
+import { BackupCodeUsed, MySignInLink } from "./MySignIn.tsx";
 import { accessQuery, profileQuery, signInPageQuery, useRefresh } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
@@ -62,6 +64,10 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
   useEffect(() => {
     if (refused) void refetch();
   }, [refused, refetch]);
+  // Stays until the person has kept their backup codes: the company opens before that.
+  const [creating, setCreating] = useState<string | null>(null);
+  const needsCode = isRefused(access.error, "code_required");
+  if (known && needsCode && creating !== known.id) setCreating(known.id);
   const [last, setLast] = useState(known);
   if (known && known !== last) setLast(known);
   const tenant = known && access.data;
@@ -84,6 +90,26 @@ function SignedIn({ slug, modules }: { slug: string; modules: ScreenModule[] }) 
     return (
       <WithCulture culture={browserCulture()}>
         <NoAccess slug={slug} copy={last?.slug === slug && last.production ? last.name : null} />
+      </WithCulture>
+    );
+  }
+  if (creating === known.id) {
+    const enter = async () => {
+      await access.refetch();
+      setCreating(null);
+    };
+    return (
+      <WithCulture culture={browserCulture()}>
+        <CodeMissing name={known.name} onDone={() => void enter()} />
+      </WithCulture>
+    );
+  }
+  // Even when it was open: the rule may be new.
+  const reason = access.error instanceof ApiError ? access.error.reason : null;
+  if (reason?.reason === "provider_required") {
+    return (
+      <WithCulture culture={browserCulture()}>
+        <ProviderOnly name={known.name} slug={slug} provider={reason.provider} />
       </WithCulture>
     );
   }
@@ -169,6 +195,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
                 {t.access.title}
               </NavLink>
             )}
+            <MySignInLink />
             <SignOutButton />
           </span>
         </div>
@@ -176,6 +203,7 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
       <main>
         <WithSavePlace>
           <CopyBand />
+          <BackupCodeUsed />
           <AfterUpdate />
           <TenantSpaceNote />
           <EntryBlocked value={tenant.space?.level === "blocked"}>

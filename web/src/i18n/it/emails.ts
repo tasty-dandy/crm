@@ -73,6 +73,7 @@ const emails: Texts["emails"] = {
     forgotten_password: { name: "Password dimenticata", help: "A un membro che chiede una nuova password." },
     customer_invitation: { name: "Invito a un account cliente", help: "" },
     no_password: { name: "Nessuna password", help: "" },
+    code_removed: { name: "Codice rimosso", help: "" },
     trial: { name: "Prova", help: "" },
   },
   /** Written between braces in the texts: no brace in them. */

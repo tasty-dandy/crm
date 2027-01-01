@@ -28,6 +28,8 @@ import { CustomerPage } from "./CustomerPage.tsx";
 import { Customers } from "./Customers.tsx";
 import { CUSTOMERS_PAGE } from "./customers.ts";
 import { Entrance } from "./Entrance.tsx";
+import { LostCodes } from "./LostCodes.tsx";
+import { BackupCodeUsed, MySignInLink } from "./MySignIn.tsx";
 import { profileQuery } from "./queries.ts";
 import { ReservedNames, withTyped } from "./ReservedNames.tsx";
 import { Leave } from "./relay.tsx";
@@ -50,6 +52,7 @@ const PAGES = {
   translation: <Translation />,
   mailer: <Mailer />,
   backups: <NightlyBackups />,
+  lostCodes: <LostCodes />,
   servers: <Servers />,
   newServer: <NewServer />,
   server: <ServerPage />,
@@ -140,6 +143,10 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
             <IconTile icon="box" color="teal" />
             {t.backups.title}
           </Link>
+          <Link to="/administration/codes-perdus" aria-current={here("lostCodes")}>
+            <IconTile icon="key" color="orange" />
+            {t.entrance.lostCodes}
+          </Link>
         </div>
         <Link className="back" to="/?choix">
           <Icon name="left" />
@@ -149,11 +156,15 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
           <Avatar name={user.name} size="medium" />
           <span className="lines">
             <strong>{user.name}</strong>
+            <MySignInLink />
             <SignOutButton />
           </span>
         </div>
       </MainMenu>
-      <main>{PAGES[page]}</main>
+      <main>
+        <BackupCodeUsed />
+        {PAGES[page]}
+      </main>
     </div>
   );
 }

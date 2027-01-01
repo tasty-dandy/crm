@@ -15,6 +15,7 @@ import {
 } from "../ui/controls.tsx";
 import { dayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { EntranceRules, useEntranceRules } from "./EntranceRules.tsx";
 import { useTest } from "./oidc.tsx";
 import { PROVIDERS_PAGE, type TestOutcome } from "./providers.ts";
 import { useProviders, useRefresh } from "./queries.ts";
@@ -26,6 +27,7 @@ export function Providers() {
   usePageTitle(texts.title);
   const { tenant, path } = useTenant();
   const providers = useProviders();
+  const imposed = useEntranceRules().data?.only_provider;
   // The frame of the settings says whom they are for.
   if (!tenant.is_admin) return null;
   if (providers.error) {
@@ -42,7 +44,7 @@ export function Providers() {
             <strong>{t.core.password}</strong>
             <span className="muted">{texts.passwordHelp}</span>
           </span>
-          <span className="muted">{t.roles.always}</span>
+          <span className="muted">{imposed ? t.entrance.passwordForAdmins : t.roles.always}</span>
         </li>
         {providers.data.map((provider) => (
           <Card key={provider.id} provider={provider} />
@@ -53,6 +55,7 @@ export function Providers() {
           <Icon name="plus" /> {texts.add}
         </LinkButton>
       </div>
+      <EntranceRules />
     </>
   );
 }
