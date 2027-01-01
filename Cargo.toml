@@ -57,6 +57,7 @@ rand = "0.10"
 regex = "1"
 regex-syntax = "0.8"
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
 schemars = { version = "1", features = ["chrono04", "uuid1"] }
 serde = { version = "1", features = ["derive"] }

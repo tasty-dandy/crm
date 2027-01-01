@@ -178,6 +178,10 @@ pub(super) fn bearer(headers: &HeaderMap) -> Result<&str> {
 /// Where the calls made for programs are, under `/api`.
 pub(crate) const PUBLISHED: &str = "/v1";
 
+/// Where agents call them, by MCP: always with a POST, even to read. What changes something
+/// there has to call [`check_entry`] itself.
+const BY_AGENTS: &str = "/v1/mcp";
+
 const FOR_SCREENS: &str = "This address is for the screens of the CRM. Programs call those \
      under /api/v1, told in /api/v1/openapi.json.";
 
@@ -215,7 +219,9 @@ pub(crate) async fn authenticate(
             message: FOR_SCREENS,
         }));
     }
-    check_entry(&db, context.tenant_id, request.method()).await?;
+    if request.uri().path() != BY_AGENTS {
+        check_entry(&db, context.tenant_id, request.method()).await?;
+    }
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
 }

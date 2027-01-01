@@ -367,6 +367,29 @@ Pour vérifier qu'un outil du commerce le lit :
 npx @redocly/cli lint crates/modules/views/contract/v1.json
 ```
 
+#### Pour un agent, par MCP
+
+Un agent, comme Claude, lit le CRM à l'adresse `/api/v1/mcp`, avec une clé d'API (`Authorization: Bearer crmkey_…`). Il y trouve quatre outils, les mêmes appels que ci-dessus :
+
+| Outil | Effet |
+|---|---|
+| `list_views` | Les vues. C'est par là qu'il commence |
+| `describe_view` | Les colonnes, les filtres et les tris d'une vue (`view`) |
+| `read_view` | Ses fiches : `view`, `filters` (`{"status": "customer"}`), `sort`, `limit`, `offset` |
+| `open_record` | Une fiche : `view`, `key`, et `section`, `limit`, `offset` pour la suite d'une section |
+
+- **Aucune règle propre au MCP** : les deux passent par `crates/modules/views/src/calls.rs`, avec les mêmes droits. La vue est un paramètre : rien n'est à écrire pour un objet de plus. La bibliothèque est `rmcp`, celle du protocole.
+- **Un refus** est un résultat (`isError`), avec ce qui existe : l'agent se corrige seul. Une clé absente, coupée ou finie reçoit 401.
+- **Chaque demande est indépendante** : pas de session, et les droits sont relus à chaque fois.
+- **Entreprise pleine** : le MCP envoie tout en `POST`, même pour lire. Le contrôle d'espace laisse donc passer cette adresse. Un outil qui change quelque chose doit le faire lui-même (`check_entry`).
+- **Le contenu des fiches** ne va jamais dans la description des outils, où l'agent lit ce qu'il doit faire.
+
+Pour l'essayer avec un client du commerce :
+
+```bash
+npx @modelcontextprotocol/inspector --cli http://127.0.0.1:3000/api/v1/mcp --transport http --header "Authorization: Bearer crmkey_…" --method tools/list
+```
+
 ### API des écrans
 
 | Appel | Effet |
