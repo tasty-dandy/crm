@@ -24,15 +24,6 @@ const own: Texts["own"] = {
     count: (count) => plural(count, "ficha", "fichas"),
   },
   archivedOf: (title) => `${title}: fichas archivadas`,
-  createdAt: "Creada el",
-  updatedAt: "Modificada el",
-  sorts: {
-    name: "Nombre, de la A a la Z",
-    nameBackwards: "Nombre, de la Z a la A",
-    lastCreated: "Las últimas creadas",
-    firstCreated: "Las primeras creadas",
-    lastUpdated: "Las últimas modificadas",
-  },
 
   create: "Crear la ficha",
   toCreate: "Para crear una ficha",

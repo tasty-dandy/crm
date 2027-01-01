@@ -3,85 +3,75 @@ import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, Opener } from "../../ui/controls.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
-import { ACCOUNTS } from "../accounts/kind.ts";
 import { useAccount } from "../accounts/queries.ts";
-import { readOf } from "../records/kind.ts";
 import { Owner, OwnerFilter } from "../records/owner.tsx";
-import { RecordList } from "../records/RecordList.tsx";
+import { type Cells, RecordList } from "../records/RecordList.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
 import { CHANNELS } from "./channels.ts";
 import { ReachLink } from "./Reach.tsx";
 import { t } from "../../i18n/index.ts";
-import { columnNames, tableName } from "../../i18n/names.ts";
 
 export function ContactList() {
-  const { can, path } = useTenant();
-  const withAccounts = can(readOf(ACCOUNTS));
+  const { path } = useTenant();
+  const cells: Cells<ContactSummary> = {
+    name: (contact) => (
+      <th scope="row">
+        <span className="identity">
+          <Avatar name={fullName(contact)} size="medium" />
+          <Opener to={path(`contacts/${contact.id}`)}>{fullName(contact)}</Opener>
+        </span>
+      </th>
+    ),
+    accounts: (contact) => (
+      <td>
+        {contact.accounts.length === 0 ? (
+          <span className="muted">{t.contacts.noAccount}</span>
+        ) : (
+          <span className="lines">
+            {contact.accounts.map((account) => (
+              <span key={account.account_id}>
+                <Link to={path(`comptes/${account.account_id}`)}>{account.name}</Link>
+                {account.job_title && <span className="muted">, {account.job_title}</span>}
+              </span>
+            ))}
+          </span>
+        )}
+      </td>
+    ),
+    assigned_user_id: (contact) => (
+      <td>
+        <Owner id={contact.assigned_user_id} />
+      </td>
+    ),
+  };
+  for (const channel of CHANNELS) {
+    cells[channel.name] = (contact) => (
+      <td>
+        <span className="lines">
+          {contact[channel.name].map(({ id, value }) => (
+            <span key={id}>
+              <ReachLink channel={channel} value={value} />
+            </span>
+          ))}
+        </span>
+      </td>
+    );
+  }
   return (
     <RecordList<ContactSummary>
       kind={CONTACTS}
-      filters={{ responsable: "assigned_user_id", compte: "account_id" }}
-      controls={({ value, set }) => (
-        <>
-          <OwnerFilter
-            kind={CONTACTS}
-            label={CONTACTS.labels.assigned_user_id}
-            value={value("responsable")}
-            onChange={(id) => set("responsable", id)}
-          />
-          {value("compte") && (
-            <OfAccount id={value("compte")} onClear={() => set("compte", "")} />
-          )}
-        </>
-      )}
-      columns={[
-        t.contacts.contact,
-        ...(withAccounts ? [tableName(ACCOUNTS.name)] : []),
-        ...CHANNELS.map(({ name }) => columnNames("contacts", [name])[name]),
-        CONTACTS.labels.assigned_user_id,
-      ]}
-      row={(contact) => (
-          <>
-            <th scope="row">
-              <span className="identity">
-                <Avatar name={fullName(contact)} size="medium" />
-                <Opener to={path(`contacts/${contact.id}`)}>{fullName(contact)}</Opener>
-              </span>
-            </th>
-            {withAccounts && (
-              <td>
-                {contact.accounts.length === 0 ? (
-                  <span className="muted">{t.contacts.noAccount}</span>
-                ) : (
-                  <span className="lines">
-                    {contact.accounts.map((account) => (
-                      <span key={account.account_id}>
-                        <Link to={path(`comptes/${account.account_id}`)}>{account.name}</Link>
-                        {account.job_title && (
-                          <span className="muted">, {account.job_title}</span>
-                        )}
-                      </span>
-                    ))}
-                  </span>
-                )}
-              </td>
-            )}
-            {CHANNELS.map((channel) => (
-              <td key={channel.name}>
-                <span className="lines">
-                  {contact[channel.name].map(({ id, value }) => (
-                    <span key={id}>
-                      <ReachLink channel={channel} value={value} />
-                    </span>
-                  ))}
-                </span>
-              </td>
-            ))}
-            <td>
-              <Owner id={contact.assigned_user_id} />
-            </td>
-          </>
-      )}
+      filters={{
+        assigned_user_id: {
+          name: "responsable",
+          control: (tools) => <OwnerFilter kind={CONTACTS} {...tools} />,
+        },
+        account_id: {
+          name: "compte",
+          control: ({ value, onChange }) =>
+            value && <OfAccount id={value} onClear={() => onChange("")} />,
+        },
+      }}
+      cell={({ key }, contact) => cells[key]?.(contact)}
       texts={t.contacts.list}
     />
   );

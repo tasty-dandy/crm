@@ -88,6 +88,12 @@ pub struct ExtendedReach {
     extended: Map<String, Value>,
 }
 
+impl ExtendedReach {
+    pub fn into_parts(self) -> (Reach, Map<String, Value>) {
+        (self.reach, self.extended)
+    }
+}
+
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]

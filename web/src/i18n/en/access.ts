@@ -31,6 +31,9 @@ const access: Texts["access"] = {
   newKey: "New API key",
   noConnection: "No connection",
   noConnectionHelp: "An API key lets an application work for you, with one of your access profiles.",
+  /** Before the link to the contract of the API. */
+  forDevelopers: "An application written by you or by a contractor?",
+  documentation: "API documentation",
   kinds: { key: "API key", agent: "Agent" },
   kind: "Type",
   profile: "Access profile",

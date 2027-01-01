@@ -1278,7 +1278,7 @@ pub struct Followed {
     /// Something just happened to the record, and may have it start or advance.
     waiting: bool,
     /// In progress, then the last one that ended of each other workflow.
-    workflows: Vec<InstanceView>,
+    pub workflows: Vec<InstanceView>,
     /// What an event would have done, if an action had not refused. The latest first.
     failures: Vec<FailureView>,
     /// The outside services that its passages call, as long as they did not answer.
@@ -1303,16 +1303,16 @@ struct FailureView {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "FollowedWorkflow")]
-struct InstanceView {
-    id: Uuid,
-    labels: Labels,
-    version: i32,
-    started_at: DateTime<Utc>,
-    entered_at: DateTime<Utc>,
-    ended_at: Option<DateTime<Utc>>,
+pub struct InstanceView {
+    pub id: Uuid,
+    pub labels: Labels,
+    pub version: i32,
+    pub started_at: DateTime<Utc>,
+    pub entered_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
     /// Key of the step where it is.
-    step: String,
-    steps: Vec<StepView>,
+    pub step: String,
+    pub steps: Vec<StepView>,
     /// Those that it left in another version, when the steps of this one do not show them.
     former: Vec<StepView>,
     /// Those that the person can press. None on an archived record.

@@ -32,6 +32,7 @@ use crate::{
     structure::{self, Block, Structure},
     timezone::Located,
     uses::{Setting, Usage},
+    views::{self, Lines, Listing, Page, Part, Sheet},
 };
 
 /// A functional block of the system. A module owns the schema that bears its
@@ -146,6 +147,70 @@ pub trait Module: Send + Sync {
     /// The widgets that it supplies, for its screens or those of others.
     fn supplied(&self) -> &'static [Supplied] {
         &[]
+    }
+
+    /// Its types of record whose list every tenant has in its menu, in order. The
+    /// others are there when the tenant puts them on a page.
+    fn in_menu(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// How the records of this type are listed: see [`crate::views`]. `None` from the
+    /// modules that do not have this type, as for the three that follow.
+    fn listing<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Option<Listing>>> {
+        let _ = (tx, object);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Some of them, among those that the person sees.
+    fn lines<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        asked: &'a views::Asked,
+    ) -> BoxFuture<'a, crate::Result<Option<Lines>>> {
+        let _ = (tx, object, asked);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// One of them. Not found if the person does not see it.
+    fn sheet<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, crate::Result<Option<Sheet>>> {
+        let _ = (tx, object, id);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// What one of its supplied widgets shows, those that say [`views::Shows::Part`],
+    /// about a record that the person sees.
+    fn part<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        key: &'a str,
+        object: &'a str,
+        id: Uuid,
+        page: Page,
+    ) -> BoxFuture<'a, crate::Result<Option<Part>>> {
+        let _ = (tx, key, object, id, page);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// What programs call, under `/api/v1`, and nothing else for them. Its contract is
+    /// published: nothing is ever taken out of it.
+    fn published(&self) -> Option<Router<Db>> {
+        None
+    }
+
+    /// What tells this contract, that anyone reads, under `/api/v1` too.
+    fn contract(&self) -> Option<Router<Db>> {
+        None
     }
 
     /// What it has that relies on a setting of another module. That one is not
@@ -475,7 +540,7 @@ pub(crate) fn is_reserved(name: &str) -> bool {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 19] = [
+const RESERVED: [&str; 20] = [
     "access-profiles",
     "api",
     "auth",
@@ -495,6 +560,7 @@ const RESERVED: [&str; 19] = [
     "teams",
     "tenant",
     "users",
+    "v1",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -826,6 +892,13 @@ impl Registry {
         for module in &self.modules {
             api = api.nest(&format!("/{}", module.name()), module.routes());
         }
+        for routes in self.modules.iter().filter_map(|module| module.published()) {
+            api = api.nest(auth::PUBLISHED, routes);
+        }
+        let mut contract = Router::new();
+        for routes in self.modules.iter().filter_map(|module| module.contract()) {
+            contract = contract.nest(&format!("/api{}", auth::PUBLISHED), routes);
+        }
         let mut incoming = Router::new();
         for module in &self.modules {
             if let Some(routes) = module.public_routes() {
@@ -842,6 +915,7 @@ impl Registry {
             .route("/health", get(health))
             .nest("/api", api)
             .nest("/api/incoming", incoming)
+            .merge(contract)
             .with_state(db.clone())
             .nest("/api/reference", countries::routes(db.clone()))
             .nest(

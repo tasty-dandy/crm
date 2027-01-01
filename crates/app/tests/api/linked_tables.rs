@@ -23,7 +23,7 @@ fn tables(module: &str) -> String {
 }
 
 /// « Lignes » of an opportunity, and « Contrats » of an account.
-async fn both(recette: &Client) -> (String, String) {
+pub async fn both(recette: &Client) -> (String, String) {
     let needs = change("Ventes", &["base"]);
     recette.ok("PUT", &format!("{MODULES}/sales"), needs).await;
     let path = tables("sales");

@@ -35,6 +35,7 @@ pub mod timezone;
 pub mod translation;
 mod upgrades;
 pub mod uses;
+pub mod views;
 
 pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
 pub use auth::{Context, Permission, actor_name};

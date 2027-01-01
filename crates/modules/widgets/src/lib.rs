@@ -32,6 +32,7 @@ mod pages;
 mod path;
 mod rail;
 mod reach;
+pub mod reading;
 mod reason;
 mod routes;
 mod store;

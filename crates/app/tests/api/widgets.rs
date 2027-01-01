@@ -1538,6 +1538,7 @@ fn a_screen_holds_or_nothing_starts() {
             read: None,
             aside: false,
             past: false,
+            shows: crm_kernel::views::Shows::Part,
             fields: None,
         }
     }

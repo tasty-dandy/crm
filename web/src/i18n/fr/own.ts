@@ -24,15 +24,6 @@ export default {
     count: (count: number) => plural(count, "fiche", "fiches"),
   },
   archivedOf: (title: string) => `${title} : fiches archivées`,
-  createdAt: "Créée le",
-  updatedAt: "Modifiée le",
-  sorts: {
-    name: "Nom, de A à Z",
-    nameBackwards: "Nom, de Z à A",
-    lastCreated: "Les dernières créées",
-    firstCreated: "Les premières créées",
-    lastUpdated: "Les dernières modifiées",
-  },
 
   create: "Créer la fiche",
   toCreate: "Pour créer une fiche",

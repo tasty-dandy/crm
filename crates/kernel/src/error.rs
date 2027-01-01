@@ -32,6 +32,9 @@ pub enum Error {
     IdentityProvider(String),
     #[error("élément introuvable")]
     NotFound,
+    /// The same, with what to look for instead.
+    #[error("élément introuvable : {0}")]
+    Missing(Refusal),
     /// The request is understood but its content is not acceptable.
     #[error("valeur refusée : {0}")]
     Invalid(Refusal),
@@ -43,6 +46,9 @@ pub enum Error {
     /// The database of the tenant does not answer, or is not ready.
     #[error("indisponible pour le moment")]
     Unavailable,
+    /// It was stopped: see [`crate::TenantTx::limit_time`].
+    #[error("réponse trop longue à préparer")]
+    TooSlow,
     #[error("erreur interne")]
     Database(#[source] sqlx::Error),
     #[error("erreur interne")]
@@ -57,6 +63,8 @@ const SETTINGS_LOCKED: &str = "CRM01";
 const RECORDS_LOCKED: &str = "CRM02";
 /// Then only for a moment: a version of the settings is being applied.
 const RECORDS_PAUSED: &str = "CRM03";
+/// Of PostgreSQL: a statement took too long, or someone stopped it.
+const STOPPED: &str = "57014";
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
@@ -65,6 +73,7 @@ impl From<sqlx::Error> for Error {
             Some(SETTINGS_LOCKED) => Self::conflict(Reason::SettingsLocked),
             Some(RECORDS_LOCKED) => Self::conflict(Reason::RecordsLocked),
             Some(RECORDS_PAUSED) => Self::conflict(Reason::RecordsPaused),
+            Some(STOPPED) => Self::TooSlow,
             _ => Self::Database(error),
         }
     }
@@ -110,6 +119,7 @@ pub enum ErrorCode {
     Conflict,
     BadRequest,
     Unavailable,
+    TooSlow,
     Internal,
 }
 
@@ -126,6 +136,10 @@ impl Error {
         Self::refusal(Self::Conflict, reason)
     }
 
+    pub fn missing(reason: impl Serialize) -> Self {
+        Self::refusal(Self::Missing, reason)
+    }
+
     fn refusal(kind: fn(Refusal) -> Self, reason: impl Serialize) -> Self {
         match serde_json::to_value(reason) {
             Ok(Value::Object(reason)) => kind(Refusal {
@@ -138,8 +152,10 @@ impl Error {
 
     /// Tells which part of the request is refused, e.g. `extended.city`.
     pub fn on(mut self, name: impl Into<String>) -> Self {
-        if let Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) =
-            &mut self
+        if let Self::Invalid(refusal)
+        | Self::Forbidden(refusal)
+        | Self::Conflict(refusal)
+        | Self::Missing(refusal) = &mut self
         {
             refusal.field = Some(name.into());
         }
@@ -149,9 +165,10 @@ impl Error {
     /// The part of the request that is refused, if it is only one.
     pub fn field(&self) -> Option<&str> {
         match self {
-            Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) => {
-                refusal.field.as_deref()
-            }
+            Self::Invalid(refusal)
+            | Self::Forbidden(refusal)
+            | Self::Conflict(refusal)
+            | Self::Missing(refusal) => refusal.field.as_deref(),
             _ => None,
         }
     }
@@ -165,17 +182,20 @@ impl Error {
     /// a failure, that says nothing to people.
     pub fn reason(&self) -> Option<&Map<String, Value>> {
         match self {
-            Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) => {
-                Some(&refusal.reason)
-            }
+            Self::Invalid(refusal)
+            | Self::Forbidden(refusal)
+            | Self::Conflict(refusal)
+            | Self::Missing(refusal) => Some(&refusal.reason),
             _ => None,
         }
     }
 
     /// Says where in the request the refused part is, e.g. `emails[0]`.
     pub fn within(mut self, parent: &str) -> Self {
-        if let Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) =
-            &mut self
+        if let Self::Invalid(refusal)
+        | Self::Forbidden(refusal)
+        | Self::Conflict(refusal)
+        | Self::Missing(refusal) = &mut self
             && let Some(field) = &mut refusal.field
         {
             // The rank in a list goes right after its name.
@@ -192,11 +212,12 @@ impl Error {
             Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyAttempts),
             Self::TooManyCalls(_) => (StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyCalls),
             Self::IdentityProvider(_) => (StatusCode::BAD_GATEWAY, ErrorCode::IdentityProvider),
-            Self::NotFound => (StatusCode::NOT_FOUND, ErrorCode::NotFound),
+            Self::NotFound | Self::Missing(_) => (StatusCode::NOT_FOUND, ErrorCode::NotFound),
             Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Invalid),
             Self::Conflict(_) => (StatusCode::CONFLICT, ErrorCode::Conflict),
             Self::BadRequest { status, .. } => (*status, ErrorCode::BadRequest),
             Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable),
+            Self::TooSlow => (StatusCode::SERVICE_UNAVAILABLE, ErrorCode::TooSlow),
             Self::Database(_) | Self::Serialization(_) | Self::Internal(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal)
             }
@@ -236,9 +257,10 @@ impl Error {
         let (status, code) = self.status_and_code();
         let retry_after = self.retry_after();
         let (refusal, detail) = match self {
-            Self::Invalid(refusal) | Self::Forbidden(refusal) | Self::Conflict(refusal) => {
-                (refusal, None)
-            }
+            Self::Invalid(refusal)
+            | Self::Forbidden(refusal)
+            | Self::Conflict(refusal)
+            | Self::Missing(refusal) => (refusal, None),
             Self::BadRequest { detail, .. } => (Refusal::default(), Some(detail)),
             _ => (Refusal::default(), None),
         };
