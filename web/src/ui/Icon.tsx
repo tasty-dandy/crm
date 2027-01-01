@@ -40,6 +40,7 @@ const SHAPES = {
       <path d="M3 9h18M11 9v11" />
     </>
   ),
+  more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3.5" />,
   plus: <path d="M12 5v14M5 12h14" />,
   search: (
     <>

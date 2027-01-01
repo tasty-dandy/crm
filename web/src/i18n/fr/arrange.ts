@@ -19,7 +19,7 @@ export default {
   reset: "Revenir à la fiche de départ",
   resetTitle: "Revenir à la fiche de départ ?",
   resetHelp:
-    "La fiche reprend tout de suite son rangement d'origine, pour toute l'entreprise. Aucun widget n'est supprimé : ils restent dans « Ajouter un widget ».",
+    "La fiche reprend tout de suite son rangement d'origine, pour toute l'entreprise. Aucun widget n'est supprimé : ils restent dans le menu « + ».",
   resetDone: "La fiche a repris son rangement d'origine.",
 
   leavingLoses: "Vos changements sur la fiche seront perdus.",
@@ -84,7 +84,8 @@ export default {
   down: "Descendre",
   before: "Avant",
   after: "Après",
-  remove: "Retirer",
+  /** Of a widget that leaves the page. */
+  staysOffered: "Il reste proposé dans le menu « + ».",
   moveThis: (name: string) => `Déplacer « ${name} »`,
   setThis: (name: string) => `Régler « ${name} »`,
   moveHelp: "Flèches pour déplacer, ou glisser.",
@@ -97,18 +98,18 @@ export default {
   dragHelp: "Glisser pour déplacer",
   renameHelp: "Double-clic pour renommer",
   widthOf: (name: string) => `Largeur de « ${name} »`,
-  addWidgetTo: (name: string) => `Ajouter un widget dans « ${name} »`,
+  addInside: (name: string) => `Ajouter dans « ${name} »`,
   undone: "Dernier changement annulé.",
   redone: "Changement rétabli.",
   nothingToUndo: "Rien à annuler.",
   nothingToRedo: "Rien à rétablir.",
-  removing: (name: string) => `Retirer « ${name} » ?`,
+  removing: (name: string) => `Supprimer « ${name} » ?`,
   /** `names`: what is inside, « Contacts, Effectif et Client depuis ». */
   removingHelp: (names: string, count: number) =>
     count > 1
-      ? `${names} quittent cette fiche. Ils restent dans « Ajouter un widget ».`
-      : `${names} quitte cette fiche. Il reste dans « Ajouter un widget ».`,
-  removeSection: "Retirer la section",
+      ? `${names} quittent cette fiche. Ils restent dans le menu « + ».`
+      : `${names} quitte cette fiche. Il reste dans le menu « + ».`,
+  removeSection: "Supprimer la section",
   removeTab: "Supprimer l'onglet",
 
   addTo: (section: string) => `Dans « ${section} »`,

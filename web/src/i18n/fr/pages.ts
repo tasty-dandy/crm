@@ -65,8 +65,6 @@ export default {
   seenByHelp: "Chacun n'y voit que les fiches auxquelles il a droit.",
   administrator: "Il voit toutes les pages.",
   member: "Ce rôle ne change jamais.",
-  which: "Lesquelles",
-  everyRecord: "Toutes : cette page ne part pas d'une fiche.",
   empty: "Cette page est vide.",
   nothingForYou: "Vous n'avez accès à aucune des données de cette page.",
   elsewhere:
@@ -94,8 +92,8 @@ export default {
       `« ${name} » : place ${number(place)} sur ${number(count)} sur la page.`,
     removingHelp: (names: string, count: number) =>
       count > 1
-        ? `${names} quittent cette page. Ils restent dans « Ajouter un widget ».`
-        : `${names} quitte cette page. Il reste dans « Ajouter un widget ».`,
+        ? `${names} quittent cette page. Ils restent dans le menu « + ».`
+        : `${names} quitte cette page. Il reste dans le menu « + ».`,
     noneSet:
       "Aucun widget ne va ici pour l'instant. Seuls ceux de ce module, et des modules cochés dans « A besoin de », sont proposés.",
     refused: "Ne vont pas sur cette page",

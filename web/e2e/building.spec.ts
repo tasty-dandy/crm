@@ -1,6 +1,6 @@
 /** Building widgets in « Modules », then placing them on a page. */
 import type { Page } from "@playwright/test";
-import { expect, nameIt, type Person, test } from "./company.ts";
+import { expect, nameIt, type Person, test, act, addIn } from "./company.ts";
 import {
   arrange,
   brewery,
@@ -227,8 +227,7 @@ test("depuis la fiche, le widget se crée dans « Modules » puis se place où j
   await customize(page);
   await set(page, "Principale");
   await line(page, "Nom").fill("Les gens");
-  await press(grid(page), "Widget");
-  await press(grid(page), "Nouveau widget");
+  await addIn(page, "Nouveau widget", "Les gens");
 
   await expect(page.getByText("ce widget sera ajouté dans « Les gens »")).toBeVisible(SLOW);
   await pick(page, "Barres");
@@ -253,8 +252,7 @@ test("depuis la fiche, le widget se crée dans « Modules » puis se place où j
 
   // Given up: nothing of what was changed is lost.
   await set(page, "Les gens");
-  await press(grid(page), "Widget");
-  await press(grid(page), "Nouveau widget");
+  await addIn(page, "Nouveau widget", "Les gens");
   await expect(page.getByText("ce widget sera ajouté dans « Les gens »")).toBeVisible(SLOW);
   await grid(page).getByRole("link", { name: "Annuler" }).click();
   await expect(frame.locator(".widget h2")).toHaveText(["Équipe", "Contacts par fonction"], SLOW);
@@ -268,7 +266,7 @@ test("un widget placé mène à ses réglages, puis revient à la fiche", async 
   await set(page, "Principale");
   await line(page, "Nom").fill("Les gens");
   await set(page, "Équipe");
-  await press(grid(page), "Changer ce qu'il montre, dans « Modules »");
+  await act(page, "Changer ce qu'il montre, dans « Modules »");
   // The same settings are also where it is placed.
   await expect(grid(page).getByText("Enregistrer et revenir à la fiche")).toBeVisible(SLOW);
   await line(page, "Sous-titre").selectOption("Fonction", SLOW);
@@ -279,7 +277,7 @@ test("un widget placé mène à ses réglages, puis revient à la fiche", async 
     page.locator(".arrange").getByRole("button", { name: "Régler « Les gens »" }),
   ).toBeVisible();
 
-  await press(grid(page), "Changer ce qu'il montre, dans « Modules »");
+  await act(page, "Changer ce qu'il montre, dans « Modules »");
   // The same settings are also where it is placed.
   await expect(grid(page).getByText("Enregistrer et revenir à la fiche")).toBeVisible(SLOW);
   await line(page, "Sous-titre").selectOption("Rien", SLOW);
@@ -339,7 +337,7 @@ test("un widget placé ne se supprime pas, et dit où il est", async ({ company,
   await dialog.getByRole("link", { name: "Fiche d'un compte" }).click();
   await expect(page.locator(".arrange-bar")).toBeVisible(SLOW);
   await set(page, "Équipe");
-  await press(grid(page), "Retirer");
+  await act(page, "Supprimer");
   await press(page.locator(".arrange-bar"), "Enregistrer");
   // Without a record to go back to, the page stays.
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);

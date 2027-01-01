@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { type Company, expect, type Person, test } from "./company.ts";
+import { type Company, expect, type Person, test, act, addIn } from "./company.ts";
 import { opened } from "./families.ts";
 import {
   card,
@@ -90,8 +90,7 @@ test("la fiche d'un contact se compose depuis « Modules », pour tous les conta
 
   await press(page, "Ajouter une section");
   await line(page, "Nom").fill("Suivi");
-  await press(grid(page), "Widget");
-  await page.getByRole("button", { name: "Comptes suivis Chiffre" }).click();
+  await addIn(page, "Comptes suivis Chiffre");
   await expect(grid(page).getByRole("button", { name: "Contact › Comptes" })).toBeVisible();
   await expect(card(page, "Comptes suivis")).toContainText("1");
   await save(page);
@@ -146,7 +145,7 @@ test("tout se déplace, se retire et se remet, puis sert encore", async ({ compa
   // Each of them goes, then one comes back.
   for (const name of ["Coordonnées", "Champs ajoutés", "Responsable", "Historique"]) {
     await set(page, name);
-    await press(grid(page), "Retirer");
+    await act(page, "Supprimer");
     await expect(page.locator(".arrange").getByRole("button", { name: `Régler « ${name} »` })).toHaveCount(0);
   }
   await saved(page);
@@ -156,8 +155,7 @@ test("tout se déplace, se retire et se remet, puis sert encore", async ({ compa
 
   await customize(page);
   await press(page, "Ajouter une section");
-  await press(grid(page), "Widget");
-  await page.getByRole("button", { name: /^Coordonnées/ }).click();
+  await addIn(page, /^Coordonnées/);
   await saved(page);
   await expect(titles(page)).toHaveText(["Comptes", "Coordonnées"]);
 
@@ -280,7 +278,7 @@ test("sans contact, la composition s'ouvre et dit quoi faire", async ({ company,
     await expect(page.locator(".arrange-widget").getByRole("heading", { name, exact: true })).toBeVisible();
   }
   await set(page, "Historique");
-  await press(grid(page), "Retirer");
+  await act(page, "Supprimer");
   await save(page);
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   const { id } = await person(claire, "Louise", "Bertin");

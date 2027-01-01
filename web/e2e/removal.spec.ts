@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, act } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -249,7 +249,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await inCopy("POST", "/environments/batch");
   await page.goto(`${recette}/objets/m_sales%3Aopportunity`);
   await shows(page, "Opportunités");
-  await button(page, "Supprimer").click();
+  await act(page, "Supprimer");
   await expect(dialog.getByText("Lignes", { exact: true })).toBeVisible(SLOW);
   await dialog.getByRole("button", { name: "Supprimer" }).click();
   await expect(gridOf(page).getByText("Aucun objet").or(page.getByText("n'a pas encore d'objet"))).toBeVisible(SLOW);

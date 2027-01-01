@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, addIn } from "./company.ts";
 import { opened } from "./families.ts";
 import { startGit } from "./git.ts";
 import { INSTALLATION, account, sales } from "./installation.ts";
@@ -160,9 +160,8 @@ test("a button sends its event from a record, and a step keeps its own for a rol
 
   // It is placed as the others.
   await page.goto(`${recette}/personnaliser/account`);
-  await page.getByRole("button", { name: "Section", exact: true }).first().click(SLOW);
-  await button(page, "Widget").click();
-  await gridOf(page).getByRole("button", { name: new RegExp(`^${REQUEST}`) }).click();
+  await page.getByRole("button", { name: "Ajouter une section" }).first().click(SLOW);
+  await addIn(page, new RegExp(`^${REQUEST}`));
   await expect(page.locator(".arranged").getByText(REQUEST).first()).toBeVisible(SLOW);
   await shot(page, "bouton-dans-la-disposition");
   const bar = page.locator(".arrange-bar");

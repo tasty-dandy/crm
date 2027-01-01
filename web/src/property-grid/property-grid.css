@@ -44,7 +44,14 @@
   flex-shrink: 0;
 }
 .pg-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 16px 16px 12px;
+}
+.pg-heading {
+  flex: 1;
+  min-width: 0;
 }
 .pg .pg-title {
   font-family: var(--pg-titles, inherit);

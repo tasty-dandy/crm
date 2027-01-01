@@ -19,7 +19,7 @@ const arrange: Texts["arrange"] = {
   reset: "Back to the original page",
   resetTitle: "Go back to the original page?",
   resetHelp:
-    "The page goes back to its original layout at once, for the whole company. No widget is deleted: they stay in “Add a widget”.",
+    "The page goes back to its original layout at once, for the whole company. No widget is deleted: they stay in the “+” menu.",
   resetDone: "The page is back to its original layout.",
 
   leavingLoses: "Your changes to the page will be lost.",
@@ -83,7 +83,8 @@ const arrange: Texts["arrange"] = {
   down: "Move down",
   before: "Before",
   after: "After",
-  remove: "Remove",
+  /** Of a widget that leaves the page. */
+  staysOffered: "It stays offered in the “+” menu.",
   moveThis: (name) => `Move “${name}”`,
   setThis: (name) => `Set up “${name}”`,
   moveHelp: "Arrows to move, or drag.",
@@ -96,17 +97,17 @@ const arrange: Texts["arrange"] = {
   dragHelp: "Drag to move",
   renameHelp: "Double-click to rename",
   widthOf: (name) => `Width of “${name}”`,
-  addWidgetTo: (name) => `Add a widget in “${name}”`,
+  addInside: (name) => `Add to “${name}”`,
   undone: "Last change undone.",
   redone: "Change put back.",
   nothingToUndo: "Nothing to undo.",
   nothingToRedo: "Nothing to put back.",
-  removing: (name) => `Remove “${name}”?`,
+  removing: (name) => `Delete “${name}”?`,
   removingHelp: (names, count) =>
     count > 1
-      ? `${names} leave this page. They stay in “Add a widget”.`
-      : `${names} leaves this page. It stays in “Add a widget”.`,
-  removeSection: "Remove the section",
+      ? `${names} leave this page. They stay in the “+” menu.`
+      : `${names} leaves this page. It stays in the “+” menu.`,
+  removeSection: "Delete the section",
   removeTab: "Delete the tab",
 
   addTo: (section) => `In “${section}”`,

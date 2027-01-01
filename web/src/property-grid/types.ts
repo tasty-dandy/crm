@@ -112,6 +112,8 @@ export interface PropertyGridProps {
   startsAt?: string;
   /** The form itself, when there is `onSubmit`. */
   form?: Ref<HTMLFormElement>;
+  /** At the right of the title. */
+  actions?: ReactNode;
   /** The buttons. */
   footer?: ReactNode;
   texts: Texts;

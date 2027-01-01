@@ -1,4 +1,4 @@
-import { addProperty, expect, nameIt, test } from "./company.ts";
+import { addProperty, expect, nameIt, test, act, addIn, adding } from "./company.ts";
 import {
   arrange,
   brewery,
@@ -52,11 +52,16 @@ test("un administrateur compose la fiche depuis la page de départ", async ({ co
   await expect(page.getByText("Section vide : elle ne se voit pas sur la fiche.")).toBeVisible();
 
   // Those that exist, by module.
-  await press(grid(page), "Widget");
-  await expect(grid(page).getByText("Dans « Principale »")).toBeVisible();
-  const offered = grid(page).getByRole("list", { name: "Module de base" });
-  await expect(offered.getByRole("button")).toHaveCount(2);
-  await offered.getByRole("button", { name: "Équipe du compte Liste" }).click();
+  const offered = await adding(page, "Principale");
+  await expect(offered).toContainText("Dans « Principale »");
+  await expect(offered).toContainText("Module de base");
+  await expect(offered.getByRole("menuitem")).toHaveText([
+    "Section",
+    "Équipe du compte Liste",
+    "Personnes Chiffre",
+    "Nouveau widget",
+  ]);
+  await offered.getByRole("menuitem", { name: "Équipe du compte Liste" }).click();
   await expect(subject(page)).toHaveText("Équipe du compte");
   await expect(subject(page)).toBeFocused();
   await expect(grid(page).getByRole("button", { name: "Compte › Contacts" })).toBeVisible();
@@ -98,7 +103,7 @@ test("une section se range en onglets, et les quitte sans rien perdre", async ({
   await expect(subject(page)).toHaveText("Nouvel onglet");
   await line(page, "Nom").fill("Suivi");
   await expect(page.getByText("Onglet vide : il ne se voit pas sur la fiche.")).toBeVisible();
-  await press(grid(page), "Section");
+  await press(page.locator(".arrange-frame"), "Ajouter une section");
   await line(page, "Nom").fill("Détail");
   await line(page, "Dans").selectOption("Principale › Onglet 1");
   await expect(page.locator(".arrange").getByRole("button", { name: "Régler « Détail »" })).toBeVisible();
@@ -111,7 +116,7 @@ test("une section se range en onglets, et les quitte sans rien perdre", async ({
 
   await customize(page);
   await set(page, "Suivi");
-  await press(grid(page), "Avant");
+  await act(page, "Avant");
   await expect(tabs(page).getByRole("button").first()).toHaveText("Suivi");
   await set(page, "Principale");
   await line(page, "Contenu").selectOption("Depuis le haut");
@@ -130,24 +135,23 @@ test("retirer une section ne supprime pas ses widgets", async ({ company, page }
   await simple(company, page);
   await customize(page);
   await set(page, "Principale");
-  await press(grid(page), "Retirer");
+  await act(page, "Supprimer");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Équipe quitte cette fiche.");
   await press(dialog, "Annuler");
   await expect(card(page, "Équipe")).toBeVisible();
-  await press(grid(page), "Retirer");
-  await press(dialog, "Retirer la section");
+  await act(page, "Supprimer");
+  await press(dialog, "Supprimer la section");
   await expect(card(page, "Équipe")).toHaveCount(0);
   await saved(page);
 
   await customize(page);
   await press(page, "Ajouter une section");
   // Without anything, nothing is asked.
-  await press(grid(page), "Retirer");
+  await act(page, "Supprimer");
   await expect(dialog).toHaveCount(0);
   await press(page, "Ajouter une section");
-  await press(grid(page), "Widget");
-  await page.getByRole("button", { name: "Équipe Liste" }).click();
+  await addIn(page, "Équipe Liste");
   await expect(card(page, "Équipe")).toContainText("Hugo Denis");
 });
 
@@ -384,8 +388,8 @@ test("la fiche de départ revient sans supprimer de widget", async ({ company, p
   await expect(dialog).toHaveCount(0);
   expect(await claire.api<Json[]>("GET", "/widgets")).toHaveLength(1);
   await press(page, "Ajouter une section");
-  await press(grid(page), "Widget");
-  await expect(page.getByRole("button", { name: "Équipe Liste" })).toBeVisible();
+  const offered = await adding(page);
+  await expect(offered.getByRole("menuitem", { name: "Équipe Liste" })).toBeVisible();
 });
 
 test("chaque étape ouvre un onglet de la fiche", async ({ company, page }) => {
@@ -538,4 +542,39 @@ test("un guard créé depuis le contenu d'un widget va au widget", async ({ comp
   await expect(card(page, "Les gens").getByRole("listitem")).toHaveCount(1);
   const [guard] = await claire.api<{ used_by: { object: string }[] }[]>("GET", "/guards");
   expect(guard?.used_by).toMatchObject([{ object: "widget" }]);
+});
+
+test("un composant se déplace à la souris et se supprime au bouton droit", async ({
+  company,
+  page,
+}) => {
+  await simple(company, page);
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  await customize(page);
+  const card = page.locator(".arrange-widget", { hasText: "Équipe" });
+  const menu = page.getByRole("menu");
+  const keep = menu.getByText("Il reste proposé dans le menu « + ».");
+
+  // Taken by its content, not by its handle.
+  await page.getByRole("button", { name: "Ajouter une section" }).first().click();
+  const fresh = page.locator(".arrange-frame.selected");
+  await card.dragTo(fresh.locator(".arrange-empty"), { sourcePosition: { x: 60, y: 90 } });
+  await expect(fresh.locator(".arrange-widget")).toHaveCount(1);
+
+  await card.click({ button: "right" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Supprimer"]);
+  await expect(keep).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await card.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Supprimer" }).click();
+  await expect(card).toHaveCount(0);
+
+  // A section, empty now: nothing more is asked.
+  const count = await page.locator(".arrange-frame").count();
+  await fresh.getByRole("button", { name: "Régler « Section sans nom »" }).click({ button: "right" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Supprimer"]);
+  await expect(keep).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Supprimer" }).click();
+  await expect(page.locator(".arrange-frame")).toHaveCount(count - 1);
 });

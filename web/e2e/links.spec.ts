@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, act } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -56,7 +56,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   // Someone forgot what the module needs: only its own object is offered.
   await page.goto(`${recette}/objets/m_sales%3Aopportunity`);
   await shows(page, "Opportunités");
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await shows(page, "Nouveau champ");
   await nameIt(page, "Compte", "Account");
   await typed(page, "Type").selectOption("Lien vers un objet");
@@ -104,9 +104,9 @@ test("a field of an object leads to the records of another one", async ({ browse
   await expect(gridOf(page).getByText("Cet objet vient d'un autre module")).toBeVisible();
   await expect(button(page, "Ajouter un champ")).toHaveCount(0);
   await gridOf(page).getByRole("link", { name: "Ouvrir Comptes" }).click();
-  await expect(button(page, "Ajouter un champ")).toBeVisible(SLOW);
+  await expect(button(page, "Actions")).toBeVisible(SLOW);
   // There is something to save only once it is changed, and until it is saved.
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Parrain", "Sponsor");
   await button(page, "Créer le champ").click();
   await expect(gridOf(page).getByText("Le champ « Parrain » est créé.")).toBeVisible(SLOW);
@@ -127,7 +127,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   await page.getByRole("button", { name: "Supprimer le champ" }).click();
   await expect(gridOf(page).getByText("Le champ « Parrain » est supprimé.")).toBeVisible(SLOW);
   // The objects of the base module only lead to each other.
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await shows(page, "Nouveau champ");
   await typed(page, "Type").selectOption("Lien vers un objet");
   await expect(typed(page, "Vers").locator("option")).toHaveText(["Choisir", "Compte", "Contact"]);

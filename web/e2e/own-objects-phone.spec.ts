@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./company.ts";
+import { expect, test, act } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -74,7 +74,7 @@ test("an object is made and used by keyboard, on a phone, then goes to productio
   await fits();
 
   // With the base module ticked, its lists are offered.
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await typed(page, "Type").selectOption("Liste de valeurs");
   await expect(
     typed(page, "Liste").getByRole("option", { name: "Secteurs d'activité" }),

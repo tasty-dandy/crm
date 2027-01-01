@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, addIn } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -81,8 +81,7 @@ test("going from one screen to the other never loses the place", async ({ browse
 
   // Each step of a widget is one step back.
   await page.getByRole("button", { name: "Régler « Section sans nom »" }).first().click();
-  await button(page, "Widget").click();
-  await button(page, "Nouveau widget").click();
+  await addIn(page, "Nouveau widget");
   await radio(page, "Chiffre").check(SLOW);
   await button(page, "Continuer").click();
   await expect(radio(page, "Opportunité")).toBeVisible();

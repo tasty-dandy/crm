@@ -1,4 +1,4 @@
-import { addProperty, expect, nameIt, nameList, test } from "./company.ts";
+import { addProperty, expect, nameIt, nameList, test, act } from "./company.ts";
 
 test("the company opens languages, and everyone chooses theirs", async ({ page, company }) => {
   const admin = await company.admin();
@@ -22,15 +22,17 @@ test("the company opens languages, and everyone chooses theirs", async ({ page, 
   // Asked once, with the first name.
   await expect(page.getByLabel("Anglais", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(page.getByText("« Siège social » est ajoutée.")).toBeVisible();
+  await page.getByRole("button", { name: "Fermer" }).click();
   await expect(page.getByRole("button", { name: "Siège social" })).toBeVisible();
   await page.getByRole("button", { name: "Comptes, Objet" }).click();
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Effectif", "Head count");
   await page.getByLabel("Type", { exact: true }).selectOption("Nombre");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ « Effectif » est créé.")).toBeVisible();
   await page.getByRole("button", { name: "Comptes, Objet" }).click();
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Origine", "Source");
   await page.getByLabel("Type", { exact: true }).selectOption("Liste de valeurs");
   await page.getByLabel("Liste", { exact: true }).selectOption("＋ Nouvelle liste");
@@ -42,6 +44,7 @@ test("the company opens languages, and everyone chooses theirs", async ({ page, 
   await nameIt(page, "Salon", "Trade fair");
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(page.getByText("« Salon » est ajoutée.")).toBeVisible();
+  await page.getByRole("button", { name: "Fermer" }).click();
 
   await page.getByLabel("Langue", { exact: true }).selectOption("English (United Kingdom)");
   await expect(page.getByRole("heading", { name: "Modules", exact: true })).toBeVisible();
@@ -156,7 +159,7 @@ test("a company in English is asked for a single name", async ({ page, company }
   await admin.api("PUT", "/tenant/cultures", { cultures: ["en-GB", "fr-FR"], culture: "en-GB" });
   await admin.api("PUT", "/auth/culture", { tenant_id: company.id, culture: "en-GB" });
   await admin.open(page, "objets");
-  await page.getByRole("button", { name: "Add a field" }).click();
+  await act(page, "Add a field");
   await expect(page.getByRole("heading", { name: "New field", exact: true })).toBeVisible();
   await page.getByLabel("Name", { exact: true }).fill("Delivery hours");
   await expect(page.getByText("delivery_hours", { exact: true })).toBeVisible();

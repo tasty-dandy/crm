@@ -1,4 +1,4 @@
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, act } from "./company.ts";
 
 test("a text becomes a reference to an object, pointed at in the diagram", async ({ page, company }) => {
   test.slow();
@@ -16,7 +16,7 @@ test("a text becomes a reference to an object, pointed at in the diagram", async
   const asked = page.getByText("Cliquez dans le diagramme sur l'objet vers lequel mène ce champ.");
 
   // Made as a text, by mistake.
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Groupe parent", "Parent Group");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ « Groupe parent » est créé.")).toBeVisible();
@@ -71,7 +71,7 @@ test("a text becomes a reference to an object, pointed at in the diagram", async
 
   // The same from the start, for a new field.
   await title("Contacts, Objet").click();
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Parrain", "Referrer");
   await type.selectOption("Lien vers un objet");
   await pick.click();

@@ -1,4 +1,4 @@
-import { addProperty, expect, nameIt, test } from "./company.ts";
+import { addProperty, expect, nameIt, test, act } from "./company.ts";
 
 test("adding fields, and filling them", async ({ page, company }) => {
   const admin = await company.admin();
@@ -13,7 +13,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
   const rows = diagram.getByRole("group", { name: "Comptes, Objet" }).getByRole("button");
 
   await expect(table).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await label.fill("Effectif");
   await create.click();
   const english = page.getByLabel("Nom en anglais", { exact: true });
@@ -30,7 +30,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await expect(page.getByText("0 compte", { exact: true })).toBeVisible();
 
   await table.click();
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Origine", "Origin");
   await type.selectOption("Date");
   // Placed before the other one.
@@ -46,7 +46,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
 
   // Neither a field of the table itself, nor twice the same.
   await table.click();
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "statut", "Status");
   await create.click();
   await expect(page.getByText("Le champ « Statut » existe déjà dans la table Comptes")).toBeVisible();
@@ -95,7 +95,7 @@ test("a group of fields repeated in a record", async ({ page, company }) => {
   const admin = await company.admin();
   const { id } = await admin.account("Brasserie");
   await admin.open(page, "objets");
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Sites");
   await page.getByLabel("Type", { exact: true }).selectOption("Groupe de champs");
   await page.getByLabel("Plusieurs").selectOption("Oui");
@@ -142,7 +142,9 @@ test("reading only", async ({ page, company }) => {
   await expect(page).toHaveURL(/objets\/contact$/);
   await expect(page.getByText("Lecture seule.")).toBeVisible();
   await page.getByRole("link", { name: "Compte", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Ajouter un champ" })).toBeDisabled();
+  await page.getByRole("button", { name: "Actions" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Voir les fiches"]);
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Effectif Nombre" }).click();
   await expect(page.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Supprimer" })).toBeDisabled();
