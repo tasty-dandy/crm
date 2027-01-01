@@ -1,5 +1,5 @@
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
-import type { RetentionAction } from "../../api/types/RetentionAction.ts";
+import type { MessageEnd } from "../../api/types/MessageEnd.ts";
 import type { WebhookMethodSource } from "../../api/types/WebhookMethodSource.ts";
 import type { WebhookUnknownVersion } from "../../api/types/WebhookUnknownVersion.ts";
 import type { WebhookProof } from "../../api/types/WebhookProof.ts";
@@ -16,7 +16,7 @@ const service: ObjectLook = {
     if (field === "method_source") return t.webhooks.methodSources[value as WebhookMethodSource];
     if (field === "version_source") return t.webhooks.methodSources[value as WebhookMethodSource];
     if (field === "unknown_version") return t.webhooks.versions.policies[value as WebhookUnknownVersion];
-    if (field === "retention_action") return t.webhooks.retention.actions[value as RetentionAction];
+    if (field === "retention_action") return t.webhooks.retention.actions[value as MessageEnd];
     if (field === "exposed") return (value as string[]).join(", ");
     if (field !== "personal") return undefined;
     const marks = Object.entries(value as Marks);

@@ -17,8 +17,8 @@ use axum::extract::State;
 use crm_kernel::actions::Action;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{
-    self, FIELDS, Judged, Keeping, MarksChange, MessagesTouched, Methods, Personal,
-    RetentionAction, Touched,
+    self, FIELDS, Judged, Keeping, MarksChange, MessageEnd, MessagesTouched, Methods, Personal,
+    Touched,
 };
 use crm_kernel::http::Json;
 use crm_kernel::{
@@ -49,7 +49,7 @@ const FIELD: &str = "retention";
 pub fn usual(max: Option<i32>) -> Keeping {
     Keeping {
         days: max.map_or(USUAL_DAYS, |max| max.min(USUAL_DAYS)),
-        action: RetentionAction::Anonymise,
+        action: MessageEnd::Anonymise,
     }
 }
 
@@ -72,7 +72,7 @@ fn checked_days(field: &'static str, days: Option<i32>) -> Result<i32> {
 pub struct RetentionInput {
     /// Always one: nothing is kept for ever.
     days: Option<i32>,
-    action: RetentionAction,
+    action: MessageEnd,
 }
 
 impl RetentionInput {
@@ -663,7 +663,7 @@ mod tests {
             key: "shop".to_owned(),
             keeping: Keeping {
                 days,
-                action: RetentionAction::Anonymise,
+                action: MessageEnd::Anonymise,
             },
             own: vec!["_type".to_owned()],
             versions: vec![JudgingVersion {
@@ -677,7 +677,7 @@ mod tests {
     #[test]
     fn nothing_is_kept_for_ever() {
         let typed = |days| {
-            let action = RetentionAction::Erase;
+            let action = MessageEnd::Erase;
             RetentionInput { days, action }.checked()
         };
         assert_eq!(refusal(typed(None)), "required");

@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { ApiError } from "../../api/error.ts";
 import type { MessagesTouched } from "../../api/types/MessagesTouched.ts";
-import type { RetentionAction } from "../../api/types/RetentionAction.ts";
+import type { MessageEnd } from "../../api/types/MessageEnd.ts";
 import type { WebhookAbove } from "../../api/types/WebhookAbove.ts";
 import type { WebhookLimit } from "../../api/types/WebhookLimit.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -46,7 +46,7 @@ export function RetentionFields({
         <Select
           label={texts.what}
           value={action}
-          onChange={(action) => onChange({ days, action: action as RetentionAction })}
+          onChange={(action) => onChange({ days, action: action as MessageEnd })}
           options={(["anonymise", "erase"] as const).map((value) => ({
             value,
             label: texts.actions[value],

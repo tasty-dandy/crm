@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crm_kernel::culture::Labels;
-use crm_kernel::events::{self, EventType, Keeping, RetentionAction};
+use crm_kernel::events::{self, EventType, Keeping, MessageEnd};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Error, Result, SettingsState, TenantTx};
 pub use crm_openapi::personal::Marks;
@@ -56,7 +56,7 @@ pub struct Service {
     pub unknown_version: Policy,
     pub proof: Json<Proof>,
     pub retention_days: i32,
-    pub retention_action: RetentionAction,
+    pub retention_action: MessageEnd,
     pub version: i32,
     /// The oldest first, with the last one removed.
     #[sqlx(skip)]

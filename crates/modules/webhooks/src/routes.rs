@@ -4,7 +4,7 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing::{self, get, post, put};
 use axum::{Extension, Router};
-use crm_kernel::events::{self, Identifier, Identifying, IncomingError, NotNow, RetentionAction};
+use crm_kernel::events::{self, Identifier, Identifying, IncomingError, MessageEnd, NotNow};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::receivers::{self, ReceiverView};
 use crm_kernel::services::{Caller, Secret};
@@ -215,7 +215,7 @@ pub struct ServiceView {
     /// For how long its messages are kept as they came…
     retention_days: i32,
     /// … and what is done then with what they have about people.
-    retention_action: RetentionAction,
+    retention_action: MessageEnd,
     /// The methods of which messages already came to this environment.
     received: Vec<String>,
     version: i32,

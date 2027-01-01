@@ -46,7 +46,7 @@ pub(super) use soon;
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 #[ts(export)]
-pub enum RetentionAction {
+pub enum MessageEnd {
     /// What is about people is emptied. The rest stays.
     Anonymise,
     /// Nothing stays of what it held.
@@ -189,7 +189,7 @@ fn written(places: &[Place]) -> Vec<String> {
 pub struct Keeping {
     /// From the day when a message came.
     pub days: i32,
-    pub action: RetentionAction,
+    pub action: MessageEnd,
 }
 
 /// What a message becomes, and with which settings it was judged.
@@ -447,7 +447,7 @@ async fn keep_as_found(
 /// Handles a part of the messages whose date has passed, the oldest first. Returns whether
 /// there was any. One that is being done right now waits for its end.
 pub async fn handle_due(tx: &mut TenantTx) -> Result<bool> {
-    let due: Vec<(Uuid, RetentionAction, Places, Places)> = sqlx::query_as(
+    let due: Vec<(Uuid, MessageEnd, Places, Places)> = sqlx::query_as(
         "SELECT r.event_id, r.action, r.marked, r.undescribed
          FROM kernel.incoming_retention r JOIN kernel.incoming i USING (event_id)
          WHERE r.done_at IS NULL AND r.due_at <= now()
@@ -462,15 +462,15 @@ pub async fn handle_due(tx: &mut TenantTx) -> Result<bool> {
             marked: marked.clone(),
             undescribed: undescribed.clone(),
         };
-        empty(tx, *event, &personal, *action == RetentionAction::Erase).await?;
+        empty(tx, *event, &personal, *action == MessageEnd::Erase).await?;
         sqlx::query(
             "UPDATE kernel.incoming_retention
              SET done = $2, done_at = now(), undescribed = '[]' WHERE event_id = $1",
         )
         .bind(event)
         .bind(match action {
-            RetentionAction::Anonymise => RetentionDone::Anonymised,
-            RetentionAction::Erase => RetentionDone::Erased,
+            MessageEnd::Anonymise => RetentionDone::Anonymised,
+            MessageEnd::Erase => RetentionDone::Erased,
         })
         .execute(tx.conn())
         .await?;
@@ -531,7 +531,7 @@ pub(crate) async fn forget(
              done = excluded.done, done_at = excluded.done_at",
     )
     .bind(event)
-    .bind(RetentionAction::Anonymise)
+    .bind(MessageEnd::Anonymise)
     .bind(Json(&personal.marked))
     .bind(RetentionDone::Anonymised)
     .execute(tx.conn())
@@ -625,7 +625,7 @@ pub async fn touched(tx: &mut TenantTx, all: &[Touched]) -> Result<MessagesTouch
 #[ts(export)]
 pub struct RetentionTold {
     pub due_at: DateTime<Utc>,
-    pub action: RetentionAction,
+    pub action: MessageEnd,
     pub done: Option<RetentionDone>,
     /// For the last time: what is marked afterwards goes too.
     pub done_at: Option<DateTime<Utc>>,

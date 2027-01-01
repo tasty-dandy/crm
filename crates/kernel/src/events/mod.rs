@@ -64,7 +64,7 @@ pub use queues::Expected;
 pub use reminders::{Due, Planned, cancel_reminder, depart, pause, plan, remind, unplan};
 pub use replaying::{Checked, Former};
 pub use retention::{
-    Judged, Keeping, MarksChange, MessagesTouched, Methods, Personal, Place, RetentionAction,
+    Judged, Keeping, MarksChange, MessageEnd, MessagesTouched, Methods, Personal, Place,
     RetentionDone, RetentionTold, Step, ToJudge, Touched, handle_due, judge, judge_dates,
     judge_left, sent as message_sent, take_care, to_judge, touched, versions_known,
 };

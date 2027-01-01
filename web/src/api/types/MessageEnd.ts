@@ -3,4 +3,4 @@
 /**
  * What is done with a message at its date.
  */
-export type RetentionAction = "anonymise" | "erase";
+export type MessageEnd = "anonymise" | "erase";

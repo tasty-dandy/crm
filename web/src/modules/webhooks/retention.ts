@@ -1,16 +1,16 @@
 /** How long the messages of a service are kept, while it is typed. */
-import type { RetentionAction } from "../../api/types/RetentionAction.ts";
+import type { MessageEnd } from "../../api/types/MessageEnd.ts";
 import type { WebhookComparison } from "../../api/types/WebhookComparison.ts";
 import type { WebhookRetentionInput } from "../../api/types/WebhookRetentionInput.ts";
 
 export interface Draft {
   days: string;
-  action: RetentionAction;
+  action: MessageEnd;
 }
 
 interface Saved {
   retention_days: number;
-  retention_action: RetentionAction;
+  retention_action: MessageEnd;
 }
 
 /** `usual`: what a new service has. */
