@@ -313,6 +313,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 | `GET /health` | État du serveur (sans jeton) |
 | `GET /api/modules` | Modules installés |
 | `GET /api/structure` | Ce que montre l'écran « Modules » : modules, tables, champs du CRM et liens, avec leur nom dans chaque langue. Les champs ajoutés par l'entreprise sont dans `/api/schemas` |
+| `GET /api/schemas/modules/{module}/actions` | Ce qu'on peut faire dans un module (`base` pour celui du CRM) : sur son diagramme (`module`), sur chaque table et chaque liste (`tables`), sur chaque champ ajouté (`fields`) et sur ceux du CRM (`supplied_field`). Une action a une clé, un nom dans chaque langue, et `off` : la raison quand elle n'est pas possible, la même que dans un refus |
 | `GET /api/accounts` | Liste. Filtres : `search`, `status`, `assigned_user_id`, `industry` : la clé d'un secteur (avec ses sous-secteurs), `off_rule` : l'identifiant d'une propriété (seulement les comptes dont une valeur ne respecte pas sa norme ou ses limites), `guard`, `archived`, `limit`, `offset` |
 | `POST /api/accounts` | Créer. Obligatoires : `name`, `status` (`prospect`, `customer`, `inactive`). `assigned_user_id` : le membre responsable. `industry` : la clé de son secteur. `parent_id` : le compte auquel il est rattaché, jamais lui-même ni un de ceux qui en dépendent. `country` : le code ISO2 de son pays, qui décide du [format de ses numéros](#pays-cultures-et-langues) |
 | `GET /api/accounts/{id}` | Fiche et adresses. Avec `?at=2026-12-27T14:00:00Z` : telles qu'elles étaient à cette date |
@@ -858,13 +859,16 @@ Une transaction range les messages d'une méthode dans les tables d'un module. E
 | `POST /api/transactions/{module}` | En crée une, pour une méthode exposée d'un service (`service_id`, `contract_version`, `method`, `steps`) |
 | `PUT /api/transactions/{module}/{id}` | Change ses étapes. Donnez la `version` lue : si quelqu'un l'a changée depuis, c'est refusé (`transaction_changed`) |
 | `DELETE /api/transactions/{module}/{id}` | La supprime. Les messages suivants restent dans le journal |
+| `POST /api/transactions/{module}/trial` | Essaie des étapes, enregistrées ou non, sur un message (`message`, le texte JSON). Rend `error`, et les fiches touchées (`rows`), avant et après |
 
 Les lire demande d'être membre. Les changer demande `schemas.create_modules`, hors production. Une transaction est un réglage : elle est dans git, part avec son module, et n'est pas lue quand celui-ci est archivé.
 
 - **Ce que lit un script** : le message dans `$.event`, et ce qu'ont rendu les étapes d'avant dans `$.step_1`, `$.step_2`…, avec l'`id` de chaque fiche, trouvée ou créée.
-- **Ce qu'il rend** : une fiche, ou une liste de fiches. Un champ absent garde sa valeur, `null` la vide. Attention : JSLT rend `null` pour un champ que le message n'a pas. Pour créer une fiche d'un objet, il faut lui donner un nom (`name`).
-- **L'action** : créer ou modifier, seulement créer, ou seulement modifier. La clé (un ou plusieurs champs) dit de quelle fiche il s'agit. Si elle en trouve plusieurs, ou une fiche archivée, c'est une erreur.
+- **Ce qu'il rend** : une fiche, ou une liste de fiches. Un champ absent garde sa valeur, `null` la vide. Un champ écrit comme un simple chemin (`$.event.note`), que le message n'a pas, est absent lui aussi : un envoi incomplet n'efface rien. Un calcul qui donne `null`, lui, vide le champ. JSLT ne fait pas la différence : `Runner::rows` s'en charge, pour les transactions seulement. Pour créer une fiche d'un objet, il faut lui donner un nom (`name`).
+- **L'action** : créer ou modifier, seulement créer, seulement modifier, ou supprimer. La clé (un ou plusieurs champs) dit de quelle fiche il s'agit. Si elle en trouve plusieurs, ou une fiche archivée, c'est une erreur.
 - **Les lignes d'une table liée** vont à la fiche de la dernière étape d'avant sur son objet. Leur clé se cherche dans cette fiche seulement.
+- **Supprimer** : une fiche est archivée, comme à l'écran, et peut être restaurée. Une ligne d'une table liée est vraiment supprimée, et l'historique garde son contenu. Rien à supprimer, ou déjà archivé : il ne se passe rien. Les étapes suivantes voient ce qui a disparu.
+- **Une ligne qui manque** (`missing`, sur une étape qui vise une table liée) est gardée, ou supprimée avec `delete`. Seules les lignes de la fiche reçue sont regardées. Une liste vide supprime tout. Une liste **absente**, ou `null`, ne supprime rien : JSLT rend `[]` dans les deux cas, donc le CRM regarde dans le message les listes que le script parcourt (`crm_scripts::Rows`). Dans le doute, il ne supprime rien.
 - **Une méthode a une seule transaction**, tous modules compris : un message est fait, ou ne l'est pas.
 - **Comme à l'écran** : mêmes normes, mêmes listes, mêmes évènements, même historique. L'auteur est l'expéditeur du service (`sender:<expéditeur>`), et chaque évènement a le message pour cause.
 - **Rien n'est supprimé en silence** : une table, un champ, un service ou une méthode qu'une transaction utilise reste tant qu'elle s'en sert (`Module::uses`, `webhook_method_used`). Les champs cités par un script comptent aussi.
@@ -878,6 +882,16 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Une erreur ne se répare pas seule** : le message est tout de suite en erreur, avec l'étape, l'élément de la liste et la raison (`IncomingError::Step`), et le suivant passe. Si c'est le CRM qui ne peut pas, le message attend et est repris de moins en moins souvent. Seuls ceux du même expéditeur et du même `_external_id` attendent avec lui.
 - **Pendant un changement de réglages**, rien n'est fait : les messages attendent la fin.
 - **`play` rend la transaction encore ouverte**, avec ce qu'elle a fait : on l'enregistre, ou on la laisse tomber pour un essai.
+
+**Essayer avec un message** (`trial.rs`)
+
+- **Le même chemin qu'un vrai message** : taille, contrat, méthode, champs du CRM, identifiant (`crm_webhooks::Rehearsal`), puis `play`. À la fin, tout est annulé : ni fiche, ni historique, ni évènement, ni workflow. Seule la preuve de l'expéditeur n'est pas vérifiée.
+- **Une étape échoue** : l'essai donne son numéro et la raison, puis rejoue les étapes d'avant pour montrer ce qu'elles auraient écrit.
+- **Il écrit alors que les fiches sont verrouillées** par le changement de réglages. `Db::begin_trial` est seul à le permettre, dans une transaction que `commit` refuse d'enregistrer.
+- **Là où l'écran se modifie seulement** : dans une copie dont les réglages sont ouverts, avec `schemas.create_modules`. Pas d'essai en production.
+- **Ce que la personne n'a pas le droit de voir** n'est pas montré : la ligne est marquée `hidden`, avec les seules valeurs du message.
+- **Il ne gêne personne** : un essai à la fois par société et deux par programme, 2 secondes d'attente au plus pour un verrou. 200 fiches montrées au plus.
+- **L'exemple proposé** vient du contrat, avec ses propres valeurs quand il en donne (`example`, `default`, `enum`…).
 
 ### Scripts JSLT
 
@@ -1035,6 +1049,10 @@ Règles à respecter :
 - **Textes** : aucun dans les composants. Ils sont dans `web/src/i18n/<langue>/`, le français servant de modèle : une traduction oubliée, ou une raison d'erreur sans texte, bloque la compilation. Une langue de plus : `culture.rs` et un dossier.
 - **Types** : ajouter `#[derive(ts_rs::TS)]` et `#[ts(export)]` aux données échangées. `cargo test` écrit leurs types TypeScript dans `web/src/api/types`, à enregistrer avec le reste. L'intégration continue refuse des types qui ne sont plus à jour.
 - **Changements** : passer par `useAction`, qui ignore un double clic.
+- <a id="boutons-et-actions"></a>**Boutons et actions** : une action n'est écrite qu'à un seul endroit, sur le serveur. Il donne sa clé, son nom dans chaque langue, et la raison quand elle n'est pas possible (`Action`, dans `crates/kernel/src/actions.rs`). L'écran la dessine, l'API la rend : rien n'est à reporter de l'un vers l'autre.
+  - Modèle : `menus.rs`, dans le module `schemas`, décide des menus du diagramme de « Modules », et `diagramMenu.ts` ne dit que ce que chaque action ouvre.
+  - Un appel qui modifie quelque chose passe par `perform(action, …)` au lieu de `api(…)`. `web/src/writes/writes.test.ts` échoue sinon, et dit lequel.
+  - `web/src/writes/lists.ts` garde les exceptions : ce qui ne sert qu'à l'écran, ce qui est réservé aux personnes, et ce qui ne suit pas encore la règle. Cette dernière liste ne fait que raccourcir.
 - **Sans le droit** : un bouton reste visible, avec `locked`.
 - **Enregistrer sans quitter l'écran** : `SaveButton`. Il est bleu tant qu'il y a quelque chose à enregistrer, puis vert avec « ✓ Enregistré ».
 - **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe.

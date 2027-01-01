@@ -12,6 +12,7 @@ use crm_kernel::events::FIELDS;
 use crm_kernel::services::Url;
 use indexmap::{IndexMap, IndexSet};
 use serde::Serialize;
+use serde_json::{Value, json};
 use ts_rs::TS;
 
 use crate::Reason;
@@ -23,6 +24,8 @@ const MAX_WORK: usize = 8 * 1024 * 1024;
 const STEP: usize = 32;
 /// Of a reference that leads to a reference.
 const MAX_LEAPS: usize = 32;
+/// Characters of an example: a longer one teaches nothing more.
+const MAX_EXAMPLE: usize = 200;
 /// The first that a method has is the one that is told.
 const OPERATIONS: [&str; 6] = ["post", "put", "patch", "delete", "get", "query"];
 
@@ -67,6 +70,11 @@ pub struct Shape {
     pub nullable: bool,
     /// Keys of the models that an object can have.
     pub models: Vec<String>,
+    /// A value that it can have, if the contract gives one: a text, a number, yes or no.
+    /// Of what is inside, for a list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub example: Option<Value>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -197,6 +205,26 @@ fn missing(part: &str) -> Reason {
     Reason::ContractPartMissing {
         part: part.chars().take(200).collect(),
     }
+}
+
+/// The first simple value that the contract gives for this, if it does.
+fn example(node: &Node) -> Option<Value> {
+    let simple = |node: &Node| match node {
+        Node::Text(text) if text.chars().nth(MAX_EXAMPLE).is_none() => Some(json!(text)),
+        Node::Number(number) if number.fract() == 0.0 && number.abs() < 1e15 => {
+            Some(json!(*number as i64))
+        }
+        Node::Number(number) => Some(json!(number)),
+        Node::Bool(value) => Some(json!(value)),
+        _ => None,
+    };
+    let one = |key| node.get(key).and_then(simple);
+    let first = |key| node.list(key).iter().find_map(simple);
+    one("const")
+        .or_else(|| one("example"))
+        .or_else(|| first("examples"))
+        .or_else(|| one("default"))
+        .or_else(|| first("enum"))
 }
 
 /// At the top of a message only: what the CRM adds goes there.
@@ -435,8 +463,12 @@ impl<'a> Reader<'a> {
             kinds: kinds(node),
             format: self.told(node.text("format"))?,
             nullable: types(node).contains(&"null"),
+            example: example(node),
             ..Shape::default()
         };
+        if let Some(Value::String(text)) = &shape.example {
+            self.spend(text.len())?;
+        }
         if has_fields(node) {
             if !shape.kinds.contains(&Kind::Object) {
                 shape.kinds.push(Kind::Object);
@@ -480,6 +512,7 @@ impl<'a> Reader<'a> {
             format: inside.format,
             models: inside.models,
             nullable: shape.nullable,
+            example: inside.example,
         })
     }
 
@@ -517,6 +550,7 @@ impl<'a> Reader<'a> {
                     Wrap::Map => Kind::Object,
                 });
                 first.wraps.clear();
+                first.example = None;
                 add(
                     &mut first.kinds,
                     outer.map_or(shape.kinds, |kind| vec![kind]),
@@ -531,6 +565,7 @@ impl<'a> Reader<'a> {
         }
         first.nullable = nullable;
         first.format = first.format.or(known.format);
+        first.example = known.example.or(first.example);
         Ok(first)
     }
 

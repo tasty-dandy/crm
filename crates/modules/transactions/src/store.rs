@@ -12,7 +12,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Action, MAX_STEPS, Step};
+use crate::model::{Action, MAX_STEPS, Missing, Step};
 use crate::objects::{TRANSACTION_CREATED, TRANSACTION_DELETED, TRANSACTION_UPDATED};
 use crate::{Reason, TRANSACTION, TRANSACTIONS};
 
@@ -155,12 +155,7 @@ pub async fn create(
         method,
         steps,
     } = input;
-    let services = crm_webhooks::methods(tx).await?;
-    let mut of_service = services.iter().filter(|service| service.id == service_id);
-    let is_exposed = of_service.any(|service| service.exposed.contains(&method));
-    if !is_exposed || contract_version != crm_webhooks::VERSION {
-        return Err(Error::invalid(Reason::TransactionMethod).on("method"));
-    }
+    let services = check_method(tx, service_id, &contract_version, &method).await?;
     let taken: Option<String> = sqlx::query_scalar(
         "SELECT module FROM transactions.transactions
          WHERE service_id = $1 AND contract_version = $2 AND method = $3",
@@ -189,6 +184,22 @@ pub async fn create(
     .await?;
     events::record(tx, TRANSACTION_CREATED, created.id).await?;
     Ok(with_service(created, &services))
+}
+
+/// Refuses a method that no message comes for. Gives back those of all the services.
+pub async fn check_method(
+    tx: &mut TenantTx,
+    service: Uuid,
+    version: &str,
+    method: &str,
+) -> Result<Vec<Methods>> {
+    let services = crm_webhooks::methods(tx).await?;
+    let mut of_service = services.iter().filter(|one| one.id == service);
+    let is_exposed = of_service.any(|one| one.exposed.iter().any(|name| name == method));
+    if !is_exposed || version != crm_webhooks::VERSION {
+        return Err(Error::invalid(Reason::TransactionMethod).on("method"));
+    }
+    Ok(services)
 }
 
 /// Nothing if it is the same.
@@ -298,11 +309,22 @@ pub async fn checked(
         let Some(found) = found.find(|one| one.table.target == step.table) else {
             return Err(Error::invalid(Reason::TransactionTable).on(at("table")));
         };
-        if let Some((parent, object)) = &found.object
-            && !before.iter().any(|before| before.table == *parent)
-        {
-            let object = object.clone();
-            return Err(Error::invalid(Reason::TransactionParent { object }).on(at("table")));
+        match &found.object {
+            // A record that was just archived gets no row.
+            Some((parent, object))
+                if !(before.iter())
+                    .any(|one| one.table == *parent && one.action != Action::Delete) =>
+            {
+                let object = object.clone();
+                return Err(Error::invalid(Reason::TransactionParent { object }).on(at("table")));
+            }
+            None if step.missing == Missing::Delete => {
+                return Err(Error::invalid(Reason::TransactionMissing).on(at("missing")));
+            }
+            _ => {}
+        }
+        if step.action == Action::Delete {
+            step.missing = Missing::Keep;
         }
         check_key(tx, found.table, step)
             .await

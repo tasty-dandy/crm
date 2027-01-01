@@ -8,6 +8,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import links from "./links.ts";
+import objects from "./objects.ts";
 import workflows from "./workflows.ts";
 import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -293,6 +295,10 @@ export const reasons: ReasonTexts = {
   list_mismatch: "Choisissez une liste de valeurs.",
   list_exists: ({ name }) => `La liste « ${name} » existe déjà : choisissez-la, ou changez de nom.`,
   list_used: "Un champ utilise cette liste : elle ne peut pas être supprimée.",
+  list_has_fields: ({ count }) => objects.listStays(count),
+  supplied_by_crm: "Fourni par le CRM : il ne se supprime pas.",
+  of_another_module: links.elsewhere,
+  field_has_values: "Des fiches ont déjà une valeur : ce champ s'archive, il ne se supprime pas.",
   duplicate_value: "Cette valeur est déjà choisie.",
   unknown_value: "Cette valeur n'existe pas.",
   value_archived: "Cette valeur a été retirée de la liste, seule ou avec celle qui la contient.",
@@ -623,6 +629,10 @@ export const reasons: ReasonTexts = {
   transaction_too_long: ({ max }) => `Trop d'étapes : ${number(max)} au maximum.`,
   transaction_table: "Choisissez une table de ce module.",
   transaction_parent: ({ object }) => `Il faut avant une étape qui enregistre la fiche « ${named(object)} ».`,
+  transaction_message: "Ce texte n'est pas un message : il faut un objet JSON, entre accolades.",
+  transaction_message_too_large: ({ max }) => `Ce message est trop gros : ${number(max / 1_048_576)} Mo au maximum.`,
+  transaction_message_other: ({ method }) => `Ce message est celui d'une autre méthode : « ${method} ».`,
+  transaction_missing: "Seules les lignes d'une table liée peuvent manquer : choisissez une table liée, ou gardez-les.",
   transaction_key: "Ce champ ne peut pas servir de clé. Choisissez un champ à valeur unique, qui existe encore.",
   transaction_script: ({ line, column }) => `Script incorrect${line === null ? "" : ` : erreur à la ligne ${number(line)}${column === null ? "" : `, colonne ${number(column)}`}`}.`,
   transaction_reads: ({ name }) => `Le script lit « ${name} », qui n'existe pas ici. Il peut lire event et les étapes précédentes.`,

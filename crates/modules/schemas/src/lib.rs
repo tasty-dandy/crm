@@ -23,6 +23,7 @@ mod linked;
 mod linked_routes;
 mod links;
 mod lists;
+mod menus;
 mod model;
 mod modules;
 mod norms;

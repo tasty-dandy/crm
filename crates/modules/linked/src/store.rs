@@ -87,19 +87,24 @@ pub async fn all(
         return Ok(rows.collect());
     }
     let definition = table.definition(tx).await?;
-    let ids: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT id FROM {} WHERE {OWNER} = $1 ORDER BY id",
-        table.name
-    )))
-    .bind(record)
-    .fetch_all(tx.conn())
-    .await?;
+    let ids = ids(tx, place, record).await?;
     let mut values = table.read_all(tx, &ids, definition.as_ref()).await?;
     let rows = ids.into_iter().map(|id| Row {
         id,
         extended: values.remove(&id).unwrap_or_default(),
     });
     Ok(rows.collect())
+}
+
+/// Those of the rows of a record, the oldest first.
+pub async fn ids(tx: &mut TenantTx, place: &Place, record: Uuid) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT id FROM {} WHERE {OWNER} = $1 ORDER BY id",
+        place.table.name
+    )))
+    .bind(record)
+    .fetch_all(tx.conn())
+    .await?)
 }
 
 /// What happens to a row is told of its record. Once is enough for all that a transaction
@@ -204,17 +209,24 @@ async fn replace(
 }
 
 pub async fn remove(tx: &mut TenantTx, place: &Place, (record, id): (Uuid, Uuid)) -> Result<()> {
+    take_out(tx, place, record, &[id]).await?;
+    tell(tx, place, record).await
+}
+
+/// Removes these rows of a record for good, without telling it: see [`tell`]. The history
+/// keeps what they held. Not found if one of them is not there.
+pub async fn take_out(tx: &mut TenantTx, place: &Place, record: Uuid, rows: &[Uuid]) -> Result<()> {
     let removed = sqlx::query(AssertSqlSafe(format!(
-        "DELETE FROM {} WHERE id = $1 AND {OWNER} = $2",
+        "DELETE FROM {} WHERE id = ANY ($1) AND {OWNER} = $2",
         place.table.name
     )))
-    .bind(id)
+    .bind(rows)
     .bind(record)
     .execute(tx.conn())
     .await?
     .rows_affected();
-    if removed == 0 {
-        return Err(Error::NotFound);
+    match usize::try_from(removed) == Ok(rows.len()) {
+        true => Ok(()),
+        false => Err(Error::NotFound),
     }
-    tell(tx, place, record).await
 }

@@ -8,4 +8,8 @@ export type TransactionReason = { "reason": "transaction_exists",
 /**
  * Names of the module. None if it is no longer there.
  */
-module: Labels | null, } | { "reason": "transaction_changed", by: string | null, } | { "reason": "transaction_method" } | { "reason": "transaction_without_step" } | { "reason": "transaction_too_long", max: number, } | { "reason": "transaction_table" } | { "reason": "transaction_parent", object: Labels, } | { "reason": "transaction_key" } | { "reason": "transaction_script", line: number | null, column: number | null, detail: string | null, } | { "reason": "transaction_reads", name: string, };
+module: Labels | null, } | { "reason": "transaction_changed", by: string | null, } | { "reason": "transaction_method" } | { "reason": "transaction_without_step" } | { "reason": "transaction_too_long", max: number, } | { "reason": "transaction_table" } | { "reason": "transaction_parent", object: Labels, } | { "reason": "transaction_message" } | { "reason": "transaction_message_too_large", 
+/**
+ * In bytes.
+ */
+max: number, } | { "reason": "transaction_message_other", method: string, } | { "reason": "transaction_missing" } | { "reason": "transaction_key" } | { "reason": "transaction_script", line: number | null, column: number | null, detail: string | null, } | { "reason": "transaction_reads", name: string, };

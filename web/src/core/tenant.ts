@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { request } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
+import type { Action } from "../api/types/Action.ts";
 import type { Production } from "../api/types/Production.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { Role } from "../api/types/Role.ts";
@@ -59,6 +60,11 @@ export function useTenant() {
       throw error;
     }
   }
+  /** For an action that the server told: see « Boutons et actions » in the README. */
+  function perform<T>(action: Action<unknown>, method: string, path: string, body?: unknown) {
+    if (action.off) throw new Error("this action is not possible");
+    return api<T>(method, path, body);
+  }
   return {
     tenant,
     user,
@@ -66,5 +72,6 @@ export function useTenant() {
     can: (permission: string) => isAllowed(tenant, permission),
     path: (path: string) => `${base}/${path}`,
     api,
+    perform,
   };
 }

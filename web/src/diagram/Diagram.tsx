@@ -44,7 +44,6 @@ import {
 import { Menu, placeFor } from "../ui/Menu.tsx";
 import type {
   DiagramLink,
-  DiagramMenu,
   DiagramProps,
   DiagramTable,
   DiagramTexts,
@@ -102,7 +101,8 @@ interface Editing {
   table: string;
   field?: string | null;
 }
-interface OpenMenu extends DiagramMenu {
+interface OpenMenu {
+  target: Selection | null;
   x: number;
   y: number;
   /** Where the focus was. */
@@ -160,10 +160,12 @@ function Canvas({
       if (!menuOf || picking) return;
       event.preventDefault();
       const line = (event.target as Element).closest("button");
-      setMenu({ ...menuOf(target), ...placeFor(event, line), from: line ?? document.activeElement });
+      setMenu({ target, ...placeFor(event, line), from: line ?? document.activeElement });
     },
     [menuOf, picking],
   );
+  // Read again while it is open: what it offers may still be on its way.
+  const offered = menu && menuOf?.(menu.target);
   const growing = editing?.field === null ? editing.table : null;
   const isKept = tables.some(({ key }) => places?.[key]);
   const arranged = isKept || moved.size > 0;
@@ -429,10 +431,12 @@ function Canvas({
             }
           />
         </ReactFlow>
-        {menu && (
+        {menu && offered && (
           <Menu
-            key={`${menu.x} ${menu.y} ${menu.title}`}
-            {...menu}
+            key={`${menu.x} ${menu.y} ${offered.title}`}
+            {...offered}
+            x={menu.x}
+            y={menu.y}
             onClose={(chosen) => {
               setMenu(null);
               if (!chosen && menu.from instanceof HTMLElement) {

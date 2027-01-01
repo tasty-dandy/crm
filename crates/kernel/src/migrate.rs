@@ -250,7 +250,11 @@ const TENANT: &[Migration] = &[
     },
     Migration {
         version: 24,
-        sql: include_str!("../migrations/company/0024_api_limit.sql"),
+        sql: include_str!("../migrations/company/0024_trials.sql"),
+    },
+    Migration {
+        version: 25,
+        sql: include_str!("../migrations/company/0025_api_limit.sql"),
     },
 ];
 

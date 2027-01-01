@@ -30,6 +30,27 @@ pub struct Step {
     pub key: Vec<String>,
     /// In JSLT. It gives a record, or a list of them: the values by the key of the field.
     pub script: String,
+    /// What becomes of the rows of a linked table that the record has and that the script
+    /// does not give. Not written while it is the usual one: a step set before says the
+    /// same as one set now.
+    #[serde(default, skip_serializing_if = "Missing::is_kept")]
+    #[ts(as = "Option<Missing>", optional)]
+    pub missing: Missing,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "TransactionMissing")]
+pub enum Missing {
+    #[default]
+    Keep,
+    Delete,
+}
+
+impl Missing {
+    fn is_kept(&self) -> bool {
+        *self == Self::Keep
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -42,6 +63,9 @@ pub enum Action {
     Add,
     /// Only one that is there.
     Modify,
+    /// Archives the record that the key finds, or removes the row of a linked table.
+    /// Nothing if there is none.
+    Delete,
 }
 
 impl Step {
@@ -102,6 +126,11 @@ impl Given {
         }
         Ok(Self { listed, rows })
     }
+
+    /// Nothing at all, which is not an empty list: it says nothing of what is missing.
+    pub fn is_nothing(&self) -> bool {
+        !self.listed && self.rows.is_empty()
+    }
 }
 
 /// Never with the words of the engine: they may quote the message. `None` when the CRM is
@@ -155,7 +184,23 @@ mod tests {
             action: Action::Upsert,
             key: vec!["number".to_owned()],
             script: script.to_owned(),
+            missing: Missing::Keep,
         }
+    }
+
+    #[test]
+    fn a_step_set_before_is_still_read() {
+        let before = json!({ "table": "m_sales.order", "action": "upsert",
+                             "key": ["number"], "script": "{}" });
+        let read: Step = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(read, step("{}"));
+        // Written again, it is the same: nobody is told of a change.
+        assert_eq!(json!(read), before);
+        let deletes = Step {
+            missing: Missing::Delete,
+            ..read
+        };
+        assert_eq!(json!(deletes)["missing"], "delete");
     }
 
     #[test]
@@ -165,6 +210,8 @@ mod tests {
         assert_eq!(read("{}"), Ok((false, 1)));
         // An empty list is not the same as nothing.
         assert_eq!(read("[]"), Ok((true, 0)));
+        let is_nothing = |result: &str| Given::read(result).unwrap().is_nothing();
+        assert!(is_nothing("null") && !is_nothing("[]") && !is_nothing("{}"));
         assert_eq!(read(r#"[{"a": 1}, {}]"#), Ok((true, 2)));
         for odd in ["3", r#""C-1""#, "[1]", "[null]", "[[{}]]"] {
             assert_eq!(read(odd), Err(StepFailure::NotRecord), "{odd}");

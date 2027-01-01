@@ -7,6 +7,8 @@ import { calendarDate } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import links from "./links.ts";
+import objects from "./objects.ts";
 import workflows from "./workflows.ts";
 import { actionFailed, capital, enumeration, type FailureTexts, number, offFormat, type PermissionTexts, plural, type ReasonTexts, sentence } from "../words.ts";
 
@@ -290,6 +292,10 @@ export const reasons: ReasonTexts = {
   list_mismatch: "Choose a list of values.",
   list_exists: ({ name }) => `The list “${name}” already exists: choose it, or change the name.`,
   list_used: "A field uses this list: it cannot be deleted.",
+  list_has_fields: ({ count }) => objects.listStays(count),
+  supplied_by_crm: "Supplied by the CRM: it cannot be deleted.",
+  of_another_module: links.elsewhere,
+  field_has_values: "Some records already have a value: this field is archived, not deleted.",
   duplicate_value: "This value is already chosen.",
   unknown_value: "This value does not exist.",
   value_archived: "This value was withdrawn from the list, by itself or with the one that contains it.",
@@ -620,6 +626,10 @@ export const reasons: ReasonTexts = {
   transaction_too_long: ({ max }) => `Too many steps: ${number(max)} at most.`,
   transaction_table: "Choose a table of this module.",
   transaction_parent: ({ object }) => `A step before has to save the record “${named(object)}”.`,
+  transaction_message: "This text is not a message: it has to be a JSON object, between braces.",
+  transaction_message_too_large: ({ max }) => `This message is too large: ${number(max / 1_048_576)} MB at most.`,
+  transaction_message_other: ({ method }) => `This message is for another method: “${method}”.`,
+  transaction_missing: "Only the rows of a linked table can be missing: choose a linked table, or keep them.",
   transaction_key: "This field cannot be a key. Choose a field with a single value that still exists.",
   transaction_script: ({ line, column }) => `The script is not correct${line === null ? "" : `: error on line ${number(line)}${column === null ? "" : `, column ${number(column)}`}`}.`,
   transaction_reads: ({ name }) => `The script reads “${name}”, which does not exist here. It can read event and the steps before.`,

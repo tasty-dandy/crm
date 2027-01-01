@@ -5,7 +5,11 @@ import { ApiError } from "../../api/error.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { Structure } from "../../api/types/Structure.ts";
 import type { TransactionShown } from "../../api/types/TransactionShown.ts";
+import type { TransactionStep } from "../../api/types/TransactionStep.ts";
+import type { TransactionTrial } from "../../api/types/TransactionTrial.ts";
+import type { TransactionTrialInput } from "../../api/types/TransactionTrialInput.ts";
 import type { WebhookExposed } from "../../api/types/WebhookExposed.ts";
+import { useAction } from "../../api/useAction.ts";
 import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
@@ -37,10 +41,12 @@ import { useLinkedTables, useOwnModules, useOwnObjects, useSchemas } from "../sc
 import { PAGE as SERVICES_PAGE, useExposedMethods } from "../webhooks/queries.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { transactionPath } from "./address.ts";
+import { exampleOf } from "./example.ts";
 import { readableOf } from "./proposals.ts";
 import { TRANSACTIONS, useTransactionChange, useTransactions } from "./queries.ts";
 import { StepCard } from "./StepCard.tsx";
 import { type Draft, draftsOf, nextTarget, parentStep, starter, type Target, targetsOf, toSend } from "./steps.ts";
+import { Trial } from "./Trial.tsx";
 import "../widgets/build/build.css";
 import "./transactions.css";
 
@@ -139,7 +145,7 @@ function Editing({
   again?: () => Promise<void>;
 }) {
   const texts = t.transactions;
-  const { tenant, path } = useTenant();
+  const { tenant, path, api } = useTenant();
   const { state, pathname } = useLocation();
   const origin = useOrigin();
   const lock = useModuleLock();
@@ -204,9 +210,30 @@ function Editing({
     },
   );
 
+  /** The message that someone tries. `null`: nobody wants to. */
+  const [tried, setTried] = useState<string | null>(null);
+  const trial = useAction({
+    mutationFn: async ({ sent, text }: { sent: TransactionStep[]; text: string }) => {
+      const body: TransactionTrialInput = {
+        service_id: serviceId,
+        contract_version: version,
+        method,
+        steps: sent,
+        message: text,
+      };
+      return { sent, result: await api<TransactionTrial>("POST", `${TRANSACTIONS}/${module.key}/trial`, body) };
+    },
+  });
+  /** What was tried is no longer what is there. */
+  const forget = () => {
+    if (trial.data || trial.error || trial.isPending) trial.reset();
+  };
+  const canTry = !readOnly && service !== undefined && steps.length > 0;
+
   const change = (next: Draft[]) => {
     setSteps(next);
     setDone(null);
+    forget();
     if (save.error) save.reset();
   };
   const list = message.find((one) => one.list)?.name;
@@ -219,6 +246,8 @@ function Editing({
   };
   const choose = (value: string) => {
     setAbout(value);
+    setTried(null);
+    forget();
     if (save.error) save.reset();
     if (!value || steps.length > 0) return;
     const [id, chosen] = JSON.parse(value) as [string, string];
@@ -249,136 +278,161 @@ function Editing({
   const inStep = field?.startsWith("steps[") ?? false;
   const nothing = !transaction && (targets.length === 0 || offered.length === 0);
 
+  const tryIt = canTry && tried === null && (
+    <Button onClick={() => setTried(exampleOf(service, method))}>{texts.trial.open}</Button>
+  );
+
   return (
     <>
       <Layout
         side={<ModuleSide structure={data.structure} modules={data.modules} module={module.key} />}
         path={pathname}
       >
-        <form
-          ref={form}
-          className="building stack"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!readOnly && !save.isPending) save.mutate();
-          }}
-        >
-          <div>
-            {transaction && <p className="muted">{texts.setting}</p>}
-            <h2 className="transaction-note">{name}</h2>
-          </div>
-          <div aria-live="polite">{done && <p className="banner good">{done}</p>}</div>
-          {lock && (
-            <div className="banner warm">
-              <span id={LOCK_NOTE}>{lock.why}</span>
-              {lock.action}
+        <div className="building stack">
+          <form
+            ref={form}
+            className="stack"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!readOnly && !save.isPending) save.mutate();
+            }}
+          >
+            <div>
+              {transaction && <p className="muted">{texts.setting}</p>}
+              <h2 className="transaction-note">{name}</h2>
             </div>
-          )}
-          {transaction && !transaction.exposed && <p className="banner warm">{texts.gone}</p>}
-          {nothing ? (
-            <section className="card centered">
-              <h3>{targets.length === 0 ? texts.noTable : texts.noEvent}</h3>
-              <p className="muted">{targets.length === 0 ? texts.noTableHelp : texts.noEventHelp}</p>
-              {targets.length > 0 && tenant.is_admin && (
-                <LinkButton to={path(SERVICES_PAGE)}>{texts.services}</LinkButton>
-              )}
-            </section>
-          ) : (
-            <>
-              {!transaction && (
-                <section className="card">
-                  <Select
-                    label={texts.event}
-                    help={texts.eventHelp}
-                    value={about}
-                    disabled={readOnly}
-                    onChange={choose}
-                    options={[...(about ? [] : [{ value: "", label: texts.choose }]), ...offered]}
-                    error={field === "method" ? messageOf(error) : null}
-                  />
-                </section>
-              )}
-              {documentation && (
-                <div className="banner info">
-                  <span className="transaction-note">
-                    <strong>{texts.documentation}</strong>
-                    {t.common.colon}
-                    {texts.quoted(documentation)}
-                  </span>
-                </div>
-              )}
-              {(transaction || about) && (
-                <>
-                  <ol className="stack">
-                    {steps.map((step, index) => (
-                      <li key={step.id}>
-                        <StepCard
-                          steps={steps}
-                          index={index}
-                          targets={targets}
-                          schemas={data.schemas}
-                          message={message}
-                          readOnly={readOnly}
-                          error={error}
-                          onChange={(next) =>
-                            change(steps.map((one) => (one.id === step.id ? { ...one, ...next } : one)))
-                          }
-                          onRemove={() => change(steps.filter((one) => one.id !== step.id))}
-                          onMove={(to) => change(moved(steps, index, to))}
-                          restart={(table) =>
-                            starter(targets.find((one) => one.table === table)!, list)
-                          }
-                          parent={parentStep(
-                            steps,
-                            index,
-                            targets.find(({ table }) => table === step.table)?.parent ?? null,
-                          )}
-                        />
-                      </li>
-                    ))}
-                  </ol>
-                  {!readOnly && (
-                    <div>
-                      <Button onClick={() => change(add(steps))}>
-                        <Icon name="plus" /> {texts.addStep}
-                      </Button>
-                    </div>
-                  )}
-                  <p className="banner plain">{texts.allOrNothing}</p>
-                  {inStep ? (
-                    <p role="alert" className="error">
-                      {t.services.toFix}
-                    </p>
-                  ) : (
-                    !conflict && field !== "method" && <ErrorNote error={error} />
-                  )}
-                </>
-              )}
-            </>
-          )}
-          {!readOnly && (
-            <div className="row">
-              {transaction ? (
-                <>
-                  <SaveButton changed={changed} busy={save.isPending} />
-                  <Button danger onClick={() => setDeleting(true)}>
-                    {t.common.delete}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  {about && (
-                    <Button type="submit" primary busy={save.isPending}>
-                      {texts.submit}
+            <div aria-live="polite">{done && <p className="banner good">{done}</p>}</div>
+            {lock && (
+              <div className="banner warm">
+                <span id={LOCK_NOTE}>{lock.why}</span>
+                {lock.action}
+              </div>
+            )}
+            {transaction && !transaction.exposed && <p className="banner warm">{texts.gone}</p>}
+            {nothing ? (
+              <section className="card centered">
+                <h3>{targets.length === 0 ? texts.noTable : texts.noEvent}</h3>
+                <p className="muted">{targets.length === 0 ? texts.noTableHelp : texts.noEventHelp}</p>
+                {targets.length > 0 && tenant.is_admin && (
+                  <LinkButton to={path(SERVICES_PAGE)}>{texts.services}</LinkButton>
+                )}
+              </section>
+            ) : (
+              <>
+                {!transaction && (
+                  <section className="card">
+                    <Select
+                      label={texts.event}
+                      help={texts.eventHelp}
+                      value={about}
+                      disabled={readOnly}
+                      onChange={choose}
+                      options={[...(about ? [] : [{ value: "", label: texts.choose }]), ...offered]}
+                      error={field === "method" ? messageOf(error) : null}
+                    />
+                  </section>
+                )}
+                {documentation && (
+                  <div className="banner info">
+                    <span className="transaction-note">
+                      <strong>{texts.documentation}</strong>
+                      {t.common.colon}
+                      {texts.quoted(documentation)}
+                    </span>
+                  </div>
+                )}
+                {(transaction || about) && (
+                  <>
+                    <ol className="stack">
+                      {steps.map((step, index) => (
+                        <li key={step.id}>
+                          <StepCard
+                            steps={steps}
+                            index={index}
+                            targets={targets}
+                            schemas={data.schemas}
+                            message={message}
+                            readOnly={readOnly}
+                            error={error ?? trial.error}
+                            onChange={(next) =>
+                              change(steps.map((one) => (one.id === step.id ? { ...one, ...next } : one)))
+                            }
+                            onRemove={() => change(steps.filter((one) => one.id !== step.id))}
+                            onMove={(to) => change(moved(steps, index, to))}
+                            restart={(table) =>
+                              starter(targets.find((one) => one.table === table)!, list)
+                            }
+                            parent={parentStep(
+                              steps,
+                              index,
+                              targets.find(({ table }) => table === step.table)?.parent ?? null,
+                            )}
+                          />
+                        </li>
+                      ))}
+                    </ol>
+                    {!readOnly && (
+                      <div>
+                        <Button onClick={() => change(add(steps))}>
+                          <Icon name="plus" /> {texts.addStep}
+                        </Button>
+                      </div>
+                    )}
+                    <p className="banner plain">{texts.allOrNothing}</p>
+                    {inStep ? (
+                      <p role="alert" className="error">
+                        {t.services.toFix}
+                      </p>
+                    ) : (
+                      !conflict && field !== "method" && <ErrorNote error={error} />
+                    )}
+                  </>
+                )}
+              </>
+            )}
+            {!readOnly && (
+              <div className="row">
+                {transaction ? (
+                  <>
+                    <SaveButton changed={changed} busy={save.isPending} />
+                    {tryIt}
+                    <Button danger onClick={() => setDeleting(true)}>
+                      {t.common.delete}
                     </Button>
-                  )}
-                  <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
-                </>
-              )}
-            </div>
+                  </>
+                ) : (
+                  <>
+                    {about && (
+                      <Button type="submit" primary busy={save.isPending}>
+                        {texts.submit}
+                      </Button>
+                    )}
+                    {tryIt}
+                    <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
+                  </>
+                )}
+              </div>
+            )}
+          </form>
+          {canTry && tried !== null && (
+            <Trial
+              key={about}
+              message={tried}
+              onMessage={(text) => {
+                setTried(text);
+                forget();
+              }}
+              onTry={() => trial.mutate({ sent: toSend(steps), text: tried })}
+              busy={trial.isPending}
+              error={trial.error}
+              result={trial.data?.result}
+              steps={trial.data?.sent ?? []}
+              targets={targets}
+              schemas={data.schemas}
+            />
           )}
-        </form>
+        </div>
       </Layout>
       {conflict && (
         <Dialog title={messageOf(error)} onClose={() => save.reset()}>

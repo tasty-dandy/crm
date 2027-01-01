@@ -1,15 +1,19 @@
-use axum::extract::State;
+use std::sync::Arc;
+
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Router};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result};
 use crm_schemas::Table;
+use crm_webhooks::MAX_MESSAGE;
 use uuid::Uuid;
 
 use crate::Reason;
 use crate::model::{Step, refusal, unknown_in};
 use crate::store::{self, TransactionInput, TransactionShown, TransactionUpdate};
+use crate::trial::{self, Trial, TrialInput, Turns};
 
 type Tables = Extension<&'static [Table]>;
 
@@ -17,7 +21,13 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
     Router::new()
         .route("/", get(list))
         .route("/{module}", post(create))
+        .route(
+            "/{module}/trial",
+            // A message takes more room once it is written in another one.
+            post(try_out).layer(DefaultBodyLimit::max(4 * MAX_MESSAGE)),
+        )
         .route("/{module}/{id}", put(update).delete(delete))
+        .layer(Extension(Arc::new(Turns::default())))
         .layer(Extension(tables))
 }
 
@@ -76,6 +86,26 @@ async fn update(
     let saved = store::update(&mut tx, tables, (&module, id), input).await?;
     tx.commit().await?;
     Ok(Json(saved))
+}
+
+/// What these steps would do with this message, saved or not. Nothing of it is kept.
+async fn try_out(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    Extension(turns): Extension<Arc<Turns>>,
+    ctx: Context,
+    Path(module): Path<String>,
+    Json(input): Json<TrialInput>,
+) -> Result<Json<Trial>> {
+    // Only for those who can save them, where they can be saved.
+    let tenant = crm_schemas::begin_module(&db, &ctx).await?.tenant_id();
+    if input.message.len() > MAX_MESSAGE {
+        let max = MAX_MESSAGE;
+        return Err(Error::invalid(Reason::TransactionMessageTooLarge { max }).on("message"));
+    }
+    let _turn = turns.take(tenant).await?;
+    check_scripts(&db, &ctx, &input.steps).await?;
+    Ok(Json(trial::play(&db, &ctx, tables, &module, input).await?))
 }
 
 async fn delete(

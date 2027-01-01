@@ -17,16 +17,14 @@ import { named, ownName, titleText } from "../i18n/names.ts";
 import { actorName, authorOf, originOf } from "../modules/records/changes.ts";
 import { useApplicationEvents } from "../modules/events/queries.ts";
 import { servicePage } from "../modules/webhooks/queries.ts";
-import { faultsOf } from "../modules/webhooks/reception.ts";
-import { useStructure } from "../modules/schemas/objects/queries.ts";
 import { useSchemas } from "../modules/schemas/queries.ts";
 import { valueText } from "../modules/schemas/values.ts";
 import { BackLink, Button, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
-import { calendarDate, list, moment, timeOf, wholeDayOf } from "../ui/format.ts";
+import { calendarDate, moment, timeOf, wholeDayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { number } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
-import { identifierProblem, type StepError, stepProblem } from "./incoming.ts";
+import { IncomingProblem } from "./IncomingProblem.tsx";
 import { eventName, lookOf, nameOr, told } from "./events.ts";
 import { Modules, useTellingModules } from "./module.ts";
 import { useTenant } from "./tenant.ts";
@@ -494,10 +492,7 @@ function Message({
   stuckOn: Title | null;
 }) {
   const { path } = useTenant();
-  const { errors } = t.journal;
   const { error } = told;
-  const { missing, type } = faultsOf(error);
-  const unidentified = error && identifierProblem(error);
   const field = (name: string) => {
     const value = typeof content === "object" && !Array.isArray(content) ? content?.[name] : null;
     return typeof value === "string" ? value : null;
@@ -510,18 +505,8 @@ function Message({
         <section>
           <h3>{t.journal.why}</h3>
           <ul>
-            {error.reason === "method_missing" && <li>{errors.method_missing}</li>}
-            {error.reason === "method_unknown" && <li>{errors.method_unknown(error.method)}</li>}
-            {error.reason === "unchecked" && <li>{errors.unchecked}</li>}
-            {unidentified && <li>{unidentified}</li>}
-            {error.reason === "step" && <StepProblem error={error} stuckOn={stuckOn} />}
-            {error.reason === "identifier_taken" && (
-              <li>
-                <Link to={path(`reglages/evenements/${error.event_id}`)}>{t.journal.identifiedFirst}</Link>
-              </li>
-            )}
-            {missing.length > 0 && <li>{errors.missing(list(missing))}</li>}
-            {type.length > 0 && <li>{errors.type(list(type))}</li>}
+            <IncomingProblem error={error} stuckOn={stuckOn} />
+            {error.reason === "step" && <li>{t.journal.nothingKept}</li>}
           </ul>
         </section>
       )}
@@ -558,36 +543,6 @@ function Message({
           <Link to={path(servicePage(told.service_id))}>{t.journal.service}</Link>
         </p>
       </section>
-    </>
-  );
-}
-
-/** The step of its transaction that failed, with the names of today. */
-function StepProblem({ error, stuckOn }: { error: StepError; stuckOn: Title | null }) {
-  const { path } = useTenant();
-  const modules = useContext(Modules);
-  const structure = useStructure().data;
-  const schema = (useSchemas().data ?? []).find(({ target }) => target === error.table);
-  const table = structure?.tables.find(({ target }) => target === error.table);
-  const { failure } = error;
-  const names = {
-    table: table ? ownName(table.names) : null,
-    field: (key: string) => {
-      const own = schema?.fields.find((one) => one.key === key);
-      return own ? named(own.labels) : key === "name" ? t.common.name : key;
-    },
-    record: stuckOn && titleText(stuckOn),
-  };
-  const to = failure.why === "archived" && lookOf(failure.object, modules).path?.(failure.id);
-  return (
-    <>
-      <li>{stepProblem(error, names)}</li>
-      {to && (
-        <li>
-          <Link to={path(to)}>{t.journal.stuckOn}</Link>
-        </li>
-      )}
-      <li>{t.journal.nothingKept}</li>
     </>
   );
 }
