@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::{self, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Permission, Reason, Result, TenantTx};
-use crm_schemas::Own;
+use crm_schemas::{Creating, Own};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -114,10 +114,12 @@ async fn create(
     State(db): State<Db>,
     ctx: Context,
     Path((module, object)): Path<Of>,
+    Query(creating): Query<Creating>,
     Json(input): Json<Input>,
 ) -> Result<(StatusCode, Json<Extended>)> {
     let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Write).await?;
     let record = store::create(&mut tx, own, input).await?;
+    crm_schemas::created(&mut tx, own.table.name, record.record.id, creating, &[]).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(record)))
 }

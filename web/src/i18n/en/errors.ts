@@ -91,12 +91,14 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `the automation “${named(use.automation)}”`;
   if ("transaction" in use) return `the transaction “${named(use.transaction)}”`;
   if ("date_rule" in use) return `the date “${named(use.date_rule)}” of an event`;
+  if ("duplicate_rule" in use) return `the duplicate rule “${named(use.duplicate_rule)}”`;
   if ("service" in use) return `the service “${named(use.service)}”`;
   return `the widget “${named(use.widget)}”`;
 }
 
 const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `“${named(labels)}”`));
 const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+const quotedAll = (all: Labels[]) => enumeration(all.map((one) => `“${named(one)}”`));
 
 /** Without a name, that of the program. */
 const owner = (by: Labels | null) => (by ? `the module “${named(by)}”` : "the base module");
@@ -259,6 +261,9 @@ export const reasons: ReasonTexts = {
     `${plural(count, "record has", "records have")} several values: correct them first.`,
   several_values_of: ({ name, count }) =>
     `“${titleText(name)}”: ${plural(count, "record has", "records have")} several values. Correct them first.`,
+  duplicates_of: ({ name, duplicates }) =>
+    `“${titleText(name)}”: ${plural(duplicates.count, "record is", "records are")} duplicated. Correct them first.`,
+  value_taken: "Another record has just taken this value.",
   copy_refuses: "This is not done in a copy, but in production.",
   no_repository: "Creating a copy takes a git repository: it keeps every version of your settings.",
   no_copy_resources: "Your customer account is not entitled to copies yet. The administrator of the CRM can grant it some.",
@@ -383,6 +388,14 @@ export const reasons: ReasonTexts = {
       : `The key “${key}” is reserved for the CRM. Change the name in English.`,
   table_exists: ({ name }) => `A table of this object is already called “${name}”: choose another name.`,
   archived_record: "This record is archived: restore it to change it.",
+  duplicate: ({ fields, record }) =>
+    `Another record already has the same ${fields.length === 1 ? "value" : "values"} in ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
+  archived_twins: () => "An archived record already has these values.",
+  duplicates_exist: ({ duplicates }) =>
+    `These settings do not fit yet: ${plural(duplicates.count, "record is", "records are")} duplicated.`,
+  not_comparable: "This field cannot be compared.",
+  duplicate_rule_exists: ({ name }) => `A rule is already called “${name}”. Choose another name.`,
+  rule_field_missing: ({ rule }) => `The rule “${named(rule)}” compares a field that does not exist.`,
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `The field “${named(name)}” uses a list of the base module: tick it in “Needs”.`

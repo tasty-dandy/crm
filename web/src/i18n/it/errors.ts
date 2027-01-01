@@ -91,12 +91,14 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `l'automatismo «${named(use.automation)}»`;
   if ("transaction" in use) return `la transazione «${named(use.transaction)}»`;
   if ("date_rule" in use) return `la data «${named(use.date_rule)}» di un evento`;
+  if ("duplicate_rule" in use) return `la regola sui duplicati «${named(use.duplicate_rule)}»`;
   if ("service" in use) return `il servizio «${named(use.service)}»`;
   return `il widget «${named(use.widget)}»`;
 }
 
 const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `«${named(labels)}»`));
 const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+const quotedAll = (all: Labels[]) => enumeration(all.map((one) => `«${named(one)}»`));
 
 /** Without a name, that of the program. */
 const owner = (by: Labels | null) => (by ? `il modulo «${named(by)}»` : "il modulo di base");
@@ -257,6 +259,9 @@ export const reasons: ReasonTexts = {
     `${plural(count, "scheda ha", "schede hanno")} più valori: li corregga prima.`,
   several_values_of: ({ name, count }) =>
     `«${titleText(name)}»: ${plural(count, "scheda ha", "schede hanno")} più valori. Li corregga prima.`,
+  duplicates_of: ({ name, duplicates }) =>
+    `«${titleText(name)}»: ${plural(duplicates.count, "scheda è duplicata", "schede sono duplicate")}. Le corregga prima.`,
+  value_taken: "Un'altra scheda ha appena preso questo valore.",
   copy_refuses: "Questo non si fa in una copia, ma in produzione.",
   no_repository: "Per creare una copia serve un repository git: conserva ogni versione delle impostazioni.",
   no_copy_resources: "Il Suo account cliente non ha ancora diritto a copie. L'amministratore del CRM può assegnarne.",
@@ -381,6 +386,14 @@ export const reasons: ReasonTexts = {
       : `La chiave «${key}» è riservata al CRM. Cambi il nome in inglese.`,
   table_exists: ({ name }) => `Una tabella di questo oggetto si chiama già «${name}»: scelga un altro nome.`,
   archived_record: "Questa scheda è archiviata: la ripristini per modificarla.",
+  duplicate: ({ fields, record }) =>
+    `Un'altra scheda ha già ${fields.length === 1 ? "lo stesso valore" : "gli stessi valori"} in ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
+  archived_twins: () => "Una scheda archiviata ha già questi valori.",
+  duplicates_exist: ({ duplicates }) =>
+    `Queste impostazioni non vanno ancora bene: ${plural(duplicates.count, "scheda è duplicata", "schede sono duplicate")}.`,
+  not_comparable: "Questo campo non può essere confrontato.",
+  duplicate_rule_exists: ({ name }) => `Una regola si chiama già «${name}». Scelga un altro nome.`,
+  rule_field_missing: ({ rule }) => `La regola «${named(rule)}» confronta un campo che non esiste.`,
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Il campo «${named(name)}» usa un elenco del modulo di base: lo selezioni in «Ha bisogno di».`

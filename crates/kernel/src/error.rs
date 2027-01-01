@@ -68,9 +68,17 @@ const ANONYMISED: &str = "CRM04";
 /// Of PostgreSQL: a statement took too long, or someone stopped it.
 const STOPPED: &str = "57014";
 
+/// The constraint that keeps records from being the same one twice, for a rule of the tenant.
+const TWICE: &str = "compared_once";
+
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
-        let code = error.as_database_error().and_then(|error| error.code());
+        let refused = error.as_database_error();
+        // Told better before, unless two people save at the very same time.
+        if refused.and_then(|error| error.constraint()) == Some(TWICE) {
+            return Self::conflict(Reason::ValueTaken);
+        }
+        let code = refused.and_then(|error| error.code());
         match code.as_deref() {
             Some(SETTINGS_LOCKED) => Self::conflict(Reason::SettingsLocked),
             Some(RECORDS_LOCKED) => Self::conflict(Reason::RecordsLocked),

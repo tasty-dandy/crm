@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore } from "react";
 import { useTenant } from "../../core/tenant.ts";
+import type { DuplicateRule } from "../../api/types/DuplicateRule.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { ModuleArchive } from "../../api/types/ModuleArchive.ts";
 import type { Norm } from "../../api/types/Norm.ts";
@@ -94,6 +95,15 @@ const normsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({
 export function useNorms() {
   const { tenant, api } = useTenant();
   return useQuery(normsOf(tenant.id, api));
+}
+
+/** Every rule that refuses duplicates, by table. */
+export function useDuplicateRules() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "duplicate_rules"],
+    queryFn: () => api<DuplicateRule[]>("GET", "/schemas/duplicate_rules"),
+  });
 }
 
 /** The modules that the tenant made. */

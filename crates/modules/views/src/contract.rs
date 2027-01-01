@@ -111,6 +111,19 @@ pub struct Done {
     /// The view to open it with. Null if none shows such records.
     pub view: Option<String>,
     pub key: Uuid,
+    /// It was just added, and these archived records have the same values, for a duplicate
+    /// rule. The last one archived comes first. Not there if there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub archived_duplicates: Vec<ArchivedDuplicate>,
+}
+
+/// An archived record that could have been restored instead.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ArchivedDuplicate {
+    pub view: Option<String>,
+    pub key: Uuid,
+    pub name: String,
+    pub archived_at: DateTime<Utc>,
 }
 
 /// The values to do an action with.
