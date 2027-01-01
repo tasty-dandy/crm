@@ -7,12 +7,14 @@ interface Options {
   body?: unknown;
   /** Tenant the request is about. */
   tenant?: string;
+  /** The request goes on, even if its page is left before the answer. */
+  keepalive?: boolean;
 }
 
 export async function request<T>(
   method: string,
   path: string,
-  { body, tenant }: Options = {},
+  { body, tenant, keepalive = false }: Options = {},
 ): Promise<T> {
   const token = currentToken();
   const headers = new Headers();
@@ -26,6 +28,7 @@ export async function request<T>(
       method,
       headers,
       body: body === undefined ? null : JSON.stringify(body),
+      keepalive,
     });
   } catch {
     throw new ApiError(0, "unreachable");
