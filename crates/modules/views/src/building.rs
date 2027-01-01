@@ -159,6 +159,7 @@ pub async fn act(
             return Err(reason::changed_since(told(&teller.words, &deed, &form)));
         }
     }
+    let start = form.start.clone();
     let asks = Asks {
         fields: fields_of(&form),
         start: form.start,
@@ -166,7 +167,7 @@ pub async fn act(
     };
     let (mut kept, mut wrong) = checked(&asks, &[], values);
     for lines in form.parameters.iter().filter(|one| is_lines(one)) {
-        let (given, more) = checked_lines(lines, values.get(&lines.key));
+        let (given, more) = checked_lines(lines, start.get(&lines.key), values.get(&lines.key));
         kept.insert(lines.key.clone(), given);
         wrong.extend(more);
     }
@@ -236,9 +237,30 @@ fn is_lines(one: &parameters::Parameter) -> bool {
     one.kind == ParameterKind::Lines
 }
 
+/// The column for what a line says. When several have this name, it is the one that suits the
+/// other settings of the line best.
+fn column_for<'a>(
+    columns: &'a [parameters::Parameter],
+    name: &str,
+    line: &Map<String, Value>,
+) -> Option<&'a parameters::Parameter> {
+    let said = |when: &&parameters::When| {
+        let value = line.get(when.key).and_then(Value::as_str);
+        value.is_some_and(|value| when.values.contains(&value))
+    };
+    let all = columns.iter().filter(|one| one.key == name);
+    // The first one of those that suit as well.
+    all.rev()
+        .max_by_key(|one| one.when.iter().filter(said).count())
+}
+
 /// What each line was given, with everything wrong in them. What is emptied stays there as
-/// null: it is not the same as what is left out.
-fn checked_lines(asked: &parameters::Parameter, given: Option<&Value>) -> (Value, Vec<Wrong>) {
+/// null: it is not the same as what is left out. `start`: the lines that are there.
+fn checked_lines(
+    asked: &parameters::Parameter,
+    start: Option<&Value>,
+    given: Option<&Value>,
+) -> (Value, Vec<Wrong>) {
     let given = given.cloned().unwrap_or_default();
     // Only that they are lines: what is in them is told all at once below.
     let given = Map::from_iter([(asked.key.clone(), given)]);
@@ -256,22 +278,36 @@ fn checked_lines(asked: &parameters::Parameter, given: Option<&Value>) -> (Value
         Some(Value::Array(lines)) => lines,
         _ => Vec::new(),
     };
-    let fields: Vec<_> = asked.columns.iter().map(field_of).collect();
-    let known: Vec<_> = fields.iter().map(|field| field.key.clone()).collect();
+    let mut known: Vec<String> = Vec::new();
+    for column in &asked.columns {
+        if !known.contains(&column.key) {
+            known.push(column.key.clone());
+        }
+    }
+    let there = |line: &Map<String, Value>| {
+        let key = line.get("key").filter(|key| !key.is_null())?;
+        let mut start = start?.as_array()?.iter();
+        start.find(|one| one["key"] == *key)?.as_object().cloned()
+    };
     let mut wrong = Vec::new();
     let mut all = Vec::with_capacity(lines.len());
     for (at, line) in lines.iter().enumerate() {
         let mut kept = Map::new();
-        for (key, value) in line.as_object().into_iter().flatten() {
+        let Some(line) = line.as_object() else {
+            continue;
+        };
+        let mut now = there(line).unwrap_or_default();
+        now.extend(line.clone());
+        for (key, value) in line {
             let at = format!("{}[{at}]", asked.key);
-            let Some(field) = fields.iter().find(|field| field.key == *key) else {
+            let Some(column) = column_for(&asked.columns, key, &now) else {
                 wrong.push(Wrong {
                     field: format!("{at}.{key}"),
                     error: reason::unknown_parameter(&known),
                 });
                 continue;
             };
-            match check(field, &[], value.clone()) {
+            match check(&field_of(column), &[], value.clone()) {
                 Ok(value) => {
                     kept.insert(key.clone(), value);
                 }

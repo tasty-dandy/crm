@@ -35,20 +35,20 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Object>>> {
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "OwnObjectInput")]
-struct ObjectInput {
+pub struct ObjectInput {
     /// Made from its name in English. It never changes.
-    key: String,
-    labels: Labels,
-    plurals: Labels,
+    pub key: String,
+    pub labels: Labels,
+    pub plurals: Labels,
 }
 
 /// What may change once it exists: its key may not.
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "OwnObjectUpdate")]
-struct ObjectUpdate {
-    labels: Labels,
-    plurals: Labels,
+pub struct ObjectUpdate {
+    pub labels: Labels,
+    pub plurals: Labels,
 }
 
 impl ObjectUpdate {
@@ -61,31 +61,38 @@ impl ObjectUpdate {
     }
 }
 
-/// Makes the object, and the table of its records.
 async fn add(
     State(db): State<Db>,
     ctx: Context,
     Path(module): Path<String>,
-    Json(ObjectInput {
+    Json(input): Json<ObjectInput>,
+) -> Result<(StatusCode, Json<Object>)> {
+    let mut tx = modules::begin(&db, &ctx).await?;
+    let object = make(&mut tx, &module, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(object)))
+}
+
+/// Makes the object, and the table of its records. After [`modules::enter`].
+pub async fn make(tx: &mut TenantTx, module: &str, input: ObjectInput) -> Result<Object> {
+    let ObjectInput {
         key,
         labels,
         plurals,
-    }): Json<ObjectInput>,
-) -> Result<(StatusCode, Json<Object>)> {
-    let mut tx = modules::begin(&db, &ctx).await?;
-    modules::check_exists(&mut tx, &module).await?;
+    } = input;
+    modules::check_exists(tx, module).await?;
     let input = ObjectUpdate { labels, plurals };
-    let input = input.validated(&mut tx).await?;
-    let others = own::find_every(&mut tx).await?;
-    let present = own::find_all(&mut tx).await?;
-    check_key(&module, &key, &others, &present)?;
+    let input = input.validated(tx).await?;
+    let others = own::find_every(tx).await?;
+    let present = own::find_all(tx).await?;
+    check_key(module, &key, &others, &present)?;
     // A table linked to another object may have the name that its own would.
-    let table = own::name_of_table(&module, &key);
-    let linked = linked::find_every(&mut tx).await?;
+    let table = own::name_of_table(module, &key);
+    let linked = linked::find_every(tx).await?;
     if linked.iter().any(|one| one.table() == table) {
         return Err(Error::conflict(Reason::ObjectKeyReserved { key }).on("key"));
     }
-    check_names(&mut tx, &module, &input, None).await?;
+    check_names(tx, module, &input, None).await?;
     let object: Object = sqlx::query_as(
         "INSERT INTO schemas.objects (id, module, key, labels, plurals)
          VALUES ($1, $2, $3, $4, $5) RETURNING *",
@@ -100,10 +107,9 @@ async fn add(
     let table = object
         .table()
         .ok_or_else(|| Error::Internal("an object without a table".to_owned()))?;
-    store::run(&mut tx, &own::create(&table)).await?;
-    events::record(&mut tx, objects::OBJECT_CREATED, object.id).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(object)))
+    store::run(tx, &own::create(&table)).await?;
+    events::record(tx, objects::OBJECT_CREATED, object.id).await?;
+    Ok(object)
 }
 
 async fn update(
@@ -113,12 +119,18 @@ async fn update(
     Json(input): Json<ObjectUpdate>,
 ) -> Result<Json<Object>> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    let input = input.validated(&mut tx).await?;
     let all = own::find_all(&mut tx).await?;
     let mut all = all.iter();
     let before = all.find(|object| object.module == module && object.key == key);
-    let before = before.ok_or(Error::NotFound)?;
-    check_names(&mut tx, &module, &input, Some(before.id)).await?;
+    let object = change(&mut tx, before.ok_or(Error::NotFound)?, input).await?;
+    tx.commit().await?;
+    Ok(Json(object))
+}
+
+/// Names it again. After [`modules::enter`].
+pub async fn change(tx: &mut TenantTx, before: &Object, input: ObjectUpdate) -> Result<Object> {
+    let input = input.validated(tx).await?;
+    check_names(tx, &before.module, &input, Some(before.id)).await?;
     let object: Object = sqlx::query_as(
         "UPDATE schemas.objects SET labels = $2, plurals = $3 WHERE id = $1 RETURNING *",
     )
@@ -127,14 +139,13 @@ async fn update(
     .bind(Jsonb(input.plurals))
     .fetch_one(tx.conn())
     .await?;
-    events::record(&mut tx, objects::OBJECT_UPDATED, before.id).await?;
+    events::record(tx, objects::OBJECT_UPDATED, before.id).await?;
     // Its fields are told by its name too.
-    let language = culture::reference(&mut tx).await?.language();
+    let language = culture::reference(tx).await?.language();
     if let (Some(table), Some(name)) = (object.table(), object.plurals.get(language)) {
-        store::name_again(&mut tx, &table, name).await?;
+        store::name_again(tx, &table, name).await?;
     }
-    tx.commit().await?;
-    Ok(Json(object))
+    Ok(object)
 }
 
 fn check_key(module: &str, key: &str, others: &[Object], present: &[Object]) -> Result<()> {

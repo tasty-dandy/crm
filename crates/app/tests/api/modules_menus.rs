@@ -56,10 +56,10 @@ async fn an_object_has_the_menu_of_the_screen(pool: PgPool) {
     let deal = element(&claude, "Ventes", "object", "Opportunité").await;
     let all = [
         "see_records",
-        "update: only_on_screen",
+        "update",
         "add_field",
-        "add_linked_table: only_on_screen",
-        "add_specialization: only_on_screen",
+        "add_linked_table",
+        "add_specialization",
         "add_duplicate_rule: only_on_screen",
         "delete",
     ];
