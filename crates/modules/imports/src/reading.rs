@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crm_kernel::culture::{Labels, Names};
+use crm_kernel::masks::mask;
 use crm_kernel::{Result, TenantTx};
 use crm_schemas::{FieldType, Table};
 use serde::Serialize;
@@ -171,6 +172,7 @@ pub async fn told(
             lists.push((extended_name(&field.key), words));
         }
     }
+    let masked = object.masked(tx).await?;
     let mut taken: Vec<String> = Vec::new();
     let mut columns = Vec::new();
     for (at, name) in sheet.headers.iter().enumerate() {
@@ -204,8 +206,13 @@ pub async fn told(
             None => propose(tx, object, name, (date, number), &taken).await?,
         };
         taken.extend(proposed.field.clone());
+        // Neither its examples nor its words tell more than the records do.
+        let shown = proposed.field.as_ref().and_then(|field| masked.get(field));
         let examples = cells.clone().take(EXAMPLES).map(|cell| {
-            let told = cell.told();
+            let told = match shown {
+                Some(shown) => mask(cell.told().trim(), *shown),
+                None => cell.told(),
+            };
             match told.chars().count() > LONGEST_EXAMPLE {
                 true => told.chars().take(LONGEST_EXAMPLE).chain(['…']).collect(),
                 false => told,
@@ -217,7 +224,10 @@ pub async fn told(
             proposed,
             date,
             number,
-            unknown,
+            unknown: match shown {
+                Some(_) => BTreeMap::new(),
+                None => unknown,
+            },
         });
     }
     Ok(Reading {

@@ -32,7 +32,7 @@ use crate::store::{self, Import};
 use crate::work::{self, Again, Outcome, Pass};
 
 /// Rows that are named, before the others are only counted.
-const MOST_NAMED: i64 = 5;
+const MOST_NAMED: usize = 5;
 
 const CORRECT: Names = Names::new(
     "Corriger et importer",
@@ -103,6 +103,8 @@ pub struct OpenedColumn {
     pub text: String,
     /// It leads to records that the person does not see.
     pub hidden: bool,
+    /// Only its end is told. Sent back as it was told, the row keeps what the file has.
+    pub masked: bool,
     pub problems: Vec<Explained>,
     /// How to correct it. `None` when it is not imported.
     pub input: Option<Input>,
@@ -224,7 +226,15 @@ impl Settling<'_> {
     async fn plan(&self, tx: &mut TenantTx) -> Result<Plan> {
         let settings = self.import.settings();
         let object = &self.import.object;
-        Plan::of(tx, self.tables, object, &settings, &self.run.headers).await
+        let plan = Plan::of(tx, self.tables, object, &settings, &self.run.headers).await?;
+        let sight = self.sight(tx).await?;
+        let columns = sight
+            .moved(tx, &plan.object, &self.run.headers, &settings.columns)
+            .await?;
+        if !columns.is_empty() {
+            return Err(Error::conflict(Reason::MaskedColumnMoved { columns }));
+        }
+        Ok(plan)
     }
 
     /// Nothing else is done with the files of this import until the end of the transaction.
@@ -287,15 +297,20 @@ impl Settling<'_> {
             let cell = cells.get(at).unwrap_or(&Cell::Empty);
             let mut used = settings.columns.iter();
             let column = used.find(|one| one.field.is_some() && same(&one.name) == same(name));
-            let input = match column {
+            let mut input = match column {
                 Some(column) if !hidden => self.input(tx, column, cell, &wrong).await?,
                 _ => None,
             };
+            if let Some(word) = input.as_mut().and_then(|input| input.word.as_mut()) {
+                word.others.retain(|other| *other != number);
+                word.others.truncate(MOST_NAMED);
+            }
             let form = input.as_ref().and_then(|input| input.form);
             columns.push(OpenedColumn {
                 name: name.clone(),
                 text: written(cell, form, language),
                 hidden,
+                masked: sight.masks(at),
                 problems: wrong.into_iter().map(told).collect(),
                 input,
             });
@@ -458,12 +473,17 @@ impl Settling<'_> {
         cells.resize(self.run.headers.len(), Cell::Empty);
         let mut plan = self.plan(tx).await?;
         let settings = self.import.settings();
+        let sight = self.sight(tx).await?;
         for (title, text) in correction.cells {
             let (at, cell) = self
                 .corrected(tx, &settings.columns, &title, text, number)
                 .await
                 .map_err(|error| error.on(format!("cells.{title}")))?;
-            cells[at] = cell;
+            // What is only told in part comes back as it was told: the file has the whole of it.
+            let told = sight.told(at, cells[at].clone());
+            if !(sight.masks(at) && told.told() == cell.told()) {
+                cells[at] = cell;
+            }
         }
         let pass = Pass {
             run: self.run.id,

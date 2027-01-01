@@ -152,6 +152,9 @@
 .import-cells tbody th {
   width: 35%;
 }
+.import-cells :is(input, select) {
+  width: 100%;
+}
 .import-cells .wrong {
   background: #fbefe8;
 }

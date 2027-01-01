@@ -502,6 +502,7 @@ export const reasons: ReasonTexts = {
   row_emptied: "Der Inhalt dieser Zeile wird nicht mehr aufbewahrt. Senden Sie die Datei erneut, oder geben Sie die Zeile auf.",
   confirm_changed: ({ record }) => `Der Datensatz${record ? ` „${record}“` : ""} hat sich seit dieser Datei geändert.`,
   column_not_used: ({ name }) => `Dieser Import liest die Spalte „${name}“ nicht.`,
+  masked_column_moved: ({ columns }) => `Sie sehen nicht die ganzen Werte von: ${list(columns)}. Diese Spalte geht jetzt woandershin: Nur wer die Werte ganz sieht, kann diese Zeilen erledigen.`,
   not_last_run: "Nur der letzte Durchlauf eines Imports kann rückgängig gemacht werden.",
   already_undone: "Dieser Import wurde bereits rückgängig gemacht.",
   nothing_to_undo: "Dieser Import hat keinen Datensatz erstellt oder geändert.",

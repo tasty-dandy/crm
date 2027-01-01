@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crm_kernel::culture::{Language, Names};
+use crm_kernel::masks::mask;
 use crm_kernel::{Error, Result, TenantTx};
 use crm_schemas::FieldType;
 use rust_xlsxwriter::{Format, Workbook, XlsxError};
@@ -180,6 +181,9 @@ pub struct Sight {
     hidden: HashSet<usize>,
     /// Their titles.
     titles: HashSet<String>,
+    /// Those that are only told in part, as everywhere: how much, by title then by place.
+    masked: HashMap<String, usize>,
+    masks: HashMap<usize, usize>,
 }
 
 impl Sight {
@@ -191,8 +195,17 @@ impl Sight {
         columns: impl Iterator<Item = &Column>,
     ) -> Result<Self> {
         let mut titles = HashSet::new();
+        let known = match object {
+            Some(object) => object.masked(tx).await?,
+            None => HashMap::new(),
+        };
+        let mut masked = HashMap::new();
         for column in columns {
             let Some(field) = &column.field else { continue };
+            if let Some(shown) = known.get(field) {
+                let least = masked.entry(same(&column.name)).or_insert(*shown);
+                *least = (*least).min(*shown);
+            }
             let seen = match object.map(|object| (object, object.target(field))) {
                 Some((object, Some(Target::Field(field)))) => {
                     let linked = field.field_type == FieldType::Link;
@@ -208,11 +221,15 @@ impl Sight {
             }
         }
         let places = headers.iter().enumerate();
+        let masks = places.clone();
+        let masks = masks.filter_map(|(at, title)| Some((at, *masked.get(&same(title))?)));
         // Without the object, nobody can say who sees what its rows hold.
         let hidden = places.filter(|(_, title)| object.is_none() || titles.contains(&same(title)));
         Ok(Self {
             hidden: hidden.map(|(at, _)| at).collect(),
             titles,
+            masks: masks.collect(),
+            masked,
         })
     }
 
@@ -220,11 +237,53 @@ impl Sight {
         self.hidden.contains(&at)
     }
 
-    /// As the database counts them.
+    /// Whether only the end of what this column has is told.
+    pub fn masks(&self, at: usize) -> bool {
+        self.masks.contains_key(&at)
+    }
+
+    /// What is told of a cell.
+    pub fn told(&self, at: usize, cell: Cell) -> Cell {
+        if self.hides(at) {
+            return Cell::Empty;
+        }
+        match self.masks.get(&at) {
+            Some(shown) if !cell.is_empty() => Cell::text(mask(cell.told().trim(), *shown)),
+            _ => cell,
+        }
+    }
+
+    /// The columns that are only told in part, and do not go any more to a field that is too:
+    /// another one would show what they have.
+    pub async fn moved(
+        &self,
+        tx: &mut TenantTx,
+        object: &Object,
+        headers: &[String],
+        now: &[Column],
+    ) -> Result<Vec<String>> {
+        if self.masks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let known = object.masked(tx).await?;
+        let stays = |title: &String| {
+            let mut now = now.iter();
+            let column = now.find(|column| same(&column.name) == same(title));
+            let field = column.and_then(|column| column.field.as_ref());
+            field.is_some_and(|field| known.contains_key(field))
+        };
+        let columns = headers.iter().enumerate();
+        let moved = columns.filter(|(at, title)| self.masks(*at) && !stays(title));
+        Ok(moved.map(|(_, title)| title.clone()).collect())
+    }
+
+    /// The ones that are not searched, as the database counts them: nobody finds a value that
+    /// they do not see.
     fn ranks(&self) -> Vec<i64> {
         let ranks = self
             .hidden
             .iter()
+            .chain(self.masks.keys())
             .filter_map(|at| i64::try_from(at + 1).ok());
         ranks.collect()
     }
@@ -262,13 +321,16 @@ impl Sight {
             for problem in &mut row.problems.0 {
                 problem.without_hidden(&seen);
                 let column = problem.column.as_ref();
-                if column.is_some_and(|title| self.titles.contains(&same(title))) {
+                if column.is_some_and(|title| {
+                    let title = same(title);
+                    self.titles.contains(&title) || self.masked.contains_key(&title)
+                }) {
                     problem.without_value();
                 }
             }
             let cells = row.cells.iter_mut().flat_map(|cells| cells.iter_mut());
-            for (_, cell) in cells.enumerate().filter(|(at, _)| self.hides(*at)) {
-                *cell = Cell::Empty;
+            for (at, cell) in cells.enumerate() {
+                *cell = self.told(at, std::mem::replace(cell, Cell::Empty));
             }
         }
         Ok(seen)

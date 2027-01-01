@@ -14,7 +14,11 @@ text: string,
 /**
  * It leads to records that the person does not see.
  */
-hidden: boolean, problems: Array<ImportRowProblem>, 
+hidden: boolean, 
+/**
+ * Only its end is told. Sent back as it was told, the row keeps what the file has.
+ */
+masked: boolean, problems: Array<ImportRowProblem>, 
 /**
  * How to correct it. `None` when it is not imported.
  */

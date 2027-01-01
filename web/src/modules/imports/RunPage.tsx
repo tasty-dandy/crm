@@ -130,7 +130,8 @@ function Retried({ run }: { run: ImportRunPage }) {
       <span>
         {texts.retried(when, run.retried_by ?? t.imports.someone)}
         {t.common.colon}
-        <strong>{texts.entered(entered)}</strong>, {texts.stillRefused(refused)}.
+        <strong>{texts.entered(entered)}</strong>
+        {refused > 0 && `, ${texts.stillRefused(refused)}`}.
         {stopped && ` ${t.imports.whyStopped} ${textOf(stopped as Reason)}`}
       </span>
     </p>

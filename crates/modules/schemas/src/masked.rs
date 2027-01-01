@@ -5,6 +5,8 @@
 //! the record tells it in the same transaction. If it cannot be written there, the value is
 //! not given.
 
+use std::collections::HashMap;
+
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Router, response::IntoResponse};
@@ -153,6 +155,41 @@ async fn seen(tx: &mut TenantTx) -> Result<Vec<Field>> {
         }
     }
     Ok(kept)
+}
+
+/// How many characters are told of the fields of this target that whoever asks may not see
+/// whole, by key. Those that were archived or deleted are there too: what held their values
+/// can still be read.
+pub async fn hidden_from(tx: &mut TenantTx, target: &str) -> Result<HashMap<String, usize>> {
+    let Some(schema) = store::id_for_target(tx, target).await? else {
+        return Ok(HashMap::new());
+    };
+    let all: Vec<(String, i32, Jsonb<Vec<Uuid>>)> = sqlx::query_as(
+        "WITH told AS (
+             SELECT DISTINCT ON (row_id) row_id, tracking_id, data
+             FROM schemas.fields_history WHERE data ->> 'schema_id' = $1::text
+             ORDER BY row_id, tracking_id DESC
+         ), last AS (
+             SELECT DISTINCT ON (t.data ->> 'key') t.data
+             FROM told t LEFT JOIN schemas.fields f ON f.id = t.row_id AND f.archived_at IS NULL
+             ORDER BY t.data ->> 'key', f.id IS NULL, t.tracking_id DESC
+         )
+         SELECT data ->> 'key', (data ->> 'visible_characters')::int, data -> 'seen_by'
+         FROM last WHERE (data ->> 'masked')::boolean",
+    )
+    .bind(schema)
+    .fetch_all(tx.conn())
+    .await?;
+    if all.is_empty() || tx.allows(Permission::Admin) {
+        return Ok(HashMap::new());
+    }
+    let role = auth::own_role(tx).await?;
+    let hidden = all
+        .into_iter()
+        .filter(|(.., Jsonb(seen_by))| !role.is_some_and(|role| seen_by.contains(&role)));
+    Ok(hidden
+        .map(|(key, shown, _)| (key, usize::try_from(shown).unwrap_or(0)))
+        .collect())
 }
 
 /// A whole value that a record has.

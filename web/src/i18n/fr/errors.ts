@@ -502,6 +502,7 @@ export const reasons: ReasonTexts = {
   row_emptied: "Le contenu de cette ligne n'est plus gardé. Renvoyez le fichier, ou abandonnez la ligne.",
   confirm_changed: ({ record }) => `La fiche${record ? ` « ${record} »` : ""} a changé depuis ce fichier.`,
   column_not_used: ({ name }) => `Cet import ne lit pas la colonne « ${name} ».`,
+  masked_column_moved: ({ columns }) => `Vous ne voyez pas en entier ce que contient : ${list(columns)}. Cette colonne va maintenant ailleurs : seule une personne qui voit ces valeurs en entier peut régler ces lignes.`,
   not_last_run: "Seul le dernier passage d'un import peut être annulé.",
   already_undone: "Cet import est déjà annulé.",
   nothing_to_undo: "Cet import n'a créé ni changé aucune fiche.",

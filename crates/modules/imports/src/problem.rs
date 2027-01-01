@@ -434,6 +434,13 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "seitdem geändert",
             "modificata da allora",
         ],
+        "mask_typed" => [
+            "valeur masquée, à remplacer par la valeur entière",
+            "masked value, to be replaced by the whole one",
+            "valor oculto, hay que sustituirlo por el valor entero",
+            "maskierter Wert, bitte durch den ganzen Wert ersetzen",
+            "valore mascherato, da sostituire con il valore intero",
+        ],
         "required" => [
             "à remplir",
             "required",

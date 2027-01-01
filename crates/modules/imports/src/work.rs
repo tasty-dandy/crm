@@ -680,11 +680,19 @@ async fn row(
     Err(Halt::Later)
 }
 
-/// What a record has, its name beside its fields.
+/// What a record has, its name beside its fields. Masked values are whole.
 async fn read(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Values> {
     let record = crm_records::get(tx, object.own, id).await?;
     let table = &object.own.table;
     let mut values = table.read(tx, id, object.definition.as_ref()).await?;
+    let mut fields = object.fields();
+    if let Some(kind) = object.record()
+        && fields.any(|field| field.masked)
+    {
+        // Whole, to compare them and to give them back. Nobody reads them from here.
+        let (_, whole) = crm_schemas::values_with_masked(tx, kind, id).await?;
+        values.extend(whole.into_iter().map(|(key, (_, value))| (key, value)));
+    }
     values.insert(NAME.to_owned(), record.name.into());
     Ok(values)
 }

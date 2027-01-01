@@ -793,6 +793,7 @@ Le bouton « Exporter », à droite du titre d'une liste ou d'un widget « Liste
 - **Réessayer** relit les lignes avec le réglage actuel de l'import, au nom de la personne qui le demande. Le travail passe par la même file (`runs.retrying`), et l'état du passage ne change pas : un programme qui l'a suivi jusqu'au bout n'est pas dérangé. Un passage plus récent ne retire rien aux anciens refus, mais une fiche changée depuis leur fichier demande une confirmation (`confirm_changed`, ou `changed_since_file` sur chaque ligne).
 - **Abandonner** une ligne est définitif. Elle reste visible. Annuler un passage abandonne aussi ses refus.
 - **Ce que la personne n'a pas le droit de voir** est masqué dans les refus, leur recherche et leur fichier : une colonne qui mène à un objet qu'elle ne lit pas, et toutes les colonnes si l'objet n'existe plus.
+- **Un champ masqué** se remplit comme un autre, et seul le CRM compare la valeur entière. L'annulation la remet sans la montrer. Dans les refus et dans les exemples du réglage, qui ne peut pas la voir en entier n'a que « •••• 0189 » : corriger la ligne sans y toucher garde la valeur du fichier. Son fichier des refus a le masque aussi : renvoyé tel quel, la ligne est refusée (`mask_typed`) au lieu de perdre la valeur sans le dire. Si la colonne va ensuite vers un champ qui n'est pas masqué, seule une personne qui voit ces valeurs peut régler les anciens refus (`masked_column_moved`).
 
 | Adresse | Rôle |
 |---|---|

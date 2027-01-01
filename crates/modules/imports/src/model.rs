@@ -1,6 +1,6 @@
 //! An import: what it fills, and where each column of its files goes.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crm_kernel::culture::Labels;
@@ -136,10 +136,19 @@ impl Object {
         all.find(|record| record.object.name == self.name())
     }
 
-    /// Those with a single value, that are still there.
+    /// Those with a single value, that are still there. A masked one is filled as any other.
     pub fn fields(&self) -> impl Iterator<Item = &Field> {
         let fields = self.definition.iter().flat_map(Definition::active_fields);
-        fields.filter(|field| Definition::is_key(field))
+        fields.filter(|field| !field.multiple && field.field_type != FieldType::Object)
+    }
+
+    /// How much is told of the fields whose values whoever asks only sees in part, by name.
+    pub async fn masked(&self, tx: &mut TenantTx) -> Result<HashMap<String, usize>> {
+        let all = crm_schemas::hidden_from(tx, self.own.table.target).await?;
+        let all = all.into_iter();
+        Ok(all
+            .map(|(key, shown)| (extended_name(&key), shown))
+            .collect())
     }
 
     pub fn target(&self, name: &str) -> Option<Target<'_>> {

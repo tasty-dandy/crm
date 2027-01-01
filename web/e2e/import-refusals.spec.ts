@@ -7,14 +7,14 @@ import { startEmpty } from "./server.ts";
 const ADDRESS = "127.0.0.1:3205";
 const HOME = `http://${ADDRESS}`;
 const expect = base.configure({ timeout: 15_000 });
-const TITLES = "Code article;Désignation;Famille;Prix HT;En vente depuis;Fournisseur";
+const TITLES = "Code article;Désignation;Famille;Prix HT;En vente depuis;Fournisseur;IBAN";
 const ROWS = [
-  "CH-118;Chaise Alma;Meubles;149,00;12/01/2026;Atelier Nord",
-  "TO-310;Table de jardin;Jardin;320,00;15/01/2026;Atelier Nord",
-  "BA-207;Banc Orme;Jardin;210,00;15/01/2026;Atelier Nord",
-  "PA-113;Parasol Vela;Jardin;95,00;20/01/2026;Lumen",
-  "XX-900;;Meubles;12,00;20/01/2026;Lumen",
-  "LP-031;Lampe Orme;Luminaires;sur devis;31/02/2026;Lumen",
+  "CH-118;Chaise Alma;Meubles;149,00;12/01/2026;Atelier Nord;FR7630006000011234567890189",
+  "TO-310;Table de jardin;Jardin;320,00;15/01/2026;Atelier Nord;FR7630006000011234567890189",
+  "BA-207;Banc Orme;Jardin;210,00;15/01/2026;Atelier Nord;FR7630006000011234567890189",
+  "PA-113;Parasol Vela;Jardin;95,00;20/01/2026;Lumen;",
+  "XX-900;;Meubles;12,00;20/01/2026;Lumen;",
+  "LP-031;Lampe Orme;Luminaires;sur devis;31/02/2026;Lumen;",
 ];
 
 const csv = (rows: string[], titles = TITLES, name = "catalogue-janvier.csv") => ({
@@ -78,6 +78,7 @@ test.describe("the rows that a file refused are settled", () => {
       ["price", "Prix HT", "number"],
       ["since", "En vente depuis", "date"],
       ["supplier", "Fournisseur", "link", { target: "m_shop.supplier" }],
+      ["iban", "IBAN", "text", { masked: true }],
     ];
     for (const [key, name, type, more] of fields) {
       await ask("POST", `/schemas/${id}/fields`, { key, labels: { fr: name }, type, multiple: false, ...more });
@@ -112,6 +113,7 @@ test.describe("the rows that a file refused are settled", () => {
         column("Famille", "extended.category"),
         column("Prix HT", "extended.price", "comma"),
         column("En vente depuis", "extended.since", "day_month_year"),
+        column("IBAN", "extended.iban"),
       ],
     });
     /** What someone who has the right does to one of the lists. */
@@ -244,6 +246,8 @@ test.describe("the rows that a file refused are settled", () => {
     await expect(rows(page).first()).toBeHidden();
     await expect(opened(page, 3)).toContainText(/Pour ajouter «\sJardin\s» à la liste/);
     await expect(opened(page, 3).getByRole("link")).toHaveCount(0);
+    await expect(opened(page, 3).getByRole("textbox", { name: "IBAN" })).toHaveValue("•••• 0189");
+    await expect(opened(page, 3).getByText(/Vous n'en voyez que la fin/)).toBeVisible();
     await noWider(page);
     await shot(page, "08-telephone-ligne");
     await button(page, "Fermer la ligne").click();
@@ -265,11 +269,12 @@ test.describe("the rows that a file refused are settled", () => {
     // A more recent file came: what is left of this one is still there.
     const address = page.url();
     await page.goto(`${home}/imports`);
-    await pick(page, again, csv(ROWS.slice(0, 1)));
+    await pick(page, again, csv([ROWS[0]!.replace("149,00", "159,00")]));
     await button(page, "Importer").click();
     await expect(page.getByRole("heading", { name: "Ce qui a été importé" })).toBeVisible();
     await page.goto(address);
     await expect(page.getByText(/Un fichier plus récent est passé/)).toBeVisible();
+    await expect(button(page, "Réessayer tous les refus")).not.toHaveAttribute("aria-disabled");
     await shot(page, "10-telephone-plus-recent");
     await page.close();
   });

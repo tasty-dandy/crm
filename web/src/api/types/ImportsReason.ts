@@ -9,4 +9,4 @@ export type ImportsReason = { "reason": "file_too_big", megabytes: number, } | {
 /**
  * `None` if the person does not see it.
  */
-record: string | null, } | { "reason": "column_not_used", name: string, } | { "reason": "not_last_run" } | { "reason": "already_undone" } | { "reason": "nothing_to_undo" };
+record: string | null, } | { "reason": "column_not_used", name: string, } | { "reason": "masked_column_moved", columns: Array<string>, } | { "reason": "not_last_run" } | { "reason": "already_undone" } | { "reason": "nothing_to_undo" };

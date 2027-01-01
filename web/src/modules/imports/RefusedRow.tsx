@@ -273,7 +273,7 @@ function Cells({
 }
 
 function Cell({
-  column: { name, text, hidden, problems, input },
+  column: { name, text, hidden, masked, problems, input },
   draft,
   onChange,
   settles,
@@ -311,6 +311,7 @@ function Cell({
           onChange={({ target }) => onChange(target.value, text)}
         />
       )}
+      {masked && settles && input && <span className="help">{texts.partly}</span>}
       {notes && (
         <ul id={id} className="error">
           {problems.map((problem) => (

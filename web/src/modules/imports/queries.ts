@@ -11,6 +11,7 @@ import type { Imports } from "../../api/types/Imports.ts";
 import type { ImportSummary } from "../../api/types/ImportSummary.ts";
 import type { ImportUndoing } from "../../api/types/ImportUndoing.ts";
 import { useTenant } from "../../core/tenant.ts";
+import type { Reason } from "../../i18n/words.ts";
 
 export const IMPORTS = "/imports";
 /** Where programs send their files, and the screens too. */
@@ -57,9 +58,14 @@ export function useRun(id: string) {
   return useQuery({
     queryKey: [tenant.id, KEY, "run", id],
     queryFn: () => api<ImportRunPage>("GET", `${IMPORTS}/runs/${id}`),
-    refetchInterval: ({ state }) => (state.data && isUnderway(state.data) ? SOON : false),
+    refetchInterval: ({ state: { data } }) =>
+      data && (isUnderway(data) || waits(data.actions)) ? SOON : false,
   });
 }
+
+/** Another file of the same import is being read: what can be done comes back by itself. */
+const waits = (actions: { off?: unknown }[]) =>
+  actions.some(({ off }) => (off as Reason | null)?.reason === "import_running");
 
 export const refusalsOf = ({ id }: Pick<ImportRun, "id">) => `${IMPORTS}/runs/${id}/refusals`;
 
@@ -104,6 +110,7 @@ export function useRefusedRow(run: ImportRun, number: number) {
   return useQuery({
     queryKey: [tenant.id, ...keyOf(run), "row", number],
     queryFn: () => api<ImportRowPage>("GET", `${refusalsOf(run)}/rows/${number}`),
+    refetchInterval: ({ state }) => (state.data && waits(state.data.actions) ? SOON : false),
   });
 }
 

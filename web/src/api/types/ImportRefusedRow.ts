@@ -14,6 +14,6 @@ problems: Array<ImportProblem>,
 /**
  * What it has, by title: texts, numbers and booleans, and `2026-01-31` for a day. Nothing
  * once it is no longer kept, and never a link to records that the owner of the key does not
- * see.
+ * see. A masked value only tells its last characters, as in the records.
  */
 cells: { [key in string]: JsonValue }, };

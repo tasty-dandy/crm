@@ -109,7 +109,7 @@ pub use links::{
     names as record_names, seen_of as records_seen,
 };
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
-pub use masked::{REVEAL, note as note_shown, with_masked};
+pub use masked::{REVEAL, hidden_from, note as note_shown, with_masked};
 pub use menus::{ModuleAction, Told as ToldAction};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{

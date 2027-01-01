@@ -160,7 +160,7 @@ async fn the_refused_rows_are_grouped_searched_and_opened(pool: PgPool) {
 }
 
 fn why_of(answer: &(axum::http::StatusCode, Value)) -> &str {
-    answer.1["reason"].as_str().unwrap_or_default()
+    answer.1["error"]["reason"].as_str().unwrap_or_default()
 }
 
 #[sqlx::test(migrations = false)]
@@ -343,7 +343,7 @@ async fn an_old_refusal_never_wins_over_what_changed_since(pool: PgPool) {
         .send("PUT", &row_path(&first, 2), correction(json!({})))
         .await;
     assert_eq!(why(&answer), refusal(409, "-", "confirm_changed"));
-    assert_eq!(answer.1["record"], "Banc neuf");
+    assert_eq!(answer.1["error"]["record"], "Banc neuf");
     // All together, those that did not change enter, and the others say why they do not.
     let now = shop.retry(&first, false).await;
     assert_eq!(counts(&now), [1, 0, 0, 1]);
@@ -469,10 +469,10 @@ async fn what_they_had_is_kept_no_longer_than_the_messages(pool: PgPool) {
         off(&get(claire, &run_path(&run)).await, "retry"),
         &Value::Null
     );
-    sqlx::query("INSERT INTO webhooks.limits (id, max_days) VALUES (gen_random_uuid(), 30)")
-        .execute(&inside)
-        .await
-        .unwrap();
+    open(claire).await;
+    let limit = json!({ "max_days": 30, "confirmed": true });
+    claire.ok("PUT", "/webhooks/retention", limit).await;
+    ended_batch(claire).await;
     shop.work.run_pending().await.unwrap();
     let now = get(claire, &run_path(&run)).await;
     assert_eq!(off(&now, "retry")["reason"], "rows_gone");
