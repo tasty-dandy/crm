@@ -382,13 +382,21 @@ async fn a_marked_model_loses_all_that_it_has(pool: PgPool) {
 
     // What is not as the contract says could be anyone.
     let body = r#"{ "_type": "commande.creee", "numero": ["Ann"],
-        "lignes": ["Bob", { "quantite": 2, "pour": "Eve" }, ["Zoé", { "de": "Max" }]] }"#;
+        "lignes": ["Bob", { "quantite": 2, "pour": "Eve" }] }"#;
     let id = this.shop.kept(body).await;
     age(&this.own, &id, 90).await;
     this.run().await;
     let held = this.event(&id).await["received"].clone();
     assert!(held.get("numero").is_none());
-    assert_eq!(held["lignes"], json!([null, { "quantite": 2 }, [null, {}]]));
+    assert_eq!(held["lignes"], json!([null, { "quantite": 2 }]));
+    let body = r#"{ "_type": "commande.creee", "numero": "C-9",
+        "lignes": [["Zoé", { "de": "Max" }]] }"#;
+    let id = this.shop.kept(body).await;
+    age(&this.own, &id, 90).await;
+    this.run().await;
+    let held = this.event(&id).await["received"].clone();
+    assert_eq!(held["numero"], "C-9");
+    assert_eq!(held["lignes"], json!([[null, {}]]));
 }
 
 #[sqlx::test(migrations = false)]

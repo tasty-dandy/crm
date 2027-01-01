@@ -206,8 +206,8 @@ test.describe("messages received", () => {
     const lines = page.getByRole("main").getByRole("listitem");
     await expect(lines.filter({ hasText: /RGPD\s+Anonymisé le/ })).toHaveCount(1);
     await expect(lines.filter({ hasText: /RGPD\s+sera anonymisé le/ })).toHaveCount(1);
-    await lines.filter({ hasText: "Anonymisé le" }).getByRole("button").first().click();
-    const about = lines.filter({ hasText: "Anonymisé le" });
+    const about = lines.filter({ hasText: /RGPD\s+Anonymisé le/ });
+    await about.getByRole("button").first().click();
     await expect(about).toContainText(/Propriétés marquées RGPD\s: client\.email/);
     await expect(about).toContainText("Les fiches créées par ce message n'ont pas changé.");
     await expect(about).toContainText("C-1041");
@@ -215,8 +215,8 @@ test.describe("messages received", () => {
     await shot(page, "07-journal");
     await page.getByLabel("RGPD", { exact: true }).selectOption("RGPD, encore à traiter");
     await expect(page).toHaveURL(/rgpd=a-traiter/);
-    await expect(lines.filter({ hasText: "Anonymisé le" })).toHaveCount(0);
-    await expect(lines.filter({ hasText: "sera anonymisé le" })).toHaveCount(1);
+    await expect(lines.filter({ hasText: /RGPD\s+Anonymisé le/ })).toHaveCount(0);
+    await expect(lines.filter({ hasText: /RGPD\s+sera anonymisé le/ })).toHaveCount(1);
 
     // One in error is told before its date.
     const wrong = await send(order("C-1043", { email: "paul@example.com" }));
@@ -225,7 +225,7 @@ test.describe("messages received", () => {
     await expect(page.getByText(/^1 message en erreur sera abandonné le /)).toBeVisible();
     await page.getByRole("link", { name: "Voir ces messages" }).click();
     await expect(page).toHaveURL(/rgpd=bientot/);
-    await lines.filter({ hasText: "sera anonymisé le" }).getByRole("button").first().click();
+    await lines.filter({ hasText: /RGPD\s+sera anonymisé le/ }).getByRole("button").first().click();
     await expect(page.getByText(/corrigez-le et rejouez-le avant/)).toBeVisible();
     await shot(page, "08-expiring");
     await onPhone(page, "09-expiring-phone");
