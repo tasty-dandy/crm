@@ -19,8 +19,8 @@ use crate::own::OBJECTS;
 use crate::reach::{BASE, block_of};
 use crate::wholes::Root;
 use crate::{
-    Reason, Table, asked, elements, field_building, keys, list_building, lists, own, store,
-    table_building, wholes_routes,
+    Reason, Table, asked, elements, field_building, keys, list_building, lists, own,
+    reference_building, store, table_building, wholes_routes,
 };
 
 const ADD_MODULE: &str = "add_module";
@@ -80,6 +80,9 @@ async fn of_element(
 ) -> Result<Vec<Told>> {
     if element.kind == Kind::Value {
         return of_value(tx, element).await;
+    }
+    if element.kind == Kind::Reference && element.archived_at.is_none() {
+        return Ok(menus::of_reference(&menus::Locks::of(tx).await?));
     }
     let of_data = matches!(
         element.kind,
@@ -200,10 +203,13 @@ pub async fn form(
                 parameters,
                 start,
                 version: Some(dates.version.to_string()),
-                records: None,
+                ..Form::default()
             }))
         }
         _ => {
+            if let Some(form) = reference_building::form(tx, site, key).await? {
+                return Ok(Some(form));
+            }
             if let Some(form) = field_building::form(tx, known, site, key, given).await? {
                 return Ok(Some(form));
             }
@@ -245,6 +251,9 @@ pub async fn build(
     key: &str,
     values: &Map<String, Value>,
 ) -> Result<Option<Built>> {
+    if let Some(built) = reference_building::build(tx, site, key, values).await? {
+        return Ok(Some(built));
+    }
     if let Some(built) = list_building::build(tx, site, key, values).await? {
         return Ok(Some(built));
     }
@@ -367,6 +376,9 @@ pub async fn confirmation(
     site: &Site,
     key: &str,
 ) -> Result<Option<Labels>> {
+    if let Some(asked) = reference_building::confirmation(tx, site, key).await? {
+        return Ok(Some(asked));
+    }
     let (DELETE, Site::Element(element)) = (key, site) else {
         return list_building::confirmation(tx, site, key).await;
     };

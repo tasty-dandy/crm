@@ -5,9 +5,10 @@
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::culture::Labels;
+use crate::culture::{Labels, Names};
 use crate::deeds::Deed;
 use crate::elements::Element;
+use crate::fields::Field;
 use crate::parameters::{Parameter, ParameterGroup};
 use crate::{Error, Result, TenantTx};
 
@@ -26,6 +27,8 @@ pub enum Site {
 #[derive(Debug, Default)]
 pub struct Form {
     pub parameters: Vec<Parameter>,
+    /// What a record has, as an action on one asks for it. They come after the parameters.
+    pub fields: Vec<Field>,
     /// Those of the parameters, in the order shown.
     pub groups: Vec<ParameterGroup>,
     /// What each parameter has until the program says something else, by key. One that is not
@@ -96,6 +99,8 @@ pub enum Built {
         id: Uuid,
         /// What became of what is inside it, when lines were given.
         parts: Option<Parts>,
+        /// What the person should know about it.
+        note: Option<Names>,
     },
     /// Everything that is refused. Whoever calls undoes the transaction.
     Wrong(Vec<Wrong>),
@@ -103,11 +108,15 @@ pub enum Built {
 
 impl From<Uuid> for Built {
     fn from(id: Uuid) -> Self {
-        Self::Done { id, parts: None }
+        Self::Done {
+            id,
+            parts: None,
+            note: None,
+        }
     }
 }
 
-/// By key.
+/// By key, or by id for what has none.
 #[derive(Debug, Default)]
 pub struct Parts {
     pub added: Vec<String>,

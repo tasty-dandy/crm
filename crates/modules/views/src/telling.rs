@@ -161,7 +161,7 @@ pub async fn action(
     deed: &Deed,
     asks: &Asks,
 ) -> Result<Action> {
-    let parameters = parameters(tx, teller, place, &asks.fields, &asks.start).await?;
+    let parameters = parameters(tx, teller, Some(place), &asks.fields, &asks.start).await?;
     Ok(Action {
         summary: summary(&teller.words, deed),
         parameters,
@@ -173,10 +173,11 @@ pub async fn action(
     })
 }
 
-async fn parameters(
+/// `place`: none for what comes with a module.
+pub async fn parameters(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    place: &Place,
+    place: Option<&Place>,
     fields: &[Field],
     start: &Map<String, Value>,
 ) -> Result<Vec<Parameter>> {
@@ -201,7 +202,9 @@ async fn parameters(
             view: (field.object.as_ref()).and_then(|object| teller.view_of(object)),
             fields: inside,
             group: None,
-            help: None,
+            help: (field.help.as_ref())
+                .and_then(|help| help.get(teller.words.language))
+                .map(str::to_owned),
             detail: Vec::new(),
             read_only: false,
             unavailable: None,
@@ -213,7 +216,7 @@ async fn parameters(
 async fn values_of(
     tx: &mut TenantTx,
     teller: &mut Teller,
-    place: &Place,
+    place: Option<&Place>,
     field: &Field,
 ) -> Result<Option<Vec<FilterValue>>> {
     Ok(Some(match (field.kind, &field.list) {
@@ -227,6 +230,9 @@ async fn values_of(
         }
         (Kind::List, Some(list)) => teller.active(tx, list).await?,
         (Kind::Member, _) => {
+            let Some(place) = place else {
+                return Ok(None);
+            };
             let seen = tx.owners_seen(place.record.table.read);
             let people: Vec<(Uuid, String)> = sqlx::query_as(
                 "SELECT user_id, name FROM kernel.members

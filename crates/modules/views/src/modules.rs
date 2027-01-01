@@ -302,8 +302,8 @@ fn is_shown(ctx: &Context, element: &Element) -> bool {
 
 /// A part of a page, before its lines are told.
 struct Part {
-    name: &'static str,
-    names: Names,
+    name: String,
+    names: Labels,
     within: Option<Group>,
     table: Table,
     /// Its lines are opened with the same view.
@@ -372,8 +372,8 @@ async fn of_module(
         let name = kind.told().key;
         let lines = by_kind.remove(name).unwrap_or_default();
         parts.push(Part {
-            name,
-            names: kind.plural(),
+            name: name.to_owned(),
+            names: kind.plural().into(),
             within: Some(kind.group()),
             table: table(element_columns(), sorted(tx, teller, lines).await?),
             opens: true,
@@ -381,14 +381,15 @@ async fn of_module(
         });
     }
     parts.push(Part {
-        name: ARCHIVED,
+        name: ARCHIVED.to_owned(),
         names: Names::new(
             "Éléments archivés",
             "Archived elements",
             "Elementos archivados",
             "Archivierte Elemente",
             "Elementi archiviati",
-        ),
+        )
+        .into(),
         within: None,
         table: table(element_columns(), sorted(tx, teller, archived).await?),
         opens: true,
@@ -427,8 +428,8 @@ async fn of_module(
 
 fn of_modules(name: &'static str, names: Names, lines: Vec<Line>) -> Part {
     Part {
-        name,
-        names,
+        name: name.to_owned(),
+        names: names.into(),
         within: None,
         table: table(columns(), lines),
         opens: true,
@@ -541,7 +542,7 @@ impl Opened<'_> {
     ) -> Result<Record> {
         let asked = wanted.section.as_deref();
         if let Some(name) = asked {
-            let known: Vec<_> = parts.iter().map(|one| one.name.to_owned()).collect();
+            let known: Vec<_> = parts.iter().map(|one| one.name.clone()).collect();
             parts.retain(|one| one.name == name);
             if parts.is_empty() {
                 return Err(reason::unknown_section(name, &known));
@@ -588,8 +589,8 @@ impl Part {
         }
         let within = self.within.map(Group::told);
         let named = Named {
-            name: self.name.to_owned(),
-            label: teller.words.text(&self.names.into()),
+            name: self.name,
+            label: teller.words.text(&self.names),
         };
         let table = Table {
             object: None,

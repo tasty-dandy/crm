@@ -22,4 +22,8 @@ fields: { [key in string]: Array<Action<ModuleAction>> },
 /**
  * Of every field that the program supplies.
  */
-supplied_field: Array<Action<ModuleAction>>, };
+supplied_field: Array<Action<ModuleAction>>, 
+/**
+ * Of every record that comes with an object of the tenant.
+ */
+reference: Array<Action<ModuleAction>>, };

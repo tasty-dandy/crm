@@ -50,6 +50,8 @@ pub enum Kind {
     Field,
     /// The same, inside a list.
     Value,
+    /// The same, inside an object: a record that comes with its module.
+    Reference,
 }
 
 /// In the order of the screen.
@@ -101,7 +103,7 @@ pub const REFUSAL_RULES: Names = Names::new(
 );
 
 /// The same order as [`Kind::ALL`], then those that are inside others.
-pub static KINDS: [Choice; 20] = [
+pub static KINDS: [Choice; 21] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -230,6 +232,16 @@ pub static KINDS: [Choice; 20] = [
         key: "value",
         names: Names::new("Valeur", "Value", "Valor", "Wert", "Valore"),
     },
+    Choice {
+        key: "reference",
+        names: Names::new(
+            "Donnée de référence",
+            "Reference data",
+            "Dato de referencia",
+            "Referenzdatensatz",
+            "Dato di riferimento",
+        ),
+    },
 ];
 
 impl Group {
@@ -350,6 +362,13 @@ impl Kind {
             ),
             Self::Field => Names::new("Champs", "Fields", "Campos", "Felder", "Campi"),
             Self::Value => Names::new("Valeurs", "Values", "Valores", "Werte", "Valori"),
+            Self::Reference => Names::new(
+                "Données de référence",
+                "Reference data",
+                "Datos de referencia",
+                "Referenzdaten",
+                "Dati di riferimento",
+            ),
         }
     }
 
@@ -361,7 +380,8 @@ impl Kind {
             | Self::RefusalRule
             | Self::List
             | Self::Field
-            | Self::Value => Group::Data,
+            | Self::Value
+            | Self::Reference => Group::Data,
             Self::Page | Self::Widget | Self::Form => Group::Screens,
             Self::Transaction
             | Self::Contract
@@ -409,8 +429,8 @@ pub struct Detail {
 /// `opens` says so.
 #[derive(Debug)]
 pub struct Section {
-    pub key: &'static str,
-    pub names: Names,
+    pub key: String,
+    pub names: Labels,
     pub table: Table,
     /// The lines are elements too.
     pub opens: bool,

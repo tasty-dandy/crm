@@ -114,6 +114,7 @@ test("the right button deletes, adds and opens from the diagram", async ({ brows
     "Ajouter une table liée",
     "Ajouter une spécialisation",
     "Nouvelle règle de dédoublonnage",
+    "Ajouter une donnée de référence",
     "Supprimer",
   ]);
   await expect(item("Voir les fiches")).toBeFocused();
