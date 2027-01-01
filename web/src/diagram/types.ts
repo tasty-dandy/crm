@@ -84,6 +84,22 @@ export interface DiagramTexts {
   rename: string;
 }
 
+export interface MenuItem {
+  key: string;
+  label: string;
+  danger?: boolean;
+  onSelect: () => void;
+}
+
+/** What opens with the right button, or with the key that does the same. */
+export interface DiagramMenu {
+  /** What it is about. */
+  title: string;
+  items: MenuItem[];
+  /** E.g. why something cannot be done. */
+  note?: ReactNode;
+}
+
 /** A table is to be pointed at: until then, nothing else is chosen. */
 export interface Picking {
   /** Keys of those that can be. */
@@ -108,6 +124,8 @@ export interface DiagramProps {
   /** Once a name is typed. Tells whether it is done: otherwise, it is still there to be corrected. */
   onRename?: (selection: Selection, name: string) => Promise<boolean>;
   onAdd?: (table: string, name: string) => Promise<boolean>;
+  /** `null`: on the background. Without it, the menu is the one of the browser. */
+  menuOf?: (target: Selection | null) => DiagramMenu;
   /** In a corner. */
   legend?: ReactNode;
   texts: DiagramTexts;

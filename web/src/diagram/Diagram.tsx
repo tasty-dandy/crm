@@ -22,6 +22,7 @@ import {
   createContext,
   type KeyboardEvent,
   type MouseEvent,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -40,8 +41,10 @@ import {
   GRID,
   ROW,
 } from "./layout.ts";
+import { Menu } from "./Menu.tsx";
 import type {
   DiagramLink,
+  DiagramMenu,
   DiagramProps,
   DiagramTable,
   DiagramTexts,
@@ -91,12 +94,19 @@ interface SharedProps extends Pick<DiagramProps, "selected"> {
   onEdit: (editing: Editing) => void;
   /** `null`: gives up. Tells whether it is done. */
   onNamed: (name: string | null) => Promise<boolean>;
+  onMenu: (target: Selection, event: MouseEvent) => void;
   texts: Pick<DiagramTexts, "fieldName" | "rename">;
 }
 /** `field`: none for the table itself, `null` for a new one. */
 interface Editing {
   table: string;
   field?: string | null;
+}
+interface OpenMenu extends DiagramMenu {
+  x: number;
+  y: number;
+  /** Where the focus was. */
+  from: Element | null;
 }
 const Shared = createContext<SharedProps | null>(null);
 
@@ -123,6 +133,7 @@ function Canvas({
   onTidy,
   onRename,
   onAdd,
+  menuOf,
   opening,
   legend,
   texts,
@@ -143,6 +154,19 @@ function Canvas({
   const [typing, setTyping] = useState<Editing | null>(null);
   // Nothing is named while a table is to be pointed at.
   const editing = picking ? null : typing;
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const openMenu = useCallback(
+    (target: Selection | null, event: MouseEvent | globalThis.MouseEvent) => {
+      if (!menuOf || picking) return;
+      event.preventDefault();
+      const line = (event.target as Element).closest("button");
+      // With the keyboard, the place is not always told.
+      const box = event.clientX || event.clientY ? null : line?.getBoundingClientRect();
+      const [x, y] = box ? [box.left + GRID, box.bottom] : [event.clientX, event.clientY];
+      setMenu({ ...menuOf(target), x, y, from: line ?? document.activeElement });
+    },
+    [menuOf, picking],
+  );
   const growing = editing?.field === null ? editing.table : null;
   const isKept = tables.some(({ key }) => places?.[key]);
   const arranged = isKept || moved.size > 0;
@@ -296,9 +320,10 @@ function Canvas({
         if (done) setTyping((now) => (now === editing ? null : now));
         return Boolean(done);
       },
+      onMenu: openMenu,
       texts,
     }),
-    [selected, link, onSelect, picking, editing, onAdd, onRename, texts],
+    [selected, link, onSelect, picking, editing, onAdd, onRename, openMenu, texts],
   );
   const focused = link ? [link.from.table, link.to] : [...together];
   return (
@@ -377,6 +402,8 @@ function Canvas({
           panOnDrag={[1, 2]}
           selectionKeyCode={null}
           multiSelectionKeyCode="Shift"
+          // Only without moving: the same button moves the whole.
+          onPaneContextMenu={(event) => openMenu(null, event)}
           zoomOnDoubleClick={false}
           panOnScroll
           minZoom={0.4}
@@ -405,6 +432,18 @@ function Canvas({
             }
           />
         </ReactFlow>
+        {menu && (
+          <Menu
+            key={`${menu.x} ${menu.y} ${menu.title}`}
+            {...menu}
+            onClose={(chosen) => {
+              setMenu(null);
+              if (!chosen && menu.from instanceof HTMLElement) {
+                menu.from.focus({ preventScroll: true });
+              }
+            }}
+          />
+        )}
       </section>
     </Shared>
   );
@@ -536,7 +575,7 @@ function NameInput({ label, name, back }: { label: string; name: string; back: (
 }
 
 function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>) {
-  const { selected, linked, onChoose, pickable, editing, onEdit, texts } = useContext(Shared)!;
+  const { selected, linked, onChoose, pickable, editing, onEdit, onMenu, texts } = useContext(Shared)!;
   const frame = useRef<HTMLDivElement>(null);
   /** To the line that was typed, or to the last one, to add another field. */
   const back = (line: string) => () =>
@@ -583,6 +622,15 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
       aria-label={table.label}
       className={`dg-table dg-${table.tone}${table.dotted ? " dg-dotted" : ""}${chosen ? " dg-chosen" : ""}${isOut ? " dg-out" : ""}`}
       onKeyDown={onArrow}
+      // Also what the key of the menu does.
+      onContextMenu={(event) => {
+        const { target } = event;
+        // What is typed has the menu of the browser, to paste.
+        if (!(target instanceof Element) || target.closest("input")) return;
+        const line = target.closest<HTMLElement>("[data-line]")?.dataset["line"] ?? "";
+        const field = table.fields.find(({ key }) => line === `field ${key}`);
+        onMenu(field ? { kind: "field", table: table.key, field: field.key } : own, event);
+      }}
     >
       <div className="dg-line">
         {table.renaming && isEdited() ? (

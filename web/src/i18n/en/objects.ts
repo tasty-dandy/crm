@@ -126,6 +126,14 @@ const objects: Texts["objects"] = {
   fieldDeleted: (name) => `The field “${name}” is deleted.`,
   deleteField: "Delete the field",
   fieldUnused: "No record uses it.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Background of the diagram",
+    addTable: "Add a table",
+    supplied: "Supplied by the CRM: it cannot be deleted.",
+    fieldUsed: "Some records already have a value: this field is archived, not deleted.",
+  },
   fieldArchived: "Archived field: it no longer appears in the records, but its values are kept.",
   noField: "No field yet.",
 
