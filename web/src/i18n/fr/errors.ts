@@ -113,6 +113,8 @@ export const reasons: ReasonTexts = {
   list_changed: "La liste a changé entre-temps. Recommencez.",
   message_not_in_error: "Ce message n'est plus en erreur : il vient d'être rejoué, traité ou abandonné.",
   message_replaying: "Ce message est en train d'être rejoué.",
+  message_anonymised: "Ce message a été anonymisé : il ne peut plus être rejoué.",
+  message_erased: "Ce message a été effacé : il ne peut plus être rejoué.",
   chain_too_long: ({ max }) =>
     `Trop de réactions en chaîne : ${number(max)} au maximum. Vérifiez que des workflows ne se relancent pas entre eux.`,
   missing_permission: ({ permission }) =>
@@ -693,6 +695,11 @@ export const reasons: ReasonTexts = {
   sender_format: ({ max }) =>
     `Cette clé peut avoir des lettres minuscules sans accent, des chiffres et des tirets : ${number(max)} caractères au maximum.`,
   sender_taken: "Un autre service a cet expéditeur, ou l'a eu. Choisissez-en un autre.",
+  retention_days: ({ min, max }) => `Entre ${number(min)} et ${number(max)} jours. Un message n'est jamais gardé pour toujours.`,
+  retention_too_long: ({ max }) => `${number(max)} jours au maximum : c'est la limite de l'entreprise.`,
+  retention_too_long_for: ({ service, max }) => `Le service ${service} garde ses messages plus longtemps que la limite de l'entreprise, ${number(max)} jours.`,
+  retention_confirm: ({ messages: { count } }) => `${plural(count, "message déjà reçu est concerné", "messages déjà reçus sont concernés")} par ce changement.`,
+  retention_above: ({ services }) => `Ces services gardent leurs messages plus longtemps : ${services.map(({ name }) => name).join(", ")}.`,
   header_format: "Ce n'est pas un nom d'en-tête : des lettres, des chiffres et des tirets, sans espace.",
   secret_too_short: ({ min }) => `Trop court : ${number(min)} caractères au minimum.`,
   only_in_automations: "Seul un automatisme peut attendre. Dans un workflow, utilisez le délai d'une flèche.",

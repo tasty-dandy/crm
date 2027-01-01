@@ -15,7 +15,7 @@ use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
     BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
-    Listener, ObjectType, Processing, Received, Told,
+    Listener, MessagesTouched, ObjectType, Processing, Received, Told,
 };
 use crate::{
     Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Migration,
@@ -268,6 +268,27 @@ pub trait Module: Send + Sync {
     fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<bool>> {
         let _ = tx;
         Box::pin(async { Ok(false) })
+    }
+
+    /// Does a small part of what becomes of the messages received, for the module that has
+    /// their services: judges them with the settings of now, then anonymises or erases
+    /// those whose date has passed. Says whether there was any. Asked again until there is
+    /// none, before anyone enters a database that comes from a backup.
+    fn keep_messages<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<bool>> {
+        let _ = tx;
+        Box::pin(async { Ok(false) })
+    }
+
+    /// The messages received that such a change concerns: how long they are kept, or what
+    /// is about people in them.
+    fn touched_messages<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<MessagesTouched>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(MessagesTouched::default()) })
     }
 
     /// Calls one outside service that a transaction saved before asked for, and saves how

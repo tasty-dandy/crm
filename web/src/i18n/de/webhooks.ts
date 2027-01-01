@@ -259,6 +259,41 @@ export default {
     },
   },
 
+  /** How long the messages are kept as they came. */
+  retention: {
+    title: "Aufbewahrungsdauer der Nachrichten",
+    after: "Nach so vielen Tagen",
+    what: "Was geschieht",
+    actions: { anonymise: "Felder mit „DSGVO“ anonymisieren", erase: "Nachricht löschen" },
+    help: {
+      anonymise: "Felder, die der Vertrag nicht beschreibt, werden ebenfalls geleert. Die aus diesen Nachrichten erstellten Datensätze ändern sich nicht.",
+      erase: "Das Protokoll behält den Dienst, die Methode, das Datum und das Ergebnis. Die aus diesen Nachrichten erstellten Datensätze ändern sich nicht.",
+    },
+    atMost: (days: number) => `Höchstens ${plural(days, "Tag", "Tage")}: Das ist die Grenze des Unternehmens.`,
+    days: (days: number) => plural(days, "Tag", "Tage"),
+
+    maximum: "Höchste Aufbewahrungsdauer der Nachrichten, in Tagen",
+    maximumHelp: "Kein Dienst kann seine Nachrichten länger aufbewahren. Ohne Angabe gibt es keine Grenze.",
+    saved: "Gespeichert.",
+    above: "Dauer dieser Dienste verkürzen?",
+    aboveHelp: (max: string) => `Sie bewahren ihre Nachrichten länger auf. Ihre neue Dauer: ${max}.`,
+    aboveOne: (service: string, days: string) => `${service}: derzeit ${days}`,
+    later: "Die Zahl der betroffenen Nachrichten wird angegeben, wenn diese Änderungen in der Produktion übernommen werden.",
+    reduce: "Dauer verkürzen",
+
+    confirm: "Auch bereits empfangene Nachrichten ändern?",
+    touched: (count: number) =>
+      `${plural(count, "bereits empfangene Nachricht ist betroffen", "bereits empfangene Nachrichten sind betroffen")}: Was unter die DSGVO fällt und das geplante Datum werden neu berechnet.`,
+    atOnce: (count: number) =>
+      `${plural(count, "Nachricht wird", "Nachrichten werden")} sofort anonymisiert oder gelöscht. Das lässt sich nicht rückgängig machen.`,
+    save: "Speichern und neu berechnen",
+    received: "Bereits empfangene Nachrichten",
+
+    fresh: "Neu, zu prüfen",
+    freshHelp: (version: string) => `Einige Eigenschaften gab es in ${version} nicht. Geben Sie an, ob sie unter die DSGVO fallen.`,
+    freshMethod: (version: string) => `Diese Methode gab es in ${version} nicht. Prüfen Sie alle ihre Eigenschaften und geben Sie an, welche unter die DSGVO fallen.`,
+  },
+
   askDeletion: "Dienst löschen…",
   delete: "Dienst löschen",
   deletes:

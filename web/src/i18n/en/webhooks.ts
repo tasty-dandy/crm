@@ -258,6 +258,41 @@ export default {
     },
   },
 
+  /** How long the messages are kept as they came. */
+  retention: {
+    title: "How long messages are kept",
+    after: "After this number of days",
+    what: "What is done",
+    actions: { anonymise: "Anonymise the “GDPR” fields", erase: "Erase the message" },
+    help: {
+      anonymise: "The fields that the contract does not describe are emptied too. The records created by these messages do not change.",
+      erase: "The log keeps the service, the method, the date and the result. The records created by these messages do not change.",
+    },
+    atMost: (days: number) => `${plural(days, "day", "days")} at most: this is the company's limit.`,
+    days: (days: number) => plural(days, "day", "days"),
+
+    maximum: "Longest time that messages are kept, in days",
+    maximumHelp: "No service can keep its messages longer. Left empty, there is no limit.",
+    saved: "Saved.",
+    above: "Shorten the time of these services?",
+    aboveHelp: (max: string) => `They keep their messages longer. Their time becomes ${max}:`,
+    aboveOne: (service: string, days: string) => `${service}: ${days} today`,
+    later: "The number of messages concerned will be given when these changes are applied in production.",
+    reduce: "Shorten their time",
+
+    confirm: "Change the messages already received too?",
+    touched: (count: number) =>
+      `${plural(count, "message already received is concerned", "messages already received are concerned")}: what is GDPR and the planned date are worked out again.`,
+    atOnce: (count: number) =>
+      `${plural(count, "message will be anonymised or erased", "messages will be anonymised or erased")} at once. This cannot be undone.`,
+    save: "Save and work out again",
+    received: "Messages already received",
+
+    fresh: "New, to be reviewed",
+    freshHelp: (version: string) => `Some properties were not in ${version}. Say whether they are GDPR.`,
+    freshMethod: (version: string) => `This method was not in ${version}. Review all its properties and say which ones are GDPR.`,
+  },
+
   askDeletion: "Delete the service…",
   delete: "Delete the service",
   deletes:

@@ -154,11 +154,11 @@ impl<'a> About<'a> {
                     next.push((shape, inside));
                     continue;
                 }
-                for key in self.with_parts(&shape.models) {
+                for (key, is_whole) in self.with_parts(&shape.models) {
                     let model = self.contract.models.iter().find(|model| model.key == key);
                     let fields = model.into_iter().flat_map(|model| &model.fields);
                     for field in fields.filter(|field| field.key == *name) {
-                        if self.is_marked(key, Some(name)) {
+                        if is_whole || self.is_marked(key, Some(name)) {
                             return Some(true);
                         }
                         next.push((&field.shape, field.shape.wraps.as_slice()));
@@ -203,15 +203,17 @@ impl<'a> About<'a> {
         false
     }
 
-    /// With the models whose properties they have too.
-    fn with_parts<'m>(&'m self, models: &'m [String]) -> BTreeSet<&'m str> {
-        let mut all: BTreeSet<&str> = BTreeSet::new();
-        let mut left: Vec<&str> = models.iter().map(String::as_str).collect();
-        while let Some(key) = left.pop() {
-            if all.insert(key) {
+    /// With the models whose properties they have too, and whether these are marked with
+    /// all those of the model that has them.
+    fn with_parts<'m>(&'m self, models: &'m [String]) -> BTreeSet<(&'m str, bool)> {
+        let mut all = BTreeSet::new();
+        let mut left: Vec<_> = models.iter().map(|key| (key.as_str(), false)).collect();
+        while let Some((key, is_whole)) = left.pop() {
+            let is_whole = is_whole || self.marks.get(key).is_some_and(BTreeSet::is_empty);
+            if all.insert((key, is_whole)) {
                 let model = self.contract.models.iter().find(|model| model.key == key);
                 let parts = model.into_iter().flat_map(|model| &model.parts);
-                left.extend(parts.map(String::as_str));
+                left.extend(parts.map(|part| (part.as_str(), is_whole)));
             }
         }
         all
@@ -351,6 +353,10 @@ mod tests {
         let whole = marks(&[("Client", &[])]);
         assert!(personal("commande.creee", "client.lang", &whole));
         assert!(!personal("commande.creee", "number", &whole));
+        // All of a model is what its parts bring too.
+        let order = marks(&[("Order", &[])]);
+        assert!(personal("commande.creee", "by", &order));
+        assert!(!personal("commande.creee", "client.lang", &email));
     }
 
     #[test]

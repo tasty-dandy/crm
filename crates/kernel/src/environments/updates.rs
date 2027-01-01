@@ -36,6 +36,7 @@ use super::{batches, objects, repository, tools, versions};
 use crate::auth::{self, Oidc};
 use crate::backups;
 use crate::db::SystemTx;
+use crate::events::MessagesTouched;
 use crate::http::{Json, Path};
 use crate::view_reads::{self, ReadView};
 use crate::{
@@ -151,6 +152,8 @@ pub(super) struct SettingsUpdatePreview {
     widgets: Vec<WidgetDelivery>,
     /// The views that it takes something from, and that programs of the production read.
     views: Vec<ReadView>,
+    /// The messages received by the production that it concerns.
+    messages: MessagesTouched,
 }
 
 #[derive(Serialize, TS)]
@@ -347,6 +350,12 @@ pub(super) async fn preview(
         .await?;
     let widgets = db.settings().widgets(&mut company, before, after).await?;
     let views = view_reads::broken(&mut company, db.settings(), before, after).await?;
+    let mut messages = MessagesTouched::default();
+    for module in db.settings().modules() {
+        let touched = module.touched_messages(&mut company, before, after).await?;
+        messages.count += touched.count;
+        messages.at_once += touched.at_once;
+    }
     let mut back = wholes::back(before, after);
     let mut versions = versions::all(&mut system).await?;
     let changes = changes::describe(db.settings(), before, after)?.into_iter();
@@ -380,6 +389,7 @@ pub(super) async fn preview(
         deliveries,
         widgets,
         views,
+        messages,
         from: versions.remove(&source.current),
         to: versions.remove(&source.version).ok_or(Error::NotFound)?,
     }))
@@ -1018,7 +1028,10 @@ impl Running {
         let pool = db.connect(&new)?;
         let ready = async {
             auth::bring_up(db, ctx, &pool, &mut people).await?;
-            settle(db, ctx, &pool, &mut people).await
+            let both = settle(db, ctx, &pool, &mut people).await?;
+            // Nobody reads there what had to go since.
+            events::clean(db, ctx, &pool).await?;
+            Ok::<_, Error>(both)
         };
         let ready = ready.await;
         pool.close().await;

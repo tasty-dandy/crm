@@ -6,6 +6,7 @@ import type { IncomingWaitsFor } from "./IncomingWaitsFor";
 import type { JournalEvent } from "./JournalEvent";
 import type { Labels } from "./Labels";
 import type { Names } from "./Names";
+import type { PersonalTold } from "./PersonalTold";
 import type { Reaction } from "./Reaction";
 import type { SentEvent } from "./SentEvent";
 import type { StepWarnings } from "./StepWarnings";
@@ -22,6 +23,10 @@ sent: SentEvent | null,
  * What a message received holds. `null` too once it is erased.
  */
 received: JsonValue | null, 
+/**
+ * What is about people in this message, and what its contract does not describe.
+ */
+personal: PersonalTold | null, 
 /**
  * What the scripts warned about for this message.
  */

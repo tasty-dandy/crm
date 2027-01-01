@@ -31,6 +31,10 @@ pub enum Reason {
     MessageNotInError,
     /// Someone asked for it again: what it gives is not known yet.
     MessageReplaying,
+    /// What it held about people was taken out of it: nothing can be done with what is left.
+    MessageAnonymised,
+    /// Nothing is left of what it held.
+    MessageErased,
     /// An event at the end of too many others, each leading to the next.
     ChainTooLong {
         max: i32,

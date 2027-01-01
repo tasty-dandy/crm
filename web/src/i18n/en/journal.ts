@@ -81,6 +81,7 @@ const journal: Texts["journal"] = {
     unchecked: "The contract is too complex to check this message.",
     not_exposed: (method) => `The service no longer exposes the method “${method}”.`,
     service_gone: "The webhook service of this message no longer exists.",
+    expired: "This message had not been processed yet on the date when it was to be anonymised or erased.",
     identifier_empty: "The identifier worked out is empty.",
     identifier_not_simple: "The identifier worked out is neither a text, nor a number, nor a list of simple values.",
     identifier_too_long: (max) => `The identifier worked out is longer than ${number(max)} characters.`,
@@ -132,9 +133,39 @@ const journal: Texts["journal"] = {
     no_parent: "no record to attach these rows to.",
     several_parents: "several records could receive these rows.",
     refused: (field, why) => field ? `field “${field}”. ${why}` : why,
+    forgotten: "the reason may have contained data of the message: it was erased with it.",
     unsaved: "the database refuses these values.",
     check: (message, cut) => message === null ? "a check of the script failed." : `${message}${cut ? "… (text cut)" : ""}`,
   },
+  /** What becomes of what a message has about people. */
+  retention: {
+    will: {
+      anonymise: (day: string) => `will be anonymised on ${day}`,
+      erase: (day: string) => `will be erased on ${day}`,
+    },
+    done: {
+      anonymised: (when: string) => `Anonymised on ${when}`,
+      erased: (when: string) => `Erased on ${when}`,
+    },
+    title: "Personal data",
+    marked: "Properties marked GDPR",
+    undescribed: "Fields that the contract does not describe",
+    whole: "The contract does not describe this message: all its content is treated as personal.",
+    nothing: "This message has none of the marked properties.",
+    untouched: "The records created by this message have not changed.",
+    soon: "This message is in error. It will be abandoned on this date: correct it and replay it before.",
+    filter: "GDPR",
+    any: "GDPR or not",
+    all: "GDPR",
+    waiting: "GDPR, still to be handled",
+    expiring: "GDPR, in error and soon abandoned",
+    warning: (count: number, day: string) =>
+      count === 1
+        ? `1 message in error will be abandoned on ${day}: its personal data will be anonymised or erased.`
+        : `${number(count)} messages in error will soon be abandoned, the first one on ${day}: their personal data will be anonymised or erased.`,
+    see: "See these messages",
+  },
+
   lastMessage: "Last message received",
   noMessage: "No message without error has been received yet.",
 };

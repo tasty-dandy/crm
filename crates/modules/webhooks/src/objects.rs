@@ -4,7 +4,7 @@ use crm_kernel::culture::Names;
 use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 
-use crate::{CONTRACT, CONTRACTS, FORMER_KEYS, SERVICE, SERVICES, VERSION, VERSIONS};
+use crate::{CONTRACT, CONTRACTS, FORMER_KEYS, LIMITS, SERVICE, SERVICES, VERSION, VERSIONS};
 
 crm_kernel::declare_events! { SERVICE_EVENTS:
     SERVICE_CREATED = "webhook_service.created", CREATED;
@@ -47,7 +47,13 @@ crm_kernel::declare_events! { KEY_EVENTS:
     );
 }
 
-pub static OBJECTS: [ObjectType; 4] = [
+crm_kernel::declare_events! { LIMIT_EVENTS:
+    LIMIT_CREATED = "webhook_limit.created", CREATED;
+    LIMIT_UPDATED = "webhook_limit.updated", UPDATED;
+    LIMIT_DELETED = "webhook_limit.deleted", DELETED;
+}
+
+pub static OBJECTS: [ObjectType; 5] = [
     ObjectType {
         name: SERVICE,
         names: Names::new(
@@ -141,11 +147,54 @@ pub static OBJECTS: [ObjectType; 4] = [
                     "Prova d'identità",
                 ),
             },
+            Column {
+                key: "retention_days",
+                names: Names::new(
+                    "Jours de conservation des messages",
+                    "Days that messages are kept",
+                    "Días de conservación de los mensajes",
+                    "Aufbewahrungstage der Nachrichten",
+                    "Giorni di conservazione dei messaggi",
+                ),
+            },
+            Column {
+                key: "retention_action",
+                names: Names::new(
+                    "À la fin de cette durée",
+                    "At the end of this time",
+                    "Al final de esta duración",
+                    "Am Ende dieser Dauer",
+                    "Alla fine di questa durata",
+                ),
+            },
         ],
         archivable: false,
         parts: &[],
         properties: None,
         events: SERVICE_EVENTS,
+    },
+    ObjectType {
+        name: "webhook_limit",
+        names: Names::new(
+            "Durée maximale de conservation des messages",
+            "Longest time that messages are kept",
+            "Duración máxima de conservación de los mensajes",
+            "Höchste Aufbewahrungsdauer der Nachrichten",
+            "Durata massima di conservazione dei messaggi",
+        ),
+        table: LIMITS,
+        list: None,
+        id: "id",
+        title: &[],
+        links: &[],
+        fields: &[Column {
+            key: "max_days",
+            names: Names::new("Jours", "Days", "Días", "Tage", "Giorni"),
+        }],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: LIMIT_EVENTS,
     },
     ObjectType {
         name: VERSION,

@@ -5,4 +5,12 @@ import type { BlockedService } from "./BlockedService";
 /**
  * How many there are, and what they can be asked for with.
  */
-export type BlockageSummary = { count: number, services: Array<BlockedService>, objects: Array<BlockedObject>, };
+export type BlockageSummary = { count: number, 
+/**
+ * Messages in error that are given up soon, at their date.
+ */
+expiring: number, 
+/**
+ * The first of these dates.
+ */
+expiring_at: string | null, services: Array<BlockedService>, objects: Array<BlockedObject>, };

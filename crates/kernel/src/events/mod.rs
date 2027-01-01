@@ -27,6 +27,7 @@ mod processing;
 mod queues;
 mod reminders;
 mod replaying;
+mod retention;
 mod versions;
 
 use serde_json::{Value, json};
@@ -62,6 +63,12 @@ pub use processing::{Processing, Received};
 pub use queues::Expected;
 pub use reminders::{Due, Planned, cancel_reminder, depart, pause, plan, remind, unplan};
 pub use replaying::{Checked, Former};
+pub(crate) use retention::clean;
+pub use retention::{
+    Judged, Keeping, MarksChange, MessagesTouched, Methods, Personal, Place, RetentionAction,
+    RetentionDone, RetentionTold, Step, ToJudge, Touched, handle_due, judge, judge_dates,
+    judge_left, sent as message_sent, take_care, to_judge, touched, versions_known,
+};
 pub use versions::{VersionReceived, versions_received};
 
 /// Who does what no person asked for directly.

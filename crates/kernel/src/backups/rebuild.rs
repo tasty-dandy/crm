@@ -12,7 +12,7 @@ use super::storage::{Storage, StorageLogin};
 use crate::auth;
 use crate::environments::{close_copy, tools, versions};
 use crate::outside::Http;
-use crate::{Context, Db, Error, Permission, Registry, Result, SecretKey};
+use crate::{Context, Db, Error, Permission, Registry, Result, SecretKey, events};
 
 /// What became of a tenant.
 pub struct Rebuilt {
@@ -168,7 +168,13 @@ async fn rebuild_tenant(
             .await;
         pool.close().await;
         resumed?;
-        db.knock(id).await
+        db.knock(id).await?;
+        // Nobody reads there what had to go since.
+        let pool = db.connect(&address)?;
+        let ctx = Context::unrestricted(id, "system:rebuild");
+        let cleaned = events::clean(db, &ctx, &pool).await;
+        pool.close().await;
+        cleaned
     };
     if let Err(error) = restored.await {
         auth::drop_again(db, id, &address, &mut server).await?;

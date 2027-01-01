@@ -259,6 +259,41 @@ export default {
     },
   },
 
+  /** How long the messages are kept as they came. */
+  retention: {
+    title: "Durata di conservazione dei messaggi",
+    after: "Dopo questo numero di giorni",
+    what: "Cosa viene fatto",
+    actions: { anonymise: "Anonimizzare i campi «GDPR»", erase: "Cancellare il messaggio" },
+    help: {
+      anonymise: "Anche i campi che il contratto non descrive vengono svuotati. Le schede create da questi messaggi non cambiano.",
+      erase: "Il registro conserva il servizio, il metodo, la data e il risultato. Le schede create da questi messaggi non cambiano.",
+    },
+    atMost: (days: number) => `${plural(days, "giorno", "giorni")} al massimo: è il limite dell'azienda.`,
+    days: (days: number) => plural(days, "giorno", "giorni"),
+
+    maximum: "Durata massima di conservazione dei messaggi, in giorni",
+    maximumHelp: "Nessun servizio può conservare i suoi messaggi più a lungo. Se vuoto, non c'è alcun limite.",
+    saved: "Salvato.",
+    above: "Ridurre la durata di questi servizi?",
+    aboveHelp: (max: string) => `Conservano i messaggi più a lungo. La loro durata passa a ${max}:`,
+    aboveOne: (service: string, days: string) => `${service}: ${days} attualmente`,
+    later: "Il numero di messaggi interessati sarà indicato al momento di applicare queste modifiche in produzione.",
+    reduce: "Ridurre la durata",
+
+    confirm: "Modificare anche i messaggi già ricevuti?",
+    touched: (count: number) =>
+      `${plural(count, "messaggio già ricevuto è interessato", "messaggi già ricevuti sono interessati")}: ciò che è GDPR e la data prevista vengono ricalcolati.`,
+    atOnce: (count: number) =>
+      `${plural(count, "messaggio sarà anonimizzato o cancellato", "messaggi saranno anonimizzati o cancellati")} subito. Non si potrà tornare indietro.`,
+    save: "Salvare e ricalcolare",
+    received: "Messaggi già ricevuti",
+
+    fresh: "Nuova, da rivedere",
+    freshHelp: (version: string) => `Alcune proprietà non erano in ${version}. Indichi se sono GDPR.`,
+    freshMethod: (version: string) => `Questo metodo non era in ${version}. Rilegga tutte le sue proprietà e indichi quali sono GDPR.`,
+  },
+
   askDeletion: "Eliminare il servizio…",
   delete: "Eliminare il servizio",
   deletes:

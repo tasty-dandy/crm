@@ -26,4 +26,4 @@ table: string,
 /**
  * Rank in the list that its script gave, if it gave one. The first one is 1.
  */
-row: number | null, failure: StepFailure, };
+row: number | null, failure: StepFailure, } | { "reason": "expired" };

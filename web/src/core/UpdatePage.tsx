@@ -34,6 +34,7 @@ import {
   pageOf,
   versionName,
 } from "./environments.ts";
+import { TouchedCard } from "./Touched.tsx";
 import { BrokenViews } from "./ViewReaders.tsx";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
@@ -157,6 +158,7 @@ function Update({ copy }: { copy: Environment }) {
           <Deliveries deliveries={preview.data.deliveries} copy={environmentName(copy)} />
           <WidgetDeliveries deliveries={preview.data.widgets} />
           <BrokenViews views={preview.data.views} />
+          <TouchedCard messages={preview.data.messages} />
           {code.map((one) =>
             one.sends ? (
               <ServiceAcceptance
