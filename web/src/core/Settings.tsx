@@ -2,7 +2,7 @@ import { Navigate, NavLink, Outlet, useLocation } from "react-router";
 import { t } from "../i18n/index.ts";
 import { LockNote } from "../ui/controls.tsx";
 import { IconTile } from "../ui/tiles.tsx";
-import { PAGE as WEBHOOKS_PAGE } from "../modules/webhooks/queries.ts";
+import { CREATE_MODULES, PAGE as WEBHOOKS_PAGE } from "../modules/webhooks/queries.ts";
 import { RETENTION_PAGE } from "../modules/contacts/Retention.tsx";
 import { COMPANY_CONNECTIONS_PAGE, MANAGE_CONNECTIONS } from "./apiAccess.ts";
 import { EMAILS_PAGE } from "./Emails.tsx";
@@ -14,8 +14,9 @@ export function Settings() {
   const { tenant, path, production, can } = useTenant();
   const { pathname } = useLocation();
   const connections = path(COMPANY_CONNECTIONS_PAGE);
-  // The only page that a role opens: it says itself who may not see it.
-  const apart = pathname.startsWith(connections);
+  // The only pages that a role opens: they say themselves who may not see them.
+  const isService = pathname.startsWith(`${path(WEBHOOKS_PAGE)}/`) && can(CREATE_MODULES);
+  const apart = pathname.startsWith(connections) || isService;
   const isFirst = pathname.replace(/\/$/, "") === path("reglages");
   if (!tenant.is_admin && can(MANAGE_CONNECTIONS) && isFirst) {
     return <Navigate to={connections} replace />;

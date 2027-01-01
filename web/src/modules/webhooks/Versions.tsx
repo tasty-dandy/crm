@@ -57,6 +57,9 @@ export function Versions({
     statesOf(service.id, version, transactions ?? [], reviews ?? [])
       .map(([state, count]) => texts.states[state](count))
       .join(", ");
+  const copied = (reviews ?? []).filter(
+    (one) => one.service_id === service.id && one.contract_version === newest.name,
+  );
   const close = () => setAsked(null);
   const done = (version: string) => {
     close();
@@ -135,14 +138,14 @@ export function Versions({
         <Changes
           service={service}
           comparison={comparison}
-          reviews={(reviews ?? []).filter(
-            (one) => one.service_id === service.id && one.contract_version === newest.name,
-          )}
+          reviews={copied}
           version={newest}
           changed={changed}
           onCopy={(action, from) => setAsked({ what: "copy", action, from })}
         />
       )}
+      {/* They come from another service. */}
+      {!several && <ToLookAt reviews={copied} />}
       {asked?.what === "add" && (
         <Adding service={service} contracts={contracts} onClose={close} onDone={done} />
       )}
@@ -172,7 +175,7 @@ export function Versions({
 
 const LOOKS: Record<Look, string> = { removed: "grave", added: "customer", changed: "prospect" };
 
-function ChangeList({
+export function ChangeList({
   comparison,
   after,
 }: {
@@ -218,10 +221,8 @@ function Changes({
   onCopy: (action: VersionAction, from: string) => void;
 }) {
   const texts = t.webhooks.versions;
-  const { path } = useTenant();
   const former = service.versions[0]!;
   const copy = version.copy_method;
-  const waiting = reviews.filter(({ state }) => state !== "ready");
   // What the former one does with a method that is gone: it may only have another name.
   const lost = comparison.removed.filter((method) => former.exposed.includes(method));
   return (
@@ -244,29 +245,38 @@ function Changes({
         }
       />
       {lost.length > 0 && <p className="muted">{texts.renamed(former.name, version.name)}</p>}
-      {waiting.length > 0 && (
-        <div className="banner warm">
-          <ul>
-            {waiting.map(({ id, method, state, notes }) => {
-              const fields = [
-                ...new Set(
-                  notes.flatMap((note) =>
-                    note.why === "removed" || note.why === "type" ? [note.field] : [],
-                  ),
-                ),
-              ];
-              return (
-                <li key={id}>
-                  <Link to={path(transactionPath(id))}>{method}</Link>
-                  {t.common.colon}
-                  {state === "review" ? texts.toReview(list(fields)) : texts.toCheck}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
+      <ToLookAt reviews={reviews} />
     </section>
+  );
+}
+
+/** The copied transactions that wait for someone, and why. */
+function ToLookAt({ reviews }: { reviews: TransactionReview[] }) {
+  const texts = t.webhooks.versions;
+  const { path } = useTenant();
+  const waiting = reviews.filter(({ state }) => state !== "ready");
+  if (!waiting.length) return null;
+  return (
+    <div className="banner warm">
+      <ul>
+        {waiting.map(({ id, method, state, notes }) => {
+          const fields = [
+            ...new Set(
+              notes.flatMap((note) =>
+                note.why === "removed" || note.why === "type" ? [note.field] : [],
+              ),
+            ),
+          ];
+          return (
+            <li key={id}>
+              <Link to={path(transactionPath(id))}>{method}</Link>
+              {t.common.colon}
+              {state === "review" ? texts.toReview(list(fields)) : texts.toCheck}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

@@ -182,6 +182,50 @@ export default {
     saveAnyway: "Save anyway",
   },
 
+  copies: {
+    title: "Contract already used",
+    used: (service: string) => `“${service}” already uses this contract.`,
+    otherVersion: (service: string) => `“${service}” uses another version of this contract.`,
+    usedBySeveral: "Several services already use this contract.",
+    proposes: "You can copy the settings already made, or start from nothing.",
+    which: "Service to copy",
+    sameContract: "The same contract",
+    anotherVersion: "Another version of this contract",
+    accept: (service: string) => `Copy the settings of “${service}”`,
+    refuse: "Start from nothing",
+
+    from: (service: string) => `Copy of “${service}”`,
+    copied: "What is copied: exposed methods, GDPR marks, identifiers, and how messages are received and kept.",
+    notCopied: "What is not: sender, secret or API key, receiving address and messages received.",
+    apart: "Each service then has its own settings: changing one does not change the other.",
+    version: (version: string) => `This service has two versions of the contract. ${version} is the one that is copied.`,
+    changes: (service: string) => `What changes from the contract of “${service}”`,
+    reviewed: "The transactions that no longer work will be marked “To review”.",
+    senderHelp: "It tells this service from the other one. It is written in each message received.",
+    withTransactions: (count: number) =>
+      count === 1 ? "Copy its transaction too" : `Copy its ${number(count)} transactions too`,
+    later: "Otherwise, someone with the “create modules” right can copy them later, from the new service.",
+    withoutRight: (count: number) =>
+      `${count === 1 ? "Its transaction will not be copied" : `Its ${number(count)} transactions will not be copied`}: this needs the “create modules” right. Someone with this right can do it afterwards, from the new service.`,
+    secretAfter: "Once the service is created, you will be asked for its secret or API key.",
+
+    mixed: "Two senders could change the same record",
+    overwrites: "Both services write in the same tables. If each has an order C-1042, one replaces the other, because these keys do not say who sends:",
+    key: (table: string, fields: string) => `table ${table}, key ${fields}`,
+    addSender: "Add the sender (_sender) to these keys",
+    newField: (field: string, table: string) => `The field “${field}” is created in the table ${table}.`,
+    knownField: "A field of the table already has it.",
+    byHand: "Here, the CRM cannot do it for you. Add the sender in the transaction, after the copy:",
+    otherToo: (service: string) =>
+      `“${service}” keeps its keys. Add the sender there too: otherwise, its messages may change the records of the new service, or end in error.`,
+
+    waiting: (service: string) => `The transactions of “${service}” are still to be copied`,
+    waitingHelp: (service: string) => `Without them, the messages of “${service}” arrive but save nothing for these methods:`,
+    toCopy: (count: number) => plural(count, "transaction to copy", "transactions to copy"),
+    nothingWaits: "No transaction to copy for this service.",
+    onlyTransactions: "The other settings of this service are for administrators only.",
+  },
+
   versions: {
     one: "Contract version",
     two: "Two versions of the contract",

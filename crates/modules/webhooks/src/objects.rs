@@ -209,7 +209,12 @@ pub static OBJECTS: [ObjectType; 5] = [
         list: None,
         id: "id",
         title: &["name"],
-        links: &[("service_id", SERVICE), ("contract_id", CONTRACT)],
+        links: &[
+            ("service_id", SERVICE),
+            ("contract_id", CONTRACT),
+            ("transactions_from", SERVICE),
+            ("copied_contract", CONTRACT),
+        ],
         fields: &[
             Column {
                 key: "service_id",
@@ -256,6 +261,26 @@ pub static OBJECTS: [ObjectType; 5] = [
             Column {
                 key: "removed",
                 names: Names::new("Retirée", "Removed", "Retirada", "Entfernt", "Ritirata"),
+            },
+            Column {
+                key: "transactions_from",
+                names: Names::new(
+                    "Service dont les transactions restent à copier",
+                    "Service whose transactions are still to be copied",
+                    "Servicio cuyas transacciones quedan por copiar",
+                    "Dienst, dessen Transaktionen noch zu kopieren sind",
+                    "Servizio le cui transazioni sono ancora da copiare",
+                ),
+            },
+            Column {
+                key: "copied_contract",
+                names: Names::new(
+                    "Contrat d'origine des transactions copiées",
+                    "Original contract of the copied transactions",
+                    "Contrato de origen de las transacciones copiadas",
+                    "Ursprünglicher Vertrag der kopierten Transaktionen",
+                    "Contratto di origine delle transazioni copiate",
+                ),
             },
         ],
         archivable: false,

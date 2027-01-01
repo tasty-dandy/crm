@@ -14,13 +14,14 @@ use crm_kernel::http::{Json, Path};
 use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Error, Permission, Result, SettingsLock, TenantTx, events, uses};
 use crm_openapi::compare::{self, Comparison};
-use crm_openapi::reading;
+use crm_openapi::reading::{self, File};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::identifiers::Checked;
 use crate::routes::{self, ServiceView, Uses};
-use crate::store::{self, Marks, Service, Source, WantedVersion};
+use crate::store::{self, Marks, Service, Source, Version, WantedVersion};
 use crate::{Contract, Reason, identifiers};
 
 /// What is changed here. The screens have something to do for each one.
@@ -185,20 +186,25 @@ struct Both {
     after: Contract,
 }
 
+/// Of a contract that is not kept yet.
+pub async fn files_of(tx: &mut TenantTx, caller: &Caller, source: &Source) -> Result<Vec<File>> {
+    match source {
+        Source::Space { contract_id } => Ok(store::of_space(tx, *contract_id).await?.files.0),
+        Source::Address { url, files } => {
+            reading::address(caller, url)?;
+            let not_read = || Error::invalid(Reason::ContractNotRead).on("url");
+            files.clone().ok_or_else(not_read)
+        }
+    }
+}
+
 /// Nothing is kept.
 async fn both(db: &Db, ctx: &Context, caller: &Caller, id: Uuid, source: &Source) -> Result<Both> {
     let mut tx = db.begin(ctx, Permission::Admin).await?;
     let service = store::service(&mut tx, id).await?;
     let now = service.taken_one(None)?.contract_id;
     let now = store::contract(&mut tx, now).await?.files.0;
-    let files = match source {
-        Source::Space { contract_id } => store::of_space(&mut tx, *contract_id).await?.files.0,
-        Source::Address { url, files } => {
-            reading::address(caller, url)?;
-            let not_read = || Error::invalid(Reason::ContractNotRead).on("url");
-            files.clone().ok_or_else(not_read)?
-        }
-    };
+    let files = files_of(&mut tx, caller, source).await?;
     let tenant = tx.tenant_id();
     drop(tx);
     Ok(Both {
@@ -241,25 +247,11 @@ pub async fn add(
         return Err(Error::conflict(Reason::WebhookSameContract));
     }
     let former = service.taken_one(None)?;
-    let has = |name: &String| after.methods.iter().any(|method| method.name == *name);
-    let mut typed = routes::typed_again(former.identifiers.0.clone());
-    typed.retain(|method, _| has(method));
-    let typed = routes::check_identifiers(&db, tenant, typed).await?;
+    let typed = identifiers_left(&db, tenant, former, &after).await?;
 
     let mut tx = begin(&db, &ctx).await?;
     let (contract_id, contract) = routes::contract_of(&mut tx, &caller, input.source, None).await?;
-    let names = contract.methods.iter().map(|method| &method.name);
-    let exposed: Vec<String> = (names.filter(|name| former.exposed.contains(name)))
-        .cloned()
-        .collect();
-    let personal = carried(&former.personal, &contract);
-    let method = identifiers::method_field(service.method_source, &service.method_name);
-    let wanted = WantedVersion {
-        identifiers: identifiers::kept(typed, &contract, &personal, method)?,
-        contract: contract_id,
-        exposed,
-        personal,
-    };
+    let wanted = inherited(&service, former, (contract_id, &contract), typed)?;
     let name = store::add_version(&mut tx, id, input.version, &wanted).await?;
     let same: Vec<_> = (wanted.exposed.into_iter())
         .map(|method| (method.clone(), method))
@@ -273,8 +265,39 @@ pub async fn add(
     Ok((StatusCode::CREATED, Json(view)))
 }
 
+/// The identifiers of a version, for the methods that this contract has too. No transaction
+/// is to be open meanwhile.
+pub async fn identifiers_left(
+    db: &Db,
+    tenant: Uuid,
+    version: &Version,
+    contract: &Contract,
+) -> Result<BTreeMap<String, Checked>> {
+    let has = |name: &String| contract.methods.iter().any(|method| method.name == *name);
+    let mut typed = routes::typed_again(version.identifiers.0.clone());
+    typed.retain(|method, _| has(method));
+    routes::check_identifiers(db, tenant, typed).await
+}
+
+/// What another version of a contract gets from the one before.
+pub fn inherited(
+    service: &Service,
+    version: &Version,
+    (id, contract): (Uuid, &Contract),
+    identifiers: BTreeMap<String, Checked>,
+) -> Result<WantedVersion> {
+    let personal = carried(&version.personal, contract);
+    let method = identifiers::method_field(service.method_source, &service.method_name);
+    Ok(WantedVersion {
+        identifiers: identifiers::kept(identifiers, contract, &personal, method)?,
+        contract: id,
+        exposed: version.left(contract),
+        personal,
+    })
+}
+
 /// For what is only changed in a copy.
-async fn begin(db: &Db, ctx: &Context) -> Result<TenantTx> {
+pub async fn begin(db: &Db, ctx: &Context) -> Result<TenantTx> {
     let mut tx = db.begin(ctx, Permission::Admin).await?;
     crm_kernel::check_batch(&mut tx).await?;
     uses::lock(&mut tx).await?;

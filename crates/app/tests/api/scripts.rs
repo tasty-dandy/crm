@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crm_scripts::{
-    Big, Failure, MAX_DATA, MAX_SCRIPT, Origin, Place, Places, Read, Reads, Rows, Runner,
+    Big, Failure, MAX_DATA, MAX_SCRIPT, Made, Origin, Place, Places, Read, Reads, Rows, Runner,
 };
 use uuid::Uuid;
 
@@ -68,7 +68,13 @@ async fn a_refusal_says_where_and_whose_it_is() {
     assert_eq!((at.line, at.column), (3, 7));
     assert_eq!(runner.check(Uuid::nil(), "{ \"a\": $.b }").await, Ok(()));
     let path = vec!["b".to_owned(), "c".to_owned()];
+    let fields = [("a", Some(vec![path.clone()])), ("d", Some(Vec::new()))];
     let reads = Reads {
+        made: Some(vec![Made {
+            at: Place { line: 1, column: 1 },
+            plain: true,
+            fields: fields.map(|(name, read)| (name.to_owned(), read)).into(),
+        }]),
         records: Vec::new(),
         gives: Some(vec!["a".to_owned(), "d".to_owned()]),
         paths: vec![path.clone()],

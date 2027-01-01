@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate } from "../../ui/format.ts";
+import { calendarDate, list } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -757,6 +757,7 @@ export const reasons: ReasonTexts = {
   webhook_service_used: ({ used_by }) => `This service is used by ${uses(used_by)}. Remove it from there first.`,
   webhook_versions_full: ({ max }) => `A service has ${number(max)} versions at most. Delete the oldest one first.`,
   webhook_last_version: "This is the only version of this service. Delete the service instead.",
+  webhook_sender_missing: ({ methods }) => `The key of the transaction of these methods does not say who sends: ${list(methods)}. Say whether the sender should be added.`,
   webhook_same_contract: "This contract is the same as that of the current version.",
   transactions_to_review: ({ transactions }) => `Transactions to review before you finish: ${uses(transactions)}.`,
   webhook_service_changed: "Someone has just changed this service. Reload the page.",

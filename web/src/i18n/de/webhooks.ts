@@ -183,6 +183,50 @@ export default {
     saveAnyway: "Trotzdem speichern",
   },
 
+  copies: {
+    title: "Vertrag bereits verwendet",
+    used: (service: string) => `„${service}“ verwendet diesen Vertrag bereits.`,
+    otherVersion: (service: string) => `„${service}“ verwendet eine andere Version dieses Vertrags.`,
+    usedBySeveral: "Mehrere Dienste verwenden diesen Vertrag bereits.",
+    proposes: "Sie können die vorhandenen Einstellungen kopieren oder von vorn beginnen.",
+    which: "Zu kopierender Dienst",
+    sameContract: "Derselbe Vertrag",
+    anotherVersion: "Eine andere Version dieses Vertrags",
+    accept: (service: string) => `Einstellungen von „${service}“ kopieren`,
+    refuse: "Von vorn beginnen",
+
+    from: (service: string) => `Kopie von „${service}“`,
+    copied: "Kopiert werden: bereitgestellte Methoden, DSGVO-Markierungen, Kennungen, Empfang und Aufbewahrung der Nachrichten.",
+    notCopied: "Nicht kopiert werden: Absender, Geheimnis oder API-Schlüssel, Empfangsadresse und empfangene Nachrichten.",
+    apart: "Danach hat jeder Dienst seine eigenen Einstellungen: Eine Änderung am einen ändert den anderen nicht.",
+    version: (version: string) => `Dieser Dienst hat zwei Versionen des Vertrags. Kopiert wird ${version}.`,
+    changes: (service: string) => `Was sich gegenüber dem Vertrag von „${service}“ ändert`,
+    reviewed: "Transaktionen, die nicht mehr funktionieren, werden mit „Zu überarbeiten“ markiert.",
+    senderHelp: "Er unterscheidet diesen Dienst vom anderen. Er steht in jeder empfangenen Nachricht.",
+    withTransactions: (count: number) =>
+      count === 1 ? "Auch seine Transaktion kopieren" : `Auch seine ${number(count)} Transaktionen kopieren`,
+    later: "Andernfalls kann jemand mit dem Recht „Module anlegen“ sie später vom neuen Dienst aus kopieren.",
+    withoutRight: (count: number) =>
+      `${count === 1 ? "Seine Transaktion wird nicht kopiert" : `Seine ${number(count)} Transaktionen werden nicht kopiert`}: Dafür ist das Recht „Module anlegen“ nötig. Jemand mit diesem Recht kann es danach vom neuen Dienst aus tun.`,
+    secretAfter: "Sobald der Dienst angelegt ist, werden Sie nach seinem Geheimnis oder API-Schlüssel gefragt.",
+
+    mixed: "Zwei Absender könnten denselben Datensatz ändern",
+    overwrites: "Beide Dienste schreiben in dieselben Tabellen. Hat jeder eine Bestellung C-1042, ersetzt die eine die andere, denn diese Schlüssel sagen nicht, wer sendet:",
+    key: (table: string, fields: string) => `Tabelle ${table}, Schlüssel ${fields}`,
+    addSender: "Den Absender (_sender) zu diesen Schlüsseln hinzufügen",
+    newField: (field: string, table: string) => `Das Feld „${field}“ wird in der Tabelle ${table} angelegt.`,
+    knownField: "Ein Feld der Tabelle enthält ihn bereits.",
+    byHand: "Hier kann das CRM das nicht für Sie tun. Fügen Sie den Absender nach dem Kopieren in der Transaktion hinzu:",
+    otherToo: (service: string) =>
+      `„${service}“ behält seine Schlüssel. Fügen Sie den Absender auch dort hinzu: Sonst können seine Nachrichten Datensätze des neuen Dienstes ändern oder in einen Fehler laufen.`,
+
+    waiting: (service: string) => `Die Transaktionen von „${service}“ sind noch zu kopieren`,
+    waitingHelp: (service: string) => `Ohne sie kommen die Nachrichten von „${service}“ an, speichern aber für diese Methoden nichts:`,
+    toCopy: (count: number) => plural(count, "Transaktion zu kopieren", "Transaktionen zu kopieren"),
+    nothingWaits: "Für diesen Dienst ist keine Transaktion zu kopieren.",
+    onlyTransactions: "Die übrigen Einstellungen dieses Dienstes sind Administratoren vorbehalten.",
+  },
+
   versions: {
     one: "Version des Vertrags",
     two: "Zwei Versionen des Vertrags",
