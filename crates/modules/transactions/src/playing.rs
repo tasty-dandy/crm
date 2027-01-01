@@ -28,7 +28,7 @@ use crate::model::{Action, EVENT, Given, ID, Missing, Step, name_of, told};
 use crate::store::{self, NAME};
 
 /// The member in charge, that every record of an object has beside its name.
-const IN_CHARGE: &str = "assigned_user_id";
+pub const IN_CHARGE: &str = "assigned_user_id";
 
 /// How many times a plan is made again in a row, when what it found moves.
 const TRIES: usize = 5;
@@ -54,7 +54,11 @@ impl Opens for Coming<'_> {
 #[derive(Debug)]
 pub enum Stop {
     /// Trying again changes nothing.
-    Failed(IncomingError),
+    Failed {
+        error: IncomingError,
+        /// What the steps before would do.
+        before: Vec<Planned>,
+    },
     /// The CRM could not do it now.
     Later,
 }
@@ -156,13 +160,13 @@ struct Halted {
 }
 
 /// What a step writes in.
-enum Target {
+pub enum Target {
     Own(&'static Own),
     Linked(Place),
 }
 
 impl Target {
-    async fn find(tx: &mut TenantTx, tables: &'static [Table], step: &Step) -> Result<Self> {
+    pub async fn find(tx: &mut TenantTx, tables: &'static [Table], step: &Step) -> Result<Self> {
         let own = crm_schemas::own_objects(tx).await?;
         match own.into_iter().find(|own| own.table.target == step.table) {
             Some(own) => Ok(Self::Own(own)),
@@ -172,7 +176,7 @@ impl Target {
         }
     }
 
-    fn table(&self) -> &'static Table {
+    pub fn table(&self) -> &'static Table {
         match self {
             Self::Own(own) => &own.table,
             Self::Linked(place) => place.table,
@@ -205,7 +209,7 @@ pub async fn receive(db: &Db, tables: &'static [Table], message: &Received) -> R
     );
     let mut tx = match played.await {
         Ok((tx, _)) => tx,
-        Err(Stop::Failed(error)) => return Ok(Processing::Failed(error)),
+        Err(Stop::Failed { error, .. }) => return Ok(Processing::Failed(error)),
         Err(Stop::Later) => return Ok(Processing::Later),
     };
     // Its steps may have changed meanwhile.
@@ -253,12 +257,35 @@ pub async fn play(
                     row,
                     failure: Box::new(failure),
                 };
-                return Err(Stop::Failed(error));
+                planned.truncate(step - 1);
+                let before = planned;
+                return Err(Stop::Failed { error, before });
             }
         }
     }
     tracing::warn!(%tenant, "what a transaction finds never stays the same");
     Err(Stop::Later)
+}
+
+/// Writes again what was planned before a step that failed, as much of it as can be, and
+/// tells how many of these steps it is. To be let go: a message does all of it or nothing.
+pub async fn replay(
+    opens: &dyn Opens,
+    tables: &'static [Table],
+    planned: &[Planned],
+) -> Result<(TenantTx, usize)> {
+    let mut count = planned.len();
+    loop {
+        let mut tx = opens.open().await?;
+        let Err(Halted { step, why, .. }) = write(&mut tx, tables, &planned[..count]).await else {
+            return Ok((tx, count));
+        };
+        match why {
+            // One of them fails too: the message did not even get there.
+            Halt::Failed(_) if count > 0 => count = count.min(step) - 1,
+            _ => return Err(Error::Unavailable),
+        }
+    }
 }
 
 /// `step` and `row` are from 0.

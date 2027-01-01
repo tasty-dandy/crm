@@ -12,7 +12,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeFields } from "../schemas/values.ts";
 import { MESSAGE_FIELDS } from "../../api/types/catalogue.ts";
 import { proposalsFor, type Readable } from "./proposals.ts";
-import { type Draft, EVENT, gives, isKey, NAME, stepName, type Target } from "./steps.ts";
+import { type Draft, EVENT, gives, IN_CHARGE, isKey, NAME, stepName, type Target } from "./steps.ts";
 
 interface Props {
   steps: Draft[];
@@ -35,8 +35,6 @@ interface Props {
 
 const ACTIONS: TransactionAction[] = ["upsert", "add", "modify", "delete"];
 const MISSING: TransactionMissing[] = ["keep", "delete"];
-/** The member in charge, that the records of every object have. */
-const IN_CHARGE = "assigned_user_id";
 
 export function StepCard({
   steps,

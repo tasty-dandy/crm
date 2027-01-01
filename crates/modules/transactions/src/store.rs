@@ -155,12 +155,7 @@ pub async fn create(
         method,
         steps,
     } = input;
-    let services = crm_webhooks::methods(tx).await?;
-    let mut of_service = services.iter().filter(|service| service.id == service_id);
-    let is_exposed = of_service.any(|service| service.exposed.contains(&method));
-    if !is_exposed || contract_version != crm_webhooks::VERSION {
-        return Err(Error::invalid(Reason::TransactionMethod).on("method"));
-    }
+    let services = check_method(tx, service_id, &contract_version, &method).await?;
     let taken: Option<String> = sqlx::query_scalar(
         "SELECT module FROM transactions.transactions
          WHERE service_id = $1 AND contract_version = $2 AND method = $3",
@@ -189,6 +184,22 @@ pub async fn create(
     .await?;
     events::record(tx, TRANSACTION_CREATED, created.id).await?;
     Ok(with_service(created, &services))
+}
+
+/// Refuses a method that no message comes for. Gives back those of all the services.
+pub async fn check_method(
+    tx: &mut TenantTx,
+    service: Uuid,
+    version: &str,
+    method: &str,
+) -> Result<Vec<Methods>> {
+    let services = crm_webhooks::methods(tx).await?;
+    let mut of_service = services.iter().filter(|one| one.id == service);
+    let is_exposed = of_service.any(|one| one.exposed.iter().any(|name| name == method));
+    if !is_exposed || version != crm_webhooks::VERSION {
+        return Err(Error::invalid(Reason::TransactionMethod).on("method"));
+    }
+    Ok(services)
 }
 
 /// Nothing if it is the same.

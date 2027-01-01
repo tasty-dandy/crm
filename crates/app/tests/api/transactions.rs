@@ -13,6 +13,7 @@ use crate::incoming::{SECRET, Shop, at, event, give, service, with};
 use crate::modules::{MODULES, files, hugo, module, refusal, why};
 use crate::objects::{add as add_object, field, id, object, schema_of};
 use crate::removal::{apply, ended_batch, get};
+use crate::scripts::ENDLESS;
 
 const SETTINGS: &str = "/transactions";
 const SALES: &str = "/transactions/sales";
@@ -747,16 +748,26 @@ async fn a_missing_line_is_kept_unless_the_step_deletes_it(pool: PgPool) {
     sales.done(&order("C-1", &two)).await;
     assert_eq!(articles(&sales.lines(&first).await), owned(&two));
 
-    // Nothing says what the lines are: absent, or null.
+    // Nothing says what the lines are.
     let mut silent = order("C-1", &[]);
     silent.as_object_mut().unwrap().remove("lignes");
-    sales.done(&silent).await;
-    silent["lignes"] = Value::Null;
     sales.done(&silent).await;
     assert_eq!(articles(&sales.lines(&first).await), owned(&two));
     // An empty list says that there is none.
     sales.done(&order("C-1", &[])).await;
     assert!(sales.lines(&first).await.is_empty());
+    assert_eq!(articles(&sales.lines(&second).await), owned(&three));
+
+    // Null, for a list that its contract lets be so, is the same as absent.
+    open(&sales.recette).await;
+    let mut steps = exact();
+    steps[1]["script"] = json!(SECOND.replace("$.event.lignes", "$.event.articles"));
+    let change = json!({ "version": 2, "steps": steps });
+    sales.recette.ok("PUT", &path, change).await;
+    ended_batch(&sales.recette).await;
+    silent["numero"] = json!("C-2");
+    silent["articles"] = Value::Null;
+    sales.done(&silent).await;
     assert_eq!(articles(&sales.lines(&second).await), owned(&three));
 }
 
@@ -827,7 +838,7 @@ async fn a_message_deletes(pool: PgPool) {
     assert_eq!(orders[0]["extended"]["number"], "C-2");
     let path = format!("{ORDERS}/{}", id(&first));
     let history = get(&sales.recette, &format!("{path}/history")).await;
-    let kind = &history[0]["event"];
+    let kind = &history[0]["kind"];
     assert_eq!(kind, "m_sales:order.archived", "{history}");
     assert_eq!(history[0]["actor"], "sender:boutique-en-ligne");
     // Already archived: nothing happens, and nothing more is told.
@@ -869,4 +880,319 @@ async fn the_next_steps_see_what_was_deleted(pool: PgPool) {
     sales.done(&body(&[("Lampe", 4.0)], lamp)).await;
     let left = articles(&sales.lines(&first).await);
     assert_eq!(left, owned(&[("Lampe", 9.0)]));
+}
+
+fn trial(service: &Value, steps: &Value, message: &Value) -> Value {
+    let mut input = input(service, steps);
+    input["message"] = json!(message.to_string());
+    input
+}
+
+/// All that a tenant has, by table: what is in the others is not for a trial.
+async fn everything(pool: &PgPool) -> Vec<(String, Option<String>)> {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT format('%I.%I', schemaname, tablename) FROM pg_tables
+         WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut all = Vec::new();
+    for table in tables {
+        let sql = format!("SELECT md5(string_agg(t::text, ',' ORDER BY t::text)) FROM {table} t");
+        let held = sqlx::query_scalar(sqlx::AssertSqlSafe(sql));
+        all.push((table, held.fetch_one(pool).await.unwrap()));
+    }
+    all
+}
+
+fn effects(tried: &Value) -> Vec<(&str, &str)> {
+    let rows = tried["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{tried}"));
+    let effect = |row: &Value| row["effect"].as_str().unwrap().to_owned();
+    let rows = rows.iter().map(|row| {
+        let table = if row["table"] == ORDER {
+            "order"
+        } else {
+            "line"
+        };
+        let effect = effect(row);
+        let known = ["added", "changed", "unchanged", "archived", "removed"];
+        (table, *known.iter().find(|one| **one == effect).unwrap())
+    });
+    rows.collect()
+}
+
+const TRIAL: &str = "/transactions/sales/trial";
+
+#[sqlx::test(migrations = false)]
+async fn a_trial_shows_what_would_be_written_and_keeps_nothing(pool: PgPool) {
+    let sales = Sales::working(&pool, &both()).await;
+    let recette = &sales.recette;
+    let there = order("C-1042", &[("Cadre", 1.0), ("Lampe", 1.0)]);
+    sales.done(&there).await;
+    sales.done(&order("C-7", &[("Cadre", 1.0)])).await;
+    open(recette).await;
+    // As a workflow would: whatever happens here would be told to this one.
+    let inside = sales.inside(&pool).await;
+    sqlx::raw_sql(
+        "INSERT INTO kernel.listeners (name, kinds, chosen_by) VALUES
+             ('test.one', '{m_sales:order.created,m_sales:order.updated}', NULL)",
+    )
+    .execute(&inside)
+    .await
+    .unwrap();
+    let before = everything(&inside).await;
+
+    // As they are on the screen: these steps are not the ones that are saved.
+    let mut steps = exact();
+    let named = FIRST.replace("\"Commande \"", "\"Achat \"");
+    steps[0]["script"] = json!(named);
+    let message = order("C-1042", &[("Lampe", 2.0), ("Vase", 3.0)]);
+    let tried = recette
+        .ok("POST", TRIAL, trial(&sales.made, &steps, &message))
+        .await;
+    assert_eq!(tried["error"], Value::Null, "{tried}");
+    let expected = [
+        ("order", "changed"),
+        ("line", "changed"),
+        ("line", "added"),
+        ("line", "removed"),
+    ];
+    assert_eq!(effects(&tried), expected, "{tried}");
+    let rows = &tried["rows"];
+    assert_eq!(rows[0]["before"]["name"], "Commande C-1042");
+    let after = json!({ "name": "Achat C-1042", "number": "C-1042", "day": "2026-10-12",
+                        "origin": "web" });
+    assert_eq!(rows[0]["after"], after);
+    let line = |article: &str, quantity: f64| json!({ "article": article, "quantity": quantity });
+    assert_eq!(rows[1]["before"], line("Lampe", 1.0));
+    assert_eq!(rows[1]["after"], line("Lampe", 2.0));
+    assert_eq!(rows[2]["after"], line("Vase", 3.0));
+    assert_eq!(rows[3]["before"], line("Cadre", 1.0));
+    assert_eq!(rows[3]["after"], Value::Null);
+    assert_eq!((&rows[1]["step"], &tried["more"]), (&json!(2), &json!(0)));
+
+    // What is there already, and what is put aside.
+    let mut steps = both().as_array().unwrap().clone();
+    let number = r#"{ "number": "C-7" }"#;
+    steps.push(step(ORDER, "delete", &["number"], number));
+    let tried = recette
+        .ok("POST", TRIAL, trial(&sales.made, &json!(steps), &there))
+        .await;
+    let expected = [
+        ("order", "unchanged"),
+        ("line", "unchanged"),
+        ("line", "unchanged"),
+        ("order", "archived"),
+    ];
+    assert_eq!(effects(&tried), expected, "{tried}");
+    assert_eq!(everything(&inside).await, before);
+
+    // The next message finds all as it was.
+    // Nothing was changed in this copy either: there is no version to give.
+    let closed = recette.ok("POST", crate::batches::CLOSE, json!({ "name": "Essais" }));
+    assert_eq!(closed.await["number"], Value::Null);
+    sales.done(&message).await;
+    let orders = sales.orders().await;
+    let mut names: Vec<_> = orders.iter().map(|one| one["name"].clone()).collect();
+    names.sort_by_key(ToString::to_string);
+    assert_eq!(names, ["Commande C-1042", "Commande C-7"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_trial_checks_a_message_as_if_it_came(pool: PgPool) {
+    let sales = Sales::ready(&pool).await;
+    let recette = &sales.recette;
+    let expression = "$.reference";
+    let now = get(recette, &at(&sales.made, "")).await;
+    let change = json!({ "identifiers": { CREATED: {
+        "expression": expression, "shorten": true } } });
+    let made = recette
+        .ok("PUT", &at(&sales.made, ""), with(&now, change))
+        .await;
+    let inside = sales.inside(&pool).await;
+    let before = everything(&inside).await;
+    let script = r#"{ "name": $.event._external_id_full, "number": $.event._sender,
+        "note": $.event._source }"#;
+    let steps = json!([step(ORDER, "upsert", &["number"], script)]);
+    let send = async |message: String| {
+        let mut input = input(&made, &steps);
+        input["message"] = json!(message);
+        recette.send("POST", TRIAL, input).await
+    };
+    let mut good = order("C-1", &[]);
+    good["reference"] = json!("Toiture");
+    // What a sender writes there is replaced.
+    good["_sender"] = json!("me");
+    let tried = send(good.to_string()).await.1;
+    assert_eq!(tried["error"], Value::Null, "{tried}");
+    let after = json!({ "name": "Toiture", "number": "boutique-en-ligne",
+                        "note": "boutique-en-ligne/v1/commande.creee" });
+    assert_eq!(tried["rows"][0]["after"], after);
+
+    let mut wrong = good.clone();
+    wrong["numero"] = Value::Null;
+    wrong["lignes"] = json!("aucune");
+    let mut unknown = good.clone();
+    unknown["_type"] = json!("commande.perdue");
+    let mut silent = good.clone();
+    silent.as_object_mut().unwrap().remove("_type");
+    let mut nobody = good.clone();
+    nobody.as_object_mut().unwrap().remove("reference");
+    for (message, error) in [
+        (
+            wrong,
+            json!({ "reason": "off_contract", "faults": [
+                { "field": "numero", "wrong": "type" }, { "field": "lignes", "wrong": "type" }
+            ] }),
+        ),
+        (
+            unknown,
+            json!({ "reason": "method_unknown", "method": "commande.perdue" }),
+        ),
+        (silent, json!({ "reason": "method_missing" })),
+        (nobody, json!({ "reason": "identifier_empty" })),
+    ] {
+        let tried = send(message.to_string()).await;
+        let expected = json!({ "error": error, "rows": [], "more": 0 });
+        assert_eq!(tried, (200.try_into().unwrap(), expected));
+    }
+    let mut other = good.clone();
+    other["_type"] = json!("client.modifie");
+    let large = " ".repeat(1024 * 1024 + 1);
+    for (message, reason) in [
+        (other.to_string(), "transaction_message_other"),
+        ("{ \"numero\": ".to_owned(), "transaction_message"),
+        ("[]".to_owned(), "transaction_message"),
+        ("{ \"numero\": 1e999999 }".to_owned(), "transaction_message"),
+        (large, "transaction_message_too_large"),
+    ] {
+        let answer = send(message).await;
+        assert_eq!(why(&answer), refusal(422, "message", reason));
+    }
+    assert_eq!(everything(&inside).await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_trial_tells_the_step_that_fails_and_what_was_before(pool: PgPool) {
+    let sales = Sales::ready(&pool).await;
+    let recette = &sales.recette;
+    let inside = sales.inside(&pool).await;
+    let before = everything(&inside).await;
+    let send = async |steps: &Value, message: &Value| {
+        recette
+            .ok("POST", TRIAL, trial(&sales.made, steps, message))
+            .await
+    };
+    // Refused by the field, while it is written.
+    let bad = order("C-1", &[("Lampe", 1.0), ("Vase", 0.0)]);
+    let tried = send(&both(), &bad).await;
+    let error = &tried["error"];
+    assert_eq!((&error["step"], &error["row"]), (&json!(2), &json!(2)));
+    assert_eq!(error["failure"]["field"], "quantity", "{error}");
+    assert_eq!(effects(&tried), [("order", "added")]);
+    assert_eq!(tried["rows"][0]["after"]["number"], "C-1");
+
+    // Its script does not work with this message, or takes too long.
+    let mut steps = both();
+    let lines = [("Lampe", 1.0)];
+    steps[1]["script"] = json!(r#"{ "article": "a", "quantity": $.event.numero #integer }"#);
+    let tried = send(&steps, &order("C-1", &lines)).await;
+    let data = failed(2, Value::Null, &json!({ "why": "data" }));
+    assert_eq!(tried["error"], data);
+    assert_eq!(effects(&tried), [("order", "added")]);
+    steps[1]["script"] = json!(ENDLESS);
+    let tried = send(&steps, &order("C-1", &lines)).await;
+    let heavy = failed(2, Value::Null, &json!({ "why": "too_heavy" }));
+    assert_eq!(tried["error"], heavy);
+    assert_eq!(effects(&tried), [("order", "added")]);
+
+    // Nothing was before the first one.
+    let tried = send(&both(), &order(" ", &[])).await;
+    assert_eq!(tried["error"]["step"], 1);
+    assert_eq!(tried["rows"], json!([]));
+    assert_eq!(everything(&inside).await, before);
+
+    // What cannot be saved cannot be tried either.
+    let steps = json!([step(ORDER, "upsert", &[], FIRST)]);
+    let input = trial(&sales.made, &steps, &order("C-1", &[]));
+    let answer = recette.send("POST", TRIAL, input).await;
+    assert_eq!(why(&answer), refusal(422, "steps[0].key", "required"));
+    let steps = json!([step(ORDER, "add", &[], "{ \"name\" 1 }")]);
+    let input = trial(&sales.made, &steps, &order("C-1", &[]));
+    let answer = recette.send("POST", TRIAL, input).await;
+    let expected = refusal(422, "steps[0].script", "transaction_script");
+    assert_eq!(why(&answer), expected);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_trial_is_for_those_who_change_the_module(pool: PgPool) {
+    let sales = Sales::working(&pool, &both()).await;
+    let recette = &sales.recette;
+    let there = order("C-1", &[("Lampe", 1.0), ("Vase", 1.0)]);
+    sales.done(&there).await;
+    let noted = json!({ "name": "Toiture", "assigned_user_id": null,
+        "extended": { "number": "C-2", "note": "Confidentiel" } });
+    recette.ok("POST", ORDERS, noted).await;
+    let message = order("C-1", &[("Lampe", 2.0)]);
+    let steps = exact();
+    // The settings are finished: nothing changes, and nothing is tried. Nor in production.
+    for client in [recette, &sales.norelia.client] {
+        let input = trial(&sales.made, &steps, &message);
+        let answer = client.send("POST", TRIAL, input).await;
+        assert_eq!(why(&answer).2, "settings_locked", "{}", answer.1);
+    }
+    open(recette).await;
+    let (hugo, role) = hugo(recette, json!(["m_sales:order.read"])).await;
+    let input = trial(&sales.made, &steps, &message);
+    let answer = hugo.send("POST", TRIAL, input.clone()).await;
+    assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
+
+    // Makes modules, without seeing the orders: only what the message gives is told.
+    let path = format!("/roles/{}", id(&role));
+    let role = json!({ "name": "Métier",
+        "permissions": ["schemas.write", "schemas.create_modules"] });
+    recette.ok("PUT", &path, role).await;
+    let tried = hugo.ok("POST", TRIAL, input).await;
+    assert_eq!(tried["error"], Value::Null, "{tried}");
+    let rows = tried["rows"].as_array().unwrap();
+    assert!(rows.iter().all(|row| row["hidden"] == true), "{tried}");
+    assert!(rows.iter().all(|row| row["before"].is_null()), "{tried}");
+    assert_eq!(rows.last().unwrap()["effect"], "removed");
+    assert!(!tried.to_string().contains("Vase"), "{tried}");
+    let number = r#"{ "number": "C-2", "day": $.event.date }"#;
+    let steps = json!([step(ORDER, "modify", &["number"], number)]);
+    let tried = hugo
+        .ok("POST", TRIAL, trial(&sales.made, &steps, &message))
+        .await;
+    let after = json!({ "number": "C-2", "day": "2026-10-12" });
+    assert_eq!(tried["rows"][0]["after"], after, "{tried}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_trial_does_not_wait_for_long(pool: PgPool) {
+    let sales = Sales::ready(&pool).await;
+    let inside = sales.inside(&pool).await;
+    let mut held = inside.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('transactions:' || $1, 0))")
+        .bind(ORDER)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let input = trial(&sales.made, &both(), &order("C-1", &[]));
+    let start = std::time::Instant::now();
+    let answer = sales.recette.send("POST", TRIAL, input.clone()).await;
+    assert_eq!(answer.0, 503, "{}", answer.1);
+    assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    held.rollback().await.unwrap();
+    // Several at once wait for each other.
+    let (one, two) = tokio::join!(
+        sales.recette.send("POST", TRIAL, input.clone()),
+        sales.recette.send("POST", TRIAL, input)
+    );
+    for answer in [one, two] {
+        assert_eq!(effects(&answer.1), [("order", "added")]);
+    }
 }

@@ -178,8 +178,60 @@ pub struct Message<'a> {
     pub content: &'a str,
 }
 
+/// What a message holds once it is here: what was sent, with the fields of the CRM. By the
+/// database, that keeps each number as it was written. `$1` to `$8`: the event, the sender,
+/// the contract, its version, the method, what was sent, the names of these fields, and
+/// where it comes from.
+macro_rules! held {
+    () => {
+        "($6::jsonb - $7::text[]) || jsonb_build_object(
+             '_event_id', $1::uuid,
+             '_integrated_at',
+                 to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+             '_sender', $2::text, '_contract_id', $3::text, '_contract_version', $4::text,
+             '_method', $5::text, '_source', $8::text)"
+    };
+}
+
+impl Message<'_> {
+    fn source(&self) -> Option<String> {
+        let known = self.known.as_ref()?;
+        let Known { version, method } = known;
+        Some(format!("{}/{version}/{method}", self.contract))
+    }
+}
+
+/// What a message would hold, without keeping anything of it. `None` if it is too big once
+/// written out.
+pub(super) async fn held(
+    tx: &mut TenantTx,
+    event: Uuid,
+    message: &Message<'_>,
+) -> Result<Option<String>> {
+    let known = message.known.as_ref();
+    let content = sqlx::query_scalar(concat!(
+        "SELECT CASE WHEN octet_length(text) <= $9 THEN text END
+         FROM (SELECT (",
+        held!(),
+        ")::text AS text) AS written"
+    ))
+    .bind(event)
+    .bind(message.sender)
+    .bind(message.contract)
+    .bind(known.map(|known| &known.version))
+    .bind(known.map(|known| &known.method))
+    .bind(message.content)
+    .bind(FIELDS.map(str::to_owned).to_vec())
+    .bind(message.source())
+    .bind(super::identifiers::MAX_WRITTEN)
+    .fetch_one(tx.conn())
+    .await;
+    super::identifiers::unless_too_big(content)
+}
+
 /// Keeps a message, and gives the id of its event.
 pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
+    let source = message.source();
     let Message {
         service,
         sender,
@@ -189,8 +241,6 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
         identifying,
         content,
     } = message;
-    let source =
-        (known.as_ref()).map(|known| format!("{contract}/{}/{}", known.version, known.method));
     let kind = source
         .as_ref()
         .map_or(UNKNOWN.to_owned(), |source| format!("{INCOMING}.{source}"));
@@ -210,29 +260,25 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     .bind(kind)
     .execute(tx.conn())
     .await?;
-    // By the database, that keeps each number as it was written.
-    sqlx::query(
-        "INSERT INTO kernel.incoming (event_id, service_id, sender, contract_id,
-                                      contract_version, method, error, identifying,
-                                      identify_at, process_at, content)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $11, CASE WHEN $11 IS NOT NULL THEN now() END,
-             CASE WHEN $12 THEN now() END, ($8::jsonb - $9::text[]) || jsonb_build_object(
-             '_event_id', $1::uuid,
-             '_integrated_at',
-                 to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
-             '_sender', $3::text, '_contract_id', $4::text, '_contract_version', $5::text,
-             '_method', $6::text, '_source', $10::text))",
-    )
+    sqlx::query(concat!(
+        "INSERT INTO kernel.incoming (event_id, sender, contract_id, contract_version, method,
+                                      service_id, error, identifying, identify_at, process_at,
+                                      content)
+         VALUES ($1, $2, $3, $4, $5, $9, $10, $11, CASE WHEN $11 IS NOT NULL THEN now() END,
+             CASE WHEN $12 THEN now() END, ",
+        held!(),
+        ")"
+    ))
     .bind(id)
-    .bind(service)
     .bind(sender)
     .bind(contract)
     .bind(version)
     .bind(method)
-    .bind(error.as_ref().map(Json))
     .bind(content)
     .bind(FIELDS.map(str::to_owned).to_vec())
     .bind(source)
+    .bind(service)
+    .bind(error.as_ref().map(Json))
     .bind(identifying.as_ref().map(Json))
     .bind(expected)
     .execute(tx.conn())

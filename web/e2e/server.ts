@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DATABASE_URL, EMPTY, PROGRAM } from "./environment.ts";
 
-/** An empty CRM of its own, for tests that change what all the others share. */
+/** An empty CRM of its own, for tests that change what all the others share. Gives what stops it. */
 export async function startEmpty(
   name: string,
   address: string,
   settings: Record<string, string> = {},
-): Promise<() => void> {
+): Promise<() => Promise<void>> {
   const database = `crm_e2e_${name}`;
   const create = ["-q", "-v", "ON_ERROR_STOP=1", "-v", `name=${database}`, "-f", EMPTY];
   execFileSync("psql", [process.env["DATABASE_URL"]!, ...create]);
@@ -32,5 +32,10 @@ export async function startEmpty(
     });
     server.on("exit", () => failed(new Error(logs)));
   });
-  return () => void server.kill();
+  const ended = new Promise<void>((end) => server.once("exit", () => end()));
+  // Its address is free once it has ended.
+  return () => {
+    server.kill();
+    return ended;
+  };
 }

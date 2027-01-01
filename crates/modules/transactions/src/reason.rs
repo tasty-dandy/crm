@@ -28,6 +28,16 @@ pub enum Reason {
     TransactionParent {
         object: Labels,
     },
+    /// What someone tries is not a message: neither JSON, nor an object.
+    TransactionMessage,
+    TransactionMessageTooLarge {
+        /// In bytes.
+        max: usize,
+    },
+    /// The message that someone tries is for another method.
+    TransactionMessageOther {
+        method: String,
+    },
     /// Only the rows of a linked table can be missing from a message.
     TransactionMissing,
     /// A key is made of fields of the table that have a single value.

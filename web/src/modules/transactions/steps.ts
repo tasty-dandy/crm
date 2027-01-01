@@ -7,6 +7,8 @@ import { ownTableName } from "../schemas/keys.ts";
 
 /** The name of every record of an object: it is beside its properties. */
 export const NAME = "name";
+/** The member in charge, that the records of every object have. */
+export const IN_CHARGE = "assigned_user_id";
 /** What a script reads: the message, then what each step before gave. */
 export const EVENT = "event";
 export const stepName = (index: number) => `step_${index + 1}`;

@@ -845,6 +845,7 @@ Une transaction range les messages d'une méthode dans les tables d'un module. E
 | `POST /api/transactions/{module}` | En crée une, pour une méthode exposée d'un service (`service_id`, `contract_version`, `method`, `steps`) |
 | `PUT /api/transactions/{module}/{id}` | Change ses étapes. Donnez la `version` lue : si quelqu'un l'a changée depuis, c'est refusé (`transaction_changed`) |
 | `DELETE /api/transactions/{module}/{id}` | La supprime. Les messages suivants restent dans le journal |
+| `POST /api/transactions/{module}/trial` | Essaie des étapes, enregistrées ou non, sur un message (`message`, le texte JSON). Rend `error`, et les fiches touchées (`rows`), avant et après |
 
 Les lire demande d'être membre. Les changer demande `schemas.create_modules`, hors production. Une transaction est un réglage : elle est dans git, part avec son module, et n'est pas lue quand celui-ci est archivé.
 
@@ -867,6 +868,16 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Une erreur ne se répare pas seule** : le message est tout de suite en erreur, avec l'étape, l'élément de la liste et la raison (`IncomingError::Step`), et le suivant passe. Si c'est le CRM qui ne peut pas, le message attend et est repris de moins en moins souvent. Seuls ceux du même expéditeur et du même `_external_id` attendent avec lui.
 - **Pendant un changement de réglages**, rien n'est fait : les messages attendent la fin.
 - **`play` rend la transaction encore ouverte**, avec ce qu'elle a fait : on l'enregistre, ou on la laisse tomber pour un essai.
+
+**Essayer avec un message** (`trial.rs`)
+
+- **Le même chemin qu'un vrai message** : taille, contrat, méthode, champs du CRM, identifiant (`crm_webhooks::Rehearsal`), puis `play`. À la fin, tout est annulé : ni fiche, ni historique, ni évènement, ni workflow. Seule la preuve de l'expéditeur n'est pas vérifiée.
+- **Une étape échoue** : l'essai donne son numéro et la raison, puis rejoue les étapes d'avant pour montrer ce qu'elles auraient écrit.
+- **Il écrit alors que les fiches sont verrouillées** par le changement de réglages. `Db::begin_trial` est seul à le permettre, dans une transaction que `commit` refuse d'enregistrer.
+- **Là où l'écran se modifie seulement** : dans une copie dont les réglages sont ouverts, avec `schemas.create_modules`. Pas d'essai en production.
+- **Ce que la personne n'a pas le droit de voir** n'est pas montré : la ligne est marquée `hidden`, avec les seules valeurs du message.
+- **Il ne gêne personne** : un essai à la fois par société et deux par programme, 2 secondes d'attente au plus pour un verrou. 200 fiches montrées au plus.
+- **L'exemple proposé** vient du contrat, avec ses propres valeurs quand il en donne (`example`, `default`, `enum`…).
 
 ### Scripts JSLT
 

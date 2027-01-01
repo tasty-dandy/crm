@@ -13,7 +13,7 @@ use uuid::Uuid;
 const PROGRAM: &str = env!("CARGO_BIN_EXE_crm");
 
 /// Some nine hundred million turns, that keep almost nothing.
-const ENDLESS: &str = r#"{ "n:": range(0, 30000),
+pub const ENDLESS: &str = r#"{ "n:": range(0, 30000),
   "a": [ { "$source": n:, "b": count([ { "$source": n:, "$where": $ < 0 } ]) } ] }"#;
 
 fn runner() -> Runner {

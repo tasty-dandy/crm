@@ -44,6 +44,7 @@ use uuid::Uuid;
 pub use contract::{Contract, Field, Kind, Method, Model, Shape, Wrap};
 pub use proof::Proof;
 pub use reason::{Reason, Refusal};
+pub use receiving::{MAX_BODY as MAX_MESSAGE, Rehearsal, Rehearsed};
 pub use store::{
     Exposed, Marks, Methods, VERSION, exposed, in_every_language, methods, methods_in,
 };

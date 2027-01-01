@@ -74,10 +74,12 @@ async function shot(page: Page, name: string) {
   if (folder) await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
 }
 
+// Each one installs its company, in turn at the same address.
 test.describe("a module saves what another program sends", () => {
-  let stop: () => void;
+  test.describe.configure({ mode: "default" });
+  let stop: () => Promise<void>;
   let git: Awaited<ReturnType<typeof startGit>>;
-  test.beforeAll(async () => {
+  test.beforeEach(async () => {
     git = await startGit();
     stop = await startEmpty("transactions", ADDRESS, {
       CRM_PUBLIC_URL: HOME,
@@ -85,8 +87,8 @@ test.describe("a module saves what another program sends", () => {
       CRM_OIDC_ALLOW_PRIVATE_NETWORK: "true",
     });
   });
-  test.afterAll(() => {
-    stop();
+  test.afterEach(async () => {
+    await stop();
     git.stop();
   });
   const { norelia, member, pageOf } = copiesOn(HOME, () => git);
@@ -284,6 +286,7 @@ test.describe("a module saves what another program sends", () => {
     await expect(page.getByText("La transaction est créée. Elle s'applique aux prochains messages.")).toBeVisible();
     await expect(missing).toHaveValue("delete");
     await expect(button(page, "Enregistrer")).toHaveCount(0);
+    await second.scrollIntoViewIfNeeded();
     await shot(page, "1-missing-line");
     await page.setViewportSize({ width: 375, height: 800 });
     await shot(page, "2-missing-line-phone");
@@ -305,6 +308,114 @@ test.describe("a module saves what another program sends", () => {
     // The history says what it was.
     await expect(page.getByRole("main")).toContainText("Cadre en chêne");
     await shot(page, "3-removed-history");
+    await page.context().close();
+  });
+
+  test("a message is tried before anything is saved", async ({ browser }) => {
+    test.slow();
+    const all = await norelia();
+    const address = await ready(all);
+    const { claire, copy, token } = all;
+    // One order is there already.
+    const exposed = await claire<{ id: string }[]>(copy.id, "GET", "/webhooks/exposed");
+    const step = { action: "upsert", script: ORDER_SCRIPT, table: "m_sales.order", key: ["number"] };
+    const lines = { action: "upsert", script: LINES_SCRIPT, table: "m_sales.order__lines", key: ["article"] };
+    const made = await claire<{ id: string }>(copy.id, "POST", "/transactions/sales", {
+      service_id: exposed[0]!.id,
+      contract_version: "v1",
+      method: "commande.creee",
+      steps: [step, lines],
+    });
+    await claire(copy.id, "POST", "/environments/batch/close", { name: "Commandes" });
+    await send(address, order("C-1042", [["Lampe de bureau", 1], ["Cadre en chêne", 1]]));
+    type Orders = { items: { id: string; name: string }[] };
+    const orders = async () => (await claire<Orders>(copy.id, "GET", "/records/sales/order")).items;
+    await expect.poll(async () => (await orders()).length).toBe(1);
+    await claire(copy.id, "POST", "/environments/batch");
+
+    const page = await pageOf(browser, token);
+    await page.goto(`${HOME}/${copy.slug}/objets/transactions/${made.id}`);
+    const second = page.getByRole("region", { name: "Étape 2 · Lignes" });
+    // Without saving it.
+    await second.getByLabel("Si une ligne manque").selectOption({ label: "La supprimer" });
+    await button(page, "Essayer avec un message").click();
+    const zone = page.getByRole("region", { name: "Essayer avec un message" });
+    const message = zone.getByRole("textbox", { name: "Message d'exemple" });
+    // Made from the contract, and it works as it is.
+    await expect(message).toContainText('"_type": "commande.creee"');
+    await expect(message).toContainText('"date": "2026-12-30"');
+    await expect(message).toContainText('"article": "article"');
+    await button(page, "Essayer").click();
+    const result = zone.getByRole("region", { name: "Ce qui serait écrit" });
+    await expect(result).toContainText("Essai réussi. Rien n'a été enregistré.");
+    await expect(result.getByRole("row", { name: /Commande numero/ })).toContainText("Ajoutée");
+
+    const typed = async (one: object) => {
+      await message.fill(JSON.stringify(one, null, 2));
+      await page.keyboard.press("Escape");
+    };
+    await typed(order("C-1042", [["Lampe de bureau", 2], ["Vase bleu", 1]]));
+    // What was tried is no longer what is there.
+    await expect(result.getByRole("table")).toHaveCount(0);
+    await button(page, "Essayer").click();
+    const row = (name: string) => result.getByRole("row", { name: new RegExp(name) });
+    await expect(row("Commande C-1042")).toContainText("Inchangée");
+    await expect(row("Lampe de bureau")).toContainText("Modifiée");
+    await expect(row("Lampe de bureau")).toContainText(/Quantité\s: 1 → 2/);
+    await expect(row("Vase bleu")).toContainText("Ajoutée");
+    await expect(row("Cadre en chêne")).toContainText("Supprimée");
+    await zone.scrollIntoViewIfNeeded();
+    await shot(page, "4-trial");
+    const beside = async (width: number) => {
+      await page.setViewportSize({ width, height: 900 });
+      const [left, right] = [(await message.boundingBox())!, (await result.boundingBox())!];
+      return right.x > left.x + left.width;
+    };
+    expect(await beside(1280)).toBe(true);
+    expect(await beside(375)).toBe(false);
+    const over = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(await over()).toBe(0);
+    await shot(page, "5-trial-phone");
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // A step that fails, with what the one before would have done.
+    await typed(order("C-1043", [["Lampe de bureau", 2], ["Vase bleu", 0]]));
+    await button(page, "Essayer").click();
+    await expect(result).toContainText(/Étape 2 \(Lignes\), élément 2\s: champ «\sQuantité\s»\./);
+    await expect(result).toContainText(/Ce message serait en erreur\s: rien ne serait enregistré\./);
+    await expect(row("Commande C-1043")).toContainText("Ajoutée");
+    await expect(result.getByRole("row")).toHaveCount(2);
+    await shot(page, "6-trial-failed");
+
+    // Off the contract: the field is named.
+    const { numero: _, ...incomplete } = order("C-1044", []);
+    await typed({ ...incomplete, date: 2026 });
+    await button(page, "Essayer").click();
+    await expect(result).toContainText(/Champs obligatoires absents\s: numero\./);
+    await expect(result).toContainText(/Champs d'un autre type que dans le contrat\s: date\./);
+    await shot(page, "7-trial-off-contract");
+    await message.fill("bonjour");
+    await button(page, "Essayer").click();
+    await expect(zone).toContainText("Ce texte n'est pas un message");
+
+    // A badly written script says where, in its step.
+    await write(page, 2, LINES_SCRIPT.replace("$.article,", "$.article"));
+    await expect(zone.getByRole("alert")).toHaveCount(0);
+    await typed(order("C-1042", []));
+    await button(page, "Essayer").click();
+    await expect(second.getByRole("alert")).toContainText(/Étape 2\s: Script incorrect\s: erreur à la ligne 5/);
+
+    // Nothing of all this is there.
+    expect((await orders()).map(({ name }) => name)).toEqual(["Commande C-1042"]);
+    await page.reload();
+    await expect(second.getByLabel("Si une ligne manque")).toHaveValue("keep");
+
+    // Who cannot change it has nothing to try, and nor does anyone once it is finished.
+    await claire(copy.id, "POST", "/environments/batch/close", { name: "Rien" });
+    await page.reload();
+    await expect(second).toBeVisible();
+    await expect(button(page, "Essayer avec un message")).toHaveCount(0);
     await page.context().close();
   });
 });
