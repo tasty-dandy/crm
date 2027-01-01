@@ -142,16 +142,26 @@ pub struct SettingsLock {
     pub in_batch: Option<Error>,
     /// For the others.
     pub any: Option<Error>,
+    /// For those that change in the production too: see
+    /// [`SettingsTable::live`](super::SettingsTable::live).
+    pub live: Option<Error>,
 }
 
 pub async fn settings_lock(tx: &mut TenantTx) -> Result<SettingsLock> {
-    let lock: (bool, bool) =
-        sqlx::query_as("SELECT locked, batch IS NOT NULL FROM kernel.settings_lock")
-            .fetch_one(tx.conn())
-            .await?;
+    let (locked, open, kept, updated): (bool, bool, bool, bool) = sqlx::query_as(
+        "SELECT locked, batch IS NOT NULL, kept, update_id IS NOT NULL FROM kernel.settings_lock",
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    let refused = || Error::conflict(Reason::SettingsLocked);
     Ok(SettingsLock {
-        in_batch: in_batch(lock).err(),
-        any: lock.0.then(|| Error::conflict(Reason::SettingsLocked)),
+        in_batch: in_batch((locked, open)).err(),
+        any: locked.then(refused),
+        // Only a production keeps them locked.
+        live: match updated {
+            true => Some(Error::conflict(Reason::RecordsPaused)),
+            false => (locked && !kept).then(refused),
+        },
     })
 }
 

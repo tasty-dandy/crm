@@ -19,6 +19,7 @@ use axum::extract::State;
 use chrono::{DateTime, Utc};
 use futures_util::FutureExt;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use ts_rs::TS;
@@ -142,6 +143,9 @@ pub(super) struct SettingsUpdatePreview {
     /// The version that the production has.
     from: Option<versions::View>,
     to: versions::View,
+    /// Why it cannot be put there, with what the production changed by itself.
+    #[ts(type = "Record<string, unknown> | null")]
+    refused: Option<Map<String, Value>>,
     changes: Vec<PlannedChange>,
     /// The code that is accepted by asking for the version.
     code: Vec<NewCode>,
@@ -175,6 +179,8 @@ struct PlannedChange {
     /// What comes back to the production, for a module or an object that was
     /// archived.
     back: Vec<HeldRows>,
+    /// It takes the place of what the production added by itself under the same name.
+    replaces: bool,
 }
 
 #[derive(Serialize, TS)]
@@ -214,6 +220,19 @@ struct Source {
     current: Uuid,
     before: SettingsState,
     after: SettingsState,
+}
+
+impl Source {
+    /// What the production goes from and to, with what it changed by itself since.
+    async fn really(
+        &self,
+        db: &Db,
+        company: &mut TenantTx,
+    ) -> Result<(SettingsState, SettingsState)> {
+        let (mut before, mut after) = (self.before.clone(), self.after.clone());
+        (db.settings().with_live(company, &mut before, &mut after)).await?;
+        Ok((before, after))
+    }
 }
 
 /// Refused if there is nothing to put in production. `ctx` is that one.
@@ -371,7 +390,9 @@ pub(super) async fn preview(
     let mut company = db.begin(&ctx, Permission::Admin).await?;
     let mut system = db.begin_system(&ctx, Permission::Admin).await?;
     let source = source(&db, &mut system, &ctx, copy).await?;
-    let Source { before, after, .. } = &source;
+    let (before, after) = &source.really(&db, &mut company).await?;
+    let refused = db.settings().check(after).err();
+    let mut replaced = db.settings().replaced(before, after);
     let mut used = used(&db, &mut system, &mut company, before, after).await?;
     let several = several(&db, &mut company, before, after).await?;
     let mut twice = duplicates(&db, &mut company, before, after).await?;
@@ -391,8 +412,13 @@ pub(super) async fn preview(
     }
     let mut back = wholes::back(before, after);
     let mut versions = versions::all(&mut system).await?;
-    let changes = changes::describe(db.settings(), before, after)?.into_iter();
-    let changes = changes.map(|change| {
+    let mut changes = changes::describe(db.settings(), before, after)?;
+    // It is told with what takes its place.
+    changes.retain(|change| {
+        let mut gone = replaced.values();
+        !gone.any(|id| change.row.as_str() == Some(id))
+    });
+    let changes = changes.into_iter().map(|change| {
         let place = used
             .iter()
             .position(|used| change.row.as_str() == Some(&used.removal.id));
@@ -414,11 +440,14 @@ pub(super) async fn preview(
                 .as_str()
                 .and_then(|id| back.remove(id))
                 .unwrap_or_default(),
+            replaces: (change.row.as_str()).is_some_and(|id| replaced.remove(id).is_some()),
             change,
         }
     });
+    let changes = changes.collect();
     Ok(Json(SettingsUpdatePreview {
-        changes: changes.collect(),
+        refused: refused.map(|error| error.told()),
+        changes,
         code,
         keys,
         deliveries,
@@ -620,9 +649,11 @@ async fn prepare(
     if number != input.version {
         return Err(Error::conflict(Reason::VersionChanged));
     }
+    let (before, after) = source.really(db, &mut company).await?;
     db.settings().check(&source.after)?;
-    check_several(db, &mut company, &source.before, &source.after).await?;
-    let used = used(db, &mut system, &mut company, &source.before, &source.after).await?;
+    db.settings().check(&after)?;
+    check_several(db, &mut company, &before, &after).await?;
+    let used = used(db, &mut system, &mut company, &before, &after).await?;
     let (mut erased, mut kept, mut aside) = (Vec::new(), Vec::new(), Vec::new());
     for used in used {
         let Used {
@@ -663,6 +694,11 @@ async fn prepare(
     if keeps {
         // One that stays may need another that is erased.
         db.settings().check(&state)?;
+        let (mut before, mut after) = (source.before.clone(), state.clone());
+        (db.settings()
+            .with_live(&mut company, &mut before, &mut after))
+        .await?;
+        db.settings().check(&after)?;
     }
     profiles::check_admin(&mut company, &state).await?;
     drop(company);
@@ -957,8 +993,8 @@ impl Running {
         let (from, to) = self.both()?;
         let versions = self.versions();
         let mut system = db.begin_system(&versions, Permission::Admin).await?;
-        let (known, before) = versions::files_up_to(&mut system, db.settings(), from).await?;
-        let after = versions::state(&mut system, db.settings(), to).await?;
+        let (known, mut before) = versions::files_up_to(&mut system, db.settings(), from).await?;
+        let mut after = versions::state(&mut system, db.settings(), to).await?;
         let (_, number) = versions::last_and(&mut system, to).await?;
         let path = versions::path(&mut system, to).await?;
         drop(system);
@@ -981,7 +1017,7 @@ impl Running {
             self.reach(db, Step::Apply).await?;
             self.pause(db, &ctx).await?;
             // What was written during the backup counts too.
-            self.check(db, &ctx, &before, &after).await?;
+            (before, after) = self.check(db, &ctx, &before, &after).await?;
         }
 
         let removals = db.settings().removals(&before, &after).into_iter();
@@ -998,24 +1034,30 @@ impl Running {
         Ok(())
     }
 
-    /// Nothing that the records have goes away without being asked for.
+    /// Nothing that the records have goes away without being asked for. Returns what the
+    /// production really goes from and to.
     async fn check(
         &self,
         db: &Db,
         ctx: &Context,
         before: &SettingsState,
         after: &SettingsState,
-    ) -> std::result::Result<(), Failed> {
+    ) -> std::result::Result<(SettingsState, SettingsState), Failed> {
         let mut system = db.begin_system(ctx, Permission::Admin).await?;
         let mut company = db.begin(ctx, Permission::Admin).await?;
+        let (mut before, mut after) = (before.clone(), after.clone());
+        (db.settings()
+            .with_live(&mut company, &mut before, &mut after))
+        .await?;
+        db.settings().check(&after).map_err(changed_since)?;
         // As when someone asked, unless a record changed since.
-        check_several(db, &mut company, before, after)
+        check_several(db, &mut company, &before, &after)
             .await
             .map_err(changed_since)?;
-        profiles::check_admin(&mut company, after)
+        profiles::check_admin(&mut company, &after)
             .await
             .map_err(changed_since)?;
-        let used = used(db, &mut system, &mut company, before, after).await?;
+        let used = used(db, &mut system, &mut company, &before, &after).await?;
         drop((system, company));
         let chosen: Vec<String> = self.erased.iter().map(Uuid::to_string).collect();
         if let Some(Used { removal, .. }) =
@@ -1026,7 +1068,7 @@ impl Running {
                 error: Error::Internal(format!("{} is used", removal.id)),
             });
         }
-        Ok(())
+        Ok((before, after))
     }
 
     async fn back_up(
@@ -1102,7 +1144,8 @@ impl Running {
         sqlx::query(patience).execute(tx.conn()).await?;
         let tables: Option<String> = sqlx::query_scalar(
             "SELECT string_agg(tgrelid::regclass::text, ', ' ORDER BY tgrelid)
-             FROM pg_trigger WHERE tgfoid = 'kernel.refuse_locked_records'::regproc",
+             FROM pg_trigger WHERE tgfoid IN ('kernel.refuse_locked_records'::regproc,
+                                              'kernel.refuse_locked_live_settings'::regproc)",
         )
         .fetch_one(tx.conn())
         .await?;

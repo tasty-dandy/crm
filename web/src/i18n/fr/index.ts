@@ -40,6 +40,7 @@ import providers from "./providers.ts";
 import readers from "./readers.ts";
 import records from "./records.ts";
 import reference from "./reference.ts";
+import relations from "./relations.ts";
 import removal from "./removal.ts";
 import reports from "./reports.ts";
 import roles from "./roles.ts";
@@ -53,4 +54,4 @@ import webhooks from "./webhooks.ts";
 import widgets from "./widgets.ts";
 import workflows from "./workflows.ts";
 
-export default { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, readers, reasons, records, reference, removal, reports, roles, schemas, servers, services, teams, transactions, translation, webhooks, widgets, workflows };
+export default { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, readers, reasons, records, reference, relations, removal, reports, roles, schemas, servers, services, teams, transactions, translation, webhooks, widgets, workflows };

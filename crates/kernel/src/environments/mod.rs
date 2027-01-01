@@ -11,6 +11,7 @@ mod copies;
 mod deletions;
 mod deliveries;
 mod git;
+mod live;
 mod objects;
 mod pack;
 mod profiles;

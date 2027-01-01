@@ -209,7 +209,9 @@ function Input({ property, value, onChange, control, texts }: InputProps) {
           )
         }
       >
-        {(value === null || !required) && <option value="">{texts.choose}</option>}
+        {(value === null || !required) && (
+          <option value="">{(type === "choice" && property.none) || texts.choose}</option>
+        )}
         {inGroups(choices).map(({ group, choices }) =>
           group ? (
             <optgroup key={choices[0]!.value} label={group}>

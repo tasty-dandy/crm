@@ -7,6 +7,7 @@ import { RecordProperties } from "../records/RecordPage.tsx";
 import { drawn, type OwnProps, suppliedBy } from "../records/supplied.tsx";
 import { useTablesOf } from "../linked/tables.ts";
 import { useTypeNames } from "../schemas/typeLists.ts";
+import { RecordRelations } from "../relations/RecordRelations.tsx";
 import { RecordWorkflows } from "../workflows/RecordWorkflows.tsx";
 import { Addresses } from "./Addresses.tsx";
 import { describe, ownWords } from "./changes.ts";
@@ -45,6 +46,8 @@ function Changes({ record, at, schemas }: Props) {
   );
 }
 
+const Relations = (props: Props) => <RecordRelations kind={ACCOUNTS} {...props} />;
+
 const Workflows = (props: Props) => <RecordWorkflows kind={ACCOUNTS} {...props} />;
 
 /** What this block puts on its own page, by key on the server. */
@@ -53,6 +56,7 @@ const OWN = {
   "accounts.addresses": PostalAddresses,
   "accounts.owner": Owner,
   "accounts.history": Changes,
+  "relations.account": Relations,
   "workflows.account": Workflows,
 };
 

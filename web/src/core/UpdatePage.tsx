@@ -11,6 +11,7 @@ import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf, textOf } from "../i18n/messages.ts";
 import { named } from "../i18n/names.ts";
+import type { Reason } from "../i18n/words.ts";
 import { heldText } from "../modules/schemas/held.ts";
 import { KeyMissing, ServiceAcceptance } from "../modules/services/ServiceAcceptance.tsx";
 import {
@@ -80,6 +81,8 @@ function Update({ copy }: { copy: Environment }) {
     onSettled: refresh,
     onDone: () => void navigate(path(ENVIRONMENTS_PAGE), { replace: true }),
   });
+  /** With what the production changed by itself since. */
+  const refused = (preview.data?.refused ?? null) as Reason | null;
   const changes = preview.data?.changes ?? [];
   const choices: Record<string, SettingChoice> = {};
   let missing = false;
@@ -127,12 +130,20 @@ function Update({ copy }: { copy: Environment }) {
         )
       ) : (
         <>
+          {refused && (
+            <p role="alert" className="banner alert">
+              <span>
+                <strong>{texts.notPut}</strong> {textOf(refused) ?? t.failures.invalid}
+              </span>
+            </p>
+          )}
           <section className="card stack">
             <h2>{texts.whatChanges}</h2>
             <SettingChanges
               changes={changes}
-              below={({ used, several, duplicates, back }) => (
+              below={({ used, several, duplicates, back, replaces }) => (
                 <>
+                  {replaces && <p className="muted">{t.relations.replaces}</p>}
                   {several !== null && (
                     <p className="error">{textOf({ reason: "several_values", count: several })}</p>
                   )}
@@ -217,7 +228,7 @@ function Update({ copy }: { copy: Environment }) {
                 primary
                 writes
                 busy={start.isPending}
-                idle={missing || toAccept}
+                idle={missing || toAccept || refused !== null}
                 onClick={() =>
                   start.mutate({ version: preview.data.to.number, choices, accepted, keys })
                 }
