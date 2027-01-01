@@ -24,7 +24,7 @@ use crate::norms::NORMS;
 use crate::own::{self, OBJECTS, Object};
 use crate::personal::{self, Personal};
 use crate::structure::{FIELDS, SCHEMAS};
-use crate::{Table, store};
+use crate::{Table, reference_building, store};
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
     let mut all = of_program(tx).await?;
@@ -282,6 +282,7 @@ pub async fn detail(
         Of::Object | Of::LinkedTable => Some(of_table(tx, known, element).await?),
         Of::List => Some(of_list(tx, element).await?),
         Of::Value => Some(of_value(tx, element).await?),
+        Of::Reference => Some(reference_building::detail(tx, element).await?),
         Of::Field => inner_field(tx, known, element.id)
             .await?
             .map(|(_, _, values)| Detail {
@@ -301,6 +302,9 @@ pub async fn inner(
 ) -> Result<Option<Element>> {
     if let Some(value) = value(tx, id).await? {
         return Ok(Some(value));
+    }
+    if let Some(reference) = reference_building::element(tx, id).await? {
+        return Ok(Some(reference));
     }
     let found = inner_field(tx, known, id).await?;
     Ok(found.map(|(element, ..)| element))
@@ -557,7 +561,7 @@ struct Link<'a> {
     several: bool,
 }
 
-fn line(id: Option<Uuid>, values: Value) -> Line {
+pub(crate) fn line(id: Option<Uuid>, values: Value) -> Line {
     let values = match values {
         Value::Object(values) => values,
         _ => Map::new(),
@@ -565,11 +569,16 @@ fn line(id: Option<Uuid>, values: Value) -> Line {
     Line { id, values }
 }
 
-fn section(key: &'static str, names: Names, columns: Vec<Column>, lines: Vec<Line>) -> Section {
+pub(crate) fn section(
+    key: impl Into<String>,
+    names: impl Into<Labels>,
+    columns: Vec<Column>,
+    lines: Vec<Line>,
+) -> Section {
     let total = i64::try_from(lines.len()).unwrap_or(i64::MAX);
     Section {
-        key,
-        names,
+        key: key.into(),
+        names: names.into(),
         table: Told {
             object: None,
             columns,
@@ -705,6 +714,12 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
         values["kind"] = json!(linked.kind);
         values["guard"] = json!(linked.guard);
     }
+    let mut comes_with = None;
+    if let Some(object) = object {
+        let (section, more) = reference_building::section_of(tx, object).await?;
+        rows.extend(more);
+        comes_with = Some(section);
+    }
     let names = Names::new("Champs", "Fields", "Campos", "Felder", "Campi");
     let archived = Names::new(
         "Champs archivés",
@@ -713,29 +728,30 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
         "Archivierte Felder",
         "Campi archiviati",
     );
+    let sections = vec![
+        section("fields", names, field_columns(), fields).opening(),
+        section(
+            "links",
+            Names::new(
+                "Liaisons",
+                "Links",
+                "Vínculos",
+                "Verknüpfungen",
+                "Collegamenti",
+            ),
+            link_columns(),
+            links,
+        )
+        .opening(),
+        rules_section(&rules),
+        section("archived_fields", archived, field_columns(), added.archived)
+            .opening()
+            .on_request(),
+    ];
     Ok(Detail {
         columns,
         values: line(None, values).values,
-        sections: vec![
-            section("fields", names, field_columns(), fields).opening(),
-            section(
-                "links",
-                Names::new(
-                    "Liaisons",
-                    "Links",
-                    "Vínculos",
-                    "Verknüpfungen",
-                    "Collegamenti",
-                ),
-                link_columns(),
-                links,
-            )
-            .opening(),
-            rules_section(&rules),
-            section("archived_fields", archived, field_columns(), added.archived)
-                .opening()
-                .on_request(),
-        ],
+        sections: sections.into_iter().chain(comes_with).collect(),
         rows,
     })
 }

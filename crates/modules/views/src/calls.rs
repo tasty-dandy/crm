@@ -329,6 +329,7 @@ async fn told(
     Ok(Done {
         name: None,
         parts: None,
+        note: None,
         archived_duplicates: archived.collect(),
         view,
         key: done.id,

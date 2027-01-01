@@ -63,6 +63,7 @@ mod modules_building;
 mod modules_fields;
 mod modules_lists;
 mod modules_menus;
+mod modules_reference;
 mod modules_tables;
 mod modules_view;
 mod nightly;

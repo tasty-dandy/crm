@@ -57,6 +57,9 @@ pub struct Field {
     /// Type of the record.
     pub object: Option<String>,
     pub fields: Vec<Field>,
+    /// Only for programs: the screens have their own way to say it.
+    #[serde(skip)]
+    pub help: Option<Labels>,
 }
 
 impl Field {
@@ -72,6 +75,14 @@ impl Field {
             choices: Vec::new(),
             object: None,
             fields: Vec::new(),
+            help: None,
+        }
+    }
+
+    pub fn help(self, help: impl Into<Labels>) -> Self {
+        Self {
+            help: Some(help.into()),
+            ..self
         }
     }
 

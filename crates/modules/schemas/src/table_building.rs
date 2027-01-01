@@ -217,7 +217,7 @@ pub async fn form(
         parameters,
         start,
         version,
-        records: None,
+        ..Form::default()
     }))
 }
 

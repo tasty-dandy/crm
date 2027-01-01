@@ -35,7 +35,7 @@ import { errorsOf, Grid, OtherError } from "./Grid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { pathTo } from "./place.ts";
-import { referencesOf, useReferences } from "./queries.ts";
+import { referencesOf, useModuleActions, useReferences } from "./queries.ts";
 import { type DraftRow, isInRow, ReferenceRows, rowsDraft } from "./ReferenceRows.tsx";
 import { DeliveredLink, ofReference } from "./DeliveredLink.tsx";
 import { LinkSource } from "../LinkInput.tsx";
@@ -204,8 +204,12 @@ interface Draft {
 const LINKED = "linked.";
 
 function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecord | null }) {
-  const { tenant, path, api } = useTenant();
-  const { arrival } = useObject();
+  const { tenant, path, perform } = useTenant();
+  const { arrival, scope } = useObject();
+  const actions = useModuleActions(scope.main.block).data;
+  const told = one ? actions?.reference : actions?.tables[scope.main.key];
+  const saving = told?.find(({ key }) => key === (one ? "update" : "add_reference"));
+  const withdrawing = actions?.reference.find(({ key }) => key === "withdraw");
   const queryClient = useQueryClient();
   const { schemas, fields } = useFields(object);
   const tables = useTables(object, schemas);
@@ -244,8 +248,8 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
         ),
       };
       return one
-        ? api<ReferenceRecord>("PUT", `${address}/${one.id}`, input)
-        : api<ReferenceRecord>("POST", address, input);
+        ? perform<ReferenceRecord>(saving!, "PUT", `${address}/${one.id}`, input)
+        : perform<ReferenceRecord>(saving!, "POST", address, input);
     },
     (saved) => {
       refresh();
@@ -260,7 +264,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
   );
   const readAgain = () => queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] });
   const remove = useAction({
-    mutationFn: () => api<void>("DELETE", `${address}/${one!.id}`),
+    mutationFn: () => perform<void>(withdrawing!, "DELETE", `${address}/${one!.id}`),
     onSuccess: () => {
       // First: once they are read again, it has no page any more.
       leaving.release();
@@ -358,7 +362,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
           }
         }}
         errors={errorsOf(save.error, properties)}
-        {...(!lock && { onSubmit: () => !save.isPending && save.mutate(draft) })}
+        {...(!lock && { onSubmit: () => saving && !save.isPending && save.mutate(draft) })}
         footer={
           lock ? (
             lock.action
@@ -374,7 +378,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
                 </Button>
               )}
               {one ? (
-                <Button onClick={() => setRemoving(true)}>{texts.remove}</Button>
+                withdrawing && <Button onClick={() => setRemoving(true)}>{texts.remove}</Button>
               ) : (
                 <LinkButton to={path(pathTo(name, REFERENCES))}>{t.common.cancel}</LinkButton>
               )}

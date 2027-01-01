@@ -40,6 +40,7 @@ pub enum ModuleAction {
     AddList,
     AddField,
     AddValues,
+    AddReference,
     Withdraw,
     PutBack,
     Archive,
@@ -121,6 +122,13 @@ impl ModuleAction {
                 "Werte hinzufügen",
                 "Aggiungi valori",
             ),
+            Self::AddReference => Names::new(
+                "Ajouter une donnée de référence",
+                "Add reference data",
+                "Añadir un dato de referencia",
+                "Referenzdatensatz hinzufügen",
+                "Aggiungi un dato di riferimento",
+            ),
             Self::Withdraw => {
                 Names::new("Retirer", "Withdraw", "Retirar", "Zurückziehen", "Ritira")
             }
@@ -166,6 +174,8 @@ pub struct ModuleActions {
     pub fields: BTreeMap<Uuid, Vec<Told>>,
     /// Of every field that the program supplies.
     pub supplied_field: Vec<Told>,
+    /// Of every record that comes with an object of the tenant.
+    pub reference: Vec<Told>,
 }
 
 /// What would refuse each kind of change, whatever it is about.
@@ -220,8 +230,8 @@ struct Table {
 impl Table {
     fn actions(&self, locks: &Locks) -> Vec<Told> {
         use ModuleAction::{
-            AddDuplicateRule, AddField, AddLinkedTable, AddSpecialization, AddValues, Delete,
-            SeeRecords, Update,
+            AddDuplicateRule, AddField, AddLinkedTable, AddReference, AddSpecialization, AddValues,
+            Delete, SeeRecords, Update,
         };
         let mut all = Vec::new();
         if matches!(self.kind, TableKind::Object) && self.readable {
@@ -258,6 +268,9 @@ impl Table {
                 all.push(AddSpecialization.told(locks.modules.as_ref()));
             }
             all.push(AddDuplicateRule.told(locks.fields.as_ref()));
+        }
+        if self.own && matches!(self.kind, TableKind::Object) {
+            all.push(AddReference.told(locks.modules.as_ref()));
         }
         let held = (!self.own).then(supplied);
         all.push(Delete.told(held.as_ref().or(locks.modules.as_ref())));
@@ -336,6 +349,12 @@ pub fn of_value(own: bool, state: ValueState, locks: &Locks) -> Vec<Told> {
         ValueState::Withdrawn => vec![PutBack.told(lock)],
         ValueState::WithdrawnAbove => Vec::new(),
     }
+}
+
+/// Those of a record that comes with an object of the tenant.
+pub fn of_reference(locks: &Locks) -> Vec<Told> {
+    let all = [ModuleAction::Update, ModuleAction::Withdraw];
+    all.map(|one| one.told(locks.modules.as_ref())).into()
 }
 
 /// How many fields have each list, archived ones and those of the groups included.
@@ -454,6 +473,7 @@ pub async fn all(
         module: of_background(own, &locks),
         fields: fields.collect(),
         tables,
+        reference: of_reference(&locks),
         supplied_field: vec![
             ModuleAction::Delete.told(Some(&Error::conflict(Reason::SuppliedByCrm))),
         ],
@@ -512,6 +532,7 @@ mod tests {
             "add_linked_table",
             "add_specialization",
             "add_duplicate_rule",
+            "add_reference",
             "delete",
         ];
         assert_eq!(told(&object.actions(&OPEN)), all);
@@ -522,6 +543,7 @@ mod tests {
             "add_linked_table: settings_locked",
             "add_specialization: settings_locked",
             "add_duplicate_rule: settings_locked",
+            "add_reference: settings_locked",
             "delete: settings_locked",
         ];
         assert_eq!(told(&object.actions(&locked())), off);
