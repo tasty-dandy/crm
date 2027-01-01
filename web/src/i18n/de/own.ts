@@ -24,15 +24,6 @@ const own: Texts["own"] = {
     count: (count) => plural(count, "Eintrag", "Einträge"),
   },
   archivedOf: (title) => `${title}: archivierte Einträge`,
-  createdAt: "Angelegt am",
-  updatedAt: "Geändert am",
-  sorts: {
-    name: "Name, von A bis Z",
-    nameBackwards: "Name, von Z bis A",
-    lastCreated: "Zuletzt angelegte zuerst",
-    firstCreated: "Zuerst angelegte zuerst",
-    lastUpdated: "Zuletzt geänderte zuerst",
-  },
 
   create: "Eintrag anlegen",
   toCreate: "Um einen Eintrag anzulegen",

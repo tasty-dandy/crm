@@ -46,6 +46,7 @@ mod sending;
 mod sources;
 mod store;
 mod versions;
+mod views;
 
 use std::sync::Arc;
 
@@ -57,10 +58,12 @@ use crm_kernel::screens::Supplied;
 use crm_kernel::services::Caller;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::views::{Page, Part, Shows};
 use crm_kernel::{
     Context, CopiedTable, Db, Follower, Migration, Module, Permission, Result, SettingsState,
     SettingsTable, TenantTx, Whole,
 };
+use uuid::Uuid;
 
 pub use reason::Reason;
 
@@ -98,6 +101,7 @@ const fn supplied(key: &'static str, screen: &'static str) -> Supplied {
         read: None,
         aside: false,
         past: false,
+        shows: Shows::Part,
         fields: None,
     }
 }
@@ -269,6 +273,24 @@ impl Module for Workflows {
                 supplied("workflows.contact", "contact"),
             ]
         }
+    }
+
+    fn part<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        key: &'a str,
+        object: &'a str,
+        id: Uuid,
+        page: Page,
+    ) -> BoxFuture<'a, Result<Option<Part>>> {
+        Box::pin(async move {
+            match key {
+                "workflows.account" | "workflows.contact" | "records.workflows" => {
+                    views::part(tx, object, id, page).await.map(Some)
+                }
+                _ => Ok(None),
+            }
+        })
     }
 
     fn settings(&self) -> &'static [SettingsTable] {

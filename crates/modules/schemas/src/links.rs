@@ -5,6 +5,8 @@
 //! Nobody learns the name of a record that they do not see: whatever shows a link
 //! asks for the names here.
 
+use std::collections::HashMap;
+
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Extension, Router};
@@ -292,6 +294,19 @@ async fn seen(tx: &mut TenantTx, target: &str, asked: Asked<'_>) -> Result<Vec<L
     .bind(input)
     .fetch_all(tx.conn())
     .await?)
+}
+
+/// Names of the records of a type that whoever asks sees among these, archived or not.
+pub async fn names(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, String>> {
+    let Some(properties) = &record.object.properties else {
+        return Ok(HashMap::new());
+    };
+    let seen = seen(tx, properties.target, Asked::Ids(ids)).await?;
+    Ok(seen.into_iter().map(|one| (one.id, one.name)).collect())
 }
 
 pub fn routes() -> Router<Db> {

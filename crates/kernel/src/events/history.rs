@@ -9,6 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::culture::Labels;
+use crate::views::Page;
 use crate::{Result, TenantTx};
 
 #[derive(Debug, Serialize, sqlx::FromRow, TS)]
@@ -59,10 +60,46 @@ pub async fn history(
     before: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Event>> {
+    read(tx, entity_id, before, limit, 0).await
+}
+
+/// The same by pages, with how many there are in all.
+pub async fn history_page(
+    tx: &mut TenantTx,
+    entity_id: Uuid,
+    page: Page,
+) -> Result<(Vec<Event>, i64)> {
+    let query = format!("SELECT count(*) FROM kernel.events e WHERE {ABOUT}");
+    let total = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+        .bind(entity_id)
+        .bind(super::about(entity_id))
+        .bind(followers(tx))
+        .fetch_one(tx.conn())
+        .await?;
+    let events = read(tx, entity_id, None, page.limit, page.offset).await?;
+    Ok((events, total))
+}
+
+/// The events of a record, and those of what follows it.
+const ABOUT: &str = "e.id IN (SELECT id FROM kernel.events WHERE entity_id = $1
+                        UNION ALL
+                        SELECT id FROM kernel.events
+                        WHERE related <> '[]' AND related @> $2 AND object_type = ANY ($3))";
+
+fn followers(tx: &TenantTx) -> Vec<&'static str> {
     let settings = tx.settings();
     let followers = settings.modules().iter().flat_map(|m| m.followers());
-    let followers: Vec<&str> = followers.map(|follower| follower.object).collect();
-    let mut events: Vec<Event> = sqlx::query_as(
+    followers.map(|follower| follower.object).collect()
+}
+
+async fn read(
+    tx: &mut TenantTx,
+    entity_id: Uuid,
+    before: Option<i64>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<Event>> {
+    let query = format!(
         "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name,
                 c.name AS connection, e.kind,
                 e.entity_id,
@@ -72,21 +109,18 @@ pub async fn history(
              LEFT JOIN kernel.members u ON e.actor = 'user:' || u.user_id
              LEFT JOIN kernel.connections c ON c.id = e.connection_id
              LEFT JOIN kernel.members o ON e.root_actor = 'user:' || o.user_id
-         WHERE e.id IN (SELECT id FROM kernel.events WHERE entity_id = $1
-                        UNION ALL
-                        -- What follows the record.
-                        SELECT id FROM kernel.events
-                        WHERE related <> '[]' AND related @> $4 AND object_type = ANY ($5))
-             AND ($2::bigint IS NULL OR e.id < $2)
-         ORDER BY e.id DESC LIMIT $3",
-    )
-    .bind(entity_id)
-    .bind(before)
-    .bind(limit)
-    .bind(super::about(entity_id))
-    .bind(followers)
-    .fetch_all(tx.conn())
-    .await?;
+         WHERE {ABOUT} AND ($4::bigint IS NULL OR e.id < $4)
+         ORDER BY e.id DESC LIMIT $5 OFFSET $6"
+    );
+    let mut events: Vec<Event> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(entity_id)
+        .bind(super::about(entity_id))
+        .bind(followers(tx))
+        .bind(before)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(tx.conn())
+        .await?;
 
     let operations: Vec<Uuid> = events.iter().map(|event| event.operation_id).collect();
     let changes = changes_of(tx, &operations).await?;

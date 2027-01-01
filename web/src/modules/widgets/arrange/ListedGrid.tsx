@@ -1,7 +1,9 @@
 import { t } from "../../../i18n/index.ts";
 import type { Property } from "../../../property-grid/index.ts";
-import { columnsOf, shownOf } from "../../own/columns.ts";
+import { named } from "../../../i18n/names.ts";
 import { useKinds } from "../../own/queries.ts";
+import { propertiesOf } from "../../records/kind.ts";
+import { useListing } from "../../records/listing.ts";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { useSchemas } from "../../schemas/queries.ts";
 import { Several } from "../Several.tsx";
@@ -17,7 +19,12 @@ export function ListedGrid({ list, found }: { list: Listing; found: Found }) {
   const schemas = useSchemas().data;
   const { key, columns } = list;
   const kind = kinds?.find(({ name }) => name === list.object);
-  const all = kind && schemas ? columnsOf(kind, schemas) : null;
+  // Its name is always there, first.
+  const all = useListing({ one: list.object }).data?.columns.slice(1);
+  /** What was archived since keeps its name there. */
+  const labelsOf = (one: string) =>
+    all?.find(({ setting }) => setting === one)?.labels ??
+    (kind && propertiesOf(kind, schemas ?? []).find((field) => field.key === one)?.labels);
   const choose = (next: string[] | undefined) => {
     const sections = edit(editor.draft.sections, key, (element) => {
       if (element.type !== "list") return;
@@ -26,7 +33,7 @@ export function ListedGrid({ list, found }: { list: Listing; found: Found }) {
     });
     editor.setDraft({ ...editor.draft, sections });
   };
-  const usual = all ? shownOf(all, undefined) : [];
+  const usual = all ?? [];
   const chosen: Property[] = columns
     ? [
         {
@@ -39,9 +46,9 @@ export function ListedGrid({ list, found }: { list: Listing; found: Found }) {
               control={control}
               list={columns}
               codeOf={(one) => one}
-              nameOf={(one) => all?.find((column) => column.key === one)?.label ?? one}
+              nameOf={(one) => named(labelsOf(one) ?? {}) || one}
               add={t.pages.addColumn}
-              offered={usual.map(({ key: value, label }) => ({ value, label }))}
+              offered={usual.map(({ setting, labels }) => ({ value: setting, label: named(labels) }))}
               onAdd={(one) => choose([...columns, one])}
               onChange={choose}
             />
@@ -81,7 +88,7 @@ export function ListedGrid({ list, found }: { list: Listing; found: Found }) {
       onChange={(name, value) => {
         if (name === "within") moveInto(editor, key, value);
         // From what is shown already: it is shorter to take some away.
-        else choose(value === "chosen" ? usual.map((column) => column.key) : undefined);
+        else choose(value === "chosen" ? usual.map(({ setting }) => setting) : undefined);
       }}
       actions={<Actions of={key} />}
       footer={others.length > 0 && <Others texts={others} />}

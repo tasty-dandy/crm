@@ -21,7 +21,7 @@ import {
 } from "../ui/controls.tsx";
 import { calendarDate, moment } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { API_ACCESS_PAGE, isCuttable, type KeyEndChoice, lastDayOf, NEW_KEY_PAGE } from "./apiAccess.ts";
+import { API_ACCESS_PAGE, CONTRACT, isCuttable, type KeyEndChoice, lastDayOf, NEW_KEY_PAGE } from "./apiAccess.ts";
 import { useAccessProfiles, useConnections, useRefresh, useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -87,6 +87,14 @@ export function Connections() {
           <strong>{texts.noConnection}</strong>
           <p className="muted">{texts.noConnectionHelp}</p>
         </div>
+      )}
+      {can(CREATE_KEY) && (
+        <p className="muted">
+          {texts.forDevelopers}{" "}
+          <a href={CONTRACT} target="_blank" rel="noreferrer">
+            {texts.documentation}
+          </a>
+        </p>
       )}
       {cutting && <Cutting connection={cutting} onClose={() => setCutting(null)} />}
     </>

@@ -6,6 +6,7 @@ use crm_kernel::culture::Names;
 use crm_kernel::records::{Relation, Way};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{ObjectTable, PartLook, PartTable, Shown, Structure, Values};
+use crm_kernel::views::Shows;
 
 use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, READ, TABLE};
 
@@ -68,6 +69,7 @@ const fn own(key: &'static str, names: Names) -> Supplied {
         read: None,
         aside: false,
         past: true,
+        shows: Shows::Part,
         fields: None,
     }
 }
@@ -82,6 +84,7 @@ pub const SUPPLIED: &[Supplied] = &[
         aside: false,
         // Only known as they are now.
         past: false,
+        shows: Shows::Part,
         fields: None,
     },
     own(
@@ -99,6 +102,7 @@ pub const SUPPLIED: &[Supplied] = &[
         ..own("contacts.accounts", crm_accounts::TABLE.names)
     },
     Supplied {
+        shows: Shows::Properties,
         fields: Some(TABLE.target),
         ..own(
             "contacts.properties",
@@ -111,9 +115,13 @@ pub const SUPPLIED: &[Supplied] = &[
             ),
         )
     },
-    own("contacts.owner", IN_CHARGE.names),
+    Supplied {
+        shows: Shows::Owner,
+        ..own("contacts.owner", IN_CHARGE.names)
+    },
     Supplied {
         aside: true,
+        shows: Shows::History,
         ..own(
             "contacts.history",
             Names::new(

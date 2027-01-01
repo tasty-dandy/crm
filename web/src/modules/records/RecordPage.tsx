@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
+import type { ListingColumn } from "../../api/types/ListingColumn.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useBlockFields, useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -22,6 +23,7 @@ import { useSchemas } from "../schemas/queries.ts";
 import { InThePast } from "../schemas/Withdrawn.tsx";
 import { ChooseAnother } from "./ChooseAnother.tsx";
 import { type AnyRecord, archiveOf, propertiesOf, type RecordKind, titleOf } from "./kind.ts";
+import { useListing } from "./listing.ts";
 import { RecordLockNote, usePause, useRecordLock } from "./lock.tsx";
 import { useArchive, useRecord } from "./queries.ts";
 import { Refusal } from "./Refusal.tsx";
@@ -35,13 +37,18 @@ export interface RecordProps<Detail> {
   schemas: ExtendedSchema[];
 }
 
+/** With what the server puts at the top of the page, in its order. */
+export interface PageProps<Detail> extends RecordProps<Detail> {
+  head: ListingColumn[];
+}
+
 /** Reads the record named by the address, then shows it. */
 export function RecordPage<Detail extends AnyRecord>({
   kind,
   children,
 }: {
   kind: RecordKind<string>;
-  children: (props: RecordProps<Detail>) => ReactNode;
+  children: (props: PageProps<Detail>) => ReactNode;
 }) {
   const id = useParams()["id"]!;
   const [params] = useSearchParams();
@@ -49,15 +56,16 @@ export function RecordPage<Detail extends AnyRecord>({
   const { path } = useTenant();
   const record = useRecord<Detail>(kind, id, at);
   const schemas = useSchemas();
-  const error = record.error ?? schemas.error;
+  const listing = useListing(kind);
+  const error = record.error ?? schemas.error ?? listing.error;
   // A wrong address, an unknown record and that of another tenant look alike.
   const unknown = error instanceof ApiError && (error.status === 404 || error.status === 400);
   return (
     <div className="stack">
       <BackLink to={path(kind.path)}>{titleOf(kind)}</BackLink>
-      {record.data && schemas.data ? (
+      {record.data && schemas.data && listing.data ? (
         <InThePast value={at !== null}>
-          {children({ record: record.data, at, schemas: schemas.data })}
+          {children({ record: record.data, at, schemas: schemas.data, head: listing.data.head })}
         </InThePast>
       ) : unknown ? (
         <div className="card centered">
@@ -70,6 +78,7 @@ export function RecordPage<Detail extends AnyRecord>({
           retry={() => {
             void record.refetch();
             void schemas.refetch();
+            void listing.refetch();
           }}
         />
       ) : (

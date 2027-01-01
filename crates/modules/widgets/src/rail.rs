@@ -1,8 +1,37 @@
 //! Where a record is among steps.
 
-use crm_kernel::culture::Labels;
+use crm_kernel::culture::{Labels, Names};
+use crm_kernel::structure::Choice;
 use serde::Serialize;
 use ts_rs::TS;
+
+/// The names of a [`StepState`].
+pub const STATES: &[Choice] = &[
+    Choice {
+        key: "done",
+        names: Names::new("Faite", "Done", "Hecha", "Erledigt", "Fatta"),
+    },
+    Choice {
+        key: "now",
+        names: Names::new(
+            "À faire",
+            "To do",
+            "Por hacer",
+            "Jetzt zu erledigen",
+            "Da fare",
+        ),
+    },
+    Choice {
+        key: "later",
+        names: Names::new(
+            "Pas encore",
+            "Not yet",
+            "Todavía no",
+            "Noch nicht",
+            "Non ancora",
+        ),
+    },
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]

@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
+import type { ListingColumn } from "../../api/types/ListingColumn.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Skyline } from "../../ui/art.tsx";
 import {
@@ -16,6 +17,7 @@ import { type RecordKind, titleOf } from "./kind.ts";
 import { RecordLockNote, useRecordLock } from "./lock.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { OFF_RULE } from "../schemas/offRule.ts";
+import { useListing } from "./listing.ts";
 import { useRecords } from "./queries.ts";
 import { SearchBox } from "./SearchBox.tsx";
 import { t } from "../../i18n/index.ts";
@@ -35,20 +37,32 @@ export interface Within {
   arranged?: boolean;
 }
 
+/** How a line of these records is drawn, by the key of the column. */
+export type Cells<Item> = Partial<Record<string, (item: Item) => ReactNode>>;
+
+/** To draw a filter. */
+export interface FilterTools {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}
+
 interface Props<Item> {
   kind: RecordKind<string>;
-  /** Filters besides the search: name in the address, name for the server. */
-  filters: Record<string, string>;
-  /** Their inputs. */
-  controls?: (tools: {
-    value: (name: string) => string;
-    set: (name: string, value: string) => void;
-  }) => ReactNode;
-  columns: string[];
-  /** The cells of a line, the first one being its heading, with what it opens. */
-  row: (item: Item) => ReactNode;
-  /** The ways to sort them: a column, after a « - » for the last ones first. The first is the usual one. */
-  sorts?: { value: string; label: string }[];
+  /**
+   * How each filter that the server has is drawn, by its key, with its name in the
+   * address. One that is not here is for programs only.
+   */
+  filters: Record<string, { name: string; control: (tools: FilterTools) => ReactNode }>;
+  /** Keys of the columns that the page chose. All of them otherwise. */
+  chosen?: string[] | undefined;
+  /**
+   * A cell of a column that the server has. The first one is a heading, with what it opens.
+   * None for a column that this page does not know: the server may be more recent.
+   */
+  cell: (column: ListingColumn, item: Item) => ReactNode;
+  /** Columns that only this screen has, and where. */
+  arrange?: (columns: ListingColumn[]) => ListingColumn[];
   /** There can be more columns than the page has room for. */
   wide?: boolean;
   within?: Within;
@@ -71,17 +85,28 @@ interface Props<Item> {
 export function RecordList<Item extends { id: string }>({
   kind,
   filters,
-  controls,
-  columns,
-  row,
-  sorts = [],
+  chosen,
+  cell,
+  arrange = (columns) => columns,
   wide = false,
   within,
   texts,
 }: Props<Item>) {
   const { tenant, path } = useTenant();
   const [params, setParams] = useSearchParams();
-  const names = { recherche: "search", [OFF_RULE]: "off_rule", guard: "guard", ...filters };
+  const listing = useListing(kind, chosen);
+  const offered = (listing.data?.filters ?? []).flatMap(({ key, labels }) => {
+    const filter = filters[key];
+    return filter ? { key, label: named(labels), ...filter } : [];
+  });
+  const sorts = listing.data?.sorts ?? [];
+  const columns = arrange(listing.data?.columns ?? []);
+  const names = {
+    recherche: "search",
+    [OFF_RULE]: "off_rule",
+    guard: "guard",
+    ...Object.fromEntries(Object.entries(filters).map(([key, { name }]) => [name, key])),
+  };
   // Several lists can be on a page: each one has its own names in the address.
   const prefix = within ? `${within.key}.` : "";
   const archived = params.has(`${prefix}archives`);
@@ -96,10 +121,10 @@ export function RecordList<Item extends { id: string }>({
   for (const [name, server] of asked) query.set(server, value(name));
   if (archived) query.set("archived", "true");
   const [usual] = sorts;
-  const sort = sorts.find((one) => one.value === value(SORT)) ?? usual;
+  const sort = sorts.find((one) => one.key === value(SORT)) ?? usual;
   if (sort && sort !== usual) {
-    query.set("sort", sort.value.replace(/^-/, ""));
-    if (sort.value.startsWith("-")) query.set("descending", "true");
+    query.set("sort", sort.key.replace(/^-/, ""));
+    if (sort.key.startsWith("-")) query.set("descending", "true");
   }
   const records = useRecords<{ items: Item[]; total: number }>(kind, query.toString());
   const locked = useRecordLock(kind);
@@ -196,16 +221,20 @@ export function RecordList<Item extends { id: string }>({
           value={value("recherche")}
           onChange={(value) => set("recherche", value, true)}
         />
-        {controls?.({ value, set })}
-        {sort && (
+        {offered.map(({ key, name, label, control }) => (
+          <Fragment key={key}>
+            {control({ label, value: value(name), onChange: (next) => set(name, next) })}
+          </Fragment>
+        ))}
+        {sorts.length > 1 && (
           <select
             aria-label={t.records.sort}
-            value={sort.value}
-            onChange={({ target }) => set(SORT, target.value === usual!.value ? "" : target.value)}
+            value={sort!.key}
+            onChange={({ target }) => set(SORT, target.value === usual!.key ? "" : target.value)}
           >
-            {sorts.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
+            {sorts.map(({ key, labels }) => (
+              <option key={key} value={key}>
+                {named(labels)}
               </option>
             ))}
           </select>
@@ -217,9 +246,15 @@ export function RecordList<Item extends { id: string }>({
           <GuardFilter guard={value("guard")} onClear={() => set("guard", "")} />
         )}
       </search>
-      {!records.data ? (
-        records.error ? (
-          <LoadFailure error={records.error} retry={() => void records.refetch()} />
+      {!records.data || !listing.data ? (
+        records.error || listing.error ? (
+          <LoadFailure
+            error={records.error ?? listing.error}
+            retry={() => {
+              void records.refetch();
+              void listing.refetch();
+            }}
+          />
         ) : (
           <Loading />
         )
@@ -241,8 +276,8 @@ export function RecordList<Item extends { id: string }>({
             <thead>
               <tr>
                 {columns.map((column) => (
-                  <th key={column} scope="col">
-                    {column}
+                  <th key={column.key} scope="col">
+                    {named(column.labels)}
                   </th>
                 ))}
               </tr>
@@ -250,7 +285,9 @@ export function RecordList<Item extends { id: string }>({
             <tbody>
               {records.data.items.map((item) => (
                 <tr key={item.id} className="opens">
-                  {row(item)}
+                  {columns.map((column) => (
+                    <Fragment key={column.key}>{cell(column, item) ?? <td>–</td>}</Fragment>
+                  ))}
                 </tr>
               ))}
             </tbody>

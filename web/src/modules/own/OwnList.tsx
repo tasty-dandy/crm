@@ -1,18 +1,32 @@
 import type { ExtendedOwnRecord } from "../../api/types/ExtendedOwnRecord.ts";
+import type { ListingColumn } from "../../api/types/ListingColumn.ts";
 import { useTenant } from "../../core/tenant.ts";
-import { t } from "../../i18n/index.ts";
+import { culture, languageOf, t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 import { LoadFailure, Loading, Opener } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { propertiesOf } from "../records/kind.ts";
 import { Owner, OwnerFilter } from "../records/owner.tsx";
-import { RecordList, type Within } from "../records/RecordList.tsx";
+import { type Cells, RecordList, type Within } from "../records/RecordList.tsx";
 import { FieldText } from "../schemas/FieldText.tsx";
 import { useSchemas } from "../schemas/queries.ts";
-import { columnsOf, CREATED, type ListColumn, OWNER, shownOf } from "./columns.ts";
 import { Origin } from "./Delivered.tsx";
 import type { OwnKind } from "./kind.ts";
 
 const ORIGIN = "origin";
+
+/** What goes to production, and what does not: only where the versions are prepared. */
+function withOrigin(columns: ListingColumn[]): ListingColumn[] {
+  const origin = {
+    key: ORIGIN,
+    labels: { [languageOf(culture)]: t.reference.origin },
+    property: null,
+    setting: ORIGIN,
+  };
+  const after = columns.findLastIndex(({ property }) => property !== null);
+  return columns.toSpliced(Math.max(after, 0) + 1, 0, origin);
+}
 
 /** `chosen`: keys of its columns. With all of them otherwise. */
 export function OwnList({
@@ -26,7 +40,6 @@ export function OwnList({
 }) {
   const { production, path } = useTenant();
   const schemas = useSchemas();
-  const { labels } = kind;
   if (!schemas.data) {
     return schemas.error ? (
       <LoadFailure error={schemas.error} retry={() => void schemas.refetch()} />
@@ -34,18 +47,37 @@ export function OwnList({
       <Loading />
     );
   }
-  const shown = shownOf(columnsOf(kind, schemas.data), chosen);
-  const origin = { key: ORIGIN, label: t.reference.origin };
-  const properties = shown.filter(({ field }) => field).length;
-  // What goes to production, and what does not. What was chosen is as it will be there.
-  const columns = production && !chosen ? shown.toSpliced(properties, 0, origin) : shown;
+  const fields = new Map(propertiesOf(kind, schemas.data).map((field) => [field.key, field]));
   const texts = t.own;
-  const cell = ({ key, label, field }: ListColumn, record: ExtendedOwnRecord) => {
-    if (field) {
-      const value = record.extended[key];
+  const time = (label: string, value: string) => (
+    <td className="muted" data-label={label}>
+      {moment(value)}
+    </td>
+  );
+  const cells: Cells<ExtendedOwnRecord> = {
+    name: (record) => (
+      <th scope="row">
+        <span className="identity">
+          <LetterTile name={record.name} color={colorOf(record.name)} />
+          <Opener to={path(`${kind.path}/${record.id}`)}>{record.name}</Opener>
+        </span>
+      </th>
+    ),
+    assigned_user_id: (record) => (
+      <td>
+        <Owner id={record.assigned_user_id} />
+      </td>
+    ),
+  };
+  const cell = ({ key, labels, property }: ListingColumn, record: ExtendedOwnRecord) => {
+    const label = named(labels);
+    if (property !== null) {
+      const field = fields.get(property);
+      const value = record.extended[property];
       return (
-        <td key={key} data-label={label}>
-          {value !== undefined &&
+        <td data-label={label}>
+          {field &&
+            value !== undefined &&
             value !== null &&
             // Too big for a line: it is drawn on the record.
             (field.format === "mermaid" ? (
@@ -56,59 +88,36 @@ export function OwnList({
         </td>
       );
     }
-    if (key === ORIGIN) {
-      return (
-        <td key={key} data-label={label}>
-          <Origin record={record} />
-        </td>
-      );
+    switch (key) {
+      case ORIGIN:
+        return (
+          <td data-label={label}>
+            <Origin record={record} />
+          </td>
+        );
+      case "created_at":
+        return time(label, record.created_at);
+      case "updated_at":
+        return time(label, record.updated_at);
+      default:
+        return cells[key]?.(record);
     }
-    if (key === OWNER) {
-      return (
-        <td key={key}>
-          <Owner id={record.assigned_user_id} />
-        </td>
-      );
-    }
-    return (
-      <td key={key} className="muted" data-label={label}>
-        {moment(key === CREATED ? record.created_at : record.updated_at)}
-      </td>
-    );
   };
   return (
     <RecordList<ExtendedOwnRecord>
       kind={kind}
       wide
       {...(within && { within })}
-      filters={{ responsable: "assigned_user_id" }}
-      controls={({ value, set }) => (
-        <OwnerFilter
-          kind={kind}
-          label={labels.assigned_user_id}
-          value={value("responsable")}
-          onChange={(id) => set("responsable", id)}
-        />
-      )}
-      sorts={[
-        { value: "name", label: texts.sorts.name },
-        { value: "-name", label: texts.sorts.nameBackwards },
-        { value: "-created_at", label: texts.sorts.lastCreated },
-        { value: "created_at", label: texts.sorts.firstCreated },
-        { value: "-updated_at", label: texts.sorts.lastUpdated },
-      ]}
-      columns={[labels.name, ...columns.map(({ label }) => label)]}
-      row={(record) => (
-        <>
-          <th scope="row">
-            <span className="identity">
-              <LetterTile name={record.name} color={colorOf(record.name)} />
-              <Opener to={path(`${kind.path}/${record.id}`)}>{record.name}</Opener>
-            </span>
-          </th>
-          {columns.map((column) => cell(column, record))}
-        </>
-      )}
+      filters={{
+        assigned_user_id: {
+          name: "responsable",
+          control: (tools) => <OwnerFilter kind={kind} {...tools} />,
+        },
+      }}
+      chosen={chosen}
+      // What was chosen is as it will be in production.
+      {...(production && !chosen && { arrange: withOrigin })}
+      cell={cell}
       texts={{ ...texts.list, archived: texts.archivedOf(kind.made!.title) }}
     />
   );

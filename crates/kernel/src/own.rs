@@ -7,8 +7,9 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crate::events::{Column, ObjectType, Part};
 use crate::records::RecordType;
-use crate::screens::{Screen, ScreenType, Supplied};
+use crate::screens::{LINKED, Screen, ScreenType, Supplied};
 use crate::structure::{ObjectTable, PartLook, PartTable};
+use crate::views::Shows;
 use crate::{Assignment, Permission, Result, TenantTx};
 
 /// Starts the name of the database schema of each module of a tenant, and no
@@ -88,9 +89,6 @@ pub struct OwnPart {
     pub part: Part,
     pub table: PartTable,
 }
-
-/// Start of the keys of the widgets that show these tables.
-const SUPPLIED: &str = "linked.";
 
 /// What tells a type of record, then the tables that a tenant linked to it, by
 /// where they are: all of them stay until the program stops.
@@ -190,7 +188,7 @@ pub(crate) fn screen_with(
     for part in parts.iter().copied().filter(|part| part.to == to) {
         let key = (place(part), vec![place(screen.screen)]);
         screen.supplied.push(once(&WIDGETS, key, || Supplied {
-            key: Box::leak(format!("{SUPPLIED}{}", part.part.table).into_boxed_str()),
+            key: Box::leak(format!("{LINKED}{}", part.part.table).into_boxed_str()),
             names: match part.table.look {
                 PartLook::Table(names) | PartLook::Relation { names, .. } => names,
             },
@@ -198,6 +196,7 @@ pub(crate) fn screen_with(
             read: None,
             aside: false,
             past: true,
+            shows: Shows::Part,
             fields: Some(part.part.table),
         }));
     }

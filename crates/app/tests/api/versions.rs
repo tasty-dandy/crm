@@ -321,8 +321,11 @@ async fn a_new_version_is_prepared_with_what_the_former_one_has(pool: PgPool) {
     // The changes do not end with something to review.
     let answer = recette.send("POST", CLOSE, json!({ "name": "v2" })).await;
     assert_eq!(why(&answer), refusal(409, "-", "transactions_to_review"));
-    let told = &answer.1["error"]["transactions"];
-    assert_eq!(names(told), [format!("{CREATED} · Boutique en ligne v2")]);
+    let told = answer.1["error"]["transactions"].as_array().unwrap();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["id"], first["id"]);
+    let label = format!("{CREATED} · Boutique en ligne v2");
+    assert_eq!(told[0]["labels"]["fr"], label);
 
     // Corrected in the second version, and not in the first one.
     let before = this.of("v1", CREATED).await;

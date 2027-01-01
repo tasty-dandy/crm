@@ -153,15 +153,19 @@ test("a person gives a key to an application, and cuts it off", async ({ page, c
   await expect(page.getByText(key)).toHaveCount(0);
 
   const headers = { Authorization: `Bearer ${key}` };
-  const data = { name: "Aciéries Durand", status: "prospect" };
-  const made = await request.post("/api/accounts", { headers, data });
-  expect(made.status()).toBe(201);
-  const { id } = (await made.json()) as { id: string };
-  await page.goto(`/${company.slug}/comptes/${id}`);
-  await expect(page.getByText("Paul Renaud, via Site web").first()).toBeVisible();
+  await claire.api("POST", "/accounts", { name: "Aciéries Durand", status: "prospect" });
+  const read = await request.get("/api/v1/views/accounts/records", { headers });
+  expect(read.status()).toBe(200);
+  expect(await read.text()).toContain("Aciéries Durand");
+  // What the screens call is not for it.
+  expect((await request.get("/api/accounts", { headers })).status()).toBe(403);
+  await expect(page.getByRole("link", { name: "Documentation de l'API" })).toHaveAttribute(
+    "href",
+    "/api/v1/openapi.json",
+  );
 
   // The profile that it uses is the only one.
-  await page.getByRole("link", { name: "Accès API" }).click();
+  await page.reload();
   await expect(line("Site web")).not.toContainText("jamais");
   await page.getByRole("link", { name: "Saisie" }).click();
   await expect(page.getByText("Une connexion utilise ce profil : Site web.")).toBeVisible();
@@ -187,7 +191,7 @@ test("a person gives a key to an application, and cuts it off", async ({ page, c
   await expect(page.getByText("Vos clés sont suspendues")).toBeVisible();
   await expect(line("Site web")).toContainText("Suspendue");
   await expect(page.getByRole("link", { name: "Nouvelle clé d'API" })).toHaveCount(0);
-  expect((await request.get("/api/accounts", { headers })).status()).toBe(401);
+  expect((await request.get("/api/v1/views", { headers })).status()).toBe(401);
   await page.getByRole("button", { name: "Couper « Site web »" }).click();
   await expect(dialog).toContainText("ne se rétablit pas");
   await dialog.getByRole("button", { name: "Couper la connexion" }).click();
@@ -261,14 +265,14 @@ test("whoever has the right sees the connections of everyone, and cuts one off",
   await expect(desk.getByText("Clé d'API de Paul Renaud, créée le")).toBeVisible();
   await expect(desk.getByText("Comptes : voir.")).toBeVisible();
   const headers = { Authorization: `Bearer ${site}` };
-  expect((await request.get("/api/accounts", { headers })).status()).toBe(200);
+  expect((await request.get("/api/v1/views", { headers })).status()).toBe(200);
   await desk.getByRole("button", { name: "Couper…" }).click();
   await expect(desk.getByRole("dialog")).toContainText("Cette connexion appartient à Paul Renaud.");
   await desk.getByRole("button", { name: "Couper la connexion" }).click();
   await expect(desk.getByText("par Inès Faure")).toBeVisible();
   await expect(desk.getByText("Plus rien : elle ne marche plus.")).toBeVisible();
   await expect(desk.getByRole("button", { name: "Couper…" })).toHaveCount(0);
-  expect((await request.get("/api/accounts", { headers })).status()).toBe(401);
+  expect((await request.get("/api/v1/views", { headers })).status()).toBe(401);
   await desk.context().close();
 
   // Someone who leaves: theirs stay readable.
@@ -331,8 +335,8 @@ test("a program that calls too much is refused for a minute", async ({ page, com
   await expect(page.getByText("Seuil enregistré.")).toBeVisible();
 
   const headers = { Authorization: `Bearer ${made.key}` };
-  expect((await request.get("/api/accounts", { headers })).status()).toBe(200);
-  const refused = await request.get("/api/accounts", { headers });
+  expect((await request.get("/api/v1/views", { headers })).status()).toBe(200);
+  const refused = await request.get("/api/v1/views", { headers });
   expect(refused.status()).toBe(429);
   expect(Number(refused.headers()["retry-after"])).toBeGreaterThan(0);
   const line = page.getByRole("row").filter({ hasText: "Site web" });
