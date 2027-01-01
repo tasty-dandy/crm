@@ -116,7 +116,7 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 121;
+export const WAITING_COUNT = 118;
 export const WAITING: Calls = {
   "core/Batch.tsx": ["POST BATCH"],
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
@@ -202,11 +202,6 @@ export const WAITING: Calls = {
     "POST list",
     "PUT `${list}/order`",
     "POST `${list}/${known.id}/restore`",
-  ],
-  "modules/schemas/objects/ModuleGrid.tsx": [
-    "PUT `/schemas/modules/${module.key}`",
-    "PUT `/schemas/modules/${module.key}`",
-    'POST "/schemas/modules"',
   ],
   "modules/schemas/objects/NewListGrid.tsx": ['POST "/schemas/lists"'],
   "modules/schemas/objects/NormGrid.tsx": ["PUT url", "DELETE url", 'POST "/schemas/norms"'],

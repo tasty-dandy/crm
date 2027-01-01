@@ -156,6 +156,11 @@ impl Error {
         }
     }
 
+    /// The same, to tell before anyone tries what would be refused.
+    pub(crate) fn told(&self) -> Map<String, Value> {
+        self.reason().cloned().unwrap_or_default()
+    }
+
     /// Why it is refused, with what explains it, to tell it again elsewhere. `None` for
     /// a failure, that says nothing to people.
     pub fn reason(&self) -> Option<&Map<String, Value>> {

@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
+import type { ModuleForm } from "../../../api/types/ModuleForm.ts";
 import type { ModuleActions } from "../../../api/types/ModuleActions.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
@@ -27,6 +28,18 @@ export function useModuleActions(module: string) {
     // Another answer once the settings are locked or not any more.
     queryKey: [tenant.id, "schemas", "actions", module, tenant.settings_locked],
     queryFn: () => api<ModuleActions>("GET", `/schemas/modules/${module}/actions`),
+  });
+}
+
+/** What is asked to change a module, or to make one (`null`), as the server tells it. */
+export function useModuleForm(module: string | null) {
+  const { tenant, api } = useTenant();
+  const { culture, cultures, settings_locked } = tenant;
+  const path = module === null ? "new-module" : `modules/${module}`;
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "form", path, culture, cultures, settings_locked],
+    queryFn: () => api<ModuleForm>("GET", `/schemas/${path}/form`),
+    placeholderData: keepPreviousData,
   });
 }
 
