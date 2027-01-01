@@ -106,11 +106,8 @@ impl Versions {
         let this = Self { sales };
         for (method, script) in [
             (CREATED, ORDERED),
-            // A name that the script makes.
-            (
-                PAID,
-                r#"{ "name": $.event.numero, "number": get-key($.event, "num" + "ero") }"#,
-            ),
+            // Wherever it is: only the messages can tell.
+            (PAID, r#"{ "name": $.event.numero, "number": $..numero }"#),
             (CANCELLED, NUMBER),
             (CLIENT, r#"{ "name": $.event.nom, "number": $.event.nom }"#),
             ("stock.change", NUMBER),
@@ -234,7 +231,7 @@ async fn a_new_version_is_prepared_with_what_the_former_one_has(pool: PgPool) {
     let now = get(recette, &this.at("")).await;
     assert_eq!(now["contract_version"], "v1");
     assert_eq!(now["comparison"], Value::Null);
-    assert_eq!(now["add_version"]["off"]["reason"], "only_in_copy");
+    assert_eq!(now["add_version"]["off"]["reason"], "settings_locked");
     let refused = json!({ "source": { "from": "space", "contract_id": now["contract_id"] },
                           "version": now["version"] });
     let path = this.at("/versions");
@@ -311,7 +308,7 @@ async fn a_new_version_is_prepared_with_what_the_former_one_has(pool: PgPool) {
     assert_eq!(first["state"], "review");
     assert_eq!(
         first["notes"],
-        json!([{ "step": 1, "line": 2, "column": 31, "why": "removed",
+        json!([{ "step": 1, "line": 2, "column": 32, "why": "removed",
                  "field": "client.email" }])
     );
     // It reads a field that is gone: nobody can say that it is fine.

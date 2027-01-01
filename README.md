@@ -893,7 +893,7 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 - **Le contenu est à part** (`kernel.incoming`) : il peut être effacé sans toucher à l'évènement. Il n'est montré qu'aux administrateurs.
 - **Rien de ce qui réagit au CRM** (workflows, automatismes, règles de date) n'est averti d'un message reçu : la base ne le donne à aucun `Listener`. Ce qui le range dans des tables est une transaction.
 
-**Deux versions d'un contrat** (`versions.rs`, `compare.rs` et `changing.rs`)
+**Deux versions d'un contrat** (`versions.rs`, `changing.rs`, et `contract/compare.rs` dans `crates/openapi`)
 
 Quand l'autre logiciel change de contrat, le service accepte l'ancien et le nouveau, à la même adresse et avec le même secret. Personne n'a à basculer au bon moment.
 
