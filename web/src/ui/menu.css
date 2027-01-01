@@ -53,7 +53,7 @@
 .context-menu .danger {
   color: #b3261e;
 }
-.context-menu button[role="menuitemcheckbox"] {
+.context-menu button:is([role="menuitemcheckbox"], :has(> .icon)) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -70,6 +70,10 @@
   height: 18px;
   border: 1px solid var(--muted);
   border-radius: 4px;
+}
+.context-menu button > .icon {
+  flex: none;
+  color: var(--blue);
 }
 .context-menu hr {
   margin: 6px 4px;

@@ -158,7 +158,7 @@ test.describe("a module saves what another program sends", () => {
     const first = page.getByRole("region", { name: "Étape 1 · Commande" });
     await expect(first.getByLabel("Action")).toHaveValue("upsert");
     await button(page, "Créer la transaction").click();
-    await expect(first.getByText("À remplir.")).toBeVisible();
+    await expect(first.getByText("À remplir.", { exact: true })).toBeVisible();
     await first.getByLabel("Clé").selectOption({ label: "Numéro" });
 
     // What can be read and what can be filled in are proposed.

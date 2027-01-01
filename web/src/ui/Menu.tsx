@@ -8,12 +8,14 @@ import {
   useState,
 } from "react";
 import { t } from "../i18n/index.ts";
-import { Icon } from "./Icon.tsx";
+import { Icon, type IconName } from "./Icon.tsx";
 import "./menu.css";
 
 export interface MenuItem {
   key: string;
   label: string;
+  /** Before its name: what it is, at a glance. */
+  icon?: IconName;
   /** In small, after its name. */
   detail?: string;
   /** What it is among: told once above those that follow each other. */
@@ -119,7 +121,7 @@ export function Menu({ title, items, note, x, y, onClose }: Props) {
       <p id={name} role="presentation" className="context-menu-title">
         {title}
       </p>
-      {items.map(({ key, label, detail, group, apart, danger, checked, disabled, onSelect }, index) => (
+      {items.map(({ key, label, icon, detail, group, apart, danger, checked, disabled, onSelect }, index) => (
         <Fragment key={key}>
           {apart && index > 0 && <hr />}
           {group && group !== items[index - 1]?.group && (
@@ -143,8 +145,11 @@ export function Menu({ title, items, note, x, y, onClose }: Props) {
             {checked !== undefined && (
               <span className="context-menu-check">{checked && <Icon name="check" size={16} />}</span>
             )}
-            {label}
-            {detail && <small>{` ${detail}`}</small>}
+            {icon && <Icon name={icon} size={20} />}
+            <span>
+              {label}
+              {detail && <small>{` ${detail}`}</small>}
+            </span>
           </button>
         </Fragment>
       ))}
