@@ -9,6 +9,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | Dossier | Rôle |
 |---|---|
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
+| `crates/scripts` | L'exécution des scripts JSLT écrits par une entreprise, chacun dans un processus à part. Pas un module. Moteur : `urban-json` |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
 | `crates/modules/presets` | Les presets : des valeurs de départ pour ce qu'on crée, données par le profil |
@@ -761,6 +762,26 @@ Un évènement d'une société peut partir à une date de ses fiches : « 30 jou
 - **Une date déjà passée** ne déclenche rien. Avec `when_past: "send"`, l'évènement part tout de suite, mais seulement pour une date que quelqu'un vient de saisir : ni une nouvelle règle, ni une copie, ni une fiche restaurée n'envoie rien pour les dates du passé.
 - **Le fuseau** est celui de l'entreprise, ou celui d'un compte : la fiche elle-même, ou celui où mène un de ses liens. Il vient du pays et du code postal de son adresse principale, pour la France et ses territoires seulement (`crm_kernel::timezone`). Sinon, celui de l'entreprise. L'heure est celle des horloges : une heure qui n'existe pas devient la première qui existe, une heure qui revient deux fois est la première.
 - **Pendant un lot ou une mise à jour des réglages**, ces départs attendent. Une copie ne reçoit pas ceux de sa production : elle calcule ceux de ses propres fiches.
+
+### Scripts JSLT
+
+`crm_scripts::Runner` vérifie un script écrit par une entreprise (`check`) et l'exécute sur un JSON (`run`). Aucun écran ne s'en sert encore : ce sera le cas des transactions, qui rangent un message reçu dans des tables.
+
+- **Un processus par script.** Le moteur ne borne pas le temps de calcul. Le CRM se relance donc lui-même avec la commande `run-script`, et ce processus se tue vraiment. Il n'y a rien à installer.
+- **Sans rien d'autre.** Ce processus a un environnement vide, donc aucun secret. Il ne peut ouvrir ni fichier, ni connexion. Seul le cœur du moteur est là, sans greffon.
+- **Il ne survit pas au CRM** : son entrée se ferme quand le CRM s'arrête, même tué, et il s'arrête aussitôt.
+- **Une erreur dit d'où elle vient** (`Failure::origin`) : du script, avec la ligne et la colonne quand on les connaît, ou de la donnée. Le moteur ne le dit pas : ce qui a échoué est essayé avec d'autres valeurs, et vient du script si tout échoue. L'explication du moteur (`detail`) est en français.
+
+| Limite | Valeur | Pourquoi |
+|---|---|---|
+| Temps de processeur | 2 secondes | Le plus gros JSON accepté demande 0,25 seconde |
+| Durée totale | 10 secondes | Seulement si la machine est très occupée |
+| Mémoire | 256 Mio | Le plus gros JSON accepté en demande 82 |
+| Script | 64 Kio | |
+| Données, et résultat | 1 Mio chacun | |
+| En même temps | 6, dont 2 par entreprise | Il faut trois entreprises en même temps pour prendre toutes les places, et chacune est rendue après 2 secondes de calcul |
+
+Mesuré le 1er janvier 2027, sur 4 cœurs, avec un programme optimisé : cent scripts courts à la suite prennent 0,36 seconde, soit 3 millisecondes chacun (10 au plus). Avec le programme de développement : 0,95 seconde. Une commande de 1 000 lignes prend 10 millisecondes, une de 12 000 lignes 120. `cargo test -p crm-app --test api a_hundred_short_scripts -- --nocapture` refait la première mesure.
 
 ### Suivi des changements
 

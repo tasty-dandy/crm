@@ -1,0 +1,169 @@
+//! Starts a process for each script, and stops it in time.
+
+use std::collections::HashMap;
+use std::os::unix::process::ExitStatusExt as _;
+use std::path::PathBuf;
+use std::process::{ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::process::Command;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::time::timeout;
+use uuid::Uuid;
+
+use crate::apart::{DONE, FAILED, request};
+use crate::{AT_ONCE, AT_ONCE_BY_TENANT, Big, COMMAND, Failure, MAX_JSON, MAX_SCRIPT, MAX_SECONDS};
+
+/// How long a process lives at most, whatever it does. Its limit of processor
+/// comes first, unless the machine is very busy.
+const LIFE: Duration = Duration::from_secs(5 * MAX_SECONDS);
+/// How long a script waits for its turn.
+const WAIT: Duration = Duration::from_secs(30);
+
+/// Linux leads there to the program that runs, even once its file was replaced.
+const THIS_PROGRAM: &str = "/proc/self/exe";
+
+const SIGABRT: i32 = 6;
+const SIGKILL: i32 = 9;
+const SIGXCPU: i32 = 24;
+
+/// One for the whole program: it counts what runs.
+#[derive(Debug)]
+pub struct Runner {
+    program: PathBuf,
+    all: Arc<Semaphore>,
+    /// Those who have something running, or waiting.
+    tenants: Mutex<HashMap<Uuid, Arc<Semaphore>>>,
+}
+
+impl Default for Runner {
+    fn default() -> Self {
+        Self::new(THIS_PROGRAM)
+    }
+}
+
+impl Runner {
+    /// `program` answers to [`COMMAND`] by calling [`run_apart`](crate::run_apart).
+    pub fn new(program: impl Into<PathBuf>) -> Self {
+        Self {
+            program: program.into(),
+            all: Arc::new(Semaphore::new(AT_ONCE)),
+            tenants: Mutex::default(),
+        }
+    }
+
+    /// Refuses a script that is badly written, without running it.
+    pub async fn check(&self, tenant: Uuid, script: &str) -> Result<(), Failure> {
+        self.ask(tenant, script, None).await.map(drop)
+    }
+
+    /// Runs a script on data, both as texts: numbers stay exact, whatever their
+    /// size. Gives JSON back.
+    pub async fn run(&self, tenant: Uuid, script: &str, data: &str) -> Result<String, Failure> {
+        self.ask(tenant, script, Some(data)).await
+    }
+
+    async fn ask(&self, tenant: Uuid, script: &str, data: Option<&str>) -> Result<String, Failure> {
+        if script.len() > MAX_SCRIPT {
+            return Err(Failure::TooBig(Big::Script));
+        }
+        if data.is_some_and(|data| data.len() > MAX_JSON) {
+            return Err(Failure::TooBig(Big::Data));
+        }
+        let _turn = timeout(WAIT, self.turn(tenant))
+            .await
+            .map_err(|_| Failure::Busy)?;
+        self.start(&request(script, data)).await
+    }
+
+    /// Its own turn comes first: the scripts of a tenant that wait take the place
+    /// of nobody else.
+    async fn turn(&self, tenant: Uuid) -> Option<[OwnedSemaphorePermit; 2]> {
+        let own = {
+            let mut tenants = (self.tenants.lock()).unwrap_or_else(PoisonError::into_inner);
+            tenants.retain(|_, turns| Arc::strong_count(turns) > 1);
+            let turns = tenants
+                .entry(tenant)
+                .or_insert_with(|| Arc::new(Semaphore::new(AT_ONCE_BY_TENANT)));
+            turns.clone()
+        };
+        let own = own.acquire_owned().await.ok()?;
+        let all = self.all.clone().acquire_owned().await.ok()?;
+        Some([own, all])
+    }
+
+    async fn start(&self, request: &[u8]) -> Result<String, Failure> {
+        let mut process = Command::new(&self.program)
+            .arg(COMMAND)
+            .env_clear()
+            .current_dir("/")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // Also when whoever waits for the result gives up.
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|error| {
+                tracing::error!(%error, "a script could not be started");
+                Failure::Stopped
+            })?;
+        let (Some(mut input), Some(output), Some(errors)) = (
+            process.stdin.take(),
+            process.stdout.take(),
+            process.stderr.take(),
+        ) else {
+            return Err(Failure::Stopped);
+        };
+        let exchange = async {
+            // It may stop before it has read everything: its status tells why.
+            let _ = input.write_all(request).await;
+            let (output, errors) = tokio::join!(read(output, MAX_JSON + 1), read(errors, 4096));
+            let status = process.wait().await;
+            // Closed before, the process would believe that the CRM has stopped.
+            drop(input);
+            (output, errors, status)
+        };
+        let Ok((output, errors, status)) = timeout(LIFE, exchange).await else {
+            let _ = process.kill().await;
+            return Err(Failure::TooLong);
+        };
+        let status = status.map_err(|error| {
+            tracing::error!(%error, "a script was lost");
+            Failure::Stopped
+        })?;
+        match output.split_first() {
+            Some((&DONE, result)) if status.success() => {
+                String::from_utf8(result.to_vec()).map_err(|_| Failure::Stopped)
+            }
+            Some((&FAILED, failure)) if status.success() => {
+                Err(serde_json::from_slice(failure).unwrap_or(Failure::Stopped))
+            }
+            _ => Err(stopped(status, &errors)),
+        }
+    }
+}
+
+/// At most this many bytes: the process writes no more by itself.
+async fn read(from: impl AsyncRead + Unpin, max: usize) -> Vec<u8> {
+    let mut content = Vec::new();
+    let _ = from.take(max as u64).read_to_end(&mut content).await;
+    content
+}
+
+/// Why a process ended without answering.
+fn stopped(status: ExitStatus, errors: &[u8]) -> Failure {
+    let errors = String::from_utf8_lossy(errors);
+    match status.signal() {
+        Some(SIGXCPU) => Failure::TooLong,
+        // Past its limit of memory, Rust ends the process with these words. The
+        // system itself kills one when the machine lacks memory.
+        Some(SIGABRT) if errors.contains("memory allocation of") => Failure::TooMuchMemory,
+        Some(SIGKILL) => Failure::TooMuchMemory,
+        _ => {
+            tracing::error!(%status, %errors, "a script stopped for no known reason");
+            Failure::Stopped
+        }
+    }
+}

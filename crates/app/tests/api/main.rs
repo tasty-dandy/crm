@@ -48,6 +48,7 @@ mod primary_address;
 mod reference;
 mod removal;
 mod schemas;
+mod scripts;
 mod servers;
 mod service_base;
 mod services;
