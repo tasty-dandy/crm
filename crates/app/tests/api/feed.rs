@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::api_keys::profile;
+use crate::api_keys::{key_for_now, profile};
 use crate::backups::{join_as, put};
 use crate::batches::open;
 use crate::common::{Client, app, db, inside};
@@ -23,16 +23,7 @@ const READ: &str = "feed.read";
 /// A key that reads the data for reports, with what else it may see.
 pub async fn reader(client: &Client, name: &str, permissions: &[&str]) -> (Client, Value) {
     let all = profile(client, name, &[permissions, &[READ]].concat()).await;
-    let day = chrono::Utc::now().date_naive() + chrono::Duration::days(300);
-    let asked = json!({ "name": name, "access_profile_id": all["id"],
-                        "end": { "last_day": day } });
-    let made = client.ok("POST", "/connections", asked).await;
-    let program = Client {
-        app: client.app.clone(),
-        token: made["key"].as_str().unwrap().to_owned(),
-        tenant: None,
-    };
-    (program, made["connection"].clone())
+    key_for_now(client, name, &all).await
 }
 
 /// Exposes these only: what is proposed, and these columns besides.
