@@ -3,6 +3,7 @@ import type { Delivery } from "./Delivery";
 import type { MissingKey } from "./MissingKey";
 import type { NewCode } from "./NewCode";
 import type { PlannedChange } from "./PlannedChange";
+import type { ReadView } from "./ReadView";
 import type { SettingsVersion } from "./SettingsVersion";
 import type { WidgetDelivery } from "./WidgetDelivery";
 
@@ -29,4 +30,8 @@ deliveries: Array<Delivery>,
 /**
  * The widgets that come with it, by module.
  */
-widgets: Array<WidgetDelivery>, };
+widgets: Array<WidgetDelivery>, 
+/**
+ * The views that it takes something from, and that programs of the production read.
+ */
+views: Array<ReadView>, };

@@ -62,7 +62,7 @@ pub async fn views(tx: &mut TenantTx, ctx: &Context, words: &Words) -> Result<Ve
         });
     }
     for page in reading::menu(tx, ctx).await? {
-        let name = |list: &str| format!("{}.{}.{list}", page.module, page.key);
+        let name = |list: &str| name_of(&page.module, &page.key, list);
         let lists = page.lists.into_iter().map(|list| List {
             name: name(&list.key),
             object: list.object,
@@ -86,10 +86,8 @@ pub async fn views(tx: &mut TenantTx, ctx: &Context, words: &Words) -> Result<Ve
                 continue;
             };
             let page = words.text(&entry.labels);
-            let label = match several {
-                true => format!("{page} – {}", record.table.names.get(words.language)),
-                false => page,
-            };
+            let records = several.then(|| record.table.names.get(words.language));
+            let label = label_of(&page, records);
             listed.push(Listed {
                 summary: ViewSummary {
                     name: list.name,
@@ -103,6 +101,19 @@ pub async fn views(tx: &mut TenantTx, ctx: &Context, words: &Words) -> Result<Ve
         }
     }
     Ok(listed)
+}
+
+/// Name of the view that a list on a page of the tenant is.
+pub fn name_of(module: &str, page: &str, list: &str) -> String {
+    format!("{module}.{page}.{list}")
+}
+
+/// What people call a list: its page, and what its records are if this one has several.
+pub fn label_of(page: &str, records: Option<&str>) -> String {
+    match records {
+        Some(records) => format!("{page} – {records}"),
+        None => page.to_owned(),
+    }
 }
 
 pub fn find(views: Vec<Listed>, name: &str) -> Result<Listed> {

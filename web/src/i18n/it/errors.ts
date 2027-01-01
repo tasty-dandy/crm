@@ -401,6 +401,7 @@ export const reasons: ReasonTexts = {
   already_linked: "Questo contatto è già collegato a questa azienda.",
   already_there: "Questo contatto ce l'ha già.",
 
+  views_read: () => "Alcune connessioni leggono ciò che sta cambiando: non è stato salvato nulla.",
   setting_used: ({ used_by }) =>
     `Alcune impostazioni lo usano: ${used_by.map(({ labels }) => `«${named(labels)}»`).join(", ")}. Lo archivi, o le cambi prima.`,
   guard_key_format: "Chiave: minuscole senza accenti, cifre o trattini bassi.",

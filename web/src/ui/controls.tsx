@@ -14,6 +14,7 @@ import {
 } from "react";
 import { Link, type Location, type NavigateOptions, useBlocker, useLocation, useNavigate } from "react-router";
 import { t } from "../i18n/index.ts";
+import { isRefused } from "../api/error.ts";
 import { messageOf } from "../i18n/messages.ts";
 import { Icon } from "./Icon.tsx";
 import { Saving, SAVES } from "./Saving.tsx";
@@ -520,7 +521,8 @@ export function Dialog({
 }
 
 export function ErrorNote({ error }: { error: unknown }) {
-  if (!error) return null;
+  // They were asked, and chose not to go on.
+  if (!error || isRefused(error, "views_read")) return null;
   return (
     <p role="alert" className="banner alert">
       {messageOf(error)}

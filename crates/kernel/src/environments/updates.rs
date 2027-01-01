@@ -37,6 +37,7 @@ use crate::auth::{self, Oidc};
 use crate::backups;
 use crate::db::SystemTx;
 use crate::http::{Json, Path};
+use crate::view_reads::{self, ReadView};
 use crate::{
     Context, Db, Error, Permission, Reason, Result, TenantTx, events, receivers, services,
 };
@@ -148,6 +149,8 @@ pub(super) struct SettingsUpdatePreview {
     deliveries: Vec<Delivery>,
     /// The widgets that come with it, by module.
     widgets: Vec<WidgetDelivery>,
+    /// The views that it takes something from, and that programs of the production read.
+    views: Vec<ReadView>,
 }
 
 #[derive(Serialize, TS)]
@@ -343,6 +346,7 @@ pub(super) async fn preview(
         .deliveries(&mut company, before, after)
         .await?;
     let widgets = db.settings().widgets(&mut company, before, after).await?;
+    let views = view_reads::broken(&mut company, db.settings(), before, after).await?;
     let mut back = wholes::back(before, after);
     let mut versions = versions::all(&mut system).await?;
     let changes = changes::describe(db.settings(), before, after)?.into_iter();
@@ -375,6 +379,7 @@ pub(super) async fn preview(
         keys,
         deliveries,
         widgets,
+        views,
         from: versions.remove(&source.current),
         to: versions.remove(&source.version).ok_or(Error::NotFound)?,
     }))

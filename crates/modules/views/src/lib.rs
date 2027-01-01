@@ -4,6 +4,7 @@
 //! Nothing is written here for a type of record. Each module tells how its own are listed
 //! and what their page is made of ([`crm_kernel::views`]), and the screens read the same.
 
+mod broken;
 mod changes;
 mod contract;
 mod listing;
@@ -15,7 +16,8 @@ mod sheet;
 mod teller;
 
 use axum::Router;
-use crm_kernel::{Db, Migration, Module, Permission};
+use crm_kernel::events::BoxFuture;
+use crm_kernel::{BrokenView, Db, Migration, Module, Permission, Result, SettingsState, TenantTx};
 use crm_widgets::Component;
 
 pub struct Views {
@@ -34,6 +36,15 @@ impl Module for Views {
 
     fn permissions(&self) -> &'static [Permission] {
         &[]
+    }
+
+    fn broken_views<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<Vec<BrokenView>>> {
+        Box::pin(broken::views(tx, before, after))
     }
 
     fn routes(&self) -> Router<Db> {

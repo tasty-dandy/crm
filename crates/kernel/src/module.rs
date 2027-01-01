@@ -18,9 +18,9 @@ use crate::events::{
     Listener, ObjectType, Processing, Received, Told,
 };
 use crate::{
-    Assignment, Code, Context, CopiedTable, Correction, Db, Delivery, Migration, Permission,
-    Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery, countries,
-    environments, events,
+    Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Migration,
+    Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery,
+    countries, environments, events,
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
@@ -488,6 +488,18 @@ pub trait Module: Send + Sync {
         before: &'a SettingsState,
         after: &'a SettingsState,
     ) -> BoxFuture<'a, crate::Result<Vec<WidgetDelivery>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The views that such a change takes something from, for the programs that read them in
+    /// a tenant that has the settings `before`.
+    fn broken_views<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<BrokenView>>> {
         let _ = (tx, before, after);
         Box::pin(async { Ok(Vec::new()) })
     }
