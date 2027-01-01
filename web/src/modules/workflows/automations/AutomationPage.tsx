@@ -32,18 +32,8 @@ import type { Known as Values } from "../../guards/definition.ts";
 import { useKnown } from "../../guards/queries.ts";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { objectKeyFor } from "../../schemas/keys.ts";
-import {
-  Deletion,
-  Grid,
-  LABELS,
-  nameValues,
-  newNameProperties,
-  newTranslations,
-  renamed,
-  translations,
-} from "../../schemas/objects/Grid.tsx";
+import { Deletion, Grid, LABELS, nameValues, newNameProperties, renamed, translations } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
-import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { objectsOf } from "../../schemas/objects/model.ts";
 import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
@@ -259,14 +249,19 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
 
   const save = useWorkflowChange<void, Automation>(
     (api) => {
-      const { places } = draft;
+      const { labels, places } = draft;
       const definition = definitionOf(draft);
       if (automation) {
-        const update: AutomationUpdate = { version, labels: draft.labels, definition, places };
+        const update: AutomationUpdate = { version, labels, definition, places };
         return api("PUT", addressOf(automation), update);
       }
-      const labels = namesToSend(tenant, draft.labels, LABELS);
-      const input: AutomationInput = { key, labels, object, definition, places };
+      const input: AutomationInput = {
+        key,
+        labels: namesToSend(tenant, labels, LABELS),
+        object,
+        definition,
+        places,
+      };
       return api("POST", `${AUTOMATIONS}/${module.key}`, input);
     },
     {
@@ -450,10 +445,12 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         ? textProperties(tenant, readOnly, LABELS, t.common.name)
         : newNameProperties(tenant, readOnly)),
       {
-        ...READ_ONLY,
         key: "key",
         label: t.objects.key,
+        group: "general",
+        type: "text",
         code: true,
+        readOnly: true,
         ...(!automation && { help: t.objects.keyHelp }),
       },
       {
@@ -478,7 +475,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         making={!automation}
         kind={texts.kind(named(module.labels))}
         title={name}
-        groups={[{ key: "general", label: t.objects.general }, ...(automation ? translations : newTranslations)(tenant)]}
+        groups={[{ key: "general", label: t.objects.general }, ...translations(tenant)]}
         properties={properties}
         values={{ ...nameValues(draft.labels), key: key || null, object: object || null }}
         errors={placed}
