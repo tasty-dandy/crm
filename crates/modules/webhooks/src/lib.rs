@@ -31,9 +31,9 @@ mod routes;
 mod store;
 
 use axum::Router;
-use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::events::{BoxFuture, Checked, Former, ObjectType};
 use crm_kernel::uses::{Setting, Usage};
-use crm_kernel::{Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx};
+use crm_kernel::{Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx};
 use uuid::Uuid;
 
 pub use crm_openapi::{Contract, Field, Kind, Method, Model, Shape, Wrap};
@@ -103,6 +103,15 @@ impl Module for Webhooks {
         let services = settings.get(SERVICES).into_iter().flatten();
         let id = |service: &serde_json::Value| service["id"].as_str()?.parse().ok();
         services.filter_map(id).collect()
+    }
+
+    fn check_again<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        message: &'a Former,
+    ) -> BoxFuture<'a, Result<Option<Checked>>> {
+        Box::pin(receiving::check_again(db, ctx, message))
     }
 
     fn public_routes(&self) -> Option<Router<Db>> {

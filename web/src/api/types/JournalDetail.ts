@@ -2,11 +2,13 @@
 import type { FieldChange } from "./FieldChange";
 import type { Handling } from "./Handling";
 import type { IncomingTold } from "./IncomingTold";
+import type { IncomingWaitsFor } from "./IncomingWaitsFor";
 import type { JournalEvent } from "./JournalEvent";
 import type { Labels } from "./Labels";
 import type { Names } from "./Names";
 import type { Reaction } from "./Reaction";
 import type { SentEvent } from "./SentEvent";
+import type { StepWarnings } from "./StepWarnings";
 import type { TableChange } from "./TableChange";
 import type { Title } from "./Title";
 import type { JsonValue } from "./serde_json/JsonValue";
@@ -19,7 +21,11 @@ sent: SentEvent | null,
 /**
  * What a message received holds. `null` too once it is erased.
  */
-received: JsonValue | null, changes: Array<FieldChange>, 
+received: JsonValue | null, 
+/**
+ * What the scripts warned about for this message.
+ */
+warnings: StepWarnings | null, changes: Array<FieldChange>, 
 /**
  * What is still to handle it.
  */
@@ -71,4 +77,8 @@ incoming: IncomingTold | null,
 /**
  * Name of the record that the error of this message is about.
  */
-stuck_on: Title | null, };
+stuck_on: Title | null, 
+/**
+ * The message in error that this one waits for.
+ */
+waits_for: IncomingWaitsFor | null, };

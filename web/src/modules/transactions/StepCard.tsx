@@ -11,7 +11,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeFields } from "../schemas/values.ts";
 import { MESSAGE_FIELDS } from "../../api/types/catalogue.ts";
-import { proposalsFor, type Readable } from "./proposals.ts";
+import { checks, proposalsFor, type Readable } from "./proposals.ts";
 import { type Draft, EVENT, gives, IN_CHARGE, isKey, NAME, stepName, type Target } from "./steps.ts";
 
 interface Props {
@@ -200,7 +200,7 @@ export function StepCard({
         value={step.script}
         onChange={readOnly ? undefined : (text) => onChange({ script: text })}
         problem={script?.line ? { line: script.line, column: script.column, text: problem! } : null}
-        proposals={(text, at) => proposalsFor(text, at, readable, given)}
+        proposals={(text, at) => proposalsFor(text, at, readable, given, checks())}
       />
       {problem && (
         <p role="alert" className="error">
@@ -221,6 +221,7 @@ export function StepCard({
           missing === "delete" && texts.onlyIts,
           parent === null && !deletes && texts.gives,
           !readOnly && (deletes ? texts.onlyKey : texts.absent),
+          !readOnly && texts.checksHelp,
         ]
           .filter(Boolean)
           .join(" ")}

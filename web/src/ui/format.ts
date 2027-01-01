@@ -2,6 +2,7 @@ import { culture, languageOf, perCulture, t } from "../i18n/index.ts";
 import { capital } from "../i18n/words.ts";
 
 const time = perCulture((of) => new Intl.DateTimeFormat(of, { hour: "2-digit", minute: "2-digit" }));
+const preciseTime = perCulture((of) => new Intl.DateTimeFormat(of, { timeStyle: "medium" }));
 const day = perCulture((of) => new Intl.DateTimeFormat(of, { day: "numeric", month: "long" }));
 const dayAndYear = perCulture((of) => new Intl.DateTimeFormat(of, { dateStyle: "long" }));
 const weekdayAndDay = perCulture(
@@ -19,6 +20,11 @@ const durations = perCulture((of) => {
   return { year: format("year"), month: format("month"), day: format("day") };
 });
 const relative = perCulture((of) => new Intl.RelativeTimeFormat(of, { numeric: "auto" }));
+const short = perCulture((of) => {
+  const format = (unit: string, unitDisplay: "short" | "long") =>
+    new Intl.NumberFormat(of, { style: "unit", unit, unitDisplay });
+  return { minute: format("minute", "short"), hour: format("hour", "short"), day: format("day", "long") };
+});
 const lists = perCulture((of) => new Intl.ListFormat(of));
 
 /** « aujourd'hui », « hier », « il y a 3 jours ». */
@@ -77,6 +83,19 @@ export function elapsed(date: string, now = new Date()): string | null {
   if (months >= 12) return year.format(Math.floor(months / 12));
   if (months >= 1) return month.format(months);
   return day.format(Math.round((today.getTime() - start.getTime()) / 86_400_000));
+}
+
+/** « 5 min », « 2 h » or « 3 jours » since a time. At least a minute. */
+export function since(iso: string, now = new Date()): string {
+  const minutes = Math.max(1, Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000));
+  const { minute, hour, day } = short();
+  if (minutes < 60) return minute.format(minutes);
+  return minutes < 24 * 60 ? hour.format(Math.floor(minutes / 60)) : day.format(Math.floor(minutes / (24 * 60)));
+}
+
+/** « 14:05:12 ». */
+export function preciseTimeOf(iso: string): string {
+  return preciseTime().format(new Date(iso));
 }
 
 /** « mars 2023 ». */

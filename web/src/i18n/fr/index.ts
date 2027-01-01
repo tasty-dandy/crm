@@ -2,6 +2,7 @@ import access from "./access.ts";
 import accounts from "./accounts.ts";
 import arrange from "./arrange.ts";
 import automations from "./automations.ts";
+import blockages from "./blockages.ts";
 import building from "./building.ts";
 import buttons from "./buttons.ts";
 import categories from "./categories.ts";
@@ -47,4 +48,4 @@ import webhooks from "./webhooks.ts";
 import widgets from "./widgets.ts";
 import workflows from "./workflows.ts";
 
-export default { access, accounts, arrange, automations, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, emails, environments, events, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, readers, reasons, records, reference, removal, roles, schemas, servers, services, teams, transactions, translation, webhooks, widgets, workflows };
+export default { access, accounts, arrange, automations, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, emails, environments, events, failures, formats, forms, guards, journal, linked, links, members, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, readers, reasons, records, reference, removal, roles, schemas, servers, services, teams, transactions, translation, webhooks, widgets, workflows };

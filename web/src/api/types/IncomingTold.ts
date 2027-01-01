@@ -20,4 +20,13 @@ processing: boolean,
 /**
  * It was done.
  */
-processed: boolean, };
+processed: boolean, 
+/**
+ * A check of a script says something of it, without stopping it.
+ */
+warned: boolean, 
+/**
+ * Someone gave it up, or what it held was erased before its error was corrected:
+ * nothing will ever be done with it.
+ */
+abandoned: boolean, };

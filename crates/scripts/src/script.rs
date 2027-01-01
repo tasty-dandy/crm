@@ -5,7 +5,7 @@ use serde::de::IgnoredAny;
 use urban_json::ast::{Node, NodeKind, ObjectNode, Operator};
 use urban_json::{Error, FunctionKind, FunctionRegistry, Options, Template, Value};
 
-use crate::{Ask, Big, Failure, MAX_JSON, Place, blame, records, rows};
+use crate::{Ask, Big, Failure, MAX_JSON, Place, Warnings, blame, checks, records, rows};
 
 /// Reads a script, and refuses what can be seen without running it: the engine
 /// only looks for a function when it calls it. `functions`: those that it can call.
@@ -15,8 +15,18 @@ pub fn read(text: &str, functions: &FunctionRegistry) -> Result<Template, Failur
     Ok(template)
 }
 
-/// Runs a script on data, both as they were given.
+/// Runs a script on data, both as they were given. What it warned about is told even if it
+/// gave nothing.
 pub fn run(
+    script: &str,
+    data: &str,
+    ask: Ask,
+    functions: &FunctionRegistry,
+) -> (Result<String, Failure>, Warnings) {
+    checks::listen(|| transform(script, data, ask, functions))
+}
+
+fn transform(
     script: &str,
     data: &str,
     ask: Ask,
@@ -124,11 +134,12 @@ fn check(node: &Node, functions: &FunctionRegistry) -> Result<(), Failure> {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use crate::Origin;
 
     fn run(script: &str, data: &str) -> Result<String, Failure> {
-        super::run(script, data, Ask::Value, FunctionRegistry::builtin())
+        super::run(script, data, Ask::Value, &checks::FUNCTIONS).0
     }
 
     fn refusal(script: &str) -> Place {
@@ -183,7 +194,7 @@ mod tests {
         // What is in it is read by its name.
         let named = r#"{ "a:": record("account", $.account), "b": a:$.folder }"#;
         assert!(read(named, &records::KNOWN).is_ok());
-        assert!(read(script, FunctionRegistry::builtin()).is_err());
+        assert!(read(script, &checks::FUNCTIONS).is_err());
         for script in [
             "record($.type, $.account)",
             r#"record("account")"#,
@@ -195,7 +206,7 @@ mod tests {
 
     #[test]
     fn no_function_reads_anything_outside() {
-        let mut names = FunctionRegistry::builtin().names();
+        let mut names = checks::FUNCTIONS.names();
         names.retain(|name| {
             let name = name.to_lowercase();
             [

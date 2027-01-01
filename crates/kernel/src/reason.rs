@@ -27,6 +27,10 @@ pub enum Reason {
     RecordChanged,
     /// Someone else added or removed something in a list to put in order.
     ListChanged,
+    /// It was done, asked for again or given up meanwhile.
+    MessageNotInError,
+    /// Someone asked for it again: what it gives is not known yet.
+    MessageReplaying,
     /// An event at the end of too many others, each leading to the next.
     ChainTooLong {
         max: i32,

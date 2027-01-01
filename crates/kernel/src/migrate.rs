@@ -265,6 +265,14 @@ const TENANT: &[Migration] = &[
         sql: include_str!("../migrations/company/0025_api_limit.sql"),
     },
     Migration {
+        version: 26,
+        sql: include_str!("../migrations/company/0026_blockages.sql"),
+    },
+    Migration {
+        version: 27,
+        sql: include_str!("../migrations/company/0027_checks.sql"),
+    },
+    Migration {
         version: 28,
         sql: include_str!("../migrations/company/0028_connection_views.sql"),
     },

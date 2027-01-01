@@ -10,7 +10,6 @@ import type { JournalDetail } from "../api/types/JournalDetail.ts";
 import type { JournalEvent } from "../api/types/JournalEvent.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
 import type { SentEvent } from "../api/types/SentEvent.ts";
-import type { Title } from "../api/types/Title.ts";
 import { ApiError } from "../api/error.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
@@ -24,7 +23,9 @@ import { calendarDate, moment, timeOf, wholeDayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { number } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
-import { IncomingProblem } from "./IncomingProblem.tsx";
+import { BLOCKAGES, useBlockageSummary } from "./blockages.ts";
+import { whenOf } from "./outcomes.ts";
+import { IncomingProblem, IncomingWarnings } from "./IncomingProblem.tsx";
 import { eventName, lookOf, nameOr, told } from "./events.ts";
 import { Modules, useTellingModules } from "./module.ts";
 import { useTenant } from "./tenant.ts";
@@ -43,6 +44,7 @@ const INCOMING_FILTERS = {
   contrat: "contract",
   version: "version",
   methode: "method",
+  avertissement: "warned",
 } as const;
 
 export function useEventCatalogue() {
@@ -59,6 +61,7 @@ export function useEventCatalogue() {
 export function EventViews({ children }: { children: ReactNode }) {
   usePageTitle(t.journal.title);
   const { tenant, path } = useTenant();
+  const blocked = useBlockageSummary().data;
   // The settings around already say whom they are for.
   if (!tenant.is_admin) return null;
   return (
@@ -66,6 +69,9 @@ export function EventViews({ children }: { children: ReactNode }) {
       <nav className="row views" aria-label={t.journal.tabs}>
         <NavLink className="chip" to={path("reglages/evenements")} end>
           {t.journal.journal}
+        </NavLink>
+        <NavLink className="chip" to={path(BLOCKAGES)}>
+          {t.blockages.tab(blocked?.count ?? 0)}
         </NavLink>
         <NavLink className="chip" to={path("reglages/evenements/possibles")}>
           {t.journal.possible}
@@ -117,7 +123,7 @@ function Events() {
     initialPageParam: null as string | null,
     // What they are about is known a moment after they are received.
     refetchInterval: ({ state }) =>
-      state.data?.pages.flat().some(({ incoming }) => incoming?.identifying || incoming?.processing) ? 2000 : false,
+      state.data?.pages.flat().some(isMoving) ? 2000 : false,
     getNextPageParam: (page) => (page.length === PAGE ? page.at(-1)!.id : null),
   });
 
@@ -238,6 +244,7 @@ function Events() {
               t.journal.anyMethod,
               known(sources.map(({ method }) => method)),
             )}
+            {select("avertissement", t.journal.warned, t.journal.anyWarned, [["true", t.journal.onlyWarned]])}
           </>
         )}
       </search>
@@ -289,18 +296,34 @@ function State({ of }: { of: Handling | null }) {
   return <span className={`chip ${of === "failed" ? "stop" : "prospect"}`}>{t.journal[of]}</span>;
 }
 
+/** What it is about, or what is done with it, is known in a moment. One that waits for another stays so. */
+const isMoving = ({ incoming, waits_for }: JournalEvent) =>
+  Boolean(incoming && (incoming.identifying || (incoming.processing && !waits_for)));
+
 /** What kind of data it is, and whether it can be used. */
-function MessageTags({ told }: { told: IncomingTold | null }) {
+function MessageTags({ event: { incoming: told, waits_for: blocking } }: { event: JournalEvent }) {
   if (!told) return null;
   return (
     <>
       <span className="chip module">{t.journal.incoming}</span>{" "}
-      {told.error && <span className="chip stop">{t.journal.inError}</span>}
+      {told.abandoned ? (
+        <span className="chip inactive">{t.blockages.states.abandoned}</span>
+      ) : (
+        told.error && !told.processing && <span className="chip stop">{t.journal.inError}</span>
+      )}
       {told.identifying && <span className="chip inactive">{t.journal.identifying}</span>}
-      {told.processing && !told.identifying && (
-        <span className="chip inactive">{t.journal.processing}</span>
+      {blocking ? (
+        <span className="chip prospect">{t.blockages.waitsFor(whenOf([])(blocking.received_at))}</span>
+      ) : (
+        told.processing && !told.identifying && <span className="chip inactive">{t.journal.processing}</span>
       )}
       {told.processed && <span className="chip customer">{t.journal.processed}</span>}
+      {told.warned && !told.processing && (
+        <>
+          {" "}
+          <span className="chip prospect">{t.journal.warned}</span>
+        </>
+      )}
     </>
   );
 }
@@ -320,7 +343,7 @@ function EventRow({ event }: { event: JournalEvent }) {
         <div className="lines">
           <span>
             <strong>{name}</strong> {event.handling && <State of={event.handling} />}
-            <MessageTags told={event.incoming} />
+            <MessageTags event={event} />
           </span>
           {event.title &&
             (look.path && event.object_id ? (
@@ -367,7 +390,7 @@ function useDetail(id: string) {
     queryKey: [tenant.id, "events", "one", id],
     queryFn: () => api<JournalDetail>("GET", `/events/${encodeURIComponent(id)}`),
     // What it is about is known a moment after it is received.
-    refetchInterval: ({ state }) => (state.data?.incoming?.identifying || state.data?.incoming?.processing ? 2000 : false),
+    refetchInterval: ({ state }) => (state.data && isMoving(state.data) ? 2000 : false),
   });
 }
 
@@ -395,7 +418,7 @@ function Entry({ id }: { id: string }) {
         <div className="lines">
           <h2>{eventName(event)}</h2>
           <span>
-            <MessageTags told={event.incoming} />
+            <MessageTags event={event} />
           </span>
           {event.title &&
             (look.path && event.object_id ? (
@@ -485,11 +508,11 @@ function Sent({ sent }: { sent: SentEvent }) {
 function Message({
   told,
   content,
-  stuckOn,
+  event,
 }: {
   told: IncomingTold;
   content: JsonValue;
-  stuckOn: Title | null;
+  event: JournalDetail;
 }) {
   const { path } = useTenant();
   const { error } = told;
@@ -501,14 +524,28 @@ function Message({
   const full = field("_external_id_full");
   return (
     <>
+      {event.warnings && (
+        <section>
+          <h3>{t.journal.warnings}</h3>
+          <ul>
+            <IncomingWarnings warnings={event.warnings} />
+          </ul>
+        </section>
+      )}
       {error && (
         <section>
           <h3>{t.journal.why}</h3>
           <ul>
-            <IncomingProblem error={error} stuckOn={stuckOn} />
+            <IncomingProblem error={error} stuckOn={event.stuck_on} />
             {error.reason === "step" && <li>{t.journal.nothingKept}</li>}
+            {told.abandoned && <li>{t.blockages.abandonedHelp}</li>}
           </ul>
         </section>
+      )}
+      {(event.waits_for || (error && !told.abandoned)) && (
+        <p>
+          <Link to={path(`${BLOCKAGES}/${event.id}`)}>{t.blockages.see}</Link>
+        </p>
       )}
       {(identifier || full) && (
         <section>
@@ -599,7 +636,7 @@ function Details({ id }: { id: string }) {
           )}
         </section>
       )}
-      {event.incoming && <Message told={event.incoming} content={event.received} stuckOn={event.stuck_on} />}
+      {event.incoming && <Message told={event.incoming} content={event.received} event={event} />}
       {event.sent && <Sent sent={event.sent} />}
       {((!event.sent && !event.incoming) || changes.length > 0) && (
       <section>

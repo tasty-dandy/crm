@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use super::{
     BoxFuture, Catalogue, MAX_CHAIN, Occurrence, SYSTEM, identifiers, occurrence, processing,
-    reminders,
+    reminders, replaying,
 };
 use crate::auth::Oidc;
 use crate::culture::Names;
@@ -332,7 +332,10 @@ impl Dispatcher {
             let seat = seats.acquire().await.expect("never closed");
             // What a message is about comes first: nothing is done with it before.
             let done = match self.identify_next(tenant).await {
-                Ok(false) => self.process_next(tenant).await,
+                Ok(false) => match self.check_next(tenant).await {
+                    Ok(false) => self.process_next(tenant).await,
+                    done => done,
+                },
                 done => done,
             };
             drop(seat);
@@ -355,6 +358,17 @@ impl Dispatcher {
     async fn identify_next(&self, tenant: Uuid) -> Result<bool> {
         let ctx = Context::unrestricted(tenant, SYSTEM);
         match identifiers::identify_next(&self.db, &ctx).await? {
+            CalledOut::One => return Ok(true),
+            CalledOut::Within(time) => self.db.looks().within(tenant, time),
+            CalledOut::Nothing => {}
+        }
+        Ok(false)
+    }
+
+    /// Checks again one message that was in error, if someone asked for one. Returns
+    /// whether there was one.
+    async fn check_next(&self, tenant: Uuid) -> Result<bool> {
+        match replaying::check_next(&self.db, tenant).await? {
             CalledOut::One => return Ok(true),
             CalledOut::Within(time) => self.db.looks().within(tenant, time),
             CalledOut::Nothing => {}
@@ -457,6 +471,7 @@ impl Dispatcher {
                     Ok::<_, Error>(
                         self.advance(tenant).await?
                             || self.identify_next(tenant).await?
+                            || self.check_next(tenant).await?
                             || self.process_next(tenant).await?
                             || self.call_next(tenant).await?,
                     )
