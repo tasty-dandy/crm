@@ -12,4 +12,10 @@ key: string,
 /**
  * Type of the records, that a tenant made.
  */
-object: string, };
+object: string, 
+/**
+ * Keys of what each line tells after the name of the record, in this order: its
+ * properties, and some of [`crate::check::LISTED`]. All of it otherwise, even what
+ * is added later.
+ */
+columns?: Array<string>, };

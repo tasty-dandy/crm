@@ -228,6 +228,12 @@ pub struct RecordList {
     pub key: String,
     /// Type of the records, that a tenant made.
     pub object: String,
+    /// Keys of what each line tells after the name of the record, in this order: its
+    /// properties, and some of [`crate::check::LISTED`]. All of it otherwise, even what
+    /// is added later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub columns: Option<Vec<String>>,
 }
 
 /// It opens another page, that the tenant made.
