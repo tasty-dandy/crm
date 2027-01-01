@@ -24,7 +24,7 @@ use super::{
     objects, teams, tenant,
 };
 use crate::assignment::{self, Assigned, Assignment};
-use crate::culture::{self, Language};
+use crate::culture::{self, Labels, Language, Names};
 use crate::db::SystemTx;
 use crate::emails::{self, Company, Message, Outgoing, SENDING, Sending, day};
 use crate::environments::production_of;
@@ -781,6 +781,47 @@ pub async fn roles_with(tx: &mut TenantTx, permission: &str) -> Result<Vec<Uuid>
          WHERE $1 = ANY (permissions) AND NOT is_admin AND NOT is_default ORDER BY id",
     )
     .bind(permission)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+/// A role, for a setting that names some.
+#[derive(Debug, sqlx::FromRow)]
+pub struct RoleName {
+    pub id: Uuid,
+    pub name: String,
+    /// Everything is allowed.
+    pub is_admin: bool,
+    /// The one that every tenant has for its other members.
+    pub is_default: bool,
+}
+
+impl RoleName {
+    /// As the screens say it. Only a role that the tenant made has a name of its own.
+    pub fn labels(&self) -> Labels {
+        match (self.is_admin, self.is_default) {
+            (true, _) => ADMINISTRATOR.into(),
+            (_, true) => MEMBER.into(),
+            _ => Labels::in_every_language(&self.name),
+        }
+    }
+}
+
+const ADMINISTRATOR: Names = Names::new(
+    "Administrateur",
+    "Administrator",
+    "Administrador",
+    "Administrator",
+    "Amministratore",
+);
+const MEMBER: Names = Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro");
+
+/// All of them, in the order shown.
+pub async fn role_names(tx: &mut TenantTx) -> Result<Vec<RoleName>> {
+    Ok(sqlx::query_as(
+        "SELECT id, name, is_admin, is_default FROM kernel.roles
+         ORDER BY is_admin DESC, is_default DESC, lower(name), id",
+    )
     .fetch_all(tx.conn())
     .await?)
 }

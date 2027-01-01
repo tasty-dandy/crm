@@ -84,10 +84,7 @@ async fn of_element(
     if element.kind == Kind::Reference && element.archived_at.is_none() {
         return Ok(menus::of_reference(&menus::Locks::of(tx).await?));
     }
-    let of_data = matches!(
-        element.kind,
-        Kind::Object | Kind::LinkedTable | Kind::List | Kind::Field
-    );
+    let of_data = is_of_data(element.kind);
     // A field is put aside alone: it can be had back.
     let is_field = element.kind == Kind::Field;
     if !of_data || (element.archived_at.is_some() && !is_field) {
@@ -111,6 +108,14 @@ async fn of_element(
         _ => menus.tables.remove(&table),
     };
     Ok(told.unwrap_or_default())
+}
+
+/// What is in the diagrams, and can be deleted there. The rest is changed elsewhere.
+fn is_of_data(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Object | Kind::LinkedTable | Kind::List | Kind::Field
+    )
 }
 
 async fn of_value(tx: &mut TenantTx, element: &Element) -> Result<Vec<Told>> {
@@ -140,7 +145,8 @@ fn is_built(action: ModuleAction) -> bool {
     action != ModuleAction::AddDuplicateRule
 }
 
-fn deed_of(told: Told) -> Deed {
+/// The same action, for a program.
+pub fn deed_of(told: Told) -> Deed {
     let key = json!(told.key).as_str().unwrap_or_default().to_owned();
     let off = told.off.as_ref();
     let is_allowed = off.is_none_or(|off| off["reason"] != "missing_permission");
@@ -171,7 +177,9 @@ pub async fn form(
                 ..Form::default()
             }))
         }
-        (ARCHIVE | RESTORE | DELETE, Site::Element(_)) => Ok(Some(Form::default())),
+        (ARCHIVE | RESTORE | DELETE, Site::Element(element)) if is_of_data(element.kind) => {
+            Ok(Some(Form::default()))
+        }
         (ADD_MODULE, Site::Modules) => {
             let parameters = asked::for_module(tx, None).await?;
             let english = given.get("labels.en").and_then(Value::as_str);
@@ -269,7 +277,7 @@ pub async fn build(
                 let (schema, _) = field_at(tx, element).await?;
                 store::set_field_archived(tx, schema, element.id, key == ARCHIVE).await?;
             }
-            DELETE => {
+            DELETE if is_of_data(element.kind) => {
                 delete(tx, known, element).await?;
             }
             _ => return Ok(None),
@@ -382,6 +390,9 @@ pub async fn confirmation(
     let (DELETE, Site::Element(element)) = (key, site) else {
         return list_building::confirmation(tx, site, key).await;
     };
+    if !is_of_data(element.kind) {
+        return Ok(None);
+    }
     let lost = delete(tx, known, element).await?;
     let texts = Language::ALL.iter().map(|language| {
         let text = match &lost {

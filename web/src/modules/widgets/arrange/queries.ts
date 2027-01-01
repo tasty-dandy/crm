@@ -1,6 +1,8 @@
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import type { OwnPage } from "../../../api/types/OwnPage.ts";
+import type { OwnPageKind } from "../../../api/types/OwnPageKind.ts";
 import type { GuardRecord } from "../../../api/types/GuardRecord.ts";
 import type { ScreenLayout } from "../../../api/types/ScreenLayout.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
@@ -208,6 +210,29 @@ export function useOwnPages() {
     queryKey: [tenant.id, "pages"],
     queryFn: () => api<OwnPage[]>("GET", "/widgets/pages"),
   });
+}
+
+function usePagesForm(path: string) {
+  const { tenant, api } = useTenant();
+  const { culture, cultures, settings_locked } = tenant;
+  return useQuery({
+    queryKey: [tenant.id, "pages", "form", path, culture, cultures, settings_locked],
+    queryFn: () => api<ActionForm>("GET", path),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** What is asked to make a page, as the server tells it. */
+export const useNewPageForm = (module: string, kind: OwnPageKind) =>
+  usePagesForm(`/widgets/new-page/${module}/form?${new URLSearchParams({ kind })}`);
+
+/** The same for one that exists. Its place in the menu depends on what is chosen so far. */
+export function usePageForm(
+  { module, key }: Pick<OwnPage, "module" | "key">,
+  { in_menu, under }: Pick<OwnPage, "in_menu" | "under">,
+) {
+  const query = new URLSearchParams({ in_menu: String(in_menu), ...(under && { under }) });
+  return usePagesForm(`/widgets/pages/${module}/${key}/form?${query}`);
 }
 
 /** Changes a screen or a widget, after which all of them are read again. */

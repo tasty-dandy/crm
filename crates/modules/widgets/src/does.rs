@@ -23,7 +23,7 @@ const BUTTON: &str = "button_";
 /// Starts that of what adds a record from a widget, before its own.
 const NEW: &str = "new_";
 const CUSTOMIZE: &str = "customize";
-const RESET: &str = "reset_layout";
+pub const RESET: &str = "reset_layout";
 
 const CUSTOMIZES: Names = Names::new(
     "Personnaliser la fiche",
@@ -39,7 +39,7 @@ const RESETS: Names = Names::new(
     "Zurück zur ursprünglichen Seite",
     "Tornare alla scheda iniziale",
 );
-const RESETS_ALL: Names = Names::new(
+pub const RESETS_ALL: Names = Names::new(
     "La fiche reprend tout de suite son rangement d'origine, pour toute l'entreprise. Aucun widget n'est supprimé.",
     "The page goes back to its original layout at once, for the whole company. No widget is deleted.",
     "La ficha recupera de inmediato su disposición original, para toda la empresa. No se elimina ningún widget.",

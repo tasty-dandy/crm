@@ -15,9 +15,6 @@ const pages: Texts["pages"] = {
   titled: (name) => `Seite „${name}“`,
   see: "Seite ansehen",
   compose: "Seite gestalten",
-  menu: "Menü links",
-  inMenu: "Dort anzeigen",
-  follows: "Platziert nach",
   last: "Am Ende",
   kinds: {
     widgets: "Widgets",
@@ -46,10 +43,7 @@ const pages: Texts["pages"] = {
   titleOf: (module) => `Menütitel, Modul „${module}“`,
   createdTitle:
     "Der Titel ist erstellt. Um eine Seite darunter zu setzen, öffnen Sie sie und wählen Sie „Platziert unter“.",
-  under: "Platziert unter",
-  underHelp: "Ein Menüeintrag oder ein Titel. Ein Titel wird über „Neue Seite“ erstellt.",
   firstLevel: "Nichts: auf der ersten Ebene",
-  holds: "Andere Seiten stehen unter dieser: Sie bleibt auf der ersten Ebene.",
   back: "Zurück",
   link: "Link",
   linkTo: "Link zu einer Seite",
@@ -62,9 +56,6 @@ const pages: Texts["pages"] = {
   deleteTitle: "Titel löschen",
   titleGoes: "Die Seiten darunter kehren auf die erste Ebene des Menüs zurück.",
   seenBy: "Wer sie sieht",
-  seenByHelp: "Jeder sieht dort nur die Einträge, auf die er Zugriff hat.",
-  administrator: "Er sieht alle Seiten.",
-  member: "Diese Rolle ändert sich nie.",
   empty: "Diese Seite ist leer.",
   nothingForYou: "Sie haben auf keine der Daten dieser Seite Zugriff.",
   elsewhere:

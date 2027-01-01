@@ -9,7 +9,7 @@ use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::screens::ScreenType;
 use crm_kernel::views;
 use crm_kernel::{Context, Db, Error, Permission, Reason, Result, TenantTx, settings_since};
-use crm_schemas::{CREATE_MODULES, WRITE};
+use crm_schemas::{ActionForm, CREATE_MODULES, WRITE};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -23,7 +23,7 @@ use crate::model::{
 use crate::offer::ObjectView;
 use crate::page::Page;
 use crate::pages::{PageInput, PageUpdate, PageView};
-use crate::{delivered, forms, layout, offer, page, pages, store};
+use crate::{delivered, forms, layout, offer, page, page_building, pages, store};
 
 /// Lines read at once.
 const MOST_LINES: i64 = 200;
@@ -46,6 +46,9 @@ pub fn routes(components: &'static [Component]) -> Router<Db> {
         .route("/screens/{screen}/press/{key}", post(press))
         .route("/screens/{screen}/preview", get(preview))
         .route("/pages", get(all_pages))
+        // Not below the pages: a module can have any key.
+        .route("/new-page/{module}/form", get(new_page_form))
+        .route("/pages/{module}/{key}/form", get(page_form))
         .route("/pages/{module}", post(create_page))
         .route(
             "/pages/{module}/{key}",
@@ -450,6 +453,41 @@ async fn press(
 async fn all_pages(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<PageView>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     Ok(Json(pages::views(&mut tx, &ctx).await?))
+}
+
+#[derive(Deserialize)]
+struct NewKind {
+    #[serde(default)]
+    kind: pages::Kind,
+}
+
+/// What its grid asks.
+async fn new_page_form(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(module): Path<String>,
+    Query(NewKind { kind }): Query<NewKind>,
+) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(page_building::new_form(&mut tx, &module, kind).await?))
+}
+
+/// As it is chosen so far.
+#[derive(Deserialize)]
+struct Placed {
+    in_menu: bool,
+    under: Option<String>,
+}
+
+async fn page_form(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((module, key)): Path<(String, String)>,
+    Query(Placed { in_menu, under }): Query<Placed>,
+) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, crm_schemas::WRITE).await?;
+    let form = page_building::page_form(&mut tx, (&module, &key), in_menu, under);
+    Ok(Json(form.await?))
 }
 
 /// Pages are made and changed like the modules that they are in.

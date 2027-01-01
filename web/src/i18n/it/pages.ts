@@ -16,9 +16,6 @@ const pages: Texts["pages"] = {
   titled: (name) => `Pagina «${name}»`,
   see: "Vedere la pagina",
   compose: "Comporre la pagina",
-  menu: "Menu di sinistra",
-  inMenu: "Mostrarla",
-  follows: "Posizionata dopo",
   last: "Alla fine",
   kinds: {
     widgets: "Dei widget",
@@ -47,10 +44,7 @@ const pages: Texts["pages"] = {
   titleOf: (module) => `Titolo del menu, modulo «${module}»`,
   createdTitle:
     "Il titolo è stato creato. Per mettere una pagina sotto, la apra e scelga «Posizionata sotto».",
-  under: "Posizionata sotto",
-  underHelp: "Una voce del menu o un titolo. Un titolo si crea da «Nuova pagina».",
   firstLevel: "Niente: al primo livello",
-  holds: "Altre pagine sono posizionate sotto questa: resta al primo livello.",
   back: "Indietro",
   link: "Link",
   linkTo: "Link a una pagina",
@@ -63,9 +57,6 @@ const pages: Texts["pages"] = {
   deleteTitle: "Eliminare il titolo",
   titleGoes: "Le pagine posizionate sotto tornano al primo livello del menu.",
   seenBy: "Chi la vede",
-  seenByHelp: "Ognuno vede solo le schede a cui ha diritto.",
-  administrator: "Vede tutte le pagine.",
-  member: "Questo ruolo non cambia mai.",
   empty: "Questa pagina è vuota.",
   nothingForYou: "Non ha accesso a nessuno dei dati di questa pagina.",
   elsewhere:
