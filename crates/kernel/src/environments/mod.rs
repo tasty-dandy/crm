@@ -38,7 +38,9 @@ pub use changes::{Action as SettingAction, Change as SettingChange};
 pub use code::{Code, CodeRight, Sends, check_code};
 pub use copied::{CopiedTable, Mask};
 pub use copies::read_production;
-pub(crate) use copies::{check_production, fill, keep_locked, locks, place, production_of, unlock};
+pub(crate) use copies::{
+    check_production, fill, keep_locked, locks, pause, place, production_of, unlock,
+};
 pub(crate) use deletions::close as close_copy;
 pub use deletions::{finish_all as finish_deletions, keep_finishing as keep_finishing_deletions};
 pub use deliveries::{Delivered, DeliveredField, DeliveredWidget, Delivery, WidgetDelivery};

@@ -442,7 +442,7 @@ pub fn list(key: &str, columns: Option<Value>) -> Value {
 }
 
 /// Changes a page: its settings, and what is on it. Whatever the programs read.
-async fn arrange(client: &Client, key: &str, more: Value, content: Value) {
+pub async fn arrange(client: &Client, key: &str, more: Value, content: Value) {
     let input = arranged(client, key, more, content).await;
     client.accept("PUT", &format!("{PAGES}/{key}"), input).await;
 }

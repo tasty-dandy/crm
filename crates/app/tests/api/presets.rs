@@ -12,7 +12,7 @@ use crate::users::{accept, invite, member, tenant};
 const PRESETS: &str = "/presets";
 const AVAILABLE: &str = "/presets/available";
 
-fn preset(target: &str, name: &str, fields: Value) -> Value {
+pub fn preset(target: &str, name: &str, fields: Value) -> Value {
     json!({ "target": target, "labels": { "fr": name }, "fields": constants(fields) })
 }
 
@@ -28,7 +28,7 @@ fn in_france() -> Value {
     preset("accounts.addresses", "France", json!({ "country": "FR" }))
 }
 
-async fn make(client: &Client, input: Value) -> Value {
+pub async fn make(client: &Client, input: Value) -> Value {
     client.ok("POST", PRESETS, input).await
 }
 
@@ -37,7 +37,7 @@ fn given(presets: &[(&Value, bool)]) -> Value {
     presets.iter().map(one).collect()
 }
 
-async fn give(admin: &Client, profile: &Value, presets: &[(&Value, bool)]) {
+pub async fn give(admin: &Client, profile: &Value, presets: &[(&Value, bool)]) {
     let path = format!("{PRESETS}/profiles/{}", id(profile));
     admin.ok("PUT", &path, given(presets)).await;
 }

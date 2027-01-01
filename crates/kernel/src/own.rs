@@ -41,6 +41,7 @@ impl OwnObject {
             object: &self.object,
             table: &self.table,
             write: Some(self.permissions[1]),
+            archive: Some(self.permissions[2]),
             lists: Vec::new(),
             in_charge: Some(&self.assignment),
             relations: Vec::new(),

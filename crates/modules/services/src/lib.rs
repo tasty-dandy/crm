@@ -56,7 +56,7 @@ pub use base::{
 pub use call::{Answer, Inputs, MAX_INPUT, call};
 pub use lasting::{Asks, time as wait_of};
 pub use model::{Found, Service, name_of};
-pub use native::schema_fields;
+pub use native::{record_fields, record_values, schema_fields};
 pub use reason::Reason;
 pub use records::{Reading, check as check_read};
 pub use sending::EVENT;

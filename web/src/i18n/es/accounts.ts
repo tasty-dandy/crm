@@ -41,8 +41,6 @@ const accounts: Texts["accounts"] = {
   restLater: "El resto se completa después, desde la ficha.",
 
   progress: "Progreso",
-  makeCustomer: "Convertir en cliente",
-  makeCustomerAgain: "Volver a convertir en cliente",
   bravo: "¡Enhorabuena!",
   nowCustomer: (name) => `${name} ya es su cliente.`,
   customerAgain: (name) => `${name} vuelve a ser su cliente.`,

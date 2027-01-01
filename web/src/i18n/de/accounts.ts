@@ -41,8 +41,6 @@ const accounts: Texts["accounts"] = {
   restLater: "Der Rest wird später im Eintrag ergänzt.",
 
   progress: "Fortschritt",
-  makeCustomer: "Zum Kunden machen",
-  makeCustomerAgain: "Wieder zum Kunden machen",
   bravo: "Glückwunsch!",
   nowCustomer: (name) => `${name} ist jetzt Ihr Kunde.`,
   customerAgain: (name) => `${name} ist wieder Ihr Kunde.`,

@@ -13,7 +13,6 @@ use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::Response;
 use crm_kernel::{Context, Db, Error, Result};
-use crm_widgets::Component;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, JsonObject,
     ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -29,8 +28,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::calls::{self, Opening};
-use crate::routes::Components;
+use crate::Program;
+use crate::calls::{self, Chosen, Opening};
+use crate::contract::Doing;
 
 const ABOUT: &str = "\
 The lists and the records of a CRM, as the person you work for sees them. What they do not \
@@ -38,7 +38,8 @@ see is not there.
 
 Start with `list_views`: a view is a list of the menu, such as the accounts. Then \
 `describe_view` tells its columns and its filters, `read_view` reads its records, and \
-`open_record` opens one of them. Views, columns and filters differ from one company to \
+`open_record` opens one of them. Both tell the actions that the person has there, as the \
+buttons of their screen: `call_action` tells what one takes, then does it. Views, columns and filters differ from one company to \
 another, and change: do not guess their names.
 
 `name` and `key` are what calls take. `label` and `text` are what people read: use these \
@@ -88,6 +89,25 @@ struct OpenRecord {
     offset: Option<i64>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CallAction {
+    /// The `name` of a view, from `list_views`.
+    view: String,
+    /// The `key` of the record, for an action from `open_record`. Nothing for an action
+    /// from `describe_view`.
+    key: Option<String>,
+    /// The `name` of the action.
+    action: String,
+    /// Leave it out to only read what the action takes: nothing changes. Once it is there,
+    /// even empty (`{}`), the action is done. By the `name` of each parameter: one that is
+    /// not there keeps the `value` that was told, and null empties it.
+    values: Option<JsonObject>,
+    /// The `request` that the description told, to give with the values. The same one sent
+    /// again never does it twice.
+    request: Option<String>,
+}
+
 /// An agent may write `true` as well as `"true"`.
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]
@@ -128,6 +148,7 @@ const LIST_VIEWS: &str = "list_views";
 const DESCRIBE_VIEW: &str = "describe_view";
 const READ_VIEW: &str = "read_view";
 const OPEN_RECORD: &str = "open_record";
+const CALL_ACTION: &str = "call_action";
 
 fn tools() -> Vec<Tool> {
     vec![
@@ -156,6 +177,23 @@ fn tools() -> Vec<Tool> {
             "Opens a record with all its fields and the sections of its page, such as \
              addresses, contacts or history. Each section has its first lines and their \
              `total`: ask for the next ones with `section` and `offset`.",
+        ),
+        tool::<CallAction>(
+            CALL_ACTION,
+            "Describe or do an action",
+            "Presses a button of the CRM for the person. Call it first without `values`: it \
+             only tells the parameters of the action, and the `confirmation` that the person \
+             would read. Call it again with `values`, even empty, and it ACTS at once: the \
+             CRM changes, and its automations can follow, such as e-mails to customers. So \
+             ask the person first unless they already asked for exactly this. It gives the \
+             `view` and the `key` of the record to open.",
+        )
+        .with_annotations(
+            ToolAnnotations::new()
+                .read_only(false)
+                .destructive(true)
+                .idempotent(false)
+                .open_world(true),
         ),
     ]
 }
@@ -194,7 +232,7 @@ fn schema<Arguments: JsonSchema>() -> JsonObject {
 /// One that works for someone, for the time of a request.
 struct Agent {
     db: Db,
-    components: &'static [Component],
+    program: Program,
 }
 
 impl Agent {
@@ -243,8 +281,29 @@ impl Agent {
                         offset: text(asked.offset),
                     };
                     let (view, key) = (&asked.view, &asked.key);
-                    let components = self.components;
-                    told(calls::open(db, ctx, headers, components, view, key, opening).await?)
+                    let program = self.program;
+                    told(calls::open(db, ctx, headers, program, view, key, opening).await?)
+                }
+                .await
+            }
+            CALL_ACTION => {
+                async {
+                    let asked: CallAction = read(arguments)?;
+                    let program = self.program;
+                    let chosen = Chosen {
+                        view: &asked.view,
+                        key: asked.key.as_deref(),
+                        action: &asked.action,
+                    };
+                    let Some(values) = asked.values else {
+                        let call = calls::describe_action(db, ctx, headers, program, chosen);
+                        return told(call.await?);
+                    };
+                    let doing = Doing {
+                        values,
+                        request: asked.request,
+                    };
+                    told(calls::act(db, ctx, headers, program, chosen, doing).await?)
                 }
                 .await
             }
@@ -307,7 +366,7 @@ impl ServerHandler for Agent {
 /// again each time.
 pub async fn serve(
     State(db): State<Db>,
-    axum::Extension(Components(components)): axum::Extension<Components>,
+    axum::Extension(program): axum::Extension<Program>,
     request: Request,
 ) -> Response {
     let config = StreamableHttpServerConfig::default()
@@ -319,7 +378,7 @@ pub async fn serve(
     let agent = move || {
         Ok(Agent {
             db: db.clone(),
-            components,
+            program,
         })
     };
     let service =
@@ -337,7 +396,14 @@ mod tests {
     fn an_agent_reads_how_to_call_each_tool() {
         let tools = tools();
         let names: Vec<_> = tools.iter().map(|tool| tool.name.as_ref()).collect();
-        assert_eq!(names, [LIST_VIEWS, DESCRIBE_VIEW, READ_VIEW, OPEN_RECORD]);
+        let expected = [
+            LIST_VIEWS,
+            DESCRIBE_VIEW,
+            READ_VIEW,
+            OPEN_RECORD,
+            CALL_ACTION,
+        ];
+        assert_eq!(names, expected);
         for tool in &tools {
             let schema = Value::Object((*tool.input_schema).clone());
             assert_eq!(schema["type"], "object", "{}", tool.name);
