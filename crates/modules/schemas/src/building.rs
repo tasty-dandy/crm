@@ -20,7 +20,7 @@ use crate::reach::{BASE, block_of};
 use crate::wholes::Root;
 use crate::{
     Reason, Table, asked, elements, field_building, keys, list_building, lists, own, store,
-    wholes_routes,
+    table_building, wholes_routes,
 };
 
 const ADD_MODULE: &str = "add_module";
@@ -59,7 +59,7 @@ pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> R
         }
         Site::Element(element) => of_element(tx, known, element).await?,
     };
-    let mut all: Vec<_> = told.into_iter().map(|told| deed_of(told, site)).collect();
+    let mut all: Vec<_> = told.into_iter().map(deed_of).collect();
     // Only an administrator changes those of the program, and no program is one.
     let is_of_program = matches!(site, Site::Element(one)
         if one.supplied && matches!(one.kind, Kind::List | Kind::Value));
@@ -133,22 +133,15 @@ async fn object_with(tx: &mut TenantTx, table: &str) -> Result<Option<&'static O
 }
 
 /// What a program can do so far. The rest is told all the same, as it is on the screen.
-fn is_built(action: ModuleAction, site: &Site) -> bool {
-    use ModuleAction::{AddDuplicateRule, AddLinkedTable, AddSpecialization, AddTable, Update};
-    match action {
-        Update => {
-            matches!(site, Site::Element(one) if matches!(one.kind, Kind::List | Kind::Value | Kind::Field))
-        }
-        AddTable | AddLinkedTable | AddSpecialization | AddDuplicateRule => false,
-        _ => true,
-    }
+fn is_built(action: ModuleAction) -> bool {
+    action != ModuleAction::AddDuplicateRule
 }
 
-fn deed_of(told: Told, site: &Site) -> Deed {
+fn deed_of(told: Told) -> Deed {
     let key = json!(told.key).as_str().unwrap_or_default().to_owned();
     let off = told.off.as_ref();
     let is_allowed = off.is_none_or(|off| off["reason"] != "missing_permission");
-    let not_yet = || (!is_built(told.key, site)).then(|| Error::conflict(Reason::OnlyOnScreen));
+    let not_yet = || (!is_built(told.key)).then(|| Error::conflict(Reason::OnlyOnScreen));
     Deed {
         is_allowed,
         off: off.map(Error::conflict).or_else(not_yet),
@@ -210,10 +203,15 @@ pub async fn form(
                 records: None,
             }))
         }
-        _ => match field_building::form(tx, known, site, key, given).await? {
-            Some(form) => Ok(Some(form)),
-            None => list_building::form(tx, site, key, given).await,
-        },
+        _ => {
+            if let Some(form) = field_building::form(tx, known, site, key, given).await? {
+                return Ok(Some(form));
+            }
+            if let Some(form) = table_building::form(tx, known, site, key, given).await? {
+                return Ok(Some(form));
+            }
+            list_building::form(tx, site, key, given).await
+        }
     }
 }
 
@@ -251,6 +249,9 @@ pub async fn build(
         return Ok(Some(built));
     }
     if let Some(built) = field_building::build(tx, known, site, key, values).await? {
+        return Ok(Some(built));
+    }
+    if let Some(built) = table_building::build(tx, known, site, key, values).await? {
         return Ok(Some(built));
     }
     if let Site::Element(element) = site {

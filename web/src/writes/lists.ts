@@ -149,7 +149,7 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 66;
+export const WAITING_COUNT = 60;
 export const WAITING: Calls = {
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
   "core/LanguageSettings.tsx": ['PUT "/tenant/cultures"'],
@@ -173,14 +173,6 @@ export const WAITING: Calls = {
     "DELETE `/presets/${preset.id}`",
   ],
   "modules/schemas/objects/Archives.tsx": ["POST `${address}/restore`"],
-  "modules/schemas/objects/EditableDiagram.tsx": [
-    "PUT `/schemas/lists/${list.key}`",
-    "PUT `/schemas/modules/${object.module}/objects/${object.key}`",
-    "PUT `/schemas/modules/${module}/linked_tables/${object}/${key}`",
-    "PUT `/schemas/${field.schema_id}/fields/${field.id}`",
-    "PUT `/schemas/tables/${table.target}`",
-    "POST `/schemas/${id}/fields`",
-  ],
   "modules/schemas/objects/LinkGrid.tsx": ["PUT `/schemas/${schema_id}/fields/${id}`"],
   "modules/schemas/objects/ListGrid.tsx": ["DELETE url", "POST list", "PUT `${list}/order`"],
   "modules/schemas/objects/NormGrid.tsx": ["PUT url", "DELETE url", 'POST "/schemas/norms"'],

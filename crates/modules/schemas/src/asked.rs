@@ -148,12 +148,17 @@ async fn of_object(tx: &mut TenantTx, action: ModuleAction) -> Result<Json<Actio
     let locks = Locks::of(tx).await?;
     let languages = culture::languages(tx).await?;
     let new = action != ModuleAction::Update;
-    let mut parameters = with_plurals(names(&languages, new), &languages);
-    parameters.push(key(new));
     Ok(ActionForm::new(
         action.told(locks.modules.as_ref()),
-        parameters,
+        for_object(&languages, new),
     ))
+}
+
+/// What an object is made with, but its fields.
+pub fn for_object(languages: &[Language], new: bool) -> Vec<Parameter> {
+    let mut parameters = with_plurals(names(languages, new), languages);
+    parameters.push(key(new));
+    parameters
 }
 
 async fn linked_table(
@@ -218,11 +223,7 @@ async fn new_linked(
     {
         return Err(Error::NotFound);
     }
-    // Never in another module of the tenant than that of the object.
-    let homes = match own::module_of(&object) {
-        Some(_) => None,
-        None => Some(modules::needing(&mut tx, block_of(&object)).await?),
-    };
+    let homes = homes(&mut tx, &object).await?;
     let (action, guards) = match kind {
         Kind::Lines => (ModuleAction::AddLinkedTable, None),
         Kind::Specialization => {
@@ -233,8 +234,30 @@ async fn new_linked(
     of_linked(&mut tx, action, homes, guards).await
 }
 
-/// `homes`: the modules where it can be, when there is a choice. `guards`: those that it can
-/// have, for a specialization.
+/// The modules where a table linked to this object can be, when there is a choice: never in
+/// another module of the tenant than that of the object.
+pub async fn homes(tx: &mut TenantTx, object: &str) -> Result<Option<Vec<(String, Labels)>>> {
+    Ok(match own::module_of(object) {
+        Some(_) => None,
+        None => Some(modules::needing(tx, block_of(object)).await?),
+    })
+}
+
+/// What a linked table is made with, but its fields. `homes`: the modules where it can be,
+/// when there is a choice. `guards`: those that it can have, for a specialization.
+pub fn for_linked(
+    languages: &[Language],
+    new: bool,
+    homes: Option<Vec<(String, Labels)>>,
+    guards: Option<Vec<(String, Labels)>>,
+) -> Vec<Parameter> {
+    let mut parameters = names(languages, new);
+    parameters.push(key(new));
+    parameters.extend(guards.map(guard));
+    parameters.extend(homes.map(home));
+    parameters
+}
+
 async fn of_linked(
     tx: &mut TenantTx,
     action: ModuleAction,
@@ -244,13 +267,9 @@ async fn of_linked(
     let locks = Locks::of(tx).await?;
     let languages = culture::languages(tx).await?;
     let new = action != ModuleAction::Update;
-    let mut parameters = names(&languages, new);
-    parameters.push(key(new));
-    parameters.extend(guards.map(guard));
-    parameters.extend(homes.map(home));
     Ok(ActionForm::new(
         action.told(locks.modules.as_ref()),
-        parameters,
+        for_linked(&languages, new, homes, guards),
     ))
 }
 
