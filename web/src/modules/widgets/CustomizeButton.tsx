@@ -8,17 +8,31 @@ import { arrangePath } from "./address.ts";
 import "./widgets.css";
 
 /** Leads to where a screen is arranged. Not there for those who may not. */
-export function CustomizeButton({ screen, record }: { screen: string; record: string | null }) {
+export function CustomizeButton({
+  screen,
+  record,
+  label = t.arrange.customize,
+  primary = false,
+}: {
+  screen: string;
+  record: string | null;
+  label?: string;
+  primary?: boolean;
+}) {
   const { tenant, can, path } = useTenant();
   const why = useId();
   if (!can("schemas.write")) return null;
   const content = (
     <>
-      <Icon name="pen" /> {t.arrange.customize}
+      <Icon name={primary ? "plus" : "pen"} /> {label}
     </>
   );
   if (!tenant.settings_locked) {
-    return <LinkButton to={path(arrangePath(screen, record))}>{content}</LinkButton>;
+    return (
+      <LinkButton primary={primary} to={path(arrangePath(screen, record))}>
+        {content}
+      </LinkButton>
+    );
   }
   // The page has a note of its own about the records: this one goes with the button.
   return (

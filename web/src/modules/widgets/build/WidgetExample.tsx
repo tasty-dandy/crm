@@ -24,6 +24,7 @@ export function WidgetExample({ component }: { component: WidgetComponent }) {
     component: key,
     form: form?.id ?? null,
     object: "",
+    guard: null,
     opens: false,
     adds: null,
     size: "medium",

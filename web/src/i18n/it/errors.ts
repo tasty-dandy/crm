@@ -478,6 +478,7 @@ export const reasons: ReasonTexts = {
   path_too_long: ({ max }) => `Al massimo ${number(max)} relazioni.`,
   path_leads_elsewhere: "Questo percorso non porta all'oggetto del widget.",
   single_record_needed: "Questo widget mostra una sola scheda, e questo percorso può darne più di una.",
+  report_is_table: "Questa pagina riceve solo report: widget «Tabella».",
   too_many_section_levels: ({ max }) => `Al massimo ${number(max)} livelli di sezioni.`,
   section_inside_itself: ({ key }) => `La sezione «${key}» non può stare dentro sé stessa.`,
   element_twice: ({ key }) => `La chiave «${key}» è usata due volte in questa pagina.`,

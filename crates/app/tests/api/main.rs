@@ -67,6 +67,7 @@ mod presets;
 mod primary_address;
 mod reference;
 mod removal;
+mod reports;
 mod retention;
 mod schemas;
 mod script_records;

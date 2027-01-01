@@ -7,7 +7,8 @@ use crm_guards::Catalogue;
 use crm_kernel::culture::Labels;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::screens::ScreenType;
-use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, settings_since};
+use crm_kernel::views;
+use crm_kernel::{Context, Db, Error, Permission, Reason, Result, TenantTx, settings_since};
 use crm_schemas::{CREATE_MODULES, WRITE};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -15,12 +16,17 @@ use uuid::Uuid;
 
 use crate::button::Press;
 use crate::component::Component;
-use crate::data::Data;
-use crate::model::{LayoutInput, LayoutView, WidgetChange, WidgetDetail, WidgetDraft, WidgetInput};
+use crate::data::{Data, Wanted};
+use crate::model::{
+    LayoutInput, LayoutView, Sort, WidgetChange, WidgetDetail, WidgetDraft, WidgetInput,
+};
 use crate::offer::ObjectView;
 use crate::page::Page;
 use crate::pages::{PageInput, PageUpdate, PageView};
 use crate::{delivered, forms, layout, offer, page, pages, store};
+
+/// Lines read at once.
+const MOST_LINES: i64 = 200;
 
 pub fn routes(components: &'static [Component]) -> Router<Db> {
     Router::new()
@@ -366,18 +372,51 @@ async fn read_page(
     Ok(Json(page))
 }
 
+/// Which lines of a widget, and in which order, when it is not as it says.
+#[derive(Deserialize)]
+struct Lines {
+    record: Option<Uuid>,
+    /// Key of the information of a column, after a « - » for the last ones first.
+    sort: Option<String>,
+    limit: Option<i64>,
+    #[serde(default)]
+    offset: i64,
+}
+
+impl Lines {
+    fn wanted(&self) -> Result<Wanted> {
+        let within = |name: &str, number: i64, min: i64, max: i64| {
+            let refused = Error::invalid(Reason::OutOfRange { min, max });
+            let known = (min..=max).contains(&number);
+            known.then_some(()).ok_or_else(|| refused.on(name))
+        };
+        let part = match self.limit {
+            Some(limit) => {
+                within("limit", limit, 1, MOST_LINES)?;
+                within("offset", self.offset, 0, i64::from(i32::MAX))?;
+                let offset = self.offset;
+                Some(views::Page { limit, offset })
+            }
+            None => None,
+        };
+        let sort = self.sort.as_deref().map(Sort::read);
+        Ok(Wanted { part, sort })
+    }
+}
+
 async fn read_data(
     State(db): State<Db>,
     axum::Extension(Components(standard)): Installed,
     ctx: Context,
     Path((screen, key)): Path<(String, String)>,
-    Query(Asked { record, .. }): Query<Asked>,
+    Query(asked): Query<Lines>,
 ) -> Result<Json<Data>> {
+    let (record, wanted) = (asked.record, asked.wanted()?);
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let components = forms::with_standard(&mut tx, standard).await?;
     let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
-    let data = page::data(&mut tx, &ctx, &components, screen, &key, record).await?;
+    let data = page::data_from(&mut tx, &ctx, &components, screen, &key, record, wanted).await?;
     Ok(Json(data))
 }
 

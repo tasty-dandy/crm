@@ -73,7 +73,10 @@ export function WholeGrid({ onReset }: { onReset: () => void }) {
       data={editor.data}
       more={[contentGroup(editor, null, t.arrange.content)]}
       footer={
-        <Button onClick={onReset}>{t.arrange.reset}</Button>
+        // Only the page of a record came with something to go back to.
+        editor.data.screen.object !== null && (
+          <Button onClick={onReset}>{t.arrange.reset}</Button>
+        )
       }
     />
   );

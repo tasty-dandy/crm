@@ -47,7 +47,7 @@ export function useLookOf(object: string) {
 }
 
 /** The name of a record, which opens it if the widget does so. */
-function Name({ widget, id, children }: { widget: WidgetView; id: string | null; children: string }) {
+export function Name({ widget, id, children }: { widget: WidgetView; id: string | null; children: string }) {
   const { path } = useTenant();
   const look = useLookOf(widget.object);
   const to = widget.opens && id !== null && look?.path?.(id);

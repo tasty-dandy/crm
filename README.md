@@ -356,7 +356,7 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
 | Appel | Effet |
 |---|---|
 | `GET /api/v1/openapi.json` | Le contrat, en OpenAPI 3.1, sans clé. « Accès API » y mène |
-| `GET /api/v1/views` | Les vues : comptes, contacts, et les listes des pages mises dans le menu. `name` ne change jamais, `label` suit la langue (`Accept-Language`) |
+| `GET /api/v1/views` | Les vues : comptes, contacts, les listes des pages mises dans le menu, et les rapports. `name` ne change jamais, `label` suit la langue (`Accept-Language`) |
 | `GET /api/v1/views/{vue}` | Ses colonnes, ses filtres et leurs valeurs, ses tris |
 | `GET /api/v1/views/{vue}/records` | Ses fiches, par pages : `limit` (50, au plus 200), `offset`, `sort`, `search`, `archived`, et ses filtres. Sans rien, ce que montre la page quand on l'ouvre |
 | `GET /api/v1/views/{vue}/records/{clé}` | Une fiche, avec les sections de sa page. Chaque section donne ses premières lignes et leur total ; `section`, `limit` et `offset` donnent la suite |
@@ -719,7 +719,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `under` (l'entrée du premier niveau ou le titre sous lequel elle se place ; refusé, `menu_one_level`, s'il y aurait plus d'un niveau dessous), `follows` (l'entrée du menu qui la précède), `roles`, `layout` (sauf pour un titre), et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget utilise un module qui n'est pas dans « A besoin de » |
 | `DELETE …/pages/{module}/{clé}` | La supprimer, avec son rangement et le droit de la voir. Ses widgets restent dans le module, et ce qui était placé dessous revient au premier niveau du menu. Refusé (`setting_used`) si un écran a un lien vers elle |
 | `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. Une page d'un module n'a pas de `record`. `past=true` : la fiche est montrée à une date passée |
-| `GET …/screens/{screen}/data/{clé}?record=` | Les données d'un widget posé |
+| `GET …/screens/{screen}/data/{clé}?record=&sort=&limit=&offset=` | Les données d'un widget posé. Pour un tableau : `sort` (une de ses colonnes, `-` devant pour l'ordre inverse) trie toutes les fiches, et `limit` (200 au plus) et `offset` donnent une page |
 | `GET …/screens/{screen}/preview?record=&draft=` | Ce que montrerait un widget pas encore enregistré (`draft`, en JSON). Mêmes contrôles de droits qu'une lecture normale |
 
 ```json
@@ -751,6 +751,16 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 - **Livré par un module** : un widget ne se place jamais seul sur l'écran d'un autre objet. Il est proposé dans « Ajouter un widget », sous le nom de son module, et l'écran de mise en production dit lesquels sont placés et lesquels restent à placer (`widgets` de l'aperçu). L'écran d'un objet du module arrive avec sa disposition. Comme une page, il ne montre que ce qui vient des modules de « A besoin de » (`widget_out_of_reach`).
 - **Date passée** : les widgets réglés par l'entreprise sont cachés, car ils ne montrent que le présent.
 - **Ce qu'un widget ou un rangement utilise** (propriété, valeur, guard, relation, widget) ne se supprime pas.
+
+### Rapports
+
+La page « Rapports » montre un tableau de fiches à la fois, page par page, avec la liste des rapports à gauche. Un rapport n'est pas un nouvel objet : c'est un widget « Tableau » posé sur l'écran `reports` (`crates/modules/widgets/src/reports.rs`). Son guard dit quelles fiches y sont, et ses colonnes ce qu'on en voit.
+
+- **Les créer et les ranger** : « Personnaliser », comme pour tout écran, donc avec le droit `schemas.write`. Les sections regroupent les rapports dans la liste. Seul un tableau y va (`report_is_table`), et il ne peut pas être caché quand il est vide.
+- **Qui voit quoi** : chacun voit ses fiches, et leur nombre. Un rapport dont on ne peut pas voir l'objet n'est pas proposé.
+- **Trier** : un clic sur le titre d'une colonne trie toutes les fiches, pas seulement la page. Une colonne qui peut avoir plusieurs valeurs, comme la ville des adresses, ne se trie pas. Le rapport, le tri et la page sont dans l'adresse.
+- **« Au plus »** ne compte pas ici : un rapport a toutes ses fiches.
+- **Une vue de l'API** : chaque rapport en est une, `reports.<clé>`. L'export vers un tableur marche aussi.
 
 ### Formes écrites par une entreprise
 

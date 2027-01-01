@@ -9,6 +9,7 @@
 //! - A layout is a setting too: the sections of a screen, and the widgets in them.
 //!   Each has the relations to follow from the record of the screen.
 //! - A page is a screen that the tenant made in one of its modules: see `pages`.
+//! - A report is a table, placed on a screen of the program: see `reports`.
 //!
 //! A module only declares its screens ([`crm_kernel::screens`]). What is read comes
 //! from what the modules declare of their records, through the catalogue that the
@@ -35,6 +36,7 @@ mod rail;
 mod reach;
 pub mod reading;
 mod reason;
+mod reports;
 mod routes;
 mod store;
 
@@ -42,6 +44,7 @@ use axum::Router;
 use crm_kernel::deeds::{Asks, Deed, Done, Place as DeedPlace};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::records::Values;
+use crm_kernel::screens::Screen;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -53,6 +56,7 @@ use forms::FORMS;
 
 pub use component::{Accepted, Component, FormOf, Place, Reading, STANDARD, Sorted};
 pub use reason::Reason;
+pub use reports::REPORTS;
 
 /// Kind of a widget among the settings that others use.
 pub const WIDGET: &str = "widget";
@@ -108,6 +112,10 @@ impl Module for Widgets {
 
     fn objects(&self) -> &'static [ObjectType] {
         &objects::OBJECTS
+    }
+
+    fn screens(&self) -> &'static [Screen] {
+        &reports::SCREENS
     }
 
     fn settings(&self) -> &'static [SettingsTable] {

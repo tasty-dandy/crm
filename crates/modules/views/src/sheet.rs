@@ -232,7 +232,10 @@ impl Reader<'_> {
             screen,
             &named.name,
             Some(self.id),
-            page,
+            reading::Wanted {
+                part: page,
+                sort: None,
+            },
         )
         .await;
         match table {

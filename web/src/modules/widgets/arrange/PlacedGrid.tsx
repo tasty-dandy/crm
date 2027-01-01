@@ -6,6 +6,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Property, Value } from "../../../property-grid/index.ts";
 import { Grid } from "../../schemas/objects/Grid.tsx";
+import { REPORTS } from "../address.ts";
 import { nodesOf, told } from "../tree/paths.ts";
 import { nameOf } from "./Canvas.tsx";
 import { componentOf, type Editor, objectOf, sorted, useEditor, wayOf } from "./editor.ts";
@@ -55,8 +56,10 @@ function Placing({
   const way = wayOf(data, placed);
   const nodes = set && nodesOf(data.objects, way, data.screen.object === null);
   const tabs = set ? tabProperties(editor, set.definition) : [];
+  // All the records of a report are there, page by page, and it always is.
+  const isReport = data.screen.key === REPORTS;
   const properties: Property[] = [
-    ...(content?.properties ?? []),
+    ...(content?.properties ?? []).filter(({ key }) => !isReport || key !== "definition.limit"),
     ...(set
       ? [
           {
@@ -72,7 +75,7 @@ function Placing({
     ...sizeProperty(editor, found),
     withinProperty(editor, key),
     ...whenProperty(editor, key, guard),
-    ...(set
+    ...(set && !isReport
       ? [
           {
             key: "hide_when_empty",
@@ -121,7 +124,7 @@ function Placing({
       warning={!widget ? t.arrange.goneWidget : content ? content.warning : t.arrange.hiddenObject}
       groups={[
         ...(content?.groups ?? []),
-        whenGroup(),
+        ...(isReport ? [] : [whenGroup()]),
         ...(tabs.length > 0 ? [{ key: "tabs", label: t.arrange.opensTab }] : []),
         { key: "position", label: t.arrange.position },
       ]}
