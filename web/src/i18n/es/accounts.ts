@@ -47,8 +47,6 @@ const accounts: Texts["accounts"] = {
   seeParent: "Ver la cuenta principal",
   hiddenParent: "Una cuenta que usted no ve",
 
-  addAddress: "Añadir una dirección",
-  editAddress: "Modificar la dirección",
   removeThisAddress: (line) => `Quitar la dirección ${line}`,
   noAddress: "Ninguna dirección",
   usedFor: "Se usa para",
@@ -67,7 +65,6 @@ const accounts: Texts["accounts"] = {
   notPrimary: (which: string) => `${which} ya no es la dirección principal`,
   saveAddress: "Guardar la dirección",
   removingAddress: "¿Quitar esta dirección?",
-  removeAddress: "Quitar la dirección",
   addressAdded: "ha añadido una dirección",
   addressUpdated: "ha modificado una dirección",
   addressRemoved: "ha quitado una dirección",

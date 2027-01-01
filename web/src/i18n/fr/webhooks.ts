@@ -183,6 +183,83 @@ export default {
     saveAnyway: "Enregistrer quand même",
   },
 
+  /** While the sender goes from a version of its contract to the next one. */
+  versions: {
+    one: "Version du contrat",
+    two: "Deux versions du contrat",
+    version: "Version",
+    state: "État",
+    last: "Dernier message en production",
+    transactions: "Transactions",
+    see: (version: string) => `Voir ${version}`,
+    shown: "(affichée ci-dessous)",
+    given: (version: string) => `Contrat ${version}`,
+    accepted: "Acceptée",
+    prepared: "En préparation",
+    noMessage: "Aucun",
+    noTransaction: "Aucune",
+    states: {
+      ready: (count: number) => plural(count, "prête", "prêtes"),
+      review: (count: number) => `${number(count)} à revoir`,
+      check: (count: number) => `${number(count)} à vérifier`,
+    },
+    saveFirst: "Enregistrez d'abord ce que vous avez changé sur cette page.",
+    contractOf: (version: string) => `Contrat de ${version}`,
+
+    changes: (version: string) => `Ce qui change avec ${version}`,
+    changesFrom: (version: string) => `Ce qui change par rapport à ${version}`,
+    looks: { removed: "Retiré", added: "Ajouté", changed: "Modifié" },
+    method: "Méthode",
+    whole: "Tout le message",
+    becomes: (before: string, after: string) => `était : ${before}, devient : ${after}`,
+    otherType: "change de type",
+    nowOptional: "devient facultatif",
+    nowRequired: "devient obligatoire",
+    more: "D'autres changements ne sont pas montrés.",
+    toReview: (fields: string) => `la transaction lit ${fields}. Elle est à revoir.`,
+    toCheck: "la transaction est à vérifier. Le CRM ne peut pas savoir tout ce qu'elle lit.",
+    renamed: (former: string, next: string) =>
+      `Une méthode retirée a peut-être un autre nom dans ${next}. Vous pouvez y copier son réglage de ${former}.`,
+    copyOf: (method: string) => `Copier le réglage de ${method}`,
+    copyHelp: "Son identifiant et sa transaction sont copiés, et la méthode choisie est exposée.",
+    copyTo: (version: string) => `Méthode de ${version}`,
+    chooseMethod: "Choisissez une méthode",
+    nowhere: (version: string) => `Toutes les méthodes de ${version} ont déjà une transaction.`,
+
+    addHelp: (version: string) =>
+      `Ce que vous avez réglé pour ${version} est copié. Ensuite, chaque version a ses propres réglages.`,
+    same: (version: string) => `Ce contrat est le même que celui de ${version}. Il n'y a rien à ajouter.`,
+    confirmAdd: "Ajouter cette version",
+
+    removeThis: (version: string) => `Supprimer ${version}`,
+    onlyOther: (version: string) =>
+      `Une fois ces changements appliqués en production, seuls les messages de ${version} seront acceptés.`,
+    lastOf: (version: string, when: string) => `Dernier message de ${version} en production : ${when}.`,
+    neverOf: (version: string) => `Aucun message de ${version} n'est arrivé en production.`,
+    noError: "Aucun message en erreur.",
+    errors: (count: number) =>
+      count === 1
+        ? "1 message est encore en erreur : il ne pourra plus être rejoué."
+        : `${number(count)} messages sont encore en erreur : ils ne pourront plus être rejoués.`,
+    takesAway: (version: string) =>
+      `Les transactions de ${version} sont supprimées avec elle. Ses messages et ses fiches restent.`,
+
+    recognise: "Reconnaître la version",
+    where: "Où lire la version",
+    whereHelp:
+      "L'expéditeur peut y écrire v1 ou v2, ou la version que le contrat se donne. Sinon, le CRM compare le message aux contrats.",
+    nowhereTold: "Le message ne la dit pas",
+    field: "Champ de la version",
+    header: "En-tête de la version",
+    unknown: "Si la version est inconnue",
+    unknownHelp: "Quand le message respecte les deux contrats et que rien ne permet de les distinguer.",
+    policies: {
+      error: "Mettre en erreur",
+      oldest: "Traiter comme la plus ancienne",
+      newest: "Traiter comme la plus récente",
+    },
+  },
+
   askDeletion: "Supprimer le service…",
   delete: "Supprimer le service",
   deletes:

@@ -46,8 +46,6 @@ export default {
   seeParent: "Voir le compte parent",
   hiddenParent: "Un compte que vous ne voyez pas",
 
-  addAddress: "Ajouter une adresse",
-  editAddress: "Modifier l'adresse",
   removeThisAddress: (line: string) => `Retirer l'adresse ${line}`,
   noAddress: "Aucune adresse",
   usedFor: "Utilisée pour",
@@ -66,7 +64,6 @@ export default {
   notPrimary: (which: string) => `${which} n'est plus l'adresse principale`,
   saveAddress: "Enregistrer l'adresse",
   removingAddress: "Retirer cette adresse ?",
-  removeAddress: "Retirer l'adresse",
   addressAdded: "a ajouté une adresse",
   addressUpdated: "a modifié une adresse",
   addressRemoved: "a retiré une adresse",

@@ -24,17 +24,18 @@ use axum::routing::post;
 use axum::{Extension, Json, Router};
 use chrono::Utc;
 use crm_kernel::auth::ClientAddress;
-use crm_kernel::events::{self, Checked, Former, IncomingError, Known, Message};
+use crm_kernel::events::{self, Checked, Former, Identifying, IncomingError, Known, Message};
 use crm_kernel::receivers::{self, Receiver};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
 use crm_openapi::document::{self, Node};
-use crm_openapi::{Source, check, reading};
+use crm_openapi::reading;
 use futures_util::StreamExt;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::gate::{Gate, Sender};
-use crate::store::{self, MethodSource, Service, VERSION};
+use crate::store::{self, MethodSource, Service, Version};
+use crate::versions::{self, Found, Policy, Ready, Said, Way};
 use crate::{Refusal, proof};
 
 /// Of a message. Scripts read no more either.
@@ -58,15 +59,15 @@ pub fn routes() -> Router<Db> {
 
 struct Desk {
     gate: Gate,
-    contracts: Mutex<VecDeque<Ready>>,
+    contracts: Mutex<VecDeque<Kept>>,
 }
 
 /// A contract that was just read. What one id leads to never changes.
-struct Ready {
+struct Kept {
     tenant: Uuid,
     contract: Uuid,
     size: usize,
-    sources: Arc<Vec<Source>>,
+    ready: Arc<Ready>,
 }
 
 impl Desk {
@@ -77,32 +78,32 @@ impl Desk {
         }
     }
 
-    async fn contract(&self, tx: &mut TenantTx, id: Uuid) -> Result<Arc<Vec<Source>>> {
+    async fn contract(&self, tx: &mut TenantTx, id: Uuid) -> Result<Arc<Ready>> {
         let tenant = tx.tenant_id();
         {
-            let mut ready = self.contracts.lock().expect("never poisoned");
-            let same = |one: &Ready| (one.tenant, one.contract) == (tenant, id);
-            if let Some(found) = ready.iter().position(same).and_then(|at| ready.remove(at)) {
-                let sources = found.sources.clone();
+            let mut kept = self.contracts.lock().expect("never poisoned");
+            let same = |one: &Kept| (one.tenant, one.contract) == (tenant, id);
+            if let Some(found) = kept.iter().position(same).and_then(|at| kept.remove(at)) {
+                let ready = found.ready.clone();
                 // The last one used goes last.
-                ready.push_back(found);
-                return Ok(sources);
+                kept.push_back(found);
+                return Ok(ready);
             }
         }
         let files = store::contract(tx, id).await?.files.0;
         let size = files.iter().map(|file| file.text.len()).sum();
-        let sources = Arc::new(reading::sources(files).await?);
-        let mut ready = self.contracts.lock().expect("never poisoned");
-        ready.push_back(Ready {
+        let ready = Arc::new(Ready::new(reading::sources(files).await?));
+        let mut kept = self.contracts.lock().expect("never poisoned");
+        kept.push_back(Kept {
             tenant,
             contract: id,
             size,
-            sources: sources.clone(),
+            ready: ready.clone(),
         });
-        while ready.iter().map(|one| one.size).sum::<usize>() > MAX_READY {
-            ready.pop_front();
+        while kept.iter().map(|one| one.size).sum::<usize>() > MAX_READY {
+            kept.pop_front();
         }
-        Ok(sources)
+        Ok(ready)
     }
 }
 
@@ -310,36 +311,49 @@ async fn keep(
     if let Err(left) = (desk.gate).accepted(sender, receiver.service, Instant::now()) {
         return Ok(Done::TooMany(left));
     }
-    let contract = desk.contract(&mut tx, service.contract_id).await?;
-    let header = match service.method_source {
-        MethodSource::Header => proof::only(headers, &service.method_name).map(str::to_owned),
+    let mut ways = Vec::with_capacity(service.versions.len());
+    for version in &service.versions {
+        let contract = desk.contract(&mut tx, version.contract_id).await?;
+        ways.push(way(version, contract));
+    }
+    let header = |source, name: &str| match source {
+        MethodSource::Header => proof::only(headers, name).map(str::to_owned),
         MethodSource::Field => None,
     };
-    let (Service { exposed, .. }, field) = (&service, service.method_name.clone());
-    let (exposed, source) = (exposed.0.clone(), service.method_source);
+    let told = Headers {
+        method: header(service.method_source, &service.method_name),
+        version: (service.version_source.zip(service.version_name.as_deref()))
+            .and_then(|(source, name)| header(source, name)),
+    };
+    let asked = Asked::of(&service);
     // Apart: a big one takes a while, and everyone else would wait.
-    let compared = tokio::task::spawn_blocking(move || {
+    let found = tokio::task::spawn_blocking(move || {
         let text = String::from_utf8(body).ok()?;
-        let field = (source == MethodSource::Field).then_some(field.as_str());
-        let (message, method) = opened(&text, field, header)?;
-        Some((compared(&contract, &exposed, method, &message), text))
+        let found = asked.found(&ways, &text, told)?;
+        Some((found, text))
     });
-    let compared = (compared.await).map_err(|error| Error::Internal(error.to_string()))?;
-    let Some((compared, text)) = compared else {
+    let found = (found.await).map_err(|error| Error::Internal(error.to_string()))?;
+    let Some((found, text)) = found else {
         return Ok(Done::Refused(Refusal::Unreadable));
     };
-    let Some((known, error)) = compared else {
+    let Found::Kept {
+        known,
+        version_from,
+        error,
+    } = found
+    else {
         return Ok(Done::Refused(Refusal::NotExposed));
     };
     // Even in error: what is wrong in it may not be what identifies it.
-    let identifying = (known.as_ref())
-        .and_then(|known| service.identifiers.get(&known.method))
-        .cloned();
+    let identifying = known
+        .as_ref()
+        .and_then(|known| identifying(&service, known));
     let message = Message {
         service: receiver.service,
         sender: &service.sender,
         contract: &service.contract_key,
         known,
+        version_from,
         error,
         identifying,
         content: &text,
@@ -354,29 +368,89 @@ async fn keep(
     }
 }
 
-/// What a message says, with the method that it is for. `field`: the one that tells the
-/// method, unless a header does. `None` if it is not an object.
-fn opened(
-    text: &str,
-    field: Option<&str>,
-    header: Option<String>,
-) -> Option<(Node, Option<String>)> {
-    let message = document::message(text)?;
-    let Node::Map(members) = &message else {
-        return None;
-    };
-    let method = match field.map(|field| members.get(field)) {
-        None => header,
-        Some(Some(Node::Text(method))) => Some(method.clone()),
-        Some(_) => None,
-    };
-    Some((message, method))
+/// How what it is about is worked out.
+fn identifying(service: &Service, known: &Known) -> Option<Identifying> {
+    let version = service.taken_one(Some(&known.version)).ok()?;
+    version.identifiers.get(&known.method).cloned()
 }
 
-/// A message that someone tries, with the settings that one from outside would meet.
+fn way(version: &Version, contract: Arc<Ready>) -> Way {
+    Way {
+        name: version.name.clone(),
+        contract,
+        exposed: version.exposed.0.clone(),
+        removed: version.removed,
+    }
+}
+
+/// What the headers of a message say of it, where its service says to look there.
+struct Headers {
+    method: Option<String>,
+    version: Option<String>,
+}
+
+/// What a service says of its messages.
+struct Asked {
+    /// The field that says which method they are, unless a header does.
+    method: Option<String>,
+    /// The same for the version of the contract.
+    version: Option<String>,
+    policy: Policy,
+}
+
+impl Asked {
+    fn of(service: &Service) -> Self {
+        let field = |source, name: &String| (source == MethodSource::Field).then(|| name.clone());
+        let version = service.version_source.zip(service.version_name.as_ref());
+        Self {
+            method: field(service.method_source, &service.method_name),
+            version: version.and_then(|(source, name)| field(source, name)),
+            policy: service.unknown_version,
+        }
+    }
+
+    /// Which message it is, and what is wrong in it. `None` if it is not an object.
+    fn found(&self, ways: &[Way], text: &str, told: Headers) -> Option<Found> {
+        let message = document::message(text)?;
+        let Node::Map(members) = &message else {
+            return None;
+        };
+        let text_of = |field: &String| match members.get(field) {
+            Some(Node::Text(text)) => Some(text.clone()),
+            _ => None,
+        };
+        let method = match &self.method {
+            None => told.method,
+            Some(field) => text_of(field),
+        };
+        let version = match self
+            .version
+            .as_ref()
+            .map(|field| (field, members.get(field)))
+        {
+            // `"version": 2`
+            Some((_, Some(Node::Number(number)))) => Some(number.to_string()),
+            Some((field, _)) => text_of(field).or(told.version),
+            None => told.version,
+        };
+        let own = self.method.iter().chain(&self.version).cloned();
+        let said = Said {
+            message: &message,
+            method,
+            version,
+            own: own.collect(),
+            policy: self.policy,
+        };
+        Some(versions::find(ways, said))
+    }
+}
+
+/// A message that someone tries with a version of the contract, with the settings that one
+/// from outside would meet.
 pub struct Rehearsal {
     id: Uuid,
     service: Service,
+    version: Version,
     files: Vec<reading::File>,
 }
 
@@ -394,12 +468,14 @@ pub enum Rehearsed {
 }
 
 impl Rehearsal {
-    pub async fn of(tx: &mut TenantTx, service: Uuid) -> Result<Self> {
+    pub async fn of(tx: &mut TenantTx, service: Uuid, version: &str) -> Result<Self> {
         let found = store::service(tx, service).await?;
-        let files = store::contract(tx, found.contract_id).await?.files.0;
+        let version = found.taken_one(Some(version))?.clone();
+        let files = store::contract(tx, version.contract_id).await?.files.0;
         Ok(Self {
             id: service,
             service: found,
+            version,
             files,
         })
     }
@@ -417,34 +493,45 @@ impl Rehearsal {
         method: &str,
         text: String,
     ) -> Result<Rehearsed> {
-        let contract = reading::sources(self.files.clone()).await?;
+        let contract = Arc::new(Ready::new(reading::sources(self.files.clone()).await?));
         let service = &self.service;
-        let field =
-            (service.method_source == MethodSource::Field).then(|| service.method_name.clone());
-        // Its header is not typed: it would say so.
-        let (header, exposed) = (Some(method.to_owned()), service.exposed.0.clone());
+        let ways = [way(&self.version, contract)];
+        // It is tried with this version, whatever it says of it.
+        let asked = Asked {
+            version: None,
+            ..Asked::of(service)
+        };
+        // Its headers are not typed: they would say so.
+        let told = Headers {
+            method: Some(method.to_owned()),
+            version: None,
+        };
+        let field = asked.method.clone();
         let read = tokio::task::spawn_blocking(move || {
-            let (message, method) = opened(&text, field.as_deref(), header)?;
-            let compared = compared(&contract, &exposed, method.clone(), &message);
-            Some((compared, method, text))
+            let found = asked.found(&ways, &text, told)?;
+            Some((found, text))
         });
         let read = (read.await).map_err(|error| Error::Internal(error.to_string()))?;
-        let Some((compared, found, text)) = read else {
+        let Some((found, text)) = read else {
             return Ok(Rehearsed::Unreadable);
         };
-        let other = || Ok(Rehearsed::Other(found.unwrap_or_default()));
-        let (known, error) = match compared {
-            None => return other(),
-            Some((Some(known), _)) if known.method != method => return other(),
-            Some(compared) => compared,
+        let (known, error) = match found {
+            Found::NotExposed(known) => return Ok(Rehearsed::Other(known.method)),
+            Found::Kept {
+                known: Some(known), ..
+            } if field.is_some() && known.method != method => {
+                return Ok(Rehearsed::Other(known.method));
+            }
+            Found::Kept { known, error, .. } => (known, error),
         };
         let message = Message {
             service: self.id,
             sender: &service.sender,
             contract: &service.contract_key,
             known,
+            version_from: None,
             error,
-            identifying: service.identifiers.get(method).cloned(),
+            identifying: self.version.identifiers.get(method).cloned(),
             content: &text,
         };
         match events::rehearse(db, ctx, &message).await {
@@ -456,68 +543,70 @@ impl Rehearsal {
     }
 }
 
-/// A message that was in error, compared with the contract and the settings of now. What its
-/// headers said is not kept: the method is then the one that was found when it came.
+/// A message that was in error, compared with the contracts and the settings of now. What
+/// its headers said is not kept: the method and the version are then those that were found
+/// when it came. It keeps its version too when nothing in it says another one, unless that
+/// one was only chosen because nobody knew.
 pub async fn check_again(db: &Db, ctx: &Context, message: &Former) -> Result<Option<Checked>> {
-    let Rehearsal { service, files, .. } = {
+    let (service, files) = {
         let mut tx = db.begin(ctx, Permission::Admin).await?;
-        match Rehearsal::of(&mut tx, message.service).await {
+        let service = match store::service(&mut tx, message.service).await {
             Err(Error::NotFound) => return Ok(None),
             found => found?,
+        };
+        let mut files = Vec::with_capacity(service.versions.len());
+        for version in &service.versions {
+            files.push(store::contract(&mut tx, version.contract_id).await?.files.0);
+        }
+        (service, files)
+    };
+    let mut ways = Vec::with_capacity(files.len());
+    for (version, files) in service.versions.iter().zip(files) {
+        let contract = Arc::new(Ready::new(reading::sources(files).await?));
+        ways.push(way(version, contract));
+    }
+    // Where nothing says to look for it any more, one that nobody knows says nothing.
+    let is_known = |version: &String| {
+        service.version_source.is_some() || ways.iter().any(|way| way.name == *version)
+    };
+    let told = Headers {
+        method: message.method.clone(),
+        version: message.version.clone().filter(is_known),
+    };
+    let (asked, text) = (Asked::of(&service), message.content.clone());
+    let found = tokio::task::spawn_blocking(move || asked.found(&ways, &text, told));
+    let found = (found.await).map_err(|error| Error::Internal(error.to_string()))?;
+    let found =
+        found.ok_or_else(|| Error::Internal("a message that was read before".to_owned()))?;
+    let (known, version_from, error) = match found {
+        Found::Kept {
+            known,
+            version_from,
+            error,
+        } => {
+            // What was known of it is not what it says.
+            let kept = known.as_ref().map(|known| &known.version) == message.version.as_ref();
+            let from = if kept {
+                message.version_from
+            } else {
+                version_from
+            };
+            (known, from, error)
+        }
+        // The contract has it, and the service does not take it any more.
+        Found::NotExposed(known) => {
+            let method = known.method.clone();
+            let error = Some(IncomingError::NotExposed { method });
+            (Some(known), None, error)
         }
     };
-    let contract = reading::sources(files).await?;
-    let field = (service.method_source == MethodSource::Field).then(|| service.method_name.clone());
-    let (header, exposed) = (message.method.clone(), service.exposed.0.clone());
-    let text = message.content.clone();
-    let compared = tokio::task::spawn_blocking(move || {
-        let (message, method) = opened(&text, field.as_deref(), header)?;
-        let found = compared(&contract, &exposed, method.clone(), &message);
-        // The contract has it, and the service does not take it any more.
-        Some(found.unwrap_or_else(|| {
-            let method = method.unwrap_or_default();
-            let error = IncomingError::NotExposed {
-                method: method.clone(),
-            };
-            let version = VERSION.to_owned();
-            (Some(Known { version, method }), Some(error))
-        }))
-    });
-    let compared = (compared.await).map_err(|error| Error::Internal(error.to_string()))?;
-    let (known, error) =
-        compared.ok_or_else(|| Error::Internal("a message that was read before".to_owned()))?;
-    let identifying = (known.as_ref())
-        .and_then(|known| service.identifiers.get(&known.method))
-        .cloned();
+    let identifying = known
+        .as_ref()
+        .and_then(|known| identifying(&service, known));
     Ok(Some(Checked {
         known,
+        version_from,
         error,
         identifying,
     }))
-}
-
-/// Which message it is, and what is wrong in it. `None` for one that nobody exposed.
-fn compared(
-    contract: &[Source],
-    exposed: &[String],
-    method: Option<String>,
-    message: &Node,
-) -> Option<(Option<Known>, Option<IncomingError>)> {
-    let Some(method) = method.filter(|method| !method.is_empty()) else {
-        return Some((None, Some(IncomingError::MethodMissing)));
-    };
-    if !check::has(contract, &method) {
-        let method = method.chars().take(MAX_METHOD).collect();
-        return Some((None, Some(IncomingError::MethodUnknown { method })));
-    }
-    if !exposed.contains(&method) {
-        return None;
-    }
-    let error = match check::faults(contract, &method, message) {
-        Ok(faults) if faults.is_empty() => None,
-        Ok(faults) => Some(IncomingError::OffContract { faults }),
-        Err(check::Unchecked) => Some(IncomingError::Unchecked),
-    };
-    let version = VERSION.to_owned();
-    Some((Some(Known { version, method }), error))
 }

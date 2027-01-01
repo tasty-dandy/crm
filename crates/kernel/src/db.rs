@@ -19,6 +19,7 @@ use crate::environments::Settings;
 use crate::events::{self, Listener, Looks};
 use crate::module::is_reserved;
 use crate::own::{self, OwnObject};
+use crate::people::{self, Anonymised};
 use crate::records::RecordType;
 use crate::screens::ScreenType;
 use crate::structure::Block;
@@ -334,6 +335,7 @@ impl Db {
             looks: self.0.looks.clone(),
             db: self.clone(),
             trial: false,
+            anonymised: Vec::new(),
         };
         Ok((tx, owner))
     }
@@ -658,6 +660,8 @@ pub struct TenantTx {
     db: Db,
     /// See [`Db::begin_trial`].
     trial: bool,
+    /// Who is anonymised here: see [`Self::note_anonymised`].
+    anonymised: Vec<Anonymised>,
 }
 
 impl TenantTx {
@@ -746,6 +750,12 @@ impl TenantTx {
         self.ctx.sight.owners(permission).map(<[Uuid]>::to_vec)
     }
 
+    /// Whoever anonymises someone tells it, for it to be done again after a backup is put
+    /// back.
+    pub fn note_anonymised(&mut self, done: Anonymised) {
+        self.anonymised.push(done);
+    }
+
     pub async fn commit(mut self) -> Result<()> {
         if self.trial {
             return Err(Error::Internal("a trial is never saved".to_owned()));
@@ -753,7 +763,17 @@ impl TenantTx {
         if self.ctx.is_warned {
             view_reads::check(&mut self).await?;
         }
-        self.tx.commit().await?;
+        // Saved first: without it, these people would come back with a backup.
+        for done in &self.anonymised {
+            people::remember(&self.db, &self.ctx, done).await?;
+        }
+        if let Err(error) = self.tx.commit().await {
+            // Nothing was done: nothing is to be done again.
+            for done in &self.anonymised {
+                people::unremember(&self.db, &self.ctx, done).await?;
+            }
+            return Err(error.into());
+        }
         self.looks.now(self.ctx.tenant_id);
         Ok(())
     }

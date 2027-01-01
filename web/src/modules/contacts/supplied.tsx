@@ -10,7 +10,6 @@ import { useTablesOf } from "../linked/tables.ts";
 import { rowOf } from "../records/changes.ts";
 import { History } from "../records/History.tsx";
 import { propertiesOf, readOf } from "../records/kind.ts";
-import { useRecordLock } from "../records/lock.tsx";
 import { OwnerCard, useMemberNames } from "../records/owner.tsx";
 import { recordQuery, useHistory } from "../records/queries.ts";
 import { RecordProperties } from "../records/RecordPage.tsx";
@@ -24,20 +23,14 @@ import { Reaches, useNames } from "./Reach.tsx";
 type Props = OwnProps<ContactDetail>;
 
 const HowToReach = ({ record, schemas, frozen }: Props) => (
-  <Reaches
-    contact={record}
-    frozen={frozen}
-    locked={useRecordLock(CONTACTS)}
-    schemas={schemas}
-  />
+  <Reaches contact={record} frozen={frozen} schemas={schemas} />
 );
 
 function ItsAccounts({ record, schemas, frozen }: Props) {
   const { can } = useTenant();
-  const locked = useRecordLock(CONTACTS);
   const title = useBlockTitle(tableName(ACCOUNTS.name));
   if (can(readOf(ACCOUNTS))) {
-    return <Accounts contact={record} frozen={frozen} locked={locked} schemas={schemas} />;
+    return <Accounts contact={record} frozen={frozen} schemas={schemas} />;
   }
   // Only for who composes the page: the server does not put it on the page itself.
   return (

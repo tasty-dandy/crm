@@ -7,7 +7,7 @@ use crm_kernel::{Error, Result, SettingsState, text};
 use serde_json::{Value, json};
 
 use crate::proof::Proof;
-use crate::{Reason, SERVICES};
+use crate::{Reason, SERVICES, VERSIONS};
 
 const MAX: usize = 60;
 /// Of one made from a name: there is room for a number after it.
@@ -46,15 +46,50 @@ pub fn free(name: &str, taken: &HashSet<String>) -> String {
 /// Gives the services of a former version of the settings what the migrations gave to
 /// those of the tenants since.
 pub fn upgrade(state: &mut SettingsState) {
+    named(state);
+    versioned(state);
+}
+
+/// What they had of their contract is its first version.
+fn versioned(state: &mut SettingsState) {
+    let mut versions = Vec::new();
+    for service in state.get_mut(SERVICES).into_iter().flatten() {
+        let Some(service) = service.as_object_mut() else {
+            continue;
+        };
+        if let Some(exposed) = service.remove("exposed") {
+            let id = service["id"].clone();
+            let mut had = |key: &str| service.remove(key);
+            versions.push(json!({
+                "id": id, "service_id": id, "name": "v1", "exposed": exposed,
+                "contract_id": had("contract_id"), "personal": had("personal"),
+                "identifiers": had("identifiers").unwrap_or_else(|| json!({})),
+                "removed": false,
+            }));
+        }
+        for (key, usual) in [
+            ("version_source", Value::Null),
+            ("version_name", Value::Null),
+            ("unknown_version", json!("error")),
+        ] {
+            service.entry(key).or_insert(usual);
+        }
+    }
+    if !versions.is_empty() {
+        let all = state.entry(VERSIONS.to_owned()).or_default();
+        all.extend(versions);
+        all.sort_by_key(|row| row["id"].as_str().map(str::to_owned));
+    }
+}
+
+/// The keys by which the messages name them, and how these prove where they come from.
+fn named(state: &mut SettingsState) {
     let Some(services) = state.get_mut(SERVICES) else {
         return;
     };
     // In the order of their ids.
     let mut taken = HashSet::new();
     for service in services {
-        if service.get("identifiers").is_none() {
-            service["identifiers"] = json!({});
-        }
         if service.get("contract_key").is_some_and(Value::is_string) {
             continue;
         }
@@ -113,7 +148,10 @@ mod tests {
 
     #[test]
     fn former_versions_get_what_the_migration_gave() {
-        let row = |id: &str, name: &str| json!({ "id": id, "name": name });
+        let row = |id: &str, name: &str| {
+            json!({ "id": id, "name": name, "personal": {},
+            "contract_id": "c", "exposed": ["commande.creee"] })
+        };
         let mut state = SettingsState::new();
         let first = row("019f0000-0000-7000-8000-00000000000a", "Boutique Paris");
         let second = row("019f0000-0000-7000-8000-00000000000b", "Boutique-Paris");
@@ -123,17 +161,24 @@ mod tests {
         assert_eq!(services[0]["sender"], "boutique-paris");
         assert_eq!(services[1]["contract_key"], "boutique-paris-00000000000b");
         assert_eq!(services[1]["proof"]["header"], "X-Signature");
-        assert_eq!(services[1]["identifiers"], json!({}));
+        assert_eq!(services[1]["unknown_version"], "error");
+        assert!(services[1].get("exposed").is_none());
+        let versions = state[VERSIONS].clone();
+        let first = json!({ "id": services[0]["id"], "service_id": services[0]["id"],
+            "name": "v1", "contract_id": "c", "exposed": ["commande.creee"], "personal": {},
+            "identifiers": {}, "removed": false });
+        assert_eq!(versions[0], first);
         upgrade(&mut state);
         assert_eq!(state[SERVICES], services);
+        assert_eq!(state[VERSIONS], versions);
 
         // One that only lacks what came last keeps the rest.
         let mut state = state;
         let one = state.get_mut(SERVICES).unwrap()[0].as_object_mut().unwrap();
-        one.remove("identifiers");
+        one.remove("unknown_version");
         one.insert("sender".to_owned(), json!("paris"));
         upgrade(&mut state);
-        assert_eq!(state[SERVICES][0]["identifiers"], json!({}));
+        assert_eq!(state[SERVICES][0]["unknown_version"], "error");
         assert_eq!(state[SERVICES][0]["sender"], "paris");
     }
 }

@@ -697,6 +697,10 @@ export const reasons: ReasonTexts = {
   transaction_script: ({ line, column }) => `The script is not correct${line === null ? "" : `: error on line ${number(line)}${column === null ? "" : `, column ${number(column)}`}`}.`,
   transaction_reads: ({ name }) => `The script reads “${name}”, which does not exist here. It can read event and the steps before.`,
   webhook_service_used: ({ used_by }) => `This service is used by ${uses(used_by)}. Remove it from there first.`,
+  webhook_versions_full: ({ max }) => `A service has ${number(max)} versions at most. Delete the oldest one first.`,
+  webhook_last_version: "This is the only version of this service. Delete the service instead.",
+  webhook_same_contract: "This contract is the same as that of the current version.",
+  transactions_to_review: ({ transactions }) => `Transactions to review before you finish: ${uses(transactions)}.`,
   webhook_service_changed: "Someone has just changed this service. Reload the page.",
   sender_format: ({ max }) =>
     `This key can have small letters without accents, figures and dashes: ${number(max)} characters at most.`,

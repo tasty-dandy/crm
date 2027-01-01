@@ -144,21 +144,21 @@ impl Chosen<'_> {
     }
 }
 
-/// Tells what an action takes. Nothing changes.
+/// Tells what an action takes. Nothing changes. `given`: what the program has said so far.
 pub async fn describe_action(
     db: &Db,
     ctx: &Context,
     headers: &HeaderMap,
     program: Program,
     chosen: Chosen<'_>,
+    given: &Map<String, Value>,
 ) -> Result<Action> {
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;
     let view = menu::find(views, chosen.view)?;
     let (tx, teller) = (&mut tx, &mut teller);
     let place = chosen.place(tx, &view).await?;
     let deed = chosen.deed(tx, &place).await?;
-    let tables: Vec<_> = program.tables.iter().collect();
-    let asks = deeds::asks(tx, ctx, &tables, &place, &deed.key, &Map::new()).await?;
+    let asks = deeds::asks(tx, ctx, program.tables, &place, &deed.key, given).await?;
     let action = telling::action(tx, teller, &place, &deed, &asks).await?;
     note_view_read(db, ctx, &view.summary.name);
     Ok(action)
@@ -193,8 +193,7 @@ pub async fn act(
     if let Some(off) = deed.off.take() {
         return Err(off);
     }
-    let tables: Vec<_> = program.tables.iter().collect();
-    let asks = deeds::asks(&mut tx, ctx, &tables, &place, &deed.key, &values).await?;
+    let asks = deeds::asks(&mut tx, ctx, program.tables, &place, &deed.key, &values).await?;
     if asks.version.is_some() {
         let seen = request.and_then(|request| request.version);
         let seen = seen.ok_or_else(reason::describe_first)?;
@@ -221,7 +220,7 @@ pub async fn act(
     let Some(done) = done.filter(|_| wrong.is_empty()) else {
         // Undone first: what was tried is not what the action starts from.
         drop(tx);
-        return refused(db, ctx, headers, program, chosen, wrong).await;
+        return refused(db, ctx, headers, program, (chosen, &values), wrong).await;
     };
     if let Some(request) = request {
         requests::note(&mut tx, request.id, &done).await?;
@@ -236,10 +235,10 @@ async fn refused(
     ctx: &Context,
     headers: &HeaderMap,
     program: Program,
-    chosen: Chosen<'_>,
+    (chosen, given): (Chosen<'_>, &Map<String, Value>),
     wrong: Vec<Wrong>,
 ) -> Result<Done> {
-    let action = describe_action(db, ctx, headers, program, chosen).await?;
+    let action = describe_action(db, ctx, headers, program, chosen, given).await?;
     let errors = wrong.into_iter().map(|Wrong { field, error }| {
         let mut told = error.reason().cloned().unwrap_or_default();
         told.insert("field".to_owned(), field.into());

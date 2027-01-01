@@ -1,5 +1,5 @@
 /** How the messages of a service say what they are, and who sends them, while it is typed. */
-import type { IncomingError } from "../../api/types/IncomingError.ts";
+import type { IncomingFault } from "../../api/types/IncomingFault.ts";
 import type { WebhookApiKey } from "../../api/types/WebhookApiKey.ts";
 import type { WebhookProof } from "../../api/types/WebhookProof.ts";
 import type { WebhookReceptionInput } from "../../api/types/WebhookReceptionInput.ts";
@@ -72,8 +72,7 @@ export function readIn(draft: Draft, method_source: Draft["method_source"]): Dra
 }
 
 /** The fields that are not as the contract says, by what is wrong with them. */
-export function faultsOf(error: IncomingError | null) {
-  const faults = error?.reason === "off_contract" ? error.faults : [];
+export function faultsOf(faults: IncomingFault[]) {
   const fields = (wrong: string) =>
     faults.filter((fault) => fault.wrong === wrong).map(({ field }) => field);
   return { missing: fields("missing"), type: fields("type"), unknown: fields("unknown"), value: fields("value") };

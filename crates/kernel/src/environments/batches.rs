@@ -318,6 +318,9 @@ pub(super) async fn close(
 ) -> Result<Json<NewVersion>> {
     let Sides { copy, production } = sides(&db, &ctx).await?;
     let name = required("name", input.name)?;
+    for module in db.settings().modules() {
+        module.check_closing(&db, &copy).await?;
+    }
     whole(async move {
         let (mut company, mut system) = both(&db, &copy, &production).await?;
         let (batch, before, after) = end(&db, &mut company, &mut system).await?;

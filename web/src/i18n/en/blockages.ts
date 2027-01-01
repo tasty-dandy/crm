@@ -20,7 +20,7 @@ const blockages: Texts["blockages"] = {
   apart: "Messages in error that block no record",
   apartHelp: "The CRM does not know which record they are about, or no transaction expects them: the next messages do not wait.",
   noIdentifier: "No identifier",
-  unknownMethod: "Unknown method",
+  unknownMethod: "Unknown method or version",
   select: (name) => `Select ${name}`,
   selectAll: "Select all",
   replaying: "Replaying…",

@@ -72,6 +72,7 @@ test("only a single value that is always there can be chosen", () => {
   });
   const contract: WebhookContract = {
     title: null,
+    version: null,
     methods: [{ name: "created", documentation: null, body: of("Order") }],
     models: [
       model(

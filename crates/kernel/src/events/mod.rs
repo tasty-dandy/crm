@@ -27,6 +27,7 @@ mod processing;
 mod queues;
 mod reminders;
 mod replaying;
+mod versions;
 
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -51,7 +52,7 @@ pub use identifiers::{
 };
 pub use incoming::{
     FIELDS, FIELDS as MESSAGE_FIELDS, Fault, INCOMING, Identifying, IncomingError, Known, Message,
-    StepFailure, StepWarning, StepWarnings, Wrong, is_unreadable, receive,
+    OffVersion, StepFailure, StepWarning, StepWarnings, VersionFrom, Wrong, is_unreadable, receive,
 };
 pub use journal::Title;
 pub(crate) use journal::{FieldChange, Linked, Named, block_titles, title};
@@ -61,6 +62,7 @@ pub use processing::{Processing, Received};
 pub use queues::Expected;
 pub use reminders::{Due, Planned, cancel_reminder, depart, pause, plan, remind, unplan};
 pub use replaying::{Checked, Former};
+pub use versions::{VersionReceived, versions_received};
 
 /// Who does what no person asked for directly.
 pub(crate) const SYSTEM: &str = "system";

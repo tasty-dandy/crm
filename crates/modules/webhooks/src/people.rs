@@ -1,6 +1,6 @@
 //! Someone is anonymised: what the messages received say of them goes. What is about people
-//! is marked in the contract of each service. What the contract does not describe goes too:
-//! nobody can tell what it is.
+//! is marked in each version of the contract of a service. What the version that a message
+//! follows does not describe goes too: nobody can tell what it is.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -16,20 +16,25 @@ use crate::identifiers::{About, method_field};
 use crate::store::{self, Marks};
 use crate::{Contract, Kind, Shape, Wrap};
 
-/// A service, as it describes its messages today.
+/// A service, as it describes today the messages of a version of its contract.
 struct Described {
     contract: Contract,
     marks: Marks,
-    /// The field of its messages that says which method they are.
-    method_field: Option<String>,
+    /// The fields of its messages that say which method and which version they are.
+    own: Vec<String>,
 }
 
 pub async fn forget(tx: &mut TenantTx, person: &Person) -> Result<()> {
-    let mut services: HashMap<Uuid, Option<Described>> = HashMap::new();
+    let mut services: HashMap<(Uuid, Option<String>), Option<Described>> = HashMap::new();
     for message in people::messages(tx, person).await? {
-        let service = match services.entry(message.service_id) {
+        let version = message.contract_version.clone();
+        let service = match services.entry((message.service_id, version)) {
             Entry::Occupied(known) => known.into_mut(),
-            Entry::Vacant(new) => new.insert(described(tx, message.service_id).await?),
+            Entry::Vacant(new) => {
+                let (service, version) = new.key();
+                let found = described(tx, *service, version.as_deref()).await?;
+                new.insert(found)
+            }
         };
         let Some(content) = message.content.as_object() else {
             continue;
@@ -41,19 +46,33 @@ pub async fn forget(tx: &mut TenantTx, person: &Person) -> Result<()> {
 }
 
 /// `None` if nobody can tell any more what its messages say.
-async fn described(tx: &mut TenantTx, id: Uuid) -> Result<Option<Described>> {
+async fn described(
+    tx: &mut TenantTx,
+    id: Uuid,
+    version: Option<&str>,
+) -> Result<Option<Described>> {
     let service = match store::service(tx, id).await {
         Err(Error::NotFound) => return Ok(None),
         found => found?,
     };
-    let files = store::contract(tx, service.contract_id).await?.files.0;
+    // One that is no longer taken still tells what its messages say, as long as it is kept.
+    let mut versions = service.versions.iter();
+    let Some(version) = versions.find(|one| Some(one.name.as_str()) == version) else {
+        return Ok(None);
+    };
+    let files = store::contract(tx, version.contract_id).await?.files.0;
     let Ok((_, contract)) = reading::again::<Contract>(files).await else {
         return Ok(None);
     };
+    let said = service.version_source.zip(service.version_name.as_deref());
+    let own = [
+        method_field(service.method_source, &service.method_name),
+        said.and_then(|(source, name)| method_field(source, name)),
+    ];
     Ok(Some(Described {
         contract,
-        marks: service.personal.0,
-        method_field: method_field(service.method_source, &service.method_name).map(str::to_owned),
+        marks: version.personal.0.clone(),
+        own: own.into_iter().flatten().map(str::to_owned).collect(),
     }))
 }
 
@@ -68,7 +87,7 @@ fn told(
         let method = methods.find(|one| Some(one.name.as_str()) == method)?;
         method.body.as_ref()
     });
-    let says_method = service.and_then(|service| service.method_field.as_deref());
+    let is_own = |name| service.is_some_and(|service| service.own.contains(name));
     let mut found = Vec::new();
     for (name, value) in content {
         if FIELDS.contains(&name.as_str()) {
@@ -87,11 +106,11 @@ fn told(
                 };
                 let is_told = about.fields(&[whole(body)], name).is_some();
                 // Nobody describes it in the contract: the CRM knows what it is.
-                if is_told || says_method != Some(name) {
+                if is_told || !is_own(name) {
                     at.field(&[whole(body)], place, value);
                 }
             }
-            None if says_method != Some(name) => found.push(place),
+            None if !is_own(name) => found.push(place),
             None => {}
         }
     }
@@ -247,7 +266,7 @@ mod tests {
                 ..Contract::default()
             },
             marks: marks.into_iter().collect(),
-            method_field: Some("type".to_owned()),
+            own: vec!["type".to_owned()],
         }
     }
 

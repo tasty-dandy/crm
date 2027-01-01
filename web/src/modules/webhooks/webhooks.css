@@ -18,6 +18,22 @@
   margin-top: 29px;
 }
 
+.webhook-given {
+  display: block;
+  font-size: 14px;
+}
+.webhook-changes {
+  display: grid;
+  gap: 8px;
+}
+.webhook-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+
 .webhook-methods {
   display: grid;
   gap: 8px;
@@ -177,4 +193,7 @@
 }
 .webhook-tried dd {
   overflow-wrap: anywhere;
+}
+.webhook-versions .chip {
+  white-space: nowrap;
 }

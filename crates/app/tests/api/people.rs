@@ -59,6 +59,14 @@ async fn anonymise(client: &Client, contact: &Value) -> u16 {
     client.status("POST", &path, Value::Null).await
 }
 
+/// The button of the page of a contact.
+async fn anonymising(client: &Client, contact: &Value) -> Value {
+    let path = format!("/views/contact/records/{}/actions", id(contact));
+    let all = client.ok("GET", &path, Value::Null).await;
+    let mut all = all.as_array().unwrap().iter();
+    all.find(|one| one["key"] == "anonymise").unwrap().clone()
+}
+
 fn julie(account: &str) -> Value {
     json!({
         "contact": { "first_name": "Julie", "last_name": "Lambert",
@@ -99,8 +107,7 @@ async fn nothing_tells_who_it_was(pool: PgPool) {
     let path = format!("/contacts/{}", id(&contact));
     let detail = client.ok("GET", &path, Value::Null).await;
     assert_eq!(detail["anonymised"], Value::Null);
-    assert_eq!(detail["actions"][0]["key"], "anonymise");
-    assert_eq!(detail["actions"][0]["off"], Value::Null);
+    assert_eq!(anonymising(client, &contact).await["off"], Value::Null);
     // She had others before.
     let email = format!("{path}/emails/{}", id(&detail["emails"][0]));
     let other = json!({ "kind": "work", "value": "j.martin@example.com" });
@@ -172,7 +179,8 @@ async fn nothing_tells_who_it_was(pool: PgPool) {
     assert_eq!(after["accounts"][0]["name"], "Brasserie du Port");
     assert_ne!(after["archived_at"], Value::Null);
     assert_eq!(after["anonymised"]["by"], "Claire");
-    assert_eq!(after["actions"], json!([]));
+    let actions = format!("/views/contact/records/{}/actions", id(&contact));
+    assert_eq!(client.ok("GET", &actions, Value::Null).await, json!([]));
     let past = client
         .ok("GET", &format!("{path}?at={day}"), Value::Null)
         .await;
@@ -242,8 +250,8 @@ async fn only_an_administrator_anonymises(pool: PgPool) {
     let path = format!("/contacts/{}", id(&contact));
     let profiles = claire.ok("GET", "/profiles", Value::Null).await;
     let paul = join(claire, "paul", &profiles[1]["id"]).await;
-    let shown = paul.ok("GET", &path, Value::Null).await;
-    assert_eq!(shown["actions"][0]["off"]["reason"], "missing_permission");
+    let shown = anonymising(&paul, &contact).await;
+    assert_eq!(shown["off"]["reason"], "missing_permission");
     assert_eq!(anonymise(&paul, &contact).await, 403);
     let preview = format!("{path}/anonymise");
     assert_eq!(paul.status("GET", &preview, Value::Null).await, 403);

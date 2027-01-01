@@ -3,4 +3,8 @@
 /**
  * An identifier that is not saved yet.
  */
-export type WebhookTryInput = { method: string, expression: string, shorten: boolean, };
+export type WebhookTryInput = { 
+/**
+ * The version of the contract that it is for. `null`: the last message of any.
+ */
+contract_version: string | null, method: string, expression: string, shorten: boolean, };

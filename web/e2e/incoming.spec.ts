@@ -176,12 +176,12 @@ test.describe("another program sends to the company", () => {
     const rows = page.getByRole("main").getByRole("listitem");
     const good = rows.filter({ hasText: /Message reçu\s: commande\.creee/ });
     await expect(good).toHaveCount(2);
-    await expect(rows.filter({ hasText: "méthode inconnue" })).toContainText("En erreur");
+    await expect(rows.filter({ hasText: "méthode ou version inconnue" })).toContainText("En erreur");
     await expect(good.first()).toContainText("Données opérationnelles entrantes");
     await expect(good.first()).toContainText("boutique-paris");
     await shot(page, "3-journal");
     await page.getByLabel("Méthode", { exact: true }).selectOption("commande.creee");
-    await expect(rows.filter({ hasText: "méthode inconnue" })).toHaveCount(0);
+    await expect(rows.filter({ hasText: "méthode ou version inconnue" })).toHaveCount(0);
     await page.getByLabel("Expéditeur", { exact: true }).selectOption("boutique-paris");
     await page.getByLabel("Contrat", { exact: true }).selectOption("boutique-en-ligne");
     await page.getByLabel("Version", { exact: true }).selectOption("v1");

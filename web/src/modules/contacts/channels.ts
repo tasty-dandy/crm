@@ -14,6 +14,8 @@ import { CONTACTS } from "./kind.ts";
 export interface Channel {
   /** Its name in a contact, and in its address on the server. */
   name: "emails" | "phones";
+  /** One of them, in the names of its actions. */
+  one: "email" | "phone";
   /** Its table. */
   table: "contacts.emails" | "contacts.phones";
   /** Start of the name of its events. */
@@ -28,6 +30,7 @@ export interface Channel {
 
 export const EMAILS: Channel = {
   name: "emails",
+  one: "email",
   table: "contacts.emails",
   event: "contact.email",
   types: { record: CONTACTS.name, path: "email-types" },
@@ -42,6 +45,7 @@ export const EMAILS: Channel = {
 
 export const PHONES: Channel = {
   name: "phones",
+  one: "phone",
   table: "contacts.phones",
   event: "contact.phone",
   types: { record: CONTACTS.name, path: "phone-types" },

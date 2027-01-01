@@ -1,10 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
-import { useParams } from "react-router";
-import { ApiError } from "../../api/error.ts";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
 import type { WebhookContractRow } from "../../api/types/WebhookContractRow.ts";
-import type { WebhookContractView } from "../../api/types/WebhookContractView.ts";
-import type { WebhookReading } from "../../api/types/WebhookReading.ts";
 import type { WebhookServiceInput } from "../../api/types/WebhookServiceInput.ts";
 import type { WebhookServiceView } from "../../api/types/WebhookServiceView.ts";
 import type { WebhookSource } from "../../api/types/WebhookSource.ts";
@@ -12,7 +9,7 @@ import { useAction } from "../../api/useAction.ts";
 import { SettingsLockNote, useSettingsLock } from "../../core/SettingsLock.tsx";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
-import { messageOf, problemOf } from "../../i18n/messages.ts";
+import { problemOf } from "../../i18n/messages.ts";
 import {
   Button,
   Dialog,
@@ -20,22 +17,30 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
-  Radios,
-  Select,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { list } from "../../ui/format.ts";
-import { Deposit, Refusal } from "./Deposit.tsx";
 import { Identifier } from "./Identifier.tsx";
 import { changedIn, type Draft as IdentifierDraft, draftsOf, inputsOf, unfinished } from "./identifier.ts";
 import { draftOf, receptionOf, sameReception } from "./reception.ts";
 import { isToldInReception, Reception } from "./Reception.tsx";
 import { Receiver } from "./Receiver.tsx";
-import { PAGE, servicePage, useRefreshWebhooks, useWebhooks, useWebhookService } from "./queries.ts";
+import {
+  PAGE,
+  servicePage,
+  useRefreshWebhooks,
+  useWebhooks,
+  useWebhookService,
+  VERSION,
+  versionPage,
+} from "./queries.ts";
+import { type From, SourceChoice } from "./Source.tsx";
 import { Structure } from "./Structure.tsx";
 import { carried, type Marks, sameMarks } from "./structure.ts";
+import { VersioningFields, Versions } from "./Versions.tsx";
+import { sameVersioning, versioningInput, versioningOf } from "./versions.ts";
 import "./webhooks.css";
 
 export function NewWebhookService() {
@@ -50,15 +55,35 @@ export function NewWebhookService() {
 export function WebhookServicePage() {
   usePageTitle(t.webhooks.title);
   const { id } = useParams();
+  const [params] = useSearchParams();
   const { tenant } = useTenant();
-  return tenant.is_admin ? <Known key={id} id={id!} /> : null;
+  const version = params.get(VERSION);
+  return tenant.is_admin ? <Known key={`${id} ${version}`} id={id!} version={version} /> : null;
 }
 
-function Known({ id }: { id: string }) {
-  const { data, error, refetch } = useWebhookService(id);
+function Known({ id, version }: { id: string; version: string | null }) {
+  const { path } = useTenant();
+  const navigate = useNavigate();
+  const { data, error, refetch } = useWebhookService(id, version);
+  const refresh = useRefreshWebhooks();
+  /** Its versions changed here: the form starts again with what there is. */
+  const [round, setRound] = useState(0);
   if (data) {
     return (
-      <WithContracts>{(contracts) => <Form service={data} contracts={contracts} />}</WithContracts>
+      <WithContracts>
+        {(contracts) => (
+          <Form
+            key={round}
+            service={data}
+            contracts={contracts}
+            onVersion={async (next) => {
+              if (next !== version) return navigate(path(versionPage(id, next)), { replace: true });
+              await refresh();
+              setRound(round + 1);
+            }}
+          />
+        )}
+      </WithContracts>
     );
   }
   return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
@@ -76,17 +101,18 @@ interface Read {
   source: WebhookSource;
 }
 
-type From = WebhookSource["from"];
-
 const sourceOf = ({ url, contract_id }: WebhookServiceView): WebhookSource =>
   url === null ? { from: "space", contract_id } : { from: "address", url, files: null };
 
 function Form({
   service: latest,
   contracts,
+  onVersion,
 }: {
   service?: WebhookServiceView;
   contracts: WebhookContractRow[];
+  /** One was added or taken away: the one to look at then. */
+  onVersion?: (version: string) => void;
 }) {
   const texts = t.webhooks;
   const { api, path, production } = useTenant();
@@ -111,6 +137,7 @@ function Form({
   const [shown, setShown] = useState(service?.contract.methods[0]?.name ?? null);
   const [sender, setSender] = useState(service?.sender ?? "");
   const [draft, setDraft] = useState(() => draftOf(service));
+  const [versioning, setVersioning] = useState(() => versioningOf(service));
   const [deleting, setDeleting] = useState(false);
   /** What is typed above is not what is shown below. */
   const [unread, setUnread] = useState(false);
@@ -135,17 +162,6 @@ function Form({
       setShown(contract.methods[0]!.name);
     }
   };
-  const fetched = useAction({
-    mutationFn: () => api<WebhookReading>("POST", "/webhooks/read", { url }),
-    onDone: ({ url: place, files, contract }) => {
-      setUrl(place);
-      show(contract, { from: "address", url: place, files });
-    },
-  });
-  const chosen = useAction({
-    mutationFn: (id: string) => api<WebhookContractView>("GET", `/webhooks/contracts/${id}`),
-    onDone: ({ id, contract }) => show(contract, { from: "space", contract_id: id }),
-  });
 
   /** Whether the contract below is the one that is asked for above. */
   const matches =
@@ -161,7 +177,8 @@ function Form({
       !sameMarks(marks, service.personal) ||
       changedIn(identifiers, service.identifiers).length > 0 ||
       sender !== service.sender ||
-      !sameReception(draft, draftOf(service))
+      !sameReception(draft, draftOf(service)) ||
+      !sameVersioning(versioning, versioningOf(service))
     : Boolean(name || url || read || sender) || !sameReception(draft, draftOf());
   const unsaved = useUnsavedChanges(changed, toSave);
   const back = () => unsaved.leave(path(PAGE), { replace: true });
@@ -194,25 +211,28 @@ function Form({
     if (risky.length && !confirmed) return setChanging(risky);
     save.mutate({
       name,
+      contract_version: service?.contract_version ?? null,
       source: read.source,
       exposed,
       personal: marks,
       sender: sender.trim() || null,
       reception: receptionOf(draft),
+      versioning: versioningInput(versioning),
       identifiers: inputsOf(identifiers),
       version: service?.version ?? null,
     });
   };
   const nameProblem = problemOf(save.error, "name");
-  const readError = from === "address" ? fetched.error : chosen.error;
-  // What is wrong with what was typed is told beside it, the rest in a note of its own.
-  const typed = readError instanceof ApiError && readError.reason?.reason === "contract_address";
+  const several = (service?.versions.length ?? 0) > 1;
 
   return (
     <section className="card stack">
       <h2>{service ? service.name : texts.add}</h2>
       {latest && <Receiver service={latest} />}
       <SettingsLockNote />
+      {latest && onVersion && (
+        <Versions service={latest} contracts={contracts} changed={changed} onChanged={onVersion} />
+      )}
       <form
         ref={toSave}
         className="stack tight"
@@ -230,79 +250,31 @@ function Form({
           onChange={setName}
           error={nameProblem}
         />
-        <div className="webhook-source">
-          <Radios<From>
-            label={texts.from}
-            value={from}
-            onChange={(value) => {
-              setFrom(value);
-              setUnread(false);
-            }}
-            options={[
-              { value: "address", label: texts.address },
-              { value: "space", label: texts.space },
-            ]}
+        {(several || service?.version_source) && (
+          <VersioningFields
+            value={versioning}
+            onChange={setVersioning}
+            several={several}
+            error={save.error}
           />
-        </div>
-        {from === "address" ? (
-          <div className="webhook-address">
-            <TextInput
-              label={texts.contractAddress}
-              type="url"
-              inputMode="url"
-              autoComplete="off"
-              placeholder="https://boutique.example/openapi.json"
-              value={url}
-              onChange={(value) => {
-                setUrl(value);
-                setUnread(false);
-              }}
-              onKeyDown={(event) => {
-                // Here, it reads rather than saves.
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                if (url.trim()) fetched.mutate();
-              }}
-              error={unread ? t.reasons.contract_not_read : typed ? messageOf(readError) : null}
-            />
-            <Button busy={fetched.isPending} idle={!url.trim()} onClick={() => fetched.mutate()}>
-              {fetched.isPending ? texts.reading : texts.read}
-            </Button>
-          </div>
-        ) : (
-          <>
-            {contracts.length > 0 && (
-              <Select
-                label={texts.contract}
-                value={
-                  chosen.isPending
-                    ? chosen.variables
-                    : matches && read.source.from === "space"
-                      ? read.source.contract_id
-                      : ""
-                }
-                onChange={(id) => {
-                  setUnread(false);
-                  if (id) chosen.mutate(id);
-                }}
-                options={[
-                  { value: "", label: texts.choose },
-                  ...contracts.map(({ id, name: file }) => ({ value: id, label: file })),
-                ]}
-                error={unread ? texts.chooseFirst : null}
-              />
-            )}
-            {!contracts.length && (
-              <p className={unread ? "error" : "muted"} role={unread ? "alert" : undefined}>
-                {texts.emptySpace}
-              </p>
-            )}
-            <Deposit
-              onDone={({ id, contract }) => show(contract, { from: "space", contract_id: id })}
-            />
-          </>
         )}
-        {readError && !typed && <Refusal>{messageOf(readError)}</Refusal>}
+        {several && <h3>{texts.versions.contractOf(service!.contract_version)}</h3>}
+        <SourceChoice
+          from={from}
+          onFrom={(value) => {
+            setFrom(value);
+            setUnread(false);
+          }}
+          url={url}
+          onUrl={(value) => {
+            setUrl(value);
+            setUnread(false);
+          }}
+          contracts={contracts}
+          chosen={matches && read.source.from === "space" ? read.source.contract_id : null}
+          unread={unread}
+          onRead={show}
+        />
         {matches && (
           <Contract
             {...{ read, exposed, marks, lost, shown, missing }}
@@ -332,7 +304,7 @@ function Form({
           contractKey={service?.contract_key ?? null}
           error={save.error}
         />
-        {!nameProblem && !isToldInReception(save.error) && <ErrorNote error={save.error} />}
+        {!nameProblem && !isToldInReception(save.error) && !problemOf(save.error, "version_name") && <ErrorNote error={save.error} />}
         <div className="row apart">
           <div className="row">
             <Button type="submit" primary locked={locked} busy={save.isPending}>
@@ -469,7 +441,7 @@ function Contract({
                 draft={drafts[shown]}
                 onDraft={(draft) => onDraft(shown, draft)}
                 saved={service?.identifiers[shown]}
-                service={service?.received.includes(shown) ? service.id : null}
+                service={service?.received.includes(shown) ? service : null}
                 missing={missing === shown}
               />
             </>

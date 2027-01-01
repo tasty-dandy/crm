@@ -1,13 +1,12 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::Result;
-use crm_kernel::actions::Action;
 use crm_kernel::text::{optional, required};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::anonymising::{ContactAction, Done};
+use crate::anonymising::Done;
 use crate::reach::{ExtendedReach, ReachInput};
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
@@ -74,8 +73,6 @@ pub struct Detail {
     /// Empty for people who may not see accounts.
     pub accounts: Vec<ContactAccount>,
     pub anonymised: Option<Done>,
-    /// What the person can do with it, if it is as it is now.
-    pub actions: Vec<Action<ContactAction>>,
 }
 
 /// Editable fields, as sent by the client.

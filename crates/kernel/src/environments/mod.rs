@@ -37,6 +37,7 @@ pub use branches::{keep_sending as keep_sending_branches, send_late as send_bran
 pub use changes::{Action as SettingAction, Change as SettingChange};
 pub use code::{Code, CodeRight, Sends, check_code};
 pub use copied::{CopiedTable, Mask};
+pub use copies::read_production;
 pub(crate) use copies::{
     check_production, fill, keep_locked, locks, pause, place, production_of, unlock,
 };

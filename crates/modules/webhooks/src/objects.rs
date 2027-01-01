@@ -4,7 +4,7 @@ use crm_kernel::culture::Names;
 use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 
-use crate::{CONTRACT, CONTRACTS, FORMER_KEYS, SERVICE, SERVICES};
+use crate::{CONTRACT, CONTRACTS, FORMER_KEYS, SERVICE, SERVICES, VERSION, VERSIONS};
 
 crm_kernel::declare_events! { SERVICE_EVENTS:
     SERVICE_CREATED = "webhook_service.created", CREATED;
@@ -15,6 +15,19 @@ crm_kernel::declare_events! { SERVICE_EVENTS:
 crm_kernel::declare_events! { CONTRACT_EVENTS:
     CONTRACT_CREATED = "webhook_contract.created", CREATED;
     CONTRACT_DELETED = "webhook_contract.deleted", DELETED;
+}
+
+crm_kernel::declare_events! { VERSION_EVENTS:
+    VERSION_CREATED = "webhook_version.created", CREATED;
+    VERSION_UPDATED = "webhook_version.updated", UPDATED;
+    VERSION_REMOVED = "webhook_version.removed", Names::new(
+        "Version retirée",
+        "Version removed",
+        "Versión retirada",
+        "Version entfernt",
+        "Versione ritirata",
+    );
+    VERSION_DELETED = "webhook_version.deleted", DELETED;
 }
 
 crm_kernel::declare_events! { KEY_EVENTS:
@@ -34,7 +47,7 @@ crm_kernel::declare_events! { KEY_EVENTS:
     );
 }
 
-pub static OBJECTS: [ObjectType; 3] = [
+pub static OBJECTS: [ObjectType; 4] = [
     ObjectType {
         name: SERVICE,
         names: Names::new(
@@ -48,35 +61,11 @@ pub static OBJECTS: [ObjectType; 3] = [
         list: None,
         id: "id",
         title: &["name"],
-        links: &[("contract_id", CONTRACT)],
+        links: &[],
         fields: &[
             Column {
                 key: "name",
                 names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
-            },
-            Column {
-                key: "contract_id",
-                names: Names::new("Contrat", "Contract", "Contrato", "Vertrag", "Contratto"),
-            },
-            Column {
-                key: "exposed",
-                names: Names::new(
-                    "Méthodes exposées",
-                    "Exposed methods",
-                    "Métodos expuestos",
-                    "Bereitgestellte Methoden",
-                    "Metodi esposti",
-                ),
-            },
-            Column {
-                key: "personal",
-                names: Names::new(
-                    "Données personnelles",
-                    "Personal data",
-                    "Datos personales",
-                    "Personenbezogene Daten",
-                    "Dati personali",
-                ),
             },
             Column {
                 key: "sender",
@@ -113,6 +102,36 @@ pub static OBJECTS: [ObjectType; 3] = [
                 ),
             },
             Column {
+                key: "version_source",
+                names: Names::new(
+                    "Version lue dans",
+                    "Version read in",
+                    "Versión leída en",
+                    "Version gelesen in",
+                    "Versione letta in",
+                ),
+            },
+            Column {
+                key: "version_name",
+                names: Names::new(
+                    "Nom du champ ou de l'en-tête de la version",
+                    "Name of the field or header of the version",
+                    "Nombre del campo o encabezado de la versión",
+                    "Name des Feldes oder Headers der Version",
+                    "Nome del campo o dell'intestazione della versione",
+                ),
+            },
+            Column {
+                key: "unknown_version",
+                names: Names::new(
+                    "Si la version est inconnue",
+                    "If the version is unknown",
+                    "Si se desconoce la versión",
+                    "Wenn die Version unbekannt ist",
+                    "Se la versione è sconosciuta",
+                ),
+            },
+            Column {
                 key: "proof",
                 names: Names::new(
                     "Preuve d'identité",
@@ -120,6 +139,59 @@ pub static OBJECTS: [ObjectType; 3] = [
                     "Prueba de identidad",
                     "Identitätsnachweis",
                     "Prova d'identità",
+                ),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: SERVICE_EVENTS,
+    },
+    ObjectType {
+        name: VERSION,
+        names: Names::new(
+            "Version du contrat d'un service webhook",
+            "Version of the contract of a webhook service",
+            "Versión del contrato de un servicio webhook",
+            "Vertragsversion eines Webhook-Dienstes",
+            "Versione del contratto di un servizio webhook",
+        ),
+        table: VERSIONS,
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[("service_id", SERVICE), ("contract_id", CONTRACT)],
+        fields: &[
+            Column {
+                key: "service_id",
+                names: Names::new("Service", "Service", "Servicio", "Dienst", "Servizio"),
+            },
+            Column {
+                key: "name",
+                names: Names::new("Version", "Version", "Versión", "Version", "Versione"),
+            },
+            Column {
+                key: "contract_id",
+                names: Names::new("Contrat", "Contract", "Contrato", "Vertrag", "Contratto"),
+            },
+            Column {
+                key: "exposed",
+                names: Names::new(
+                    "Méthodes exposées",
+                    "Exposed methods",
+                    "Métodos expuestos",
+                    "Bereitgestellte Methoden",
+                    "Metodi esposti",
+                ),
+            },
+            Column {
+                key: "personal",
+                names: Names::new(
+                    "Données personnelles",
+                    "Personal data",
+                    "Datos personales",
+                    "Personenbezogene Daten",
+                    "Dati personali",
                 ),
             },
             Column {
@@ -132,11 +204,15 @@ pub static OBJECTS: [ObjectType; 3] = [
                     "Identificativi calcolati",
                 ),
             },
+            Column {
+                key: "removed",
+                names: Names::new("Retirée", "Removed", "Retirada", "Entfernt", "Ritirata"),
+            },
         ],
         archivable: false,
         parts: &[],
         properties: None,
-        events: SERVICE_EVENTS,
+        events: VERSION_EVENTS,
     },
     ObjectType {
         name: "webhook_key",

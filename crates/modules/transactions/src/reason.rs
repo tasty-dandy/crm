@@ -1,4 +1,5 @@
 use crm_kernel::culture::Labels;
+use crm_kernel::uses::Usage;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -52,5 +53,10 @@ pub enum Reason {
     /// The script reads something that it is not given, such as a step that comes later.
     TransactionReads {
         name: String,
+    },
+    /// The changes of the settings do not end: these were copied to a new version of a
+    /// contract, and read a field that is no longer there or is something else.
+    TransactionsToReview {
+        transactions: Vec<Usage>,
     },
 }

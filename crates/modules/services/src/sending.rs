@@ -13,7 +13,7 @@ use crate::Reason;
 use crate::base::{Expected, Field, Given, Kind};
 use crate::call::Inputs;
 use crate::model::Found;
-use crate::native::{CRM, RECORD, refused, schema_fields};
+use crate::native::{CRM, RECORD, refused};
 
 pub const KEY: &str = "send_event";
 
@@ -66,7 +66,9 @@ pub async fn within(tx: &mut TenantTx, given: &Given) -> Result<Chosen> {
         object: Some(object.clone()),
         ..Field::new(RECORD, record.object.names, Kind::Record)
     };
-    let own = schema_fields(tx, &definition).await?.into_iter();
+    let own = crm_schemas::schema_fields(tx, &definition)
+        .await?
+        .into_iter();
     let own = own.map(|field| Field {
         key: format!("{EXTENDED}.{}", field.key),
         ..field

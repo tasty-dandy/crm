@@ -7,7 +7,9 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crm_scripts::{Big, Failure, MAX_DATA, MAX_SCRIPT, Origin, Reads, Rows, Runner};
+use crm_scripts::{
+    Big, Failure, MAX_DATA, MAX_SCRIPT, Origin, Place, Places, Read, Reads, Rows, Runner,
+};
 use uuid::Uuid;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_crm");
@@ -73,8 +75,15 @@ async fn a_refusal_says_where_and_whose_it_is() {
         unknown: false,
         changes: true,
         rows: Rows {
-            from: vec![path],
+            from: vec![path.clone()],
             ..Rows::default()
+        },
+        places: Places {
+            reads: vec![Read {
+                path,
+                at: Place { line: 1, column: 8 },
+            }],
+            unseen: None,
         },
     };
     let told = runner.reads(Uuid::nil(), "{ \"a\": $.b.c, \"d\": now() }");

@@ -38,7 +38,7 @@ import { useStructure } from "../schemas/objects/queries.ts";
 import type { Arrival } from "../schemas/objects/scope.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useLinkedTables, useOwnModules, useOwnObjects, useSchemas } from "../schemas/queries.ts";
-import { PAGE as SERVICES_PAGE, servicePage, useExposedMethods } from "../webhooks/queries.ts";
+import { PAGE as SERVICES_PAGE, useExposedMethods, versionPage } from "../webhooks/queries.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { transactionPath } from "./address.ts";
 import { exampleOf } from "./example.ts";
@@ -46,6 +46,7 @@ import { readableOf } from "./proposals.ts";
 import { TRANSACTIONS, useTransactionChange, useTransactions } from "./queries.ts";
 import { StepCard } from "./StepCard.tsx";
 import { type Draft, draftsOf, nextTarget, parentStep, starter, type Target, targetsOf, toSend } from "./steps.ts";
+import { Review } from "./Review.tsx";
 import { Trial } from "./Trial.tsx";
 import "../widgets/build/build.css";
 import "./transactions.css";
@@ -129,8 +130,9 @@ export function EditTransaction() {
   );
 }
 
-/** A method of a service, as the choice of a new transaction has it. */
-const valueOf = (service: string, method: string) => JSON.stringify([service, method]);
+/** A method of a version of a service, as the choice of a new transaction has it. */
+const valueOf = (service: string, version: string, method: string) =>
+  JSON.stringify([service, version, method]);
 
 function Editing({
   data,
@@ -152,10 +154,16 @@ function Editing({
   const readOnly = lock !== null;
   const targets = data.targets(module.key);
   const [about, setAbout] = useState(
-    transaction ? valueOf(transaction.service_id, transaction.method) : "",
+    transaction
+      ? valueOf(transaction.service_id, transaction.contract_version, transaction.method)
+      : "",
   );
-  const [serviceId, method] = about ? (JSON.parse(about) as [string, string]) : ["", ""];
-  const service = data.exposed.find(({ id }) => id === serviceId);
+  const [serviceId, version, method] = about
+    ? (JSON.parse(about) as [string, string, string])
+    : ["", "", ""];
+  const versionOf = (id: string, name: string) =>
+    data.exposed.find((one) => one.id === id && one.contract_version === name);
+  const service = versionOf(serviceId, version);
   const message = service ? readableOf(service.contract, method) : [];
   const documentation = service?.contract.methods.find(({ name }) => name === method)?.documentation;
   const first = transaction ? draftsOf(transaction.steps) : [];
@@ -169,7 +177,6 @@ function Editing({
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(changed || (!transaction && about !== ""), form);
   const serviceName = service?.name ?? transaction?.service;
-  const version = transaction?.contract_version ?? service?.contract_version ?? "";
   const name = about && serviceName ? `${method} · ${texts.of(serviceName, version)}` : method || texts.create;
   usePageTitle(name);
 
@@ -195,7 +202,7 @@ function Editing({
           const arrival: Arrival = { notice: texts.created };
           return unsaved.leave(path(transactionPath(made.id)), { replace: true, state: arrival });
         }
-        setSaved({ steps: made.steps, version: made.version });
+        setSaved({ steps: toSend(draftsOf(made.steps)), version: made.version });
         // What is typed stays where it is: only what the server left out changes.
         setSteps((now) => made.steps.map((step, index) => ({ ...step, id: now[index]?.id ?? ids.current++ })));
         setDone(texts.saved);
@@ -250,8 +257,8 @@ function Editing({
     forget();
     if (save.error) save.reset();
     if (!value || steps.length > 0) return;
-    const [id, chosen] = JSON.parse(value) as [string, string];
-    const its = data.exposed.find((one) => one.id === id);
+    const [id, name, chosen] = JSON.parse(value) as [string, string, string];
+    const its = versionOf(id, name);
     change(add([], its ? readableOf(its.contract, chosen) : []));
   };
 
@@ -260,11 +267,14 @@ function Editing({
       .filter(
         (each) =>
           !data.transactions.some(
-            (other) => other.service_id === one.id && other.method === each.name,
+            (other) =>
+              other.service_id === one.id &&
+              other.contract_version === one.contract_version &&
+              other.method === each.name,
           ),
       )
       .map((each) => ({
-        value: valueOf(one.id, each.name),
+        value: valueOf(one.id, one.contract_version, each.name),
         label: each.name,
         group: texts.of(one.name, one.contract_version),
       })),
@@ -310,6 +320,9 @@ function Editing({
               </div>
             )}
             {transaction && !transaction.exposed && <p className="banner warm">{texts.gone}</p>}
+            {transaction && again && (
+              <Review transaction={transaction} changed={changed} onChecked={again} />
+            )}
             {nothing ? (
               <section className="card centered">
                 <h3>{targets.length === 0 ? texts.noTable : texts.noEvent}</h3>
@@ -383,7 +396,7 @@ function Editing({
                     {service && !service.identifiers[method] && (
                       <div className="banner info">
                         <span>{texts.noIdentifier}</span>
-                        {tenant.is_admin && <Link to={path(servicePage(serviceId))}>{texts.setIdentifier}</Link>}
+                        {tenant.is_admin && <Link to={path(versionPage(serviceId, version))}>{texts.setIdentifier}</Link>}
                       </div>
                     )}
                     {inStep ? (
