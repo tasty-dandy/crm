@@ -516,7 +516,8 @@ fn rows(place: Place) -> QueryBuilder<Postgres> {
                     CASE WHEN object_type = 'incoming' THEN
                         (SELECT jsonb_build_object('service_id', i.service_id, 'sender', i.sender,
                              'contract_id', i.contract_id, 'method', i.method,
-                             'contract_version', i.contract_version, 'error', i.error,
+                             'contract_version', i.contract_version,
+                             'version_from', i.version_from, 'error', i.error,
                              'identifying', i.identify_at IS NOT NULL, 'identifier_personal',
                              COALESCE((i.identifying ->> 'personal')::boolean, false),
                              'processing', i.content IS NOT NULL

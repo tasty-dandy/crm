@@ -24,4 +24,8 @@ service_id: string, contract_version: string, method: string,
 /**
  * One more each time that it is saved.
  */
-version: number, steps: Array<TransactionStep>, };
+version: number, steps: Array<TransactionStep>, 
+/**
+ * The method of the version before that it was copied from, if it was.
+ */
+copied_from: string | null, };

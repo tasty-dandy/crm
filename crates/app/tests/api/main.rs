@@ -71,6 +71,7 @@ mod updates;
 mod upgrades;
 mod users;
 mod value_lists;
+mod versions;
 mod web;
 mod webhooks;
 mod widgets;

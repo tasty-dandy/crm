@@ -39,10 +39,8 @@ test("what is not as the contract says is told by kind", () => {
     { field: "total", wrong: "type" as const },
     { field: "date", wrong: "missing" as const },
   ];
-  expect(faultsOf({ reason: "off_contract", faults })).toEqual({
+  expect(faultsOf(faults)).toEqual({
     missing: ["numero", "date"],
     type: ["total"],
   });
-  expect(faultsOf({ reason: "method_missing" })).toEqual({ missing: [], type: [] });
-  expect(faultsOf(null)).toEqual({ missing: [], type: [] });
 });

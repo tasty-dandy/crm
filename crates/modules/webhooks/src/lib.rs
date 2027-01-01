@@ -22,6 +22,8 @@
 //! [`SERVICE`] whose key is its id: it is not deleted meanwhile. The same for a method, of
 //! the kind [`METHOD`]: it stays exposed.
 
+mod changing;
+mod compare;
 mod contract;
 mod document;
 mod gate;
@@ -34,6 +36,7 @@ mod reason;
 mod receiving;
 mod routes;
 mod store;
+mod versions;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, Checked, Former, ObjectType};
@@ -41,26 +44,55 @@ use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx};
 use uuid::Uuid;
 
+pub use compare::{Fate, fate, is_same};
 pub use contract::{Contract, Field, Kind, Method, Model, Shape, Wrap};
 pub use proof::Proof;
 pub use reason::{Reason, Refusal};
 pub use receiving::{MAX_BODY as MAX_MESSAGE, Rehearsal, Rehearsed};
 pub use store::{
-    Exposed, Marks, Methods, VERSION, exposed, in_every_language, methods, methods_in,
+    Exposed, Marks, Methods, Successive, exposed, in_every_language, methods, methods_in,
+    successive, version_within,
 };
 
 /// Kind of a service among the settings that others use.
 pub const SERVICE: &str = "webhook_service";
-/// The same for one of its exposed methods, within the id of its service.
+/// The same for a version of its contract.
+pub const VERSION: &str = "webhook_version";
+/// The same for one of its exposed methods, within its version: see [`version_within`].
 pub const METHOD: &str = "webhook_method";
 /// The same for a contract.
 pub const CONTRACT: &str = "webhook_contract";
 
 const SERVICES: &str = "webhooks.services";
+const VERSIONS: &str = "webhooks.versions";
 const CONTRACTS: &str = "webhooks.contracts";
 const FORMER_KEYS: &str = "webhooks.former_keys";
 
-pub struct Webhooks;
+/// What does something with the messages of a service, for each version of its contract. It
+/// is asked when someone adds a version, or takes one away.
+pub trait VersionUses: Send + Sync {
+    /// Does with methods of a version what it does with those of another one: a copy, that
+    /// lives its own life. `methods`: each one with the one that it goes to.
+    fn copy<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        service: Uuid,
+        versions: (&'a str, &'a str),
+        methods: &'a [(String, String)],
+    ) -> BoxFuture<'a, Result<()>>;
+
+    /// Does nothing more with the messages of this version.
+    fn take_away<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        service: Uuid,
+        version: &'a str,
+    ) -> BoxFuture<'a, Result<()>>;
+}
+
+pub struct Webhooks {
+    pub uses: &'static [&'static dyn VersionUses],
+}
 
 impl Module for Webhooks {
     fn name(&self) -> &'static str {
@@ -85,6 +117,10 @@ impl Module for Webhooks {
                 version: 3,
                 sql: include_str!("../migrations/0003_identifiers.sql"),
             },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_versions.sql"),
+            },
         ]
     }
 
@@ -97,6 +133,7 @@ impl Module for Webhooks {
             &[
                 SettingsTable::new(CONTRACTS),
                 SettingsTable::new(SERVICES),
+                SettingsTable::new(VERSIONS).named_by(&["service_id", "name"]),
                 SettingsTable::new(FORMER_KEYS),
             ]
         }
@@ -134,6 +171,6 @@ impl Module for Webhooks {
     }
 
     fn routes(&self) -> Router<Db> {
-        routes::routes()
+        routes::routes(self.uses)
     }
 }

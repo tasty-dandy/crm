@@ -9,6 +9,7 @@
 mod apart;
 mod blame;
 mod checks;
+mod places;
 mod reads;
 mod rows;
 mod runner;
@@ -16,6 +17,7 @@ mod script;
 
 pub use apart::run_apart;
 pub use checks::{MAX_WARNINGS, Warnings, Written};
+pub use places::{Places, Read};
 pub use reads::{Reads, Rows};
 pub use runner::Runner;
 

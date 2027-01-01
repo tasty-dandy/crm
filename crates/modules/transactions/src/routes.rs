@@ -8,10 +8,13 @@ use crm_kernel::http::{Json, Path};
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result};
 use crm_schemas::Table;
 use crm_webhooks::MAX_MESSAGE;
+use serde::Deserialize;
+use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::Reason;
 use crate::model::{Step, refusal, unknown_in};
+use crate::review::{self, Review};
 use crate::store::{self, TransactionInput, TransactionShown, TransactionUpdate};
 use crate::trial::{self, Trial, TrialInput, Turns};
 
@@ -26,7 +29,10 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
             // A message takes more room once it is written in another one.
             post(try_out).layer(DefaultBodyLimit::max(4 * MAX_MESSAGE)),
         )
+        // No module has such a key.
+        .route("/to-review", get(reviews))
         .route("/{module}/{id}", put(update).delete(delete))
+        .route("/{module}/{id}/checked", post(check))
         .layer(Extension(Arc::new(Turns::default())))
         .layer(Extension(tables))
 }
@@ -35,6 +41,32 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
 async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<TransactionShown>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     Ok(Json(store::all(&mut tx).await?))
+}
+
+/// What was copied to a new version of a contract, and whether someone has to look at it.
+async fn reviews(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Review>>> {
+    Ok(Json(review::all(&db, &ctx).await?))
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "TransactionCheckInput")]
+struct CheckInput {
+    /// Of the transaction that was read.
+    version: i32,
+}
+
+/// Someone looked at it, and it does what it has to.
+async fn check(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((module, id)): Path<(String, Uuid)>,
+    Json(input): Json<CheckInput>,
+) -> Result<Json<TransactionShown>> {
+    let mut tx = crm_schemas::begin_module(&db, &ctx).await?;
+    let checked = store::check(&mut tx, &module, id, input.version).await?;
+    tx.commit().await?;
+    Ok(Json(checked))
 }
 
 /// Refuses a script that cannot work. No transaction is open meanwhile.

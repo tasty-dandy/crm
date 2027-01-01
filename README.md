@@ -810,6 +810,9 @@ Un service webhook reçoit les données d'un autre logiciel. Un administrateur l
 | `POST /api/webhooks/read` | Lit le contrat publié à une adresse. N'enregistre rien : rend les fichiers lus, à renvoyer en enregistrant |
 | `POST /api/webhooks/contracts`, `GET …/{id}`, `DELETE …/{id}` | Les fichiers de l'espace. Un fichier utilisé ne se supprime pas (`contract_used`) |
 | `POST /api/webhooks/services`, `GET …/{id}`, `PUT …/{id}`, `DELETE …/{id}` | Un service, avec ce que dit son contrat |
+| `POST /api/webhooks/services/{id}/versions/compare` | Ce qu'un contrat changerait par rapport à la version la plus récente, sans rien enregistrer |
+| `POST /api/webhooks/services/{id}/versions`, `DELETE …/versions/{nom}` | Ajoute une version du contrat, avec les réglages de la précédente, ou en supprime une. Donnez la `version` lue du service |
+| `POST /api/webhooks/services/{id}/versions/{nom}/methods` | Copie le réglage d'une méthode de la version d'avant (`from`) vers une méthode de celle-ci (`to`) |
 | `POST /api/webhooks/services/{id}/identifier` | Essaie un calcul d'identifiant sur le dernier message reçu de la méthode, sans rien enregistrer |
 | `GET /api/webhooks/services/{id}/receiver` | L'adresse du service dans cet environnement, la date de son secret, et les messages refusés : combien, quand, pourquoi |
 | `PUT /api/webhooks/services/{id}/secret` | Donne ou remplace le secret, ou la clé. Il ne se relit jamais |
@@ -823,6 +826,7 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 - **Un contrat n'est pas de confiance** (`document.rs`, `reading.rs`) : 1 Mio et 20 fichiers au plus, 64 niveaux, 200 000 valeurs une fois les répétitions du YAML écrites, 20 secondes pour tout lire. Le serveur ne lit que des adresses publiques en `https`, suit 5 redirections, et contrôle chacune.
 - **Un modèle est décrit une seule fois** (`contract.rs`), même s'il se contient lui-même. Sa clé est sa place dans le contrat (`#/components/schemas/Client`).
 - **Les marques RGPD sont à côté du contrat**, jamais dedans, par modèle : elles valent pour toutes les méthodes qui l'utilisent. Un modèle marqué sans propriété est traité comme entièrement personnel.
+- **Un service a une ou deux versions de son contrat** (voir « Deux versions d'un contrat »). `GET` et `PUT` sur un service en concernent une : la plus récente, sauf si `version` (`GET`) ou `contract_version` (`PUT`) en nomme une autre.
 - **Ce qui utilise un service** le dit dans `Module::uses`, pour un réglage de type `webhook_service` dont la clé est l'id. Il ne peut alors pas être supprimé.
 
 **Recevoir un message** (`receiving.rs`)
@@ -843,6 +847,18 @@ Les autres appels demandent d'être administrateur. Un service est un réglage :
 - **Un identifiant ne sert qu'une fois** : ceux d'un service supprimé, et les anciens expéditeurs, restent dans `webhooks.former_keys`.
 - **Le contenu est à part** (`kernel.incoming`) : il peut être effacé sans toucher à l'évènement. Il n'est montré qu'aux administrateurs.
 - **Rien de ce qui réagit au CRM** (workflows, automatismes, règles de date) n'est averti d'un message reçu : la base ne le donne à aucun `Listener`. Ce qui le range dans des tables est une transaction.
+
+**Deux versions d'un contrat** (`versions.rs`, `compare.rs` et `changing.rs`)
+
+Quand l'autre logiciel change de contrat, le service accepte l'ancien et le nouveau, à la même adresse et avec le même secret. Personne n'a à basculer au bon moment.
+
+- **Chaque version a ses réglages** (`webhooks.versions`) : contrat, méthodes exposées, marques RGPD, identifiants et transactions. La nouvelle reçoit une copie de ceux de la précédente, pour les méthodes que les deux ont. Ensuite, changer l'une ne change pas l'autre. Une méthode qui a changé de nom n'est pas devinée : une personne dit où copier son réglage.
+- **Ajouter et supprimer une version** se fait dans un lot, et part en production avec lui. Il y en a deux au plus (`webhook_versions_full`), et la dernière ne se supprime pas (`webhook_last_version`). Un numéro (`v1`, `v2`…) ne sert qu'une fois. Un module qui règle quelque chose par version le copie et l'enlève par `VersionUses`.
+- **Reconnaître la version d'un message**, dans cet ordre : le message l'annonce, dans le champ ou l'en-tête réglé (`v2`, ou l'`info.version` du contrat) ; il ne respecte qu'un des contrats ; un seul contrat décrit tous ses champs ; le réglage « Si la version est inconnue » (`unknown_version`). Le journal dit comment elle a été trouvée (`version_from`).
+- **Toujours en erreur**, quel que soit ce réglage : une version annoncée que personne ne connaît (`version_unknown`), un message qui ne respecte aucun des contrats (`off_versions`, avec ce qui ne va pas pour chacun).
+- **Une version supprimée reste reconnue** : la dernière supprimée est gardée, marquée `removed`, avec son contrat. Ses messages sont en erreur (`version_removed`), au lieu de passer pour ceux de l'autre version et de perdre des champs.
+- **Rejouer un message** garde sa version, sauf si c'est le réglage qui l'avait choisie : celui du moment s'applique alors.
+- **Les dates et les nombres de messages** de l'écran sont ceux de la production, même vus d'une copie (`crm_kernel::read_production`).
 
 **L'identifiant de la donnée** (`identifiers.rs` dans le noyau et dans le module)
 
@@ -865,6 +881,8 @@ Une transaction range les messages d'une méthode dans les tables d'un module. E
 | `POST /api/transactions/{module}` | En crée une, pour une méthode exposée d'un service (`service_id`, `contract_version`, `method`, `steps`) |
 | `PUT /api/transactions/{module}/{id}` | Change ses étapes. Donnez la `version` lue : si quelqu'un l'a changée depuis, c'est refusé (`transaction_changed`) |
 | `DELETE /api/transactions/{module}/{id}` | La supprime. Les messages suivants restent dans le journal |
+| `GET /api/transactions/to-review` | Celles copiées pour une nouvelle version d'un contrat : prête, à revoir ou à vérifier, avec l'étape, la ligne et le champ |
+| `POST /api/transactions/{module}/{id}/checked` | Quelqu'un a vérifié une copie : elle convient |
 | `POST /api/transactions/{module}/trial` | Essaie des étapes, enregistrées ou non, sur un message (`message`, le texte JSON). Rend `error`, `warnings`, et les fiches touchées (`rows`), avant et après |
 
 Les lire demande d'être membre. Les changer demande `schemas.create_modules`, hors production. Une transaction est un réglage : elle est dans git, part avec son module, et n'est pas lue quand celui-ci est archivé.
@@ -876,9 +894,10 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Les lignes d'une table liée** vont à la fiche de la dernière étape d'avant sur son objet. Leur clé se cherche dans cette fiche seulement.
 - **Supprimer** : une fiche est archivée, comme à l'écran, et peut être restaurée. Une ligne d'une table liée est vraiment supprimée, et l'historique garde son contenu. Rien à supprimer, ou déjà archivé : il ne se passe rien. Les étapes suivantes voient ce qui a disparu.
 - **Une ligne qui manque** (`missing`, sur une étape qui vise une table liée) est gardée, ou supprimée avec `delete`. Seules les lignes de la fiche reçue sont regardées. Une liste vide supprime tout. Une liste **absente**, ou `null`, ne supprime rien : JSLT rend `[]` dans les deux cas, donc le CRM regarde dans le message les listes que le script parcourt (`crm_scripts::Rows`). Dans le doute, il ne supprime rien.
-- **Une méthode a une seule transaction**, tous modules compris : un message est fait, ou ne l'est pas.
+- **Une méthode d'une version a une seule transaction**, tous modules compris : un message est fait, ou ne l'est pas.
 - **Comme à l'écran** : mêmes normes, mêmes listes, mêmes évènements, même historique. L'auteur est l'expéditeur du service (`sender:<expéditeur>`), et chaque évènement a le message pour cause.
 - **Rien n'est supprimé en silence** : une table, un champ, un service ou une méthode qu'une transaction utilise reste tant qu'elle s'en sert (`Module::uses`, `webhook_method_used`). Les champs cités par un script comptent aussi.
+- **Une transaction copiée pour une nouvelle version** est relue sans être exécutée (`review.rs`, `crm_scripts::Places`). Elle est « à revoir » si son script lit un champ retiré, tant qu'il le lit, ou un champ dont le type a changé. Elle est « à vérifier » si le CRM ne peut pas savoir ce qu'il lit. Une méthode identique donne une transaction prête. Un lot ne se termine pas tant qu'il en reste une « à revoir » (`transactions_to_review`, par `Module::check_closing`).
 - **20 étapes au plus**, et 1 000 fiches par étape. Les comptes et les contacts ne sont pas proposés, et le serveur les refuse.
 
 **Faire un message** (`processing.rs` dans le noyau, `playing.rs` dans le module)

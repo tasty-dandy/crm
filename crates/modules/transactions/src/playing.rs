@@ -909,6 +909,7 @@ mod tests {
                 key: Vec::new(),
                 script: "{}".to_owned(),
                 missing: Missing::Keep,
+                copied: false,
             },
             parent: None,
             listed,

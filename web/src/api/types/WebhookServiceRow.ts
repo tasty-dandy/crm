@@ -5,7 +5,11 @@
  */
 export type WebhookServiceRow = { id: string, name: string, 
 /**
- * Where its contract is published…
+ * The versions of its contract that it takes, the oldest first.
+ */
+versions: Array<string>, 
+/**
+ * Where the newest one is published…
  */
 url: string | null, 
 /**

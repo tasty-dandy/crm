@@ -5,6 +5,10 @@ import type { WebhookReserved } from "./WebhookReserved";
 
 export type WebhookContract = { title: string | null, 
 /**
+ * The one that it gives itself: `4.2.0`.
+ */
+version: string | null, 
+/**
  * In the order of the contract.
  */
 methods: Array<WebhookMethod>, models: Array<WebhookModel>, 

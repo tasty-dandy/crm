@@ -7,7 +7,7 @@ import type { EventObject } from "../api/types/EventObject.ts";
 import type { WebhookExposed } from "../api/types/WebhookExposed.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName } from "../i18n/names.ts";
-import { servicePage, useExposedMethods } from "../modules/webhooks/queries.ts";
+import { useExposedMethods, versionPage } from "../modules/webhooks/queries.ts";
 import { sectionsOf, typeOf } from "../modules/webhooks/structure.ts";
 import { useSchemas } from "../modules/schemas/queries.ts";
 import { LoadFailure, Loading } from "../ui/controls.tsx";
@@ -76,7 +76,7 @@ function Possible() {
         <ObjectCard key={object.name} object={object} all={catalogue.data} counts={counts.data} />
       ))}
       {services.map((service) => (
-        <ServiceCard key={service.id} service={service} counts={counts.data} />
+        <ServiceCard key={`${service.id} ${service.contract_version}`} service={service} several={exposed.data.some((one) => one.id === service.id && one !== service)} counts={counts.data} />
       ))}
     </>
   );
@@ -121,20 +121,24 @@ function ObjectCard({ object, all, counts }: CardProps) {
 /** What another program sends: a method that is exposed is an event, as its contract says. */
 function ServiceCard({
   service,
+  several,
   counts,
 }: {
   service: WebhookExposed;
+  /** It has another version: both are told apart. */
+  several: boolean;
   counts: Record<string, number>;
 }) {
   const { path } = useTenant();
   const look = lookOf(INCOMING, useContext(Modules));
+  const name = several ? t.transactions.of(service.name, service.contract_version) : service.name;
   return (
-    <section className="card stack tight" aria-label={service.name}>
+    <section className="card stack tight" aria-label={name}>
       <div className="row">
         <IconTile icon={look.icon} color={look.color} />
         <div className="lines">
           <h2>
-            <Link to={path(servicePage(service.id))}>{service.name}</Link>
+            <Link to={path(versionPage(service.id, service.contract_version))}>{name}</Link>
           </h2>
           <span className="muted">{t.journal.incoming}</span>
         </div>

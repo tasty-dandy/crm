@@ -20,4 +20,9 @@ script: string,
  * does not give. Not written while it is the usual one: a step set before says the
  * same as one set now.
  */
-missing?: TransactionMissing, };
+missing?: TransactionMissing, 
+/**
+ * It came with a new version of the contract, and nobody looked at it since. The
+ * program says it, whatever is sent.
+ */
+copied?: boolean, };

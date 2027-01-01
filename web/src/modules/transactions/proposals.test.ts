@@ -19,6 +19,7 @@ const model = (key: string, fields: WebhookField[]) => ({
 });
 const CONTRACT: WebhookContract = {
   title: null,
+    version: null,
   reserved: [],
   methods: [
     {

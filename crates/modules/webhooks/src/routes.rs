@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post, put};
+use axum::routing::{self, get, post, put};
 use axum::{Extension, Router};
 use crm_kernel::events::{self, Identifier, Identifying, IncomingError, NotNow};
-use crm_kernel::http::{Json, Path};
+use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::receivers::{self, ReceiverView};
 use crm_kernel::services::{Caller, Secret};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, text};
@@ -14,13 +14,19 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::changing::{self, Versions};
 use crate::identifiers::{self, Checked, Identifiers, Typed};
 use crate::reading::{self, File};
 use crate::receiving::MAX_METHOD;
 use crate::store::{
-    self, ContractRow, Exposed, Marks, MethodSource, Reception, ServiceRow, Source, Wanted,
+    self, ContractRow, Exposed, Marks, MethodSource, Reception, ServiceRow, Source, Stored,
+    Versioning, Wanted, WantedVersion,
 };
-use crate::{Contract, Proof, Reason, proof};
+use crate::versions::Policy;
+use crate::{Contract, Proof, Reason, VersionUses, proof};
+
+/// What does something with the messages, for each version of a contract.
+pub type Uses = &'static [&'static dyn VersionUses];
 
 /// Of a request: a contract inside JSON takes more room, twice at worst for one that is
 /// JSON itself. What it says is measured afterwards.
@@ -28,7 +34,7 @@ const MAX_BODY: usize = 3 * reading::MAX_SIZE;
 /// Of a secret, in bytes.
 const MIN_SECRET: usize = 16;
 
-pub fn routes() -> Router<Db> {
+pub fn routes(uses: Uses) -> Router<Db> {
     Router::new()
         .route("/", get(all))
         .route("/exposed", get(exposed))
@@ -40,6 +46,17 @@ pub fn routes() -> Router<Db> {
         .route("/services/{id}/identifier", post(try_identifier))
         .route("/services/{id}/receiver", get(receiver))
         .route("/services/{id}/secret", put(set_secret))
+        .route("/services/{id}/versions", post(changing::add))
+        .route("/services/{id}/versions/compare", post(changing::preview))
+        .route(
+            "/services/{id}/versions/{name}",
+            routing::delete(changing::remove),
+        )
+        .route(
+            "/services/{id}/versions/{name}/methods",
+            post(changing::copy_method),
+        )
+        .layer(Extension(uses))
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
@@ -157,9 +174,13 @@ async fn delete_contract(
 
 #[derive(Serialize, TS)]
 #[ts(export, rename = "WebhookServiceView")]
-struct ServiceView {
+pub struct ServiceView {
     id: Uuid,
     name: String,
+    /// The version of its contract that the rest is about.
+    contract_version: String,
+    #[serde(flatten)]
+    versions: Versions,
     contract_id: Uuid,
     /// Where the contract is published, if it is not a file of « Contrats entrants ».
     url: Option<String>,
@@ -179,6 +200,13 @@ struct ServiceView {
     /// How the identifier of what its messages are about is worked out, by method. One
     /// that is not there has none.
     identifiers: Identifiers,
+    /// Where its messages say which version of the contract they follow. `null`: they do
+    /// not.
+    version_source: Option<MethodSource>,
+    /// Of the field, or of the header.
+    version_name: Option<String>,
+    /// What to do with one that may be of both versions.
+    unknown_version: Policy,
     /// The methods of which messages already came to this environment.
     received: Vec<String>,
     version: i32,
@@ -194,22 +222,27 @@ struct ReceptionView {
     proof: Proof,
 }
 
-async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<ServiceView> {
+/// `version`: of its contract. The newest one if nobody says.
+pub async fn view(db: &Db, ctx: &Context, id: Uuid, version: Option<&str>) -> Result<ServiceView> {
     let mut tx = db.begin(ctx, Permission::Admin).await?;
     let service = store::service(&mut tx, id).await?;
-    let stored = store::contract(&mut tx, service.contract_id).await?;
+    let shown = service.taken_one(version)?.clone();
+    let stored = store::contract(&mut tx, shown.contract_id).await?;
     let received = events::methods_received(&mut tx, &service.contract_key).await?;
-    drop(tx);
+    let lock = crm_kernel::settings_lock(&mut tx).await?;
+    let versions = changing::told(db, ctx, tx, id, &service, lock).await?;
     let (_, contract) = reading::again(stored.files.0).await?;
     Ok(ServiceView {
         id,
         name: service.name,
+        contract_version: shown.name,
+        versions,
         contract_id: stored.id,
         url: stored.url,
         file: stored.name,
         contract,
-        exposed: service.exposed.0,
-        personal: service.personal.0,
+        exposed: shown.exposed.0,
+        personal: shown.personal.0,
         sender: service.sender,
         contract_key: service.contract_key,
         reception: ReceptionView {
@@ -217,18 +250,27 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<ServiceView> {
             method_name: service.method_name,
             proof: service.proof.0,
         },
-        identifiers: service.identifiers.0,
+        identifiers: shown.identifiers.0,
+        version_source: service.version_source,
+        version_name: service.version_name,
+        unknown_version: service.unknown_version,
         received,
         version: service.version,
     })
+}
+
+#[derive(Deserialize)]
+struct Shown {
+    version: Option<String>,
 }
 
 async fn detail(
     State(db): State<Db>,
     ctx: Context,
     Path(id): Path<Uuid>,
+    Query(shown): Query<Shown>,
 ) -> Result<Json<ServiceView>> {
-    Ok(Json(view(&db, &ctx, id).await?))
+    Ok(Json(view(&db, &ctx, id, shown.version.as_deref()).await?))
 }
 
 #[derive(Deserialize, TS)]
@@ -236,6 +278,9 @@ async fn detail(
 #[ts(export, rename = "WebhookServiceInput")]
 struct ServiceInput {
     name: String,
+    /// The version of its contract that the source, the methods, the marks and the
+    /// identifiers are for. `null`: the newest one.
+    contract_version: Option<String>,
     source: Source,
     /// Names of the methods that the modules can use.
     exposed: Vec<String>,
@@ -247,10 +292,48 @@ struct ServiceInput {
     sender: Option<String>,
     /// `null`: what it has, or the usual for a new one.
     reception: Option<ReceptionInput>,
+    /// `null`: what it has, or none for a new one.
+    versioning: Option<VersioningInput>,
     /// By method. `null`: what it has, or none for a new one.
     identifiers: Option<BTreeMap<String, Typed>>,
     /// Of the service that was read. None for a new one.
     version: Option<i32>,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WebhookVersioningInput")]
+struct VersioningInput {
+    /// `null`: the messages do not say which version they follow.
+    version_source: Option<MethodSource>,
+    version_name: Option<String>,
+    unknown_version: Policy,
+}
+
+impl VersioningInput {
+    fn checked(self) -> Result<Versioning> {
+        let name = self.version_name.unwrap_or_default();
+        let said = self
+            .version_source
+            .map(|source| name_of(source, "version_name", name));
+        Ok(Versioning {
+            said: said.transpose()?,
+            unknown: self.unknown_version,
+        })
+    }
+}
+
+/// The name of a field at the top of the messages, or of a header.
+fn name_of(
+    source: MethodSource,
+    field: &'static str,
+    typed: String,
+) -> Result<(MethodSource, String)> {
+    let name = match source {
+        MethodSource::Field => text::required(field, typed)?,
+        MethodSource::Header => proof::header_name(field, &typed)?,
+    };
+    Ok((source, name))
 }
 
 #[derive(Deserialize, TS)]
@@ -264,13 +347,10 @@ struct ReceptionInput {
 
 impl ReceptionInput {
     fn checked(self) -> Result<Reception> {
-        let field = "method_name";
-        let method_name = match self.method_source {
-            MethodSource::Field => text::required(field, self.method_name)?,
-            MethodSource::Header => proof::header_name(field, &self.method_name)?,
-        };
+        let (method_source, method_name) =
+            name_of(self.method_source, "method_name", self.method_name)?;
         Ok(Reception {
-            method_source: self.method_source,
+            method_source,
             method_name,
             proof: self.proof.checked()?,
         })
@@ -284,25 +364,38 @@ async fn read_identifiers(
     db: &Db,
     ctx: &Context,
     typed: &Option<BTreeMap<String, Typed>>,
-    service: Option<Uuid>,
+    service: Option<(Uuid, Option<&str>)>,
 ) -> Result<BTreeMap<String, Checked>> {
     let mut tx = db.begin(ctx, Permission::Admin).await?;
     let typed = match (typed, service) {
         (Some(typed), _) => typed.clone(),
-        (None, Some(id)) => {
-            let now = store::service(&mut tx, id).await?.identifiers.0;
-            let again = |now: Identifying| Typed {
-                expression: now.expression,
-                shorten: now.shorten,
-            };
-            (now.into_iter())
-                .map(|(method, now)| (method, again(now)))
-                .collect()
+        (None, Some((id, version))) => {
+            let service = store::service(&mut tx, id).await?;
+            typed_again(service.taken_one(version)?.identifiers.0.clone())
         }
         (None, None) => BTreeMap::new(),
     };
     let tenant = tx.tenant_id();
     drop(tx);
+    check_identifiers(db, tenant, typed).await
+}
+
+/// As someone would type those that are there.
+pub fn typed_again(now: Identifiers) -> BTreeMap<String, Typed> {
+    let again = |now: Identifying| Typed {
+        expression: now.expression,
+        shorten: now.shorten,
+    };
+    (now.into_iter())
+        .map(|(method, now)| (method, again(now)))
+        .collect()
+}
+
+pub async fn check_identifiers(
+    db: &Db,
+    tenant: Uuid,
+    typed: BTreeMap<String, Typed>,
+) -> Result<BTreeMap<String, Checked>> {
     let mut all = BTreeMap::new();
     for (method, typed) in typed {
         let checked = identifiers::checked(db, tenant, &method, typed).await?;
@@ -311,29 +404,15 @@ async fn read_identifiers(
     Ok(all)
 }
 
-/// What is asked for, with its contract in the database. `service`: the one that is
-/// changed.
-async fn prepared(
+/// The contract that is asked for, kept in the database. `now`: the one that is there, kept
+/// if it is the same.
+pub async fn contract_of(
     tx: &mut TenantTx,
     caller: &Caller,
-    input: ServiceInput,
-    mut identifiers: BTreeMap<String, Checked>,
-    service: Option<Uuid>,
-) -> Result<Wanted> {
-    let name = text::required("name", input.name)?;
-    let reception = input.reception.map(ReceptionInput::checked).transpose()?;
-    let usual = Reception::default();
-    let mut method = (usual.method_source, usual.method_name);
-    let mut now = None;
-    if let Some(id) = service {
-        let service = store::service(tx, id).await?;
-        now = Some(store::contract(tx, service.contract_id).await?);
-        method = (service.method_source, service.method_name);
-    }
-    if let Some(reception) = &reception {
-        method = (reception.method_source, reception.method_name.clone());
-    }
-    let (contract_id, contract) = match input.source {
+    source: Source,
+    now: Option<Stored>,
+) -> Result<(Uuid, Contract)> {
+    Ok(match source {
         Source::Space { contract_id } => {
             let found = store::of_space(tx, contract_id).await?;
             (found.id, reading::again(found.files.0).await?.1)
@@ -355,7 +434,34 @@ async fn prepared(
                 }
             }
         }
-    };
+    })
+}
+
+/// What is asked for, with its contract in the database. `service`: the one that is
+/// changed.
+async fn prepared(
+    tx: &mut TenantTx,
+    caller: &Caller,
+    input: ServiceInput,
+    mut identifiers: BTreeMap<String, Checked>,
+    service: Option<Uuid>,
+) -> Result<Wanted> {
+    let name = text::required("name", input.name)?;
+    let reception = input.reception.map(ReceptionInput::checked).transpose()?;
+    let versioning = input.versioning.map(VersioningInput::checked).transpose()?;
+    let usual = Reception::default();
+    let mut method = (usual.method_source, usual.method_name);
+    let mut now = None;
+    if let Some(id) = service {
+        let service = store::service(tx, id).await?;
+        let version = service.taken_one(input.contract_version.as_deref())?;
+        now = Some(store::contract(tx, version.contract_id).await?);
+        method = (service.method_source, service.method_name);
+    }
+    if let Some(reception) = &reception {
+        method = (reception.method_source, reception.method_name.clone());
+    }
+    let (contract_id, contract) = contract_of(tx, caller, input.source, now).await?;
     let (exposed, personal) = checked(&contract, input.exposed, input.personal)?;
     if input.identifiers.is_none() {
         // They go with their methods.
@@ -366,12 +472,15 @@ async fn prepared(
     let identifiers = identifiers::kept(identifiers, &contract, &personal, method)?;
     Ok(Wanted {
         name,
-        contract: contract_id,
-        exposed,
-        personal,
         sender: input.sender,
         reception,
-        identifiers,
+        versioning,
+        contract: WantedVersion {
+            contract: contract_id,
+            exposed,
+            personal,
+            identifiers,
+        },
     })
 }
 
@@ -414,7 +523,7 @@ async fn create(
     let wanted = prepared(&mut tx, &caller, input, identifiers, None).await?;
     let id = store::create(&mut tx, wanted).await?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(view(&db, &ctx, id).await?)))
+    Ok((StatusCode::CREATED, Json(view(&db, &ctx, id, None).await?)))
 }
 
 async fn update(
@@ -424,13 +533,15 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<ServiceInput>,
 ) -> Result<Json<ServiceView>> {
-    let identifiers = read_identifiers(&db, &ctx, &input.identifiers, Some(id)).await?;
+    let of = input.contract_version.clone();
+    let now = Some((id, of.as_deref()));
+    let identifiers = read_identifiers(&db, &ctx, &input.identifiers, now).await?;
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let version = input.version.unwrap_or_default();
     let wanted = prepared(&mut tx, &caller, input, identifiers, Some(id)).await?;
-    store::update(&mut tx, id, version, wanted).await?;
+    store::update(&mut tx, id, version, of.as_deref(), wanted).await?;
     tx.commit().await?;
-    Ok(Json(view(&db, &ctx, id).await?))
+    Ok(Json(view(&db, &ctx, id, of.as_deref()).await?))
 }
 
 async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
@@ -447,6 +558,8 @@ async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Res
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "WebhookTryInput")]
 struct TryInput {
+    /// The version of the contract that it is for. `null`: the last message of any.
+    contract_version: Option<String>,
     method: String,
     expression: String,
     shorten: bool,
@@ -472,13 +585,15 @@ async fn try_identifier(
 ) -> Result<Json<Tried>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     store::service(&mut tx, id).await?;
-    let last = events::last_received(&mut tx, id, &input.method).await?;
+    let version = input.contract_version.as_deref();
+    let last = events::last_received(&mut tx, id, version, &input.method).await?;
     let tenant = tx.tenant_id();
     drop(tx);
     let TryInput {
         method,
         expression,
         shorten,
+        ..
     } = input;
     let typed = Typed {
         expression,

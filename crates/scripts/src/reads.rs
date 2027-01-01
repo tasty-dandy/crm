@@ -5,6 +5,8 @@ use serde_json::Value;
 use urban_json::ast::{Node, NodeKind, PathNode};
 use urban_json::jsonpath::{JsonPath, PathFunction, Segment, Selector};
 
+use crate::places::{self, Places};
+
 /// The functions of the engine that give another result each time.
 const CHANGING: [&str; 3] = ["now", "today", "uuid"];
 
@@ -20,6 +22,9 @@ pub struct Reads {
     pub changes: bool,
     #[serde(default)]
     pub rows: Rows,
+    /// The same as `paths`, each time that the script reads something: inside a list too.
+    #[serde(default)]
+    pub places: Places,
 }
 
 /// Where the rows that a script gives come from. The engine gives an empty list for one
@@ -89,7 +94,10 @@ fn is_there(data: &Value, names: &[String]) -> bool {
 }
 
 pub fn of(script: &Node) -> Reads {
-    let mut reads = Reads::default();
+    let mut reads = Reads {
+        places: places::of(script),
+        ..Reads::default()
+    };
     script.walk(&mut |node| match &node.kind {
         // What a variable has is read where it is declared, with all that is under it.
         NodeKind::Path(path) if path.variable.is_some() => {}
@@ -119,7 +127,7 @@ pub fn of(script: &Node) -> Reads {
 
 /// The names that it goes through, and whether they are all of it: only the data say
 /// where the rest leads.
-fn names(path: &JsonPath) -> (Vec<String>, bool) {
+pub fn names(path: &JsonPath) -> (Vec<String>, bool) {
     let mut names = Vec::new();
     for Segment {
         selector,

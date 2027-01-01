@@ -377,6 +377,18 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// Refuses that the changes of the settings end, when something in them is still to be
+    /// looked at by someone. `ctx` has every right in this copy. No transaction is open
+    /// when it is called.
+    fn check_closing<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (db, ctx);
+        Box::pin(async { Ok(()) })
+    }
+
     /// The types of record that this tenant no longer has, or that are put aside:
     /// only the history still speaks of them.
     fn former_objects<'a>(

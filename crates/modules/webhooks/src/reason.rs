@@ -84,6 +84,14 @@ pub enum Reason {
     },
     /// Someone else saved it since it was read.
     WebhookServiceChanged,
+    /// A service takes no more versions of its contract at once.
+    WebhookVersionsFull {
+        max: usize,
+    },
+    /// The only version of a service is not removed: the service is deleted instead.
+    WebhookLastVersion,
+    /// The contract says the same as the version that is there: nothing to add.
+    WebhookSameContract,
     /// The key of a sender has small letters, figures and dashes between them.
     SenderFormat {
         max: usize,

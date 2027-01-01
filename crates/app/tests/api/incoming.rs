@@ -190,7 +190,7 @@ async fn a_message_becomes_an_event(pool: PgPool) {
     assert_eq!(shown["object_id"], Value::Null);
     let told = json!({ "service_id": made["id"], "sender": "boutique-paris",
         "contract_id": "boutique-paris", "contract_version": "v1",
-        "method": "commande.creee", "error": null,
+        "version_from": null, "method": "commande.creee", "error": null,
         "identifying": false, "identifier_personal": false,
         // No transaction does anything with it.
         "processing": false, "processed": false, "abandoned": false, "warned": false });

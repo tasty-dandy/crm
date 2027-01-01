@@ -58,6 +58,15 @@ export default {
   fromCrm: "ajouté par le CRM",
   message: "le message reçu",
   id: "ID de la fiche",
+  /** A copy made for a new version of a contract. */
+  review: {
+    states: { ready: "Prête", review: "À revoir", check: "À vérifier" },
+    at: (step: number, line: number) => `Étape ${number(step)}, ligne ${number(line)}`,
+    removed: (field: string) => `lit « ${field} », que le contrat n'a plus.`,
+    type: (field: string) => `lit « ${field} », qui a changé de type.`,
+    under: (field: string) => `lit un ensemble où « ${field} » a changé.`,
+    unseen: "ce que le script lit ici dépend du message. Le CRM ne peut pas le savoir.",
+  },
   trial: {
     open: "Essayer avec un message",
     message: "Message d'exemple",

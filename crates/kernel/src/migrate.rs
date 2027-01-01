@@ -268,6 +268,10 @@ const TENANT: &[Migration] = &[
         version: 27,
         sql: include_str!("../migrations/company/0027_checks.sql"),
     },
+    Migration {
+        version: 28,
+        sql: include_str!("../migrations/company/0028_versions.sql"),
+    },
 ];
 
 /// Last step of the schema that the kernel has in the database of a tenant.
