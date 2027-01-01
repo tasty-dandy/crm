@@ -23,6 +23,7 @@ use super::history::Change;
 use super::incoming::{
     self, INCOMING, IncomingError, IncomingSource, IncomingTold, StepFailure, StepWarnings,
 };
+use super::retention::{self, PersonalTold, soon};
 use super::{occurrence, queues};
 use crate::culture::{Labels, Language, Names};
 use crate::db::SystemTx;
@@ -51,6 +52,15 @@ pub(super) struct Filters {
     /// Only the messages that were done with a warning.
     #[serde(default)]
     warned: bool,
+    /// Only those with something about people…
+    #[serde(default)]
+    personal: bool,
+    /// … that are still to be anonymised or erased…
+    #[serde(default)]
+    waiting: bool,
+    /// … or in error, and about to be.
+    #[serde(default)]
+    expiring: bool,
     /// Only what happened in the last days.
     days: Option<i32>,
     /// Id of the last event already read.
@@ -202,6 +212,8 @@ pub(super) struct JournalDetail {
     sent: Option<SentEvent>,
     /// What a message received holds. `null` too once it is erased.
     received: Option<Value>,
+    /// What is about people in this message, and what its contract does not describe.
+    personal: Option<PersonalTold>,
     /// What the scripts warned about for this message.
     warnings: Option<StepWarnings>,
     changes: Vec<FieldChange>,
@@ -349,6 +361,12 @@ pub(super) async fn detail(
         Some(_) => incoming::content(&mut journal.company, id).await?,
         None => None,
     };
+    let personal = match &row.incoming {
+        Some(IncomingTold {
+            retention: Some(_), ..
+        }) => retention::told(&mut journal.company, id).await?,
+        _ => None,
+    };
     let warnings = match &row.incoming {
         Some(told) if told.warned => incoming::warnings(&mut journal.company, id).await?,
         _ => None,
@@ -369,6 +387,7 @@ pub(super) async fn detail(
         operation_id,
         sent,
         received,
+        personal,
         warnings,
         changes,
         reactions,
@@ -500,13 +519,15 @@ pub(super) async fn example(
     })))
 }
 
-/// The last message of this kind that is as its contract says, and not erased yet.
+/// The last message of this kind that is as its contract says, and that is whole.
 async fn received(tx: &mut TenantTx, event: &str) -> Result<Option<EventExample>> {
     let last: Option<(Uuid, DateTime<Utc>, Value)> = sqlx::query_as(
         "SELECT e.uid, e.occurred_at, i.content
          FROM kernel.events e JOIN kernel.incoming i ON i.event_id = e.uid
          WHERE e.kind = $1 AND i.error IS NULL AND i.content IS NOT NULL
              AND i.identify_at IS NULL
+             AND NOT EXISTS (SELECT FROM kernel.incoming_retention r
+                             WHERE r.event_id = i.event_id AND r.done_at IS NOT NULL)
          ORDER BY e.id DESC LIMIT 1",
     )
     .bind(event)
@@ -522,7 +543,7 @@ async fn received(tx: &mut TenantTx, event: &str) -> Result<Option<EventExample>
 /// Start of a request for [`Row`]s.
 fn rows(place: Place) -> QueryBuilder<Postgres> {
     QueryBuilder::new(match place {
-        Place::Company => {
+        Place::Company => concat!(
             "SELECT id, uid, occurred_at, actor, root_actor, connection_id, kind,
                     COALESCE(entity_type, object_type) AS object_type, entity_id,
                     CASE WHEN object_type = 'event' THEN payload -> 'labels' END AS labels,
@@ -541,10 +562,18 @@ fn rows(place: Place) -> QueryBuilder<Postgres> {
                              'processed', i.processed_at IS NOT NULL,
                              'warned', i.warnings IS NOT NULL,
                              'abandoned', i.error IS NOT NULL
-                                 AND (i.abandoned_at IS NOT NULL OR i.content IS NULL))
-                         FROM kernel.incoming i WHERE i.event_id = e.uid) END AS incoming
+                                 AND (i.abandoned_at IS NOT NULL OR i.content IS NULL),
+                             'retention', CASE WHEN r.event_id IS NOT NULL THEN
+                                 jsonb_build_object('due_at', r.due_at, 'action', r.action,
+                                     'done', r.done, 'done_at', r.done_at,
+                                     'soon', r.done_at IS NULL AND i.error IS NOT NULL
+                                         AND i.abandoned_at IS NULL AND r.due_at <= ",
+            soon!(),
+            ") END)
+                         FROM kernel.incoming i
+                              LEFT JOIN kernel.incoming_retention r USING (event_id) WHERE i.event_id = e.uid) END AS incoming
              FROM kernel.events e WHERE true"
-        }
+        ),
         Place::System => {
             "SELECT id, uid, occurred_at, actor, NULL::text AS root_actor, connection_id, kind, object_type,
                     entity_id, NULL::jsonb AS labels, operation_id, NULL::uuid AS cause_id, NULL::boolean AS set_aside,
@@ -572,7 +601,8 @@ fn select(
         query.push(" AND kind = ").push_bind(event.clone());
     }
     let asked = filters.incoming();
-    if !asked.is_empty() || filters.warned {
+    let personal = filters.personal || filters.waiting || filters.expiring;
+    if !asked.is_empty() || filters.warned || personal {
         match place {
             Place::System => {
                 query.push(" AND false");
@@ -585,6 +615,22 @@ fn select(
                 }
                 if filters.warned {
                     query.push(" AND warnings IS NOT NULL AND processed_at IS NOT NULL");
+                }
+                if personal {
+                    query.push(
+                        " AND event_id IN (SELECT event_id FROM kernel.incoming_retention
+                                           WHERE true",
+                    );
+                    if filters.waiting || filters.expiring {
+                        query.push(" AND done_at IS NULL");
+                    }
+                    if filters.expiring {
+                        query.push(concat!(" AND due_at <= ", soon!()));
+                    }
+                    query.push(")");
+                }
+                if filters.expiring {
+                    query.push(" AND error IS NOT NULL AND abandoned_at IS NULL");
                 }
                 query.push(")");
             }

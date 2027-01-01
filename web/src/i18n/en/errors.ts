@@ -116,6 +116,8 @@ export const reasons: ReasonTexts = {
   list_changed: "The list changed in the meantime. Start again.",
   message_not_in_error: "This message is no longer in error: it has just been replayed, processed or abandoned.",
   message_replaying: "This message is being replayed.",
+  message_anonymised: "This message has been anonymised: it can no longer be replayed.",
+  message_erased: "This message has been erased: it can no longer be replayed.",
   chain_too_long: ({ max }) =>
     `Too many reactions in a row: ${number(max)} at most. Check that no workflows keep starting one another.`,
   missing_permission: ({ permission }) =>
@@ -734,6 +736,11 @@ export const reasons: ReasonTexts = {
   sender_format: ({ max }) =>
     `This key can have small letters without accents, figures and dashes: ${number(max)} characters at most.`,
   sender_taken: "Another service has this sender, or had it. Choose another one.",
+  retention_days: ({ min, max }) => `Between ${number(min)} and ${number(max)} days. A message is never kept for ever.`,
+  retention_too_long: ({ max }) => `${plural(max, "day", "days")} at most: this is the company's limit.`,
+  retention_too_long_for: ({ service, max }) => `The service ${service} keeps its messages longer than the company's limit, ${plural(max, "day", "days")}.`,
+  retention_confirm: ({ messages: { count } }) => `This change concerns ${plural(count, "message already received", "messages already received")}.`,
+  retention_above: ({ services }) => `These services keep their messages longer: ${services.map(({ name }) => name).join(", ")}.`,
   header_format: "This is not the name of a header: letters, figures and dashes, without spaces.",
   secret_too_short: ({ min }) => `Too short: at least ${number(min)} characters.`,
   only_in_automations: "Only an automation can wait. In a workflow, use the delay of an arrow.",

@@ -3,6 +3,7 @@ import type { WebhookContract } from "../../api/types/WebhookContract.ts";
 import { t } from "../../i18n/index.ts";
 import { Button, Dialog } from "../../ui/controls.tsx";
 import { list } from "../../ui/format.ts";
+import type { Fresh } from "./retention.ts";
 import { type Marks, markField, markModel, nameOf, type Section, sectionsOf, sharedWith, typeOf } from "./structure.ts";
 
 interface Props {
@@ -10,12 +11,15 @@ interface Props {
   method: string;
   marks: Marks;
   onMarks: (marks: Marks) => void;
+  /** What the version before, `former`, does not have. */
+  fresh: Fresh | null;
+  former: string | null;
   /** Where to go for whoever chose the method. */
   heading: Ref<HTMLHeadingElement>;
 }
 
 /** What a method sends, and what is about people in it. */
-export function Structure({ contract, method, marks, onMarks, heading }: Props) {
+export function Structure({ contract, method, marks, onMarks, fresh, former, heading }: Props) {
   const texts = t.webhooks;
   const sections = useMemo(() => sectionsOf(contract, method), [contract, method]);
   const shared = useMemo(() => sharedWith(contract, method), [contract, method]);
@@ -31,6 +35,10 @@ export function Structure({ contract, method, marks, onMarks, heading }: Props) 
     if (!marked && marks[key]?.length) setClearing(section);
     else onMarks(markModel(marks, key, marked));
   };
+  const isFresh = (path: string) => fresh?.has(path) ?? false;
+  const someFresh = sections.some(
+    ({ path, rows }) => isFresh(path) || rows.some((row) => isFresh(row.path)),
+  );
   const repeated = sections.filter(({ model: { key } }) => marks[key] && shared.has(key));
   return (
     <section className="stack tight">
@@ -40,6 +48,13 @@ export function Structure({ contract, method, marks, onMarks, heading }: Props) 
         </h3>
         {documentation && <p className="muted webhook-words">{texts.quoted(documentation)}</p>}
       </div>
+      {former && (fresh?.method || someFresh) && (
+        <p className="banner warm">
+          <span>
+            {fresh?.method ? texts.retention.freshMethod(former) : texts.retention.freshHelp(former)}
+          </span>
+        </p>
+      )}
       {!sections.length && (
         <p className="muted">{body ? texts.onlyOne(typeOf(body)) : texts.noBody}</p>
       )}
@@ -59,6 +74,7 @@ export function Structure({ contract, method, marks, onMarks, heading }: Props) 
               section={section}
               marks={marks}
               names={names}
+              isFresh={isFresh}
               onModel={(marked) => mark(section, marked)}
               onField={(field, marked) => onMarks(markField(marks, section.model.key, field, marked))}
             />
@@ -110,12 +126,15 @@ function ModelRows({
   section,
   marks,
   names,
+  isFresh,
   onModel,
   onField,
 }: {
   section: Section;
   marks: Marks;
   names: Map<string, string>;
+  /** Whether the version before does not have what is there. */
+  isFresh: (path: string) => boolean;
   onModel: (marked: boolean) => void;
   onField: (field: string, marked: boolean) => void;
 }) {
@@ -123,6 +142,12 @@ function ModelRows({
   const { model, path, required, choice, rows, also } = section;
   const marked = marks[model.key];
   const title = titleOf(section);
+  const fresh = (
+    <>
+      {" "}
+      <span className="chip prospect">{texts.retention.fresh}</span>
+    </>
+  );
   const about = (row: { documentation: string | null }) =>
     row.documentation && <span className="muted webhook-words">{row.documentation}</span>;
   return (
@@ -138,6 +163,7 @@ function ModelRows({
                   <code className="muted">{path}</code>
                 </>
               )}
+              {isFresh(path) && fresh}
             </span>
             {about(model)}
             {choice && <span className="muted">{texts.choice}</span>}
@@ -156,7 +182,10 @@ function ModelRows({
         <tr key={field.key}>
           <th scope="row">
             <span className="lines">
-              <code>{place}</code>
+              <span>
+                <code>{place}</code>
+                {isFresh(place) && fresh}
+              </span>
               {about(field)}
             </span>
           </th>

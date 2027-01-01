@@ -262,7 +262,7 @@ async fn save(tx: &mut TenantTx, taken: &Taken, checked: Checked) -> Result<()> 
     let saved = sqlx::query(
         "UPDATE kernel.incoming
          SET replay_at = NULL, error = $3, warnings = NULL, contract_version = $4, method = $5,
-             version_from = $10,
+             version_from = $10, retention_rule = '',
              content = (content - CASE WHEN $6 THEN ARRAY['_external_id', '_external_id_full']
                                        ELSE '{}' END) || $7,
              identifying = COALESCE($8, identifying),

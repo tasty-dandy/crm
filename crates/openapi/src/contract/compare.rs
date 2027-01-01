@@ -207,23 +207,29 @@ pub fn describes(contract: &Contract, method: &str, message: &Node, known: &[&st
 }
 
 /// What a value can be: several when it is one thing or another.
-type Places<'a> = Vec<(&'a Shape, &'a [Wrap])>;
+pub(super) type Places<'a> = Vec<(&'a Shape, &'a [Wrap])>;
 
 /// The properties of a model, with those of its parts.
 #[derive(Default)]
-struct Told<'a> {
+pub(super) struct Told<'a> {
     fields: IndexMap<&'a str, Vec<&'a Field>>,
     required: HashSet<&'a str>,
 }
 
-struct Index<'a> {
+impl Told<'_> {
+    pub(super) fn has(&self, name: &str) -> bool {
+        self.fields.contains_key(name)
+    }
+}
+
+pub(super) struct Index<'a> {
     contract: &'a Contract,
     models: HashMap<&'a str, &'a Model>,
     told: RefCell<HashMap<&'a str, Rc<Told<'a>>>>,
 }
 
 impl<'a> Index<'a> {
-    fn of(contract: &'a Contract) -> Self {
+    pub(super) fn of(contract: &'a Contract) -> Self {
         let models = contract.models.iter();
         Self {
             contract,
@@ -232,7 +238,7 @@ impl<'a> Index<'a> {
         }
     }
 
-    fn body(&self, method: &str) -> Places<'a> {
+    pub(super) fn body(&self, method: &str) -> Places<'a> {
         let mut methods = self.contract.methods.iter();
         let method = methods.find(|one| one.name == method);
         let body = method.and_then(|method| method.body.as_ref());
@@ -241,7 +247,11 @@ impl<'a> Index<'a> {
             .collect()
     }
 
-    fn told(&self, model: &'a str) -> Rc<Told<'a>> {
+    pub(super) fn model(&self, key: &str) -> Option<&'a Model> {
+        self.models.get(key).copied()
+    }
+
+    pub(super) fn told(&self, model: &'a str) -> Rc<Told<'a>> {
         if let Some(told) = self.told.borrow().get(model) {
             return told.clone();
         }
@@ -276,7 +286,7 @@ impl<'a> Index<'a> {
     }
 
     /// What has this name there. `None`: nobody describes it.
-    fn next(&self, places: &Places<'a>, name: &str) -> Option<Places<'a>> {
+    pub(super) fn next(&self, places: &Places<'a>, name: &str) -> Option<Places<'a>> {
         let mut next: Places = Vec::new();
         for (shape, wraps) in places {
             // Its names are free.
@@ -318,7 +328,7 @@ impl<'a> Index<'a> {
 }
 
 /// A rank in a list changes nothing here.
-fn without_lists(wraps: &[Wrap]) -> &[Wrap] {
+pub(super) fn without_lists(wraps: &[Wrap]) -> &[Wrap] {
     let lists = wraps.iter().take_while(|wrap| **wrap == Wrap::List).count();
     &wraps[lists..]
 }

@@ -4,7 +4,7 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing::{self, get, post, put};
 use axum::{Extension, Router};
-use crm_kernel::events::{self, Identifier, Identifying, IncomingError, NotNow};
+use crm_kernel::events::{self, Identifier, Identifying, IncomingError, MessageEnd, NotNow};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::receivers::{self, ReceiverView};
 use crm_kernel::services::{Caller, Secret};
@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::changing::{self, Versions};
 use crate::identifiers::{self, Checked, Identifiers, Typed};
 use crate::receiving::MAX_METHOD;
+use crate::retention::{self, Before, Limit, RetentionInput};
 use crate::store::{
     self, ContractRow, Exposed, Marks, MethodSource, Reception, ServiceRow, Source, Stored,
     Versioning, Wanted, WantedVersion,
@@ -40,6 +41,7 @@ pub fn routes(uses: Uses) -> Router<Db> {
         .route("/", get(all))
         .route("/exposed", get(exposed))
         .route("/read", post(read))
+        .route("/retention", put(retention::set_limit))
         .route("/contracts", post(put_contract))
         .route("/contracts/{id}", get(contract).delete(delete_contract))
         .route("/services", post(create))
@@ -66,6 +68,7 @@ pub fn routes(uses: Uses) -> Router<Db> {
 struct All {
     services: Vec<ServiceRow>,
     contracts: Vec<ContractRow>,
+    retention: Limit,
 }
 
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<All>> {
@@ -73,6 +76,7 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<All>> {
     Ok(Json(All {
         services: store::services(&mut tx).await?,
         contracts: store::contracts(&mut tx).await?,
+        retention: retention::limit(&mut tx).await?,
     }))
 }
 
@@ -208,6 +212,10 @@ pub struct ServiceView {
     version_name: Option<String>,
     /// What to do with one that may be of both versions.
     unknown_version: Policy,
+    /// For how long its messages are kept as they came…
+    retention_days: i32,
+    /// … and what is done then with what they have about people.
+    retention_action: MessageEnd,
     /// The methods of which messages already came to this environment.
     received: Vec<String>,
     version: i32,
@@ -255,6 +263,8 @@ pub async fn view(db: &Db, ctx: &Context, id: Uuid, version: Option<&str>) -> Re
         version_source: service.version_source,
         version_name: service.version_name,
         unknown_version: service.unknown_version,
+        retention_days: service.retention_days,
+        retention_action: service.retention_action,
         received,
         version: service.version,
     })
@@ -297,6 +307,14 @@ struct ServiceInput {
     versioning: Option<VersioningInput>,
     /// By method. `null`: what it has, or none for a new one.
     identifiers: Option<BTreeMap<String, Typed>>,
+    /// `null`: what it has, or the usual for a new one.
+    #[serde(default)]
+    #[ts(optional)]
+    retention: Option<RetentionInput>,
+    /// Whoever asks knows that messages already received are concerned.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    confirmed: bool,
     /// Of the service that was read. None for a new one.
     version: Option<i32>,
 }
@@ -450,6 +468,7 @@ async fn prepared(
     let name = text::required("name", input.name)?;
     let reception = input.reception.map(ReceptionInput::checked).transpose()?;
     let versioning = input.versioning.map(VersioningInput::checked).transpose()?;
+    let keeping = input.retention.map(RetentionInput::checked).transpose()?;
     let usual = Reception::default();
     let mut method = (usual.method_source, usual.method_name);
     let mut now = None;
@@ -476,6 +495,7 @@ async fn prepared(
         sender: input.sender,
         reception,
         versioning,
+        keeping,
         contract: WantedVersion {
             contract: contract_id,
             exposed,
@@ -539,8 +559,11 @@ async fn update(
     let identifiers = read_identifiers(&db, &ctx, &input.identifiers, now).await?;
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let version = input.version.unwrap_or_default();
+    let confirmed = input.confirmed;
     let wanted = prepared(&mut tx, &caller, input, identifiers, Some(id)).await?;
+    let before = Before::of(&mut tx, id).await?;
     store::update(&mut tx, id, version, of.as_deref(), wanted).await?;
+    retention::check_confirmed(&mut tx, &before, confirmed).await?;
     tx.commit().await?;
     Ok(Json(view(&db, &ctx, id, of.as_deref()).await?))
 }

@@ -8,7 +8,7 @@ import type { Title } from "./Title";
 
 export type QueuedMessage = { id: string, received_at: string, service_id: string, method: string | null, version: string | null, state: MessageState, 
 /**
- * Only for one in error.
+ * Only for one in error, or that was before it was anonymised or erased.
  */
 actions: Array<Action<BlockageAction>>, error: IncomingError | null, stuck_on: Title | null, 
 /**

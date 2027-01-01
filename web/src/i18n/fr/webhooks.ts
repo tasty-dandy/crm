@@ -260,6 +260,41 @@ export default {
     },
   },
 
+  /** How long the messages are kept as they came. */
+  retention: {
+    title: "Durée de conservation des messages",
+    after: "Après ce nombre de jours",
+    what: "Ce qui est fait",
+    actions: { anonymise: "Anonymiser les champs « RGPD »", erase: "Effacer le message" },
+    help: {
+      anonymise: "Les champs que le contrat ne décrit pas sont vidés aussi. Les fiches créées par ces messages ne changent pas.",
+      erase: "Le journal garde le service, la méthode, la date et le résultat. Les fiches créées par ces messages ne changent pas.",
+    },
+    atMost: (days: number) => `${plural(days, "jour", "jours")} au maximum : c'est la limite de l'entreprise.`,
+    days: (days: number) => plural(days, "jour", "jours"),
+
+    maximum: "Durée maximale de conservation des messages, en jours",
+    maximumHelp: "Aucun service ne peut garder ses messages plus longtemps. Sans rien, il n'y a pas de limite.",
+    saved: "Enregistré.",
+    above: "Réduire la durée de ces services ?",
+    aboveHelp: (max: string) => `Ils gardent leurs messages plus longtemps. Leur durée passe à ${max} :`,
+    aboveOne: (service: string, days: string) => `${service} : ${days} aujourd'hui`,
+    later: "Le nombre de messages concernés sera donné au moment d'appliquer ces changements en production.",
+    reduce: "Réduire leur durée",
+
+    confirm: "Changer aussi les messages déjà reçus ?",
+    touched: (count: number) =>
+      `${plural(count, "message déjà reçu est concerné", "messages déjà reçus sont concernés")} : ce qui est RGPD et la date prévue sont recalculés.`,
+    atOnce: (count: number) =>
+      `${plural(count, "message sera anonymisé ou effacé", "messages seront anonymisés ou effacés")} tout de suite. On ne pourra pas revenir en arrière.`,
+    save: "Enregistrer et recalculer",
+    received: "Messages déjà reçus",
+
+    fresh: "Nouvelle, à relire",
+    freshHelp: (version: string) => `Des propriétés n'étaient pas dans ${version}. Dites si elles sont RGPD.`,
+    freshMethod: (version: string) => `Cette méthode n'était pas dans ${version}. Relisez toutes ses propriétés et dites lesquelles sont RGPD.`,
+  },
+
   askDeletion: "Supprimer le service…",
   delete: "Supprimer le service",
   deletes:

@@ -81,6 +81,7 @@ const journal: Texts["journal"] = {
     unchecked: "Der Vertrag ist zu komplex, um diese Nachricht zu prüfen.",
     not_exposed: (method) => `Der Dienst stellt die Methode „${method}“ nicht mehr bereit.`,
     service_gone: "Den Webhook-Dienst dieser Nachricht gibt es nicht mehr.",
+    expired: "Diese Nachricht wurde anonymisiert oder gelöscht, bevor sie verarbeitet wurde.",
     identifier_empty: "Die berechnete Kennung ist leer.",
     identifier_not_simple: "Die berechnete Kennung ist weder ein Text, noch eine Zahl, noch eine Liste einfacher Werte.",
     identifier_too_long: (max) => `Die berechnete Kennung ist länger als ${number(max)} Zeichen.`,
@@ -132,9 +133,39 @@ const journal: Texts["journal"] = {
     no_parent: "Es gibt keinen Datensatz, zu dem diese Zeilen gehören könnten.",
     several_parents: "Mehrere Datensätze könnten diese Zeilen erhalten.",
     refused: (field, why) => field ? `Feld „${field}“. ${why}` : why,
+    forgotten: "Der Grund konnte Daten der Nachricht enthalten: Er wurde mit ihnen gelöscht.",
     unsaved: "Die Datenbank lehnt diese Werte ab.",
     check: (message, cut) => message === null ? "Eine Prüfung des Skripts ist fehlgeschlagen." : `${message}${cut ? "… (Text gekürzt)" : ""}`,
   },
+  /** What becomes of what a message has about people. */
+  retention: {
+    will: {
+      anonymise: (day: string) => `wird am ${day} anonymisiert`,
+      erase: (day: string) => `wird am ${day} gelöscht`,
+    },
+    done: {
+      anonymised: (when: string) => `Anonymisiert am ${when}`,
+      erased: (when: string) => `Gelöscht am ${when}`,
+    },
+    title: "Personenbezogene Daten",
+    marked: "Mit DSGVO markierte Eigenschaften",
+    undescribed: "Felder, die der Vertrag nicht beschreibt",
+    whole: "Der Vertrag beschreibt diese Nachricht nicht: Ihr ganzer Inhalt gilt als personenbezogen.",
+    nothing: "Diese Nachricht enthält keine der markierten Eigenschaften.",
+    untouched: "Die aus dieser Nachricht erstellten Datensätze haben sich nicht geändert.",
+    soon: "Diese Nachricht ist fehlerhaft. Sie wird an diesem Tag verworfen: Korrigieren Sie sie vorher und verarbeiten Sie sie erneut.",
+    filter: "DSGVO",
+    any: "Mit oder ohne DSGVO",
+    all: "DSGVO",
+    waiting: "DSGVO, noch zu behandeln",
+    expiring: "DSGVO, fehlerhaft und bald verworfen",
+    warning: (count: number, day: string) =>
+      count === 1
+        ? `1 fehlerhafte Nachricht wird am ${day} verworfen: Ihre personenbezogenen Daten werden anonymisiert oder gelöscht.`
+        : `${number(count)} fehlerhafte Nachrichten werden bald verworfen, die erste am ${day}: Ihre personenbezogenen Daten werden anonymisiert oder gelöscht.`,
+    see: "Diese Nachrichten ansehen",
+  },
+
   lastMessage: "Letzte empfangene Nachricht",
   noMessage: "Es wurde noch keine fehlerfreie Nachricht empfangen.",
 };

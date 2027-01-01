@@ -116,6 +116,8 @@ export const reasons: ReasonTexts = {
   list_changed: "Die Liste hat sich inzwischen geändert. Beginnen Sie von vorn.",
   message_not_in_error: "Diese Nachricht ist nicht mehr fehlerhaft: Sie wurde gerade erneut verarbeitet oder verworfen.",
   message_replaying: "Diese Nachricht wird gerade erneut verarbeitet.",
+  message_anonymised: "Diese Nachricht wurde anonymisiert: Sie kann nicht mehr erneut verarbeitet werden.",
+  message_erased: "Diese Nachricht wurde gelöscht: Sie kann nicht mehr erneut verarbeitet werden.",
   chain_too_long: ({ max }) =>
     `Zu viele Reaktionen hintereinander: höchstens ${number(max)}. Prüfen Sie, ob Workflows sich gegenseitig immer wieder starten.`,
   missing_permission: ({ permission }) =>
@@ -737,6 +739,11 @@ export const reasons: ReasonTexts = {
   sender_format: ({ max }) =>
     `Dieser Schlüssel kann Kleinbuchstaben ohne Akzente, Ziffern und Bindestriche haben: höchstens ${number(max)} Zeichen.`,
   sender_taken: "Ein anderer Dienst hat diesen Absender oder hatte ihn. Wählen Sie einen anderen.",
+  retention_days: ({ min, max }) => `Zwischen ${number(min)} und ${number(max)} Tagen. Eine Nachricht wird nie für immer aufbewahrt.`,
+  retention_too_long: ({ max }) => `Höchstens ${plural(max, "Tag", "Tage")}: Das ist die Grenze des Unternehmens.`,
+  retention_too_long_for: ({ service, max }) => `Der Dienst ${service} bewahrt seine Nachrichten länger auf als die Grenze des Unternehmens, ${plural(max, "Tag", "Tage")}.`,
+  retention_confirm: ({ messages: { count } }) => `Diese Änderung betrifft ${plural(count, "bereits empfangene Nachricht", "bereits empfangene Nachrichten")}.`,
+  retention_above: ({ services }) => `Diese Dienste bewahren ihre Nachrichten länger auf: ${services.map(({ name }) => name).join(", ")}.`,
   header_format: "Das ist kein Headername: Buchstaben, Ziffern und Bindestriche, ohne Leerzeichen.",
   secret_too_short: ({ min }) => `Zu kurz: mindestens ${number(min)} Zeichen.`,
   only_in_automations: "Nur eine Automatisierung kann warten. Verwenden Sie in einem Workflow die Frist eines Pfeils.",

@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use crm_kernel::culture::Labels;
-use crm_kernel::events::{self, EventType};
+use crm_kernel::events::{self, EventType, Keeping, MessageEnd};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Error, Result, SettingsState, TenantTx};
+pub use crm_openapi::personal::Marks;
 use crm_openapi::reading::{self, File};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
@@ -11,14 +12,11 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::identifiers::Identifiers;
+use crate::retention::{self, Above, Judging, LIMIT};
 use crate::versions::Policy;
 use crate::{
     CONTRACT, Contract, METHOD, Proof, Reason, SERVICE, SERVICES, VERSIONS, keys, objects,
 };
-
-/// What is about people: the properties, by the key of their model. Without any, the
-/// whole model is.
-pub type Marks = BTreeMap<String, BTreeSet<String>>;
 
 /// In a list.
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -57,6 +55,8 @@ pub struct Service {
     pub version_name: Option<String>,
     pub unknown_version: Policy,
     pub proof: Json<Proof>,
+    pub retention_days: i32,
+    pub retention_action: MessageEnd,
     pub version: i32,
     /// The oldest first, with the last one removed.
     #[sqlx(skip)]
@@ -80,6 +80,13 @@ pub struct Version {
 const MAX_VERSIONS: usize = 2;
 
 impl Service {
+    pub fn keeping(&self) -> Keeping {
+        Keeping {
+            days: self.retention_days,
+            action: self.retention_action,
+        }
+    }
+
     /// Those whose messages are taken. There is always one.
     pub fn taken(&self) -> impl DoubleEndedIterator<Item = &Version> {
         self.versions.iter().filter(|version| !version.removed)
@@ -184,6 +191,7 @@ pub struct Wanted {
     pub sender: Option<String>,
     pub reception: Option<Reception>,
     pub versioning: Option<Versioning>,
+    pub keeping: Option<Keeping>,
     pub contract: WantedVersion,
 }
 
@@ -254,7 +262,7 @@ pub async fn contracts(tx: &mut TenantTx) -> Result<Vec<ContractRow>> {
 pub async fn service(tx: &mut TenantTx, id: Uuid) -> Result<Service> {
     let found: Option<Service> = sqlx::query_as(
         "SELECT name, sender, contract_key, method_source, method_name, version_source,
-                version_name, unknown_version, proof, version
+                version_name, unknown_version, proof, retention_days, retention_action, version
          FROM webhooks.services WHERE id = $1",
     )
     .bind(id)
@@ -422,11 +430,15 @@ pub async fn create(tx: &mut TenantTx, wanted: Wanted) -> Result<Uuid> {
     };
     let reception = wanted.reception.unwrap_or_default();
     let (version_source, version_name, unknown) = told(wanted.versioning, None);
+    let max = max_days(tx).await?;
+    let usual = || retention::usual(max);
+    let keeping = retention::within(wanted.keeping.unwrap_or_else(usual), max)?;
     sqlx::query(
         "INSERT INTO webhooks.services (id, name, sender, contract_key, method_source,
                                         method_name, proof, version_source, version_name,
-                                        unknown_version, version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1)",
+                                        unknown_version, retention_days,
+                                        retention_action, version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1)",
     )
     .bind(id)
     .bind(&wanted.name)
@@ -438,6 +450,8 @@ pub async fn create(tx: &mut TenantTx, wanted: Wanted) -> Result<Uuid> {
     .bind(version_source)
     .bind(version_name)
     .bind(unknown)
+    .bind(keeping.days)
+    .bind(keeping.action)
     .execute(tx.conn())
     .await
     .map_err(|error| taken(error, Reason::WebhookNameTaken))?;
@@ -560,6 +574,10 @@ pub async fn update(
         None => before.sender.clone(),
     };
     let (version_source, version_name, unknown) = told(wanted.versioning, Some(&before));
+    let keeping = match wanted.keeping {
+        Some(wanted) => retention::within(wanted, max_days(tx).await?)?,
+        None => before.keeping(),
+    };
     let reception = wanted.reception.unwrap_or(Reception {
         method_source: before.method_source,
         method_name: before.method_name.clone(),
@@ -569,6 +587,7 @@ pub async fn update(
         "UPDATE webhooks.services
          SET name = $3, sender = $4, method_source = $5, method_name = $6, proof = $7,
              version_source = $8, version_name = $9, unknown_version = $10,
+             retention_days = $11, retention_action = $12,
              version = version + 1
          WHERE id = $1 AND version = $2",
     )
@@ -582,6 +601,8 @@ pub async fn update(
     .bind(version_source)
     .bind(version_name)
     .bind(unknown)
+    .bind(keeping.days)
+    .bind(keeping.action)
     .execute(tx.conn())
     .await
     .map_err(|error| taken(error, Reason::WebhookNameTaken))?;
@@ -594,6 +615,80 @@ pub async fn update(
         take_back(tx, Named::Sender, &sender).await?;
     }
     update_version(tx, changed, &wanted.contract).await
+}
+
+/// What tells what becomes of the messages of each service.
+pub async fn kept(tx: &mut TenantTx) -> Result<Vec<Judging>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM webhooks.services ORDER BY id")
+        .fetch_all(tx.conn())
+        .await?;
+    let mut all = Vec::with_capacity(ids.len());
+    for id in ids {
+        all.push(Judging::of(id, &service(tx, id).await?));
+    }
+    Ok(all)
+}
+
+/// The identifiers of a version, by method.
+pub async fn identifiers(tx: &mut TenantTx, service: Uuid, version: &str) -> Result<Identifiers> {
+    let Json(found) = sqlx::query_scalar(
+        "SELECT identifiers FROM webhooks.versions WHERE service_id = $1 AND name = $2",
+    )
+    .bind(service)
+    .bind(version)
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(found)
+}
+
+/// The longest that the tenant lets its services keep their messages.
+pub async fn max_days(tx: &mut TenantTx) -> Result<Option<i32>> {
+    Ok(sqlx::query_scalar("SELECT max_days FROM webhooks.limits")
+        .fetch_optional(tx.conn())
+        .await?)
+}
+
+pub async fn set_max_days(tx: &mut TenantTx, max: Option<i32>) -> Result<()> {
+    let Some(event) = retention::limit_event(max_days(tx).await?, max) else {
+        return Ok(());
+    };
+    let query = match max {
+        Some(_) => {
+            "INSERT INTO webhooks.limits (id, max_days) VALUES ($1, $2)
+             ON CONFLICT (id) DO UPDATE SET max_days = excluded.max_days"
+        }
+        None => "DELETE FROM webhooks.limits WHERE id = $1 AND $2::int IS NULL",
+    };
+    sqlx::query(query)
+        .bind(LIMIT)
+        .bind(max)
+        .execute(tx.conn())
+        .await?;
+    record(tx, event, LIMIT).await
+}
+
+/// No service keeps its messages longer. Returns those that did, as they were.
+pub async fn bring_to(tx: &mut TenantTx, max: i32) -> Result<Vec<Above>> {
+    let above: Vec<(Uuid, String, i32)> = sqlx::query_as(
+        "SELECT id, name, retention_days FROM webhooks.services
+         WHERE retention_days > $1 ORDER BY lower(name), id",
+    )
+    .bind(max)
+    .fetch_all(tx.conn())
+    .await?;
+    for (id, ..) in &above {
+        sqlx::query(
+            "UPDATE webhooks.services SET retention_days = $2, version = version + 1
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(max)
+        .execute(tx.conn())
+        .await?;
+        record(tx, objects::SERVICE_UPDATED, *id).await?;
+    }
+    let told = |(id, name, days)| Above { id, name, days };
+    Ok(above.into_iter().map(told).collect())
 }
 
 /// Someone who reads the service before this can no longer save it.

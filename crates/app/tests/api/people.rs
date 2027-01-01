@@ -204,13 +204,19 @@ async fn nothing_tells_who_it_was(pool: PgPool) {
         let told = event(client, one.as_str().unwrap()).await.to_string();
         assert!(!told.contains("@example.com"), "{told}");
     }
-    let alone = event(client, &alone).await["received"].clone();
+    let alone = event(client, &alone).await;
+    // As at its date: it is told, and nobody has it done again.
+    let retention = &alone["incoming"]["retention"];
+    assert_eq!(retention["done"], "anonymised", "{alone}");
+    assert_eq!(alone["personal"]["marked"], json!(["client.nom"]));
+    assert_eq!(alone["personal"]["undescribed"], json!([]));
+    let alone = alone["received"].clone();
     assert_eq!(alone["numero"], "C-1");
     assert_eq!(alone["client"], json!({ "email": null, "nom": null }));
     assert_eq!(alone["lignes"], json!([{ "quantite": 12 }]));
     let both = event(client, &both).await["received"].clone();
     assert_eq!(both["client"]["nom"], Value::Null);
-    assert_eq!(both["note"], Value::Null);
+    assert!(both.get("note").is_none());
     // Her name goes from there, even where nobody said that someone could be told by it.
     assert_eq!(both["numero"], Value::Null);
     assert_eq!(event(client, &neither).await, before);

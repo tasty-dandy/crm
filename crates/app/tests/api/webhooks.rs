@@ -149,7 +149,8 @@ fn names(all: &Value) -> Vec<&str> {
 
 async fn nothing_saved(client: &Client) {
     let all = client.ok("GET", WEBHOOKS, Value::Null).await;
-    assert_eq!(all, json!({ "services": [], "contracts": [] }));
+    assert_eq!(all["services"], json!([]));
+    assert_eq!(all["contracts"], json!([]));
 }
 
 /// Norelia while its settings can change, in a copy.
@@ -204,7 +205,8 @@ async fn a_service_exposes_what_is_chosen_in_its_contract(pool: PgPool) {
     let all = recette.ok("GET", WEBHOOKS, Value::Null).await;
     let row = json!({ "id": made["id"], "name": "Boutique en ligne", "versions": ["v1"],
                       "url": read["url"], "file": null, "exposed": 2 });
-    assert_eq!(all, json!({ "services": [row], "contracts": [] }));
+    assert_eq!(all["services"], json!([row]));
+    assert_eq!(all["contracts"], json!([]));
 
     // What is not exposed does not exist for the modules.
     let exposed = recette.ok("GET", "/webhooks/exposed", Value::Null).await;

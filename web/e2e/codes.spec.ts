@@ -133,6 +133,8 @@ test("a company is entered with a code, then only with its provider", async ({ p
   const elsewhere = await (await browser.newContext({ locale: "fr-FR" })).newPage();
   await elsewhere.goto(`${SITE}/norelia`);
   await elsewhere.getByRole("button", { name: "Continuer avec Norélia ID" }).click();
+  // The page that is left asks for a password too.
+  await expect(elsewhere.getByRole("heading", { name: "Première connexion avec Norélia ID" })).toBeVisible();
   await elsewhere.getByLabel("Mot de passe", { exact: true }).fill(PASSWORD);
   await elsewhere.getByRole("button", { name: "Relier et entrer" }).click();
   await elsewhere.getByRole("button", { name: "J'ai perdu mon téléphone" }).click();

@@ -259,6 +259,41 @@ export default {
     },
   },
 
+  /** How long the messages are kept as they came. */
+  retention: {
+    title: "Duración de conservación de los mensajes",
+    after: "Después de este número de días",
+    what: "Qué se hace",
+    actions: { anonymise: "Anonimizar los campos «RGPD»", erase: "Borrar el mensaje" },
+    help: {
+      anonymise: "Los campos que el contrato no describe también se vacían. Las fichas creadas por estos mensajes no cambian.",
+      erase: "El diario conserva el servicio, el método, la fecha y el resultado. Las fichas creadas por estos mensajes no cambian.",
+    },
+    atMost: (days: number) => `${plural(days, "día", "días")} como máximo: es el límite de la empresa.`,
+    days: (days: number) => plural(days, "día", "días"),
+
+    maximum: "Duración máxima de conservación de los mensajes, en días",
+    maximumHelp: "Ningún servicio puede conservar sus mensajes más tiempo. Si se deja vacío, no hay límite.",
+    saved: "Guardado.",
+    above: "¿Reducir la duración de estos servicios?",
+    aboveHelp: (max: string) => `Conservan sus mensajes más tiempo. Su duración pasa a ${max}:`,
+    aboveOne: (service: string, days: string) => `${service}: ${days} actualmente`,
+    later: "El número de mensajes afectados se dará al aplicar estos cambios en producción.",
+    reduce: "Reducir su duración",
+
+    confirm: "¿Cambiar también los mensajes ya recibidos?",
+    touched: (count: number) =>
+      `${plural(count, "mensaje ya recibido está afectado", "mensajes ya recibidos están afectados")}: se vuelve a calcular lo que es RGPD y la fecha prevista.`,
+    atOnce: (count: number) =>
+      `${plural(count, "mensaje se anonimizará o se borrará", "mensajes se anonimizarán o se borrarán")} de inmediato. No se podrá deshacer.`,
+    save: "Guardar y recalcular",
+    received: "Mensajes ya recibidos",
+
+    fresh: "Nueva, por revisar",
+    freshHelp: (version: string) => `Algunas propiedades no estaban en ${version}. Indique si son RGPD.`,
+    freshMethod: (version: string) => `Este método no estaba en ${version}. Revise todas sus propiedades e indique cuáles son RGPD.`,
+  },
+
   askDeletion: "Eliminar el servicio…",
   delete: "Eliminar el servicio",
   deletes:
