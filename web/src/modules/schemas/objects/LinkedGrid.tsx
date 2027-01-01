@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError } from "../../../api/error.ts";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { LinkedTable } from "../../../api/types/LinkedTable.ts";
 import type { LinkedTableInput } from "../../../api/types/LinkedTableInput.ts";
@@ -16,18 +17,15 @@ import { Button, LinkButton, useUnsavedChanges, SaveButton } from "../../../ui/c
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
+import { Asked } from "./Asked.tsx";
 import { CancelButton, useArrivals } from "./FieldGrid.tsx";
 import {
   errorsOf,
   Grid,
   LABELS,
-  nameProperties,
   nameValues,
-  newNameProperties,
-  newTranslations,
   OtherError,
   renamed,
-  translations,
   useNamedElsewhere,
 } from "./Grid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
@@ -35,25 +33,30 @@ import { addedFields, inText, nativeFields, ownerOf } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy } from "./needs.ts";
+import { groupsIn, propertyOf } from "./parameters.ts";
 import { newModulePath, pathTo, pathToModule } from "./place.ts";
 import { AskedRemoval } from "./Removal.tsx";
 import { type Arrival, useObject } from "./scope.ts";
 import { TableActions } from "./TableActions.tsx";
 import { archivedGroup, linksGroup } from "./TableGrid.tsx";
 
-const GENERAL = () => ({ key: "general", label: t.objects.general });
-
-/** One of them: neither its object nor its key ever changes. */
-export function LinkedGrid({
-  table,
-  linked,
-  module,
-}: {
+interface LinkedProps {
   table: StructureTable;
   linked: LinkedTable;
   module: OwnModule;
-}) {
-  const { tenant, path, api } = useTenant();
+}
+
+/** One of them: neither its object nor its key ever changes. */
+export const LinkedGrid = (props: LinkedProps) => (
+  <Asked
+    path={`modules/${props.module.key}/linked_tables/${props.linked.object}/${props.linked.key}`}
+  >
+    {(form) => <Known {...props} form={form} />}
+  </Asked>
+);
+
+function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm }) {
+  const { path, perform } = useTenant();
   const { scope, open } = useObject();
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -68,7 +71,8 @@ export function LinkedGrid({
   const owner = ownerOf(scope, table) ?? scope.main;
   const save = useSchemaChange(
     (input: LinkedTableUpdate) =>
-      api(
+      perform(
+        form.action,
         "PUT",
         `/schemas/modules/${module.key}/linked_tables/${linked.object}/${linked.key}`,
         input,
@@ -81,8 +85,7 @@ export function LinkedGrid({
   const fill = useFillGroup(table);
   const properties: Property[] = [
     ...fill.properties,
-    ...nameProperties(tenant, locked),
-    { ...READ_ONLY, key: "key", label: t.objects.key },
+    ...form.parameters.map((one) => propertyOf(one, locked)),
     { ...READ_ONLY, key: "standard", label: t.objects.standard },
     {
       ...READ_ONLY,
@@ -110,12 +113,12 @@ export function LinkedGrid({
         lock={lock?.why}
         done={done}
         groups={[
-          GENERAL(),
+          ...groupsIn(form, "general"),
           { key: "fields", label: t.objects.fields },
           ...linksGroup(scope, table, open),
           ...archivedGroup(scope, table, open),
           ...fill.groups,
-          ...translations(tenant),
+          ...groupsIn(form, "translations"),
         ]}
         properties={properties}
         values={{
@@ -178,7 +181,13 @@ export function NewLinkedGrid({ modules }: { modules: OwnModule[] }) {
     : neededBy(modules, main.block).toSorted((a, b) =>
         named(a.labels).localeCompare(named(b.labels), culture),
       );
-  if (!lock && homes.length > 0) return <Form homes={homes} own={own !== undefined} />;
+  if (!lock && homes.length > 0) {
+    return (
+      <Asked path={`tables/${main.target}/new-linked-table`}>
+        {(form) => <New only={homes.length === 1 ? homes[0]!.key : null} form={form} />}
+      </Asked>
+    );
+  }
   const block = structure.blocks.find(({ key }) => key === main.block);
   return (
     <Grid
@@ -219,12 +228,12 @@ export function NewLinkedGrid({ modules }: { modules: OwnModule[] }) {
   );
 }
 
-/** `homes`: the modules where it can be. `own`: the object is in that one already. */
-function Form({ homes, own }: { homes: OwnModule[]; own: boolean }) {
-  const { tenant, api } = useTenant();
+/** `only`: the module where it will be, when there is no other. */
+function New({ only, form }: { only: string | null; form: ActionForm }) {
+  const { tenant, perform } = useTenant();
   const { main } = useObject().scope;
   const [labels, setLabels] = useState<Labels>({});
-  const [module, setModule] = useState(homes.length === 1 ? homes[0]!.key : null);
+  const [module, setModule] = useState(only);
   const [touched, setTouched] = useState(false);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(touched, toSave);
@@ -240,7 +249,7 @@ function Form({ homes, own }: { homes: OwnModule[]; own: boolean }) {
         labels: namesToSend(tenant, labels, LABELS),
       };
       if (!module) throw new ApiError(422, "invalid", "module", { reason: "required" });
-      return api<LinkedTable>("POST", `/schemas/modules/${module}/linked_tables`, input);
+      return perform<LinkedTable>(form.action, "POST", `/schemas/modules/${module}/linked_tables`, input);
     },
     ({ table }) => {
       leaving.release();
@@ -249,21 +258,7 @@ function Form({ homes, own }: { homes: OwnModule[]; own: boolean }) {
   );
   const supplied = { ...READ_ONLY, group: "supplied", multiline: true };
   const properties: Property[] = [
-    ...newNameProperties(tenant, false),
-    { ...READ_ONLY, key: "key", label: t.objects.key, help: t.objects.keyHelp },
-    ...(own
-      ? []
-      : [
-          {
-            key: "module",
-            label: t.objects.module,
-            group: "general",
-            type: "choice",
-            required: true,
-            choices: homes.map(({ key, labels }) => ({ value: key, label: named(labels) })),
-            help: t.linked.moduleHelp,
-          } as const,
-        ]),
+    ...form.parameters.map((one) => propertyOf(one)),
     { ...supplied, key: "fields", label: t.objects.fields },
     { ...supplied, key: "history", label: t.objects.history },
   ];
@@ -280,9 +275,9 @@ function Form({ homes, own }: { homes: OwnModule[]; own: boolean }) {
         kind={ownName(main.one)}
         title={t.linked.newTable}
         groups={[
-          GENERAL(),
+          ...groupsIn(form, "general"),
           { key: "supplied", label: t.modules.supplied },
-          ...newTranslations(tenant),
+          ...groupsIn(form, "translations"),
         ]}
         properties={properties}
         values={{

@@ -1,4 +1,5 @@
 /** The lines of a grid, as the server tells them: a program is asked for the same. */
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { Parameter } from "../../../api/types/Parameter.ts";
 import type { ParameterGroup } from "../../../api/types/ParameterGroup.ts";
 import { culture, languageOf } from "../../../i18n/index.ts";
@@ -23,15 +24,22 @@ export function propertyOf(one: Parameter, locked = false): Property {
       ...(help && { help }),
     };
   }
-  return {
+  const entered = {
     ...described,
-    type: "text",
     readOnly: one.read_only || locked,
-    ...(one.kind === "long_text" && { multiline: true }),
     ...(one.required && { required: true }),
     ...(help && !locked && { help }),
   };
+  if (one.kind === "choice") {
+    const choices = one.choices.map(({ value, names }) => ({ value, label: named(names) }));
+    return { ...entered, type: "choice", choices };
+  }
+  return { ...entered, type: "text", ...(one.kind === "long_text" && { multiline: true }) };
 }
+
+/** The group with this key, if the form has it. */
+export const groupsIn = ({ groups }: ActionForm, key: string): Group[] =>
+  groups.filter((one) => one.key === key).map(groupOf);
 
 export const groupOf = ({ key, names, help }: ParameterGroup): Group => ({
   key,

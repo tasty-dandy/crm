@@ -19,8 +19,6 @@ const modules: Texts["modules"] = {
   createObject: "Objekt anlegen",
   objectCreated: "Das Objekt ist angelegt. Nur der Administrator sieht es und kann es für ausgewählte Rollen freigeben.",
   seeRecords: "Einträge ansehen",
-  plural: "Im Plural",
-  pluralIn: (language) => `${language}, im Plural`,
   supplied: "Vom CRM bereitgestellt",
   suppliedFields: "Name, Verantwortlich, Erstellungs- und Änderungsdatum",
   functions: "Funktionen",
