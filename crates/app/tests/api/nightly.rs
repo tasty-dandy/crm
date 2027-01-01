@@ -498,6 +498,9 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     let rebuilt = rebuild().await;
     assert_eq!(rebuilt.len(), 2);
     assert_eq!(rebuilt[0].name, "Norélia");
+    if let Outcome::Failed(why) = &rebuilt[0].outcome {
+        panic!("{why:?}");
+    }
     assert!(matches!(rebuilt[0].outcome, Outcome::Restored(_)));
     assert!(matches!(rebuilt[1].outcome, Outcome::CopyLost));
     // Again, it changes nothing.

@@ -9,6 +9,7 @@ mod model;
 mod objects;
 mod reach;
 mod reason;
+mod retention;
 mod routes;
 mod store;
 mod structure;
@@ -23,8 +24,8 @@ use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
 use crm_kernel::views::{Asked, Lines, Listing, Page, Part, Sheet};
 use crm_kernel::{
-    Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal, Result,
-    SettingsState, TenantTx,
+    Assignment, Context, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
+    Result, SettingsState, TenantTx,
 };
 use crm_schemas::Table;
 use uuid::Uuid;
@@ -260,6 +261,10 @@ impl Module for Contacts {
                 version: 7,
                 sql: include_str!("../migrations/0007_anonymised.sql"),
             },
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_retention.sql"),
+            },
         ]
     }
 
@@ -300,6 +305,23 @@ impl Module for Contacts {
         done: &'a Anonymised,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(anonymising::again(tx, done))
+    }
+
+    /// Worked out again from the records: see `retention`.
+    fn derived(&self) -> &'static [&'static str] {
+        &[
+            "contacts.activity",
+            "contacts.activity_read",
+            "contacts.announced",
+        ]
+    }
+
+    fn retire<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(retention::retire(db, ctx))
+    }
+
+    fn brought_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
+        Box::pin(retention::brought_back(tx))
     }
 
     fn in_menu(&self) -> &'static [&'static str] {

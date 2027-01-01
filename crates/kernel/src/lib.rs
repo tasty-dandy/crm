@@ -27,6 +27,7 @@ pub mod processes;
 mod reason;
 pub mod receivers;
 pub mod records;
+pub mod retention;
 pub mod screens;
 mod secrets;
 pub mod services;

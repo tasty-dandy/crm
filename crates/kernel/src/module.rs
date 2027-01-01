@@ -543,6 +543,21 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(()) })
     }
 
+    /// Anonymises the people whom nobody heard of for as long as the company keeps them,
+    /// once they were told long enough before. Asked from time to time in each production,
+    /// never in a copy: see [`crate::retention`].
+    fn retire<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (db, ctx);
+        Box::pin(async { Ok(()) })
+    }
+
+    /// A backup is being put back: what happened since is lost, and so is what this module
+    /// told people about what was to come.
+    fn brought_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = tx;
+        Box::pin(async { Ok(()) })
+    }
+
     /// Its parts that react to events, its own or those of others.
     fn listeners(&self) -> Vec<Arc<dyn Listener>> {
         Vec::new()

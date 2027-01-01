@@ -237,6 +237,7 @@ async fn start() -> anyhow::Result<()> {
                 oidc.clone(),
             ));
             let nights = tokio::spawn(backups::keep_backing_up(db.clone(), oidc.clone()));
+            let retention = tokio::spawn(crm_kernel::retention::keep_retiring(db.clone()));
             let router = crm_app::router(&registry, db, oidc);
             let router = auth::with_client_address(router, client_address_header);
             let service = router.into_make_service_with_connect_info::<SocketAddr>();
@@ -252,6 +253,7 @@ async fn start() -> anyhow::Result<()> {
             measures.abort();
             emails.abort();
             nights.abort();
+            retention.abort();
             events.stop().await;
         }
         Command::Rebuild { .. } => unreachable!("done before the database is opened"),

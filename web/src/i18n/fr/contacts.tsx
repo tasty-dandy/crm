@@ -88,6 +88,45 @@ export default {
     closed: "Cette fiche ne se modifie plus.",
     told: "a anonymisé la personne",
   },
+  retention: {
+    title: "Données personnelles",
+    copy: "Dans un environnement de test, les contacts sont déjà masqués. La durée se règle en production.",
+    without: "Personnes sans activité",
+    after: "Anonymiser un contact après",
+    years: (years: number) => (years === 1 ? "1 an sans activité" : `${years} ans sans activité`),
+    help: "De 1 à 10 ans. Les comptes ne sont pas concernés.",
+    activity: "Ce qui compte comme une activité :",
+    activities: [
+      "sa fiche est créée ou modifiée ;",
+      "un rendez-vous, une opportunité ou un autre élément est lié à sa fiche ;",
+      "un message reçu d'un autre logiciel parle de lui.",
+    ],
+    reading: "Consulter la fiche ne compte pas.",
+    shorter: (years: number, count: number) => {
+      const after = years === 1 ? "1 an" : `${years} ans`;
+      return count === 1
+        ? `Avec ${after}, 1 contact sera anonymisé dans 30 jours.`
+        : `Avec ${after}, ${count} contacts seront anonymisés dans 30 jours.`;
+    },
+    shorterHelp: (count: number): string =>
+      count === 1
+        ? "C'est définitif. Vous pouvez encore le garder d'ici là."
+        : "C'est définitif. Vous pouvez encore les garder d'ici là.",
+    see: (count: number) => (count === 1 ? "Voir le contact" : `Voir les ${count} contacts`),
+    change: (years: number) => (years === 1 ? "Passer à 1 an" : `Passer à ${years} ans`),
+    added: (years: number) =>
+      years === 1 ? "Anonymisés en passant à 1 an" : `Anonymisés en passant à ${years} ans`,
+    soon: "Bientôt anonymisés",
+    nobody: "Personne. Un contact apparaît ici 30 jours avant.",
+    told: (count: number) =>
+      count === 1
+        ? "1 contact. Sans rien faire, il le sera à la date indiquée."
+        : `${count} contacts. Sans rien faire, ils le seront à la date indiquée.`,
+    noAccount: "Sans compte.",
+    dates: (last: string, due: string) =>
+      `Dernière activité le ${last}. Anonymisation le ${due}.`,
+    kept: "a gardé le contact plus longtemps",
+  },
 
   reach: "Coordonnées",
   noReach: "Aucun e-mail ni téléphone",

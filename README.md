@@ -481,6 +481,23 @@ On n'efface pas une personne : sa fiche reste, archivée, avec ses comptes, mais
 - **Les sauvegardes** contiennent encore la personne. La base système garde donc quelles fiches ont été anonymisées (`system.anonymised`, sans aucun nom), et l'anonymisation est refaite dès qu'une sauvegarde est remise.
 - **Un module qui garde quelque chose d'une personne** le vide dans `Module::forget`. Celui qui a la fiche refait l'anonymisation dans `Module::anonymise_again`.
 
+#### Contacts sans activité
+
+| Appel | Effet |
+|---|---|
+| `GET /api/contacts/retention` | La durée choisie (`years`) et les contacts bientôt anonymisés, avec la date de chacun. Avec `?years=2`, ceux qu'une autre durée ajouterait, sans rien faire |
+| `PUT /api/contacts/retention` | Changer la durée : `years`, de 1 à 10. 3 au départ |
+| `POST /api/contacts/{id}/keep` | Garder un contact : son compteur repart d'aujourd'hui |
+| `POST /api/contacts/retention/keep` | La même chose pour tous ceux qui sont annoncés |
+
+Réservé aux administrateurs. Un contact sans activité depuis la durée choisie est anonymisé comme ci-dessus. Les comptes ne sont jamais concernés.
+
+- **Ce qui compte comme une activité** : sa fiche change, un élément est lié à elle, ou un message reçu a son e-mail ou son téléphone. Consulter la fiche ne compte pas, ni ce qu'une règle du CRM fait seule autour d'elle.
+- **Annoncé 30 jours avant**, toujours : à la mise en service, après une durée raccourcie, et de nouveau après le retour à une sauvegarde.
+- **Le CRM regarde chaque heure**, et dès son démarrage : ce qui devait se faire pendant un arrêt se fait alors. Juste avant d'anonymiser, il vérifie encore qu'il ne s'est rien passé.
+- **Dans une copie**, rien n'est anonymisé : les contacts y sont déjà masqués.
+- **Un autre module qui a des personnes** le fait dans `Module::retire`.
+
 ### Propriétés personnalisées
 
 Chaque entreprise ajoute ses propres champs aux tables du CRM, sans toucher au code : écran « Modules ». Elle y choisit un module puis un objet, voit ses tables et leurs liens, et change à droite ce qu'elle a choisi : un champ ajouté, une liste ou une de ses valeurs. Les listes créées par l'entreprise sont à gauche, avec leur module, même celles qu'aucun champ n'utilise. Les champs du CRM se consultent seulement. Dans la base de cette entreprise seulement, chaque propriété à une seule valeur devient une vraie colonne. Celle qui peut en avoir plusieurs, et chaque groupe de champs, a une vraie sous-table :

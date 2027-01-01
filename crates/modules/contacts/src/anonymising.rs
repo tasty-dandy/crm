@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{EMAIL_TABLE, LINKS, PHONE_TABLE, TABLE, objects, store};
 
 /// Type of the records of this module.
-const CONTACT: &str = "contact";
+pub const CONTACT: &str = "contact";
 /// Their last name from then on.
 const NOBODY: Names = Names::new(
     "Personne anonymisée",
@@ -197,12 +197,14 @@ async fn person(tx: &mut TenantTx, id: Uuid) -> Result<Person> {
 }
 
 /// Whoever calls locked the contact.
-async fn empty(tx: &mut TenantTx, done: &Anonymised) -> Result<()> {
+pub async fn empty(tx: &mut TenantTx, done: &Anonymised) -> Result<()> {
     let id = done.record_id;
     let person = person(tx, id).await?;
     for delete in [
         "DELETE FROM contacts.emails WHERE contact_id = $1",
         "DELETE FROM contacts.phones WHERE contact_id = $1",
+        "DELETE FROM contacts.activity WHERE contact_id = $1",
+        "DELETE FROM contacts.announced WHERE contact_id = $1",
     ] {
         sqlx::query(delete).bind(id).execute(tx.conn()).await?;
     }
@@ -308,7 +310,7 @@ async fn others(tx: &mut TenantTx, id: Uuid, found: &[Found]) -> Result<HashSet<
 }
 
 /// Each value of some JSON, as a text.
-fn texts(content: &Value, found: &mut Vec<String>) {
+pub fn texts(content: &Value, found: &mut Vec<String>) {
     match content {
         Value::String(text) => found.push(text.clone()),
         Value::Number(number) => found.push(number.to_string()),
@@ -319,7 +321,7 @@ fn texts(content: &Value, found: &mut Vec<String>) {
 }
 
 /// The e-mails of a text, in small letters.
-fn emails_in(text: &str) -> Vec<String> {
+pub fn emails_in(text: &str) -> Vec<String> {
     let apart = |c: char| !(c.is_alphanumeric() || "._%+-@".contains(c));
     let words = text.split(apart).filter(|word| word.contains('@'));
     words

@@ -87,6 +87,44 @@ const contacts: Texts["contacts"] = {
     closed: "Esta ficha ya no se puede modificar.",
     told: "ha anonimizado a la persona",
   },
+  retention: {
+    title: "Datos personales",
+    copy: "En un entorno de prueba, los contactos ya están enmascarados. El plazo se configura en producción.",
+    without: "Personas sin actividad",
+    after: "Anonimizar un contacto después de",
+    years: (years) => (years === 1 ? "1 año sin actividad" : `${years} años sin actividad`),
+    help: "De 1 a 10 años. Las cuentas no se ven afectadas.",
+    activity: "Lo que cuenta como actividad:",
+    activities: [
+      "su ficha se crea o se modifica;",
+      "una cita, una oportunidad u otro elemento se vincula a su ficha;",
+      "un mensaje recibido de otro programa habla de la persona.",
+    ],
+    reading: "Consultar la ficha no cuenta.",
+    shorter: (years, count) => {
+      const after = years === 1 ? "1 año" : `${years} años`;
+      return count === 1
+        ? `Con ${after}, 1 contacto se anonimizará en 30 días.`
+        : `Con ${after}, ${count} contactos se anonimizarán en 30 días.`;
+    },
+    shorterHelp: (count) =>
+      count === 1
+        ? "Es definitivo. Hasta entonces, todavía puede conservarlo."
+        : "Es definitivo. Hasta entonces, todavía puede conservarlos.",
+    see: (count) => (count === 1 ? "Ver el contacto" : `Ver los ${count} contactos`),
+    change: (years) => (years === 1 ? "Pasar a 1 año" : `Pasar a ${years} años`),
+    added: (years) =>
+      years === 1 ? "Anonimizados al pasar a 1 año" : `Anonimizados al pasar a ${years} años`,
+    soon: "Próximas anonimizaciones",
+    nobody: "Nadie. Un contacto aparece aquí 30 días antes.",
+    told: (count) =>
+      count === 1
+        ? "1 contacto. Si no se hace nada, se anonimizará en la fecha indicada."
+        : `${count} contactos. Si no se hace nada, se anonimizarán en la fecha indicada.`,
+    noAccount: "Sin cuenta.",
+    dates: (last, due) => `Última actividad el ${last}. Anonimización el ${due}.`,
+    kept: "ha conservado el contacto más tiempo",
+  },
 
   reach: "Datos de contacto",
   noReach: "Ningún correo ni teléfono",

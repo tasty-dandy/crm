@@ -3,6 +3,7 @@ import { t } from "../i18n/index.ts";
 import { LockNote } from "../ui/controls.tsx";
 import { IconTile } from "../ui/tiles.tsx";
 import { PAGE as WEBHOOKS_PAGE } from "../modules/webhooks/queries.ts";
+import { RETENTION_PAGE } from "../modules/contacts/Retention.tsx";
 import { COMPANY_CONNECTIONS_PAGE, MANAGE_CONNECTIONS } from "./apiAccess.ts";
 import { EMAILS_PAGE } from "./Emails.tsx";
 import { ENVIRONMENTS_PAGE } from "./environments.ts";
@@ -41,6 +42,10 @@ export function Settings() {
           {!production && <NavLink to={path("reglages/connexion")}>{t.providers.title}</NavLink>}
           {/* And it sends no e-mail. */}
           {!production && <NavLink to={path(EMAILS_PAGE)}>{t.emails.companyTitle}</NavLink>}
+          {/* Nobody can be recognised there either. */}
+          {!production && (
+            <NavLink to={path(RETENTION_PAGE)}>{t.contacts.retention.title}</NavLink>
+          )}
           <NavLink to={path(WEBHOOKS_PAGE)}>{t.webhooks.title}</NavLink>
           <NavLink to={connections}>{t.connections.title}</NavLink>
           <NavLink to={path(ENVIRONMENTS_PAGE)}>{t.environments.title}</NavLink>

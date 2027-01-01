@@ -137,6 +137,13 @@ crate::declare_events! { TENANT_EVENTS:
         "Änderung der Anmelderegeln",
         "Cambio delle regole di accesso",
     );
+    TENANT_RETENTION_CHANGED = "tenant.retention_changed", Names::new(
+        "Changement de la durée de conservation",
+        "Change of how long people are kept",
+        "Cambio del plazo de conservación",
+        "Änderung der Aufbewahrungsdauer",
+        "Cambio della durata di conservazione",
+    );
 }
 
 crate::declare_events! { ACCESS_EVENTS:
@@ -287,6 +294,16 @@ const REQUIRES_CODE: Column = Column {
         "Código obligatorio",
         "Code erforderlich",
         "Codice obbligatorio",
+    ),
+};
+const RETENTION: Column = Column {
+    key: "retention_years",
+    names: Names::new(
+        "Années sans activité avant d'anonymiser un contact",
+        "Years without activity before a contact is anonymised",
+        "Años sin actividad antes de anonimizar un contacto",
+        "Jahre ohne Aktivität, bevor ein Kontakt anonymisiert wird",
+        "Anni senza attività prima di anonimizzare un contatto",
     ),
 };
 const ONLY_PROVIDER: Column = Column {
@@ -601,7 +618,7 @@ pub(crate) static OBJECTS: [ObjectType; 15] = [
         id: "id",
         title: &["name"],
         links: &[("only_provider_id", "oidc_provider")],
-        fields: &[NAME, SLUG, COUNTRY, REQUIRES_CODE, ONLY_PROVIDER],
+        fields: &[NAME, SLUG, COUNTRY, REQUIRES_CODE, ONLY_PROVIDER, RETENTION],
         archivable: false,
         parts: &[],
         properties: None,
