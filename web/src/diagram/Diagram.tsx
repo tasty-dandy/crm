@@ -41,7 +41,7 @@ import {
   GRID,
   ROW,
 } from "./layout.ts";
-import { Menu } from "./Menu.tsx";
+import { Menu, placeFor } from "../ui/Menu.tsx";
 import type {
   DiagramLink,
   DiagramMenu,
@@ -160,10 +160,7 @@ function Canvas({
       if (!menuOf || picking) return;
       event.preventDefault();
       const line = (event.target as Element).closest("button");
-      // With the keyboard, the place is not always told.
-      const box = event.clientX || event.clientY ? null : line?.getBoundingClientRect();
-      const [x, y] = box ? [box.left + GRID, box.bottom] : [event.clientX, event.clientY];
-      setMenu({ ...menuOf(target), x, y, from: line ?? document.activeElement });
+      setMenu({ ...menuOf(target), ...placeFor(event, line), from: line ?? document.activeElement });
     },
     [menuOf, picking],
   );

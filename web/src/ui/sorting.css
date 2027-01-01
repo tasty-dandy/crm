@@ -1,0 +1,32 @@
+[data-sorting] {
+  position: relative;
+  cursor: grab;
+}
+/* Where it would go. */
+[data-drop]::after {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--blue);
+  content: "";
+  pointer-events: none;
+}
+[data-sorting="x"][data-drop]::after {
+  top: 0;
+  bottom: 0;
+  left: -6px;
+  width: 3px;
+}
+[data-sorting="x"][data-drop="after"]::after {
+  right: 0;
+  left: auto;
+}
+[data-sorting="y"][data-drop]::after {
+  top: -3px;
+  right: 0;
+  left: 0;
+  height: 3px;
+}
+[data-sorting="y"][data-drop="after"]::after {
+  top: auto;
+  bottom: -3px;
+}

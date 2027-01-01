@@ -93,6 +93,8 @@ export default {
   movedOnScreen: (name: string, place: number, count: number) =>
     `« ${name} » : place ${number(place)} sur ${number(count)} sur la fiche.`,
   noFurther: "Impossible d'aller plus loin.",
+  rename: "Renommer",
+  dragHelp: "Glisser pour déplacer",
   renameHelp: "Double-clic pour renommer",
   widthOf: (name: string) => `Largeur de « ${name} »`,
   addWidgetTo: (name: string) => `Ajouter un widget dans « ${name} »`,

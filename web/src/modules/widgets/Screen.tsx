@@ -18,6 +18,7 @@ import { ButtonLook, WidgetButton } from "../buttons/WidgetButton.tsx";
 import { addressFrom } from "../records/linked.ts";
 import { usePause } from "../records/lock.tsx";
 import { type Linked, pageAt } from "./address.ts";
+import { ColumnsButton, Still, Title, useArranging } from "./Arranging.tsx";
 import { COMPONENTS, useLookOf } from "./components.tsx";
 import { FormDrawing } from "./forms/FormDrawing.tsx";
 import { ListOnPage } from "./ListOnPage.tsx";
@@ -236,6 +237,7 @@ export function WidgetCard({
   /** Where it is. `null` when it is only tried. */
   shown?: Shown | null;
 }) {
+  const arranging = useArranging();
   if (data.data?.type === "button") {
     const { button } = data.data;
     const name = named(widget.labels);
@@ -263,14 +265,29 @@ export function WidgetCard({
       aria-busy={data.isPending || undefined}
     >
       <div className="row apart">
-        <h2>{named(widget.labels)}</h2>
+        <Title>{named(widget.labels)}</Title>
         {steps.length > 0 && (
           <span className="muted">{t.widgets.stepsDone(done, steps.length)}</span>
         )}
-        {widget.adds && <Add adds={widget.adds} object={widget.object} shown={shown} />}
+        {(widget.adds || arranging?.columns) && (
+          <span className="row">
+            {widget.adds && (
+              <Still>
+                <Add adds={widget.adds} object={widget.object} shown={shown} />
+              </Still>
+            )}
+            <ColumnsButton />
+          </span>
+        )}
       </div>
       {data.data && Drawing ? (
-        <Drawing widget={widget} data={data.data} open={open} />
+        arranging?.columns ? (
+          <Drawing widget={widget} data={data.data} open={open} />
+        ) : (
+          <Still>
+            <Drawing widget={widget} data={data.data} open={open} />
+          </Still>
+        )
       ) : data.error || !Drawing ? (
         <div role="alert" className="stack tight">
           <p>{t.widgets.notShown}</p>

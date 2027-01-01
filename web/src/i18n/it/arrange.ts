@@ -93,6 +93,8 @@ const arrange: Texts["arrange"] = {
   movedOnScreen: (name, place, count) =>
     `«${name}»: posto ${number(place)} di ${number(count)} sulla scheda.`,
   noFurther: "Non può andare oltre.",
+  rename: "Rinominare",
+  dragHelp: "Trascinare per spostare",
   renameHelp: "Doppio clic per rinominare",
   widthOf: (name) => `Larghezza di «${name}»`,
   addWidgetTo: (name) => `Aggiungere un widget in «${name}»`,

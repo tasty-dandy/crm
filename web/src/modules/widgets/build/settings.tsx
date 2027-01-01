@@ -29,6 +29,7 @@ import {
   withGuard,
 } from "../definition.ts";
 import { formInReach } from "../arrange/editor.ts";
+import type { Columns } from "../Arranging.tsx";
 import { Order, Several } from "../Several.tsx";
 import { targetOf } from "../../buttons/effect.ts";
 import { guardProperty } from "../../guards/guardProperty.tsx";
@@ -354,6 +355,32 @@ function nameOfPlug(plug: WidgetPlug, information: WidgetInformation[]): string 
   const name = found ? named(found.labels) : key;
   if (plug.type === "information") return name;
   return plug.calculation === "count" ? t.arrange.count : t.arrange[plug.calculation](name);
+}
+
+/** The place that holds several things, if the form has one, to arrange it where it is seen. */
+export function columnsOf(filling: Filling): Columns | null {
+  const { component, settings, information, change } = filling;
+  const place = component.places.find(({ most }) => most > 1);
+  if (!place) return null;
+  const plugs = settings.definition.places?.[place.key] ?? [];
+  const list = plugs.map((plug) => ({ code: codeOf(plug), name: nameOfPlug(plug, information) }));
+  const offered = choicesFor(place, filling).map(({ value, label }) => ({ code: value, name: label }));
+  // What is no longer offered stays until someone unchecks it.
+  const gone = list.filter(({ code }) => !offered.some((one) => one.code === code));
+  return {
+    name: named(place.names),
+    list,
+    offered: [...gone, ...offered],
+    most: place.most,
+    onChange: (codes) =>
+      change(
+        filled(
+          settings,
+          place.key,
+          codes.map((code) => plugs.find((plug) => codeOf(plug) === code) ?? plugOf(code)),
+        ),
+      ),
+  };
 }
 
 function placeProperties(place: WidgetPlace, filling: Filling): Property[] {
