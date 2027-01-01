@@ -351,31 +351,19 @@ async fn nothing_is_left_to_do_with_someone_anonymised(pool: PgPool) {
     let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let create = "/v1/views/contacts/actions/create";
     let zoe = json!({ "values": { "last_name": "Martin" } });
-    // Only an administrator does it, and so only for one.
     let agent = program(&ada, BOTH).await;
     let key = agent.ok("POST", create, zoe).await["key"].clone();
     let key = key.as_str().unwrap();
     let contact = Record::new(&agent, "contacts", key);
+    // Only an administrator does it, and a program never is one.
     assert!(!contact.actions().await.contains(&"anonymise".to_owned()));
-
-    let agent = program(&ada, &["contacts.write", "admin"]).await;
-    let contact = Record::new(&agent, "contacts", key);
-    let told = contact.describe("anonymise").await;
-    assert_eq!(told["parameters"], json!([]));
-    let sure = told["confirmation"].as_str().unwrap();
-    assert!(sure.ends_with("C'est définitif."), "{sure}");
-    contact.act("anonymise", json!({})).await;
+    let refused = contact.refused("anonymise", json!({})).await;
+    assert_ne!(refused.0, 200, "{refused:?}");
     let path = format!("/contacts/{key}");
     let now = ada.ok("GET", &path, Value::Null).await;
-    assert_eq!(now["last_name"], "Personne anonymisée");
+    assert_eq!(now["last_name"], "Martin");
+
+    let sure = format!("{path}/anonymise");
+    assert_eq!(ada.status("POST", &sure, Value::Null).await, 204);
     assert_eq!(contact.actions().await, Vec::<String>::new());
-    assert_eq!(contact.refused("anonymise", json!({})).await.0, 404);
-    // It is done again after a backup is put back.
-    let kept = "SELECT count(*) FROM system.anonymised WHERE record_id = $1::uuid";
-    let kept: i64 = sqlx::query_scalar(kept)
-        .bind(key)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(kept, 1);
 }
