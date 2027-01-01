@@ -130,11 +130,6 @@ const objects: Texts["objects"] = {
   /** What opens with the right button, in the diagram. */
   menu: {
     background: "Background of the diagram",
-    addTable: "Add a table",
-    addList: "Add a reference list (list of values)",
-    addValues: "Add values",
-    supplied: "Supplied by the CRM: it cannot be deleted.",
-    fieldUsed: "Some records already have a value: this field is archived, not deleted.",
   },
   fieldArchived: "Archived field: it no longer appears in the records, but its values are kept.",
   noField: "No field yet.",

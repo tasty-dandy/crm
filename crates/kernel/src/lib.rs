@@ -1,6 +1,7 @@
 //! Shared foundation: tenants, authentication, database access, events, and
 //! the contract every functional module implements to plug into the system.
 
+pub mod actions;
 mod assignment;
 pub mod auth;
 pub mod conditions;
@@ -39,11 +40,11 @@ pub use db::{Db, TenantTx};
 pub use environments::{
     Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField, DeliveredWidget, Delivery,
     Emptied, Held, HeldRows, Kept, Mask, Removal, Sends, SettingAction, SettingChange,
-    SettingsState, SettingsTable, Whole, WidgetDelivery, change_settings, check_batch, check_code,
-    check_held, check_settings, come_back, describe_settings, finish_deletions, finish_updates,
-    grant_permissions_again, keep_finishing_deletions, keep_finishing_updates,
-    keep_sending_branches, module_with, quoted, revoke_permissions, send_branches, settings_now,
-    settings_since, settings_without,
+    SettingsLock, SettingsState, SettingsTable, Whole, WidgetDelivery, change_settings,
+    check_batch, check_code, check_held, check_settings, come_back, describe_settings,
+    finish_deletions, finish_updates, grant_permissions_again, keep_finishing_deletions,
+    keep_finishing_updates, keep_sending_branches, module_with, quoted, revoke_permissions,
+    send_branches, settings_lock, settings_now, settings_since, settings_without,
 };
 pub use error::{Error, Result};
 pub use migrate::Migration;
