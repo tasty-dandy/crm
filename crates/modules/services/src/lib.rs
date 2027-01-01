@@ -2,14 +2,18 @@
 //! an action of a workflow or anything else. All of them have the same base, that callers
 //! know alone: see `base`. The CRM proposes some on its records: see `native`.
 //!
-//! A module proposes outside services: a site that a tenant describes in it, without any
-//! code, so that the CRM asks it something and keeps what it says.
+//! A module proposes outside services. Each has a type, that tells how it is made. The
+//! only one, OpenAPI, calls a method of a contract: one script writes what is sent, and
+//! another one chooses what is kept of the answer.
 //!
 //! - What can be asked of a site is told by its contract, that a module has: see
 //!   `contracts`. The CRM works with its own copy. What it is for is a category that
 //!   the whole company shares: see `categories`.
-//! - A service is a setting: where to ask, what is sent, what is kept. It goes with its
-//!   module, and is changed in a copy only.
+//! - Where to ask, with which verb, and where the key goes: the contract says it, each
+//!   time. See `way`.
+//! - A service is a setting: which method, and its scripts. It goes with its module, and is
+//!   changed in a copy only.
+//! - What its scripts write is compared with the contract. Nothing else leaves.
 //! - Its key is not: each environment has its own. See [`crm_kernel::services`], which
 //!   is also the only way out.
 //! - What it sends is accepted like code is, when it reaches a production: see
@@ -32,8 +36,10 @@ mod objects;
 mod reason;
 mod records;
 mod routes;
+mod scripts;
 mod sending;
 mod store;
+mod way;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
@@ -99,6 +105,10 @@ impl Module for Services {
                 version: 3,
                 sql: include_str!("../migrations/0003_categories.sql"),
             },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_types.sql"),
+            },
         ]
     }
 
@@ -121,6 +131,10 @@ impl Module for Services {
                     .in_modules(fills::in_modules),
             ]
         }
+    }
+
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        store::upgrade(state);
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
@@ -162,11 +176,12 @@ impl Module for Services {
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(async {
-            match setting.kind {
-                crm_schemas::NORM => store::with_norm(tx, setting.key).await,
-                CATEGORY => categories::relying_on(tx, setting.key).await,
-                _ => fills::relying_on(tx, self.tables, setting).await,
+            if setting.kind == CATEGORY {
+                return categories::relying_on(tx, setting.key).await;
             }
+            let mut uses = store::relying_on(tx, setting).await?;
+            uses.extend(fills::relying_on(tx, self.tables, setting).await?);
+            Ok(uses)
         })
     }
 

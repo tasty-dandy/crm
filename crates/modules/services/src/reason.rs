@@ -10,33 +10,41 @@ use ts_rs::TS;
 pub enum Reason {
     /// This is no address of the web.
     AddressUnreadable,
-    /// It does not start with `https`.
-    AddressNotSecure,
     /// It leads to an internal network, or is a number.
     AddressNotPublic,
-    /// It has parameters, a user or a password in it: a key would go to git.
-    AddressTooFull,
-    /// Nothing says what goes there in the address.
-    PlaceholderEmpty {
+    /// What this method expects is written in a way that the CRM does not know.
+    BodyNotWritten {
+        media: String,
+    },
+    /// It lets someone in by a way that the CRM does not know.
+    AccessNotKnown {
         name: String,
     },
-    /// The address has no such place.
-    PlaceholderUnknown {
-        name: String,
+    /// No such contract, or not any more.
+    ExternalContractUnknown,
+    /// The contract does not have this method.
+    ExternalMethodUnknown,
+    /// The module does not need the one that has the contract, or the object.
+    PartOutOfReach {
+        /// Key of the one that it lacks.
+        module: String,
     },
-    /// The CRM writes this header itself, or it is no header.
-    HeaderRefused {
-        name: String,
+    UnknownObject,
+    /// The record has a field with this key.
+    InputTaken {
+        key: String,
     },
-    /// A request that only reads has no body.
-    BodyRefused,
-    SentTwice {
-        name: String,
+    /// A script is badly written, or can never work.
+    ServiceScriptWrong {
+        line: Option<usize>,
+        column: Option<usize>,
+        /// The words of the engine, in French.
+        detail: Option<String>,
     },
     ServiceKeyTaken {
         key: String,
     },
-    /// Two of what it is given, or of what is kept, have the same key.
+    /// Two of what it is given have the same key.
     PartKeyTwice {
         key: String,
     },

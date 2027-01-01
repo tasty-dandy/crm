@@ -442,3 +442,49 @@ async fn contracts_are_sorted_in_the_categories_of_the_company(pool: PgPool) {
         .await;
     assert!(files.contains("services.categories"), "{files}");
 }
+
+/// Its services are told before it changes, and nothing leaves once their method is gone.
+#[sqlx::test(migrations = false)]
+async fn a_contract_that_changes_tells_its_services(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette, site) = ready(&db).await;
+    let made = added(&recette, &site).await;
+    let service = json!({ "module": "postal", "key": "warn", "labels": { "fr": "Prévenir" },
+        "definition": {
+            "type": "open_api", "effect": "changes", "contract": "m_postal:messagerie",
+            "method": "POST /messages", "object": "account",
+            "inputs": [{ "key": "text", "labels": { "fr": "Message" } }], "parameters": "",
+            "body": r#"{ "to": $.phone, "body": $.text }"#, "keep": r#"{ "id": $.id }"# } });
+    let service = recette.ok("POST", "/services", service).await;
+    let own = format!("/services/{}", id(&service));
+    let used = recette.ok("GET", &at(&made), Value::Null).await;
+    let methods = used["methods"].as_array().unwrap().iter();
+    let mut methods = methods.filter(|one| one["key"] == "POST /messages");
+    let uses = &methods.next().unwrap()["used_by"];
+    assert_eq!(uses[0]["id"], service["id"], "{used}");
+
+    // One more thing is asked for: the services that are touched are named.
+    let again = format!("{}/read", at(&made));
+    let more = MESSAGING.replace("required: [to, body]", "required: [to, body, subject]");
+    site.has("/api.yaml", &more);
+    let told = recette.ok("POST", &again, json!({ "text": null })).await;
+    let touched = &told["changes"];
+    assert!(touched.to_string().contains("Prévenir"), "{told}");
+
+    // Its method goes: the service says so, and sends nothing.
+    site.has(
+        "/api.yaml",
+        &MESSAGING.replace("  /messages:", "  /letters:"),
+    );
+    let told = recette.ok("POST", &again, json!({ "text": null })).await;
+    let version = recette.ok("GET", &at(&made), Value::Null).await["version"].clone();
+    let wanted = json!({ "version": version, "name": "Messagerie", "category": null,
+        "site": made["site"], "files": told["files"] });
+    recette.ok("PUT", &at(&made), wanted).await;
+    let look = json!({ "inputs": null, "call": false });
+    let trial = recette.ok("POST", &format!("{own}/try"), look).await;
+    let gone = json!({ "reason": "service_method_gone", "method": "POST /messages" });
+    assert_eq!(trial["trouble"]["failure"], gone, "{trial}");
+    let shown = recette.ok("GET", &own, Value::Null).await;
+    assert_eq!(shown["site"], Value::Null);
+}

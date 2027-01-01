@@ -3,18 +3,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ComposedText } from "../../api/types/ComposedText.ts";
 import type { ComposeInput } from "../../api/types/ComposeInput.ts";
-import type { LinkedRecord } from "../../api/types/LinkedRecord.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { messageOf, textOf } from "../../i18n/messages.ts";
 import type { Reason } from "../../i18n/words.ts";
 import { Button } from "../../ui/controls.tsx";
-import { type Choice, Chooser } from "../records/Picker.tsx";
-import { LINKS } from "../schemas/queries.ts";
+import type { Choice } from "../records/Picker.tsx";
+import { RecordChoice } from "../records/RecordChoice.tsx";
 import { WORKFLOWS } from "./queries.ts";
-
-/** At most what the server sends. */
-const SHOWN = 10;
 
 export interface ExampleRecord {
   /** Type of the records, and the table where they are found. */
@@ -46,7 +42,12 @@ export function Example({
   }
   return (
     <div className="composer-example">
-      <ExampleChoice {...record} />
+      <RecordChoice
+        {...record}
+        label={texts.example}
+        searchLabel={texts.findExample}
+        noMatch={t.links.noMatch}
+      />
       {record.chosen && (
         <output>
           {input ? (
@@ -57,32 +58,6 @@ export function Example({
         </output>
       )}
     </div>
-  );
-}
-
-function ExampleChoice({ target, chosen, onChoose }: ExampleRecord) {
-  const { tenant, api } = useTenant();
-  const [search, setSearch] = useState("");
-  const found = useQuery({
-    queryKey: [tenant.id, LINKS, target, search, undefined],
-    queryFn: () =>
-      api<LinkedRecord[]>("GET", `/schemas/links/${target}?${new URLSearchParams({ search })}`),
-    placeholderData: keepPreviousData,
-    enabled: chosen === null,
-  });
-  return (
-    <Chooser
-      label={t.workflows.texts.example}
-      value={chosen}
-      search={search}
-      onSearch={setSearch}
-      searchLabel={t.workflows.texts.findExample}
-      noMatch={t.links.noMatch}
-      found={found}
-      choices={found.data?.map(({ id, name }) => ({ id, name }))}
-      more={found.data?.length === SHOWN}
-      onChange={onChoose}
-    />
   );
 }
 

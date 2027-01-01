@@ -88,7 +88,7 @@ pub async fn save(
     let mut filled = HashSet::new();
     for Filled { output, field } in &input.fields {
         let on = |error: Error| error.on(format!("fields.{field}"));
-        if service.definition.output(output).is_none() {
+        if !service.definition.gives.contains(output) {
             let key = output.clone();
             return Err(on(Error::invalid(Reason::UnknownOutput { key })));
         }
@@ -285,7 +285,7 @@ async fn of_property(tx: &mut TenantTx, field: &Field, raw: &str) -> Result<Opti
 
 fn suits(fill: &ServiceFill, definition: &Definition) -> bool {
     let mut fields = fill.fields.iter();
-    definition.suits_a_table() && fields.all(|one| definition.output(&one.output).is_some())
+    definition.suits_a_table() && fields.all(|one| definition.gives.contains(&one.output))
 }
 
 async fn usages(

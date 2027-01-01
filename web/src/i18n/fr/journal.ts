@@ -73,6 +73,8 @@ export default {
     method_unknown: (method: string) => `Le contrat n'a pas de méthode « ${method} ».`,
     missing: (fields: string) => `Champs obligatoires absents : ${fields}.`,
     type: (fields: string) => `Champs d'un autre type que dans le contrat : ${fields}.`,
+    unknown: (fields: string) => `Champs absents du contrat : ${fields}.`,
+    value: (fields: string) => `Valeurs que le contrat n'accepte pas : ${fields}.`,
     unchecked: "Le contrat est trop complexe pour vérifier ce message.",
     identifier_empty: "L'identifiant calculé est vide.",
     identifier_not_simple: "L'identifiant calculé n'est ni un texte, ni un nombre, ni une liste de valeurs simples.",

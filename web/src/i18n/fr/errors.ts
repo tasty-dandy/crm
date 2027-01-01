@@ -92,6 +92,7 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `l'automatisme « ${named(use.automation)} »`;
   if ("transaction" in use) return `la transaction « ${named(use.transaction)} »`;
   if ("date_rule" in use) return `la date « ${named(use.date_rule)} » d'un évènement`;
+  if ("service" in use) return `le service « ${named(use.service)} »`;
   return `le widget « ${named(use.widget)} »`;
 }
 
@@ -485,14 +486,15 @@ export const reasons: ReasonTexts = {
   code_stopped: "Ce widget est arrêté : son code a changé depuis qu'il a été accepté. Prévenez un administrateur.",
 
   address_unreadable: "Ce n'est pas une adresse web.",
-  address_not_secure: "Cette adresse ne commence pas par « https:// » : ce qui est envoyé pourrait être lu en chemin.",
   address_not_public: "Cette adresse mène à un réseau privé, ou n'existe pas. Le CRM n'appelle que des sites publics.",
-  address_too_full: "Pas de « ? », de « # » ni de mot de passe dans l'adresse : ajoutez chaque paramètre au-dessous, et la clé dans « Accès ».",
-  placeholder_empty: ({ name }) => `Rien ne remplit « {${name}} » : ajoutez une information qui va dans « Partie de l'adresse ».`,
-  placeholder_unknown: ({ name }) => `L'adresse n'a pas de « {${name}} ».`,
-  header_refused: ({ name }) => `L'en-tête « ${name} » n'est pas possible : le CRM l'écrit lui-même, ou ce n'est pas un nom d'en-tête.`,
-  body_refused: "Cette méthode n'envoie pas de corps. Choisissez POST, PUT ou PATCH.",
-  sent_twice: ({ name }) => `« ${name} » est déjà envoyé au même endroit.`,
+  body_not_written: ({ media }) => `Cette méthode attend un contenu « ${media} », que le CRM ne sait pas écrire.`,
+  access_not_known: ({ name }) => `Cette méthode demande un accès que le CRM ne sait pas donner : ${name}.`,
+  external_contract_unknown: "Ce contrat externe n'existe pas ou n'existe plus.",
+  external_method_unknown: "Le contrat n'a pas cette méthode, ou ne l'a plus.",
+  part_out_of_reach: ({ module }) =>
+    `Cet élément est dans ${module === "base" ? "le module de base" : `le module de clé « ${module} »`}, qui n'est pas coché dans « A besoin de ».`,
+  input_taken: ({ key }) => `La fiche a déjà un champ « ${key} ». Changez le nom en anglais.`,
+  service_script_wrong: ({ line, column }) => `Script incorrect${line === null ? "" : ` : erreur à la ligne ${number(line)}${column === null ? "" : `, colonne ${number(column)}`}`}.`,
   service_key_taken: ({ key }) => `La clé « ${key} » est déjà prise par un autre service de ce module.`,
   part_key_twice: ({ key }) => `La clé « ${key} » est utilisée deux fois. Changez le nom en anglais.`,
   too_many_parts: ({ max }) => `${number(max)} au maximum.`,
@@ -518,6 +520,24 @@ export const reasons: ReasonTexts = {
   service_refuses: ({ status }) => `Le service refuse la demande (code ${status}).`,
   service_too_large: "Le service envoie une réponse trop grosse.",
   service_unreadable: "Le service envoie une réponse que ce réglage ne sait pas lire.",
+  service_script: ({ script, why, line, column }) => {
+    const which = { parameters: "des paramètres", body: "du corps", keep: "de ce qu'on garde" }[script];
+    const at = line === null ? "" : ` (ligne ${number(line)}${column === null ? "" : `, colonne ${number(column)}`})`;
+    if (why === "data") return `Le script ${which} ne fonctionne pas avec ces informations${at}.`;
+    if (why === "too_heavy") return `Le script ${which} prend trop de temps ou de place${at}.`;
+    return `Le script ${which} est incorrect${at}.`;
+  },
+  service_unfit: ({ faults }) => {
+    if (faults.length === 0) return "Le CRM n'a pas pu comparer ce qui part avec le contrat. Rien n'est parti.";
+    const told = {
+      missing: (field: string) => `« ${field} » est obligatoire, et le script ne le donne pas.`,
+      type: (field: string) => `« ${field} » n'est pas du type attendu.`,
+      unknown: (field: string) => `« ${field} » n'existe pas dans le contrat.`,
+      value: (field: string) => `« ${field} » a une valeur que le contrat n'accepte pas.`,
+    };
+    return faults.map(({ field, wrong }) => told[wrong](field || "le contenu")).join(" ");
+  },
+  service_method_gone: ({ method }) => `Le contrat n'a plus la méthode « ${method} ». Rien n'est parti.`,
   service_too_many_calls: "Trop d'appels à des services en peu de temps. Attendez une minute.",
 
   automation_key_taken: ({ key, name }) =>

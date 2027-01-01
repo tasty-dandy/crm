@@ -76,5 +76,5 @@ export function faultsOf(error: IncomingError | null) {
   const faults = error?.reason === "off_contract" ? error.faults : [];
   const fields = (wrong: string) =>
     faults.filter((fault) => fault.wrong === wrong).map(({ field }) => field);
-  return { missing: fields("missing"), type: fields("type") };
+  return { missing: fields("missing"), type: fields("type"), unknown: fields("unknown"), value: fields("value") };
 }

@@ -72,6 +72,8 @@ const journal: Texts["journal"] = {
     method_unknown: (method) => `El contrato no tiene ningún método «${method}».`,
     missing: (fields) => `Campos obligatorios ausentes: ${fields}.`,
     type: (fields) => `Campos de un tipo distinto al del contrato: ${fields}.`,
+    unknown: (fields) => `Campos que el contrato no tiene: ${fields}.`,
+    value: (fields) => `Valores que el contrato no acepta: ${fields}.`,
     unchecked: "El contrato es demasiado complejo para comprobar este mensaje.",
     identifier_empty: "El identificador calculado está vacío.",
     identifier_not_simple: "El identificador calculado no es ni un texto, ni un número, ni una lista de valores simples.",

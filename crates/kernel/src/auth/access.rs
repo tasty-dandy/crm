@@ -124,6 +124,10 @@ impl Context {
         }
     }
 
+    pub fn tenant_id(&self) -> Uuid {
+        self.tenant_id
+    }
+
     /// The person, even when a program works for them. `None` for an access token.
     pub fn user_id(&self) -> Option<Uuid> {
         self.actor.strip_prefix("user:")?.parse().ok()

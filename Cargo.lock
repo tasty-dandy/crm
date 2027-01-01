@@ -832,6 +832,7 @@ name = "crm-services"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "chrono",
  "crm-kernel",
  "crm-openapi",
@@ -839,6 +840,7 @@ dependencies = [
  "crm-schemas",
  "crm-scripts",
  "hex",
+ "indexmap 2.15.0",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -4440,6 +4442,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "756050066659291d47a554a9f558125db17428b073c5ffce1daf5dcb0f7231d8"
 dependencies = [
  "chrono",
+ "indexmap 2.15.0",
  "serde_json",
  "thiserror 2.0.24",
  "ts-rs-macros",

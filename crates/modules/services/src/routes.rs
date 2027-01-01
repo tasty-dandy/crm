@@ -5,16 +5,16 @@ use axum::{Extension, Router};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::services::{self, Caller, Secret};
 use crm_kernel::{Context, Db, Error, Permission, Result};
-use crm_schemas::{CREATE_MODULES, Table, WRITE, begin_module};
+use crm_schemas::{Table, WRITE, begin_module, module_lock};
 use serde::Deserialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::base::{self, Field, Given, Offer};
-use crate::call::{self, Inputs};
+use crate::call::{self, Draft, Inputs};
 use crate::model::{
-    FillInput, FillView, Proposal, Service, ServiceDraft, ServiceInput, ServiceTrial, ServiceView,
-    site,
+    FillInput, FillView, Proposal, Service, ServiceAction, ServiceDraft, ServiceInput,
+    ServiceTrial, ServiceTry, ServiceView, Services,
 };
 use crate::{categories, contracts, fills, store};
 
@@ -40,9 +40,16 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/{id}/live", put(set_live))
 }
 
-async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Service>>> {
+async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Services>> {
+    let copy = services::accesses(&db, &ctx).await?.copy;
+    let refused = store::may_set(&ctx, copy).err();
     let mut tx = db.begin(&ctx, WRITE).await?;
-    Ok(Json(store::all(&mut tx).await?))
+    let lock = module_lock(&mut tx).await?;
+    Ok(Json(Services {
+        services: store::all(&mut tx).await?,
+        add: ServiceAction::Add.told(lock.as_ref()),
+        try_out: ServiceAction::Try.told(refused.as_ref()),
+    }))
 }
 
 #[derive(Deserialize)]
@@ -73,21 +80,12 @@ async fn fields(
     Ok(Json(offer.fields(&mut tx, &given).await?))
 }
 
-async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<ServiceView> {
-    let mut tx = db.begin(ctx, WRITE).await?;
-    let service = store::get(&mut tx, id).await?;
-    let shown = store::shown(&mut tx, service).await?;
-    drop(tx);
-    let mut accesses = services::accesses(db, ctx).await?;
-    store::view(db, ctx, &mut accesses, shown).await
-}
-
 async fn detail(
     State(db): State<Db>,
     ctx: Context,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ServiceView>> {
-    Ok(Json(view(&db, &ctx, id).await?))
+    Ok(Json(store::view(&db, &ctx, id).await?))
 }
 
 /// Whoever cannot save it there is told so first, then what is wrong in it.
@@ -100,7 +98,7 @@ async fn checked(
     let mut tx = begin_module(db, ctx).await?;
     let language = store::language(&mut tx).await?;
     drop(tx);
-    store::checked(caller, language, input).await
+    store::checked(db, ctx, caller, language, input).await
 }
 
 async fn create(
@@ -113,7 +111,7 @@ async fn create(
     let mut tx = begin_module(&db, &ctx).await?;
     let id = store::create(&mut tx, input).await?.id;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(view(&db, &ctx, id).await?)))
+    Ok((StatusCode::CREATED, Json(store::view(&db, &ctx, id).await?)))
 }
 
 #[derive(Deserialize)]
@@ -135,7 +133,7 @@ async fn update(
     let mut tx = begin_module(&db, &ctx).await?;
     store::update(&mut tx, tables, id, &version, input).await?;
     tx.commit().await?;
-    Ok(Json(view(&db, &ctx, id).await?))
+    Ok(Json(store::view(&db, &ctx, id).await?))
 }
 
 async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
@@ -146,7 +144,7 @@ async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Res
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Calls what someone is writing, in a copy.
+/// Shows what leaves of a service that someone is writing, or calls it, in a copy.
 async fn try_draft(
     State(db): State<Db>,
     ctx: Context,
@@ -158,49 +156,42 @@ async fn try_draft(
     if let Some(id) = draft.service {
         store::get(&mut tx, id).await?;
     }
-    let definition = draft.definition.drafted(language)?;
-    store::check_norms(&mut tx, &definition).await?;
+    let definition = draft.definition.checked(language)?;
+    store::check_parts(&mut tx, &draft.module, &definition).await?;
     drop(tx);
-    definition.check_address(&caller).await?;
     let typed = draft.access_key.filter(|key| !key.trim().is_empty());
     let typed = typed
         .map(|key| Secret::new("access_key", &key))
         .transpose()?;
-    let inputs = &draft.inputs;
-    let trial = call::drafted(
-        &db,
-        &caller,
-        &ctx,
-        &definition,
-        draft.service,
+    let of = Draft {
+        module: &draft.module,
+        definition: &definition,
+        saved: draft.service,
         typed,
-        inputs,
-    );
-    Ok(Json(trial.await?))
+    };
+    let trial = call::drafted(&db, &caller, &ctx, of, draft.asked).await;
+    Ok(Json(trial?))
 }
 
 /// The service, for whoever sets what its environment has for it: who makes modules in
 /// a copy, an administrator in a production.
 async fn set_by(db: &Db, ctx: &Context, id: Uuid) -> Result<Service> {
     ctx.require(WRITE)?;
-    ctx.require(match services::accesses(db, ctx).await?.copy {
-        true => CREATE_MODULES,
-        false => Permission::Admin,
-    })?;
+    store::may_set(ctx, services::accesses(db, ctx).await?.copy)?;
     let mut tx = db.begin(ctx, WRITE).await?;
     store::get(&mut tx, id).await
 }
 
-/// Calls a service as it is saved.
+/// The same as it is saved.
 async fn try_saved(
     State(db): State<Db>,
     ctx: Context,
     Extension(caller): Extension<Caller>,
     Path(id): Path<Uuid>,
-    Json(inputs): Json<Inputs>,
+    Json(asked): Json<ServiceTry>,
 ) -> Result<Json<ServiceTrial>> {
     let service = set_by(&db, &ctx, id).await?;
-    let trial = call::tried(&db, &caller, &ctx, &service, &inputs).await?;
+    let trial = call::tried(&db, &caller, &ctx, &service, asked).await?;
     Ok(Json(trial))
 }
 
@@ -219,11 +210,13 @@ async fn give_key(
     Json(ServiceKeyInput { access_key }): Json<ServiceKeyInput>,
 ) -> Result<StatusCode> {
     let service = set_by(&db, &ctx, id).await?;
-    if service.definition.access.is_none() {
+    let opening = store::opening(&db, &ctx, &service.definition).await?;
+    let way = opening.ok_or(Error::NotFound)?.way;
+    if way.key_place().is_none() {
         return Err(Error::NotFound);
     }
     let key = Secret::new("access_key", &access_key)?;
-    let site = site(&service.definition.url()?);
+    let site = way.origin();
     services::set_key(&db, &ctx, id, &service.labels, &site, &key).await?;
     Ok(StatusCode::NO_CONTENT)
 }

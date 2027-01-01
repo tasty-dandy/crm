@@ -72,6 +72,8 @@ const journal: Texts["journal"] = {
     method_unknown: (method) => `The contract has no method “${method}”.`,
     missing: (fields) => `Required fields that are missing: ${fields}.`,
     type: (fields) => `Fields of another type than in the contract: ${fields}.`,
+    unknown: (fields) => `Fields that the contract does not have: ${fields}.`,
+    value: (fields) => `Values that the contract does not accept: ${fields}.`,
     unchecked: "The contract is too complex to check this message.",
     identifier_empty: "The identifier worked out is empty.",
     identifier_not_simple: "The identifier worked out is neither a text, nor a number, nor a list of simple values.",

@@ -27,6 +27,7 @@ use crate::auth::Oidc;
 use crate::culture::Labels;
 use crate::db::SystemTx;
 use crate::environments::{SERVICE_CHANGED, SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN};
+use crate::events::Fault;
 use crate::outside::{Http, Unanswered};
 use crate::{Context, Db, Error, Permission, Reason, Result, events};
 
@@ -63,6 +64,46 @@ pub enum ServiceFailure {
     ServiceUnreadable,
     /// Someone, or the tenant, calls too often.
     ServiceTooManyCalls,
+    /// One of its scripts gives nothing. The words of the engine are not here: they may
+    /// quote what it was given.
+    ServiceScript {
+        script: ServiceScript,
+        why: ScriptTrouble,
+        line: Option<usize>,
+        column: Option<usize>,
+    },
+    /// What its scripts give is not what the method expects: nothing was sent.
+    ServiceUnfit {
+        faults: Vec<Fault>,
+    },
+    /// Its contract does not have this method any more, or is not there.
+    ServiceMethodGone {
+        method: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceScriptTrouble")]
+pub enum ScriptTrouble {
+    /// It is badly written, or can never work.
+    Script,
+    /// It does not work with what it was given.
+    Data,
+    /// It takes too long, or too much room.
+    TooHeavy,
+}
+
+/// A script of a service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceScript")]
+pub enum ServiceScript {
+    /// What goes in the address and the headers.
+    Parameters,
+    Body,
+    /// What is kept of the answer.
+    Keep,
 }
 
 impl From<ServiceFailure> for Error {

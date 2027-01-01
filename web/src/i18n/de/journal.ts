@@ -72,6 +72,8 @@ const journal: Texts["journal"] = {
     method_unknown: (method) => `Der Vertrag hat keine Methode „${method}“.`,
     missing: (fields) => `Fehlende Pflichtfelder: ${fields}.`,
     type: (fields) => `Felder mit einem anderen Typ als im Vertrag: ${fields}.`,
+    unknown: (fields) => `Felder, die der Vertrag nicht hat: ${fields}.`,
+    value: (fields) => `Werte, die der Vertrag nicht zulässt: ${fields}.`,
     unchecked: "Der Vertrag ist zu komplex, um diese Nachricht zu prüfen.",
     identifier_empty: "Die berechnete Kennung ist leer.",
     identifier_not_simple: "Die berechnete Kennung ist weder ein Text, noch eine Zahl, noch eine Liste einfacher Werte.",

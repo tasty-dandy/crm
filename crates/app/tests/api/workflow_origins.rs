@@ -678,7 +678,8 @@ async fn an_outside_service_is_given_what_the_click_said(pool: PgPool) {
         token: recette.token.clone(),
         tenant: recette.tenant.clone(),
     };
-    let service = near.ok("POST", "/services", sms(&site)).await;
+    site.contract(&near, "postal", "Site", &site.url).await;
+    let service = near.ok("POST", "/services", sms()).await;
     let path = format!("/services/{}", id(&service));
     let key = json!({ "access_key": KEY });
     near.ok("PUT", &format!("{path}/key"), key).await;

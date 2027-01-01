@@ -18,7 +18,7 @@ import { useTenant } from "./tenant.ts";
 export function IncomingProblem({ error, stuckOn = null }: { error: IncomingError; stuckOn?: Title | null }) {
   const { path } = useTenant();
   const { errors } = t.journal;
-  const { missing, type } = faultsOf(error);
+  const { missing, type, unknown, value } = faultsOf(error);
   const unidentified = identifierProblem(error);
   return (
     <>
@@ -34,6 +34,8 @@ export function IncomingProblem({ error, stuckOn = null }: { error: IncomingErro
       )}
       {missing.length > 0 && <li>{errors.missing(list(missing))}</li>}
       {type.length > 0 && <li>{errors.type(list(type))}</li>}
+      {unknown.length > 0 && <li>{errors.unknown(list(unknown))}</li>}
+      {value.length > 0 && <li>{errors.value(list(value))}</li>}
     </>
   );
 }

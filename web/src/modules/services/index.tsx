@@ -65,9 +65,8 @@ export const services: ScreenModule = {
         ...service,
         value: (field, value) => {
           if (field !== "definition") return ofModule(field, value);
-          const { effect, method, address, outputs } = value as unknown as ServiceDefinition;
-          const kept = outputs.map(({ labels }) => named(labels));
-          return [t.services.effects[effect], `${method} ${address}`, ...kept].join(", ");
+          const { effect, method, gives } = value as unknown as ServiceDefinition;
+          return [t.services.effects[effect], method, ...gives].join(", ");
         },
       },
       service_fill: {

@@ -2,6 +2,7 @@
 //! `record("account", $.account)`: one record at a time, by its id, and only if whoever
 //! the script runs for sees it.
 
+use std::collections::HashSet;
 use std::pin::Pin;
 
 use crm_kernel::records::RecordType;
@@ -60,7 +61,7 @@ impl Reading<'_> {
 
 /// Whether a module can read these records: its own, and those of the modules that it says
 /// it needs, that of the program included.
-fn is_near(module: &str, needs: &[String], object: &str) -> bool {
+pub fn is_near(module: &str, needs: &[String], object: &str) -> bool {
     let of = block_of(object);
     of == module || needs.iter().any(|key| key == of)
 }
@@ -90,6 +91,22 @@ pub async fn read(
     let mut all = row.extended;
     all.extend(columns.into_iter().filter(|(key, _)| told(key)));
     Ok(Some(all))
+}
+
+/// The names that a script finds in a record of this type. `None` if there is no such type.
+pub async fn keys(tx: &mut TenantTx, object: &str) -> Result<Option<HashSet<String>>> {
+    let records = tx.records().await?;
+    let Some(record) = records.iter().find(|record| record.object.name == object) else {
+        return Ok(None);
+    };
+    let mut keys: HashSet<String> = (record.object.fields.iter())
+        .map(|field| field.key.to_owned())
+        .collect();
+    keys.insert("id".to_owned());
+    let definition = crm_schemas::definition_of(tx, record).await?;
+    let properties = definition.iter().flat_map(|all| all.active_fields());
+    keys.extend(properties.map(|field| field.key.clone()));
+    Ok(Some(keys))
 }
 
 /// Refuses types of record that are not there, or that the module does not say it needs.
