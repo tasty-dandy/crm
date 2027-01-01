@@ -17,7 +17,7 @@ use crate::menus::{Locks, ModuleAction, Told};
 use crate::modules::{self, Needable};
 use crate::reach::block_of;
 use crate::routes::Tables;
-use crate::{linked, lists, own};
+use crate::{field_building, linked, lists, own};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -38,6 +38,7 @@ pub fn routes() -> Router<Db> {
             "/tables/{target}/new-specialization/form",
             get(new_specialization),
         )
+        .merge(field_building::routes())
         .route("/new-list/form", get(new_list))
         .route("/lists/{list}/form", get(list))
 }
@@ -45,7 +46,7 @@ pub fn routes() -> Router<Db> {
 /// What an action needs to know.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
-struct ActionForm {
+pub struct ActionForm {
     action: Told,
     groups: Vec<ParameterGroup>,
     parameters: Vec<Parameter>,
@@ -53,11 +54,15 @@ struct ActionForm {
 
 impl ActionForm {
     fn new(action: Told, parameters: Vec<Parameter>) -> Json<Self> {
-        Json(Self {
+        Json(Self::of(action, parameters))
+    }
+
+    pub fn of(action: Told, parameters: Vec<Parameter>) -> Self {
+        Self {
             action,
             groups: groups(&parameters),
             parameters,
-        })
+        }
     }
 }
 
@@ -65,6 +70,8 @@ pub const GENERAL: &str = "general";
 /// What only some records have.
 const RULES: &str = "conditions";
 pub const NEEDS: &str = "needs";
+/// What can be typed in a field.
+pub const ENTRY: &str = "entry";
 const TRANSLATIONS: &str = "translations";
 
 async fn new_module(State(db): State<Db>, ctx: Context) -> Result<Json<ActionForm>> {
@@ -166,7 +173,7 @@ async fn linked_table(
 }
 
 /// Those that a specialization of this object can have.
-async fn guards(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {
+pub async fn guards(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {
     let records = tx.records().await?;
     let mut records = records.iter();
     let record = records.find(|record| {
@@ -320,6 +327,11 @@ pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
                 "Übersetzungen",
                 "Traduzioni",
             ),
+            help: None,
+        },
+        ParameterGroup {
+            key: ENTRY,
+            names: Names::new("Saisie", "Entry", "Entrada", "Eingabe", "Inserimento"),
             help: None,
         },
     ];
@@ -499,7 +511,7 @@ fn of_list_named(names: Vec<Parameter>, new: bool) -> Vec<Parameter> {
 fn home(homes: Vec<(String, Labels)>) -> Parameter {
     let names = Names::new("Module", "Module", "Módulo", "Modul", "Modulo");
     let choices = homes.into_iter();
-    let choices = choices.map(|(value, names)| ParameterChoice { value, names });
+    let choices = choices.map(|(value, names)| ParameterChoice::new(value, names));
     Parameter::new("module", names, GENERAL, ParameterKind::Choice)
         .required()
         .choices(choices.collect())
@@ -516,7 +528,7 @@ fn home(homes: Vec<(String, Labels)>) -> Parameter {
 fn guard(guards: Vec<(String, Labels)>) -> Parameter {
     let names = Names::new("Guard", "Guard", "Guard", "Guard", "Guard");
     let choices = guards.into_iter();
-    let choices = choices.map(|(value, names)| ParameterChoice { value, names });
+    let choices = choices.map(|(value, names)| ParameterChoice::new(value, names));
     Parameter::new("guard", names, RULES, ParameterKind::Choice)
         .choices(choices.collect())
         .help(Names::new(

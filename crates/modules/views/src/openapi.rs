@@ -13,7 +13,7 @@ use crate::listing::MAX_LINES;
 
 /// Of the contract. The first number is the one of the address: it changes the day when
 /// something has to go away, and the old address stays.
-const VERSION: &str = "1.5.0";
+const VERSION: &str = "1.6.0";
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/openapi.json", get(async || Json(contract())))
@@ -124,6 +124,12 @@ fn contract() -> Value {
             ],
         ) },
     });
+    let given = json!({
+        "name": "given", "in": "query",
+        "description": "Values by the `name` of each parameter, to be told the parameters that \
+            follow from them, such as `{\"type\": \"link\"}` for a field.",
+        "content": { "application/json": { "schema": { "type": "object" } } },
+    });
     for (path, place, parameters) in [
         (
             "/views/{view}/actions/{action}",
@@ -136,13 +142,14 @@ fn contract() -> Value {
             vec![&view, &key, &action],
         ),
     ] {
+        let asked = [parameters.clone(), vec![&given]].concat();
         let described = call::<Action>(
             &mut schemas,
             &format!("describe{place}Action"),
             "Describe an action",
             "Its parameters, with what each of them is when it is not given, and the \
                 `request` to send back. Nothing changes.",
-            &parameters,
+            &asked,
         );
         let mut done = call::<Done>(
             &mut schemas,

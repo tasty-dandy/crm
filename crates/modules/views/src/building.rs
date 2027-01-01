@@ -291,6 +291,8 @@ fn field_of(one: &parameters::Parameter) -> Field {
         ParameterKind::Text | ParameterKind::LongText => fields::Kind::Text,
         ParameterKind::Check | ParameterKind::YesNo => fields::Kind::Boolean,
         ParameterKind::Choice => fields::Kind::Choice,
+        ParameterKind::Number => fields::Kind::Number,
+        ParameterKind::Date => fields::Kind::Date,
         ParameterKind::Lines => fields::Kind::Group,
     };
     let choices = one.choices.iter().map(|choice| fields::Choice {
@@ -343,6 +345,8 @@ fn parameter(
             ParameterKind::Text | ParameterKind::LongText => FieldType::Text,
             ParameterKind::Check | ParameterKind::YesNo => FieldType::Boolean,
             ParameterKind::Choice => FieldType::Choice,
+            ParameterKind::Number => FieldType::Number,
+            ParameterKind::Date => FieldType::Date,
             ParameterKind::Lines => FieldType::Group,
         },
         multiple: is_lines(one),

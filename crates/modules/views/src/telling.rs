@@ -79,6 +79,27 @@ fn text_of(reason: &str) -> Option<Names> {
             "Einige Einträge haben schon einen Wert: Dieses Feld wird archiviert, nicht gelöscht.",
             "Alcune schede hanno già un valore: questo campo si archivia, non si elimina.",
         ),
+        "type_in_use" => Names::new(
+            "Des fiches ont déjà une valeur dans ce champ : elle serait perdue avec un autre type. Archivez ce champ et créez-en un autre.",
+            "Some records already have a value for this field: another type would lose it. Archive this field and create another one.",
+            "Hay fichas que ya tienen un valor en este campo: se perdería con otro tipo. Archive este campo y cree otro.",
+            "Einträge haben bereits einen Wert in diesem Feld: Mit einem anderen Typ ginge er verloren. Archivieren Sie dieses Feld und erstellen Sie ein neues.",
+            "Alcune schede hanno già un valore in questo campo: con un altro tipo andrebbe perso. Archivi questo campo e ne crei un altro.",
+        ),
+        "group_stays" => Names::new(
+            "Un groupe de champs ne change pas de type, et aucun autre champ ne devient un groupe.",
+            "A group of fields keeps its type, and no other field becomes a group.",
+            "Un grupo de campos no cambia de tipo, y ningún otro campo se convierte en grupo.",
+            "Eine Feldgruppe behält ihren Typ, und kein anderes Feld wird zu einer Gruppe.",
+            "Un gruppo di campi non cambia tipo, e nessun altro campo diventa un gruppo.",
+        ),
+        "last_value" => Names::new(
+            "Il faut garder au moins une valeur.",
+            "At least one value must remain.",
+            "Debe quedar al menos un valor.",
+            "Mindestens ein Wert muss bleiben.",
+            "Deve restare almeno un valore.",
+        ),
         "list_has_fields" => Names::new(
             "La liste reste tant que des champs l'utilisent, même archivés. Champs : {count}.",
             "The list stays as long as fields use it, even archived. Fields: {count}.",

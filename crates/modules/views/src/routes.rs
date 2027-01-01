@@ -14,7 +14,7 @@ use crate::Program;
 use crate::calls::{self, Chosen, Opening};
 use crate::contract::{Action, Doing, Done, Record, Records, View, Views};
 use crate::listing::{self, ListingView};
-use crate::{deeds, exports, mcp};
+use crate::{deeds, exports, mcp, reason};
 
 pub fn for_screens(program: Program) -> Router<Db> {
     Router::new()
@@ -152,19 +152,37 @@ async fn open(
     Ok(Json(record))
 }
 
+/// What a program said of an action so far.
+#[derive(Deserialize)]
+struct Said {
+    /// Values by the name of each parameter, in JSON.
+    given: Option<String>,
+}
+
+impl Said {
+    fn values(self) -> Result<Map<String, Value>> {
+        let Some(given) = self.given else {
+            return Ok(Map::new());
+        };
+        serde_json::from_str(&given).map_err(|_| reason::not_values())
+    }
+}
+
 async fn of_view(
     State(db): State<Db>,
     axum::Extension(program): axum::Extension<Program>,
     ctx: Context,
     headers: HeaderMap,
     Path((view, action)): Path<(String, String)>,
+    Query(said): Query<Said>,
 ) -> Result<Json<Action>> {
+    let given = said.values()?;
     let chosen = Chosen {
         view: &view,
         key: None,
         action: &action,
     };
-    let action = calls::describe_action(&db, &ctx, &headers, program, chosen, &Map::new()).await?;
+    let action = calls::describe_action(&db, &ctx, &headers, program, chosen, &given).await?;
     Ok(Json(action))
 }
 
@@ -192,13 +210,15 @@ async fn of_record(
     ctx: Context,
     headers: HeaderMap,
     Path((view, key, action)): Path<(String, String, String)>,
+    Query(said): Query<Said>,
 ) -> Result<Json<Action>> {
+    let given = said.values()?;
     let chosen = Chosen {
         view: &view,
         key: Some(&key),
         action: &action,
     };
-    let action = calls::describe_action(&db, &ctx, &headers, program, chosen, &Map::new()).await?;
+    let action = calls::describe_action(&db, &ctx, &headers, program, chosen, &given).await?;
     Ok(Json(action))
 }
 

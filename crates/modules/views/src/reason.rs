@@ -43,6 +43,9 @@ enum Reason<'a> {
         message: String,
         known: &'a [String],
     },
+    NotValues {
+        message: String,
+    },
     UnknownParameter {
         known: &'a [String],
     },
@@ -115,6 +118,11 @@ pub fn settings_locked() -> Error {
                    them before you start again."
         .to_owned();
     Error::conflict(Reason::SettingsLocked { message })
+}
+
+pub fn not_values() -> Error {
+    let message = "Give values by the name of each parameter, in JSON.".to_owned();
+    Error::invalid(Reason::NotValues { message }).on("given")
 }
 
 /// Told with the other values that are refused.
