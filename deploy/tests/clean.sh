@@ -1,10 +1,10 @@
 #!/bin/sh
 # Rend la place prise par les tests : clean.sh <quoi>
 #   conteneurs   passages interrompus, qui fausseraient le suivant (machine)
-#   cache        cache de construction de Docker, au-delà de 5 Go (machine)
+#   cache        cache de construction de Docker, au-delà de 2 Go (machine)
 #   bases        bases créées par les tests (conteneur des tests)
 #   finies       celles des tests déjà réussis, pendant que d'autres tournent
-#   compilation  fichiers compilés, au-delà de 6 Go (conteneur des tests)
+#   compilation  ceux du CRM, compilés par les passages d'avant ; à lancer du dépôt
 # Jamais `docker volume prune -a` ni `docker system prune --volumes` : ils
 # effaceraient les données d'une application arrêtée.
 set -u
@@ -17,8 +17,8 @@ case "${1:-}" in
   cache)
     docker image prune -f
     # Le plus récent est gardé. L'ancien nom de l'option, pour un Docker ancien.
-    docker builder prune -f --max-used-space 5gb \
-      || docker builder prune -f --keep-storage 5gb
+    docker builder prune -f --max-used-space 2gb \
+      || docker builder prune -f --keep-storage 2gb
     # Ce qui reste, dans le journal du déploiement.
     docker system df
     ;;
@@ -39,10 +39,13 @@ case "${1:-}" in
       | psql "$DATABASE_URL" -q
     ;;
   compilation)
+    # Chaque version du CRM s'ajoutait aux autres : 3 Go par passage. Les
+    # dépendances restent, longues à compiler et qui changent peu.
+    cargo clean --workspace
     size=$(du -sm /src/target 2>/dev/null | cut -f1)
-    echo "Fichiers compilés : ${size:=0} Mo"
-    # Le dossier est gardé, son contenu part.
-    if [ "$size" -gt 6144 ]; then find /src/target -mindepth 1 -delete; fi
+    echo "Dépendances compilées : ${size:=0} Mo"
+    # Les anciennes versions des dépendances. Le dossier est gardé.
+    if [ "$size" -gt 4096 ]; then find /src/target -mindepth 1 -delete; fi
     ;;
   *)
     echo "usage : clean.sh conteneurs|cache|bases|finies|compilation" >&2
