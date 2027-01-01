@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -89,8 +90,21 @@ enum Command {
     ResetPassword { email: String },
 }
 
+fn main() -> anyhow::Result<ExitCode> {
+    // Before anything is read or connected: this process runs the script of a
+    // tenant, started by the CRM itself.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|command| command == crm_scripts::COMMAND)
+    {
+        return Ok(crm_scripts::run_apart());
+    }
+    start()?;
+    Ok(ExitCode::SUCCESS)
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn start() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),

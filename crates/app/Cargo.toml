@@ -12,11 +12,13 @@ workspace = true
 [dependencies]
 crm-kernel.workspace = true
 crm-schemas.workspace = true
+crm-scripts.workspace = true
 crm-services.workspace = true
 crm-guards.workspace = true
 crm-agenda.workspace = true
 crm-accounts.workspace = true
 crm-contacts.workspace = true
+crm-webhooks.workspace = true
 crm-widgets.workspace = true
 crm-workflows.workspace = true
 crm-presets.workspace = true

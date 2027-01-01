@@ -568,6 +568,33 @@ export const reasons: ReasonTexts = {
       field: (field, why) => `Champ « ${field} » : ${why}`,
       nothingKept: "Rien n'a été enregistré.",
     }),
+  webhook_name_taken: "Un service webhook porte déjà ce nom.",
+  contract_address: "Écrivez une adresse web complète, qui commence par https://, sans mot de passe.",
+  contract_not_public: "Cette adresse ne mène pas à un site public.",
+  contract_silent: "Le site ne répond pas à cette adresse, ou trop lentement.",
+  contract_refused: ({ status }) =>
+    status === 404 ? "Il n'y a rien à cette adresse." : `Le site refuse de donner le contrat (code ${status}).`,
+  contract_too_large: ({ max }) => `Ce contrat est trop gros : ${number(max / 1_048_576)} Mo au maximum.`,
+  contract_unreadable: ({ line, column }) =>
+    line === null
+      ? "Ce contrat est illisible : ce n'est ni du JSON, ni du YAML."
+      : `Ce contrat est illisible : erreur à la ligne ${number(line)}${column === null ? "" : `, colonne ${number(column)}`}.`,
+  contract_too_complex: "Ce contrat est trop complexe pour être lu.",
+  contract_version: ({ found }) =>
+    found === null
+      ? "Ce n'est pas un contrat OpenAPI. Il faut un contrat OpenAPI 3.1."
+      : `Ce contrat est en version ${found}. Il faut un contrat OpenAPI 3.1.`,
+  contract_without_webhook: "Ce contrat ne décrit aucun webhook.",
+  contract_part_missing: ({ part }) => `Ce contrat renvoie à une partie introuvable : ${part}.`,
+  contract_too_scattered: ({ max }) => `Ce contrat renvoie à trop de fichiers : ${number(max)} au maximum.`,
+  unknown_contract: "Ce contrat n'est plus dans « Contrats entrants ».",
+  unknown_method: ({ name }) => `Le contrat n'a pas de méthode « ${name} ».`,
+  unknown_model: "Une marque RGPD porte sur une propriété que le contrat n'a pas.",
+  contract_not_read: "Lisez d'abord le contrat de cette adresse.",
+  contract_name_taken: "Un contrat de ce nom est déjà dans « Contrats entrants ».",
+  contract_used: ({ used_by }) => `Ce contrat est utilisé par ${uses(used_by)}.`,
+  webhook_service_used: ({ used_by }) => `Ce service est utilisé par ${uses(used_by)}. Retirez-le d'abord de là.`,
+  webhook_service_changed: "Quelqu'un vient de changer ce service. Rechargez la page.",
   only_in_automations: "Seul un automatisme peut attendre. Dans un workflow, utilisez le délai d'une flèche.",
   unknown_automation: "Cet automatisme n'existe plus. Choisissez-en un autre.",
   automation_loop: ({ automation, with: others }) =>
