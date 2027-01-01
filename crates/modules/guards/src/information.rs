@@ -82,6 +82,15 @@ pub struct Property {
     pub target: &'static str,
     pub key: String,
     pub id: Uuid,
+    pub masked: Option<Masked>,
+}
+
+/// Only the last characters of a property are told.
+#[derive(Clone, Debug)]
+pub struct Masked {
+    pub shown: usize,
+    /// The table that has the whole value.
+    pub table: String,
 }
 
 /// Where it is, in SQL.
@@ -112,6 +121,10 @@ impl Information {
         }
     }
 
+    pub fn masked(&self) -> Option<&Masked> {
+        self.property.as_ref()?.masked.as_ref()
+    }
+
     /// There can be several values.
     pub fn several(&self) -> bool {
         matches!(self.place, Place::Rows { .. })
@@ -120,6 +133,8 @@ impl Information {
     pub fn comparisons(&self) -> &'static [Comparison] {
         use Comparison::*;
         match (self.kind, self.several()) {
+            // Part of a masked value would tell the rest, try after try.
+            (Kind::Text, _) if self.masked().is_some() => &[Is, IsNot, OneOf, Empty, Filled],
             (Kind::Text, _) => &[Is, IsNot, Contains, OneOf, Empty, Filled],
             (Kind::Number | Kind::Date, _) => &[Is, IsNot, Above, Below, Between, Empty, Filled],
             (Kind::Choice | Kind::Country | Kind::List, false) => {
@@ -428,7 +443,7 @@ impl Added<'_> {
                 },
                 false => Place::Column(String::new()),
             };
-            self.placed(target, field, place)
+            self.placed("", target, field, place)
         });
         fields.collect()
     }
@@ -442,10 +457,16 @@ impl Added<'_> {
             },
             None => Place::Column(field.column_name.clone()?),
         };
-        self.placed(target, field, place)
+        self.placed(table, target, field, place)
     }
 
-    fn placed(&self, target: &'static str, field: &Field, place: Place) -> Option<Information> {
+    fn placed(
+        &self,
+        table: &str,
+        target: &'static str,
+        field: &Field,
+        place: Place,
+    ) -> Option<Information> {
         let kind = match field.field_type {
             FieldType::Text => Kind::Text,
             FieldType::Number => Kind::Number,
@@ -467,6 +488,10 @@ impl Added<'_> {
                 target,
                 key: field.key.clone(),
                 id: field.id,
+                masked: field.shown().map(|shown| Masked {
+                    shown,
+                    table: table.to_owned(),
+                }),
             }),
             of_link: false,
             place,
@@ -674,6 +699,7 @@ fn by_fields(
                     target,
                     key: field.key.clone(),
                     id: field.id,
+                    masked: None,
                 }),
                 archived: field.archived_at.is_some(),
             };

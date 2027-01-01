@@ -53,5 +53,23 @@ const schemas: Texts["schemas"] = {
 
   /** Lists of types, such as those of the addresses. */
   deletedType: "Gelöschter Typ",
+
+  /** Fields that only tell the end of their values. */
+  masked: {
+    hide: "Verbergen",
+    copy: "Kopieren",
+    copied: "Kopiert.",
+    /** In the history of a record, after the name of a person. */
+    shown: (field: string) => `hat das Feld „${field}“ angezeigt`,
+    given: (field: string, service: string) => `hat das Feld „${field}“ an „${service}“ gegeben`,
+    another: (field: string) => `Neuer Wert für „${field}“`,
+    kept: (now: string) => `Aktuell: ${now}. Bleibt, wenn Sie nichts eingeben.`,
+    clear: "Leeren",
+    cleared: "Der Wert wird beim Speichern gelöscht.",
+    keep: "Aktuellen Wert behalten",
+    unmask: "Alle werden diese Werte sehen",
+    unmaskHelp: "Die Werte dieses Feldes werden nicht mehr maskiert: Alle, die den Datensatz sehen, sehen sie vollständig, auch im Verlauf.",
+    unmaskAnyway: "Nicht mehr maskieren",
+  },
 };
 export default schemas;

@@ -18,16 +18,18 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::asked::{self, ActionForm, ENTRY, GENERAL};
+use crate::asked::{self, ActionForm, ENTRY, GENERAL, PRIVACY};
 use crate::building::{LABELS, labels_told, texts};
 use crate::menus::{AddedField, Locks, ModuleAction, Told};
-use crate::model::{Field, FieldFormat, FieldInput, FieldType, FieldUpdate};
+use crate::model::{Field, FieldFormat, FieldInput, FieldType, FieldUpdate, visible_characters};
 use crate::personal::{self, Personal};
 use crate::reach::block_of;
 use crate::routes::Tables;
 use crate::rules::Norm;
 use crate::structure::FIELDS;
-use crate::{Reason, Table, business, elements as own_elements, keys, modules, own, reach, store};
+use crate::{
+    Reason, Table, business, elements as own_elements, keys, masked, modules, own, reach, store,
+};
 
 const ADD_FIELD: &str = "add_field";
 const UPDATE: &str = "update";
@@ -43,6 +45,10 @@ const GUARD: &str = "guard";
 const SEARCH_GUARD: &str = "search_guard";
 const REQUIRED: &str = "required";
 pub const PERSONAL: &str = "personal";
+const MASKED: &str = "masked";
+const VISIBLE: &str = "visible_characters";
+/// The id of a role follows.
+const SEEN_BY: &str = "seen_by.";
 pub const AFTER: &str = "after";
 /// Before all the others. Not the key of a field.
 const FIRST: &str = "-first";
@@ -482,6 +488,27 @@ const PERSONAL_GROUP: Names = Names::new(
     "Ja, wie die Gruppe, die dieses Feld enthält.",
     "Sì, come il gruppo che contiene questo campo.",
 );
+const MASKED_HELP: Names = Names::new(
+    "Seuls les derniers caractères sont affichés, partout. Voir la valeur entière est noté dans l'historique.",
+    "Only the last characters are shown, everywhere. Seeing the whole value is noted in the history.",
+    "Solo se muestran los últimos caracteres, en todas partes. Ver el valor entero queda anotado en el historial.",
+    "Überall werden nur die letzten Zeichen angezeigt. Wer den ganzen Wert ansieht, steht im Verlauf.",
+    "Vengono mostrati solo gli ultimi caratteri, ovunque. Vedere il valore intero viene annotato nella cronologia.",
+);
+const ADMINISTRATORS: Names = Names::new(
+    "Un administrateur le peut toujours.",
+    "An administrator always can.",
+    "Un administrador siempre puede.",
+    "Ein Administrator kann es immer.",
+    "Un amministratore può sempre farlo.",
+);
+const SEEN_BY_ROLE: Names = Names::new(
+    "{role} peut voir en entier",
+    "{role} can see it whole",
+    "{role} puede verlo entero",
+    "{role} kann den ganzen Wert sehen",
+    "{role} può vederlo per intero",
+);
 const NORM_NAMES: Names = Names::new("Norme", "Format", "Norma", "Norm", "Norma");
 const OF_COMPANY: Names = Names::new(
     "De l'entreprise",
@@ -750,6 +777,38 @@ pub async fn parameters_with(
         let day = Parameter::new(day, day_names, ENTRY, Date).required();
         all.push(day.when(TYPE, &["date"]).when(kind, &[FIXED]));
     }
+    if place.table.is_some() && !place.is_event {
+        all.extend(privacy(tx).await?);
+    }
+    Ok(all)
+}
+
+/// What is told of a text, and to whom. Nothing else is masked.
+async fn privacy(tx: &mut TenantTx) -> Result<Vec<Parameter>> {
+    use ParameterKind::{Check, Number, YesNo};
+    let text = |one: Parameter| {
+        one.when(TYPE, &["text"])
+            .when(FORMAT, &["single_line", "multiline"])
+    };
+    let masked = Parameter::new(MASKED, masked::MASKED, PRIVACY, YesNo);
+    let visible = Parameter::new(VISIBLE, masked::VISIBLE, PRIVACY, Number);
+    let mut all = vec![
+        text(masked.required().help(MASKED_HELP)),
+        text(visible.required()).when(MASKED, &["true"]),
+    ];
+    let roles: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM kernel.roles WHERE NOT is_admin ORDER BY lower(name), id",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    all.extend(roles.into_iter().map(|(id, role)| {
+        let names = Labels::in_each(|language| {
+            let name = SEEN_BY_ROLE.get(language);
+            name.replace("{role}", &role)
+        });
+        let one = Parameter::new(format!("{SEEN_BY}{id}"), names, PRIVACY, Check);
+        text(one.help(ADMINISTRATORS)).when(MASKED, &["true"])
+    }));
     Ok(all)
 }
 
@@ -876,11 +935,20 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
     for (kind, _) in LIMITS {
         more.push((kind, json!(NO_LIMIT)));
     }
+    if field_type == FieldType::Text && same.is_none() {
+        all.insert(MASKED.to_owned(), json!(false));
+        all.insert(VISIBLE.to_owned(), json!(visible_characters()));
+    }
     if let Some(field) = same {
+        for role in &field.seen_by {
+            all.insert(format!("{SEEN_BY}{role}"), json!(true));
+        }
         more.extend([
             (LIST, json!(field.list)),
             (TARGET, json!(field.target)),
             (NORM, json!(field.norm)),
+            (MASKED, json!(field.masked)),
+            (VISIBLE, json!(field.visible_characters)),
         ]);
         // The guards are about the object that it leads to.
         if text(given, TARGET).is_none_or(|target| Some(target) == field.target.as_deref()) {
@@ -1021,6 +1089,14 @@ pub async fn write(
     let (minimum, maximum) = (minimum?, maximum?);
     let field_type = read(values.get(TYPE)).unwrap_or(FieldType::Text);
     let format = read(values.get(FORMAT));
+    // Said in so many words: nothing else is asked.
+    let masked = Some(field_type == FieldType::Text && is(MASKED));
+    let visible = values.get(VISIBLE).filter(|value| !value.is_null());
+    let visible = visible.map(|value| value.as_i64().and_then(|n| i32::try_from(n).ok()));
+    let visible = visible.map(|n| n.unwrap_or(-1));
+    let seen_by = values.iter().filter(|(_, is)| **is == json!(true));
+    let seen_by = seen_by.filter_map(|(key, _)| key.strip_prefix(SEEN_BY)?.parse().ok());
+    let seen_by: Option<Vec<Uuid>> = Some(seen_by.collect());
     Ok(match of {
         Some(Known {
             field,
@@ -1046,6 +1122,9 @@ pub async fn write(
                 guard: said(GUARD),
                 search_guard: said(SEARCH_GUARD),
                 position: field.position,
+                masked,
+                visible_characters: visible,
+                seen_by,
                 confirmed: false,
             };
             store::update_field(tx, tables, field.schema_id, field.id, input).await?;
@@ -1078,6 +1157,9 @@ pub async fn write(
                 search_guard: said(SEARCH_GUARD),
                 nested_schema_id: None,
                 position: None,
+                masked,
+                visible_characters: visible,
+                seen_by,
                 confirmed: false,
             };
             let field = store::add_field(tx, tables, schema, input).await?;

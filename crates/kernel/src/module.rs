@@ -23,6 +23,7 @@ use crate::events::{
     BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
     Listener, MessagesTouched, ObjectType, Processing, Received, Told,
 };
+use crate::masks::MaskedColumn;
 use crate::{
     Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Emptied,
     Migration, Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole,
@@ -254,6 +255,16 @@ pub trait Module: Send + Sync {
         record: Uuid,
     ) -> BoxFuture<'a, crate::Result<Vec<Uuid>>> {
         let _ = (tx, record);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The columns whose values it only tells in part: see [`crate::masks`]. Those that are
+    /// gone too: the history still has their values.
+    fn masked<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<MaskedColumn>>> {
+        let _ = tx;
         Box::pin(async { Ok(Vec::new()) })
     }
 

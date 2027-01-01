@@ -163,6 +163,10 @@ pub struct Done {
     /// rule. The last one archived comes first. Not there if there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub archived_duplicates: Vec<ArchivedDuplicate>,
+    /// The whole value of a masked field, for the action `reveal`: the history of the record
+    /// says who asked for it. Not there when the same `request` is given again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shown: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

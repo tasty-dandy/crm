@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::catalogue::{Catalogue, ObjectType, Part, Properties};
 use super::history::{Change, changes_of};
+use crate::masks::Masks;
 use crate::{Error, Result, TenantTx};
 
 /// An event, as given to a [`super::Listener`].
@@ -234,8 +235,13 @@ impl Past {
         .bind(last)
         .fetch_all(tx.conn())
         .await?;
+        let masks = Masks::of(tx).await?;
         rows.into_iter()
-            .map(|row| Ok(serde_json::from_value(row)?))
+            .map(|row| {
+                let mut row: Fields = serde_json::from_value(row)?;
+                masks.hide(table, &mut row);
+                Ok(row)
+            })
             .collect()
     }
 }

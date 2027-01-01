@@ -106,7 +106,7 @@ export function Reaches({
                     <strong>
                       <ReachLink channel={channel} value={reach.value} />
                     </strong>
-                    <AddedLines target={channel.table} values={reach.extended} schemas={schemas} />
+                    <AddedLines target={channel.table} values={reach.extended} schemas={schemas} row={reach.id} />
                   </span>
                 </span>
                 {!frozen && (

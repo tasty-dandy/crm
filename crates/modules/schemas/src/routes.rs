@@ -14,9 +14,9 @@ use uuid::Uuid;
 
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
 use crate::{
-    Table, WRITE, asked, business, copying, duplicate_routes, layouts, linked_routes, links, lists,
-    menus, modules, norms, own, own_routes, personal, reference_routes, specializations, store,
-    wholes_routes,
+    Reason, Table, WRITE, asked, business, copying, duplicate_routes, layouts, linked_routes,
+    links, lists, masked, menus, modules, norms, own, own_routes, personal, reference_routes,
+    specializations, store, wholes_routes,
 };
 
 pub type Tables = Extension<&'static [Table]>;
@@ -43,6 +43,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .merge(reference_routes::routes())
         .merge(duplicate_routes::routes())
         .merge(copying::routes())
+        .merge(masked::routes())
         .nest("/personal", personal::routes())
         .nest("/layouts", layouts::routes())
         .route("/{id}", get(detail).put(rename))
@@ -288,6 +289,12 @@ async fn update_field(
     let mut tx = db.begin(&ctx, WRITE).await?;
     business::check_fields(&mut tx, &ctx, id).await?;
     let tables = own::tables(&mut tx, tables).await?;
+    if input.masked == Some(false) && !input.confirmed {
+        let mut fields = store::fields(&mut tx, id).await?.into_iter();
+        if fields.any(|field| field.id == field_id && field.masked) {
+            return Err(Error::conflict(Reason::Unmasking).on("masked"));
+        }
+    }
     let field = store::update_field(&mut tx, &tables, id, field_id, input).await?;
     tx.commit().await?;
     Ok(Json(field))

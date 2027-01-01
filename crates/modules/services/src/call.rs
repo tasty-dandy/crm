@@ -8,6 +8,7 @@ use std::sync::Arc;
 use axum::http::{HeaderName, HeaderValue, Request, header};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use crm_kernel::culture::Labels;
 use crm_kernel::events::{Fault, Wrong};
 use crm_kernel::services::{self, Caller, Opened, Secret, ServiceFailure, ServiceScript, Url};
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, check_code};
@@ -22,7 +23,7 @@ use crate::model::{
     Definition, Effect, Found, Input, Leaving, Service, ServiceTrial, ServiceTry, Trouble,
 };
 use crate::native::RECORD;
-use crate::records::{self, Reading};
+use crate::records::{self, Giving, Reading};
 use crate::way::{Opening, Parameter, Way};
 use crate::{Reason, scripts, store};
 
@@ -337,6 +338,8 @@ struct Work<'a> {
     module: &'a str,
     definition: &'a Definition,
     opening: &'a Opening,
+    /// Its name, when it is called for good: it then has masked values in full.
+    gets: Option<&'a Labels>,
 }
 
 /// How a site is really called.
@@ -346,8 +349,15 @@ struct Real {
 }
 
 impl Work<'_> {
-    /// What the first scripts have: the record, with what was given next to its fields.
-    async fn data(&self, inputs: &Inputs) -> Result<String> {
+    fn giving<'a>(&'a self, script: &'a str) -> Giving<'a> {
+        match self.gets {
+            Some(service) => Giving::Whole { service, script },
+            None => Giving::Masked,
+        }
+    }
+
+    /// What one of the first scripts has: the record, with what was given next to its fields.
+    async fn data(&self, script: &str, inputs: &Inputs) -> Result<String> {
         let mut data = Map::new();
         if let Some(object) = &self.definition.object {
             let id = inputs.get(RECORD).and_then(Json::as_str);
@@ -356,9 +366,11 @@ impl Work<'_> {
             let records = tx.records().await?;
             let record = (records.iter()).find(|record| record.object.name == object);
             if let (Some(record), Some(id)) = (record, id) {
-                let found = records::read(&mut tx, self.ctx, record, id).await?;
+                let found =
+                    records::read(&mut tx, self.ctx, record, id, self.giving(script)).await?;
                 data = found.unwrap_or_default();
             }
+            tx.commit().await?;
             if data.is_empty() {
                 let error = Error::invalid(Values::UnknownRecord);
                 return Err(error.on(format!("inputs.{RECORD}")));
@@ -369,14 +381,21 @@ impl Work<'_> {
         Ok(Json::Object(data).to_string())
     }
 
-    async fn first(&self, script: ServiceScript, text: &str, data: &str) -> Result<Tried<String>> {
+    async fn first(
+        &self,
+        script: ServiceScript,
+        text: &str,
+        inputs: &Inputs,
+    ) -> Result<Tried<String>> {
+        let data = self.data(text, inputs).await?;
         let records = Reading {
             db: self.db,
             ctx: self.ctx,
             module: self.module,
+            giving: self.giving(text),
         };
         let scripts = self.db.scripts();
-        let run = scripts.run_with(self.ctx.tenant_id(), text, data, &records);
+        let run = scripts.run_with(self.ctx.tenant_id(), text, &data, &records);
         match run.await {
             Ok(given) => Ok(Ok(given)),
             Err(failure) => match scripts::trouble(script, failure) {
@@ -388,20 +407,19 @@ impl Work<'_> {
 
     /// What its scripts give, if the contract expects it.
     async fn given(&self, inputs: &Inputs) -> Result<Tried<Given>> {
-        let data = self.data(inputs).await?;
         let Definition {
             parameters, body, ..
         } = self.definition;
         let mut asked = "{}".to_owned();
         if !parameters.is_empty() {
-            asked = match (self.first(ServiceScript::Parameters, parameters, &data)).await? {
+            asked = match (self.first(ServiceScript::Parameters, parameters, inputs)).await? {
                 Ok(given) => given,
                 Err(trouble) => return Ok(Err(trouble)),
             };
         }
         let mut sent = None;
         if !body.is_empty() {
-            sent = match self.first(ServiceScript::Body, body, &data).await? {
+            sent = match self.first(ServiceScript::Body, body, inputs).await? {
                 Ok(given) => Some(given).filter(|given| given != "null"),
                 Err(trouble) => return Ok(Err(trouble)),
             };
@@ -604,7 +622,15 @@ pub async fn call_checked(
     inputs: &Inputs,
     same: Option<Uuid>,
 ) -> Result<Answer> {
-    let trial = sent(db, caller, ctx, service, inputs, same).await?;
+    let trial = sent(
+        db,
+        caller,
+        ctx,
+        service,
+        inputs,
+        (same, Some(&service.labels)),
+    )
+    .await?;
     match trial.trouble.or(trial.unread) {
         Some(trouble) => Err(trouble.failure.into()),
         None => Ok(Answer {
@@ -636,7 +662,7 @@ pub async fn tried(
         None => None,
     };
     if let (true, Some(inputs)) = (asked.call, &inputs) {
-        return sent(db, caller, ctx, service, inputs, None).await;
+        return sent(db, caller, ctx, service, inputs, (None, None)).await;
     }
     let Some(opening) = store::opening(db, ctx, definition).await? else {
         return Ok(gone(definition));
@@ -648,18 +674,20 @@ pub async fn tried(
         module: &service.module,
         definition,
         opening: &opening,
+        gets: None,
     };
     work.run(inputs.as_ref(), asked.answer, None).await
 }
 
-/// `inputs` are checked.
+/// `inputs` are checked. `gets`: the name of the service if it has masked values in full, and
+/// then nobody is told what left.
 async fn sent(
     db: &Db,
     caller: &Caller,
     ctx: &Context,
     service: &Service,
     inputs: &Inputs,
-    same: Option<Uuid>,
+    (same, gets): (Option<Uuid>, Option<&Labels>),
 ) -> Result<ServiceTrial> {
     let definition = &service.definition.0;
     let mut before = None;
@@ -682,6 +710,7 @@ async fn sent(
                 module: &service.module,
                 definition,
                 opening: &opening,
+                gets: gets.filter(|_| !stays),
             };
             work.run(Some(inputs), None, (!stays).then_some(real))
                 .await?
@@ -747,6 +776,7 @@ pub async fn drafted(
         module,
         definition,
         opening: &opening,
+        gets: None,
     };
     work.run(inputs.as_ref(), asked.answer, real).await
 }

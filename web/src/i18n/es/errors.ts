@@ -431,6 +431,10 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `«${named(name)}» necesita un módulo que falta, con la clave «${needed}». Añádalo también o desmárquelo en el entorno de prueba.`,
 
+  not_maskable: "Solo se puede ocultar un campo de texto añadido a una ficha, con un único valor.",
+  masked_in_reference: "Un campo oculto no puede estar en los datos de referencia.",
+  unmasking: "Los valores de este campo dejarán de estar ocultos: hay que confirmarlo.",
+  mask_typed: "Escriba el valor entero, sin los puntos.",
   rule_mismatch: "Esta regla no corresponde a este tipo de campo.",
   limits_reversed: "El máximo es menor que el mínimo: no se aceptaría ningún valor.",
   unknown_norm: "Esta norma no existe.",

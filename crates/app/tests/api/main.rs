@@ -55,6 +55,7 @@ mod linked_fields;
 mod linked_tables;
 mod links;
 mod lists;
+mod masked_fields;
 mod mcp;
 mod menus;
 mod messages_kept;

@@ -431,6 +431,10 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `“${named(name)}” needs a module that is missing, with the key “${needed}”. Add it too, or untick it in the test environment.`,
 
+  not_maskable: "Only a text field added to a record, with a single value, can be masked.",
+  masked_in_reference: "A masked field cannot be in reference data.",
+  unmasking: "The values of this field will no longer be masked: to be confirmed.",
+  mask_typed: "Type the whole value, without the dots.",
   rule_mismatch: "This rule does not suit this type of field.",
   limits_reversed: "The maximum is lower than the minimum: no value would be accepted.",
   unknown_norm: "This format does not exist.",

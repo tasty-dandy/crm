@@ -44,7 +44,49 @@ pub async fn values_of(
     Ok(all.remove(&id).unwrap_or_default())
 }
 
+/// The same, with what the masked ones have in full, by key. For what the CRM does by itself:
+/// whoever gives one of them out says so first, with [`crate::note_shown`].
+pub async fn values_with_masked(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    id: Uuid,
+) -> Result<(Map<String, Value>, HashMap<String, (Field, Value)>)> {
+    let definition = definition_of(tx, record).await?;
+    let mut all = whole_rows(tx, record.object.table, &[id], definition.as_ref()).await?;
+    let whole = all.remove(&id).unwrap_or_default();
+    let fields = definition.iter().flat_map(Definition::active_fields);
+    let masked = fields.filter(|field| field.masked).filter_map(|field| {
+        let value = whole.get(&field.key)?.clone();
+        Some((field.key.clone(), (field.clone(), value)))
+    });
+    let masked = masked.collect();
+    Ok((told(definition.as_ref(), whole), masked))
+}
+
+/// What is told of values that someone has just typed: see [`crm_kernel::masks`].
+pub fn told(definition: Option<&Definition>, mut values: Map<String, Value>) -> Map<String, Value> {
+    if let Some(definition) = definition {
+        definition.hide(&mut values);
+    }
+    values
+}
+
+/// Masked values are only told in part.
 async fn read_rows(
+    tx: &mut TenantTx,
+    table: &str,
+    ids: &[Uuid],
+    definition: Option<&Definition>,
+) -> Result<HashMap<Uuid, Map<String, Value>>> {
+    let mut rows = whole_rows(tx, table, ids, definition).await?;
+    if let Some(definition) = definition {
+        rows.values_mut().for_each(|values| definition.hide(values));
+    }
+    Ok(rows)
+}
+
+/// The same with the whole values, for who writes down that they were given.
+pub(crate) async fn whole_rows(
     tx: &mut TenantTx,
     table: &str,
     ids: &[Uuid],
@@ -274,9 +316,9 @@ impl Table {
 }
 
 /// The values of the row of this table with this name, as [`Table::read`] gives
-/// them, in SQL.
+/// them, in SQL. The masked ones are left out: what comes with a module has none.
 pub(crate) fn current(table: &Table, definition: Option<&Definition>, row: &str) -> String {
-    let columns: Vec<String> = named(definition)
+    let columns: Vec<String> = open(definition)
         .map(|(field, name)| match Storage::of(field) {
             Storage::Column => format!("{row}.\"{name}\" AS \"{}\"", field.key),
             _ => format!(
@@ -296,8 +338,8 @@ pub(crate) fn current(table: &Table, definition: Option<&Definition>, row: &str)
 
 /// The statement that gives many records their name and all their values at
 /// once: those of the rows of `from`, by the columns `id`, `name` and
-/// `extended`. It has `is_new` for those that were just made. The rows of a linked table only have values: `from` tells
-/// their record.
+/// `extended`. It has `is_new` for those that were just made. The rows of a linked table
+/// only have values: `from` tells their record. The masked ones stay as they are.
 pub(crate) fn write_all(table: &Table, definition: Option<&Definition>, from: &str) -> String {
     let mut inner = Writing::default();
     let mut columns = match &table.owner {
@@ -310,7 +352,7 @@ pub(crate) fn write_all(table: &Table, definition: Option<&Definition>, from: &s
     };
     if let Some(definition) = definition {
         let record = Holder::new(table, definition.schema.id);
-        for (field, name) in named(Some(definition)) {
+        for (field, name) in open(Some(definition)) {
             if Storage::of(field) == Storage::Column {
                 columns.push(format!("\"{name}\" = {}", typed(field, "d.extended")));
             } else {
@@ -344,6 +386,11 @@ fn named(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)
         .into_iter()
         .flat_map(Definition::active_fields)
         .filter_map(|field| Some((field, field.column_name.as_deref()?)))
+}
+
+/// Those that are told whole.
+fn open(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
+    named(definition).filter(|(field, _)| !field.masked)
 }
 
 /// Takes the value of a property from the JSON object `from`, NULL without one.

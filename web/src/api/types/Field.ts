@@ -31,6 +31,18 @@ format: FieldFormat | null,
  */
 personal: boolean, 
 /**
+ * Its value is only told in part: see [`crate::whole`].
+ */
+masked: boolean, 
+/**
+ * How many of its characters are told then, the last ones.
+ */
+visible_characters: number, 
+/**
+ * The roles that can see the whole value. An administrator always can.
+ */
+seen_by: Array<string>, 
+/**
  * The value is a list.
  */
 multiple: boolean, required: boolean, 

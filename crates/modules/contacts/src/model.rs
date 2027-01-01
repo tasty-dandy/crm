@@ -55,6 +55,8 @@ pub struct NewContact {
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct ContactAccount {
+    /// Of the link itself.
+    pub link_id: Uuid,
     pub account_id: Uuid,
     pub name: String,
     /// What the person does there.

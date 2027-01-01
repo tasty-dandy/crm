@@ -134,8 +134,5 @@ pub async fn act(
         }
         None => return Ok(None),
     }
-    Ok(Some(Done {
-        object: place.object().to_owned(),
-        id,
-    }))
+    Ok(Some(Done::new(place.object(), id)))
 }

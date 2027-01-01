@@ -92,21 +92,22 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
       }}
       actions={actions}
       frozen={frozen}
-      look={({ extended }) => {
+      look={({ id, extended }) => {
         // It is known by its first value, that is not told twice.
         const first = told.find(
           ({ key, type, archived_at }) => !archived_at && type !== "object" && (extended[key] ?? null) !== null,
         );
         const { [first?.key ?? ""]: _, ...rest } = extended;
-        // Unless it can be opened, as the name opens the row, or is to be changed.
+        // Unless it can be opened or shown, as the name opens the row, or is to be changed.
         const again =
           first &&
-          (first.type === "link" || withdrawnIn(first, extended[first.key], known).length > 0);
+          (first.type === "link" ||
+            first.masked || withdrawnIn(first, extended[first.key], known).length > 0);
         const others = again ? extended : rest;
         return {
           name: rowText(first ? [first] : [], extended, known),
           toChange: hasWithdrawn(table.table, extended, known),
-          below: <AddedLines target={table.table} values={others} schemas={known} fields={told} />,
+          below: <AddedLines target={table.table} values={others} schemas={known} fields={told} row={id} />,
         };
       }}
       form={(action, line, close) => (

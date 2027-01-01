@@ -222,10 +222,7 @@ async fn act(tx: &mut TenantTx, place: &Place, key: &str, values: &Given) -> Res
         }
         _ => return Err(Error::Internal(format!("no module does {key}"))),
     };
-    Ok(Done {
-        object: object.to_owned(),
-        id,
-    })
+    Ok(Done::new(object, id))
 }
 
 /// For a program: each error with its field.

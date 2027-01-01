@@ -138,7 +138,7 @@ async fn checked(
         Some(table) => store::for_target(tx, &table).await?,
         None => return Err(Error::NotFound),
     };
-    let definition = definition.map(Definition::without_required_links);
+    let definition = definition.map(|all| all.without_required_links().without_masked());
     let extended = values::validate(definition.as_ref(), &input.extended, &current.extended)?;
     check_links(content, definition.as_ref(), &extended)?;
     let tables = linked::only_lines(linked::find_all(tx).await?);
@@ -154,7 +154,7 @@ async fn checked(
             return Err(Error::invalid(Reason::TooManyItems { max: MAX_ROWS }).on(within));
         }
         let definition = store::for_target(tx, &table).await?;
-        let definition = definition.map(Definition::without_required_links);
+        let definition = definition.map(|all| all.without_required_links().without_masked());
         let known = current.linked.get(&key);
         let mut kept = Vec::<Row>::new();
         for (i, row) in rows.into_iter().enumerate() {

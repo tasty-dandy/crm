@@ -55,6 +55,7 @@ import { NO_GUARDS, useLinkGuards, useResumed } from "./linkGuards.ts";
 import { keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, reordered } from "./order.ts";
 import { groupOf as groupAsked, isAsked, propertyOf } from "./parameters.ts";
+import { changedMask, type Mask, maskOf, maskValues, NO_MASK, sameMask } from "./mask.ts";
 import { pathTo, pathToModule, type Place } from "./place.ts";
 import { useTableLock } from "./TableGrid.tsx";
 import { useFieldCounts, usePersonalFields } from "./queries.ts";
@@ -209,7 +210,7 @@ function movedAfter(fields: Field[], { id, key }: Field, after: string): string[
 }
 
 /** What can be changed in a field that exists. */
-interface Draft extends Rules, KindDraft {
+interface Draft extends Rules, Mask, KindDraft {
   labels: Labels;
   required: boolean;
   /** It tells who someone is. */
@@ -220,10 +221,10 @@ interface Draft extends Rules, KindDraft {
   after: string;
 }
 
-/** The text of a diagram respects no norm. */
+/** The text of a diagram respects no norm, and is never masked. */
 const formatted = (value: Value) => {
   const format = value as FieldFormat;
-  return { format, ...(format === "mermaid" && NO_RULES) };
+  return { format, ...(format === "mermaid" && { ...NO_RULES, ...NO_MASK }) };
 };
 
 interface AddedProps {
@@ -267,6 +268,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     ...kindOf(field),
     after: placeAmong(byKey(siblings), field.key),
     ...rulesOf(field),
+    ...maskOf(field),
   };
   const place: Place = { kind: "field", table: table.key, field: field.id };
   const returned = useReturned<Draft>();
@@ -331,6 +333,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         search_guard: entered.search_guard,
         ...(turned && kind.sent(entered)),
         ...rulesToSend(rules),
+        ...maskOf(entered),
         position: field.position,
       };
       if (
@@ -344,7 +347,8 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         rules.search_guard !== saved.search_guard ||
         rules.norm !== saved.norm ||
         rules.minimum !== saved.minimum ||
-        rules.maximum !== saved.maximum
+        rules.maximum !== saved.maximum ||
+        !sameMask(entered, saved)
       ) {
         await perform(form.action, "PUT", url, input);
       }
@@ -389,6 +393,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
   });
 
   const unfilled = unfilledBy(save.error);
+  const unmasking = isUnmasking(save.error);
   const values: Record<string, Value> = {
     ...nameValues(draft.labels),
     key: field.key,
@@ -401,6 +406,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     required: draft.required,
     personal: draft.personal || byGroup,
     ...ruleValues(draft),
+    ...maskValues(draft),
     ...tried.values,
     ...(list && draft.type === "list" && { list: named(list.labels) }),
     ...(target && !canTurn && { target: ownName(target.one) }),
@@ -513,7 +519,9 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     }
     const labels = renamed(draft.labels, key, value);
     const rules = changedRules(draft.type, draft, key, value);
+    const mask = changedMask(draft, key, value);
     if (labels) change({ labels });
+    else if (mask) change(mask);
     else if (rules) change(rules);
     else if (key === "required") change({ required: value === true });
     else if (key === "personal") change({ personal: value === true });
@@ -523,8 +531,8 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
       const type = value as FieldType;
       change(
         type === field.type
-          ? { ...kindOf(field), ...rulesOf(field) }
-          : { type, format: firstFormat(type), multiple: false, ...NO_RULES, ...NO_GUARDS },
+          ? { ...kindOf(field), ...rulesOf(field), ...maskOf(field) }
+          : { type, format: firstFormat(type), multiple: false, ...NO_RULES, ...NO_MASK, ...NO_GUARDS },
       );
     } else if (key === "format") change(formatted(value));
     else kind.onChange(key, value);
@@ -548,7 +556,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         properties={properties}
         values={values}
         onChange={onChange}
-        errors={unfilled ? {} : errorsOf(save.error, properties)}
+        errors={unfilled || unmasking ? {} : errorsOf(save.error, properties)}
         {...(!frozen && {
           onSubmit: () => {
             if (!save.isPending) save.mutate(draft);
@@ -608,6 +616,21 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
           onClose={save.reset}
         />
       )}
+      {unmasking && (
+        <Dialog title={t.schemas.masked.unmask} onClose={save.reset}>
+          <p>{t.schemas.masked.unmaskHelp}</p>
+          <div className="row">
+            <Button
+              primary
+              busy={save.isPending}
+              onClick={() => save.mutate({ ...draft, confirmed: true })}
+            >
+              {t.schemas.masked.unmaskAnyway}
+            </Button>
+            <Button onClick={save.reset}>{t.common.cancel}</Button>
+          </div>
+        </Dialog>
+      )}
       {deleting && (
         <Deletion
           name={named(field.labels)}
@@ -632,7 +655,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
   );
 }
 
-interface NewDraft extends Rules, KindDraft {
+interface NewDraft extends Rules, Mask, KindDraft {
   labels: Labels;
   required: boolean;
   confirmed?: boolean;
@@ -651,6 +674,7 @@ const draftAfter = (after: string, labels: Labels = {}): NewDraft => ({
   target: "",
   after,
   ...NO_RULES,
+  ...NO_MASK,
   ...NO_GUARDS,
 });
 
@@ -739,6 +763,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
         required: entered.required,
         confirmed: entered.confirmed ?? false,
         ...rulesToSend(entered),
+        ...(entered.masked && maskOf(entered)),
         nested_schema_id: null,
         position: null,
       };
@@ -779,6 +804,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
     after: draft.after,
     required: draft.required,
     ...ruleValues(draft),
+    ...maskValues(draft),
     ...tried.values,
     ...kind.values,
     ...guards.values,
@@ -825,7 +851,9 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
           }
           const labels = renamed(draft.labels, property, value);
           const rules = changedRules(draft.type, draft, property, value);
+          const mask = changedMask(draft, property, value);
           if (labels) change({ labels });
+          else if (mask) change(mask);
           else if (rules) change(rules);
           // What is asked of a text means nothing for a date.
           else if (property === "type") {
@@ -835,6 +863,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
               format: firstFormat(type),
               multiple: false,
               ...NO_RULES,
+              ...NO_MASK,
               ...NO_GUARDS,
             });
           }
@@ -885,6 +914,10 @@ function unfilledBy(error: unknown): Usage[] | null {
   const reason = error instanceof ApiError ? error.reason : null;
   return reason?.reason === "event_not_filled" ? reason.used_by : null;
 }
+
+/** Everybody is about to see the values of a masked field. */
+const isUnmasking = (error: unknown) =>
+  error instanceof ApiError && error.reason?.reason === "unmasking";
 
 function Unfilled({
   by,

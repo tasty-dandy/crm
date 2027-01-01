@@ -34,6 +34,7 @@ mod linked_routes;
 mod links;
 mod list_building;
 mod lists;
+mod masked;
 mod menus;
 mod model;
 mod modules;
@@ -65,17 +66,18 @@ mod wholes_routes;
 use axum::Router;
 use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::Labels;
-use crm_kernel::deeds::Deed;
+use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::duplicates::Duplicates;
 use crm_kernel::elements::{Detail, Element};
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::masks::MaskedColumn;
 use crm_kernel::people::Person;
 use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
-    CopiedTable, Correction, Db, Delivery, Migration, Module, OwnObject, OwnPart, Permission,
-    Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
+    CopiedTable, Correction, Db, Delivery, Follower, Migration, Module, OwnObject, OwnPart,
+    Permission, Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 use uuid::Uuid;
 
@@ -107,6 +109,7 @@ pub use links::{
     names as record_names, seen_of as records_seen,
 };
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
+pub use masked::{REVEAL, note as note_shown, with_masked};
 pub use menus::{ModuleAction, Told as ToldAction};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
@@ -132,7 +135,7 @@ pub use specializations::{
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use stored::{Stored, StoredFields, StoredIn};
 pub use table::{Inner, Table};
-pub use values::{definition_of, validate, values_of};
+pub use values::{definition_of, told, validate, values_of, values_with_masked};
 pub use views::{columns, named_values, property_name, tracked};
 pub use wholes::{
     TableIn, archived, modules_in, object_in, objects_in, present, properties_in, tables_in,
@@ -291,6 +294,10 @@ impl Module for Schemas {
                 version: 24,
                 sql: include_str!("../migrations/0024_specializations.sql"),
             },
+            Migration {
+                version: 25,
+                sql: include_str!("../migrations/0025_masked_fields.sql"),
+            },
         ]
     }
 
@@ -324,6 +331,42 @@ impl Module for Schemas {
             let own = linked::all(tx, self.tables).await?.into_iter();
             Ok(own.map(|own| &own.part).collect())
         })
+    }
+
+    fn followers(&self) -> &'static [Follower] {
+        masked::FOLLOWERS
+    }
+
+    fn masked<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<MaskedColumn>>> {
+        masked::columns(tx)
+    }
+
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(masked::deeds(tx, place))
+    }
+
+    fn deed_asks<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        _: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Asks>>> {
+        Box::pin(masked::asks(tx, place, key))
+    }
+
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Done>>> {
+        Box::pin(masked::act(tx, place, key, values))
     }
 
     fn settings(&self) -> &'static [SettingsTable] {
@@ -416,6 +459,7 @@ impl Module for Schemas {
         Box::pin(async {
             let mut uses = links::relying_on(tx, setting).await?;
             uses.extend(duplicates::relying_on(tx, setting).await?);
+            uses.extend(store::relying_on(tx, setting).await?);
             Ok(uses)
         })
     }

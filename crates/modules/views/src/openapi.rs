@@ -14,7 +14,7 @@ use crate::listing::MAX_LINES;
 
 /// Of the contract. The first number is the one of the address: it changes the day when
 /// something has to go away, and the old address stays.
-const VERSION: &str = "1.10.0";
+const VERSION: &str = "1.11.0";
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/openapi.json", get(async || Json(contract())))
@@ -32,6 +32,10 @@ An **action** is a button of the CRM, on a view or on a record. Each of them tel
 Describe one to know its parameters: nothing changes. Then send the values: it is done as if \
 the person had pressed the button, and the key of the record to open comes back. Send the \
 `request` of the description too: after a cut, the same one sent again never does it twice.
+
+A masked value, such as an IBAN, only tells its last characters: `•••• 0189`. The action \
+`reveal` of the record gives the whole one in `shown`, to those who may have it, and the \
+history of the record says so. Sent back as it was told, a masked value stays what it is.
 
 An **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a \
 file to its address, or ask for a trial first. The answer comes at once, with the `id` of the \

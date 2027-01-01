@@ -9,6 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::culture::Labels;
+use crate::masks::Masks;
 use crate::views::Page;
 use crate::{Result, TenantTx};
 
@@ -68,6 +69,16 @@ pub struct Change {
     pub action: String,
     pub before: Option<Value>,
     pub after: Option<Value>,
+}
+
+impl Masks {
+    /// For whoever is told what changed.
+    pub(super) fn hide_all(&self, changes: &mut [Change]) {
+        for change in changes {
+            let table = &change.table_name;
+            self.hide_change(table, &mut change.before, &mut change.after);
+        }
+    }
 }
 
 /// Latest events of a record and of what follows it ([`crate::Follower`]), newest
@@ -158,7 +169,8 @@ async fn read(
         .await?;
 
     let operations: Vec<Uuid> = events.iter().map(|event| event.operation_id).collect();
-    let changes = changes_of(tx, &operations).await?;
+    let mut changes = changes_of(tx, &operations).await?;
+    Masks::of(tx).await?.hide_all(&mut changes);
     let mut by_operation: HashMap<Uuid, Vec<Change>> = HashMap::new();
     for change in changes {
         by_operation
@@ -308,7 +320,8 @@ pub async fn origins(tx: &mut TenantTx, objects: &[Uuid]) -> Result<Vec<Origin>>
     .await?)
 }
 
-/// All that an operation, such as the one of an event, changed, in order.
+/// All that an operation, such as the one of an event, changed, in order. The values are
+/// whole: they are there to be compared, and never told.
 pub async fn changes(tx: &mut TenantTx, operation: Uuid) -> Result<Vec<Change>> {
     changes_of(tx, &[operation]).await
 }

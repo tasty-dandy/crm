@@ -58,14 +58,16 @@ pub struct Delivered {
 
 impl Delivered {
     pub fn of(original: Original, record: &Record, extended: &Map<String, Value>) -> Self {
+        let extended = original.open(extended.clone());
         let Original {
             name,
             extended: delivered,
             changed_tables,
+            ..
         } = original;
         Self {
             changed: name != record.name
-                || !same_values(&delivered, extended)
+                || !same_values(&delivered, &extended)
                 || !changed_tables.is_empty(),
             name,
             extended: delivered,
