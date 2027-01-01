@@ -74,6 +74,7 @@ use crm_kernel::{
 };
 use uuid::Uuid;
 
+pub use asked::{GENERAL, groups as asked_groups, names as asked_names, texts as asked_texts};
 pub use business::{
     BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, depart, event_in,
     event_with_fields, events_in, key_of, listening_to, send, send_as,
@@ -88,7 +89,10 @@ pub use linked::{
     Kind as LinkedKind, OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to,
     linked_to,
 };
-pub use links::{leading_to, names as record_names};
+pub use links::{
+    Asked as AskedRecords, CONDITION as RECORD_CONDITION, LinkedRecord, leading_to,
+    names as record_names, seen_of as records_seen,
+};
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{

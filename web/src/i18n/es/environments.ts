@@ -121,6 +121,8 @@ const environments: Texts["environments"] = {
   whatChanges: "Lo que va a cambiar",
   whatHappens: "Lo que va a pasar",
   steps: ["Se hace una copia de seguridad de la base de datos. Todo el equipo sigue trabajando.", "La introducción de datos se bloquea mientras se aplican los cambios. Todo se puede seguir consultando.", "Si hay un error, no se modifica nada.", "La introducción de datos se desbloquea."],
+  /** Before why. */
+  notPut: "Esta versión no se puede poner en producción:",
   put: "Pasar a producción",
   usedBy: (count) => `Usado por ${plural(count, "ficha", "fichas")}: ¿qué hacer?`,
   profileOf: (count) => `Asignado a ${plural(count, "persona", "personas")}: ¿qué hacer?`,

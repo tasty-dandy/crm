@@ -297,6 +297,18 @@ fn own(object: &Object, known: &Known) -> Own {
                     Shows::Part,
                 ),
                 supplied(
+                    "records.relations",
+                    Names::new(
+                        "Liaisons",
+                        "Relations",
+                        "Relaciones",
+                        "Beziehungen",
+                        "Relazioni",
+                    ),
+                    false,
+                    Shows::Part,
+                ),
+                supplied(
                     "records.history",
                     Names::new(
                         "Historique",

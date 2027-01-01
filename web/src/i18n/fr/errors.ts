@@ -36,6 +36,7 @@ export const permissions: PermissionTexts = {
   "schemas.create_modules": "créer des modules",
   "guards.write": "créer et modifier les guards",
   "views.export": "exporter vers un tableur",
+  "relations.write": "ajouter et modifier les types de liaison",
   "workflows.force": "forcer une étape d'un workflow",
   "presets.write": "créer et modifier les presets",
   "accounts.read": "voir les comptes",
@@ -58,6 +59,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Il peut aussi ouvrir et fermer un lot dans un environnement de test. Appliquer en production reste à l'administrateur.",
   "views.export":
     "Il peut emporter dans un fichier Excel ce que les listes et les tableaux lui montrent. Un fichier ne suit plus aucun droit.",
+  "relations.write":
+    "En production aussi, tout de suite et sans version. Relier deux fiches ne demande que le droit de modifier la fiche.",
   "workflows.force":
     "Il fait passer une fiche à l'étape suivante sans que la condition soit remplie, en donnant une raison. Si le bouton est réservé à certains rôles, il lui en faut un.",
   "api.connect_agent":
@@ -604,6 +607,24 @@ export const reasons: ReasonTexts = {
   exit_returns: "Cette suite ramène en arrière sans fin. Choisissez une case qui n'y revient pas.",
   box_done_after: ({ rank }) => `Cette valeur vient de la case ${rank}, qui se fait toujours après celle-ci.`,
 
+  relation_type_exists: ({ name }) => `Ce module a déjà un type de liaison « ${name} » entre ces objets.`,
+  relation_type_used: "Des fiches sont reliées avec ce type, ou l'ont été. Archivez-le à la place.",
+  relation_objects_fixed: "Des fiches sont reliées avec ce type, ou l'ont été : ses objets ne changent plus.",
+  relation_type_archived: "Ce type de liaison est archivé : on n'en ajoute plus.",
+  several_relations: ({ count }) =>
+    `Impossible : ${plural(count, "fiche en a", "fiches en ont")} plusieurs.`,
+  relation_out_of_reach: ({ module }) =>
+    `Ce type de liaison utilise un objet du module « ${module} », que son module n'a pas coché dans « A besoin de ».`,
+  relation_guard_missing: ({ name }) =>
+    `Le type de liaison « ${named(name)} » utilise un guard qui n'existe pas.`,
+  middle_not_own: "Seul un objet d'un module peut être au milieu.",
+  nothing_in_the_middle: "Ce type de liaison n'a pas d'objet au milieu.",
+  relation_off_guard: ({ guard }) => `Cette fiche ne remplit pas « ${named(guard)} ».`,
+  already_related: "Cette fiche a déjà la seule liaison possible de ce type.",
+  other_already_related: "L'autre fiche a déjà la seule liaison possible de ce type.",
+  same_relation: "Ces deux fiches sont déjà reliées ainsi.",
+  related_to_itself: "Une fiche ne se relie pas à elle-même.",
+  related_record_archived: "Une des deux fiches est archivée : la liaison ne change plus.",
   workflow_key_taken: ({ key, name }) =>
     `La clé « ${key} » est déjà celle du workflow « ${named(name)} » de ce module.`,
   workflow_exists: ({ name }) => `Ce module a déjà un workflow « ${name} ».`,

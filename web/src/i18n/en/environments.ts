@@ -121,6 +121,8 @@ const environments: Texts["environments"] = {
   whatChanges: "What will change",
   whatHappens: "What will happen",
   steps: ["The database is backed up. The whole team keeps working.", "Entry is blocked while the changes are applied. Everything can still be read.", "If anything goes wrong, nothing is changed.", "Entry is unblocked."],
+  /** Before why. */
+  notPut: "This version cannot be put in production:",
   put: "Put into production",
   usedBy: (count) => `Used by ${plural(count, "record", "records")}: what should happen?`,
   profileOf: (count) => `Given to ${plural(count, "person", "people")}: what should happen?`,

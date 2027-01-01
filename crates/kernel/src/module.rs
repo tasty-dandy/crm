@@ -23,9 +23,9 @@ use crate::events::{
     Listener, MessagesTouched, ObjectType, Processing, Received, Told,
 };
 use crate::{
-    Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Migration,
-    Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole, WidgetDelivery,
-    countries, environments, events,
+    Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Emptied,
+    Migration, Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole,
+    WidgetDelivery, countries, environments, events,
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
@@ -220,6 +220,17 @@ pub trait Module: Send + Sync {
     /// Its tables of records that follow those of any type: see [`Follower`].
     fn followers(&self) -> &'static [Follower] {
         &[]
+    }
+
+    /// Those of its followers that the history of this record does not tell to whoever reads
+    /// it: they are also about another record, that they do not see.
+    fn hidden_followers<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        record: Uuid,
+    ) -> BoxFuture<'a, crate::Result<Vec<Uuid>>> {
+        let _ = (tx, record);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Its screens that each tenant arranges.
@@ -582,6 +593,13 @@ pub trait Module: Send + Sync {
     /// have them. Whoever applies it chooses what becomes of each one.
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         let _ = (before, after);
+        Vec::new()
+    }
+
+    /// What the records of others lose with something that goes away as a whole: each table,
+    /// with the query that counts its rows.
+    fn lost_with(&self, before: &SettingsState, whole: &Whole) -> Vec<(Emptied, String)> {
+        let _ = (before, whole);
         Vec::new()
     }
 

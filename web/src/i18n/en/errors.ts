@@ -35,6 +35,7 @@ export const permissions: PermissionTexts = {
   "schemas.create_modules": "create modules",
   "guards.write": "create and change guards",
   "views.export": "export to a spreadsheet",
+  "relations.write": "add and change types of relation",
   "workflows.force": "force a step of a workflow",
   "presets.write": "create and change presets",
   "accounts.read": "see accounts",
@@ -57,6 +58,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "This role can also open and close a batch in a test environment. Applying in production is still up to the administrator.",
   "views.export":
     "They can take what lists and tables show them away in an Excel file. No right follows a file any more.",
+  "relations.write":
+    "In the production too, at once and without any version. Relating two records only takes the permission to change the record.",
   "workflows.force":
     "They move a record to the next step without the condition being met, and give a reason. If the button is reserved for some roles, they need one of them.",
   "api.connect_agent":
@@ -601,6 +604,24 @@ export const reasons: ReasonTexts = {
   exit_returns: "This leads back again without end. Choose a box that does not come back.",
   box_done_after: ({ rank }) => `This value comes from box ${rank}, which is always done after this one.`,
 
+  relation_type_exists: ({ name }) => `This module already has a type of relation “${name}” between these objects.`,
+  relation_type_used: "Records are related with this type, or were. Archive it instead.",
+  relation_objects_fixed: "Records are related with this type, or were: its objects no longer change.",
+  relation_type_archived: "This type of relation is archived: no more can be added.",
+  several_relations: ({ count }) =>
+    `Impossible: ${plural(count, "record has", "records have")} several.`,
+  relation_out_of_reach: ({ module }) =>
+    `This type of relation uses an object of the module “${module}”, which its module has not ticked in “Needs”.`,
+  relation_guard_missing: ({ name }) =>
+    `The type of relation “${named(name)}” uses a guard that does not exist.`,
+  middle_not_own: "Only an object of a module can be in the middle.",
+  nothing_in_the_middle: "This type of relation has no object in the middle.",
+  relation_off_guard: ({ guard }) => `This record does not meet “${named(guard)}”.`,
+  already_related: "This record already has the only relation of this type that it can have.",
+  other_already_related: "The other record already has the only relation of this type that it can have.",
+  same_relation: "These two records are already related this way.",
+  related_to_itself: "A record is not related to itself.",
+  related_record_archived: "One of the two records is archived: the relation no longer changes.",
   workflow_key_taken: ({ key, name }) =>
     `The key “${key}” is already that of the workflow “${named(name)}” of this module.`,
   workflow_exists: ({ name }) => `This module already has a workflow “${name}”.`,

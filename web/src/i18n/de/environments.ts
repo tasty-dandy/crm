@@ -121,6 +121,8 @@ const environments: Texts["environments"] = {
   whatChanges: "Was sich ändert",
   whatHappens: "Was geschieht",
   steps: ["Die Datenbank wird gesichert. Das ganze Team arbeitet weiter.", "Die Eingabe wird gesperrt, solange die Änderungen übernommen werden. Alles bleibt lesbar.", "Bei einem Fehler wird nichts geändert.", "Die Eingabe wird wieder freigegeben."],
+  /** Before why. */
+  notPut: "Diese Version lässt sich nicht in die Produktion übernehmen:",
   put: "In Produktion nehmen",
   usedBy: (count) => `Von ${plural(count, "Eintrag", "Einträgen")} verwendet: Was soll geschehen?`,
   profileOf: (count) => `An ${plural(count, "Person", "Personen")} vergeben: Was soll geschehen?`,

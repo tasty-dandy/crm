@@ -89,9 +89,10 @@ pub async fn start(db: &Db, ctx: &Context) -> Result<()> {
 pub async fn settle(db: &Db, ctx: &Context) -> Result<Uuid> {
     let mut tx = db.begin(ctx, Permission::Admin).await?;
     // Waits for the changes in progress.
-    sqlx::query("UPDATE kernel.settings_lock SET locked = true")
-        .execute(tx.conn())
-        .await?;
+    let kept: bool =
+        sqlx::query_scalar("UPDATE kernel.settings_lock SET locked = true RETURNING kept")
+            .fetch_one(tx.conn())
+            .await?;
     let state = db.settings().read(&mut tx).await?;
     tx.commit().await?;
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
@@ -107,10 +108,13 @@ pub async fn settle(db: &Db, ctx: &Context) -> Result<Uuid> {
     )
     .fetch_optional(tx.conn())
     .await?;
-    if let Some((id, files)) = current
-        && state_of(db.settings(), &files)? == state
-    {
-        return Ok(id);
+    if let Some((id, files)) = current {
+        let known = state_of(db.settings(), &files)?;
+        // What a production that has copies changes by itself makes no version: those that
+        // the copies prepare would take it away.
+        if known == state || (kept && db.settings().same_but_live(&known, &state)) {
+            return Ok(id);
+        }
     }
     let id = adopt(&mut tx, db.settings(), &state).await?;
     tx.commit().await?;
@@ -159,7 +163,7 @@ pub async fn bring_back(
     now: &SettingsState,
 ) -> Result<()> {
     if let Some(known) = known
-        && state(tx, settings, known).await? == *now
+        && settings.same_but_live(&state(tx, settings, known).await?, now)
     {
         return give(tx, tx.tenant_id(), known).await;
     }

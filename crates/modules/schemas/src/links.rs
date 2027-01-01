@@ -296,23 +296,37 @@ pub fn of<'a>(
 }
 
 /// A record that a link leads to.
-#[derive(Serialize, sqlx::FromRow, TS)]
+#[derive(Clone, Debug, Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
-struct LinkedRecord {
-    id: Uuid,
-    name: String,
-    archived: bool,
+pub struct LinkedRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub archived: bool,
 }
 
-enum Asked<'a> {
+/// Which records are asked for.
+pub enum Asked<'a> {
     Ids(&'a [Uuid]),
-    /// Ten at most, by name. None that is archived, nor off this guard.
-    Search(&'a str, Option<&'a str>),
+    /// Ten at most, by name. None that is archived, nor that does not meet this condition:
+    /// SQL on the rows called `t`, with what it reads in the parameter [`CONDITION`].
+    Search(&'a str, Option<(String, Jsonb<Value>)>),
 }
 
-/// Those that whoever asks sees.
+/// Number of the parameter of the condition of a search.
+pub const CONDITION: usize = 4;
+
+/// Those of an object that whoever asks sees.
 async fn seen(tx: &mut TenantTx, target: &str, asked: Asked<'_>) -> Result<Vec<LinkedRecord>> {
     let record = find(tx, target).await?.ok_or(Error::NotFound)?;
+    seen_of(tx, &record, asked).await
+}
+
+/// The same for whoever knows the type of the records.
+pub async fn seen_of(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    asked: Asked<'_>,
+) -> Result<Vec<LinkedRecord>> {
     if !tx.allows(record.table.read) {
         return Ok(Vec::new());
     }
@@ -322,17 +336,16 @@ async fn seen(tx: &mut TenantTx, target: &str, asked: Asked<'_>) -> Result<Vec<L
         Some(assignment) => (tx.owners_seen(assignment.read), assignment.column),
         None => (None, "id"),
     };
-    let (search, key, ids) = match asked {
+    let (search, condition, ids) = match asked {
         Asked::Ids(ids) => ("", None, Some(ids)),
-        Asked::Search(text, key) => (text, key, None),
+        Asked::Search(text, condition) => (text, condition, None),
     };
-    let (met, input) = match key {
-        Some(key) => {
-            let guard = guard(tx, key, &record, 4).await?;
-            (guard.sql, guard.input)
-        }
-        None => ("$4::jsonb IS NOT NULL".to_owned(), Jsonb(Value::Null)),
-    };
+    let (met, input) = condition.unwrap_or_else(|| {
+        (
+            format!("${CONDITION}::jsonb IS NOT NULL"),
+            Jsonb(Value::Null),
+        )
+    });
     // Names only come from the code, or were checked: see `Object::table`.
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT id, {name} AS name, archived_at IS NOT NULL AS archived FROM {table} t
@@ -357,10 +370,10 @@ pub async fn names(
     record: &RecordType,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, String>> {
-    let Some(properties) = &record.object.properties else {
+    if record.object.properties.is_none() {
         return Ok(HashMap::new());
-    };
-    let seen = seen(tx, properties.target, Asked::Ids(ids)).await?;
+    }
+    let seen = seen_of(tx, record, Asked::Ids(ids)).await?;
     Ok(seen.into_iter().map(|one| (one.id, one.name)).collect())
 }
 
@@ -419,7 +432,17 @@ async fn records(
     };
     let asked = match &ids {
         Some(ids) => Asked::Ids(ids),
-        None => Asked::Search(&query.search, guard.as_deref()),
+        None => {
+            let condition = match guard {
+                Some(key) => {
+                    let record = find(&mut tx, &target).await?.ok_or(Error::NotFound)?;
+                    let guard = self::guard(&mut tx, &key, &record, CONDITION).await?;
+                    Some((guard.sql, guard.input))
+                }
+                None => None,
+            };
+            Asked::Search(&query.search, condition)
+        }
     };
     Ok(Json(seen(&mut tx, &target, asked).await?))
 }
