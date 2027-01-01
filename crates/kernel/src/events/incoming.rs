@@ -47,6 +47,10 @@ pub enum IncomingError {
     OffContract { faults: Vec<Fault> },
     /// Too complex to be compared with its contract.
     Unchecked,
+    /// Asked for again, it is of a method that the service does not expose any more.
+    NotExposed { method: String },
+    /// Asked for again, its service is not there any more.
+    ServiceGone,
     /// The identifier of what it is about is empty, or a part of it.
     IdentifierEmpty,
     /// It is an object, or a list of something else than texts, numbers, yes or no.
@@ -283,21 +287,32 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     .bind(expected)
     .execute(tx.conn())
     .await?;
+    can_be_asked(tx, sender, contract, known.as_ref()).await?;
+    Ok(id)
+}
+
+/// Adds such a message to what the journal can be asked for.
+pub(super) async fn can_be_asked(
+    tx: &mut TenantTx,
+    sender: &str,
+    contract: &str,
+    known: Option<&Known>,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO kernel.incoming_sources (sender, contract_id, contract_version, method)
          VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
     )
     .bind(sender)
     .bind(contract)
-    .bind(version)
-    .bind(method)
+    .bind(known.map(|known| &known.version))
+    .bind(known.map(|known| &known.method))
     .execute(tx.conn())
     .await?;
-    Ok(id)
+    Ok(())
 }
 
 /// Whether a module has something to do with such messages.
-async fn is_expected(tx: &mut TenantTx, service: Uuid, known: &Known) -> Result<bool> {
+pub(super) async fn is_expected(tx: &mut TenantTx, service: Uuid, known: &Known) -> Result<bool> {
     let settings = tx.settings();
     for module in settings.modules() {
         if module.expects(tx, service, known).await? {
@@ -334,6 +349,9 @@ pub struct IncomingTold {
     pub processing: bool,
     /// It was done.
     pub processed: bool,
+    /// Someone gave it up, or what it held was erased before its error was corrected:
+    /// nothing will ever be done with it.
+    pub abandoned: bool,
 }
 
 /// What can be asked for among the messages.

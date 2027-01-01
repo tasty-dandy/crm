@@ -45,6 +45,8 @@ const transactions: Texts["transactions"] = {
   addStep: "Schritt hinzufügen",
   removeStep: (rank) => `Schritt ${number(rank)} entfernen`,
   allOrNothing: "Schlägt ein Schritt fehl, wird nichts gespeichert.",
+  noIdentifier: "Für diese Methode ist keine Kennung eingestellt. Ist eine Nachricht fehlerhaft, warten die folgenden zum selben Datensatz nicht: Die Reihenfolge ist nicht garantiert.",
+  setIdentifier: "Kennung einstellen",
   submit: "Transaktion erstellen",
   created: "Die Transaktion ist erstellt. Sie gilt für die nächsten Nachrichten.",
   saved: "Änderungen gespeichert.",

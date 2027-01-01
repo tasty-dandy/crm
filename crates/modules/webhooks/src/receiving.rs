@@ -24,9 +24,9 @@ use axum::routing::post;
 use axum::{Extension, Json, Router};
 use chrono::Utc;
 use crm_kernel::auth::ClientAddress;
-use crm_kernel::events::{self, IncomingError, Known, Message};
+use crm_kernel::events::{self, Checked, Former, IncomingError, Known, Message};
 use crm_kernel::receivers::{self, Receiver};
-use crm_kernel::{Context, Db, Error, Result, TenantTx};
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
 use futures_util::StreamExt;
 use serde_json::json;
 use uuid::Uuid;
@@ -454,6 +454,46 @@ impl Rehearsal {
             Err(error) => Err(error),
         }
     }
+}
+
+/// A message that was in error, compared with the contract and the settings of now. What its
+/// headers said is not kept: the method is then the one that was found when it came.
+pub async fn check_again(db: &Db, ctx: &Context, message: &Former) -> Result<Option<Checked>> {
+    let Rehearsal { service, files, .. } = {
+        let mut tx = db.begin(ctx, Permission::Admin).await?;
+        match Rehearsal::of(&mut tx, message.service).await {
+            Err(Error::NotFound) => return Ok(None),
+            found => found?,
+        }
+    };
+    let contract = reading::sources(files).await?;
+    let field = (service.method_source == MethodSource::Field).then(|| service.method_name.clone());
+    let (header, exposed) = (message.method.clone(), service.exposed.0.clone());
+    let text = message.content.clone();
+    let compared = tokio::task::spawn_blocking(move || {
+        let (message, method) = opened(&text, field.as_deref(), header)?;
+        let found = compared(&contract, &exposed, method.clone(), &message);
+        // The contract has it, and the service does not take it any more.
+        Some(found.unwrap_or_else(|| {
+            let method = method.unwrap_or_default();
+            let error = IncomingError::NotExposed {
+                method: method.clone(),
+            };
+            let version = VERSION.to_owned();
+            (Some(Known { version, method }), Some(error))
+        }))
+    });
+    let compared = (compared.await).map_err(|error| Error::Internal(error.to_string()))?;
+    let (known, error) =
+        compared.ok_or_else(|| Error::Internal("a message that was read before".to_owned()))?;
+    let identifying = (known.as_ref())
+        .and_then(|known| service.identifiers.get(&known.method))
+        .cloned();
+    Ok(Some(Checked {
+        known,
+        error,
+        identifying,
+    }))
 }
 
 /// Which message it is, and what is wrong in it. `None` for one that nobody exposed.

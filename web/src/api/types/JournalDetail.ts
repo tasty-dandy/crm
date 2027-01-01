@@ -2,6 +2,7 @@
 import type { FieldChange } from "./FieldChange";
 import type { Handling } from "./Handling";
 import type { IncomingTold } from "./IncomingTold";
+import type { IncomingWaitsFor } from "./IncomingWaitsFor";
 import type { JournalEvent } from "./JournalEvent";
 import type { Labels } from "./Labels";
 import type { Names } from "./Names";
@@ -67,4 +68,8 @@ incoming: IncomingTold | null,
 /**
  * Name of the record that the error of this message is about.
  */
-stuck_on: Title | null, };
+stuck_on: Title | null, 
+/**
+ * The message in error that this one waits for.
+ */
+waits_for: IncomingWaitsFor | null, };

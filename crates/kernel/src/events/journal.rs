@@ -21,7 +21,7 @@ use super::catalogue::{Catalogue, Links, ListKey, ObjectType, link_of};
 use super::failures::Known;
 use super::history::Change;
 use super::incoming::{self, INCOMING, IncomingError, IncomingSource, IncomingTold, StepFailure};
-use super::occurrence;
+use super::{occurrence, queues};
 use crate::culture::{Labels, Names};
 use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
@@ -134,6 +134,22 @@ pub(super) struct JournalEvent {
     incoming: Option<IncomingTold>,
     /// Name of the record that the error of this message is about.
     stuck_on: Option<Title>,
+    /// The message in error that this one waits for.
+    waits_for: Option<WaitsFor>,
+}
+
+/// A message in error that others wait for.
+#[derive(Clone, Copy, Debug, Serialize, TS)]
+#[ts(export, rename = "IncomingWaitsFor")]
+pub(super) struct WaitsFor {
+    pub id: Uuid,
+    pub received_at: DateTime<Utc>,
+}
+
+impl From<queues::Blocking> for WaitsFor {
+    fn from((id, received_at): queues::Blocking) -> Self {
+        Self { id, received_at }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -488,8 +504,11 @@ fn rows(place: Place) -> QueryBuilder<Postgres> {
                              'contract_version', i.contract_version, 'error', i.error,
                              'identifying', i.identify_at IS NOT NULL, 'identifier_personal',
                              COALESCE((i.identifying ->> 'personal')::boolean, false),
-                             'processing', i.process_at IS NOT NULL AND i.content IS NOT NULL,
-                             'processed', i.processed_at IS NOT NULL)
+                             'processing', i.content IS NOT NULL
+                                 AND (i.process_at IS NOT NULL OR i.replay_at IS NOT NULL),
+                             'processed', i.processed_at IS NOT NULL,
+                             'abandoned', i.error IS NOT NULL
+                                 AND (i.abandoned_at IS NOT NULL OR i.content IS NULL))
                          FROM kernel.incoming i WHERE i.event_id = e.uid) END AS incoming
              FROM kernel.events e WHERE true"
         }
@@ -674,10 +693,17 @@ impl Journal {
         });
         let named = named.flatten().collect();
         let titles = self.titles(named).await?;
+        let waiting = rows.iter().filter(|row| {
+            let incoming = row.incoming.as_ref();
+            incoming.is_some_and(|told| told.processing && told.error.is_none())
+        });
+        let waiting = waiting.map(|row| row.uid).collect();
+        let waiting = queues::blocking(&mut self.company, waiting).await?;
         let told = rows.into_iter().map(|row| {
             let object = self.catalogue.object(&row.object_type);
             JournalEvent {
                 stuck_on: (self.stuck_on(&row)).and_then(|named| titles.get(&named).cloned()),
+                waits_for: waiting.get(&row.uid).copied().map(Into::into),
                 id: row.uid,
                 occurred_at: row.occurred_at,
                 actor_name: people.get(&row.actor).cloned(),
@@ -703,7 +729,11 @@ impl Journal {
 
     /// The record that the error of a message is about.
     fn stuck_on(&self, row: &Row) -> Option<Named> {
-        let error = row.incoming.as_ref()?.error.as_ref()?;
+        self.record_of(row.incoming.as_ref()?.error.as_ref()?)
+    }
+
+    /// The same for the error itself.
+    pub fn record_of(&self, error: &IncomingError) -> Option<Named> {
         let IncomingError::Step { failure, .. } = error else {
             return None;
         };
@@ -714,7 +744,7 @@ impl Journal {
     }
 
     /// Names of the actors that are people, former members included.
-    async fn people(
+    pub async fn people(
         &mut self,
         actors: impl Iterator<Item = &String>,
     ) -> Result<HashMap<String, String>> {

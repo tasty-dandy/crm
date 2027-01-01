@@ -45,6 +45,8 @@ export default {
   addStep: "Ajouter une étape",
   removeStep: (rank: number) => `Retirer l'étape ${number(rank)}`,
   allOrNothing: "Si une étape échoue, rien n'est enregistré.",
+  noIdentifier: "Aucun identifiant n'est réglé pour cette méthode. Si un message est en erreur, les suivants pour la même fiche n'attendent pas : l'ordre n'est pas garanti.",
+  setIdentifier: "Régler l'identifiant",
   submit: "Créer la transaction",
   created: "La transaction est créée. Elle s'applique aux prochains messages.",
   saved: "Modifications enregistrées.",

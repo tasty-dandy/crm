@@ -73,6 +73,8 @@ const journal: Texts["journal"] = {
     missing: (fields) => `Fehlende Pflichtfelder: ${fields}.`,
     type: (fields) => `Felder mit einem anderen Typ als im Vertrag: ${fields}.`,
     unchecked: "Der Vertrag ist zu komplex, um diese Nachricht zu prüfen.",
+    not_exposed: (method) => `Der Dienst stellt die Methode „${method}“ nicht mehr bereit.`,
+    service_gone: "Den Webhook-Dienst dieser Nachricht gibt es nicht mehr.",
     identifier_empty: "Die berechnete Kennung ist leer.",
     identifier_not_simple: "Die berechnete Kennung ist weder ein Text, noch eine Zahl, noch eine Liste einfacher Werte.",
     identifier_too_long: (max) => `Die berechnete Kennung ist länger als ${number(max)} Zeichen.`,

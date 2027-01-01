@@ -24,7 +24,7 @@ use crm_schemas::{Definition, Own, Reason as Schemas, Table};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::model::{Action, EVENT, Given, ID, Missing, Step, name_of, told};
+use crate::model::{Action, EVENT, Given, ID, Missing, Step, name_of, object_of, told};
 use crate::store::{self, NAME};
 
 /// The member in charge, that every record of an object has beside its name.
@@ -428,11 +428,6 @@ fn parent_of(
         }),
         false => Ok((id, is_new)),
     }
-}
-
-/// Name of the type of record that is in this table of a module.
-fn object_of(table: &str) -> String {
-    table.replacen('.', ":", 1)
 }
 
 impl Planned {

@@ -45,6 +45,8 @@ const transactions: Texts["transactions"] = {
   addStep: "Add a step",
   removeStep: (rank) => `Remove step ${number(rank)}`,
   allOrNothing: "If a step fails, nothing is saved.",
+  noIdentifier: "No identifier is set for this method. If a message is in error, the next ones about the same record do not wait: the order is not guaranteed.",
+  setIdentifier: "Set the identifier",
   submit: "Create the transaction",
   created: "The transaction is created. It applies to the next messages.",
   saved: "Changes saved.",

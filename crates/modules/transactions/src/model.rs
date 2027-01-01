@@ -87,6 +87,11 @@ pub fn name_of(step: usize) -> String {
     format!("{STEP}{}", step + 1)
 }
 
+/// Name of the type of record that is in this table of a module.
+pub fn object_of(table: &str) -> String {
+    table.replacen('.', ":", 1)
+}
+
 /// The first thing that the script of the step with this rank reads and that it is not
 /// given. Nothing is said of a script that nobody can follow.
 pub fn unknown_in(reads: &Reads, step: usize) -> Option<String> {

@@ -20,4 +20,9 @@ processing: boolean,
 /**
  * It was done.
  */
-processed: boolean, };
+processed: boolean, 
+/**
+ * Someone gave it up, or what it held was erased before its error was corrected:
+ * nothing will ever be done with it.
+ */
+abandoned: boolean, };

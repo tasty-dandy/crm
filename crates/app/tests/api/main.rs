@@ -7,6 +7,7 @@ mod automation_runs;
 mod automations;
 mod backups;
 mod batches;
+mod blockages;
 mod business_events;
 mod buttons;
 mod common;

@@ -2,9 +2,10 @@
 //! does what the tenant asked for, see [`Module::receive_message`].
 //!
 //! The messages of a tenant are done one after the other, in the order that they came,
-//! whatever the number of programs. One that cannot be done is told with its reason and
-//! the next ones go on. When the CRM is the one that fails, it waits and is tried again:
-//! only those about the same thing wait with it.
+//! whatever the number of programs. One that cannot be done is told with its reason, until
+//! someone asks for it again or gives it up: see [`super::replaying`]. When the CRM is the
+//! one that fails, it waits and is tried again. In both cases, only those about the same
+//! thing wait with it: see [`super::queues`].
 //!
 //! [`Module::receive_message`]: crate::Module::receive_message
 
@@ -15,6 +16,7 @@ use futures_util::FutureExt;
 use sqlx::types::Json;
 use uuid::Uuid;
 
+use super::queues::{AllExpected, expected, held, with_expected};
 use super::{CalledOut, IncomingError, SYSTEM, identifiers, reminders};
 use crate::{Context, Db, Error, Permission, Result, TenantTx};
 
@@ -92,8 +94,9 @@ pub(super) async fn process_next(db: &Db, tenant: Uuid) -> Result<CalledOut> {
     if reminders::is_changing(&mut tx).await? {
         return Ok(CalledOut::Nothing);
     }
-    let Some(message) = take(&mut tx, tenant).await? else {
-        let next = next_in(&mut tx).await?;
+    let all = AllExpected::read(&mut tx).await?;
+    let Some(message) = take(&mut tx, tenant, &all).await? else {
+        let next = next_in(&mut tx, &all).await?;
         return Ok(next.map_or(CalledOut::Nothing, CalledOut::Within));
     };
     tx.commit().await?;
@@ -154,9 +157,8 @@ async fn keep(db: &Db, ctx: &Context, message: &Received) {
 }
 
 /// The first that came, among those that wait for nothing else. None while another one is
-/// being done. Those about the same thing wait for it, and those of the same sender for as
-/// long as nobody knows what it is about.
-async fn take(tx: &mut TenantTx, tenant: Uuid) -> Result<Option<Received>> {
+/// being done.
+async fn take(tx: &mut TenantTx, tenant: Uuid, all: &AllExpected) -> Result<Option<Received>> {
     // Two that take one at the same time would not see each other.
     let free: bool = sqlx::query_scalar(
         "SELECT pg_try_advisory_xact_lock(hashtextextended('kernel.incoming.process', 0))",
@@ -167,23 +169,26 @@ async fn take(tx: &mut TenantTx, tenant: Uuid) -> Result<Option<Received>> {
         return Ok(None);
     }
     let taken_by = Uuid::now_v7();
-    let taken: Option<(Uuid, Uuid, String, String, String)> = sqlx::query_as(
+    let taken: Option<(Uuid, Uuid, String, String, String)> = sqlx::query_as(concat!(
+        "WITH ",
+        expected!(),
         "UPDATE kernel.incoming
-         SET taken_by = $1, taken_until = now() + make_interval(secs => $2)
+         SET taken_by = $5, taken_until = now() + make_interval(secs => $6)
          WHERE event_id = (
-             SELECT m.event_id FROM kernel.incoming m
-             WHERE m.process_at <= now() AND m.identify_at IS NULL AND m.content IS NOT NULL
+             SELECT m.event_id FROM ",
+        with_expected!("m", "o"),
+        "    WHERE m.process_at <= now() AND m.identify_at IS NULL AND m.content IS NOT NULL
                  AND NOT EXISTS (SELECT FROM kernel.incoming t
                                  WHERE t.process_at IS NOT NULL AND t.taken_until > now())
-                 AND NOT EXISTS (
-                     SELECT FROM kernel.incoming e
-                     WHERE e.process_at IS NOT NULL AND e.sender = m.sender
-                         AND (e.received_at, e.event_id) < (m.received_at, m.event_id)
-                         AND (e.identify_at IS NOT NULL
-                              OR e.content ->> '_external_id' = m.content ->> '_external_id'))
-             ORDER BY m.received_at, m.event_id LIMIT 1)
-         RETURNING event_id, service_id, sender, contract_version, method",
-    )
+                 AND NOT ",
+        held!(),
+        "    ORDER BY m.received_at, m.event_id LIMIT 1)
+         RETURNING event_id, service_id, sender, contract_version, method"
+    ))
+    .bind(&all.services)
+    .bind(&all.versions)
+    .bind(&all.methods)
+    .bind(&all.objects)
     .bind(taken_by)
     .bind(TAKEN.as_secs_f64())
     .fetch_optional(tx.conn())
@@ -204,11 +209,22 @@ async fn take(tx: &mut TenantTx, tenant: Uuid) -> Result<Option<Received>> {
     }))
 }
 
-async fn next_in(tx: &mut TenantTx) -> Result<Option<Duration>> {
-    let seconds: Option<f64> = sqlx::query_scalar(
-        "SELECT extract(epoch FROM min(GREATEST(process_at, taken_until)) - now())::float8
-         FROM kernel.incoming WHERE process_at IS NOT NULL AND content IS NOT NULL",
-    )
+/// Nothing is said of those that wait for another one: what becomes of it is noticed.
+async fn next_in(tx: &mut TenantTx, all: &AllExpected) -> Result<Option<Duration>> {
+    let seconds: Option<f64> = sqlx::query_scalar(concat!(
+        "WITH ",
+        expected!(),
+        "SELECT extract(epoch FROM min(GREATEST(m.process_at, m.taken_until)) - now())::float8
+         FROM ",
+        with_expected!("m", "o"),
+        " WHERE m.process_at IS NOT NULL AND m.content IS NOT NULL AND m.identify_at IS NULL
+             AND NOT ",
+        held!()
+    ))
+    .bind(&all.services)
+    .bind(&all.versions)
+    .bind(&all.methods)
+    .bind(&all.objects)
     .fetch_one(tx.conn())
     .await?;
     // Ready, and yet not taken: it waits for another one.

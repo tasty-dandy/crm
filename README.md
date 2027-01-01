@@ -865,9 +865,18 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Aucun script ne tourne dans une transaction de la base.** Les scripts passent d'abord, l'un après l'autre : l'identifiant d'une fiche à créer est choisi à ce moment-là, et l'étape suivante le lit déjà. Puis tout s'écrit en une seule transaction, qui vérifie que chaque clé trouve toujours la même chose. Sinon, tout est refait.
 - **Deux messages sur la même clé** ne font jamais deux fiches : l'écriture tient un verrou par table, pris toujours dans le même ordre.
 - **Dans l'ordre d'arrivée**, un message à la fois par entreprise, quel que soit le nombre de programmes. `kernel.incoming.process_at` dit qu'un message reste à faire, `processed_at` qu'il l'est.
-- **Une erreur ne se répare pas seule** : le message est tout de suite en erreur, avec l'étape, l'élément de la liste et la raison (`IncomingError::Step`), et le suivant passe. Si c'est le CRM qui ne peut pas, le message attend et est repris de moins en moins souvent. Seuls ceux du même expéditeur et du même `_external_id` attendent avec lui.
+- **Une erreur ne se répare pas seule** : le message est tout de suite en erreur, avec l'étape, l'élément de la liste et la raison (`IncomingError::Step`). Ceux qui parlent de la même fiche attendent derrière lui, les autres passent (voir « Un blocage »). Si c'est le CRM qui ne peut pas, le message attend et est repris de moins en moins souvent, et les suivants de sa file avec lui.
 - **Pendant un changement de réglages**, rien n'est fait : les messages attendent la fin.
 - **`play` rend la transaction encore ouverte**, avec ce qu'elle a fait : on l'enregistre, ou on la laisse tomber pour un essai.
+
+**Un blocage** (`queues.rs`, `replaying.rs` et `blockages.rs` dans le noyau)
+
+- **Une file** réunit les messages du même expéditeur, sur le même objet (celui de la première étape) et avec le même `_external_id`, quelles que soient leur méthode et la version du contrat. Le premier en erreur retient les suivants, dans leur ordre d'arrivée. Sans identifiant, un message n'attend personne et ne bloque personne : l'écran de la transaction le rappelle.
+- **L'objet n'est pas gardé avec le message** : chaque module dit ce que ses réglages du moment attendent (`Module::all_expected`). Une transaction supprimée ne retient donc plus personne.
+- **Rejouer** reprend un message en erreur comme s'il arrivait : il est comparé de nouveau au contrat (`Module::check_again`), son identifiant est calculé s'il manque ou si son calcul a changé, puis la transaction **du moment** est jouée. Il reste en erreur, et bloquant, jusque-là (`kernel.incoming.replay_at`). S'il échoue encore, il garde la nouvelle raison. S'il réussit, ceux qui attendaient suivent, dans l'ordre.
+- **Abandonner** : il ne sera jamais traité, et les suivants passent. Il reste dans le journal, avec son erreur et le nom de qui l'a fait. Un message en erreur dont le contenu est effacé est abandonné de fait.
+- **Un message déjà traité n'est jamais rejoué.** Si un plus récent de la même fiche est déjà traité (`overtaken`), l'écran demande confirmation : rejouer l'ancien remettrait ses valeurs.
+- L'écran est dans « Réglages › Évènements › Blocages », pour les administrateurs.
 
 **Essayer avec un message** (`trial.rs`)
 
@@ -929,6 +938,12 @@ Chaque module déclare ce qui peut arriver à ses objets : `account.created`, `c
 | `GET /api/events/catalogue/{évènement}` | Le dernier exemple d'un évènement, avec tout ce que reçoit un `Listener`. `null` s'il n'est jamais arrivé |
 | `GET /api/events/failures` | Les évènements mis de côté après trop d'échecs |
 | `POST /api/events/failures/{id}/retry` | En retraiter un, puis ceux du même objet qui attendaient derrière |
+| `GET /api/events/blockages` | Les messages en erreur, du plus ancien au plus récent, avec le nombre de ceux qui attendent derrière. Filtres `service`, `object` et `search` (l'identifiant). Page suivante avec `after` |
+| `GET /api/events/blockages/summary` | Combien il y en a, avec les services et les objets à proposer dans les filtres |
+| `GET /api/events/blockages/{id}` | Tous les messages de la même file que celui-ci, dans l'ordre d'arrivée, avec leur état |
+| `POST /api/events/blockages/replay` | Rejoue de 1 à 100 messages en erreur (`ids`), et rend ceux qui seront rejoués |
+| `GET /api/events/blockages/progress` | Ce que sont devenus les messages rejoués (`ids`, séparés par des virgules) |
+| `POST /api/events/blockages/{id}/abandon` | Abandonne un message en erreur |
 
 Toutes sont réservées aux administrateurs de l'entreprise. L'écran « Réglages » montre les échecs, quand il y en a.
 

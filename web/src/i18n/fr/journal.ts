@@ -74,6 +74,8 @@ export default {
     missing: (fields: string) => `Champs obligatoires absents : ${fields}.`,
     type: (fields: string) => `Champs d'un autre type que dans le contrat : ${fields}.`,
     unchecked: "Le contrat est trop complexe pour vérifier ce message.",
+    not_exposed: (method: string) => `Le service n'expose plus la méthode « ${method} ».`,
+    service_gone: "Le service webhook de ce message n'existe plus.",
     identifier_empty: "L'identifiant calculé est vide.",
     identifier_not_simple: "L'identifiant calculé n'est ni un texte, ni un nombre, ni une liste de valeurs simples.",
     identifier_too_long: (max: number) =>

@@ -24,6 +24,8 @@ export function IncomingProblem({ error, stuckOn = null }: { error: IncomingErro
     <>
       {error.reason === "method_missing" && <li>{errors.method_missing}</li>}
       {error.reason === "method_unknown" && <li>{errors.method_unknown(error.method)}</li>}
+      {error.reason === "not_exposed" && <li>{errors.not_exposed(error.method)}</li>}
+      {error.reason === "service_gone" && <li>{errors.service_gone}</li>}
       {error.reason === "unchecked" && <li>{errors.unchecked}</li>}
       {unidentified && <li>{unidentified}</li>}
       {error.reason === "step" && <StepProblem error={error} stuckOn={stuckOn} />}

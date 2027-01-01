@@ -16,11 +16,11 @@ use crate::removal::{apply, ended_batch, get};
 use crate::scripts::ENDLESS;
 
 const SETTINGS: &str = "/transactions";
-const SALES: &str = "/transactions/sales";
-const ORDERS: &str = "/records/sales/order";
-const ORDER: &str = "m_sales.order";
-const LINES: &str = "m_sales.order__lines";
-const CREATED: &str = "commande.creee";
+pub const SALES: &str = "/transactions/sales";
+pub const ORDERS: &str = "/records/sales/order";
+pub const ORDER: &str = "m_sales.order";
+pub const LINES: &str = "m_sales.order__lines";
+pub const CREATED: &str = "commande.creee";
 
 /// The order of the message.
 const FIRST: &str = r#"{ "name": "Commande " + $.event.numero, "number": $.event.numero,
@@ -29,11 +29,11 @@ const FIRST: &str = r#"{ "name": "Commande " + $.event.numero, "number": $.event
 const SECOND: &str = r#"[ { "$source": $.event.lignes,
   "article": $.article, "quantity": $.quantite } ]"#;
 
-fn step(table: &str, action: &str, key: &[&str], script: &str) -> Value {
+pub fn step(table: &str, action: &str, key: &[&str], script: &str) -> Value {
     json!({ "table": table, "action": action, "key": key, "script": script })
 }
 
-fn both() -> Value {
+pub fn both() -> Value {
     json!([
         step(ORDER, "upsert", &["number"], FIRST),
         step(LINES, "upsert", &["article"], SECOND)
@@ -47,24 +47,24 @@ fn exact() -> Value {
     steps
 }
 
-fn input(service: &Value, steps: &Value) -> Value {
+pub fn input(service: &Value, steps: &Value) -> Value {
     json!({ "service_id": service["id"], "contract_version": "v1", "method": CREATED,
             "steps": steps })
 }
 
 /// A module with orders and their lines, and the shop that sends some. The settings are
 /// still being changed.
-struct Sales {
-    norelia: Company,
+pub struct Sales {
+    pub norelia: Company,
     copy: Value,
-    recette: Client,
-    work: Dispatcher,
-    made: Value,
-    shop: Shop,
+    pub recette: Client,
+    pub work: Dispatcher,
+    pub made: Value,
+    pub shop: Shop,
 }
 
 impl Sales {
-    async fn ready(pool: &PgPool) -> Self {
+    pub async fn ready(pool: &PgPool) -> Self {
         let registry = registry();
         let db = db_of(pool, &registry).await;
         let norelia = norelia(&db).await;
@@ -129,14 +129,14 @@ impl Sales {
     }
 
     /// Sends an order, has it done, and gives what its message became.
-    async fn order(&self, body: &Value) -> Value {
+    pub async fn order(&self, body: &Value) -> Value {
         let kept = self.shop.kept(&body.to_string()).await;
         self.work.run_pending().await.unwrap();
         event(&self.recette, &kept).await
     }
 
     /// The same, that is done.
-    async fn done(&self, body: &Value) -> Value {
+    pub async fn done(&self, body: &Value) -> Value {
         let shown = self.order(body).await;
         assert_eq!(shown["incoming"]["error"], Value::Null, "{shown}");
         assert_eq!(shown["incoming"]["processed"], true, "{shown}");
@@ -144,14 +144,14 @@ impl Sales {
     }
 
     /// Why an order is in error.
-    async fn stuck(&self, body: &Value) -> Value {
+    pub async fn stuck(&self, body: &Value) -> Value {
         let shown = self.order(body).await;
         assert_eq!(shown["incoming"]["processing"], false, "{shown}");
         assert_eq!(shown["incoming"]["processed"], false, "{shown}");
         shown["incoming"]["error"].clone()
     }
 
-    async fn orders(&self) -> Vec<Value> {
+    pub async fn orders(&self) -> Vec<Value> {
         let page = get(&self.recette, ORDERS).await;
         page["items"].as_array().unwrap().clone()
     }
@@ -162,12 +162,12 @@ impl Sales {
         rows.as_array().unwrap().clone()
     }
 
-    async fn inside(&self, pool: &PgPool) -> PgPool {
+    pub async fn inside(&self, pool: &PgPool) -> PgPool {
         inside(pool, self.copy["tenant"].as_str().unwrap_or("Recette")).await
     }
 }
 
-fn order(number: &str, lines: &[(&str, f64)]) -> Value {
+pub fn order(number: &str, lines: &[(&str, f64)]) -> Value {
     let lines: Vec<Value> = lines
         .iter()
         .map(|(article, quantity)| json!({ "article": article, "quantite": quantity }))
@@ -943,7 +943,7 @@ async fn the_next_steps_see_what_was_deleted(pool: PgPool) {
     assert_eq!(left, owned(&[("Lampe", 9.0)]));
 }
 
-fn trial(service: &Value, steps: &Value, message: &Value) -> Value {
+pub fn trial(service: &Value, steps: &Value, message: &Value) -> Value {
     let mut input = input(service, steps);
     input["message"] = json!(message.to_string());
     input
@@ -985,7 +985,7 @@ fn effects(tried: &Value) -> Vec<(&str, &str)> {
     rows.collect()
 }
 
-const TRIAL: &str = "/transactions/sales/trial";
+pub const TRIAL: &str = "/transactions/sales/trial";
 
 #[sqlx::test(migrations = false)]
 async fn a_trial_shows_what_would_be_written_and_keeps_nothing(pool: PgPool) {

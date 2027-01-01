@@ -45,6 +45,8 @@ const transactions: Texts["transactions"] = {
   addStep: "Añadir una etapa",
   removeStep: (rank) => `Quitar la etapa ${number(rank)}`,
   allOrNothing: "Si una etapa falla, no se guarda nada.",
+  noIdentifier: "No hay ningún identificador configurado para este método. Si un mensaje tiene un error, los siguientes de la misma ficha no esperan: el orden no está garantizado.",
+  setIdentifier: "Configurar el identificador",
   submit: "Crear la transacción",
   created: "La transacción está creada. Se aplica a los próximos mensajes.",
   saved: "Cambios guardados.",

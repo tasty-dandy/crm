@@ -193,7 +193,7 @@ async fn a_message_becomes_an_event(pool: PgPool) {
         "method": "commande.creee", "error": null,
         "identifying": false, "identifier_personal": false,
         // No transaction does anything with it.
-        "processing": false, "processed": false });
+        "processing": false, "processed": false, "abandoned": false });
     assert_eq!(shown["incoming"], told);
 
     // All that came, and what the CRM adds instead of what the sender wrote there.

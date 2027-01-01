@@ -104,6 +104,7 @@ export const reasons: ReasonTexts = {
   out_of_range: ({ min, max }) => `Tra ${number(min)} e ${number(max)}.`,
   record_changed: "Nel frattempo qualcun altro ha modificato questa scheda.",
   list_changed: "Nel frattempo l'elenco è cambiato. Ricominci.",
+  message_not_in_error: "Questo messaggio non è più in errore: è appena stato rielaborato o abbandonato.",
   chain_too_long: ({ max }) =>
     `Troppe reazioni a catena: ${number(max)} al massimo. Verifichi che dei workflow non si riavviino a vicenda.`,
   missing_permission: ({ permission }) =>

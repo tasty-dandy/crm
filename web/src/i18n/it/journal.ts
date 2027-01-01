@@ -73,6 +73,8 @@ const journal: Texts["journal"] = {
     missing: (fields) => `Campi obbligatori assenti: ${fields}.`,
     type: (fields) => `Campi di tipo diverso da quello del contratto: ${fields}.`,
     unchecked: "Il contratto è troppo complesso per verificare questo messaggio.",
+    not_exposed: (method) => `Il servizio non espone più il metodo «${method}».`,
+    service_gone: "Il servizio webhook di questo messaggio non esiste più.",
     identifier_empty: "L'identificativo calcolato è vuoto.",
     identifier_not_simple: "L'identificativo calcolato non è né un testo, né un numero, né un elenco di valori semplici.",
     identifier_too_long: (max) => `L'identificativo calcolato supera i ${number(max)} caratteri.`,
