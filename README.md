@@ -767,13 +767,23 @@ Le bouton « Exporter », à droite du titre d'une liste ou d'un widget « Liste
 - **Le fichier** (`file.rs`) est lu hors de toute transaction : 50 Mio, 100 000 lignes, et une taille décompressée bornée. Une formule n'est jamais calculée, sa dernière valeur est lue.
 - **Le travail** (`work.rs`) se fait par petites parts, dans une file à lui (`Module::go_on`) : ni les autres entreprises ni les messages reçus ne l'attendent. Chaque ligne faite est marquée dans sa propre transaction : après un arrêt, il reprend sans rien doubler.
 - **Annuler** (`Module::bringing`, l'origine écrite sur chaque évènement) archive ce que le dernier passage a créé et remet les anciennes valeurs, sauf si quelqu'un a modifié la fiche depuis.
-- **Conservation** : le contenu d'une ligne acceptée est effacé aussitôt, celui d'un essai après 7 jours, celui d'une ligne refusée après 90 jours (`keep_until`). Le numéro et la raison restent.
+- **Conservation** : le contenu d'une ligne acceptée est effacé aussitôt, celui d'un essai après 7 jours, celui d'une ligne refusée comme celui des messages reçus (`crm_webhooks::usual_days` : 90 jours, moins si l'entreprise l'a décidé), dans `keep_until`. Le numéro et la raison restent.
+- **Une ligne refusée attend quelqu'un** (`refusals.rs` pour les lire, `settling.rs` pour les régler). Ce n'est pas une règle « Refuser une action » (`crates/modules/refusals`) : une telle règle est une raison de refus parmi d'autres, `refused_by_rules`, et un import ne passe jamais outre. Trois façons de la régler, et elle entre alors dans le même passage, qui s'annule avec elle :
+  - la corriger seule : la réponse est immédiate et l'import ne retient rien ;
+  - dire une fois à quoi correspond un mot : l'import le retient, et les lignes qui l'ont sont reprises ;
+  - tout réessayer, après un réglage changé ailleurs, comme une valeur ajoutée à une liste.
+- **Réessayer** relit les lignes avec le réglage actuel de l'import, au nom de la personne qui le demande. Le travail passe par la même file (`runs.retrying`), et l'état du passage ne change pas : un programme qui l'a suivi jusqu'au bout n'est pas dérangé. Un passage plus récent ne retire rien aux anciens refus, mais une fiche changée depuis leur fichier demande une confirmation (`confirm_changed`, ou `changed_since_file` sur chaque ligne).
+- **Abandonner** une ligne est définitif. Elle reste visible. Annuler un passage abandonne aussi ses refus.
+- **Ce que la personne n'a pas le droit de voir** est masqué dans les refus, leur recherche et leur fichier : une colonne qui mène à un objet qu'elle ne lit pas, et toutes les colonnes si l'objet n'existe plus.
 
 | Adresse | Rôle |
 |---|---|
 | `POST /api/v1/imports/{clé}?trial=true&file=nom` | Envoie le fichier, tel quel dans le corps. Rend son numéro de suivi. `trial=true` : rien n'est enregistré. Les écrans envoient leurs fichiers ici aussi |
 | `GET /api/v1/imports/{clé}/runs/{numéro}` | Où il en est, puis le compte |
-| `GET …/refusals`, `GET …/refusals/file` | Les lignes refusées, par pages ou en fichier, avec leur raison |
+| `GET …/refusals`, `GET …/refusals/file` | Les lignes refusées, par pages ou en fichier, avec leur raison et les fiches en cause |
+| `GET /api/imports/runs/{passage}/refusals?group=&search=&abandoned=` | Pour l'écran : les mêmes, par raison, par mot cherché, ou celles abandonnées. `…/refusals/groups` : les raisons, avec leur compte |
+| `GET`, `PUT …/refusals/rows/{ligne}` | Toute la ligne, telle que dans le fichier. La corriger et l'importer : `cells` par titre, `confirmed` si la fiche a changé depuis |
+| `POST …/refusals/rows/{ligne}/abandon`, `POST …/refusals/words`, `POST …/refusals/retry` | L'abandonner, dire à quoi un mot correspond, tout réessayer |
 
 ### Widgets et rangement des écrans
 
