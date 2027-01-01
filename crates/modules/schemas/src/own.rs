@@ -218,6 +218,7 @@ fn own(object: &Object, known: &Known) -> Own {
         read: None,
         aside,
         past: true,
+        fields: None,
     };
     Own {
         object: OwnObject {
@@ -259,17 +260,20 @@ fn own(object: &Object, known: &Known) -> Own {
                 object: Some(name),
             },
             supplied: vec![
-                supplied(
-                    "records.properties",
-                    Names::new(
-                        "Champs ajoutés",
-                        "Added fields",
-                        "Campos añadidos",
-                        "Hinzugefügte Felder",
-                        "Campi aggiunti",
-                    ),
-                    false,
-                ),
+                Supplied {
+                    fields: Some(table_name),
+                    ..supplied(
+                        "records.properties",
+                        Names::new(
+                            "Champs ajoutés",
+                            "Added fields",
+                            "Campos añadidos",
+                            "Hinzugefügte Felder",
+                            "Campi aggiunti",
+                        ),
+                        false,
+                    )
+                },
                 supplied("records.owner", IN_CHARGE.names, false),
                 supplied(
                     "records.workflows",

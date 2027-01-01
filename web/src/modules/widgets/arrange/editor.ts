@@ -15,6 +15,7 @@ import type { Arrangement } from "./queries.ts";
 import type { Container, Direction } from "./sections.ts";
 import { blockOf, formSuits, isOfProgram, reaches } from "../blocks.ts";
 import type { Shown } from "../queries.ts";
+import type { GuardPlace, Settings } from "../definition.ts";
 import type { PageEditor } from "./pageDraft.ts";
 
 /** What the grid is about: an element, the widgets that can be added, or a path. */
@@ -52,6 +53,10 @@ export interface Editor {
   remove: (key: string) => void;
   /** Goes to the page of a guard, which leads back to this place. */
   toGuard: (path: string, key: string) => void;
+  /** The same for a guard of what the widget placed there shows. */
+  toWidgetGuard: (path: string, key: string, place: GuardPlace) => void;
+  /** What a widget is and shows, wherever it is placed. `key`: that of the widget. */
+  setWidget: (key: string, settings: Settings) => void;
   /** The same for a new widget, which is then placed in this section. */
   toNewWidget: (container: string, name: string) => void;
   /** The same for the settings of a widget. */

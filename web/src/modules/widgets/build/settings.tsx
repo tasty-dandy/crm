@@ -20,6 +20,7 @@ import {
   codeOf,
   type GuardPlace,
   MAX_STEPS,
+  needsOne,
   plugOf,
   plugsFor,
   ordersOf,
@@ -27,6 +28,7 @@ import {
   sortable,
   withGuard,
 } from "../definition.ts";
+import { formInReach } from "../arrange/editor.ts";
 import type { Columns } from "../Arranging.tsx";
 import { Order, Several } from "../Several.tsx";
 import { targetOf } from "../../buttons/effect.ts";
@@ -60,6 +62,38 @@ export interface Filling {
   from: string;
   /** Goes to the page of a guard, which leads back to this place. */
   toGuard: (path: string, place: GuardPlace) => void;
+}
+
+/** Its form, among those that suit its object and the screen it goes to, if there is one. */
+export function formProperty(
+  data: Parameters<typeof formInReach>[0] & { components: WidgetComponent[] },
+  { component, several, readOnly }: Filling,
+  object: string,
+): Property {
+  return {
+    key: "component",
+    label: t.arrange.form,
+    group: "general",
+    type: "choice",
+    ...(component.form && { help: t.forms.changeCode }),
+    required: true,
+    readOnly,
+    choices: data.components
+      .filter(
+        (one) =>
+          one.key === component.key ||
+          (!(several && needsOne(one)) && formInReach(data, one, object)),
+      )
+      .map((one) => {
+        const module = data.modules.find(({ key }) => key === one.form?.module);
+        return {
+          value: one.key,
+          label: named(one.names),
+          // Those of the company come under their module.
+          ...(module && { group: named(module.labels) }),
+        };
+      }),
+  };
 }
 
 /** The same settings with another definition. What is `undefined` goes. */

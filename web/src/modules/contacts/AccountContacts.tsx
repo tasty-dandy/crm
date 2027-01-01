@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { ContactPage } from "../../api/types/ContactPage.ts";
 import type { SuppliedProps } from "../../core/module.ts";
+import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, LoadFailure, Loading, Opener } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -29,10 +30,11 @@ export function AccountContacts({ id, name, frozen }: SuppliedProps) {
   const locked = useRecordLock(CONTACTS);
   const paused = usePause();
   const close = () => setOpen(null);
+  const title = useBlockTitle(tableName(CONTACTS.name));
   return (
     <section className="card stack">
       <div className="row apart">
-        <h2>{tableName(CONTACTS.name)}</h2>
+        <h2>{title}</h2>
         {!frozen && (
           <Button writes locked={locked} onClick={() => setOpen("add")}>
             {t.contacts.addContact}

@@ -204,7 +204,18 @@ export default {
   hideIt: "Le cacher",
   showIt: "Le montrer",
   supplied: "Fourni par le CRM",
-  suppliedHelp: "Il se déplace et se retire. Il n'a pas d'autre réglage.",
+  suppliedNameHelp: "Sans nom, il garde le sien.",
+  fields: "Champs",
+  fieldsHelp:
+    "« Tous » montre aussi les champs ajoutés plus tard. Ce choix ne vaut que pour cette page.",
+  whichFields: "Montrer",
+  fieldChoices: { all: "Tous", chosen: "Un choix" },
+  chosenFields: "Dans cet ordre",
+  addField: "Ajouter un champ",
+  /** Of a widget that other pages have too. */
+  alsoOn: (pages: string) =>
+    `Il sert aussi ailleurs : ${pages}. Changer son contenu le change partout.`,
+  saveFirst: "Enregistrez pour ouvrir ses réglages dans « Modules ».",
   notSet: "Il reste des réglages à faire.",
   titleNeeded: "Choisissez ce qui sert de titre à chaque ligne.",
   problems: {

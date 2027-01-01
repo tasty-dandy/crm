@@ -6,6 +6,8 @@ import type { InformationKind } from "../../api/types/InformationKind.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { Section } from "../../api/types/Section.ts";
+import type { SuppliedBlock } from "../../api/types/SuppliedBlock.ts";
+import type { Field } from "../../api/types/Field.ts";
 import type { SettingChange } from "../../api/types/SettingChange.ts";
 import type { Title } from "../../api/types/Title.ts";
 import type { WidgetButton } from "../../api/types/WidgetButton.ts";
@@ -31,6 +33,8 @@ export interface Names {
     places: Pick<WidgetComponent["places"][number], "key" | "names">[];
   })[];
   guards: Pick<GuardDetail, "key" | "labels">[];
+  /** The properties of a table, by its full name. */
+  fields?: (target: string) => Pick<Field, "key" | "labels">[];
   /** Properties that come with what is told: no object has them yet. */
   arriving?: Pick<WidgetInformation, "key" | "labels">[];
 }
@@ -220,6 +224,16 @@ export function tellLayout(
     const found = supplied.find((one) => one.key === key);
     return found ? named(found.names) : key;
   };
+  /** « Champs : Secteur, Effectif ». */
+  const tellFields = ({ key, fields = [] }: SuppliedBlock) => {
+    const target = supplied.find((one) => one.key === key)?.fields;
+    const all = names.fields?.(target ?? "") ?? [];
+    const told = fields.map((field) => {
+      const found = all.find((one) => one.key === field);
+      return found ? named(found.labels) : field;
+    });
+    return `${t.arrange.fields}${t.common.colon}${told.join(", ") || t.arrange.nothing}`;
+  };
   const one = (name: string, details: (string | undefined)[], inside: string[]) => {
     const said = details.filter(Boolean).join(", ");
     return `${name}${said && ` [${said}]`}${inside.length > 0 ? ` (${inside.join(", ")})` : ""}`;
@@ -244,7 +258,11 @@ export function tellLayout(
             return one(t.pages.listOf(listed ? named(listed.names) : item.object), [], []);
           }
           const size = t.arrange.sizes[item.size];
-          if (item.type === "supplied") return one(suppliedName(item.key), [size], []);
+          if (item.type === "supplied") {
+            const title = item.labels && t.arrange.quoted(named(item.labels));
+            const details = [title, size, when(item.guard), item.fields && tellFields(item)];
+            return one(suppliedName(item.key), details, []);
+          }
           const hidden = item.hide_when_empty
             ? `${t.arrange.whenEmpty}${t.common.colon}${t.arrange.hideIt}`
             : undefined;

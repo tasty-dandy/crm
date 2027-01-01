@@ -2,7 +2,7 @@
 import type { LinkView } from "./LinkView";
 import type { RecordList } from "./RecordList";
 import type { SectionView } from "./SectionView";
-import type { WidgetSize } from "./WidgetSize";
+import type { SuppliedBlock } from "./SuppliedBlock";
 import type { WidgetView } from "./WidgetView";
 
-export type ItemView = { "type": "section" } & SectionView | { "type": "widget" } & WidgetView | { "type": "supplied", key: string, size: WidgetSize, } | { "type": "link" } & LinkView | { "type": "list" } & RecordList;
+export type ItemView = { "type": "section" } & SectionView | { "type": "widget" } & WidgetView | { "type": "supplied" } & SuppliedBlock | { "type": "link" } & LinkView | { "type": "list" } & RecordList;

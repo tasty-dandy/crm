@@ -4,6 +4,7 @@ import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import type { ExtendedReach } from "../../api/types/ExtendedReach.ts";
 import type { ReachInput } from "../../api/types/ReachInput.ts";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
+import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -74,9 +75,10 @@ export function Reaches({
     phones: useWithdrawnTypes(PHONES.types),
   };
   const close = () => setOpen(null);
+  const title = useBlockTitle(t.contacts.reach);
   return (
     <section className="card stack">
-      <h2>{t.contacts.reach}</h2>
+      <h2>{title}</h2>
       {contact.emails.length + contact.phones.length === 0 ? (
         <p className="muted">{t.contacts.noReach}</p>
       ) : (
