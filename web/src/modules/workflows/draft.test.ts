@@ -115,6 +115,25 @@ describe("a workflow that is being set", () => {
     expect(movedAction(first.actions.exit, 0, 1)).toEqual(first.actions.exit);
   });
 
+  it("expires towards a step, that is not alone then", () => {
+    const set = structuredClone(definition);
+    Object.assign(set.steps[0]!, {
+      transitions: [],
+      expiration: { after: { amount: 15, unit: "day" }, to: "closed" },
+    });
+    const draft = draftOf({ labels: {}, definition: set });
+    expect(definitionOf(draft)).toEqual(set);
+    expect([...aloneIn(draft)]).toEqual([]);
+    // Without the step, where it goes is to be set again.
+    const without = definitionOf(withoutStep(draft, 1)).steps[0]!;
+    expect(without.expiration).toEqual({ after: { amount: 15, unit: "day" }, to: "" });
+    // Emptied, it never does.
+    const expiration = { ...draft.steps[0]!.expiration, amount: null };
+    const emptied = changedStep(draft, 0, { expiration });
+    expect("expiration" in definitionOf(emptied).steps[0]!).toBe(false);
+    expect([...aloneIn(emptied)]).toEqual([1]);
+  });
+
   it("shows where the server has a problem", () => {
     expect(subjectOf("definition.steps[0].transitions[0].event", draft)).toEqual({
       type: "event",

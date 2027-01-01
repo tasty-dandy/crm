@@ -1,6 +1,7 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
 import { enumeration, number, plural } from "../words.ts";
+import { time } from "./coming.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflow",
@@ -166,6 +167,20 @@ const workflows: Texts["workflows"] = {
     condition: "Se",
     chooseGuard: "Scegliere un guard",
     last: "In tutti gli altri casi",
+  },
+
+  expiration: {
+    title: "Scadenza",
+    after: "Questa fase scade dopo",
+    unit: "Unità",
+    units: { minute: "minuti", hour: "ore", day: "giorni" },
+    help: "Contata dall'ingresso nella fase. Vuoto: non scade mai.",
+    badge: (amount, unit) => `scade dopo ${time(amount, unit)}`,
+    line: "La fase scade",
+    only: "Nient'altro che la sua scadenza.",
+    on: (when, step) => `Questa fase scade: ${when}. La scheda andrà allora a «${step}».`,
+    fromNow: (when) => `Il tempo riparte da adesso. Questa fase scade: ${when}.`,
+    told: (amount, unit) => `La fase è scaduta, dopo ${time(amount, unit)}`,
   },
 
   moments: { enter: "Entrando nella fase", exit: "Uscendo dalla fase" },

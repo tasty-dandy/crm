@@ -176,7 +176,9 @@ function Failed({
       ? texts.eventOf(named(by.object), named(by.labels))
       : by.kind === "records"
         ? texts.told.records(named(by.object))
-        : by.kind === "button" && named(by.labels);
+        : by.kind === "expired"
+          ? texts.expiration.told(by.after.amount ?? 0, by.after.unit)
+          : by.kind === "button" && named(by.labels);
   return (
     <section className="card stack tight" aria-labelledby={title}>
       <h2 id={title}>
@@ -296,6 +298,9 @@ function Followed({
           ? texts.endedAt(moment(workflow.ended_at))
           : texts.since(moment(workflow.entered_at))}
       </p>
+      {workflow.expires && (
+        <p>{texts.expiration.on(moment(workflow.expires.at), named(workflow.expires.to))}</p>
+      )}
       {moves_to !== null && canPress && (
         <div className="row">
           <span className="muted">{texts.versions.number(workflow.version)}</span>

@@ -82,6 +82,7 @@ import {
   definitionOf,
   type DraftAction,
   type DraftEvent,
+  type DraftStep,
   draftOf,
   eventLike,
   movedAction,
@@ -370,6 +371,9 @@ function Editing({
     const step = draft.steps.find((one) => one.id === id);
     return step ? named(step.labels) || texts.unnamed : texts.toChoose;
   };
+
+  const stepsBut = (step: DraftStep) =>
+    draft.steps.filter(({ id }) => id !== step.id).map(({ id }) => ({ id, name: nameOf(id) }));
 
   const save = useWorkflowChange<void, Workflow>(
     (api) => {
@@ -770,9 +774,7 @@ function Editing({
         step,
         event: happening,
         at: caseAt,
-        steps: draft.steps
-          .filter(({ id }) => id !== step.id)
-          .map(({ id }) => ({ id, name: nameOf(id) })),
+        steps: stepsBut(step),
         events: arrivals,
         object,
         objects: data.objects,
@@ -833,6 +835,7 @@ function Editing({
         about: table ? ownName(table.one) : object,
         known,
         nameOf,
+        steps: stepsBut(step),
         readOnly,
         textOf,
         openAction: (moment, action) =>

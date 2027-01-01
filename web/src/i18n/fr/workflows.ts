@@ -1,5 +1,7 @@
 /** The steps that records go through. */
+import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import { enumeration, number, plural } from "../words.ts";
+import { time } from "./coming.ts";
 
 export default {
   title: "Workflows",
@@ -173,6 +175,21 @@ export default {
     condition: "Si",
     chooseGuard: "Choisir un guard",
     last: "Dans tous les autres cas",
+  },
+
+  /** A record that stays too long at a step leaves it by itself. */
+  expiration: {
+    title: "Expiration",
+    after: "Cette étape expire après",
+    unit: "Unité",
+    units: { minute: "minutes", hour: "heures", day: "jours" },
+    help: "Comptée depuis l'entrée dans l'étape. Vide : elle n'expire jamais.",
+    badge: (amount: number, unit: WorkflowDelayUnit) => `expire après ${time(amount, unit)}`,
+    line: "L'étape expire",
+    only: "Rien d'autre que son expiration.",
+    on: (when: string, step: string) => `Cette étape expire : ${when}. La fiche ira alors à « ${step} ».`,
+    fromNow: (when: string) => `Le délai repart de maintenant. Cette étape expire : ${when}.`,
+    told: (amount: number, unit: WorkflowDelayUnit) => `L'étape a expiré, après ${time(amount, unit)}`,
   },
 
   moments: { enter: "En entrant dans l'étape", exit: "En sortant de l'étape" },

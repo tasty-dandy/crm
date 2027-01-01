@@ -1,13 +1,13 @@
-import type { AutomationComingUnit } from "../../api/types/AutomationComingUnit.ts";
+import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import type { Texts } from "../index.ts";
 import { plural } from "../words.ts";
 
-const units: Record<AutomationComingUnit, [string, string]> = {
+const units: Record<WorkflowDelayUnit, [string, string]> = {
   minute: ["Minute", "Minuten"],
   hour: ["Stunde", "Stunden"],
   day: ["Tag", "Tage"],
 };
-const time = (amount: number, unit: AutomationComingUnit) => plural(amount, ...units[unit]);
+export const time = (amount: number, unit: WorkflowDelayUnit) => plural(amount, ...units[unit]);
 
 const coming: Texts["coming"] = {
   tab: "Demnächst",
@@ -35,10 +35,19 @@ const coming: Texts["coming"] = {
   guard: (name) => `„${name}“, zum Zeitpunkt der Auslösung geprüft`,
   inEvent: (module, event) => `Modul „${module}“, Ereignis „${event}“`,
   inAutomation: (module, automation) => `Modul „${module}“, Automatisierung „${automation}“`,
+  inWorkflow: (module, workflow) => `Modul „${module}“, Workflow „${workflow}“`,
   deleted: (setting) => `${setting}, inzwischen gelöscht`,
   goesOn: (automation) => `Fortsetzung der Automatisierung „${automation}“`,
   anyAutomation: "Fortsetzung einer Automatisierung",
   service: "Dienst",
+  expiration: {
+    any: "Ablauf eines Schritts",
+    title: (workflow) => `Ablauf eines Schritts des Workflows „${workflow}“`,
+    source: (step) => `Schritt: ${step}`,
+    delay: (amount, unit) => `${time(amount, unit)} nach dem Eintritt in den Schritt`,
+    because: (amount, unit, step) => `Der Eintrag ist seit ${after(amount, unit)} beim Schritt „${step}“`,
+    goesTo: (step) => `Weiter zu „${step}“`,
+  },
   waits: {
     started: (amount, unit, service) => `${time(amount, unit)} nach dem Start von „${service}“`,
     succeeded: (amount, unit, service) => `${time(amount, unit)} nach „${service}“`,
@@ -49,5 +58,13 @@ const coming: Texts["coming"] = {
   next: (service) => `Dienst „${service}“`,
   ends: "Ende der Automatisierung",
 };
+
+const datives: Record<WorkflowDelayUnit, [string, string]> = {
+  minute: ["Minute", "Minuten"],
+  hour: ["Stunde", "Stunden"],
+  day: ["Tag", "Tagen"],
+};
+/** « nach 4 Tagen ». */
+export const after = (amount: number, unit: WorkflowDelayUnit) => plural(amount, ...datives[unit]);
 
 export default coming;
