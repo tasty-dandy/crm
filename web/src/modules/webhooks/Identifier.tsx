@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { ApiError } from "../../api/error.ts";
 import type { Identifying } from "../../api/types/Identifying.ts";
 import type { WebhookContract } from "../../api/types/WebhookContract.ts";
+import type { WebhookServiceView } from "../../api/types/WebhookServiceView.ts";
 import type { WebhookTried } from "../../api/types/WebhookTried.ts";
 import { useAction } from "../../api/useAction.ts";
 import { identifierProblem } from "../../core/incoming.ts";
@@ -35,8 +36,8 @@ export function Identifier({
   draft: Draft | undefined;
   onDraft: (draft: Draft) => void;
   saved: Identifying | undefined;
-  /** Id of the service, if a message of this method came to it. */
-  service: string | null;
+  /** The service, if a message of this method came to it. */
+  service: WebhookServiceView | null;
   error: unknown;
   /** Someone wanted to save without choosing anything. */
   missing: boolean;
@@ -173,7 +174,7 @@ function Try({
   expression,
   shorten,
 }: {
-  service: string;
+  service: WebhookServiceView;
   method: string;
   expression: string;
   shorten: boolean;
@@ -182,7 +183,12 @@ function Try({
   const { api } = useTenant();
   const attempt = useAction({
     mutationFn: () =>
-      api<WebhookTried>("POST", `/webhooks/services/${service}/identifier`, { method, expression, shorten }),
+      api<WebhookTried>("POST", `/webhooks/services/${service.id}/identifier`, {
+        contract_version: service.contract_version,
+        method,
+        expression,
+        shorten,
+      }),
   });
   const tried = attempt.data;
   return (

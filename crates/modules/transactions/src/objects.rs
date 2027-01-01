@@ -55,6 +55,16 @@ pub static OBJECTS: [ObjectType; 1] = [ObjectType {
             names: Names::new("Version", "Version", "Versión", "Version", "Versione"),
         },
         Column {
+            key: "copied_from",
+            names: Names::new(
+                "Copiée de la méthode",
+                "Copied from the method",
+                "Copiada del método",
+                "Kopiert von der Methode",
+                "Copiata dal metodo",
+            ),
+        },
+        Column {
             key: "steps",
             names: Names::new("Étapes", "Steps", "Etapas", "Schritte", "Fasi"),
         },

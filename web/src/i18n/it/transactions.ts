@@ -58,6 +58,14 @@ const transactions: Texts["transactions"] = {
   fromCrm: "aggiunto dal CRM",
   message: "il messaggio ricevuto",
   id: "ID della scheda",
+  review: {
+    states: { ready: "Pronta", review: "Da rivedere", check: "Da verificare" },
+    at: (step, line) => `Passaggio ${number(step)}, riga ${number(line)}`,
+    removed: (field) => `legge «${field}», che il contratto non ha più.`,
+    type: (field) => `legge «${field}», che ha cambiato tipo.`,
+    under: (field) => `legge un insieme in cui «${field}» è cambiato.`,
+    unseen: "ciò che lo script legge qui dipende dal messaggio. Il CRM non può saperlo.",
+  },
   trial: {
     open: "Provare con un messaggio",
     message: "Messaggio di esempio",

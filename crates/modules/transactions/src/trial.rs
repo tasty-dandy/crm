@@ -163,7 +163,7 @@ pub async fn play(
         crm_schemas::check_module(&mut tx, module).await?;
         store::check_method(&mut tx, service_id, &contract_version, &method).await?;
         let steps = store::checked(&mut tx, tables, module, steps).await?;
-        let rehearsal = Rehearsal::of(&mut tx, service_id).await?;
+        let rehearsal = Rehearsal::of(&mut tx, service_id, &contract_version).await?;
         (tx.tenant_id(), steps, rehearsal)
     };
     let failed = |error, warnings| Trial {

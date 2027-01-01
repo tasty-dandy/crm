@@ -17,7 +17,9 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::reminders;
-use super::{CalledOut, Identifying, IncomingError, Known, SYSTEM, identifiers, incoming};
+use super::{
+    CalledOut, Identifying, IncomingError, Known, SYSTEM, VersionFrom, identifiers, incoming,
+};
 use crate::{Context, Db, Error, Permission, Result, TenantTx};
 
 /// Whoever checks a message again keeps it for this long.
@@ -30,6 +32,11 @@ pub struct Former {
     pub service: Uuid,
     /// As it was found when it came, even if the contract had none of this name.
     pub method: Option<String>,
+    /// The version of the contract that it follows, or that it said. `None` if nobody
+    /// knows, and if it was only chosen because nobody knew.
+    pub version: Option<String>,
+    /// How that one was found.
+    pub version_from: Option<VersionFrom>,
     /// What was sent, in JSON, without the fields of the CRM.
     pub content: String,
 }
@@ -38,6 +45,7 @@ pub struct Former {
 #[derive(Clone, Debug)]
 pub struct Checked {
     pub known: Option<Known>,
+    pub version_from: Option<VersionFrom>,
     pub error: Option<IncomingError>,
     pub identifying: Option<Identifying>,
 }
@@ -77,6 +85,7 @@ struct Taken {
     sender: String,
     contract: String,
     known: Option<Known>,
+    version_from: Option<VersionFrom>,
     /// How what it is about was worked out.
     identifying: Option<Identifying>,
     is_identified: bool,
@@ -106,6 +115,7 @@ pub(super) async fn check_next(db: &Db, tenant: Uuid) -> Result<CalledOut> {
         // Too big once written out: nobody can read it.
         false => Ok(Checked {
             known: taken.known.clone(),
+            version_from: taken.version_from,
             error: Some(IncomingError::Unchecked),
             identifying: taken.identifying.clone(),
         }),
@@ -131,6 +141,7 @@ async fn check(db: &Db, ctx: &Context, taken: &Taken) -> Result<Checked> {
     }
     Ok(Checked {
         known: taken.known.clone(),
+        version_from: taken.version_from,
         error: Some(IncomingError::ServiceGone),
         identifying: None,
     })
@@ -147,6 +158,7 @@ async fn take(tx: &mut TenantTx) -> Result<Option<(Taken, bool)>> {
         contract_id: String,
         contract_version: Option<String>,
         method: Option<String>,
+        version_from: Option<VersionFrom>,
         error: Json<IncomingError>,
         identifying: Option<Json<Identifying>>,
         is_identified: bool,
@@ -157,7 +169,8 @@ async fn take(tx: &mut TenantTx) -> Result<Option<(Taken, bool)>> {
                            ORDER BY replay_at, received_at, event_id LIMIT 1
                            FOR UPDATE SKIP LOCKED)
          RETURNING event_id, replay_at, service_id, sender, contract_id, contract_version,
-             method, error, identifying, external_id IS NOT NULL AS is_identified",
+             method, version_from, error, identifying,
+             external_id IS NOT NULL AS is_identified",
     )
     .bind(TAKEN.as_secs_f64())
     .fetch_optional(tx.conn())
@@ -170,10 +183,24 @@ async fn take(tx: &mut TenantTx) -> Result<Option<(Taken, bool)>> {
     let known = row.contract_version.zip(row.method);
     let known = known.map(|(version, method)| Known { version, method });
     // What it said, when nobody knew it.
-    let method = match (&known, row.error.0) {
-        (Some(known), _) => Some(known.method.clone()),
-        (None, IncomingError::MethodUnknown { method }) => Some(method),
-        _ => None,
+    let (version, version_from, method) = match (&known, row.error.0) {
+        (Some(Known { version, method }), _) => {
+            let chosen = row.version_from == Some(VersionFrom::Policy);
+            let version = (!chosen).then(|| version.clone());
+            (version, row.version_from, Some(method.clone()))
+        }
+        (
+            None,
+            IncomingError::VersionUnknown { version, method }
+            | IncomingError::VersionRemoved { version, method },
+        ) => (Some(version), Some(VersionFrom::Said), method),
+        (
+            None,
+            IncomingError::MethodUnknown { method }
+            | IncomingError::VersionUnsure { method }
+            | IncomingError::OffVersions { method, .. },
+        ) => (None, None, Some(method)),
+        _ => (None, None, None),
     };
     let taken = Taken {
         until: row.replay_at,
@@ -181,6 +208,8 @@ async fn take(tx: &mut TenantTx) -> Result<Option<(Taken, bool)>> {
             event: row.event_id,
             service: row.service_id,
             method,
+            version,
+            version_from,
             content: content
                 .as_deref()
                 .map(identifiers::compact)
@@ -189,6 +218,7 @@ async fn take(tx: &mut TenantTx) -> Result<Option<(Taken, bool)>> {
         sender: row.sender,
         contract: row.contract_id,
         known,
+        version_from: row.version_from,
         identifying: row.identifying.map(|Json(identifying)| identifying),
         is_identified: row.is_identified,
     };
@@ -210,6 +240,7 @@ async fn next_in(tx: &mut TenantTx) -> Result<Option<Duration>> {
 async fn save(tx: &mut TenantTx, taken: &Taken, checked: Checked) -> Result<()> {
     let Checked {
         known,
+        version_from,
         error,
         identifying,
     } = checked;
@@ -231,6 +262,7 @@ async fn save(tx: &mut TenantTx, taken: &Taken, checked: Checked) -> Result<()> 
     let saved = sqlx::query(
         "UPDATE kernel.incoming
          SET replay_at = NULL, error = $3, warnings = NULL, contract_version = $4, method = $5,
+             version_from = $10,
              content = (content - CASE WHEN $6 THEN ARRAY['_external_id', '_external_id_full']
                                        ELSE '{}' END) || $7,
              identifying = COALESCE($8, identifying),
@@ -247,6 +279,7 @@ async fn save(tx: &mut TenantTx, taken: &Taken, checked: Checked) -> Result<()> 
     .bind(fields)
     .bind(identifying.map(Json))
     .bind(expected)
+    .bind(version_from)
     .execute(tx.conn())
     .await?;
     if saved.rows_affected() > 0 {

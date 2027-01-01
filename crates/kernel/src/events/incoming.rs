@@ -47,6 +47,24 @@ pub enum IncomingError {
     OffContract { faults: Vec<Fault> },
     /// Too complex to be compared with its contract.
     Unchecked,
+    /// It says that it follows a version of the contract that its service does not know.
+    VersionUnknown {
+        version: String,
+        method: Option<String>,
+    },
+    /// It follows a version that its service does not take any more.
+    VersionRemoved {
+        version: String,
+        method: Option<String>,
+    },
+    /// It may be of both versions of the contract, and the service says to choose none.
+    VersionUnsure { method: String },
+    /// It is as neither version of the contract says.
+    OffVersions {
+        method: String,
+        /// The oldest first.
+        versions: Vec<OffVersion>,
+    },
     /// Asked for again, it is of a method that the service does not expose any more.
     NotExposed { method: String },
     /// Asked for again, its service is not there any more.
@@ -192,6 +210,34 @@ pub enum Wrong {
     Value,
 }
 
+/// Why a message is not of this version of the contract.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OffVersion {
+    pub version: String,
+    /// It has such a method.
+    pub has_method: bool,
+    /// Only the first ones, never with their values.
+    pub faults: Vec<Fault>,
+}
+
+/// How the version of the contract that a message follows was found, when its service takes
+/// several.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[ts(export)]
+pub enum VersionFrom {
+    /// The message says it.
+    Said,
+    /// It is the only one that it respects.
+    Alone,
+    /// It is the only one that describes all its fields.
+    Fields,
+    /// Nobody can tell: the service says which one to take then.
+    Policy,
+}
+
 /// Which message of which contract, once it is known.
 #[derive(Clone, Debug)]
 pub struct Known {
@@ -219,6 +265,7 @@ pub struct Message<'a> {
     pub sender: &'a str,
     pub contract: &'a str,
     pub known: Option<Known>,
+    pub version_from: Option<VersionFrom>,
     pub error: Option<IncomingError>,
     /// Worked out afterwards: see `identifiers`.
     pub identifying: Option<Identifying>,
@@ -285,6 +332,7 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
         sender,
         contract,
         known,
+        version_from,
         error,
         identifying,
         content,
@@ -311,9 +359,9 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     sqlx::query(concat!(
         "INSERT INTO kernel.incoming (event_id, sender, contract_id, contract_version, method,
                                       service_id, error, identifying, identify_at, process_at,
-                                      content)
+                                      version_from, content)
          VALUES ($1, $2, $3, $4, $5, $9, $10, $11, CASE WHEN $11 IS NOT NULL THEN now() END,
-             CASE WHEN $12 THEN now() END, ",
+             CASE WHEN $12 THEN now() END, $13, ",
         held!(),
         ")"
     ))
@@ -329,6 +377,7 @@ pub async fn receive(tx: &mut TenantTx, message: &Message<'_>) -> Result<Uuid> {
     .bind(error.as_ref().map(Json))
     .bind(identifying.as_ref().map(Json))
     .bind(expected)
+    .bind(version_from)
     .execute(tx.conn())
     .await?;
     can_be_asked(tx, sender, contract, known.as_ref()).await?;
@@ -383,6 +432,8 @@ pub struct IncomingTold {
     pub sender: String,
     pub contract_id: String,
     pub contract_version: Option<String>,
+    /// How that version was found. `null`: there was only one.
+    pub version_from: Option<VersionFrom>,
     pub method: Option<String>,
     pub error: Option<IncomingError>,
     /// The identifier of what it is about is still to be worked out.
@@ -419,7 +470,6 @@ pub(super) async fn sources(tx: &mut TenantTx) -> Result<Vec<IncomingSource>> {
     .await?)
 }
 
-/// What a message holds. None once it is erased.
 /// What the scripts warned about.
 pub(super) async fn warnings(tx: &mut TenantTx, event: Uuid) -> Result<Option<StepWarnings>> {
     let warnings: Option<Option<sqlx::types::Json<StepWarnings>>> =
@@ -430,6 +480,7 @@ pub(super) async fn warnings(tx: &mut TenantTx, event: Uuid) -> Result<Option<St
     Ok(warnings.flatten().map(|warnings| warnings.0))
 }
 
+/// What a message holds. None once it is erased.
 pub(super) async fn content(tx: &mut TenantTx, event: Uuid) -> Result<Option<Value>> {
     let content: Option<Option<Value>> =
         sqlx::query_scalar("SELECT content FROM kernel.incoming WHERE event_id = $1")

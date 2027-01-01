@@ -19,8 +19,9 @@ export const SCREEN_ONLY: Calls = {
   "modules/services/contracts/Reading.tsx": ["POST `${CONTRACTS}/read`"],
   "modules/services/queries.ts": ["POST `${fillAddress(target)}/search`"],
   "modules/transactions/TransactionPage.tsx": ["POST `${TRANSACTIONS}/${module.key}/trial`"],
-  "modules/webhooks/Identifier.tsx": ["POST `/webhooks/services/${service}/identifier`"],
-  "modules/webhooks/ServicePage.tsx": ['POST "/webhooks/read"'],
+  "modules/webhooks/Identifier.tsx": ["POST `/webhooks/services/${service.id}/identifier`"],
+  "modules/webhooks/Source.tsx": ['POST "/webhooks/read"'],
+  "modules/webhooks/Versions.tsx": ["POST `/webhooks/services/${id}/versions/compare`"],
   "modules/widgets/forms/queries.ts": ["POST `${FORMS}/preview`"],
   "modules/workflows/Example.tsx": [
     "POST `${WORKFLOWS}/compose/${encodeURIComponent(object)}/${id}`",

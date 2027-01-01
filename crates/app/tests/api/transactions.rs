@@ -56,7 +56,7 @@ pub fn input(service: &Value, steps: &Value) -> Value {
 /// still being changed.
 pub struct Sales {
     pub norelia: Company,
-    copy: Value,
+    pub copy: Value,
     pub recette: Client,
     pub work: Dispatcher,
     pub made: Value,

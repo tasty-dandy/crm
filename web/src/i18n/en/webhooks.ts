@@ -182,6 +182,82 @@ export default {
     saveAnyway: "Save anyway",
   },
 
+  versions: {
+    one: "Contract version",
+    two: "Two versions of the contract",
+    version: "Version",
+    state: "Status",
+    last: "Last message in production",
+    transactions: "Transactions",
+    see: (version: string) => `See ${version}`,
+    shown: "(shown below)",
+    given: (version: string) => `Contract ${version}`,
+    accepted: "Accepted",
+    prepared: "Being prepared",
+    noMessage: "None",
+    noTransaction: "None",
+    states: {
+      ready: (count: number) => `${number(count)} ready`,
+      review: (count: number) => `${number(count)} to review`,
+      check: (count: number) => `${number(count)} to check`,
+    },
+    saveFirst: "First save what you changed on this page.",
+    contractOf: (version: string) => `Contract of ${version}`,
+
+    changes: (version: string) => `What changes with ${version}`,
+    changesFrom: (version: string) => `What changes compared with ${version}`,
+    looks: { removed: "Removed", added: "Added", changed: "Changed" },
+    method: "Method",
+    whole: "The whole message",
+    becomes: (before: string, after: string) => `was: ${before}, becomes: ${after}`,
+    otherType: "has another type",
+    nowOptional: "becomes optional",
+    nowRequired: "becomes required",
+    more: "Other changes are not shown.",
+    toReview: (fields: string) => `the transaction reads ${fields}. It has to be reviewed.`,
+    toCheck: "the transaction has to be checked. The CRM cannot know everything it reads.",
+    renamed: (former: string, next: string) =>
+      `A removed method may have another name in ${next}. You can copy its settings from ${former} there.`,
+    copyOf: (method: string) => `Copy the settings of ${method}`,
+    copyHelp: "Its identifier and its transaction are copied, and the chosen method is exposed.",
+    copyTo: (version: string) => `Method of ${version}`,
+    chooseMethod: "Choose a method",
+    nowhere: (version: string) => `All the methods of ${version} already have a transaction.`,
+
+    addHelp: (version: string) =>
+      `What you set for ${version} is copied. From then on, each version has its own settings.`,
+    same: (version: string) => `This contract is the same as that of ${version}. There is nothing to add.`,
+    confirmAdd: "Add this version",
+
+    removeThis: (version: string) => `Delete ${version}`,
+    onlyOther: (version: string) =>
+      `Once these changes are applied in production, only the messages of ${version} will be accepted.`,
+    lastOf: (version: string, when: string) => `Last message of ${version} in production: ${when}.`,
+    neverOf: (version: string) => `No message of ${version} has come in production.`,
+    noError: "No message in error.",
+    errors: (count: number) =>
+      count === 1
+        ? "1 message is still in error: it can no longer be replayed."
+        : `${number(count)} messages are still in error: they can no longer be replayed.`,
+    takesAway: (version: string) =>
+      `The transactions of ${version} are deleted with it. Its messages and records stay.`,
+
+    recognise: "Recognising the version",
+    where: "Where to read the version",
+    whereHelp:
+      "The sender can write v1 or v2 there, or the version that the contract gives itself. Otherwise, the CRM compares the message with the contracts.",
+    nowhereTold: "The message does not say it",
+    field: "Field of the version",
+    header: "Header of the version",
+    unknown: "If the version is unknown",
+    unknownHelp: "When the message respects both contracts and nothing tells them apart.",
+    policies: {
+      error: "Put in error",
+      oldest: "Process as the oldest",
+      newest: "Process as the newest",
+    },
+  },
+
   askDeletion: "Delete the service…",
   delete: "Delete the service",
   deletes:

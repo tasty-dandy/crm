@@ -17,6 +17,9 @@
 //! Before it is saved, a transaction can be tried with a message, that leaves nothing: see
 //! [`trial`].
 //!
+//! When a service gets a new version of its contract, its transactions are copied for it:
+//! see [`review`] for what someone has to look at there.
+//!
 //! Nothing waits for a script inside a transaction of the database: see [`playing`]. What
 //! is written goes the same way as on the screens: same norms, same lists, same events,
 //! same history.
@@ -25,6 +28,7 @@ mod model;
 mod objects;
 mod playing;
 mod reason;
+mod review;
 mod routes;
 mod store;
 mod trial;
@@ -33,8 +37,11 @@ use axum::Router;
 use crm_kernel::events::{BoxFuture, Expected, Known, ObjectType, Processing, Received};
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
-use crm_kernel::{Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole};
+use crm_kernel::{
+    Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole,
+};
 use crm_schemas::Table;
+use crm_webhooks::VersionUses;
 use uuid::Uuid;
 
 pub use reason::Reason;
@@ -49,6 +56,31 @@ pub struct Transactions {
     pub tables: &'static [Table],
 }
 
+/// What becomes of the transactions when a service gets a new version of its contract, or
+/// loses one.
+pub struct Versions;
+
+impl VersionUses for Versions {
+    fn copy<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        service: Uuid,
+        versions: (&'a str, &'a str),
+        methods: &'a [(String, String)],
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(store::copy(tx, service, versions, methods))
+    }
+
+    fn take_away<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        service: Uuid,
+        version: &'a str,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(store::forget(tx, service, version))
+    }
+}
+
 impl Module for Transactions {
     fn name(&self) -> &'static str {
         "transactions"
@@ -59,10 +91,16 @@ impl Module for Transactions {
     }
 
     fn migrations(&self) -> &'static [Migration] {
-        &[Migration {
-            version: 1,
-            sql: include_str!("../migrations/0001_transactions.sql"),
-        }]
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_transactions.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_copies.sql"),
+            },
+        ]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -75,6 +113,14 @@ impl Module for Transactions {
                 .named_by(&["service_id", "contract_version", "method"])
                 .in_modules(|all| crm_schemas::rows_told(all, TRANSACTIONS, "module"))]
         }
+    }
+
+    fn upgrade_settings(&self, state: &mut SettingsState) {
+        store::upgrade(state);
+    }
+
+    fn check_closing<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(review::check_closing(db, ctx))
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {

@@ -83,6 +83,8 @@ pub struct Found {
     pub id: Uuid,
     pub service_id: Uuid,
     pub sender: String,
+    /// The version of the contract that it follows, if it is known.
+    pub contract_version: Option<String>,
     pub method: Option<String>,
     pub received_at: DateTime<Utc>,
     pub content: Json<Value>,
@@ -94,7 +96,8 @@ pub struct Found {
 /// A name alone is not enough: others have the same.
 pub async fn messages(tx: &mut TenantTx, person: &Person) -> Result<Vec<Found>> {
     Ok(sqlx::query_as(
-        r"SELECT event_id AS id, service_id, sender, method, received_at, content,
+        r"SELECT event_id AS id, service_id, sender, contract_version, method,
+                 received_at, content,
                  EXISTS (SELECT FROM kernel.events e WHERE (e.cause_id = event_id OR e.root_id = event_id)
                              AND e.object_type = $5 AND e.entity_id <> $1) AS changed_others
           FROM kernel.incoming WHERE content IS NOT NULL AND (
