@@ -108,5 +108,20 @@ const schemas: Texts["schemas"] = {
     unmaskHelp: "Die Werte dieses Feldes werden nicht mehr maskiert: Alle, die den Datensatz sehen, sehen sie vollständig, auch im Verlauf.",
     unmaskAnyway: "Nicht mehr maskieren",
   },
+
+  /** The fields that lead to members or to teams. */
+  people: {
+    member: "Mitglied des Unternehmens",
+    team: "Team",
+    add: "Person hinzufügen",
+    addTeam: "Team hinzufügen",
+    search: "Namen suchen",
+    noMatch: "Kein Name passt.",
+    only: (team) => `Nur die Personen des Teams „${team}“.`,
+    notSeen: "Wer hier gewählt wird, erhält dadurch keinen Zugriff auf den Datensatz.",
+    /** In the filter of a list. */
+    me: "ich",
+    myTeam: "mein Team",
+  },
 };
 export default schemas;

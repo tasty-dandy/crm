@@ -160,8 +160,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `PUT /api/entrance` | Comment on entre dans l'entreprise : `requires_code`, et `only_provider` pour n'entrer qu'avec ce service. Dit aussi qui serait gêné. Réservé à ses administrateurs |
 | `PUT /api/auth/password` | Changer de mot de passe (`current`, `new`). Ferme les autres connexions |
 | `GET /api/users`, `PUT /api/users/{id}` | Membres, changer un profil : `profile_id` |
-| `GET /api/users/{id}/assigned` | Combien de fiches une personne a en charge, par type |
-| `DELETE /api/users/{id}?successor=…` | Couper un accès. Ses fiches passent à `successor`, ou restent sans responsable |
+| `GET /api/users/{id}/assigned` | Combien de fiches une personne a en charge, par type, et combien la désignent, par champ (`field`) |
+| `DELETE /api/users/{id}?successor=…&fields=…` | Couper un accès. Ses fiches passent à `successor`, ou restent sans responsable. `fields` dit qui la remplace dans chaque champ qui la désigne : `<champ>:<personne>,…`. Personne dans les autres |
 | `POST /api/users/{id}/restore` | Rendre un accès, avec le profil d'avant |
 | `GET`, `POST /api/users/invitations`, `DELETE …/{id}` | Inviter : `email`, `profile_id`, et `language` pour l'e-mail. Le lien est valable 7 jours. `sending` dit ce que devient l'e-mail. Si rien ne l'envoie, `token` est à transmettre à la personne, et n'est donné que dans cette réponse |
 | `POST /api/users/invitations/{id}/renew` | Faire un nouveau lien, envoyé (`by_email`) ou à transmettre. L'ancien ne sert plus |
@@ -170,7 +170,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/emails/preview`, `…/trial` | Voir un e-mail avant de l'enregistrer, ou se l'envoyer : `message`, `language`, `draft` |
 | `GET`, `POST /api/profiles`, `PUT /api/profiles/{id}` | Profils : `name`, `role_id`, et `team_id` (facultatif) |
 | `DELETE /api/profiles/{id}?successor=` | Supprime un profil. Ses membres et ses invitations passent au profil `successor`, obligatoire s'il y en a |
-| `GET`, `POST /api/teams`, `PUT`, `DELETE /api/teams/{id}` | Équipes : `name`. En supprimer une garde ses profils, qui n'ont plus d'équipe |
+| `GET`, `POST /api/teams`, `PUT`, `DELETE /api/teams/{id}` | Équipes : `name`. En supprimer une garde ses profils, qui n'ont plus d'équipe. Si des fiches la désignent (`GET …/{id}/assigned`), `?successor=` est obligatoire : l'équipe qui la remplace, ou vide pour aucune |
 | `GET`, `POST /api/roles`, `PUT /api/roles/{id}` | Rôles : `name`, `permissions`, et `scopes`, les fiches que chaque droit laisse voir : `{ "accounts.read": "team" }`, ou `own`. Un droit absent les laisse toutes voir |
 | `DELETE /api/roles/{id}?successor=` | Supprime un rôle. Les profils qui l'ont passent au rôle `successor`, obligatoire s'il y en a |
 | `GET /api/permissions` | Droits proposés par les modules installés : `name`, `needs`, le droit qui va avec, et `scoped`, s'il peut avoir un `scope` |
@@ -185,7 +185,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - Un membre a un profil, et le profil donne le rôle, et une équipe s'il en a une. Ce qui s'ajoutera pour une personne ira dans le profil, jamais dans le membre.
 - Chaque entreprise a deux profils d'office (`builtin`) : `admin` donne le rôle « Administrateur », `default` le rôle « Membre ». Ils ne se modifient ni ne se suppriment : seuls leurs presets se choisissent.
 - Chaque entreprise a deux rôles d'office. « Administrateur » permet tout. « Membre » (`is_default`) permet de lire, créer, modifier et archiver les fiches de tous les modules, sans toucher aux réglages. Aucun des deux ne se modifie ni ne se supprime.
-- Un rôle dit quelles fiches sont vues, par type : toutes, celles de l'équipe (`team`), ou les siennes (`own`). C'est le responsable de la fiche qui compte : `team` montre celles des personnes de la même équipe, et les siennes à qui n'a pas d'équipe. Une fiche sans responsable n'est vue que par ceux qui les voient toutes.
+- Un rôle dit quelles fiches sont vues, par type : toutes, celles de l'équipe (`team`), ou les siennes (`own`). C'est le responsable de la fiche qui compte : `team` montre celles des personnes de la même équipe, et les siennes à qui n'a pas d'équipe. Une fiche sans responsable n'est vue que par ceux qui les voient toutes. Un champ ajouté peut en plus ouvrir une fiche à ceux qu'il désigne : voir « Champs qui désignent des personnes ».
 - Une fiche qui n'est pas vue n'existe pas pour la personne : listes, totaux, adresse directe (404), historique, compte d'un contact. Elle ne peut pas non plus donner une fiche à quelqu'un dont elle ne voit pas les fiches (`owner_out_of_sight`). Les administrateurs et les jetons d'API voient tout. Les fiches copiées dans un environnement n'ont pas de responsable : un rôle limité n'y voit donc que celles qu'on lui donne.
 - Un droit peut en demander un autre (`Permission::needing`) : modifier ou archiver demande de voir. Le serveur ajoute le droit manquant.
 - « Créer des modules » (`schemas.create_modules`) demande celui sur les propriétés. Aucun rôle ne l'a au départ, sauf l'administrateur. Il permet aussi d'ouvrir et de fermer un lot dans une copie où la personne a accès. Appliquer en production, créer ou supprimer une copie, abandonner des changements, revenir à une sauvegarde et régler git restent à l'administrateur.
@@ -736,6 +736,19 @@ Un champ comme un IBAN peut ne montrer que ses derniers caractères : « ••�
 - **Ne plus masquer** demande une confirmation (`unmasking`, puis `confirmed`).
 - **Seulement** un champ texte à une valeur, ajouté à un objet, une table liée ou une spécialisation : ni les champs du CRM, ni ceux d'un groupe, d'un évènement ou des données de référence. La valeur n'est pas chiffrée dans la base.
 
+### Champs qui désignent des personnes
+
+Un champ « Lien » peut mener à un membre de l'entreprise (`"target": "user"`) ou à une équipe (`"target": "team"`), avec une ou plusieurs réponses. Il a deux réglages : `among_team`, la seule équipe dont les personnes sont proposées, et `opens_record` : « Ces personnes voient la fiche ».
+
+- **Voir** : avec `opens_record`, une personne désignée, ou dont l'équipe l'est, voit la fiche même si son rôle la limite. Modifier dépend toujours de son rôle. Retirée du champ, elle ne la voit plus. Ses collègues ne la voient pas pour autant.
+- **Une seule condition pour tout le monde** : `crm_kernel::seen(table, responsable, alias, paramètre)`. Un module qui lit des fiches l'utilise à la place d'une comparaison avec `tx.owners_seen`. Elle appelle `<table>_open()`, que les schémas écrivent à nouveau quand un tel champ change.
+- **Passer à « Oui »** quand des fiches désignent déjà quelqu'un demande une confirmation, avec leur nombre (`opens_records`, puis `confirmed`).
+- **Choisir** : seules les personnes actives sont proposées, soi-même en premier. Une personne qui quitte l'équipe du champ reste sur les fiches où elle est.
+- **Dans une liste** : `?extended.<champ>=me`, ou l'identifiant d'une personne ou d'une équipe. Dans un guard : « est moi », « est mon équipe ».
+- **L'API et les imports** reconnaissent aussi une personne par son e-mail.
+- **Départ** : on choisit qui la remplace dans chaque champ, ou personne. Rendre l'accès ne rend pas les fiches. Supprimer une équipe désignée demande laquelle la remplace.
+- **Dans une copie**, ces champs sont vides, comme le responsable. Une donnée livrée avec un module n'en a pas.
+
 ### Changements à valider
 
 Un champ comme un IBAN peut ne changer qu'une fois accepté par une autre personne. Cela se règle dans la grille du champ, groupe « Changements » : `needs_approval` et `approvers`, les rôles qui peuvent valider. Un administrateur le peut toujours, sauf pour son propre changement.
@@ -774,8 +787,8 @@ Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact
 
 - **Un preset remplit un formulaire, il n'impose rien.** Les modules ne connaissent pas les presets : ils vérifient ce qu'ils reçoivent comme d'habitude, et l'API n'en applique aucun.
 - **Chaque champ dit comment il se remplit** : `{ "country": { "mode": "constant", "value": "FR" } }`. Deux modes : `constant`, et `copy`, qui reprend une source : `{ "mode": "copy", "source": "company.country" }`. La source est lue à l'ouverture du formulaire : si le pays de référence change, le preset suit. Une source convient à un champ de même type (et de même liste). `available` donne toujours des valeurs déjà calculées : les formulaires ne connaissent pas les modes.
-- **Les sources** (`crates/modules/presets/src/source.rs`) : l'entreprise (`company.country`, `company.name`), la personne connectée (`user.name`, `user.email`, `user.team` : l'équipe de son profil), la fiche parente (`parent.fields.name`, `parent.extended.brand`) et celle au-dessus (`parent.parent.fields.name`, le groupe du compte). La fiche parente est l'`object` de la `Table`, celle au-dessus une `Relation` du module vers une seule fiche (`Way::Column`) : un nouvel objet n'a rien à ajouter, sauf donner `parent` à `WithPresets` dans son formulaire. Une fiche que la personne ne voit pas ne donne rien, ni une fiche parente créée en même temps.
-- **Ce qui se remplit** vient de ce que chaque module déclare de ses tables (`crates/modules/presets/src/fillable.rs`). Ni une personne, ni une autre fiche, ni un champ de type objet.
+- **Les sources** (`crates/modules/presets/src/source.rs`) : l'entreprise (`company.country`, `company.name`), la personne connectée (`user.name`, `user.email`, `user.team` : l'équipe de son profil ; `user.id` et `user.team_id` pour les champs qui désignent une personne ou une équipe), la fiche parente (`parent.fields.name`, `parent.extended.brand`) et celle au-dessus (`parent.parent.fields.name`, le groupe du compte). La fiche parente est l'`object` de la `Table`, celle au-dessus une `Relation` du module vers une seule fiche (`Way::Column`) : un nouvel objet n'a rien à ajouter, sauf donner `parent` à `WithPresets` dans son formulaire. Une fiche que la personne ne voit pas ne donne rien, ni une fiche parente créée en même temps.
+- **Ce qui se remplit** vient de ce que chaque module déclare de ses tables (`crates/modules/presets/src/fillable.rs`). Ni une autre fiche, ni un champ de type objet. Une personne ou une équipe seulement par copie (« Moi ») : aucune n'existe dans tous les environnements.
 - **Changer de preset garde ce qui est saisi** : seuls les champs restés à leur valeur de départ changent (`web/src/modules/presets/start.ts`). Un preset ne s'applique jamais à ce qui existe déjà.
 - **Ce qu'un preset utilise** : un champ ajouté s'archive, mais ne se supprime pas. Une valeur retirée de sa liste n'est plus proposée par le preset, et y revient si on la remet.
 - **Écrans** : dans « Modules » (`objets/presets`) pour les construire, dans « Réglages › Profils » pour les donner.

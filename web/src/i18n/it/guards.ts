@@ -41,6 +41,8 @@ const guards: Texts["guards"] = {
   thisValue: "il valore",
   otherRecord: "l'altra scheda",
   otherInformation: "Informazione dell'altra scheda",
+  /** Of a team, in place of « est moi ». */
+  isMyTeam: "è il mio team",
   comparisons: {
     is: "è",
     is_not: "non è",

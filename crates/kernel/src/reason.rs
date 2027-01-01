@@ -67,6 +67,8 @@ pub enum Reason {
     RoleNameTaken,
     ProfileNameTaken,
     TeamNameTaken,
+    /// Records name this team: what takes its place there has to be told.
+    TeamNamed,
     AccessProfileNameTaken,
     /// An access profile that would allow nothing.
     NothingAllowed,

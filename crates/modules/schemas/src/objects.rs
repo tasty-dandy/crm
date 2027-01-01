@@ -617,6 +617,14 @@ const SCHEMA: ObjectType = ObjectType {
                 names: crate::approvals::APPROVERS,
             },
             Column {
+                key: "among_team",
+                names: crate::named::AMONG,
+            },
+            Column {
+                key: "opens_record",
+                names: crate::named::OPENS,
+            },
+            Column {
                 key: "multiple",
                 names: Names::new(
                     "Plusieurs valeurs",

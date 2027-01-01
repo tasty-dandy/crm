@@ -99,7 +99,9 @@ export const canCompare = (is: GuardComparison) =>
 
 /** « Est parmi » says something else of a list with several values. */
 export const comparisonText = (information: GuardInformation | undefined, is: GuardComparison) =>
-  is === "one_of" && information?.comparisons.includes("not_contains")
+  is === "me" && information?.kind === "team"
+    ? t.guards.isMyTeam
+    : is === "one_of" && information?.comparisons.includes("not_contains")
     ? t.guards.containsOneOf
     : t.guards.comparisons[is];
 

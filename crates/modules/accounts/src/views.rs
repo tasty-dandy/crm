@@ -6,7 +6,7 @@ use crm_kernel::views::{
     Asked, Column, Kind, Line, Lines, Listing, Page, Part, Sheet, Sort, Table,
 };
 use crm_kernel::{Error, IN_CHARGE, Result, TenantTx, views};
-use crm_schemas::{columns, named_values};
+use crm_schemas::{columns, named_values, people_filters};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -47,6 +47,12 @@ pub async fn listing(tx: &mut TenantTx) -> Result<Listing> {
     let mut city = address_columns(&record).into_iter();
     let city = city.find(|column| column.key == CITY);
     let city = city.ok_or_else(|| Error::Internal("an address without a city".to_owned()))?;
+    let mut filters = vec![
+        column("status")?,
+        column(IN_CHARGE.key)?,
+        column("industry")?,
+    ];
+    filters.extend(people_filters(tx, &crate::TABLE).await?);
     Ok(Listing {
         columns: vec![
             Column::new("name", ACCOUNT, Kind::Text).about(TABLE, &["name"]),
@@ -54,11 +60,7 @@ pub async fn listing(tx: &mut TenantTx) -> Result<Listing> {
             column(IN_CHARGE.key)?,
             Column::new("updated_at", LAST_CHANGE, Kind::Moment),
         ],
-        filters: vec![
-            column("status")?,
-            column(IN_CHARGE.key)?,
-            column("industry")?,
-        ],
+        filters,
         sorts: vec![Sort::new("name", BY_NAME)],
         head: vec![
             column("industry")?,
@@ -82,6 +84,7 @@ pub async fn lines(tx: &mut TenantTx, asked: &Asked) -> Result<Lines> {
         industry: asked.text("industry"),
         off_rule: asked.off_rule,
         guard: asked.guard.clone(),
+        people: crm_schemas::people_asked(&asked.filters),
         archived: asked.archived,
         limit: asked.page.limit,
         offset: asked.page.offset,

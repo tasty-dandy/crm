@@ -1,12 +1,11 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { type ComponentType, createContext, createElement, useContext, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
-import type { LinkedRecord } from "../../api/types/LinkedRecord.ts";
-import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { type Choice, Chooser } from "../records/Picker.tsx";
 import { useTarget } from "./FieldText.tsx";
-import { LINKS } from "./queries.ts";
+import { SHOWN, useFound } from "./found.ts";
+import { peopleHelp } from "./People.tsx";
+import { leadsToPeople } from "./people.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { linkedRecord, namesOf } from "./values.ts";
 
@@ -25,31 +24,21 @@ export function LinkInput(props: LinkInputProps) {
   return createElement(useContext(LinkSource), props);
 }
 
-/** At most what the server sends. */
-const SHOWN = 10;
-
 function AnyRecord(props: LinkInputProps) {
-  const { tenant, api } = useTenant();
   const target = props.field.target!;
+  const people = leadsToPeople(props.field);
   const { label } = useTarget(target);
   const [search, setSearch] = useState("");
-  // Its guard for the search, if it has one, is up to the server.
-  const { id: field, search_guard: guard } = props.field;
-  const found = useQuery({
-    queryKey: [tenant.id, LINKS, target, search, guard && field],
-    queryFn: () =>
-      api<LinkedRecord[]>("GET", `/schemas/links/${target}?${new URLSearchParams({ search, ...(guard && { field }) })}`),
-    placeholderData: keepPreviousData,
-    enabled: props.value === "",
-  });
+  const found = useFound(props.field, search, props.value === "");
   const names = namesOf(props.field, props.schemas);
   return (
     <Chooser
       {...chosenIn(props)}
       search={search}
       onSearch={setSearch}
-      searchLabel={t.links.search(label)}
-      noMatch={t.links.noMatch}
+      searchLabel={people ? t.schemas.people.search : t.links.search(label)}
+      noMatch={people ? t.schemas.people.noMatch : t.links.noMatch}
+      {...(people && { help: peopleHelp(props.field, props.schemas) })}
       found={found}
       choices={found.data}
       more={found.data?.length === SHOWN}

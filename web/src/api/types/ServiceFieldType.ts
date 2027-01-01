@@ -3,4 +3,4 @@
 /**
  * What a field takes.
  */
-export type ServiceFieldType = "text" | "number" | "boolean" | "date" | "choice" | "country" | "list" | "record" | "member" | "group" | "any";
+export type ServiceFieldType = "text" | "number" | "boolean" | "date" | "choice" | "country" | "list" | "record" | "member" | "team" | "group" | "any";

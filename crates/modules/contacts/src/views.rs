@@ -60,6 +60,7 @@ pub async fn listing(tx: &mut TenantTx) -> Result<Listing> {
         all.push(column.about(table.name, &["value"]));
     }
     all.push(in_charge);
+    filters.extend(crm_schemas::people_filters(tx, &TABLE).await?);
     Ok(Listing {
         columns: all,
         filters,
@@ -113,6 +114,7 @@ async fn find(
         assigned_user_id: asked.id(IN_CHARGE.key)?,
         off_rule: asked.off_rule,
         guard: asked.guard.clone(),
+        people: crm_schemas::people_asked(&asked.filters),
         archived: asked.archived,
         limit: asked.page.limit,
         offset: asked.page.offset,

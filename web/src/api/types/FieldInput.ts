@@ -17,7 +17,11 @@ personal?: boolean | null,
 /**
  * See [`Field`].
  */
-masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<string> | null, needs_approval?: boolean | null, approvers?: Array<string> | null, multiple: boolean, required: boolean, 
+masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<string> | null, needs_approval?: boolean | null, approvers?: Array<string> | null, 
+/**
+ * See [`Field`].
+ */
+among_team?: string | null, opens_record?: boolean | null, multiple: boolean, required: boolean, 
 /**
  * Key of an existing list, for a list.
  */

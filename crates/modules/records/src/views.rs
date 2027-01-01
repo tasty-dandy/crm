@@ -102,9 +102,11 @@ pub async fn listing(tx: &mut TenantTx, own: &'static Own) -> Result<Listing> {
     all.extend(columns(tx, definition.as_ref(), &OWN).await?);
     all.push(in_charge.clone());
     all.extend(moments());
+    let mut filters = vec![in_charge];
+    filters.extend(crm_schemas::people_filters(tx, &own.table).await?);
     Ok(Listing {
         columns: all,
-        filters: vec![in_charge],
+        filters,
         sorts: SORTS.map(|(key, _, names)| Told::new(key, names)).into(),
         head: moments().into(),
     })
@@ -121,6 +123,7 @@ pub async fn lines(tx: &mut TenantTx, own: &'static Own, asked: &Asked) -> Resul
         assigned_user_id: asked.id(IN_CHARGE.key)?,
         off_rule: asked.off_rule,
         guard: asked.guard.clone(),
+        people: crm_schemas::people_asked(&asked.filters),
         archived: asked.archived,
         sort,
         descending,

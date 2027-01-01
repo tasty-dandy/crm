@@ -18,5 +18,8 @@ const teams: Texts["teams"] = {
       ? "The profile that has this team will have none. Rights do not change."
       : `The ${number(count)} profiles that have this team will have none. Rights do not change.`,
   unused: "No profile has this team.",
+  chosenOn: (records) => `This team is chosen on ${records}.`,
+  replacement: "Team that replaces it",
+  noReplacement: "None",
 };
 export default teams;

@@ -469,6 +469,7 @@ impl FieldType {
             Kind::Country => Self::Country,
             Kind::Record => Self::Record,
             Kind::Member => Self::Person,
+            Kind::Team => Self::Choice,
             Kind::Group => Self::Group,
             Kind::Any => Self::Any,
         }
@@ -482,7 +483,7 @@ impl FieldType {
             Kind::Boolean => Self::Boolean,
             Kind::Date => Self::Date,
             Kind::Moment => Self::DateTime,
-            Kind::Choice(_) | Kind::List(_) | Kind::Named => Self::Choice,
+            Kind::Choice(_) | Kind::List(_) | Kind::Named | Kind::Team => Self::Choice,
             Kind::Country => Self::Country,
             Kind::Person => Self::Person,
             Kind::Record(_) => Self::Record,

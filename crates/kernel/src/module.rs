@@ -428,6 +428,15 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// The fields of the records that name members or teams, for when one of them goes away.
+    fn naming<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<crate::Naming>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// The condition that it keeps under this key. `None` from the modules that
     /// keep none, and an error if this one does not go with what is asked.
     fn condition<'a>(

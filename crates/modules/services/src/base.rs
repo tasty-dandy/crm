@@ -410,9 +410,12 @@ fn one(field: &Field, norms: &[Norm], value: &Value) -> Result<Option<Value>> {
             Some(text) if field.choices.iter().any(|choice| choice.key == text) => Ok(text.into()),
             _ => Err(Values::UnknownValue),
         },
-        Kind::Record | Kind::Member => match text.map(Uuid::parse_str) {
+        // Programs can name someone by their e-mail, where the field takes it.
+        Kind::Member if text.is_some_and(|text| text.contains('@')) => Ok(value.clone()),
+        Kind::Record | Kind::Member | Kind::Team => match text.map(Uuid::parse_str) {
             Some(Ok(id)) => Ok(id.to_string().into()),
             _ if field.kind == Kind::Member => return Err(Error::invalid(Common::UnknownMember)),
+            _ if field.kind == Kind::Team => return Err(Error::invalid(Common::UnknownTeam)),
             _ => Err(Values::UnknownRecord),
         },
         Kind::Group if value.is_object() => Ok(value.clone()),

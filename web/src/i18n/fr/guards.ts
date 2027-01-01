@@ -40,6 +40,8 @@ export default {
   thisValue: "la valeur",
   otherRecord: "l'autre fiche",
   otherInformation: "Information de l'autre fiche",
+  /** Of a team, in place of « est moi ». */
+  isMyTeam: "est mon équipe",
   comparisons: {
     is: "est",
     is_not: "n'est pas",

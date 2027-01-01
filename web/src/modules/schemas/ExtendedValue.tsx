@@ -2,6 +2,8 @@ import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { FieldText } from "./FieldText.tsx";
+import { PeopleValue } from "./People.tsx";
+import { leadsToPeople } from "./people.ts";
 import { Pending } from "./Pending.tsx";
 import { isWide } from "./types.ts";
 import { isObject, nestedFields, type Values, valueText, withdrawnIn } from "./values.ts";
@@ -51,6 +53,9 @@ function Value({
   schemas: ExtendedSchema[];
 }) {
   if (value === undefined || value === null) return <span className="plain muted">{t.common.notFilled}</span>;
+  if (field.type === "link" && leadsToPeople(field) && !field.masked) {
+    return <PeopleValue {...{ field, value, schemas }} />;
+  }
   if (field.type !== "object") {
     return (
       <span className="pre">

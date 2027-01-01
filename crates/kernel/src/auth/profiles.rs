@@ -224,24 +224,26 @@ pub async fn own_profile(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Uuid
 /// Who is calling, for what is filled with it.
 #[derive(Debug)]
 pub struct Person {
+    pub id: Uuid,
     pub name: String,
     pub email: String,
     /// Name of the team of their profile.
     pub team: Option<String>,
+    pub team_id: Option<Uuid>,
 }
 
 /// `None` for an access token.
 pub async fn person(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Person>> {
-    let user: Option<(String, String)> =
-        sqlx::query_as("SELECT name, email FROM system.users WHERE id = $1")
+    let user: Option<(Uuid, String, String)> =
+        sqlx::query_as("SELECT id, name, email FROM system.users WHERE id = $1")
             .bind(ctx.user_id())
             .fetch_optional(&tx.system)
             .await?;
-    let Some((name, email)) = user else {
+    let Some((id, name, email)) = user else {
         return Ok(None);
     };
-    let team = sqlx::query_scalar(
-        "SELECT t.name FROM kernel.members m
+    let team: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT t.id, t.name FROM kernel.members m
          JOIN kernel.profiles p ON p.id = m.profile_id
          JOIN kernel.teams t ON t.id = p.team_id
          WHERE m.user_id = $1",
@@ -249,7 +251,14 @@ pub async fn person(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Person>> 
     .bind(ctx.user_id())
     .fetch_optional(tx.conn())
     .await?;
-    Ok(Some(Person { name, email, team }))
+    let (team_id, team) = team.unzip();
+    Ok(Some(Person {
+        id,
+        name,
+        email,
+        team,
+        team_id,
+    }))
 }
 
 /// Name of who did something, as the events tell it. `None` if no person did.

@@ -502,7 +502,8 @@ impl Module for Accounts {
         ];
         let inner = [TABLE, ADDRESSES]
             .into_iter()
-            .flat_map(|table| table.inner_tables(settings));
+            .flat_map(|table| table.inner_tables(settings))
+            .filter(|inner| !inner.people);
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
         tables
     }

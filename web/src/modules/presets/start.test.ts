@@ -15,7 +15,7 @@ const property = (key: string, multiple = false): Field => ({
   list: null,
   nested_schema_id: null, target: null,
   format: null,
-  masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], personal: false,
+  masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], among_team: null, opens_record: false, personal: false,
   norm: null,
   minimum: null,
   maximum: null, guard: null, search_guard: null,

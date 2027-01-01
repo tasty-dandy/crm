@@ -2,7 +2,8 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::EventType;
 use crm_kernel::records::{self, Values};
 use crm_kernel::{
-    Context, Error, Reason, Result, TenantTx, acts, check_in_charge, events, history,
+    Charged, Context, Error, IN_CHARGE, Reason, Result, TenantTx, acts, check_in_charge, events,
+    history, seen,
 };
 use crm_schemas::{Own, Specializations};
 use serde_json::{Map, Value, json};
@@ -59,9 +60,9 @@ fn owners(tx: &TenantTx, own: &'static Own) -> Option<Vec<Uuid>> {
 pub async fn get(tx: &mut TenantTx, own: &'static Own, id: Uuid) -> Result<Record> {
     let owners = owners(tx, own);
     let found = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM {}
-         WHERE id = $1 AND ($2::uuid[] IS NULL OR assigned_user_id = ANY ($2))",
-        own.table.name
+        "SELECT {COLUMNS} FROM {} WHERE id = $1 AND {}",
+        own.table.name,
+        seen(own.table.name, IN_CHARGE.key, "", 2)
     )))
     .bind(id)
     .bind(owners)
@@ -77,6 +78,8 @@ pub struct Filter {
     pub off_rule: Option<Uuid>,
     /// Key of a guard that they meet, for the person who asks.
     pub guard: Option<String>,
+    /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
+    pub people: Vec<(String, String)>,
     pub archived: bool,
     pub sort: Sort,
     pub descending: bool,
@@ -120,6 +123,7 @@ pub async fn list(
         None => None,
     };
     let owners = owners(tx, own);
+    let people = crm_schemas::naming_all(tx, &own.table, "r", &filter.people).await?;
     let guard = match &filter.guard {
         Some(key) => {
             let filter = crm_guards::filter(tx, ctx, key, own.object.object.name, None, "r", 6);
@@ -134,9 +138,11 @@ pub async fn list(
            AND (r.archived_at IS NOT NULL) = $2
            AND ($3::uuid IS NULL OR r.assigned_user_id = $3)
            AND ($4::uuid[] IS NULL OR r.id = ANY ($4))
-           AND ($5::uuid[] IS NULL OR r.assigned_user_id = ANY ($5))
+           AND {} AND {people}
            AND {}",
-        own.table.name, guard.sql
+        own.table.name,
+        seen(own.table.name, IN_CHARGE.key, "r", 5),
+        guard.sql
     );
     let total = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) {matches}")))
         .bind(&filter.search)
@@ -252,7 +258,11 @@ pub async fn update(
         tx,
         own.table.read,
         input.assigned_user_id,
-        before.assigned_user_id,
+        Some(Charged {
+            table: own.table.name,
+            id,
+            in_charge: before.assigned_user_id,
+        }),
     )
     .await?;
     let definition = own.table.definition(tx).await?;
@@ -425,10 +435,10 @@ pub async fn set_archived(
     let changed = sqlx::query_as(AssertSqlSafe(format!(
         "UPDATE {}
          SET archived_at = CASE WHEN $2 THEN now() END, version = version + 1, updated_at = now()
-         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2
-             AND ($3::uuid[] IS NULL OR assigned_user_id = ANY ($3))
+         WHERE id = $1 AND (archived_at IS NOT NULL) <> $2 AND {}
          RETURNING {COLUMNS}",
-        own.table.name
+        own.table.name,
+        seen(own.table.name, IN_CHARGE.key, "", 3)
     )))
     .bind(id)
     .bind(archived)

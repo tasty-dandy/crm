@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import type { Assigned } from "../api/types/Assigned.ts";
 import type { InvitationRenewal } from "../api/types/InvitationRenewal.ts";
 import type { InvitationInput } from "../api/types/InvitationInput.ts";
@@ -13,6 +13,8 @@ import type { Role } from "../api/types/Role.ts";
 import type { Team } from "../api/types/Team.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
+import { named } from "../i18n/names.ts";
+import { useCounted } from "./counted.ts";
 import { problemOf } from "../i18n/messages.ts";
 import { languageName } from "../i18n/words.ts";
 import {
@@ -27,12 +29,10 @@ import {
   TextInput,
   usePageTitle,
 } from "../ui/controls.tsx";
-import { list } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar } from "../ui/tiles.tsx";
 import { languagesOf } from "./languages.ts";
 import { InvitationLink, PendingInvitation } from "./invitations.tsx";
-import { Modules } from "./module.ts";
 import {
   useInvitations,
   useMembers,
@@ -446,6 +446,9 @@ function Change({
   );
 }
 
+/** In place of a field, for the person in charge. */
+const OWNER = "";
+
 function Removal({
   member,
   others,
@@ -458,40 +461,79 @@ function Removal({
   const texts = t.members;
   const { api, tenant, user } = useTenant();
   const refresh = useRefresh();
-  const modules = useContext(Modules);
-  const [successor, setSuccessor] = useState(user.id);
+  const counted = useCounted();
+  /** By the id of the field. Whoever does it, until someone else is chosen. */
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const successorOf = (field: string) => chosen[field] ?? user.id;
   const assigned = useQuery({
     queryKey: [tenant.id, "assigned", member.id],
     queryFn: () => api<Assigned[]>("GET", `/users/${member.id}/assigned`),
     // Counted again each time: others work meanwhile.
     gcTime: 0,
   });
+  const places = new Map<string, Assigned[]>();
+  for (const one of assigned.data ?? []) {
+    const key = one.field?.id ?? OWNER;
+    places.set(key, [...(places.get(key) ?? []), one]);
+  }
   const remove = useAction({
     mutationFn: () => {
-      const query = successor && `?successor=${successor}`;
+      const fields = [...places.keys()].filter((field) => field !== OWNER && successorOf(field));
+      const given = new URLSearchParams({
+        ...(successorOf(OWNER) && { successor: successorOf(OWNER) }),
+        ...(fields.length > 0 && {
+          fields: fields.map((field) => `${field}:${successorOf(field)}`).join(","),
+        }),
+      });
+      const query = given.size > 0 ? `?${given}` : "";
       return api<void>("DELETE", `/users/${member.id}${query}`);
     },
     onSettled: refresh,
     onDone: onClose,
   });
-  const records = assigned.data?.flatMap(({ object, count }) => {
-    const counted = modules.find((module) => module.successor?.[object])?.successor?.[object];
-    return counted ? [counted(count)] : [];
-  });
   return (
     <Dialog title={texts.removeTitle(member.name)} onClose={onClose}>
       <p>{texts.removeHelp(member.name, tenant.name)}</p>
-      {records && records.length > 0 && (
-        <Select
-          label={texts.successor(list(records))}
-          help={texts.nobodyHelp}
-          value={successor}
-          onChange={setSuccessor}
-          options={[
-            ...others.map(({ id, name }) => ({ value: id, label: name })),
-            { value: "", label: texts.nobody },
-          ]}
-        />
+      {places.size > 0 && (
+        <div className="inner-table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{texts.handover.role}</th>
+                <th scope="col">{texts.handover.on}</th>
+                <th scope="col">{texts.handover.takesOver}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...places].map(([key, records]) => {
+                const field = records[0]!.field;
+                const role = field
+                  ? texts.handover.field(named(field.labels))
+                  : texts.handover.owner;
+                return (
+                  <tr key={key}>
+                    <th scope="row">{role}</th>
+                    <td>{counted(records)}</td>
+                    <td>
+                      <select
+                        aria-label={texts.handover.takesOver + t.common.colon + role}
+                        value={successorOf(key)}
+                        onChange={({ target }) => setChosen({ ...chosen, [key]: target.value })}
+                      >
+                        {others.map(({ id, name }) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                        <option value="">{field ? texts.handover.nobody : texts.nobody}</option>
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       <ErrorNote error={remove.error ?? assigned.error} />
       <div className="row">

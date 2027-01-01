@@ -7,8 +7,8 @@ use axum::http::HeaderMap;
 use axum::http::header::ACCEPT_LANGUAGE;
 use crm_kernel::culture::{self, Culture, Labels, Language};
 use crm_kernel::views::{Column, Kind, Lines};
-use crm_kernel::{Context, Error, Result, TenantTx, countries};
-use crm_schemas::{Listed as ListValue, listed, record_names};
+use crm_kernel::{Context, Error, Named, Result, TenantTx, countries};
+use crm_schemas::{AskedPeople, Listed as ListValue, listed, record_names};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -93,6 +93,7 @@ pub struct Teller {
     lists: HashMap<String, Vec<ListValue>>,
     countries: BTreeMap<String, Option<String>>,
     people: HashMap<Uuid, Option<String>>,
+    teams: HashMap<Uuid, String>,
     /// By type, then by id.
     records: HashMap<String, HashMap<Uuid, Option<String>>>,
 }
@@ -112,6 +113,7 @@ impl Teller {
             lists: HashMap::new(),
             countries: BTreeMap::new(),
             people: HashMap::new(),
+            teams: HashMap::new(),
             records: HashMap::new(),
         }
     }
@@ -226,6 +228,14 @@ impl Teller {
                 self.countries.insert(code, name);
             }
         }
+        let teams = needed.teams.into_iter();
+        let teams: Vec<Uuid> = teams.filter(|id| !self.teams.contains_key(id)).collect();
+        if !teams.is_empty() {
+            let asked = AskedPeople::Ids(&teams);
+            let found = crm_schemas::people(tx, Named::Team, asked).await?;
+            self.teams
+                .extend(found.into_iter().map(|one| (one.id, one.name)));
+        }
         let people = needed.people.into_iter();
         let people: Vec<Uuid> = people.filter(|id| !self.people.contains_key(id)).collect();
         if !people.is_empty() {
@@ -303,6 +313,11 @@ impl Teller {
                 }),
                 Err(_) => Value::Null,
             },
+            Kind::Team => choice(
+                text.parse()
+                    .ok()
+                    .and_then(|id| self.teams.get(&id).cloned()),
+            ),
             Kind::Record(object) => match text.parse() {
                 Ok(key) => json!(LinkedRecord {
                     key,
@@ -344,6 +359,7 @@ struct Needed {
     lists: BTreeSet<String>,
     countries: BTreeSet<String>,
     people: BTreeSet<Uuid>,
+    teams: BTreeSet<Uuid>,
     records: BTreeMap<String, BTreeSet<Uuid>>,
 }
 
@@ -371,6 +387,7 @@ impl Needed {
                 self.countries.insert(text.to_owned());
             }
             Kind::Person => self.people.extend(id()),
+            Kind::Team => self.teams.extend(id()),
             Kind::Record(object) => {
                 self.records.entry(object.clone()).or_default().extend(id());
             }

@@ -420,6 +420,7 @@ fn named(columns: Vec<data::Column>, rows: &[data::Row]) -> Vec<views::Column> {
             Read::Country => Kind::Country,
             Read::List | Read::Tree => Kind::List(list),
             Read::Person => Kind::Person,
+            Read::Team => Kind::Team,
             Read::Rows => Kind::Raw,
         };
         let labels = column

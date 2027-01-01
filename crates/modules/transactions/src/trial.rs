@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crm_kernel::events::{BoxFuture, IncomingError, StepWarnings};
-use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, uses};
+use crm_kernel::{Context, Db, Error, IN_CHARGE, Permission, Result, TenantTx, uses};
 use crm_schemas::{CREATE_MODULES, Table};
 use crm_webhooks::{Rehearsal, Rehearsed};
 use serde::{Deserialize, Serialize};
@@ -354,8 +354,9 @@ async fn seen(tx: &mut TenantTx, targets: &[Target], all: &[Touched]) -> Result<
         let owners = tx.owners_seen(table.read);
         let there: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
             "SELECT id FROM {} WHERE id = ANY ($1)
-                 AND NOT ($2 AND ($3::uuid[] IS NULL OR assigned_user_id = ANY ($3)))",
-            table.object
+                 AND NOT ($2 AND {})",
+            table.object,
+            crm_kernel::seen(table.object, IN_CHARGE.key, "", 3)
         )))
         .bind(records)
         .bind(allowed)

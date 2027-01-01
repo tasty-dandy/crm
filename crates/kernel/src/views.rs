@@ -51,6 +51,7 @@ pub enum Kind {
     List(String),
     Country,
     Person,
+    Team,
     /// The id of a record, with the name of its type.
     Record(String),
     /// Several values together.

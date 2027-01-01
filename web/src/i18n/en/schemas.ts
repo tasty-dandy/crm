@@ -107,5 +107,20 @@ const schemas: Texts["schemas"] = {
     unmaskHelp: "The values of this field will no longer be masked: everyone who sees the record will see them whole, history included.",
     unmaskAnyway: "Stop masking",
   },
+
+  /** The fields that lead to members or to teams. */
+  people: {
+    member: "Member of the company",
+    team: "Team",
+    add: "Add someone",
+    addTeam: "Add a team",
+    search: "Search for a name",
+    noMatch: "No name matches.",
+    only: (team) => `Only the people of the team “${team}”.`,
+    notSeen: "Being chosen here does not give access to the record.",
+    /** In the filter of a list. */
+    me: "me",
+    myTeam: "my team",
+  },
 };
 export default schemas;

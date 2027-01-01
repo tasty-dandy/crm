@@ -17,4 +17,7 @@ export default {
       ? "Le profil qui a cette équipe n'en aura plus. Les droits ne changent pas."
       : `Les ${number(count)} profils qui ont cette équipe n'en auront plus. Les droits ne changent pas.`,
   unused: "Aucun profil n'a cette équipe.",
+  chosenOn: (records: string) => `Cette équipe est choisie sur ${records}.`,
+  replacement: "Équipe qui la remplace",
+  noReplacement: "Aucune",
 };

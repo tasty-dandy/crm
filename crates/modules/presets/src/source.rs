@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::masks::Masks;
 use crm_kernel::records::{EXTENDED, RecordType, Way};
-use crm_kernel::{Context, Result, TenantTx, auth};
+use crm_kernel::{Context, Named, Result, TenantTx, auth};
 use crm_schemas::{Field, FieldType, Table};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -38,6 +38,7 @@ const PERSON: Names = Names::new(
     "Persona connessa",
 );
 const EMAIL: Names = Names::new("E-mail", "Email", "Correo electrónico", "E-Mail", "E-mail");
+const ME: Names = Names::new("Moi", "Me", "Yo", "Ich", "Io");
 const TEAM: Names = Names::new("Équipe", "Team", "Equipo", "Team", "Team");
 
 /// The custom properties of the tenant, by target.
@@ -53,8 +54,8 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// `None` for a group: no single value to copy. Nor for a link: the record
-    /// that it leads to is not in every environment that the preset goes to.
+    /// `None` for a group: no single value to copy. Nor for a link to a record: it
+    /// is not in every environment that the preset goes to.
     pub fn of_property(field: &Field) -> Option<Self> {
         let kind = match field.field_type {
             FieldType::Text => Kind::Text,
@@ -62,7 +63,11 @@ impl Slot {
             FieldType::Boolean => Kind::Boolean,
             FieldType::Date => Kind::Date,
             FieldType::List => Kind::List,
-            FieldType::Link | FieldType::Object => return None,
+            FieldType::Link => match field.names()? {
+                Named::Member => Kind::Person,
+                Named::Team => Kind::Team,
+            },
+            FieldType::Object => return None,
         };
         Some(Self {
             kind,
@@ -86,7 +91,14 @@ impl Slot {
     /// Whether it can have what the other holds. The choices of the program only
     /// mean something where they are.
     pub fn takes(&self, other: &Self) -> bool {
-        self == other && self.kind != Kind::Choice
+        match self.kind {
+            Kind::Choice => false,
+            // One can be among several.
+            Kind::Person | Kind::Team => {
+                self.kind == other.kind && (self.multiple || !other.multiple)
+            }
+            _ => self == other,
+        }
     }
 }
 
@@ -97,6 +109,9 @@ enum At {
     PersonName,
     PersonEmail,
     PersonTeam,
+    /// Themselves, and their team, for the fields that name people.
+    Person,
+    PersonTeamId,
     /// In the parent, or in the record that this column of the parent leads to.
     Record {
         via: Option<&'static str>,
@@ -165,6 +180,8 @@ pub fn all(
         fixed("user.name", PERSON, NAME, Kind::Text, At::PersonName),
         fixed("user.email", PERSON, EMAIL, Kind::Text, At::PersonEmail),
         fixed("user.team", PERSON, TEAM, Kind::Text, At::PersonTeam),
+        fixed("user.id", PERSON, ME, Kind::Person, At::Person),
+        fixed("user.team_id", PERSON, TEAM, Kind::Team, At::PersonTeamId),
     ];
     // A record that belongs to none has no parent.
     if target.table.name == target.table.object {
@@ -296,8 +313,9 @@ pub async fn row(
     // The names come from the modules.
     let columns: Option<Value> = sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT to_jsonb(r) FROM {} r
-         WHERE id = $1 AND ($2::uuid[] IS NULL OR \"{column}\" = ANY ($2))",
-        record.object.table
+         WHERE id = $1 AND {}",
+        record.object.table,
+        crm_kernel::seen(record.object.table, column, "r", 2)
     )))
     .bind(id)
     .bind(owners)
@@ -355,6 +373,11 @@ impl<'a> Reader<'a> {
             At::PersonName => return Ok(person.map(|person| text(&person.name))),
             At::PersonEmail => return Ok(person.map(|person| text(&person.email))),
             At::PersonTeam => return Ok(person.and_then(|person| person.team.as_ref()).map(text)),
+            At::Person => return Ok(person.map(|person| person.id.to_string().into())),
+            At::PersonTeamId => {
+                let team = person.and_then(|person| person.team_id);
+                return Ok(team.map(|team| team.to_string().into()));
+            }
             At::Record { via, table, custom } => (via, table, custom),
         };
         if !self.rows.contains_key(&None) {
