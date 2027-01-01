@@ -304,12 +304,7 @@ pub async fn act(
     key: &str,
     values: &Values,
 ) -> Result<Option<Done>> {
-    let contact = |id| {
-        Ok(Some(Done {
-            object: "contact".to_owned(),
-            id,
-        }))
-    };
+    let contact = |id| Ok(Some(Done::new("contact", id)));
     if place.object() == "contact" && place.on.is_none() && key == CREATE {
         let account = id_of(values, ACCOUNT_ID);
         return contact(create(tx, values, account).await?);
@@ -343,12 +338,12 @@ pub async fn act(
     let Some(doing) = Doing::of(key, side.rows()) else {
         return Ok(None);
     };
-    let here = Done {
-        object: place.object().to_owned(),
-        id: match side {
+    let here = Done::new(
+        place.object(),
+        match side {
             Side::Contact(id) | Side::Account(id) => id,
         },
-    };
+    );
     let field = side.other().key;
     let other = id_of(values, &field);
     if let (Doing::Add, Side::Account(account), None) = (doing, &side, other) {

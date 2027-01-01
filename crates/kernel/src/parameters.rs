@@ -161,8 +161,13 @@ impl Parameter {
     /// Whether it is asked, with these values for the others.
     pub fn applies(&self, values: &Map<String, Value>) -> bool {
         self.when.iter().all(|when| {
-            let value = values.get(when.key).and_then(Value::as_str);
-            value.is_some_and(|value| when.values.contains(&value))
+            let value = match values.get(when.key) {
+                Some(Value::String(text)) => text,
+                Some(Value::Bool(true)) => "true",
+                Some(Value::Bool(false)) => "false",
+                _ => return false,
+            };
+            when.values.contains(&value)
         })
     }
 

@@ -44,9 +44,11 @@ async fn a_person_works_with_several_accounts(pool: PgPool) {
     assert_eq!(client.status("POST", &links, link(&second)).await, 204);
 
     let detail = client.ok("GET", &path, Value::Null).await;
+    let link_id = |at: usize| detail["accounts"][at]["link_id"].as_str().unwrap();
+    assert_ne!(link_id(0), link_id(1));
     let expected = json!([
-        { "account_id": second, "name": "acier", "job_title": null, "extended": {} },
-        { "account_id": first, "name": "Zinc", "job_title": "Gérante", "extended": {} },
+        { "link_id": link_id(0), "account_id": second, "name": "acier", "job_title": null, "extended": {} },
+        { "link_id": link_id(1), "account_id": first, "name": "Zinc", "job_title": "Gérante", "extended": {} },
     ]);
     assert_eq!(detail["accounts"], expected);
     let page = client

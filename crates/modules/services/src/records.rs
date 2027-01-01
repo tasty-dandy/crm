@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::pin::Pin;
 
+use crm_kernel::culture::Labels;
 use crm_kernel::records::RecordType;
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
 use crm_schemas::block_of;
@@ -21,6 +22,37 @@ pub struct Reading<'a> {
     pub ctx: &'a Context,
     /// Key of the module.
     pub module: &'a str,
+    pub giving: Giving<'a>,
+}
+
+/// Which masked values a script has in full: see [`crm_kernel::masks`].
+#[derive(Clone, Copy)]
+pub enum Giving<'a> {
+    /// None: nothing leaves, or someone looks at what does.
+    Masked,
+    /// Those that it names, for a service that is really called. The history of the record
+    /// says that this one got them, before the script does.
+    Whole {
+        service: &'a Labels,
+        script: &'a str,
+    },
+}
+
+impl<'a> Giving<'a> {
+    /// The name of the service, if this field is for it.
+    fn to(self, key: &str) -> Option<&'a Labels> {
+        match self {
+            Self::Whole { service, script } if names(script, key) => Some(service),
+            _ => None,
+        }
+    }
+}
+
+/// Whether a script has this word. One that takes a whole record, without naming any of its
+/// fields, has the masks.
+fn names(script: &str, key: &str) -> bool {
+    let words = script.split(|one: char| !one.is_ascii_alphanumeric() && one != '_');
+    words.into_iter().any(|word| word == key)
 }
 
 impl Records for Reading<'_> {
@@ -53,7 +85,11 @@ impl Reading<'_> {
         let records = tx.records().await?;
         let record = (records.iter()).find(|record| record.object.name == wanted.object);
         match record {
-            Some(record) => read(&mut tx, self.ctx, record, id).await,
+            Some(record) => {
+                let found = read(&mut tx, self.ctx, record, id, self.giving).await?;
+                tx.commit().await?;
+                Ok(found)
+            }
             None => Ok(None),
         }
     }
@@ -68,16 +104,21 @@ pub fn is_near(module: &str, needs: &[String], object: &str) -> bool {
 
 /// A record as a script has it: its id, its fields and its properties, all at the top. A
 /// property never hides a field of the same name. `None` if there is no such record, if it
-/// is archived, or if this person does not see it.
+/// is archived, or if this person does not see it. Commit before giving it: that is when the
+/// history says who has the masked values.
 pub async fn read(
     tx: &mut TenantTx,
     ctx: &Context,
     record: &RecordType,
     id: Uuid,
+    giving: Giving<'_>,
 ) -> Result<Option<Map<String, Value>>> {
     let Some(row) = crm_presets::row(tx, ctx, record, id).await? else {
         return Ok(None);
     };
+    let whole: Vec<_> = (row.all_whole())
+        .filter_map(|(field, value)| Some((giving.to(&field.key)?, field.clone(), value.clone())))
+        .collect();
     let Value::Object(columns) = row.columns else {
         return Ok(None);
     };
@@ -89,6 +130,10 @@ pub async fn read(
         *key == "id" || record.object.fields.iter().any(|one| one.key == key)
     };
     let mut all = row.extended;
+    for (service, field, value) in whole {
+        crm_schemas::note_shown(tx, record.object.name, id, &field, Some(service)).await?;
+        all.insert(field.key, value);
+    }
     all.extend(columns.into_iter().filter(|(key, _)| told(key)));
     Ok(Some(all))
 }
@@ -134,6 +179,18 @@ pub async fn check(tx: &mut TenantTx, module: &str, objects: &[String]) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_script_has_in_full_what_it_names() {
+        for (script, named) in [
+            ("{ iban: $.iban }", true),
+            (r#"{ "account": record("account", $.account).iban }"#, true),
+            ("$", false),
+            ("{ a: $.iban_name, b: $.my_iban }", false),
+        ] {
+            assert_eq!(names(script, "iban"), named, "{script}");
+        }
+    }
 
     #[test]
     fn a_script_reads_its_module_and_those_it_needs() {

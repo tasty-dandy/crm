@@ -431,6 +431,10 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `„${named(name)}“ benötigt ein fehlendes Modul mit dem Schlüssel „${needed}“. Fügen Sie es auch hinzu oder wählen Sie es in der Testumgebung ab.`,
 
+  not_maskable: "Nur ein hinzugefügtes Textfeld mit einem einzigen Wert kann maskiert werden.",
+  masked_in_reference: "Ein maskiertes Feld kann nicht in Referenzdaten stehen.",
+  unmasking: "Die Werte dieses Feldes werden nicht mehr maskiert: bitte bestätigen.",
+  mask_typed: "Geben Sie den ganzen Wert ohne die Punkte ein.",
   rule_mismatch: "Diese Regel passt nicht zu diesem Feldtyp.",
   limits_reversed: "Das Maximum ist kleiner als das Minimum: Kein Wert würde angenommen.",
   unknown_norm: "Diese Norm gibt es nicht.",

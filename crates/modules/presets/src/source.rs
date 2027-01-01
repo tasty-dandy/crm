@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 
 use crm_kernel::culture::{Labels, Names};
+use crm_kernel::masks::Masks;
 use crm_kernel::records::{EXTENDED, RecordType, Way};
 use crm_kernel::{Context, Result, TenantTx, auth};
 use crm_schemas::{Field, FieldType, Table};
@@ -231,8 +232,10 @@ pub fn all(
 pub struct Row {
     /// All those of its table, even the ones that are told to nobody.
     pub columns: Value,
-    /// By the keys of its properties.
+    /// By the keys of its properties. The masked ones are only told in part.
     pub extended: Map<String, Value>,
+    /// What these have in full. Out of sight: nothing that goes through here tells it.
+    masked: HashMap<String, (Field, Value)>,
 }
 
 impl Row {
@@ -243,6 +246,23 @@ impl Row {
             false => self.columns.get(key),
         };
         value.filter(|value| !value.is_null())
+    }
+
+    /// The same, to be written elsewhere: a mask is not a value.
+    pub fn copied(&self, key: &str) -> Option<&Value> {
+        self.value(key).filter(|_| self.whole(key).is_none())
+    }
+
+    /// The whole value of a masked property, `extended.iban`, with its field. Only for what
+    /// leaves the CRM, once the history says so: see [`crm_schemas::note_shown`].
+    pub fn whole(&self, key: &str) -> Option<&(Field, Value)> {
+        let key = key.strip_prefix(EXTENDED)?.strip_prefix('.')?;
+        self.masked.get(key)
+    }
+
+    /// All of them.
+    pub fn all_whole(&self) -> impl Iterator<Item = &(Field, Value)> {
+        self.masked.values()
     }
 
     /// `city`, or `extended.region` for a property.
@@ -283,13 +303,18 @@ pub async fn row(
     .bind(owners)
     .fetch_optional(tx.conn())
     .await?;
-    Ok(match columns {
-        Some(columns) => Some(Row {
-            columns,
-            extended: crm_schemas::values_of(tx, record, id).await?,
-        }),
-        None => None,
-    })
+    let Some(mut columns) = columns else {
+        return Ok(None);
+    };
+    let (extended, masked) = crm_schemas::values_with_masked(tx, record, id).await?;
+    if let Some(columns) = columns.as_object_mut() {
+        Masks::of(tx).await?.hide(record.object.table, columns);
+    }
+    Ok(Some(Row {
+        columns,
+        extended,
+        masked,
+    }))
 }
 
 /// What the sources have now, for a new row of this parent. One that the person
@@ -345,7 +370,10 @@ impl<'a> Reader<'a> {
             self.rows.insert(via, row);
         }
         let row = self.rows[&via].as_ref();
-        Ok(row.and_then(|row| row.get(&source.field, custom)).cloned())
+        let value = row.and_then(|row| row.get(&source.field, custom));
+        // A mask is not a value.
+        let is_masked = custom && row.is_some_and(|row| row.masked.contains_key(&source.field));
+        Ok(value.filter(|_| !is_masked).cloned())
     }
 
     async fn read(

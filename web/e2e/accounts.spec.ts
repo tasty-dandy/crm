@@ -333,7 +333,7 @@ test("reading only", async ({ page, company }) => {
   const nobody = await company.member(admin, "Zoé Petit", []);
   const other = await page.context().browser()!.newPage();
   await nobody.open(other, "");
-  await expect(other.getByRole("heading", { name: "Modules", exact: true })).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Rapports", exact: true })).toBeVisible();
   await expect(other.getByRole("link", { name: "Comptes" })).toHaveCount(0);
   await other.close();
 });

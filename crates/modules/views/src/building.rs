@@ -204,7 +204,7 @@ pub async fn act(
             Ok(Some(Built::Done { id, parts, note })) => {
                 if let Some(request) = request {
                     let object = VIEW.to_owned();
-                    requests::note(&mut tx, request.id, &deeds::Done { object, id }).await?;
+                    requests::note(&mut tx, request.id, &deeds::Done::new(object, id)).await?;
                 }
                 let done = Done {
                     note: note.map(|note| note.get(teller.words.language).to_owned()),
@@ -242,6 +242,7 @@ async fn done_at(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Done> {
         parts: None,
         note: None,
         archived_duplicates: Vec::new(),
+        shown: None,
     })
 }
 

@@ -384,10 +384,7 @@ pub async fn act(
     let Some(Named { does, id, rank, .. }) = read(key) else {
         return Ok(None);
     };
-    let here = Done {
-        object: place.object().to_owned(),
-        id: place.open().ok_or(Error::NotFound)?,
-    };
+    let here = Done::new(place.object(), place.open().ok_or(Error::NotFound)?);
     match does {
         PRESS => {
             let InstanceView {
@@ -433,7 +430,7 @@ pub async fn act(
                 id: made,
             };
             following::add_record(tx, id, added).await?;
-            return Ok(Some(Done { object, id: made }));
+            return Ok(Some(Done::new(object, made)));
         }
         RETRY => following::retry(tx, id).await?,
         CALL_AGAIN => following::call_again(tx, id).await?,

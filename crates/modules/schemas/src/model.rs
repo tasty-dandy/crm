@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::{Labels, Language};
-use crm_kernel::{Error, Result};
+use crm_kernel::{Error, Reason as Common, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
@@ -82,6 +82,15 @@ pub struct Field {
     /// [`Personal`](crate::Personal). In the record of a person, it is emptied once they
     /// are anonymised.
     pub personal: bool,
+    /// Its value is only told in part: see [`crate::whole`].
+    #[serde(default)]
+    pub masked: bool,
+    /// How many of its characters are told then, the last ones.
+    #[serde(default = "visible_characters")]
+    pub visible_characters: i32,
+    /// The roles that can see the whole value. An administrator always can.
+    #[serde(default)]
+    pub seen_by: Vec<Uuid>,
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
@@ -104,6 +113,13 @@ pub struct Field {
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
+}
+
+const MAX_VISIBLE: i32 = 8;
+
+/// As many as on a bank card.
+pub fn visible_characters() -> i32 {
+    4
 }
 
 impl FieldType {
@@ -134,6 +150,12 @@ impl FieldType {
 }
 
 impl Field {
+    /// How many characters of its value are told, if it is masked.
+    pub fn shown(&self) -> Option<usize> {
+        self.masked
+            .then(|| usize::try_from(self.visible_characters).unwrap_or(0))
+    }
+
     /// Whether the values of this field, as it was, are still those of the
     /// other, as it is now. If not, none of them stays.
     pub fn keeps_values(&self, now: &Self) -> bool {
@@ -165,6 +187,13 @@ pub struct FieldInput {
     /// See [`Field`]. By default, it is for a contact and for an event, and only there.
     #[ts(optional = nullable)]
     pub personal: Option<bool>,
+    /// See [`Field`].
+    #[ts(optional = nullable)]
+    pub masked: Option<bool>,
+    #[ts(optional = nullable)]
+    pub visible_characters: Option<i32>,
+    #[ts(optional = nullable)]
+    pub seen_by: Option<Vec<Uuid>>,
     #[serde(default)]
     pub multiple: bool,
     #[serde(default)]
@@ -248,6 +277,8 @@ impl FieldInput {
         check_format(self.field_type, self.format)?;
         check_norm(self.field_type, self.format, &self.norm)?;
         check_link_guards(self.field_type, &self.guard, &self.search_guard)?;
+        let masked = self.masked.unwrap_or_default();
+        check_masked(masked, self.field_type, self.format, self.multiple)?;
         rules::clean_limits(self.field_type, &mut self.minimum, &mut self.maximum)?;
         rules::check_order(&self.minimum, &self.maximum)?;
         Ok(self)
@@ -302,6 +333,28 @@ pub fn check_link_guards(
     Ok(())
 }
 
+/// Only a single text that is not that of a diagram is masked.
+pub fn check_masked(
+    masked: bool,
+    field_type: FieldType,
+    format: Option<FieldFormat>,
+    multiple: bool,
+) -> Result<()> {
+    let text = field_type == FieldType::Text && format != Some(FieldFormat::Mermaid);
+    if masked && (!text || multiple) {
+        return Err(Error::invalid(Reason::NotMaskable).on("masked"));
+    }
+    Ok(())
+}
+
+pub fn check_visible(characters: i32) -> Result<()> {
+    if !(0..=MAX_VISIBLE).contains(&characters) {
+        let (min, max) = (0, i64::from(MAX_VISIBLE));
+        return Err(Error::invalid(Common::OutOfRange { min, max }).on("visible_characters"));
+    }
+    Ok(())
+}
+
 /// A link only leads to one record.
 pub fn check_multiple(field_type: FieldType, multiple: bool) -> Result<()> {
     if multiple && field_type == FieldType::Link {
@@ -327,6 +380,13 @@ pub struct FieldUpdate {
     /// As it is by default.
     #[ts(optional = nullable)]
     pub personal: Option<bool>,
+    /// As they are by default, as the two below.
+    #[ts(optional = nullable)]
+    pub masked: Option<bool>,
+    #[ts(optional = nullable)]
+    pub visible_characters: Option<i32>,
+    #[ts(optional = nullable)]
+    pub seen_by: Option<Vec<Uuid>>,
     /// With a type: as for a new field.
     #[ts(optional = nullable)]
     pub list: Option<String>,

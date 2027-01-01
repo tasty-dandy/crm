@@ -59,6 +59,7 @@ async fn run(
         db: &db,
         ctx: &ctx,
         module: "support",
+        giving: crm_services::Giving::Masked,
     };
     let data = data.to_string();
     let tenant = tenant(&db, &ctx).await?;

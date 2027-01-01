@@ -84,6 +84,10 @@ impl Made {
 /// By key of the action: the last record that each one added.
 pub type AllMade = BTreeMap<String, Uuid>;
 
+/// What an action is given its values with: the records made so far, and the name of the
+/// service outside the CRM that will have them, if it is one.
+type Giving<'a> = (&'a AllMade, Option<&'a Labels>);
+
 /// A record that goes to another step, or starts.
 pub struct Going<'a> {
     pub catalogue: &'a Catalogue,
@@ -237,13 +241,16 @@ impl Going<'_> {
         let service = crm_services::find(tx, &action.service).await?;
         let service = doing.service.insert(service);
         doing.fields = service.fields(tx, &action.context).await?;
+        // What leaves the CRM has masked values in full, and the history says who got them.
+        let out = action.leaves_to().map(|_| service.labels.clone());
         let mut values = Inputs::new();
         for field in &doing.fields {
             let Some(fill) = action.values.get(&field.key) else {
                 continue;
             };
             let spot = (doing.step, doing.moment);
-            if let Some(value) = self.value(tx, spot, fill, made).await? {
+            let value = self.value(tx, spot, fill, (made, out.as_ref())).await?;
+            if let Some(value) = value {
                 let several = field.multiple && !value.is_array();
                 let value = if several {
                     Value::Array(vec![value])
@@ -294,7 +301,7 @@ impl Going<'_> {
         tx: &mut TenantTx,
         (step, moment): (&Step, Moment),
         fill: &Fill,
-        made: &AllMade,
+        made: Giving<'_>,
     ) -> Result<Option<Value>> {
         Ok(match fill {
             Fill::Constant { value } => Some(value.clone()),
@@ -315,7 +322,7 @@ impl Going<'_> {
                 day.map(|day| day.to_string().into())
             }
             Fill::Link { source } => {
-                let there = match self.there(tx, source, made).await? {
+                let there = match self.there(tx, source, made.0).await? {
                     // Nothing can lead to an archived record, and whoever set this could
                     // not know that the one of the click would be.
                     Some((object, id)) if self.is_gone(tx, source, &object, id).await? => None,
@@ -339,24 +346,32 @@ impl Going<'_> {
     }
 
     /// What a source has now.
-    async fn copy(&self, tx: &mut TenantTx, source: &str, made: &AllMade) -> Result<Option<Value>> {
+    async fn copy(
+        &self,
+        tx: &mut TenantTx,
+        source: &str,
+        made: Giving<'_>,
+    ) -> Result<Option<Value>> {
         match copied(source) {
-            Some((place, key)) => Ok(self
-                .told(tx, place, key, made)
-                .await?
-                .map(|(value, _)| value)),
+            Some((place, key)) => {
+                let told = self.told(tx, place, key, made).await?;
+                // A mask is not a value.
+                let told = told.filter(|(_, _, is_mask)| !is_mask);
+                Ok(told.map(|(value, ..)| value))
+            }
             None => Ok(None),
         }
     }
 
-    /// What a place says in one of its fields, with the place.
+    /// What a place says in one of its fields, with the place, and whether it is the mask of
+    /// a value rather than this value.
     async fn told<'a>(
         &'a self,
         tx: &mut TenantTx,
         place: &'a str,
         key: &str,
-        made: &AllMade,
-    ) -> Result<Option<(Value, Place<'a>)>> {
+        (made, out): Giving<'_>,
+    ) -> Result<Option<(Value, Place<'a>, bool)>> {
         let Some(found) = self.place(place) else {
             return Ok(None);
         };
@@ -366,13 +381,20 @@ impl Going<'_> {
                 let key = key.strip_prefix('.')?;
                 sent?.values.get(key).cloned()
             });
-            return Ok(value.map(|value| (value, found)));
+            return Ok(value.map(|value| (value, found, false)));
         }
         let Some((object, id)) = self.there(tx, place, made).await? else {
             return Ok(None);
         };
-        let row = self.read(tx, &object, id).await?;
-        Ok(row.and_then(|row| Some((row.value(key)?.clone(), found))))
+        let Some(row) = self.read(tx, &object, id).await? else {
+            return Ok(None);
+        };
+        let whole = row.whole(key);
+        if let (Some((field, value)), Some(service)) = (whole, out) {
+            crm_schemas::note_shown(tx, &object, id, field, Some(service)).await?;
+            return Ok(Some((value.clone(), found, false)));
+        }
+        Ok((row.value(key)).map(|value| (value.clone(), found, whole.is_some())))
     }
 
     fn place<'a>(&'a self, key: &'a str) -> Option<Place<'a>> {
@@ -393,7 +415,7 @@ impl Going<'_> {
         tx: &mut TenantTx,
         (step, moment): (&Step, Moment),
         text: &Composed,
-        made: &AllMade,
+        made: Giving<'_>,
     ) -> Result<Option<Value>> {
         let mut writer = Writer::new(tx).await?;
         let mut pieces = Vec::with_capacity(text.len());
@@ -417,7 +439,7 @@ impl Going<'_> {
                 }
                 Some(Origin::Field(place, key)) => {
                     let told = self.told(tx, place, key, made).await?;
-                    let told = told.and_then(|(value, place)| {
+                    let told = told.and_then(|(value, place, _)| {
                         Some((value, information(self.catalogue, &place, key)?))
                     });
                     match told {

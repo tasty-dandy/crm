@@ -6,6 +6,7 @@ import { moment } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
 import { authorOf, type Line, originOf } from "./changes.ts";
 import { overrideLine } from "../refusals/told.ts";
+import { shownLine } from "../schemas/told.ts";
 import { useRelationLine } from "../relations/useRelationLine.ts";
 import type { RecordKind } from "./kind.ts";
 import { Made } from "./Made.tsx";
@@ -31,7 +32,7 @@ export function History({ kind, id, at, describe }: Props) {
       {events ? (
         <ol className="timeline">
           {events.map((event, index) => {
-            const line = relationLine(event) ?? overrideLine(event) ?? describe(event);
+            const line = relationLine(event) ?? overrideLine(event) ?? shownLine(event) ?? describe(event);
             const origin = originOf(event);
             return (
               <li key={event.id}>

@@ -905,6 +905,10 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
         if personal.is_null() {
             *personal = false.into();
         }
+        field.entry("masked").or_insert(false.into());
+        let usual = crate::model::visible_characters();
+        field.entry("visible_characters").or_insert(usual.into());
+        field.entry("seen_by").or_insert(Value::Array(Vec::new()));
     }
     for row in state.get_mut(linked::LINKED).into_iter().flatten() {
         if let Some(linked) = row.as_object_mut() {

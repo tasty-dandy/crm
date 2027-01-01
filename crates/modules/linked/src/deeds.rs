@@ -167,10 +167,7 @@ pub async fn act(
         }
         Doing::Remove => store::remove(tx, &place, (id, line_of(values)?)).await?,
     }
-    Ok(Some(Done {
-        object: at.object().to_owned(),
-        id,
-    }))
+    Ok(Some(Done::new(at.object(), id)))
 }
 
 #[cfg(test)]

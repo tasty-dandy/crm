@@ -23,6 +23,10 @@ format?: FieldFormat | null,
  */
 personal?: boolean | null, 
 /**
+ * As they are by default, as the two below.
+ */
+masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<string> | null, 
+/**
  * With a type: as for a new field.
  */
 list?: string | null, new_list?: ValueListInput | null, target?: string | null, 

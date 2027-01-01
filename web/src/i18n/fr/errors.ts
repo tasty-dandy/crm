@@ -431,6 +431,10 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `« ${named(name)} » a besoin d'un module qui manque, de clé « ${needed} ». Ajoutez-le aussi, ou décochez-le dans l'environnement de test.`,
 
+  not_maskable: "Seul un champ texte ajouté à une fiche, avec une seule valeur, peut être masqué.",
+  masked_in_reference: "Un champ masqué ne peut pas être dans des données de référence.",
+  unmasking: "Les valeurs de ce champ ne seront plus masquées : à confirmer.",
+  mask_typed: "Saisissez la valeur entière, sans les points.",
   rule_mismatch: "Cette règle ne va pas avec ce type de champ.",
   limits_reversed: "Le maximum est plus petit que le minimum : aucune valeur ne serait acceptée.",
   unknown_norm: "Cette norme n'existe pas.",

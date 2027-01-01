@@ -28,6 +28,7 @@ use super::{occurrence, queues};
 use crate::culture::{Labels, Language, Names};
 use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
+use crate::masks::Masks;
 use crate::structure::{Block, MODULE};
 use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx};
 
@@ -754,13 +755,17 @@ impl Journal {
             Place::Company => "kernel.changes",
             Place::System => "system.changes",
         };
-        Ok(sqlx::query_as(AssertSqlSafe(format!(
+        let mut changes: Vec<Change> = sqlx::query_as(AssertSqlSafe(format!(
             "SELECT operation_id, table_name, row_id, action, before, after
              FROM {function}($1) ORDER BY tracking_id"
         )))
         .bind(vec![operation])
         .fetch_all(self.conn(place))
-        .await?)
+        .await?;
+        if let Place::Company = place {
+            Masks::of(&mut self.company).await?.hide_all(&mut changes);
+        }
+        Ok(changes)
     }
 
     async fn told(&mut self, rows: Vec<Row>) -> Result<Vec<JournalEvent>> {

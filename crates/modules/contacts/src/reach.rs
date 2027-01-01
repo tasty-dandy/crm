@@ -294,6 +294,7 @@ impl Channel {
         self.table
             .save(tx, reach.id, definition.as_ref(), &extended, &Map::new())
             .await?;
+        let extended = crm_schemas::told(definition.as_ref(), extended);
         Ok(ExtendedReach { reach, extended })
     }
 
@@ -354,6 +355,7 @@ impl Channel {
             .save(tx, id, definition.as_ref(), &extended, &known)
             .await?;
         events::record(tx, self.updated, contact_id).await?;
+        let extended = crm_schemas::told(definition.as_ref(), extended);
         Ok(ExtendedReach { reach, extended })
     }
 

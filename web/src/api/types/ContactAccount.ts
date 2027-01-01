@@ -4,7 +4,11 @@ import type { JsonValue } from "./serde_json/JsonValue";
 /**
  * An account someone works with.
  */
-export type ContactAccount = { account_id: string, name: string, 
+export type ContactAccount = { 
+/**
+ * Of the link itself.
+ */
+link_id: string, account_id: string, name: string, 
 /**
  * What the person does there.
  */

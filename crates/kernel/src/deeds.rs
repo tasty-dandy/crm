@@ -5,6 +5,8 @@
 //! What works with any type of record is told by whoever knows all of them. A module only
 //! tells what is its own: see [`crate::Module::deeds`].
 
+use std::fmt;
+
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -94,10 +96,34 @@ pub struct Asks {
 }
 
 /// The record that a deed leads to.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Done {
     pub object: String,
     pub id: Uuid,
+    /// The whole value that was asked for, if that is what the deed gives. It is told once,
+    /// and kept nowhere.
+    pub shown: Option<String>,
+}
+
+impl Done {
+    pub fn new(object: impl Into<String>, id: Uuid) -> Self {
+        Self {
+            object: object.into(),
+            id,
+            shown: None,
+        }
+    }
+}
+
+/// Without the value: it never goes to the logs.
+impl fmt::Debug for Done {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { object, id, .. } = self;
+        f.debug_struct("Done")
+            .field("object", object)
+            .field("id", id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Deed {

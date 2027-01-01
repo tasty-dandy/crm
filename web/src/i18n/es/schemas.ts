@@ -53,5 +53,23 @@ const schemas: Texts["schemas"] = {
 
   /** Lists of types, such as those of the addresses. */
   deletedType: "Tipo eliminado",
+
+  /** Fields that only tell the end of their values. */
+  masked: {
+    hide: "Ocultar",
+    copy: "Copiar",
+    copied: "Copiado.",
+    /** In the history of a record, after the name of a person. */
+    shown: (field: string) => `mostró el campo «${field}»`,
+    given: (field: string, service: string) => `dio el campo «${field}» a «${service}»`,
+    another: (field: string) => `Nuevo valor de «${field}»`,
+    kept: (now: string) => `Actualmente: ${now}. Se conserva si no escribe nada.`,
+    clear: "Vaciar",
+    cleared: "El valor se borrará al guardar.",
+    keep: "Conservar el valor actual",
+    unmask: "Todos verán estos valores",
+    unmaskHelp: "Los valores de este campo dejarán de estar ocultos: todas las personas que ven la ficha los verán enteros, historial incluido.",
+    unmaskAnyway: "Dejar de ocultar",
+  },
 };
 export default schemas;

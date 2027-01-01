@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
@@ -5,6 +6,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { DiagramPreview } from "./diagrams/Diagram.tsx";
 import { expected } from "./expected.ts";
 import { LinkInput } from "./LinkInput.tsx";
+import { isMask, MaskedInput } from "./MaskedInput.tsx";
 import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, withdrawnIn } from "./values.ts";
 import { keyOptions } from "./valueTree.ts";
 import { t } from "../../i18n/index.ts";
@@ -205,6 +207,9 @@ function Structure({ field, draft, onChange, path, schemas, error }: PropertyPro
 
 function Simple({ field, label, draft, onChange, path, help, schemas, error }: PropertyProps & { label: string }) {
   const value = typeof draft === "string" ? draft : "";
+  // Once it was a mask, what is typed in its place goes there too.
+  const [mask, setMask] = useState(isMask(field, value) ? value : null);
+  if (isMask(field, value) && value !== mask) setMask(value);
   if (field.type === "link") {
     const problem = problemOf(error, path);
     return <LinkInput {...{ field, label, value, onChange, schemas }} error={problem} />;
@@ -216,6 +221,7 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
     error: problemOf(error, path),
   };
   const common = { ...labeled, value, onChange, required: field.required && !field.multiple };
+  if (mask !== null) return <MaskedInput {...{ field, mask, value, onChange, labeled }} />;
   switch (field.type) {
     case "number":
       return <TextInput {...common} inputMode="decimal" />;

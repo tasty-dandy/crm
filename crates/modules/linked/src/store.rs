@@ -172,7 +172,7 @@ pub async fn put(
     table
         .save(tx, id, definition.as_ref(), &extended, &Map::new())
         .await?;
-    Ok(extended)
+    Ok(crm_schemas::told(definition.as_ref(), extended))
 }
 
 pub async fn update(
@@ -232,7 +232,7 @@ async fn replace(
     table
         .save(tx, id, definition.as_ref(), &extended, &current)
         .await?;
-    Ok((extended, true))
+    Ok((crm_schemas::told(definition.as_ref(), extended), true))
 }
 
 pub async fn remove(tx: &mut TenantTx, place: &Place, (record, id): (Uuid, Uuid)) -> Result<()> {

@@ -6,6 +6,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { MaskedRow } from "../schemas/Masked.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, type Values, valuesOf, valueText, withdrawnIn } from "../schemas/values.ts";
@@ -79,19 +80,27 @@ export function AddedLines({
   values,
   schemas,
   fields = fieldsOf(target, schemas),
+  row = null,
 }: {
   target: string;
   values: Values;
   schemas: ExtendedSchema[];
   /** Only these ones, in this order. */
   fields?: Field[];
+  /** Its id, for its masked values to be shown on demand. */
+  row?: string | null;
 }) {
   const filled = fields.filter(({ key }) => values[key] !== undefined);
-  return filled.map((field) => (
-    <span key={field.id} className="added-line">
-      <span className="muted">{named(field.labels)}</span> <Filled {...{ field, values, schemas }} />
-    </span>
-  ));
+  return (
+    <MaskedRow value={row}>
+      {filled.map((field) => (
+        <span key={field.id} className="added-line">
+          <span className="muted">{named(field.labels)}</span>{" "}
+          <Filled {...{ field, values, schemas }} />
+        </span>
+      ))}
+    </MaskedRow>
+  );
 }
 
 function Filled({ field, values, schemas }: { field: Field; values: Values; schemas: ExtendedSchema[] }) {

@@ -68,7 +68,7 @@ export function Addresses({ account, frozen, schemas }: Props) {
               {address.postal_code} {address.city}
             </span>
             {address.country !== tenant.country && <span>{countryName(address.country)}</span>}
-            <AddedLines target={ADDRESSES} values={address.extended} schemas={schemas} />
+            <AddedLines target={ADDRESSES} values={address.extended} schemas={schemas} row={address.id} />
           </>
         ),
       })}

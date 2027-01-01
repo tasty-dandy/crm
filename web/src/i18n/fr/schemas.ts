@@ -52,4 +52,22 @@ export default {
 
   /** Lists of types, such as those of the addresses. */
   deletedType: "Type supprimé",
+
+  /** Fields that only tell the end of their values. */
+  masked: {
+    hide: "Masquer",
+    copy: "Copier",
+    copied: "Copié.",
+    /** In the history of a record, after the name of a person. */
+    shown: (field: string) => `a affiché le champ « ${field} »`,
+    given: (field: string, service: string) => `a donné le champ « ${field} » à « ${service} »`,
+    another: (field: string) => `Nouvelle valeur pour « ${field} »`,
+    kept: (now: string) => `Actuellement : ${now}. Elle reste si vous ne saisissez rien.`,
+    clear: "Vider",
+    cleared: "La valeur sera effacée à l'enregistrement.",
+    keep: "Garder la valeur actuelle",
+    unmask: "Tout le monde verra ces valeurs",
+    unmaskHelp: "Les valeurs de ce champ ne seront plus masquées : toutes les personnes qui voient la fiche les verront en entier, historique compris.",
+    unmaskAnyway: "Ne plus masquer",
+  },
 };
