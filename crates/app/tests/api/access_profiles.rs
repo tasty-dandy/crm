@@ -15,7 +15,7 @@ use crate::users::tenant;
 
 const PATH: &str = "/access-profiles";
 
-fn input(name: &str, permissions: &[&str]) -> Value {
+pub fn input(name: &str, permissions: &[&str]) -> Value {
     json!({ "name": name, "permissions": permissions })
 }
 
@@ -28,7 +28,7 @@ async fn list(client: &Client) -> Value {
 }
 
 /// Someone with a role of their own, and how to change what it allows.
-async fn bob(admin: &Client, permissions: &[&str]) -> (Client, String) {
+pub async fn bob(admin: &Client, permissions: &[&str]) -> (Client, String) {
     let role = admin.ok("POST", "/roles", input("Bob", permissions)).await;
     let bob = join_as(admin, "bob", &role["id"]).await;
     (bob, format!("/roles/{}", id(&role)))
@@ -116,7 +116,7 @@ async fn a_person_only_gives_their_own_rights(pool: PgPool) {
     // A program is nobody: it has no space of its own.
     let program = client(&db, &app, "Other").await;
     let answer = program.get(PATH).await;
-    assert_eq!(why(&answer), refusal(403, "-", "person_expected"));
+    assert_eq!(why(&answer), refusal(403, "-", "accesses_for_people"));
 
     // Nothing of a tenant shows up in another one.
     let other = auth::create_tenant(&db, "Third", None, Culture::DEFAULT).await;

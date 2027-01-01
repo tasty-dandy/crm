@@ -29,4 +29,50 @@ export default {
   unused: "Aucune connexion ne l'utilise.",
   /** Before whom to ask. */
   toOpen: "Pour créer des profils d'accès",
+  connections: "Mes connexions",
+  newKey: "Nouvelle clé d'API",
+  noConnection: "Aucune connexion",
+  noConnectionHelp: "Une clé d'API laisse une application travailler à votre place, avec un de vos profils d'accès.",
+  kinds: { key: "Clé d'API", agent: "Agent" },
+  kind: "Type",
+  profile: "Profil d'accès",
+  end: "Fin",
+  endless: "Sans fin",
+  lastCall: "Dernier appel",
+  never: "jamais",
+  state: "État",
+  states: { active: "Active", suspended: "Suspendue", ended: "Finie", cut: "Coupée" },
+  suspended: "Votre rôle ne permet plus de créer une clé d'API. Vos clés sont suspendues, et reprendront si ce droit vous est rendu.",
+  usedBy: (names: string) =>
+    `Utilisé par : ${names}.`,
+  notUsed: "Utilisé par : aucune connexion.",
+  inUse: (count: number, names: string) =>
+    count === 1
+      ? `Une connexion utilise ce profil : ${names}. Le changement s'applique à son prochain appel.`
+      : `${count} connexions utilisent ce profil : ${names}. Le changement s'applique à leur prochain appel.`,
+  successor: (count: number) =>
+    count === 1 ? "Une connexion l'utilise. Quel profil le remplace ?" : `${count} connexions l'utilisent. Quel profil le remplace ?`,
+  profileFirst: "Commencez par un profil d'accès",
+  profileFirstHelp: "Il dit ce que la clé pourra faire. Vous reviendrez ensuite à la clé.",
+  keyExample: "Exemple : Site web",
+  keyName: "Le nom de l'application qui s'en sert. Il apparaît dans l'historique des fiches.",
+  ends: { days: "Dans 90 jours", year: "Dans 1 an", date: "À une date", never: "Sans fin" },
+  lastDay: "Dernier jour",
+  until: (day: string) =>
+    `Elle marchera jusqu'au ${day} inclus.`,
+  endlessHelp: "Elle marchera jusqu'à ce que vous la coupiez.",
+  createKey: "Créer la clé",
+  ready: "Votre clé est prête",
+  copyNow: "Copiez-la maintenant : elle ne sera plus jamais affichée.",
+  key: "Clé d'API",
+  copiedKey: "J'ai copié la clé",
+  leavingKey: "Cette clé ne sera plus jamais affichée. Si vous ne l'avez pas copiée, il faudra en créer une autre.",
+  stay: "Rester",
+  askCut: "Couper…",
+  cutOne: (name: string) =>
+    `Couper « ${name} »`,
+  cutTitle: (name: string) =>
+    `Couper « ${name} » ?`,
+  cutHelp: "Ses appels seront refusés aussitôt. Une connexion coupée ne se rétablit pas : il faudra créer une nouvelle clé.",
+  cut: "Couper la connexion",
 };

@@ -451,10 +451,11 @@ pub(crate) fn is_reserved(name: &str) -> bool {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 18] = [
+const RESERVED: [&str; 19] = [
     "access-profiles",
     "api",
     "auth",
+    "connections",
     "environments",
     "events",
     "incoming",

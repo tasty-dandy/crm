@@ -1,0 +1,437 @@
+//! The keys that a person gives to programs that work for them.
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::Request;
+use crm_kernel::auth;
+use crm_kernel::culture::Culture;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+use crate::access_profiles::{bob, input};
+use crate::backups::{BACKUPS, go_back, put};
+use crate::common::{Client, app, as_tenant, db, inside};
+use crate::copies::{company, count};
+use crate::modules::{refusal, why};
+use crate::objects::id;
+use crate::updates::{change, prepared};
+use crate::users::tenant;
+
+const PATH: &str = "/connections";
+const PROFILES: &str = "/access-profiles";
+
+async fn profile(client: &Client, name: &str, permissions: &[&str]) -> Value {
+    client.ok("POST", PROFILES, input(name, permissions)).await
+}
+
+fn asking(name: &str, profile: &Value, end: Value) -> Value {
+    json!({ "name": name, "access_profile_id": profile["id"], "end": end })
+}
+
+/// A key without end, and the program that has it.
+async fn key(client: &Client, name: &str, profile: &Value) -> (Client, Value) {
+    let made = asking(name, profile, json!("never"));
+    let made = client.ok("POST", PATH, made).await;
+    let program = Client {
+        app: client.app.clone(),
+        token: made["key"].as_str().unwrap().to_owned(),
+        tenant: None,
+    };
+    (program, made["connection"].clone())
+}
+
+fn path(connection: &Value) -> String {
+    format!("{PATH}/{}", id(connection))
+}
+
+async fn states(client: &Client) -> Vec<(String, String)> {
+    let shown = client.ok("GET", PATH, Value::Null).await;
+    let text = |one: &Value, key: &str| one[key].as_str().unwrap().to_owned();
+    let all = shown.as_array().unwrap().iter();
+    all.map(|one| (text(one, "name"), text(one, "state")))
+        .collect()
+}
+
+fn state(name: &str, state: &str) -> (String, String) {
+    (name.to_owned(), state.to_owned())
+}
+
+/// Whether it is let in. Every key that is not gets the same answer.
+async fn works(program: &Client) -> bool {
+    let (status, answer) = program.get("/accounts").await;
+    let unknown = Client {
+        app: program.app.clone(),
+        token: format!("crmkey_{}", "0".repeat(64)),
+        tenant: None,
+    };
+    if status == 200 {
+        return true;
+    }
+    assert_eq!((status, answer), unknown.get("/accounts").await);
+    assert_eq!(status, 401);
+    false
+}
+
+/// Adds a role to someone: see [`bob`].
+async fn allow(admin: &Client, role: &str, permissions: &[&str]) {
+    admin.ok("PUT", role, input("Bob", permissions)).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_key_does_what_its_profile_allows(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let all = ["accounts.write", "contacts.read", "api.create_key"];
+    let (bob, role) = bob(&ada, &all).await;
+    let reading = profile(&bob, "Reading", &["accounts.read"]).await;
+    let (site, shown) = key(&bob, "Site web", &reading).await;
+    assert_eq!(shown["state"], "active");
+    assert_eq!(shown["access_profile"], "Reading");
+    assert_eq!(shown["last_used_at"], Value::Null);
+
+    assert!(works(&site).await);
+    let answer = site
+        .send(
+            "POST",
+            "/accounts",
+            json!({ "name": "X", "status": "prospect" }),
+        )
+        .await;
+    assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
+    assert!(answer.1.to_string().contains("accounts.write"));
+    let answer = site.get("/contacts").await;
+    assert!(answer.1.to_string().contains("contacts.read"));
+    assert_eq!(answer.0, 403);
+
+    // A profile of more, then of less: known at the next request.
+    let changed = format!("{PROFILES}/{}", id(&reading));
+    let more = input("Reading", &["accounts.write", "contacts.read"]);
+    let more = bob.ok("PUT", &changed, more).await;
+    assert_eq!(more["used_by"], json!(["Site web"]));
+    site.create("Durand", None).await;
+    assert_eq!(site.status("GET", "/contacts", Value::Null).await, 200);
+    allow(&ada, &role, &["accounts.write", "api.create_key"]).await;
+    assert_eq!(site.status("GET", "/contacts", Value::Null).await, 403);
+
+    // Nothing of the accesses, whatever the method.
+    let refused = refusal(403, "-", "accesses_for_people");
+    for (method, path, body) in [
+        ("GET", PATH.to_owned(), Value::Null),
+        (
+            "POST",
+            PATH.to_owned(),
+            asking("X", &reading, json!("never")),
+        ),
+        ("DELETE", path(&shown), Value::Null),
+        ("GET", PROFILES.to_owned(), Value::Null),
+        ("POST", PROFILES.to_owned(), input("X", &["accounts.read"])),
+        ("PUT", changed.clone(), input("X", &["accounts.read"])),
+        ("DELETE", changed.clone(), Value::Null),
+    ] {
+        let answer = site.send(method, &path, body).await;
+        assert_eq!(why(&answer), refused, "{method} {path}");
+    }
+    let of_sessions = format!("/auth/access/{tenant_id}");
+    assert_eq!(site.status("GET", &of_sessions, Value::Null).await, 401);
+
+    // Nobody gets the key again, and only its hash is kept.
+    let secret = &site.token;
+    let shown = bob.ok("GET", PATH, Value::Null).await;
+    assert!(!shown.to_string().contains(secret));
+    assert!(shown[0]["last_used_at"].is_string());
+    let kept: String = sqlx::query_scalar("SELECT key_hash FROM system.connection_keys")
+        .fetch_one(&mut *as_tenant(&pool, tenant_id).await)
+        .await
+        .unwrap();
+    assert!(!kept.contains(secret) && !secret.contains(&kept));
+    let events = ada.ok("GET", "/events", Value::Null).await;
+    assert!(!events.to_string().contains(secret) && !events.to_string().contains(&kept));
+}
+
+#[sqlx::test(migrations = false)]
+async fn that_of_an_administrator_administers_nothing(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let all = ada.ok("GET", PROFILES, Value::Null).await["available"].clone();
+    let everything = json!({ "name": "Everything", "permissions": all });
+    let everything = ada.ok("POST", PROFILES, everything).await;
+    let (program, _) = key(&ada, "All", &everything).await;
+    program.create("Durand", None).await;
+    for (method, path, body) in [
+        ("GET", "/users/invitations", Value::Null),
+        ("POST", "/roles", input("X", &["accounts.read"])),
+        (
+            "PUT",
+            "/tenant/timezone",
+            json!({ "timezone": "Europe/Paris" }),
+        ),
+        ("GET", "/environments", Value::Null),
+        ("GET", "/events", Value::Null),
+    ] {
+        let status = program.status(method, path, body).await;
+        assert_eq!(status, 403, "{method} {path}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn it_only_sees_what_its_owner_sees(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let (bob, role) = bob(&ada, &["accounts.write", "api.create_key"]).await;
+    let own = json!({ "name": "Bob", "permissions": ["accounts.write", "api.create_key"],
+                      "scopes": { "accounts.read": "own" } });
+    ada.ok("PUT", &role, own).await;
+    let hidden = ada.create("Hidden", None).await;
+    let person = bob.ok("GET", "/auth/me", Value::Null).await["user"]["id"].clone();
+    let of_bob = json!({ "name": "Mine", "status": "prospect", "assigned_user_id": person });
+    let mine = bob.ok("POST", "/accounts", of_bob.clone()).await;
+    let mine = id(&mine).to_owned();
+    let writing = profile(&bob, "Writing", &["accounts.write"]).await;
+    let (program, _) = key(&bob, "Site web", &writing).await;
+    let listed = program.ok("GET", "/accounts", Value::Null).await;
+    assert_eq!(listed, bob.ok("GET", "/accounts", Value::Null).await);
+    assert!(listed.to_string().contains(&mine) && !listed.to_string().contains(&hidden));
+    let hidden = format!("/accounts/{hidden}");
+    assert_eq!(program.status("GET", &hidden, Value::Null).await, 404);
+    assert_eq!(program.status("POST", "/accounts", of_bob).await, 201);
+    // Nor does it make one that its owner would not see.
+    let nobody = json!({ "name": "Lost", "status": "prospect" });
+    let answer = program.send("POST", "/accounts", nobody).await;
+    let expected = refusal(422, "assigned_user_id", "owner_out_of_sight");
+    assert_eq!(why(&answer), expected);
+}
+
+#[sqlx::test(migrations = false)]
+async fn it_stops_with_its_end_its_cut_or_the_right(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let allowed = ["accounts.read", "api.create_key"];
+    let (bob, role) = bob(&ada, &allowed).await;
+    let reading = profile(&bob, "Reading", &["accounts.read"]).await;
+    let (first, shown) = key(&bob, "First", &reading).await;
+    let (second, other) = key(&bob, "Second", &reading).await;
+
+    // Losing the right suspends them, and their owner still sees them.
+    allow(&ada, &role, &["accounts.read"]).await;
+    assert!(!works(&first).await);
+    let suspended = [state("Second", "suspended"), state("First", "suspended")];
+    assert_eq!(states(&bob).await, suspended);
+    let answer = bob.send("POST", PATH, asking("X", &reading, json!("never")));
+    let expected = refusal(403, "-", "missing_permission");
+    assert_eq!(why(&answer.await), expected);
+    assert_eq!(bob.status("DELETE", &path(&shown), Value::Null).await, 204);
+    // The other right is not for keys.
+    allow(&ada, &role, &["accounts.read", "api.connect_agent"]).await;
+    assert!(!works(&second).await);
+    allow(&ada, &role, &allowed).await;
+    assert!(works(&second).await && !works(&first).await);
+    assert_eq!(bob.status("DELETE", &path(&shown), Value::Null).await, 204);
+    assert_eq!(
+        states(&bob).await,
+        [state("Second", "active"), state("First", "cut")]
+    );
+
+    // The last day counts, and the next one does not.
+    let today: String =
+        sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Europe/Paris')::date::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    for (end, status) in [
+        (json!({ "last_day": "2020-01-01" }), 422),
+        (Value::Null, 400),
+        (json!({ "last_day": today }), 201),
+    ] {
+        let made = asking("Short", &reading, end.clone());
+        assert_eq!(bob.status("POST", PATH, made).await, status, "{end}");
+    }
+    let inside = inside(&pool, "Tenant").await;
+    let age = "ALTER TABLE kernel.connections DISABLE TRIGGER USER;
+               UPDATE kernel.connections SET last_day = now()::date - 2 WHERE name = 'Second';
+               ALTER TABLE kernel.connections ENABLE TRIGGER USER";
+    sqlx::raw_sql(age).execute(&inside).await.unwrap();
+    assert!(!works(&second).await);
+    assert!(states(&bob).await.contains(&state("Second", "ended")));
+    // What no longer works does not use the profile any more.
+    let profiles = bob.ok("GET", PROFILES, Value::Null).await;
+    assert_eq!(profiles["profiles"][0]["used_by"], json!(["Short"]));
+
+    // Nobody reaches those of someone else.
+    assert_eq!(ada.status("DELETE", &path(&other), Value::Null).await, 404);
+    assert_eq!(states(&ada).await, []);
+    let theirs = ada.send("POST", PATH, asking("X", &reading, json!("never")));
+    let expected = refusal(422, "access_profile_id", "unknown_access_profile");
+    assert_eq!(why(&theirs.await), expected);
+}
+
+#[sqlx::test(migrations = false)]
+async fn whoever_leaves_loses_them_for_good(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (tenant_id, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let (bob, _) = bob(&ada, &["accounts.read", "api.create_key"]).await;
+    let reading = profile(&bob, "Reading", &["accounts.read"]).await;
+    let (program, _) = key(&bob, "Site web", &reading).await;
+
+    // A new password changes nothing for it.
+    let password = json!({ "current": "a long enough password", "new": "another long password" });
+    bob.ok("PUT", "/auth/password", password).await;
+    assert!(works(&program).await);
+
+    let members = ada.ok("GET", "/users", Value::Null).await;
+    let members = members.as_array().unwrap();
+    let person = members.iter().find(|one| one["name"] == "bob").unwrap();
+    let person = format!("/users/{}", id(person));
+    assert_eq!(ada.status("DELETE", &person, Value::Null).await, 204);
+    assert!(!works(&program).await);
+    ada.ok("POST", &format!("{person}/restore"), Value::Null)
+        .await;
+    assert!(!works(&program).await);
+    assert_eq!(states(&bob).await, [state("Site web", "cut")]);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM system.connection_keys")
+        .fetch_one(&mut *as_tenant(&pool, tenant_id).await)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_used_profile_is_replaced(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let (bob, _) = bob(&ada, &["accounts.write", "api.create_key"]).await;
+    let reading = profile(&bob, "Reading", &["accounts.read"]).await;
+    let (program, shown) = key(&bob, "Site web", &reading).await;
+    let (_, gone) = key(&bob, "Gone", &reading).await;
+    assert_eq!(bob.status("DELETE", &path(&gone), Value::Null).await, 204);
+    let old = format!("{PROFILES}/{}", id(&reading));
+    let answer = bob.send("DELETE", &old, Value::Null).await;
+    assert_eq!(why(&answer), refusal(409, "-", "last_access_profile"));
+
+    let writing = profile(&bob, "Writing", &["accounts.write"]).await;
+    let others = profile(&ada, "Hers", &["accounts.read"]).await;
+    let answer = bob.send("DELETE", &old, Value::Null).await;
+    assert_eq!(why(&answer), refusal(422, "successor", "required"));
+    for wrong in [&reading, &others] {
+        let wrong = format!("{old}?successor={}", id(wrong));
+        let answer = bob.send("DELETE", &wrong, Value::Null).await;
+        let expected = refusal(422, "successor", "unknown_access_profile");
+        assert_eq!(why(&answer), expected);
+    }
+    let replaced = format!("{old}?successor={}", id(&writing));
+    assert_eq!(bob.status("DELETE", &replaced, Value::Null).await, 204);
+    program.create("Durand", None).await;
+    let all = bob.ok("GET", PATH, Value::Null).await;
+    assert_eq!(all[0]["access_profile"], Value::Null);
+    assert_eq!(all[1]["access_profile"], "Writing");
+
+    // Once nothing uses it, even the last one goes.
+    assert_eq!(bob.status("DELETE", &path(&shown), Value::Null).await, 204);
+    let last = format!("{PROFILES}/{}", id(&writing));
+    assert_eq!(bob.status("DELETE", &last, Value::Null).await, 204);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_history_tells_who_and_through_what(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let writing = profile(&ada, "Writing", &["accounts.write"]).await;
+    let (program, shown) = key(&ada, "Site web", &writing).await;
+    let by_her = ada.create("Hers", None).await;
+    let by_it = program.create("Its", None).await;
+    assert_eq!(ada.status("DELETE", &path(&shown), Value::Null).await, 204);
+    for (account, connection) in [(by_her, Value::Null), (by_it.clone(), json!("Site web"))] {
+        let history = format!("/accounts/{account}/history");
+        let history = ada.ok("GET", &history, Value::Null).await;
+        assert_eq!(history[0]["connection"], connection);
+        assert!(history[0]["actor"].as_str().unwrap().starts_with("user:"));
+        assert!(history[0]["actor_name"].is_string());
+    }
+    let events = ada.ok("GET", "/events", Value::Null).await;
+    let text = events.to_string();
+    for event in ["connection.created", "connection.cut"] {
+        assert!(text.contains(event), "{event}");
+    }
+    let lists = [events.as_array(), events["events"].as_array()];
+    let all = lists.into_iter().flatten().next().unwrap();
+    let made = all
+        .iter()
+        .find(|one| one["object_id"] == json!(by_it))
+        .unwrap();
+    assert_eq!(made["connection"], "Site web");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_key_in_an_address_is_refused(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "Tenant", "ada@example.com").await;
+    let reading = profile(&ada, "Reading", &["accounts.read"]).await;
+    let (program, _) = key(&ada, "Site web", &reading).await;
+    let written = format!("/accounts?key={}", program.token);
+    let expected = refusal(422, "-", "key_in_address");
+    assert_eq!(why(&program.get(&written).await), expected);
+    // Nor does it replace the header.
+    let bare = async |app: &Router| {
+        let request = Request::get(format!("/api{written}")).body(Body::empty());
+        let response = app.clone().oneshot(request.unwrap()).await.unwrap();
+        response.status()
+    };
+    assert_eq!(bare(&app).await, 422);
+}
+
+#[sqlx::test(migrations = false)]
+async fn it_opens_a_single_environment(pool: PgPool) {
+    let db = db(&pool).await;
+    let norelia = company(&db).await;
+    let claire = &norelia.client;
+    let reading = profile(claire, "Reading", &["accounts.read"]).await;
+    let (program, _) = key(claire, "Site web", &reading).await;
+    norelia.link().await;
+    norelia.give(json!([norelia.main]), 1).await;
+    let copy = norelia.copy(norelia.input("Recette")).await;
+    let other = auth::create_tenant(&db, "Third", None, Culture::DEFAULT).await;
+    for elsewhere in [id(&copy).to_owned(), other.unwrap().id.to_string()] {
+        let elsewhere = Client {
+            app: program.app.clone(),
+            token: program.token.clone(),
+            tenant: Some(elsewhere),
+        };
+        let answer = elsewhere.get("/accounts").await;
+        assert_eq!(why(&answer), refusal(403, "-", "other_tenant_token"));
+    }
+    let copied = inside(&pool, "Recette").await;
+    assert_eq!(count(&copied, "kernel.connections").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn going_back_to_a_backup_opens_nothing_again(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy) = prepared(&db).await;
+    let claire = &norelia.client;
+    let recette = norelia.within(&copy);
+    let base = copy["version"]["number"].as_i64().unwrap();
+    let reading = profile(claire, "Reading", &["accounts.read"]).await;
+    let (cut, shown) = key(claire, "Cut", &reading).await;
+    change(&pool, &recette).await;
+    put(claire, &copy, base + 1).await;
+
+    assert_eq!(
+        claire.status("DELETE", &path(&shown), Value::Null).await,
+        204
+    );
+    let (kept, _) = key(claire, "Kept", &reading).await;
+    assert!(works(&kept).await);
+    let before = claire.ok("GET", PATH, Value::Null).await;
+    let backups = claire.ok("GET", BACKUPS, Value::Null).await;
+    go_back(claire, &backups[0]).await;
+    assert_eq!(claire.ok("GET", PATH, Value::Null).await, before);
+    assert!(works(&kept).await && !works(&cut).await);
+}

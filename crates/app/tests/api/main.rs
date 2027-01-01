@@ -3,6 +3,7 @@
 mod access_profiles;
 mod accounts;
 mod address_types;
+mod api_keys;
 mod automation_runs;
 mod automations;
 mod backups;

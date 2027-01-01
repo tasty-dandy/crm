@@ -8,4 +8,8 @@ permissions: Array<string>,
 /**
  * What the person may do since they last saved it, and did not choose.
  */
-gained: Array<string>, };
+gained: Array<string>, 
+/**
+ * Names of the connections that have it, without those that no longer work.
+ */
+used_by: Array<string>, };

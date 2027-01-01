@@ -40,6 +40,7 @@ const records: Texts["records"] = {
   otherChange: "hat eine Änderung vorgenommen",
   byUpdate: "Ein Update des CRM",
   bySupport: "Der CRM-Support",
+  through: (name, connection) => `${name}, über ${connection}`,
   bySystem: "Das System",
   following: (person) => `Nach einer Aktion von ${person}`,
   empty: "leer",
