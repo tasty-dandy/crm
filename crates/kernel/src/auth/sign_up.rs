@@ -13,7 +13,9 @@ use uuid::Uuid;
 use super::client_address::ClientAddress;
 use super::password;
 use super::setup::{self, NewAccount};
-use super::sign_in::{NewSession, Profile, Services, SignedIn, insert_user, open_session, profile};
+use super::sign_in::{
+    NewSession, Profile, Services, SignedIn, Way, insert_user, open_session, profile,
+};
 use super::space::{Share, SpaceLevel, use_of};
 use crate::http::Json;
 use crate::text::required;
@@ -57,7 +59,7 @@ async fn sign_up(
             error => error,
         })?;
     drop(connection);
-    Ok(Json(open_session(&db, user, None).await?))
+    Ok(Json(open_session(&db, user, Way::new_password()).await?))
 }
 
 /// Counts an attempt before knowing its result, so that simultaneous ones

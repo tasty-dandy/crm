@@ -10,8 +10,8 @@ use axum::response::Response;
 use sqlx::types::Json;
 use uuid::Uuid;
 
+use super::entrance::{Opening, check_entrance};
 use super::sight::{Scopes, Sight};
-use super::sign_in::check_session_tenant;
 use super::space::check_entry;
 use super::{connections, hash_secret, objects};
 use crate::db::SystemTx;
@@ -189,6 +189,10 @@ pub(super) fn bearer(headers: &HeaderMap) -> Result<&str> {
 /// Where the calls made for programs are, under `/api`.
 pub(crate) const PUBLISHED: &str = "/v1";
 
+/// Where agents call them, by MCP: always with a POST, even to read. What changes something
+/// there has to call [`check_entry`] itself.
+const BY_AGENTS: &str = "/v1/mcp";
+
 const FOR_SCREENS: &str = "This address is for the screens of the CRM. Programs call those \
      under /api/v1, told in /api/v1/openapi.json.";
 
@@ -229,7 +233,9 @@ pub(crate) async fn authenticate(
     if request.headers().contains_key(ACCEPTS_HEADER) {
         context.is_warned = false;
     }
-    check_entry(&db, context.tenant_id, request.method()).await?;
+    if request.uri().path() != BY_AGENTS {
+        check_entry(&db, context.tenant_id, request.method()).await?;
+    }
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
 }
@@ -305,8 +311,9 @@ pub(super) async fn role_of(
 
 async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Context> {
     let mut tx = db.system().begin().await?;
-    let (user_id, only): (Uuid, Option<Uuid>) = sqlx::query_as(
-        "SELECT user_id, tenant_id FROM system.sessions WHERE token_hash = $1 AND expires_at > now()",
+    let (user_id, group_id, only, provider_id, code_given) = sqlx::query_as(
+        "SELECT user_id, group_id, tenant_id, provider_id, code_given FROM system.sessions
+         WHERE token_hash = $1 AND expires_at > now()",
     )
     .bind(hash_secret(token))
     .fetch_optional(&mut *tx)
@@ -315,8 +322,13 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
     let tenant_id =
         tenant_id.ok_or_else(|| Error::invalid(Reason::MissingTenant).on("X-Tenant"))?;
     drop(tx);
-    check_session_tenant(db, only, tenant_id).await?;
-    check_access(db, tenant_id, user_id).await?;
+    let opening = Opening {
+        group_id,
+        tenant_id: only,
+        provider_id,
+        code_given,
+    };
+    check_entrance(db, &opening, tenant_id, user_id).await?;
 
     let mut tx = begin_reading(db, tenant_id).await?;
     let standing = Standing::read(&mut tx, user_id).await?;

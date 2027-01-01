@@ -20,7 +20,7 @@ use super::access::{grant, has_access};
 use super::members::{InvitationRenewal, count_invitation};
 use super::profiles::{self, BuiltinProfile};
 use super::sign_in::{
-    Acceptance, Account, NewSession, PresentedInvitation, Profile, Services, SignedIn, User,
+    Acceptance, Account, NewSession, PresentedInvitation, Profile, Services, SignedIn, User, Way,
     find_by_email, identify, insert_user, invalid_invitation, member_joins, open_session, profile,
 };
 use super::space::administers;
@@ -463,7 +463,7 @@ async fn accept(State(db): State<Db>, Json(input): Json<Acceptance>) -> Result<J
     if account.is_some_and(|a| a.password_hash.is_none()) {
         return Err(no_password());
     }
-    let (user, account) = identify(&db, found.email, found.id, input).await?;
+    let (user, account, proof) = identify(&db, found.email, found.id, input).await?;
     let mut tx = db.system().begin().await?;
     if let Account::New { password_hash } = account {
         insert_user(&mut tx, &user, password_hash).await?;
@@ -492,5 +492,5 @@ async fn accept(State(db): State<Db>, Json(input): Json<Acceptance>) -> Result<J
     tx.commit().await?;
     let (customer_id, user_id) = (found.customer_id, user.id);
     tracing::info!(%customer_id, %user_id, "customer administrator added");
-    Ok(Json(open_session(&db, user, None).await?))
+    Ok(Json(open_session(&db, user, Way::Password(proof)).await?))
 }

@@ -26,6 +26,8 @@ import { Journal, JournalEntry } from "./core/Journal.tsx";
 import { Members } from "./core/Members.tsx";
 import { ProviderReturn } from "./core/oidc.tsx";
 import { NewProvider, ProviderPage } from "./core/ProviderForm.tsx";
+import { MY_SIGN_IN_PAGE } from "./core/codes.ts";
+import { MySignIn } from "./core/MySignIn.tsx";
 import { Providers } from "./core/Providers.tsx";
 import { Relay } from "./core/relay.tsx";
 import { NewProfile, ProfilePage, Profiles } from "./core/Profiles.tsx";
@@ -126,6 +128,7 @@ const generalAddress = () => [
     { path: "/connexion", element: <Home /> },
     { path: "/compte/:id", element: <Home /> },
     { path: "/compte/:id/administrateurs", element: <CustomerAdmins /> },
+    { path: MY_SIGN_IN_PAGE, element: <MySignIn /> },
     { path: "/inscription", element: <SignUp /> },
     { path: "/administration", element: <Administration page="site" /> },
     { path: "/administration/pays", element: <Administration page="countries" /> },
@@ -134,6 +137,7 @@ const generalAddress = () => [
     { path: "/administration/traduction", element: <Administration page="translation" /> },
     { path: "/administration/e-mails", element: <Administration page="mailer" /> },
     { path: "/administration/sauvegardes", element: <Administration page="backups" /> },
+    { path: "/administration/codes-perdus", element: <Administration page="lostCodes" /> },
     { path: "/administration/serveurs", element: <Administration page="servers" /> },
     { path: "/administration/serveurs/nouveau", element: <Administration page="newServer" /> },
     { path: "/administration/serveurs/:id", element: <Administration page="server" /> },

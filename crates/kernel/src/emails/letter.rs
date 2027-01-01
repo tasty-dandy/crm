@@ -28,6 +28,8 @@ pub(crate) enum Message {
     CustomerInvitation,
     /// Instead of the one before the last, to whoever only enters with a provider.
     NoPassword,
+    /// The code asked besides the password was removed by whoever administers the CRM.
+    CodeRemoved,
     Trial,
 }
 
@@ -41,7 +43,7 @@ impl Message {
             Self::Invitation => &[Variable::Company, Variable::Inviter, Variable::LinkEnd],
             Self::CustomerInvitation => &[Variable::Company, Variable::Inviter],
             Self::ForgottenPassword | Self::NoPassword => &[Variable::Company],
-            Self::Trial => &[],
+            Self::CodeRemoved | Self::Trial => &[],
         }
     }
 }
@@ -406,6 +408,7 @@ mod tests {
                 Message::ForgottenPassword,
                 Message::CustomerInvitation,
                 Message::NoPassword,
+                Message::CodeRemoved,
                 Message::Trial,
             ] {
                 let draft = standard::draft(message, language);

@@ -7,6 +7,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::common::{Client, app, as_tenant, db, secret_key};
+use crate::mcp;
 
 const PASSWORD: &str = "a long enough password";
 
@@ -134,6 +135,10 @@ async fn entries_stop_and_start_again_with_the_space(pool: PgPool) {
         }
         assert_eq!(client.get(&path).await.0, 200);
     }
+    // An agent asks with a POST, even to read.
+    let asked = json!({ "view": "accounts" });
+    let read = mcp::done(&software, "read_view", asked).await;
+    assert_eq!(read["total"], 3);
     // Deleting still works: what follows is about the type, not the space.
     let nothing = format!("/address-types/{}", Uuid::nil());
     assert_eq!(claire.status("DELETE", &nothing, Value::Null).await, 404);

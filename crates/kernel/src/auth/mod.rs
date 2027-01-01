@@ -10,10 +10,12 @@ mod access;
 mod access_profiles;
 mod calls;
 mod client_address;
+mod codes;
 mod connections;
 mod customer_admins;
 mod customers;
 mod deletion;
+mod entrance;
 mod external;
 mod forgotten;
 mod handoff;
@@ -36,7 +38,9 @@ mod space;
 mod teams;
 mod tenant;
 mod tenant_database;
+mod totp;
 
+use access::Rights;
 pub use access::{Context, Permission};
 pub(crate) use access::{PUBLISHED, authenticate};
 pub(crate) use access_profiles::MANAGE_CONNECTIONS;
@@ -58,8 +62,8 @@ pub(crate) use objects::{
 pub(crate) use objects::{OBJECTS, ROLE_UPDATED, TENANT_CLOSED, TENANT_VERSION_CHANGED};
 pub use oidc::{Oidc, OidcConfig, OidcConfigError};
 pub use operator::{
-    NewToken, create_tenant, create_token, invite_administrator, reset_password, revoke_token,
-    set_crm_administrator, set_slug,
+    NewToken, create_tenant, create_token, invite_administrator, remove_code, reset_password,
+    revoke_token, set_crm_administrator, set_slug,
 };
 pub use profiles::{Person, actor_name, check_profile, own_profile, person};
 pub(crate) use profiles::{move_invitations, waiting_invitations};
