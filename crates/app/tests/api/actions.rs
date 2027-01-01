@@ -17,7 +17,7 @@ use crate::views::{PAGES, arrange, list, program, read};
 const ACCOUNTS: &[&str] = &["accounts.write", "accounts.archive", "contacts.write"];
 
 /// The names of the actions, `!` before those that cannot be done for now.
-fn actions(told: &Value) -> Vec<String> {
+pub fn actions(told: &Value) -> Vec<String> {
     let all = told["actions"].as_array().unwrap().iter();
     let name = |one: &Value| {
         let off = if one["unavailable"].is_null() {
@@ -54,7 +54,7 @@ async fn refused(client: &Client, key: Option<&str>, action: &str, doing: Value)
 }
 
 /// Each parameter with its value, `*` after those that are required.
-fn parameters(action: &Value) -> Value {
+pub fn parameters(action: &Value) -> Value {
     let all = action["parameters"].as_array().unwrap().iter();
     all.map(|one| {
         let star = if one["required"] == true { "*" } else { "" };
@@ -66,8 +66,9 @@ fn parameters(action: &Value) -> Value {
 }
 
 /// `name: required, size: number_expected`
-fn errors(error: &Value) -> Vec<String> {
-    let all = error["errors"].as_array().unwrap().iter();
+pub fn errors(error: &Value) -> Vec<String> {
+    let all = error["errors"].as_array();
+    let all = all.unwrap_or_else(|| panic!("{error}")).iter();
     let text = |one: &Value, key: &str| one[key].as_str().unwrap().to_owned();
     all.map(|one| format!("{}: {}", text(one, "field"), text(one, "reason")))
         .collect()
@@ -101,12 +102,14 @@ async fn an_agent_adds_an_account_as_on_the_screen(pool: PgPool) {
     let opened = mcp::done(&agent, "open_record", asked).await;
     assert_eq!(opened["name"], "Durand");
     assert!(opened.to_string().contains(me.as_str().unwrap()));
-    let expected = ["edit", "archive", "make_customer"];
-    let mut told = actions(&opened);
-    told.sort();
-    let mut expected: Vec<_> = expected.iter().map(|&one| one.to_owned()).collect();
-    expected.sort();
-    assert_eq!(told, expected);
+    let expected = [
+        "edit",
+        "archive",
+        "make_customer",
+        "add_address",
+        "add_contact",
+    ];
+    assert_eq!(actions(&opened), expected);
     let history = format!("/accounts/{}/history", done["key"].as_str().unwrap());
     let history = ada.ok("GET", &history, Value::Null).await;
     assert_eq!(history[0]["connection"], "Site web");
@@ -193,7 +196,8 @@ async fn a_record_is_changed_archived_and_restored(pool: PgPool) {
     let (status, error) = refused(&agent, key, "edit", doing).await;
     assert_eq!((status, &error["known"]), (404, &json!(["restore"])));
     act(&agent, key, "restore", json!({})).await;
-    assert_eq!(state().await, ["edit", "archive"]);
+    let open = ["edit", "archive", "add_address", "add_contact"];
+    assert_eq!(state().await, open);
 }
 
 #[sqlx::test(migrations = false)]
@@ -216,7 +220,7 @@ async fn an_agent_has_no_more_than_its_owner(pool: PgPool) {
     let done = act(&writer, None, "create", json!({ "name": "Durand" })).await;
     let opened = format!("/accounts/records/{}", done["key"].as_str().unwrap());
     let told = actions(&read(&writer, &opened).await);
-    assert_eq!(told, ["edit", "make_customer"]);
+    assert_eq!(told, ["edit", "make_customer", "add_address"]);
 
     // Nobody gives a record to someone whose records they do not see.
     let own = json!({ "name": "Bob", "permissions": ["accounts.write", "api.create_key"],
@@ -299,6 +303,50 @@ async fn an_object_of_the_company_has_the_same_actions(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_record_is_again_what_its_module_says(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let fields = schema_of(&recette, "m_sales.deal").await;
+    let price = field("price", "Prix", "number");
+    recette.ok("POST", &fields, price).await;
+    let given = json!({ "name": "Essentiel", "extended": { "price": 29 } });
+    let reference = "/schemas/modules/sales/objects/deal/reference";
+    let made = recette.ok("POST", reference, given).await;
+    let page = json!({ "key": "follow_up", "labels": { "fr": "Suivi" } });
+    recette.ok("POST", PAGES, page).await;
+    let shown = json!([list("list", None)]);
+    arrange(&recette, "follow_up", json!({ "in_menu": true }), shown).await;
+    close(&recette).await;
+    let all = ["m_sales:deal.write", "m_sales:page:follow_up.read"];
+    let agent = program(&recette, &all).await;
+    let views = read(&agent, "").await;
+    let view = views["views"][0]["name"].as_str().unwrap().to_owned();
+    let record = format!(
+        "/v1/views/{view}/records/{}",
+        made["record_id"].as_str().unwrap()
+    );
+    let now = async || agent.ok("GET", &record, Value::Null).await;
+    assert_eq!(actions(&now().await), ["edit"]);
+
+    let edit = format!("{record}/actions/edit");
+    let request = agent.ok("GET", &edit, Value::Null).await["request"].clone();
+    let doing = json!({ "values": { "extended.price": 35 }, "request": request });
+    agent.ok("POST", &edit, doing).await;
+    assert_eq!(actions(&now().await), ["edit", "take_back"]);
+    let back = format!("{record}/actions/take_back");
+    let (status, answer) = agent.send("POST", &back, json!({ "values": {} })).await;
+    assert_eq!(status, 422);
+    assert_eq!(answer["error"]["reason"], "describe_first");
+    let told = agent.ok("GET", &back, Value::Null).await;
+    assert_eq!(told["label"], "Reprendre la version du module");
+    let doing = json!({ "values": {}, "request": told["request"] });
+    agent.ok("POST", &back, doing).await;
+    assert_eq!(actions(&now().await), ["edit"]);
+    let told = parameters(&agent.ok("GET", &edit, Value::Null).await);
+    assert_eq!(told["extended.price"], 29);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_preset_fills_the_parameters(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
@@ -352,7 +400,16 @@ async fn the_screens_have_the_same_buttons(pool: PgPool) {
     let account = ada.create("Durand", None).await;
     let told = format!("/views/account/records/{account}/actions");
     let told = ada.ok("GET", &told, Value::Null).await;
-    assert_eq!(told.as_array().unwrap().len(), 3);
+    let told = told.as_array().unwrap().iter();
+    let keys: Vec<_> = told.map(|one| one["key"].as_str().unwrap()).collect();
+    let expected = [
+        "edit",
+        "archive",
+        "make_customer",
+        "add_address",
+        "add_contact",
+    ];
+    assert_eq!(keys, expected);
     let usual = ada.ok("GET", "/views/account/actions/create", Value::Null);
     let usual = usual.await;
     assert_eq!(usual["usual"]["status"], "prospect");

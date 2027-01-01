@@ -12,7 +12,7 @@ use crate::objects::{DEALS, add as add_object, close, field, id, object, ready, 
 use crate::updates::update_of;
 
 const LINES: &str = "m_sales.deal__lines";
-const CONTRACTS: &str = "m_sales.base__accounts__contracts";
+pub const CONTRACTS: &str = "m_sales.base__accounts__contracts";
 
 fn table(object: &str, key: &str, name: &str) -> Value {
     json!({ "object": object, "key": key, "labels": { "fr": name } })

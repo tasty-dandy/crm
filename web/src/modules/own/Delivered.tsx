@@ -1,5 +1,6 @@
 /** What the module of an object says of its records, when they came with it. */
 import type { ExtendedOwnRecord } from "../../api/types/ExtendedOwnRecord.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
@@ -38,9 +39,9 @@ export function DeliveredBy({ kind, record }: { kind: OwnKind; record: OwnDetail
 }
 
 export function useTakingBack(kind: OwnKind, { id, version }: OwnDetail) {
-  const { api } = useTenant();
-  return useRecordChange<void, unknown>(kind, () =>
-    api("POST", `${apiOf(kind)}/${id}/delivered`, { version }),
+  const { perform } = useTenant();
+  return useRecordChange<ScreenAction, unknown>(kind, (action) =>
+    perform(action, "POST", `${apiOf(kind)}/${id}/delivered`, { version }),
   );
 }
 
@@ -61,6 +62,7 @@ export function Changed({
   const { production } = useTenant();
   const texts = t.reference;
   const linked = useTablesOf(kind);
+  const takeBack = state.actions.of("take_back");
   if (!record.delivered?.changed) return null;
   return (
     <div className="banner plain">
@@ -76,9 +78,14 @@ export function Changed({
           ))}
         </ul>
       </div>
-      {!state.frozen && (
-        <Button writes locked={state.locked} busy={taking.isPending} onClick={() => taking.mutate()}>
-          {texts.takeBack}
+      {!state.frozen && takeBack && (
+        <Button
+          writes
+          locked={takeBack.off !== null}
+          busy={taking.isPending}
+          onClick={() => taking.mutate(takeBack)}
+        >
+          {named(takeBack.names)}
         </Button>
       )}
     </div>

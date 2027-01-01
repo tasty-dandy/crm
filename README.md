@@ -366,6 +366,8 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
 
 - **Les actions** sont les boutons de l'écran. Une vue et une fiche disent les leurs (`actions`), avec `unavailable` et sa raison quand un bouton est gris. Sans le droit, l'action n'existe pas.
   - **Où elles sont écrites** : celles de toute fiche dans `crates/modules/views/src/deeds.rs`, celles d'un module dans son `deeds()` (modèle : `crates/modules/accounts/src/deeds.rs`). L'écran dessine les mêmes : `GET /api/views/{objet}/actions` et `/records/{id}/actions`, lus par `web/src/modules/records/actions.tsx`.
+  - **Ce qu'une fiche a en plusieurs exemplaires** (adresses, e-mails, téléphones, contacts d'un compte, lignes d'une table liée) se déclare avec `Rows` (`crates/modules/schemas/src/rows.rs`), qui donne Ajouter, Modifier et Retirer. La ligne à changer est un paramètre (`line`, ou la fiche liée). Ajouter un contact à un compte rend la clé du contact ; le reste rend celle de la fiche.
+  - **Une fiche fermée pour de bon**, comme une personne anonymisée, n'a plus aucune action : son module le dit dans `is_closed()`.
   - **Refus** : toutes les erreurs des champs d'un coup (`errors`), avec l'action décrite de nouveau (`action`). Rien n'est enregistré.
   - **Ce qui n'est pas envoyé** garde sa valeur de départ.
   - **Le numéro `request`** : renvoyé après une coupure, il ne refait rien et rend la même fiche, pendant 30 jours. « Modifier » l'exige : si la fiche a changé depuis la description, l'appel est refusé avec ses valeurs actuelles.
@@ -488,6 +490,7 @@ On n'efface pas une personne : sa fiche reste, archivée, avec ses comptes, mais
 - **Les messages reçus** sont trouvés par ce qu'ils ont créé ou modifié, et par ses e-mails et téléphones, même anciens. Jamais par son nom seul : d'autres portent le même. Dans ceux-là, partent les champs marqués RGPD, ceux que le contrat ne décrit pas, et toute valeur qui cite son e-mail, son téléphone, son nom ou son prénom. Ces messages ne sont plus traités ensuite.
 - **L'historique ne se modifie pas**, sauf par les fonctions `kernel.empty_past` et `kernel.empty_event`, faites pour cela et qui ne savent que vider.
 - **Les sauvegardes** contiennent encore la personne. La base système garde donc quelles fiches ont été anonymisées (`system.anonymised`, sans aucun nom), et l'anonymisation est refaite dès qu'une sauvegarde est remise.
+- **Un programme** le fait avec l'action `anonymise` de la fiche, s'il agit pour un administrateur. Sa description donne la phrase de confirmation.
 - **Un module qui garde quelque chose d'une personne** le vide dans `Module::forget`. Celui qui a la fiche refait l'anonymisation dans `Module::anonymise_again`.
 
 ### Propriétés personnalisées

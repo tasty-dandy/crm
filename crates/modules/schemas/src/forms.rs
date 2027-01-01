@@ -1,0 +1,222 @@
+//! What a record and the rows that belong to it take, as fields to fill in: see
+//! [`crm_kernel::fields`]. The properties of the company come after the fields of the
+//! program, each one under `extended.` and its key.
+
+use crm_kernel::auth::identity;
+use crm_kernel::deeds::Asks;
+use crm_kernel::events::Column;
+use crm_kernel::fields::{Choice, Field, Kind};
+use crm_kernel::records::{EXTENDED, RecordType, Values};
+use crm_kernel::structure::{FieldKind, Shown};
+use crm_kernel::{IN_CHARGE, Result, TenantTx};
+use serde_json::{Map, Value, json};
+
+use crate::{Definition, FieldType, Table, definition_of};
+
+/// Type of object of the people of the company.
+const USER: &str = "user";
+
+/// What a type of record has, as fields to fill in, with the schema of its properties.
+pub async fn record_fields(
+    tx: &mut TenantTx,
+    record: &RecordType,
+) -> Result<(Vec<Field>, Option<Definition>)> {
+    let definition = definition_of(tx, record).await?;
+    let records = tx.records().await?;
+    let fields = fields_of(&records, record, definition.as_ref());
+    Ok((fields, definition))
+}
+
+/// What was given for such fields, as the record takes it: see [`Values`].
+pub fn record_values(given: &Map<String, Value>) -> Values {
+    let mut values = Values::new();
+    let mut extended = Map::new();
+    for (key, value) in given {
+        match property_key(key) {
+            Some(key) => extended.insert(key.to_owned(), value.clone()),
+            None => values.insert(key.clone(), value.clone()),
+        };
+    }
+    values.insert(EXTENDED.to_owned(), Value::Object(extended));
+    values
+}
+
+/// The key of a property, among its schema.
+pub fn property_key(key: &str) -> Option<&str> {
+    key.strip_prefix(EXTENDED)?.strip_prefix('.')
+}
+
+/// What someone who adds a record is asked for, and what it has until they say something
+/// else. The rest is filled in later, on its page.
+pub async fn new_record(tx: &mut TenantTx, record: &RecordType) -> Result<Asks> {
+    let (fields, _) = record_fields(tx, record).await?;
+    let asked = |key: &str| {
+        let mut shown = record.table.fields.iter();
+        shown.any(|shown| shown.key == key && shown.is_asked())
+    };
+    let all = fields.into_iter();
+    let (mut fields, later): (Vec<Field>, Vec<Field>) =
+        all.partition(|field| field.required || asked(&field.key));
+    for field in &mut fields {
+        field.required |= record.in_charge.is_some() && field.key == IN_CHARGE.key;
+    }
+    Ok(Asks {
+        fields,
+        later,
+        start: usual(tx, record).await?,
+        target: record.object.properties.map(|one| one.target),
+        ..Asks::default()
+    })
+}
+
+/// What a new record has until someone says something else, without any preset.
+pub async fn usual(tx: &mut TenantTx, record: &RecordType) -> Result<Map<String, Value>> {
+    let mut usual = Map::new();
+    for shown in record.table.fields.iter().filter(|shown| shown.is_asked()) {
+        let value = if record.in_charge.is_some() && shown.key == IN_CHARGE.key {
+            // A token of the company is nobody.
+            tx.context().user_id().map(|id| json!(id))
+        } else if shown.kind == FieldKind::Country {
+            Some(json!(identity(tx).await?.country))
+        } else {
+            shown.usual().map(Value::from)
+        };
+        usual.extend(value.map(|value| (shown.key.to_owned(), value)));
+    }
+    Ok(usual)
+}
+
+/// What a row of a table linked to an object has: an address, an e-mail…
+pub async fn row_fields(tx: &mut TenantTx, table: &Table) -> Result<Vec<Field>> {
+    let definition = table.definition(tx).await?;
+    let records = tx.records().await?;
+    let mut all = records.iter();
+    let record = all.find(|record| record.object.table == table.object);
+    let own = record.into_iter().flat_map(|record| {
+        let mut parts = record.object.parts.iter();
+        let part = parts.find(|part| part.table == table.name);
+        let shown = part.and_then(|part| {
+            let mut shown = record.table.parts.iter();
+            Some((part, shown.find(|shown| shown.field == part.field)?))
+        });
+        shown.into_iter().flat_map(move |(part, shown)| {
+            let fields = shown.fields.iter();
+            fields.filter_map(move |one| {
+                own_field(record, (part.table, part.columns, part.links), one)
+            })
+        })
+    });
+    Ok(own
+        .chain(properties(&records, definition.as_ref()))
+        .collect())
+}
+
+/// Those of a type of record: its own, then the properties of the company.
+fn fields_of(
+    records: &[RecordType],
+    record: &RecordType,
+    definition: Option<&Definition>,
+) -> Vec<Field> {
+    let object = record.object;
+    let from = (object.table, object.fields, object.links);
+    let shown = record.table.fields.iter();
+    let own = shown.filter_map(|shown| own_field(record, from, shown));
+    own.chain(properties(records, definition)).collect()
+}
+
+fn properties(
+    records: &[RecordType],
+    definition: Option<&Definition>,
+) -> impl Iterator<Item = Field> {
+    definition.into_iter().flat_map(|definition| {
+        let active = definition.active_fields();
+        active.map(|field| {
+            let told = property_field(records, definition, field);
+            Field {
+                key: format!("{EXTENDED}.{}", field.key),
+                ..told
+            }
+        })
+    })
+}
+
+/// `from`: the table, with its columns and their links.
+fn own_field(
+    record: &RecordType,
+    (table, columns, links): (&str, &[Column], &[(&str, &str)]),
+    shown: &Shown,
+) -> Option<Field> {
+    let column = columns.iter().find(|column| column.key == shown.key)?;
+    let mut lists = record.lists.iter();
+    let list = lists.find(|(of, key, _)| *of == table && *key == shown.key);
+    let list = list.map(|(.., list)| (*list).to_owned());
+    let mut links = links.iter();
+    let leads = links.find(|(key, _)| *key == shown.key).map(|(_, to)| *to);
+    let kind = match (shown.kind, leads) {
+        _ if list.is_some() => Kind::List,
+        (_, Some(USER)) => Kind::Member,
+        (_, Some(_)) => Kind::Record,
+        (FieldKind::Text | FieldKind::Url, _) => Kind::Text,
+        (FieldKind::Number, _) => Kind::Number,
+        (FieldKind::Boolean, _) => Kind::Boolean,
+        (FieldKind::Date, _) => Kind::Date,
+        (FieldKind::Choice, _) => Kind::Choice,
+        (FieldKind::Country, _) => Kind::Country,
+        (FieldKind::Object | FieldKind::Value, None) => return None,
+    };
+    let choices = shown.choices.iter().map(|choice| Choice {
+        key: choice.key.to_owned(),
+        labels: choice.names.into(),
+    });
+    Some(Field {
+        required: shown.is_required(),
+        list,
+        choices: choices.collect(),
+        object: leads
+            .filter(|_| kind == Kind::Record)
+            .map(ToOwned::to_owned),
+        ..Field::new(shown.key, column.names, kind)
+    })
+}
+
+/// What a schema asks for, as fields to fill in.
+pub async fn schema_fields(tx: &mut TenantTx, definition: &Definition) -> Result<Vec<Field>> {
+    let records = tx.records().await?;
+    let fields = definition.active_fields();
+    Ok(fields
+        .map(|field| property_field(&records, definition, field))
+        .collect())
+}
+
+fn property_field(records: &[RecordType], definition: &Definition, field: &crate::Field) -> Field {
+    let kind = match field.field_type {
+        FieldType::Text => Kind::Text,
+        FieldType::Number => Kind::Number,
+        FieldType::Boolean => Kind::Boolean,
+        FieldType::Date => Kind::Date,
+        FieldType::List => Kind::List,
+        FieldType::Link => Kind::Record,
+        FieldType::Object => Kind::Group,
+    };
+    let leads = |record: &&RecordType| {
+        let properties = record.object.properties.as_ref();
+        properties.map(|told| told.target) == field.target.as_deref()
+    };
+    let object = field
+        .target
+        .as_ref()
+        .and_then(|_| records.iter().find(leads));
+    let inside = definition.nested(field).iter();
+    let inside = inside.filter(|field| field.archived_at.is_none());
+    Field {
+        multiple: field.multiple,
+        required: field.required,
+        norm: field.norm.clone(),
+        list: field.list.clone(),
+        object: object.map(|record| record.object.name.to_owned()),
+        fields: inside
+            .map(|field| property_field(records, definition, field))
+            .collect(),
+        ..Field::new(field.key.clone(), field.labels.clone(), kind)
+    }
+}

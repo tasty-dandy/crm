@@ -148,7 +148,7 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 100;
+export const WAITING_COUNT = 87;
 export const WAITING: Calls = {
   "core/Batch.tsx": ["POST BATCH"],
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
@@ -156,22 +156,7 @@ export const WAITING: Calls = {
   "core/Teams.tsx": ["PUT `/teams/${team.id}`", 'POST "/teams"', "DELETE `/teams/${team.id}`"],
   "core/TenantSettings.tsx": ['PUT "/tenant"'],
   "core/TimezoneSettings.tsx": ['PUT "/tenant/timezone"'],
-  "modules/accounts/Addresses.tsx": [
-    "PUT `/accounts/${accountId}/addresses/${address.id}`",
-    "POST `/accounts/${accountId}/addresses`",
-    "DELETE `/accounts/${accountId}/addresses/${address.id}`",
-  ],
   "modules/buttons/press.ts": ["POST `/widgets/screens/${screen}/press/${widget}${query}`"],
-  "modules/contacts/Reach.tsx": [
-    "PUT `${url}/${reach.id}`",
-    "POST url",
-    "DELETE `/contacts/${contactId}/${channel.name}/${reach.id}`",
-  ],
-  "modules/contacts/queries.ts": [
-    "POST path(contactId)",
-    "PUT path(contactId, account_id)",
-    "DELETE path(contactId, accountId)",
-  ],
   "modules/events/DateRules.tsx": [
     "POST `/agenda/events/${event.key}/rules`",
     "PUT `/agenda/rules/${rule.id}`",
@@ -183,12 +168,6 @@ export const WAITING: Calls = {
     "PUT `/guards/${guard.id}`",
     "DELETE `/guards/${guard.id}`",
   ],
-  "modules/linked/LinkedRows.tsx": [
-    "PUT `${address}/${line.id}`",
-    "POST address",
-    "DELETE `${address}/${line.id}`",
-  ],
-  "modules/own/Delivered.tsx": ["POST `${apiOf(kind)}/${id}/delivered`"],
   "modules/presets/PresetsPage.tsx": [
     'POST "/presets"',
     "PUT `/presets/${preset.id}`",

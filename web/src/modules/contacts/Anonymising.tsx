@@ -2,40 +2,34 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import type { Action } from "../../api/types/Action.ts";
-import type { ContactAction } from "../../api/types/ContactAction.ts";
 import type { ContactAnonymised } from "../../api/types/ContactAnonymised.ts";
 import type { ContactAnonymising } from "../../api/types/ContactAnonymising.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
-import { ownName } from "../../i18n/names.ts";
+import { named } from "../../i18n/names.ts";
 import type { Reason } from "../../i18n/words.ts";
 import { Button, Dialog, ErrorNote } from "../../ui/controls.tsx";
 import { dayAndYearOf, moment } from "../../ui/format.ts";
 import { MenuButton } from "../../ui/Menu.tsx";
+import { actionOf, useRecordActions } from "../records/actions.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { CONTACTS } from "./kind.ts";
 
 /** What the server lets do with a contact, besides the usual. */
-export function AnonymiseMenu({
-  id,
-  name,
-  actions,
-}: {
-  id: string;
-  name: string;
-  actions: Action<ContactAction>[];
-}) {
-  const [asked, setAsked] = useState<Action<ContactAction> | null>(null);
-  const off = actions.find((action) => action.off)?.off;
+export function AnonymiseMenu({ id, name }: { id: string; name: string }) {
+  const [asked, setAsked] = useState<ScreenAction | null>(null);
+  const anonymise = actionOf(useRecordActions(CONTACTS, id).data, "anonymise");
+  const actions = anonymise ? [anonymise] : [];
+  const off = anonymise?.off;
   return (
     <>
       <MenuButton
         title={name}
         items={actions.map((action) => ({
           key: action.key,
-          label: ownName(action.names),
+          label: named(action.names),
           danger: true,
           disabled: action.off !== null,
           onSelect: () => setAsked(action),
@@ -55,7 +49,7 @@ function Asking({
 }: {
   id: string;
   name: string;
-  action: Action<ContactAction>;
+  action: ScreenAction;
   onClose: () => void;
 }) {
   const texts = t.contacts.anonymising;
@@ -114,7 +108,7 @@ function Asking({
           busy={anonymise.isPending}
           onClick={() => anonymise.mutate()}
         >
-          {ownName(action.names)}
+          {named(action.names)}
         </Button>
       </div>
     </Dialog>

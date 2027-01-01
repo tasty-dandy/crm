@@ -353,12 +353,12 @@ impl Module for Accounts {
 
     fn deed_asks<'a>(
         &'a self,
-        _: &'a mut TenantTx,
-        _: &'a Place,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
         key: &'a str,
-        _: &'a Values,
+        given: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Asks>>> {
-        Box::pin(async move { Ok((key == deeds::MAKE_CUSTOMER).then(Asks::default)) })
+        Box::pin(deeds::asks(tx, place, key, given))
     }
 
     fn act<'a>(
@@ -366,9 +366,9 @@ impl Module for Accounts {
         tx: &'a mut TenantTx,
         place: &'a Place,
         key: &'a str,
-        _: &'a Values,
+        values: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Done>>> {
-        Box::pin(deeds::act(tx, place, key))
+        Box::pin(deeds::act(tx, place, key, values))
     }
 
     fn archive_record<'a>(

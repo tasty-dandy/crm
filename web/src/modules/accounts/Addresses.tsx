@@ -2,6 +2,7 @@ import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { ExtendedAddress } from "../../api/types/ExtendedAddress.ts";
 import type { AddressInput } from "../../api/types/AddressInput.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useCountries, useCountryName } from "../../core/countries.ts";
 import { countryOptions } from "../../core/countryList.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -9,29 +10,30 @@ import { Button, Checkbox, Dialog, ErrorNote, Select, TextInput } from "../../ui
 import { typeOptions, useTypeNames, useTypes, useWithdrawnTypes } from "../schemas/typeLists.ts";
 import { ToChange } from "../schemas/Withdrawn.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
+import { useRowActions } from "../records/actions.tsx";
 import { RemoveRow, RowsCard } from "../records/Rows.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
-import { ADDRESS_TYPES, ADDRESSES, offFormat } from "./kind.ts";
+import { ACCOUNTS, ADDRESS_TYPES, ADDRESSES, offFormat } from "./kind.ts";
 import { useAccountChange } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
-import { columnNames } from "../../i18n/names.ts";
+import { columnNames, named } from "../../i18n/names.ts";
 
 interface Props {
   account: AccountDetail;
   /** Past or archived: nothing can be done. */
   frozen: boolean;
-  locked: boolean;
   schemas: ExtendedSchema[];
 }
 
-export function Addresses({ account, frozen, locked, schemas }: Props) {
+export function Addresses({ account, frozen, schemas }: Props) {
   const typeName = useTypeNames(ADDRESS_TYPES);
   const withdrawn = useWithdrawnTypes(ADDRESS_TYPES);
   const countryName = useCountryName();
   const { tenant } = useTenant();
+  const actions = useRowActions(ACCOUNTS, account.id, "address");
   return (
     <RowsCard<ExtendedAddress>
       title={columnNames("accounts", ["addresses"]).addresses}
@@ -39,12 +41,11 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
       icon="pin"
       color="pink"
       texts={{
-        add: t.accounts.addAddress,
         empty: t.accounts.noAddress,
         removeThis: t.accounts.removeThisAddress,
       }}
+      actions={actions}
       frozen={frozen}
-      locked={locked}
       look={(address) => ({
         above: (
           <>
@@ -71,10 +72,11 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
           </>
         ),
       })}
-      form={(address, close) => (
+      form={(action, address, close) => (
         <WithPresets target={ADDRESSES} parent={account.id}>
           {(presets) => (
             <AddressForm
+              action={action}
               accountId={account.id}
               address={address}
               primary={account.addresses.find((one) => one.is_primary && one.id !== address?.id)}
@@ -85,8 +87,8 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
           )}
         </WithPresets>
       )}
-      removal={(address, close) => (
-        <RemoveAddress accountId={account.id} address={address} onClose={close} />
+      removal={(action, address, close) => (
+        <RemoveAddress action={action} accountId={account.id} address={address} onClose={close} />
       )}
     />
   );
@@ -96,6 +98,7 @@ export function Addresses({ account, frozen, locked, schemas }: Props) {
 const TICKED = "true";
 
 function AddressForm({
+  action,
   accountId,
   address,
   primary,
@@ -103,6 +106,7 @@ function AddressForm({
   schemas,
   onClose,
 }: {
+  action: ScreenAction;
   accountId: string;
   address: ExtendedAddress | undefined;
   /** Another one, which is the main one so far. */
@@ -111,7 +115,7 @@ function AddressForm({
   schemas: ExtendedSchema[];
   onClose: () => void;
 }) {
-  const { api, tenant } = useTenant();
+  const { perform, tenant } = useTenant();
   const start = useStart({
     target: ADDRESSES,
     schemas,
@@ -134,8 +138,8 @@ function AddressForm({
   const save = useAccountChange(
     (input: AddressInput) =>
       address
-        ? api("PUT", `/accounts/${accountId}/addresses/${address.id}`, input)
-        : api("POST", `/accounts/${accountId}/addresses`, input),
+        ? perform(action, "PUT", `/accounts/${accountId}/addresses/${address.id}`, input)
+        : perform(action, "POST", `/accounts/${accountId}/addresses`, input),
     onClose,
   );
   const same = draft.postal_code === address?.postal_code && draft.country === address.country;
@@ -152,7 +156,7 @@ function AddressForm({
     />
   );
   return (
-    <Dialog title={address ? t.accounts.editAddress : t.accounts.addAddress} onClose={onClose}>
+    <Dialog title={named(action.names)} onClose={onClose}>
       <form
         noValidate
         className="stack tight"
@@ -220,23 +224,25 @@ function AddressForm({
 }
 
 function RemoveAddress({
+  action,
   accountId,
   address,
   onClose,
 }: {
+  action: ScreenAction;
   accountId: string;
   address: ExtendedAddress;
   onClose: () => void;
 }) {
-  const { api } = useTenant();
+  const { perform } = useTenant();
   const remove = useAccountChange(
-    () => api("DELETE", `/accounts/${accountId}/addresses/${address.id}`),
+    () => perform(action, "DELETE", `/accounts/${accountId}/addresses/${address.id}`),
     onClose,
   );
   return (
     <RemoveRow
       title={t.accounts.removingAddress}
-      confirm={t.accounts.removeAddress}
+      confirm={named(action.names)}
       remove={{ ...remove, mutate: () => remove.mutate(undefined) }}
       onClose={onClose}
     >

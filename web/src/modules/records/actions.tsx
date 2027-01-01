@@ -32,6 +32,24 @@ export const useRecordActions = (kind: Kind, id: string) => useActions(kind, id)
 export const actionOf = (actions: ScreenAction[] | undefined, key: string) =>
   actions?.find((action) => action.key === key);
 
+/** What can be done with what a record has several of: its addresses, its links… */
+export interface RowActions {
+  add: ScreenAction | undefined;
+  /** These two only once there is something to change or to remove. */
+  edit: ScreenAction | undefined;
+  remove: ScreenAction | undefined;
+}
+
+/** `row`: what one of them is called, on the server. */
+export function useRowActions(kind: Kind, id: string, row: string): RowActions {
+  const { data } = useRecordActions(kind, id);
+  return {
+    add: actionOf(data, `add_${row}`),
+    edit: actionOf(data, `edit_${row}`),
+    remove: actionOf(data, `remove_${row}`),
+  };
+}
+
 /** What a form that makes a record starts with. */
 export interface New {
   create: ScreenAction;

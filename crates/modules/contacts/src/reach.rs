@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use axum::routing::{post, put};
 use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
+use crm_kernel::culture::Names;
 use crm_kernel::events::EventType;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::text::{normalized_email, required};
@@ -23,13 +24,15 @@ use crate::{EMAIL_TABLE, PHONE_TABLE, READ, Reason, WRITE, objects, store};
 
 /// E-mails or phones. Both work the same way.
 pub struct Channel {
-    table: Table,
-    /// Its name in the requests.
-    name: &'static str,
+    pub table: Table,
+    /// One of them in the requests, in the deeds, and in several words with an `s`.
+    pub name: &'static str,
     /// Something was added to a contact, changed, removed from it.
     added: EventType,
     updated: EventType,
     removed: EventType,
+    /// Its buttons: to add one, to change it, to remove it.
+    pub deeds: [Names; 3],
     pub types: ValueList,
     clean: fn(String) -> Result<String>,
 }
@@ -40,6 +43,29 @@ pub static EMAILS: Channel = Channel {
     added: objects::EMAIL_ADDED,
     updated: objects::EMAIL_UPDATED,
     removed: objects::EMAIL_REMOVED,
+    deeds: [
+        Names::new(
+            "Ajouter un e-mail",
+            "Add an email",
+            "Añadir un correo",
+            "E-Mail hinzufügen",
+            "Aggiungi un'e-mail",
+        ),
+        Names::new(
+            "Modifier l'e-mail",
+            "Edit the email",
+            "Modificar el correo",
+            "E-Mail bearbeiten",
+            "Modifica l'e-mail",
+        ),
+        Names::new(
+            "Retirer l'e-mail",
+            "Remove the email",
+            "Quitar el correo",
+            "E-Mail entfernen",
+            "Rimuovi l'e-mail",
+        ),
+    ],
     types: ValueList {
         list: "contacts.email_types",
         column: "kind",
@@ -59,6 +85,29 @@ pub static PHONES: Channel = Channel {
     added: objects::PHONE_ADDED,
     updated: objects::PHONE_UPDATED,
     removed: objects::PHONE_REMOVED,
+    deeds: [
+        Names::new(
+            "Ajouter un téléphone",
+            "Add a phone",
+            "Añadir un teléfono",
+            "Telefonnummer hinzufügen",
+            "Aggiungi un telefono",
+        ),
+        Names::new(
+            "Modifier le téléphone",
+            "Edit the phone",
+            "Modificar el teléfono",
+            "Telefonnummer bearbeiten",
+            "Modifica il telefono",
+        ),
+        Names::new(
+            "Retirer le téléphone",
+            "Remove the phone",
+            "Quitar el teléfono",
+            "Telefonnummer entfernen",
+            "Rimuovi il telefono",
+        ),
+    ],
     types: ValueList {
         list: "contacts.phone_types",
         column: "kind",
@@ -89,6 +138,14 @@ pub struct ExtendedReach {
 }
 
 impl ExtendedReach {
+    pub fn id(&self) -> Uuid {
+        self.reach.id
+    }
+
+    pub fn value(&self) -> &str {
+        &self.reach.value
+    }
+
     pub fn into_parts(self) -> (Reach, Map<String, Value>) {
         (self.reach, self.extended)
     }
@@ -233,6 +290,81 @@ impl Channel {
         Ok(ExtendedReach { reach, extended })
     }
 
+    /// One more for a contact.
+    pub async fn add(
+        &self,
+        tx: &mut TenantTx,
+        contact_id: Uuid,
+        input: ReachInput,
+    ) -> Result<ExtendedReach> {
+        store::lock(tx, contact_id).await?;
+        let reach = self.insert(tx, contact_id, input).await?;
+        events::record(tx, self.added, contact_id).await?;
+        Ok(reach)
+    }
+
+    /// Does nothing if already so.
+    pub async fn change(
+        &self,
+        tx: &mut TenantTx,
+        (contact_id, id): (Uuid, Uuid),
+        input: ReachInput,
+    ) -> Result<ExtendedReach> {
+        store::lock(tx, contact_id).await?;
+        let current: Reach = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT id, kind, value FROM {} WHERE id = $1 AND contact_id = $2",
+            self.table.name
+        )))
+        .bind(id)
+        .bind(contact_id)
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(Error::NotFound)?;
+        let value = (self.clean)(input.value)?;
+        let types = &self.types;
+        types.check(tx, &input.kind, Some(&current.kind)).await?;
+        let table = &self.table;
+        let definition = table.definition(tx).await?;
+        let known = table.read(tx, id, definition.as_ref()).await?;
+        let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &known)?;
+        if current.kind == input.kind && current.value == value && extended == known {
+            let reach = current;
+            return Ok(ExtendedReach { reach, extended });
+        }
+        self.check_new(tx, contact_id, &value, Some(id)).await?;
+        let reach = sqlx::query_as(AssertSqlSafe(format!(
+            "UPDATE {} SET kind = $2, value = $3 WHERE id = $1 RETURNING id, kind, value",
+            table.name
+        )))
+        .bind(id)
+        .bind(input.kind)
+        .bind(value)
+        .fetch_one(tx.conn())
+        .await?;
+        table
+            .save(tx, id, definition.as_ref(), &extended, &known)
+            .await?;
+        events::record(tx, self.updated, contact_id).await?;
+        Ok(ExtendedReach { reach, extended })
+    }
+
+    pub async fn remove(&self, tx: &mut TenantTx, (contact_id, id): (Uuid, Uuid)) -> Result<()> {
+        store::lock(tx, contact_id).await?;
+        let removed = sqlx::query(AssertSqlSafe(format!(
+            "DELETE FROM {} WHERE id = $1 AND contact_id = $2",
+            self.table.name
+        )))
+        .bind(id)
+        .bind(contact_id)
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        if removed == 0 {
+            return Err(Error::NotFound);
+        }
+        events::record(tx, self.removed, contact_id).await
+    }
+
     /// The contact is locked by now: nobody else adds the same meanwhile.
     async fn check_new(
         &self,
@@ -277,86 +409,32 @@ async fn add(
     Json(input): Json<ReachInput>,
 ) -> Result<(StatusCode, Json<ExtendedReach>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    store::lock(&mut tx, id).await?;
-    let reach = channel.insert(&mut tx, id, input).await?;
-    events::record(&mut tx, channel.added, id).await?;
+    let reach = channel.add(&mut tx, id, input).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(reach)))
 }
 
-/// Does nothing if already so.
 async fn update(
     State(db): State<Db>,
     Extension(channel): Of,
     ctx: Context,
-    Path((id, reach_id)): Path<(Uuid, Uuid)>,
+    Path(one): Path<(Uuid, Uuid)>,
     Json(input): Json<ReachInput>,
 ) -> Result<Json<ExtendedReach>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    store::lock(&mut tx, id).await?;
-    let current: Reach = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT id, kind, value FROM {} WHERE id = $1 AND contact_id = $2",
-        channel.table.name
-    )))
-    .bind(reach_id)
-    .bind(id)
-    .fetch_optional(tx.conn())
-    .await?
-    .ok_or(Error::NotFound)?;
-    let value = (channel.clean)(input.value)?;
-    let types = &channel.types;
-    types
-        .check(&mut tx, &input.kind, Some(&current.kind))
-        .await?;
-    let table = &channel.table;
-    let definition = table.definition(&mut tx).await?;
-    let known = table.read(&mut tx, reach_id, definition.as_ref()).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &known)?;
-    if current.kind == input.kind && current.value == value && extended == known {
-        let reach = current;
-        return Ok(Json(ExtendedReach { reach, extended }));
-    }
-    channel
-        .check_new(&mut tx, id, &value, Some(reach_id))
-        .await?;
-    let reach = sqlx::query_as(AssertSqlSafe(format!(
-        "UPDATE {} SET kind = $2, value = $3 WHERE id = $1 RETURNING id, kind, value",
-        table.name
-    )))
-    .bind(reach_id)
-    .bind(input.kind)
-    .bind(value)
-    .fetch_one(tx.conn())
-    .await?;
-    table
-        .save(&mut tx, reach_id, definition.as_ref(), &extended, &known)
-        .await?;
-    events::record(&mut tx, channel.updated, id).await?;
+    let reach = channel.change(&mut tx, one, input).await?;
     tx.commit().await?;
-    Ok(Json(ExtendedReach { reach, extended }))
+    Ok(Json(reach))
 }
 
 async fn remove(
     State(db): State<Db>,
     Extension(channel): Of,
     ctx: Context,
-    Path((id, reach_id)): Path<(Uuid, Uuid)>,
+    Path(one): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    store::lock(&mut tx, id).await?;
-    let removed = sqlx::query(AssertSqlSafe(format!(
-        "DELETE FROM {} WHERE id = $1 AND contact_id = $2",
-        channel.table.name
-    )))
-    .bind(reach_id)
-    .bind(id)
-    .execute(tx.conn())
-    .await?
-    .rows_affected();
-    if removed == 0 {
-        return Err(Error::NotFound);
-    }
-    events::record(&mut tx, channel.removed, id).await?;
+    channel.remove(&mut tx, one).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

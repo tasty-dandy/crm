@@ -1,14 +1,13 @@
 //! What can be done from any list and from any record, whatever its type, then how any deed
 //! is described and done: see [`crm_kernel::deeds`].
 
-use crm_kernel::auth::identity;
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{self, Asks, Deed, Done, Place};
 use crm_kernel::fields::{Choice, Field, Kind};
 use crm_kernel::records::{self, EXTENDED, RecordType};
-use crm_kernel::{Context, Error, IN_CHARGE, Reason, Result, TenantTx};
-use crm_schemas::{Table, values_of};
-use crm_services::{record_fields, record_values};
+use crm_kernel::{Context, Error, Reason, Result, TenantTx};
+use crm_presets::AvailablePreset;
+use crm_schemas::{Norm, Table, record_fields, record_values, values_of};
 use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
@@ -49,6 +48,7 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
             let names = record.table.adds.unwrap_or(ADDS);
             place.deed(tx, CREATE, names, write)
         })),
+        Some(one) if one.closed => {}
         Some(one) if one.archived => {
             let restore = record.archive;
             all.extend(restore.map(|needs| place.deed(tx, RESTORE, RESTORES, needs)));
@@ -68,58 +68,43 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
 pub async fn asks(
     tx: &mut TenantTx,
     ctx: &Context,
-    tables: &[&'static Table],
+    tables: &'static [Table],
     place: &Place,
     key: &str,
     given: &Given,
 ) -> Result<Asks> {
-    match (key, place.on) {
-        (CREATE, None) => asks_to_create(tx, ctx, tables, &place.record, given).await,
+    let of_module = deeds::asks(tx, place, key, given).await?;
+    let mut asks = match (key, place.on) {
+        (CREATE, None) => {
+            let mut asks = crm_schemas::new_record(tx, &place.record).await?;
+            // What a module adds to its own records: the e-mails of a contact.
+            asks.fields
+                .extend(of_module.into_iter().flat_map(|more| more.fields));
+            asks
+        }
         (EDIT, Some(one)) => {
             let (fields, _) = record_fields(tx, &place.record).await?;
-            Ok(Asks {
+            return Ok(Asks {
                 start: current(tx, &place.record, one.id).await?,
                 version: Some(one.version),
                 fields,
                 ..Asks::default()
-            })
+            });
         }
-        (ARCHIVE | RESTORE, Some(_)) => Ok(Asks::default()),
-        _ => deeds::asks(tx, place, key, given).await,
-    }
-}
-
-/// What a new record has until someone says something else, without any preset.
-pub async fn usual(tx: &mut TenantTx, ctx: &Context, record: &RecordType) -> Result<Given> {
-    let mut usual = Given::new();
-    for shown in record.table.fields.iter().filter(|shown| shown.is_asked()) {
-        let value = if record.in_charge.is_some() && shown.key == IN_CHARGE.key {
-            // A token of the company is nobody.
-            ctx.user_id().map(|id| json!(id))
-        } else if shown.kind == crm_kernel::structure::FieldKind::Country {
-            Some(json!(identity(tx).await?.country))
-        } else {
-            shown.usual().map(Value::from)
-        };
-        usual.extend(value.map(|value| (shown.key.to_owned(), value)));
-    }
-    Ok(usual)
-}
-
-async fn asks_to_create(
-    tx: &mut TenantTx,
-    ctx: &Context,
-    tables: &[&'static Table],
-    record: &RecordType,
-    given: &Given,
-) -> Result<Asks> {
-    let mut start = usual(tx, ctx, record).await?;
-    let (mut fields, _) = record_fields(tx, record).await?;
-    let target = record.object.properties.map(|one| one.target);
-    let presets = match target {
-        Some(target) => crm_presets::available(tx, ctx, tables, Some(target), None).await?,
-        None => Vec::new(),
+        (ARCHIVE | RESTORE, Some(_)) => return Ok(Asks::default()),
+        _ => of_module.ok_or_else(|| Error::Internal(format!("no module knows the deed {key}")))?,
     };
+    if let Some(target) = asks.target {
+        let parent = place.on.map(|one| one.id);
+        let tables = crm_schemas::tables(tx, tables).await?;
+        let presets = crm_presets::available(tx, ctx, &tables, Some(target), parent).await?;
+        fill(&mut asks, presets, given);
+    }
+    Ok(asks)
+}
+
+/// The choice of a preset, if there is one, and what the chosen one fills.
+fn fill(asks: &mut Asks, presets: Vec<AvailablePreset>, given: &Given) {
     let usual = presets.iter().find(|preset| preset.is_default);
     let chosen = match given.get(PRESET) {
         None => usual,
@@ -130,18 +115,17 @@ async fn asks_to_create(
         }
     };
     if let Some(preset) = chosen {
-        start.extend(preset.fields.clone());
+        let own = preset.fields.clone().into_iter();
         let properties = preset.extended.clone().into_iter();
-        start.extend(properties.map(|(key, value)| (format!("{EXTENDED}.{key}"), value)));
-    }
-    // The rest is filled in later, on its page.
-    let asked = |key: &str| {
-        let mut shown = record.table.fields.iter();
-        shown.any(|shown| shown.key == key && shown.is_asked())
-    };
-    fields.retain(|field| field.required || asked(&field.key) || start.contains_key(&field.key));
-    for field in &mut fields {
-        field.required |= record.in_charge.is_some() && field.key == IN_CHARGE.key;
+        let all = own.chain(properties.map(|(key, value)| (format!("{EXTENDED}.{key}"), value)));
+        for (key, value) in all {
+            if let Some(at) = asks.later.iter().position(|field| field.key == key) {
+                asks.fields.push(asks.later.remove(at));
+            }
+            if asks.fields.iter().any(|field| field.key == key) {
+                asks.start.insert(key, value);
+            }
+        }
     }
     let is_choice = match &presets[..] {
         [] => false,
@@ -157,14 +141,10 @@ async fn asks_to_create(
             choices: choices.collect(),
             ..Field::new(PRESET, PRESETS, Kind::Choice)
         };
-        fields.insert(0, field);
-        start.extend(usual.map(|preset| (PRESET.to_owned(), json!(preset.id))));
+        asks.fields.insert(0, field);
+        let start = usual.map(|preset| (PRESET.to_owned(), json!(preset.id)));
+        asks.start.extend(start);
     }
-    Ok(Asks {
-        fields,
-        start,
-        ..Asks::default()
-    })
 }
 
 /// What a record has now, by field.
@@ -203,21 +183,22 @@ pub async fn hold(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<()
 /// Does one of them, with all its values. Whoever calls undoes it if it fails.
 async fn act(tx: &mut TenantTx, place: &Place, key: &str, values: &Given) -> Result<Done> {
     let object = place.object();
+    let mut values = values.clone();
+    values.remove(PRESET);
+    if let Some(done) = deeds::act(tx, place, key, &values).await? {
+        return Ok(done);
+    }
     let id = match (key, place.on) {
-        (CREATE, None) => {
-            let mut values = values.clone();
-            values.remove(PRESET);
-            records::create(tx, object, &record_values(&values)).await?
-        }
+        (CREATE, None) => records::create(tx, object, &record_values(&values)).await?,
         (EDIT, Some(one)) => {
-            records::change(tx, object, one.id, &record_values(values)).await?;
+            records::change(tx, object, one.id, &record_values(&values)).await?;
             one.id
         }
         (ARCHIVE | RESTORE, Some(one)) => {
             records::set_archived(tx, object, one.id, key == ARCHIVE).await?;
             one.id
         }
-        _ => return deeds::act(tx, place, key, values).await,
+        _ => return Err(Error::Internal(format!("no module does {key}"))),
     };
     Ok(Done {
         object: object.to_owned(),
@@ -238,9 +219,63 @@ pub enum Outcome {
     Wrong(Vec<Wrong>),
 }
 
+/// The key of the field that an error of [`crm_services::check`] is about.
+fn checked_at(error: &Error) -> Option<&str> {
+    error.field()?.strip_prefix("inputs.")
+}
+
+/// A value that suits its field, and the fields inside it if it is a group.
+fn check(field: &Field, norms: &[Norm], value: Value) -> std::result::Result<Value, Box<Wrong>> {
+    let one = Given::from_iter([(field.key.clone(), value)]);
+    let kept = crm_services::check(std::slice::from_ref(field), norms, &one);
+    let mut value = match kept {
+        Ok(mut kept) => kept.remove(&field.key).unwrap_or_default(),
+        Err(error) => {
+            return Err(Box::new(Wrong {
+                field: checked_at(&error).unwrap_or(&field.key).to_owned(),
+                error,
+            }));
+        }
+    };
+    if field.kind == Kind::Group {
+        let items = match &mut value {
+            Value::Array(items) => items.iter_mut().enumerate().collect(),
+            Value::Null => Vec::new(),
+            one => vec![(0, one)],
+        };
+        for (i, item) in items {
+            let Value::Object(given) = item else { continue };
+            let at = match field.multiple {
+                true => format!("{}[{i}]", field.key),
+                false => field.key.clone(),
+            };
+            match crm_services::check(&field.fields, norms, given) {
+                Ok(kept) => *given = kept,
+                Err(error) => {
+                    let inside = checked_at(&error).unwrap_or_default();
+                    return Err(Box::new(Wrong {
+                        field: format!("{at}.{inside}"),
+                        error,
+                    }));
+                }
+            }
+        }
+    }
+    Ok(value)
+}
+
+/// The norms of some fields, and of those inside them.
+fn norms_of(fields: &[Field]) -> Vec<String> {
+    let all = fields.iter().flat_map(|field| {
+        let inside = norms_of(&field.fields);
+        field.norm.clone().into_iter().chain(inside)
+    });
+    all.collect()
+}
+
 /// The values that suit the fields, and what is wrong with the others. What was not given
 /// stays as it starts.
-fn checked(asks: &Asks, norms: &[crm_schemas::Norm], given: &Given) -> (Given, Vec<Wrong>) {
+fn checked(asks: &Asks, norms: &[Norm], given: &Given) -> (Given, Vec<Wrong>) {
     let mut wrong = Vec::new();
     let mut values = asks.start.clone();
     for field in &asks.fields {
@@ -261,18 +296,11 @@ fn checked(asks: &Asks, norms: &[crm_schemas::Norm], given: &Given) -> (Given, V
             Some(value) => value.clone(),
             None => continue,
         };
-        let one = Given::from_iter([(key.clone(), value)]);
-        match crm_services::check(std::slice::from_ref(field), norms, &one) {
-            Ok(mut kept) => {
-                values.insert(key.clone(), kept.remove(key).unwrap_or_default());
+        match check(field, norms, value) {
+            Ok(kept) => {
+                values.insert(key.clone(), kept);
             }
-            Err(error) => {
-                let at = error.field().and_then(|at| at.strip_prefix("inputs."));
-                wrong.push(Wrong {
-                    field: at.unwrap_or(key).to_owned(),
-                    error,
-                });
-            }
+            Err(error) => wrong.push(*error),
         }
     }
     (values, wrong)
@@ -298,11 +326,7 @@ pub async fn run(
     asks: &Asks,
     given: &Given,
 ) -> Result<Outcome> {
-    let norms: Vec<String> = asks
-        .fields
-        .iter()
-        .filter_map(|one| one.norm.clone())
-        .collect();
+    let norms = norms_of(&asks.fields);
     let norms = crm_schemas::norms(tx, &norms).await?;
     let (mut values, mut wrong) = checked(asks, &norms, given);
     let mut harmless: Vec<String> = Vec::new();
@@ -321,7 +345,12 @@ pub async fn run(
         };
         point(tx, "ROLLBACK TO SAVEPOINT deed").await?;
         if error.reason().is_none() {
-            return Err(error);
+            // Once something is wrong, this is only to hear about the rest: what was put
+            // back can be too little to go on.
+            return match wrong.is_empty() {
+                true => Err(error),
+                false => Ok(Outcome::Wrong(wrong)),
+            };
         }
         let field = blamed(&asks.fields, &error);
         let Some(field) = field.filter(|field| !harmless.contains(&field.key)) else {

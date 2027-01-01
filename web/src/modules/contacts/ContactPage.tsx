@@ -52,7 +52,7 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
           <div className="row">
             {at === null && <CustomizeButton screen={CONTACTS.one} record={id} />}
             <RecordActions kind={CONTACTS} id={id} state={state} />
-            <AnonymiseMenu id={id} name={name} actions={contact.actions} />
+            {at === null && <AnonymiseMenu id={id} name={name} />}
           </div>
         </div>
       </section>

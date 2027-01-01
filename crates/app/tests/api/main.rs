@@ -3,6 +3,7 @@
 mod access_profiles;
 mod accounts;
 mod actions;
+mod actions_on_rows;
 mod address_types;
 mod agents;
 mod api_keys;
