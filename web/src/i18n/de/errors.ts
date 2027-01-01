@@ -431,6 +431,14 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `„${named(name)}“ benötigt ein fehlendes Modul mit dem Schlüssel „${needed}“. Fügen Sie es auch hinzu oder wählen Sie es in der Testumgebung ab.`,
 
+  not_approvable: "Dieses Feld kann nicht von einer anderen Person freigegeben werden.",
+  changes_wait: ({ count }) =>
+    `${count} ${Number(count) === 1 ? "Änderung dieses Feldes wartet" : "Änderungen dieses Feldes warten"} auf die Freigabe: Geben Sie an, ob angenommen oder aufgehoben wird.`,
+  not_author: "Nur die Person, die diese Änderung angefragt hat, kann sie zurückziehen.",
+  own_change: "Niemand gibt die eigene Änderung frei.",
+  not_approver: "Ihre Rolle erlaubt es nicht, diese Änderung freizugeben.",
+  change_decided: "Diese Änderung wartet nicht mehr: Jemand hat bereits geantwortet.",
+  own_change_alone: "Sie sind die einzige Person im Unternehmen: Bestätigen Sie, dass Sie Ihre eigene Änderung freigeben.",
   not_maskable: "Nur ein hinzugefügtes Textfeld mit einem einzigen Wert kann maskiert werden.",
   masked_in_reference: "Ein maskiertes Feld kann nicht in Referenzdaten stehen.",
   unmasking: "Die Werte dieses Feldes werden nicht mehr maskiert: bitte bestätigen.",

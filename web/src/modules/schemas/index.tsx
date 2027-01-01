@@ -1,7 +1,7 @@
 import { type ComponentType, lazy, Suspense } from "react";
 import type { FieldFormat } from "../../api/types/FieldFormat.ts";
 import type { FieldType } from "../../api/types/FieldType.ts";
-import type { ObjectLook, ScreenModule } from "../../core/module.ts";
+import type { MenuItem, ObjectLook, ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named, ownName, tableName } from "../../i18n/names.ts";
 import { Loading } from "../../ui/controls.tsx";
@@ -9,7 +9,8 @@ import { missingScreen } from "../../ui/outdated.tsx";
 import { isEventTarget, isOwnTarget, ownObjectOf, ownTableName } from "./keys.ts";
 import { useApplicationEvents } from "../events/queries.ts";
 import { useStructure } from "./objects/queries.ts";
-import { useLinkedTables, useLists, useOwnModules, useOwnObjects, useSchemas } from "./queries.ts";
+import { ApprovalsPage } from "./ApprovalsPage.tsx";
+import { useApprovals, useLinkedTables, useLists, useOwnModules, useOwnObjects, useSchemas } from "./queries.ts";
 import { settingAddresses } from "./settingAddresses.ts";
 import { isObject, valueText } from "./values.ts";
 
@@ -25,6 +26,7 @@ const shown = (Page: ComponentType) => (
 );
 
 const looks: Record<string, ObjectLook> = {
+  change_request: { icon: "check", color: "orange", path: () => "a-valider" },
   schema: {
     icon: "sliders",
     color: "purple",
@@ -104,10 +106,30 @@ function useLooks(): Record<string, ObjectLook> {
   };
 }
 
+const menu = (): MenuItem[] => [
+  { path: "objets", label: t.objects.title, icon: "tree", color: "orange" },
+];
+
+const toApprove = (count: number): MenuItem => ({
+  path: "a-valider",
+  label: t.schemas.approvals.title,
+  icon: "check",
+  color: "teal",
+  count,
+});
+
 /** The objects, and their custom properties: the other blocks show theirs with these components. */
 export const schemas: ScreenModule = {
-  useTenantPart: () => ({ objects: useLooks() }),
-  menu: () => [{ path: "objets", label: t.objects.title, icon: "tree", color: "orange" }],
+  useTenantPart: () => {
+    const { data } = useApprovals();
+    const count = data?.changes.length ?? 0;
+    return {
+      objects: useLooks(),
+      // Only for who can accept some.
+      menu: () => [...(data?.approver || count > 0 ? [toApprove(count)] : []), ...menu()],
+    };
+  },
+  menu,
   objects: looks,
   useObjects: () => {
     const schemas = useSchemas().data ?? [];
@@ -178,6 +200,7 @@ export const schemas: ScreenModule = {
     };
   },
   routes: [
+    { path: "a-valider", element: <ApprovalsPage /> },
     { path: "objets", element: shown(Objects) },
     { path: "objets/:object/*", element: shown(Objects) },
     { path: "proprietes", element: shown(OldProperties) },

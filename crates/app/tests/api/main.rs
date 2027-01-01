@@ -8,6 +8,7 @@ mod actions_on_rows;
 mod address_types;
 mod agents;
 mod api_keys;
+mod approvals;
 mod automation_runs;
 mod automations;
 mod backups;

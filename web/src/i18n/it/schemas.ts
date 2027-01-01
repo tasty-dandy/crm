@@ -55,6 +55,43 @@ const schemas: Texts["schemas"] = {
   deletedType: "Tipo eliminato",
 
   /** Fields that only tell the end of their values. */
+  approvals: {
+    title: "Da approvare",
+    waitingFor: (field: string) => `Modifica in attesa: ${field}`,
+    newValue: (field: string) => `${field}: nuovo valore in attesa`,
+    /** After the name of a person, before the value. */
+    proposes: "propone",
+    oldStays: "Il vecchio valore resta in uso fino all'approvazione.",
+    together: (fields: string) => `${fields} vanno insieme: la risposta vale per tutti.`,
+    alone: "Lei è l'unica persona dell'azienda: può approvare la propria modifica.",
+    /** Before the names of roles, or what follows. */
+    approvedBy: "Può essere approvata da",
+    administrator: "un amministratore",
+    nobody: "Nessun altro ha questo ruolo: un amministratore può approvare, o aggiungere un ruolo.",
+    emptied: "svuotare questo campo",
+    aloneTitle: "Approvare la propria modifica?",
+    aloneHelp: "Per ora nessun altro può farlo. La cronologia dirà che l'ha approvata da solo.",
+    refuseTitle: "Rifiutare questa modifica?",
+    reason: "Motivo",
+    refuseHelp: (author: string) => `Il vecchio valore resta. ${author} vede il motivo.`,
+    refused: (field: string, by: string | null, at: string | null) =>
+      `Modifica rifiutata: ${field}${by ? `, da ${by}` : ""}${at ? `, ${at}` : ""}.`,
+    alreadyAsked: "Un nuovo valore attende già un'approvazione.",
+    nothing: "Niente da approvare",
+    nothingHelp: "Le modifiche che può approvare appariranno qui.",
+    record: "Scheda",
+    change: "Modifica",
+    askedBy: "Richiesta da",
+    /** In the history of a record, after the name of a person. */
+    history: {
+      created: (field: string) => `ha richiesto una modifica da approvare: ${field}`,
+      accepted: (field: string) => `ha accettato la modifica: ${field}`,
+      refused: (field: string) => `ha rifiutato la modifica: ${field}`,
+      withdrawn: (field: string) => `ha ritirato la sua richiesta di modifica: ${field}`,
+      cancelled: (field: string) => `ha annullato la richiesta di modifica: ${field}`,
+      alone: "Approvata dal suo autore, unico utente dell'azienda.",
+    },
+  },
   masked: {
     hide: "Nascondi",
     copy: "Copia",

@@ -169,6 +169,16 @@ impl Definition {
         values: &Map<String, Value>,
         current: &Map<String, Value>,
     ) -> Result<Map<String, Value>> {
+        self.validate_but(values, current, &[])
+    }
+
+    /// The same when these required fields can be empty: a value waits for them.
+    pub(crate) fn validate_but(
+        &self,
+        values: &Map<String, Value>,
+        current: &Map<String, Value>,
+        coming: &[Uuid],
+    ) -> Result<Map<String, Value>> {
         for key in values.keys() {
             if !self.active_fields().any(|field| field.key == *key) {
                 return Err(unknown(&format!("extended.{key}")));
@@ -180,6 +190,7 @@ impl Definition {
             let value = values.get(&field.key);
             let value = match value {
                 Some(value) if current.get(&field.key) == Some(value) => Some(value.clone()),
+                None | Some(Value::Null) if coming.contains(&field.id) => None,
                 _ => self.check(
                     field,
                     value,
@@ -189,6 +200,22 @@ impl Definition {
             };
             if let Some(value) = value {
                 result.insert(field.key.clone(), value);
+            }
+        }
+        Ok(result)
+    }
+
+    /// Checks only these values, as they would be now if they were typed. The empty ones
+    /// stay null.
+    pub(crate) fn validate_these(&self, values: &Map<String, Value>) -> Result<Map<String, Value>> {
+        let nothing = Map::new();
+        let mut checks = self.checks(&nothing);
+        let mut result = Map::new();
+        for field in self.active_fields() {
+            if let Some(value) = values.get(&field.key) {
+                let path = format!("extended.{}", field.key);
+                let value = self.check(field, Some(value), &path, &mut checks)?;
+                result.insert(field.key.clone(), value.unwrap_or_default());
             }
         }
         Ok(result)

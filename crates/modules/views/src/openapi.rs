@@ -13,7 +13,7 @@ use crate::listing::MAX_LINES;
 
 /// Of the contract. The first number is the one of the address: it changes the day when
 /// something has to go away, and the old address stays.
-const VERSION: &str = "1.9.0";
+const VERSION: &str = "1.10.0";
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/openapi.json", get(async || Json(contract())))
@@ -35,6 +35,11 @@ the person had pressed the button, and the key of the record to open comes back.
 A masked value, such as an IBAN, only tells its last characters: `•••• 0189`. The action \
 `reveal` of the record gives the whole one in `shown`, to those who may have it, and the \
 history of the record says so. Sent back as it was told, a masked value stays what it is.
+
+Some fields only change once someone else accepts it. Saving a record then succeeds, and it \
+keeps the former value until that is done. The actions `accept_change`, `refuse_change` and \
+`withdraw_change` of the record tell the changes that the owner of the key can answer. Nobody \
+accepts their own, whether they asked for it here or on the screen.
 
 The key of the API sees what its owner sees, within its access profile. What they do not see \
 is not there, as if it did not exist.

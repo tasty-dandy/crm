@@ -428,6 +428,14 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `«${named(name)}» necesita un módulo que falta, con la clave «${needed}». Añádalo también o desmárquelo en el entorno de prueba.`,
 
+  not_approvable: "Este campo no puede ser aprobado por otra persona.",
+  changes_wait: ({ count }) =>
+    `${count} ${Number(count) === 1 ? "cambio de este campo espera" : "cambios de este campo esperan"} una aprobación: indique si hay que aceptar o anular.`,
+  not_author: "Solo la persona que solicitó este cambio puede retirarlo.",
+  own_change: "Nadie aprueba su propio cambio.",
+  not_approver: "Su rol no permite aprobar este cambio.",
+  change_decided: "Este cambio ya no está pendiente: alguien ya respondió.",
+  own_change_alone: "Usted es la única persona de la empresa: confirme que aprueba su propio cambio.",
   not_maskable: "Solo se puede ocultar un campo de texto añadido a una ficha, con un único valor.",
   masked_in_reference: "Un campo oculto no puede estar en los datos de referencia.",
   unmasking: "Los valores de este campo dejarán de estar ocultos: hay que confirmarlo.",

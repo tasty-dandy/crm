@@ -735,6 +735,28 @@ Un champ comme un IBAN peut ne montrer que ses derniers caractères : « ••�
 - **Ne plus masquer** demande une confirmation (`unmasking`, puis `confirmed`).
 - **Seulement** un champ texte à une valeur, ajouté à un objet, une table liée ou une spécialisation : ni les champs du CRM, ni ceux d'un groupe, d'un évènement ou des données de référence. La valeur n'est pas chiffrée dans la base.
 
+### Changements à valider
+
+Un champ comme un IBAN peut ne changer qu'une fois accepté par une autre personne. Cela se règle dans la grille du champ, groupe « Changements » : `needs_approval` et `approvers`, les rôles qui peuvent valider. Un administrateur le peut toujours, sauf pour son propre changement.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/approvals` | Ce que la personne peut valider, sur les fiches qu'elle voit : page « À valider » et son compteur dans le menu |
+| `GET /api/schemas/approvals/records/{object}/{id}` | Ce qui attend sur une fiche, et les refus reçus par la personne avec leur motif |
+| `POST /api/schemas/approvals/{id}/accept`, `/refuse`, `/withdraw` | Accepter, refuser avec un motif (`reason`), retirer sa demande |
+| `POST /api/schemas/approvals/{id}/reveal` | La valeur entière proposée pour un champ masqué |
+| Actions `accept_change`, `refuse_change`, `withdraw_change` de l'API des programmes | La même chose |
+
+- **En attendant, la fiche garde l'ancienne valeur** pour tout le monde : listes, guards, exports, API, évènements. Le reste de la fiche est enregistré tout de suite. Une fiche créée l'est sans la valeur.
+- **Tout ce qui écrit une fiche passe par `Table::given`, puis `Table::save`** (`crates/modules/schemas/src/approvals.rs`) : écran, API, import, workflow et copie. Un nouveau module qui écrit des champs ajoutés fait pareil, et appelle `rows_removed` quand il supprime une ligne.
+- **Un refus est immédiat.** Norme, liste et doublon sont vérifiés à la demande, puis de nouveau à la validation. L'évènement « modifiée » part à la validation.
+- **Une seule demande par champ.** Changer de nouveau sa valeur remplace sa demande. Si quelqu'un d'autre la change, il en devient l'auteur et ne peut plus la valider. Une clé d'API compte pour la personne qui l'a créée.
+- **Plusieurs champs d'une même demande** vont ensemble : il faut pouvoir valider chacun.
+- **Seul dans l'entreprise**, l'auteur valide après confirmation, et l'historique le dit. L'exception cesse dès qu'une deuxième personne est active.
+- **Ne plus faire valider** un champ demande quoi faire de ce qui attend (`changes_wait`, puis `waiting_changes` : `accept` ou `cancel`). Archiver la fiche ou le champ, supprimer la ligne ou anonymiser la personne annule les demandes.
+- **Les valeurs proposées** sont dans `schemas.proposed_values`, hors historique et hors copies, et disparaissent une fois la réponse donnée.
+- **Ne sont pas concernés** : les champs du CRM, les groupes de champs, les évènements, et les fiches livrées avec un module.
+
 ### Presets
 
 Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact, une adresse, un e-mail, un téléphone ou le lien entre un contact et un compte. C'est un réglage de l'entreprise, versionné et verrouillé comme les autres. Un profil dit lesquels ses membres peuvent choisir, et lequel s'applique d'office, un au plus par objet.

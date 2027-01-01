@@ -54,6 +54,43 @@ const schemas: Texts["schemas"] = {
   deletedType: "Deleted type",
 
   /** Fields that only tell the end of their values. */
+  approvals: {
+    title: "To approve",
+    waitingFor: (field: string) => `Waiting change: ${field}`,
+    newValue: (field: string) => `${field}: new value waiting`,
+    /** After the name of a person, before the value. */
+    proposes: "suggests",
+    oldStays: "The old value stays in use until it is approved.",
+    together: (fields: string) => `${fields} go together: the answer is for all of them.`,
+    alone: "You are the only person in the company: you can approve your own change.",
+    /** Before the names of roles, or what follows. */
+    approvedBy: "Can be approved by",
+    administrator: "an administrator",
+    nobody: "Nobody else has this role: an administrator can approve, or add a role.",
+    emptied: "clear this field",
+    aloneTitle: "Approve your own change?",
+    aloneHelp: "Nobody else can do it for now. The history will say that you approved it alone.",
+    refuseTitle: "Refuse this change?",
+    reason: "Reason",
+    refuseHelp: (author: string) => `The old value stays. ${author} sees the reason.`,
+    refused: (field: string, by: string | null, at: string | null) =>
+      `Change refused: ${field}${by ? `, by ${by}` : ""}${at ? `, ${at}` : ""}.`,
+    alreadyAsked: "A new value is already waiting for approval.",
+    nothing: "Nothing to approve",
+    nothingHelp: "The changes for you to approve will show here.",
+    record: "Record",
+    change: "Change",
+    askedBy: "Requested by",
+    /** In the history of a record, after the name of a person. */
+    history: {
+      created: (field: string) => `requested a change to approve: ${field}`,
+      accepted: (field: string) => `accepted the change: ${field}`,
+      refused: (field: string) => `refused the change: ${field}`,
+      withdrawn: (field: string) => `withdrew their change request: ${field}`,
+      cancelled: (field: string) => `cancelled the change request: ${field}`,
+      alone: "Approved by its author, the only user of the company.",
+    },
+  },
   masked: {
     hide: "Hide",
     copy: "Copy",

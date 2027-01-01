@@ -200,6 +200,8 @@ mod tests {
             masked: false,
             visible_characters: 4,
             seen_by: Vec::new(),
+            needs_approval: false,
+            approvers: Vec::new(),
             multiple: false,
             required: false,
             list: None,
