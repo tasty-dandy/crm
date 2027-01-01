@@ -477,7 +477,7 @@ async fn perform(
         Ok(Done::Here(id)) => {
             if let Some((object, id)) = action.makes().zip(id) {
                 let kind = catalogue.record(object).map_err(Error::conflict)?;
-                answer.made = Some(Made::new(kind, id));
+                answer.made = Some(Made::added(tx, kind, id).await?);
             }
         }
         Ok(Done::Sent(event)) => answer.sent = Some(event),

@@ -34,6 +34,7 @@ pub enum ModuleAction {
     SeeRecords,
     AddTable,
     AddLinkedTable,
+    AddDuplicateRule,
     AddList,
     AddField,
     AddValues,
@@ -72,6 +73,13 @@ impl ModuleAction {
                 "Añadir una tabla vinculada",
                 "Verknüpfte Tabelle hinzufügen",
                 "Aggiungi una tabella collegata",
+            ),
+            Self::AddDuplicateRule => Names::new(
+                "Nouvelle règle de dédoublonnage",
+                "New duplicate rule",
+                "Nueva regla de duplicados",
+                "Neue Dublettenregel",
+                "Nuova regola sui duplicati",
             ),
             Self::AddList => Names::new(
                 "Ajouter un référentiel (liste de valeurs)",
@@ -175,7 +183,9 @@ struct Table {
 
 impl Table {
     fn actions(&self, locks: &Locks) -> Vec<Told> {
-        use ModuleAction::{AddField, AddLinkedTable, AddValues, Delete, SeeRecords, Update};
+        use ModuleAction::{
+            AddDuplicateRule, AddField, AddLinkedTable, AddValues, Delete, SeeRecords, Update,
+        };
         let mut all = Vec::new();
         if matches!(self.kind, TableKind::Object) && self.readable {
             all.push(SeeRecords.told(None));
@@ -209,6 +219,7 @@ impl Table {
             if matches!(self.kind, TableKind::Object) {
                 all.push(AddLinkedTable.told(locks.modules.as_ref()));
             }
+            all.push(AddDuplicateRule.told(locks.fields.as_ref()));
         }
         let held = (!self.own).then(supplied);
         all.push(Delete.told(held.as_ref().or(locks.modules.as_ref())));
@@ -400,6 +411,7 @@ mod tests {
             "update",
             "add_field",
             "add_linked_table",
+            "add_duplicate_rule",
             "delete",
         ];
         assert_eq!(told(&object.actions(&OPEN)), all);
@@ -408,6 +420,7 @@ mod tests {
             "update: settings_locked",
             "add_field: settings_locked",
             "add_linked_table: settings_locked",
+            "add_duplicate_rule: settings_locked",
             "delete: settings_locked",
         ];
         assert_eq!(told(&object.actions(&locked())), off);

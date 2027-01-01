@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
 use crate::{
-    Table, WRITE, asked, business, layouts, linked_routes, links, lists, menus, modules, norms,
-    own, own_routes, personal, reference_routes, store, wholes_routes,
+    Table, WRITE, asked, business, copying, duplicate_routes, layouts, linked_routes, links, lists,
+    menus, modules, norms, own, own_routes, personal, reference_routes, store, wholes_routes,
 };
 
 pub type Tables = Extension<&'static [Table]>;
@@ -39,6 +39,8 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .merge(menus::routes())
         .merge(asked::routes())
         .merge(reference_routes::routes())
+        .merge(duplicate_routes::routes())
+        .merge(copying::routes())
         .nest("/personal", personal::routes())
         .nest("/layouts", layouts::routes())
         .route("/{id}", get(detail).put(rename))
@@ -56,7 +58,11 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
 }
 
 /// The table with this name, among those of the program and of the tenant.
-async fn find(tx: &mut TenantTx, tables: &'static [Table], target: &str) -> Result<&'static Table> {
+pub async fn find(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    target: &str,
+) -> Result<&'static Table> {
     let tables = own::tables(tx, tables).await?;
     let table = tables.into_iter().find(|table| table.target == target);
     table.ok_or(Error::NotFound)

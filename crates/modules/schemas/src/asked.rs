@@ -56,7 +56,7 @@ impl ActionForm {
     }
 }
 
-const GENERAL: &str = "general";
+pub const GENERAL: &str = "general";
 const NEEDS: &str = "needs";
 const TRANSLATIONS: &str = "translations";
 
@@ -330,7 +330,7 @@ const DESCRIPTION: Names = Names::new(
 
 /// Its name in each language. `languages`: those of the tenant, its own one first.
 /// The name in English is always asked for a new one: the key comes from it.
-fn names(languages: &[Language], new: bool) -> Vec<Parameter> {
+pub fn names(languages: &[Language], new: bool) -> Vec<Parameter> {
     use ParameterKind::Text;
     let Some((&own, others)) = languages.split_first() else {
         return Vec::new();
@@ -391,7 +391,7 @@ fn with_plurals(names: Vec<Parameter>, languages: &[Language]) -> Vec<Parameter>
     first.chain(names).chain(plurals).collect()
 }
 
-fn key(new: bool) -> Parameter {
+pub fn key(new: bool) -> Parameter {
     let key = Parameter::new("key", KEY, GENERAL, ParameterKind::Text).read_only();
     if new { key.help(KEY_HELP) } else { key }
 }

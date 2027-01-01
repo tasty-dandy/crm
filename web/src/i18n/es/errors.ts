@@ -92,12 +92,14 @@ function thing(use: ModuleUse): string {
   if ("automation" in use) return `el automatismo «${named(use.automation)}»`;
   if ("transaction" in use) return `la transacción «${named(use.transaction)}»`;
   if ("date_rule" in use) return `la fecha «${named(use.date_rule)}» de un evento`;
+  if ("duplicate_rule" in use) return `la regla de duplicados «${named(use.duplicate_rule)}»`;
   if ("service" in use) return `el servicio «${named(use.service)}»`;
   return `el widget «${named(use.widget)}»`;
 }
 
 const uses = (all: Usage[]) => enumeration(all.map(({ labels }) => `«${named(labels)}»`));
 const things = (uses: ModuleUse[]) => enumeration(uses.map(thing));
+const quotedAll = (all: Labels[]) => enumeration(all.map((one) => `«${named(one)}»`));
 
 /** Without a name, that of the program. */
 const owner = (by: Labels | null) => (by ? `el módulo «${named(by)}»` : "el módulo de base");
@@ -259,6 +261,9 @@ export const reasons: ReasonTexts = {
     `${plural(count, "ficha tiene", "fichas tienen")} varios valores: corríjalos primero.`,
   several_values_of: ({ name, count }) =>
     `«${titleText(name)}»: ${plural(count, "ficha tiene", "fichas tienen")} varios valores. Corríjalos primero.`,
+  duplicates_of: ({ name, duplicates }) =>
+    `«${titleText(name)}»: ${plural(duplicates.count, "ficha está duplicada", "fichas están duplicadas")}. Corríjalas primero.`,
+  value_taken: "Otra ficha acaba de tomar este valor.",
   copy_refuses: "Esto no se hace en una copia, sino en producción.",
   no_repository: "Para crear una copia hace falta un repositorio git: guarda cada versión de sus ajustes.",
   no_copy_resources: "Su cuenta de cliente todavía no tiene derecho a copias. El administrador del CRM puede asignarle algunas.",
@@ -383,6 +388,14 @@ export const reasons: ReasonTexts = {
       : `La clave «${key}» está reservada al CRM. Cambie el nombre en inglés.`,
   table_exists: ({ name }) => `Una tabla de este objeto ya se llama «${name}»: elija otro nombre.`,
   archived_record: "Esta ficha está archivada: restáurela para cambiarla.",
+  duplicate: ({ fields, record }) =>
+    `Otra ficha ya tiene ${fields.length === 1 ? "el mismo valor" : "los mismos valores"} en ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
+  archived_twins: () => "Una ficha archivada ya tiene estos valores.",
+  duplicates_exist: ({ duplicates }) =>
+    `Estos ajustes aún no sirven: ${plural(duplicates.count, "ficha está duplicada", "fichas están duplicadas")}.`,
+  not_comparable: "Este campo no se puede comparar.",
+  duplicate_rule_exists: ({ name }) => `Ya hay una regla llamada «${name}». Elija otro nombre.`,
+  rule_field_missing: ({ rule }) => `La regla «${named(rule)}» compara un campo que no existe.`,
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `El campo «${named(name)}» usa una lista del módulo básico: márquelo en «Necesita».`

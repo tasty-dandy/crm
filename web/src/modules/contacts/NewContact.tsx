@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
 import type { NewContact as Body } from "../../api/types/NewContact.ts";
 import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
@@ -20,6 +21,7 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { useAccount } from "../accounts/queries.ts";
+import { ArchivedTwins, askedOf, CopiedNote, type Copied } from "../records/ArchivedTwins.tsx";
 import { fieldsOf, readOf } from "../records/kind.ts";
 import { type New, WithNew } from "../records/actions.tsx";
 import { RecordLockNote } from "../records/lock.tsx";
@@ -39,6 +41,7 @@ import { useAdding } from "../workflows/adding.ts";
 import {
   type Channel,
   CHANNELS,
+  completedRows,
   EMAILS,
   isTyped,
   newRow,
@@ -129,7 +132,7 @@ function Form({
   from: Choice | null;
   back: string;
 }) {
-  const { tenant, user, perform, can, path } = useTenant();
+  const { tenant, user, api, perform, can, path } = useTenant();
   const start = useStart({
     target: CONTACTS.name,
     schemas,
@@ -170,14 +173,49 @@ function Form({
     form,
   );
   const adding = useAdding(CONTACTS.one, action);
+  const [copied, setCopied] = useState<Copied | null>(null);
+  // Back where the contact was missing, or on to complete it.
+  const leave = ({ id }: { id: string }, missing = from !== null) =>
+    unsaved.leave(adding.back ?? (missing ? back : path(`contacts/${id}`)), { replace: true });
   const create = useRecordChange(
     CONTACTS,
-    (body: Body) => adding.create(() => perform<ExtendedContact>(action, "POST", "/contacts", body)),
-    // Back where the contact was missing, or on to complete it.
-    (contact) =>
-      unsaved.leave(adding.back ?? (from ? back : path(`contacts/${contact.id}`)), { replace: true }),
+    ({ body, asked }: { body: Body; asked: string }) =>
+      adding.create(() => perform<ExtendedContact>(action, "POST", `/contacts${asked}`, body)),
+    (contact) => leave(contact),
     unsaved.release,
   );
+  const send = (asked: string) =>
+    create.mutate({
+      asked,
+      body: {
+        contact: {
+          first_name: draft.first_name || null,
+          last_name: draft.last_name,
+          assigned_user_id: owner || null,
+          extended: valuesOf(start.asked, start.extended, schemas),
+        },
+        emails: reachesOf(reaches.emails, rowKinds.emails),
+        phones: reachesOf(reaches.phones, rowKinds.phones),
+        account: account && {
+          account_id: account.id,
+          job_title: link.draft.job_title || null,
+          extended: valuesOf(link.asked, link.extended, schemas),
+        },
+      },
+    });
+  /** Its e-mails and its phones too: they are typed here. */
+  async function copy(copied: Copied) {
+    const { emails, phones } = await api<ContactDetail>("GET", `/contacts/${copied.twin.id}`);
+    start.complete({ fields: copied.copy.values, extended: copied.copy.extended });
+    const offered = ({ name }: Channel) => typeOptions(types[name]).map(({ value }) => value);
+    setReaches((now) => ({
+      emails: completedRows(rowKinds.emails, now.emails, emails, offered(EMAILS)),
+      phones: completedRows(rowKinds.phones, now.phones, phones, offered(PHONES)),
+    }));
+    const typed = CHANNELS.map(({ table }) => table as string);
+    const parts = copied.copy.parts.filter(({ target }) => !typed.includes(target));
+    setCopied({ ...copied, copy: { ...copied.copy, parts } });
+  }
   useFocusOnRefusal(create.error, form);
   const locked = action.off !== null;
   return (
@@ -188,25 +226,12 @@ function Form({
       onSubmit={(event) => {
         event.preventDefault();
         if (create.isPending || locked) return;
-        create.mutate({
-          contact: {
-            first_name: draft.first_name || null,
-            last_name: draft.last_name,
-            assigned_user_id: owner || null,
-            extended: valuesOf(asked, start.extended, schemas),
-          },
-          emails: reachesOf(reaches.emails, rowKinds.emails),
-          phones: reachesOf(reaches.phones, rowKinds.phones),
-          account: account && {
-            account_id: account.id,
-            job_title: link.draft.job_title || null,
-            extended: valuesOf(link.asked, link.extended, schemas),
-          },
-        });
+        send(askedOf(copied));
       }}
     >
       {locked && <RecordLockNote what={t.contacts.toCreate} />}
       <AddingNote adding={adding} />
+      <CopiedNote copied={copied} />
       {start.choice}
       {NAMES.map((key) => (
         <TextInput
@@ -293,6 +318,19 @@ function Form({
         </Button>
         <LinkButton to={adding.back ?? back}>{t.common.cancel}</LinkButton>
       </div>
+      <ArchivedTwins
+        kind={CONTACTS}
+        error={create.error}
+        onCreate={() => send("")}
+        onCopy={copy}
+        restored={adding.create}
+        // Not linked to the account that it was missing from: its own page tells to which ones.
+        onRestored={(contact) => {
+          unsaved.release();
+          leave(contact, false);
+        }}
+        onClose={create.reset}
+      />
       {unsaved.dialog}
     </form>
   );

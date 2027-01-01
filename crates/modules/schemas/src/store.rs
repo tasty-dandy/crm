@@ -20,7 +20,8 @@ use crate::model::{
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
 use crate::{
-    Definition, Reason, Table, business, links, lists, modules, norms, objects, reach, reference,
+    Definition, Reason, Table, business, duplicates, links, lists, modules, norms, objects, reach,
+    reference,
 };
 
 /// The schema extending a type of record, if the tenant defined one.
@@ -412,7 +413,7 @@ async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
 /// Every property as it is, once the other changes of their structure are over:
 /// each one looks at all the properties. Two additions could also form a loop
 /// together.
-async fn start_change(tx: &mut TenantTx) -> Result<Properties> {
+pub async fn start_change(tx: &mut TenantTx) -> Result<Properties> {
     lock_structure(tx).await?;
     properties(tx).await
 }
@@ -517,7 +518,7 @@ async fn lock<'a>(
     Ok(tables.find(|table| Some(table.target) == target.as_deref()))
 }
 
-async fn target_of(tx: &mut TenantTx, schema: Uuid) -> Result<Option<String>> {
+pub async fn target_of(tx: &mut TenantTx, schema: Uuid) -> Result<Option<String>> {
     Ok(get(tx, schema).await?.target)
 }
 
@@ -945,6 +946,9 @@ pub async fn update_field(
     .bind(input.personal.unwrap_or(before.personal))
     .fetch_one(tx.conn())
     .await?;
+    if input.multiple && !before.multiple {
+        duplicates::check_free(tx, before).await?;
+    }
     if !input.multiple {
         check_single(tx, tables, &properties, id).await?;
     }
@@ -991,6 +995,16 @@ pub async fn set_field_archived(
     id: Uuid,
     archived: bool,
 ) -> Result<Field> {
+    if archived {
+        // Nobody would see what keeps two records from being saved.
+        let before: Option<Field> =
+            sqlx::query_as("SELECT * FROM schemas.fields WHERE id = $1 AND schema_id = $2")
+                .bind(id)
+                .bind(schema_id)
+                .fetch_optional(tx.conn())
+                .await?;
+        duplicates::check_free(tx, &before.ok_or(Error::NotFound)?).await?;
+    }
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
          SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, now()) END

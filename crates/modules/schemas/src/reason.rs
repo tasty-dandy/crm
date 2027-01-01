@@ -1,9 +1,11 @@
 use crm_kernel::culture::{Labels, Names};
+use crm_kernel::duplicates::{DuplicateRecord, Duplicates};
 use crm_kernel::uses::Usage;
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::duplicates::Twin;
 use crate::formats;
 use crate::rules::PatternProblem;
 
@@ -32,6 +34,7 @@ pub enum ModuleUse {
     /// Writes in one of its tables.
     Transaction(Labels),
     Screen(Labels),
+    DuplicateRule(Labels),
 }
 
 /// Why this module refuses something, besides [`crm_kernel::Reason`].
@@ -221,6 +224,33 @@ pub enum Reason {
     },
     /// Nothing changes in it until it is restored.
     ArchivedRecord,
+
+    /// Another record that is not archived has the same values.
+    Duplicate {
+        rule: Labels,
+        /// Names of the fields of the rule.
+        fields: Vec<Labels>,
+        /// None if the person does not see it.
+        record: Option<DuplicateRecord>,
+    },
+    /// Some that are archived do, the last one first. Nothing was saved: the person chooses.
+    ArchivedTwins {
+        twins: Vec<Twin>,
+    },
+    /// Records are the same one twice already.
+    DuplicatesExist {
+        duplicates: Duplicates,
+    },
+    /// A rule only compares the fields of its table that have a single value.
+    NotComparable,
+    /// Another rule of the table has this name.
+    DuplicateRuleExists {
+        name: String,
+    },
+    /// The settings have a rule without one of its fields.
+    RuleFieldMissing {
+        rule: Labels,
+    },
     /// A field has a list of a module that its own does not need.
     ListOutOfReach {
         name: Labels,

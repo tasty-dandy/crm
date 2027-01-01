@@ -8,6 +8,9 @@ export type Place =
   | { kind: "value"; table: string; value: string }
   /** `parent`: the value that it is a part of. */
   | { kind: "newValue"; table: string; parent: string | null }
+  /** `rule`: the id of one that refuses duplicates. */
+  | { kind: "rule"; table: string; rule: string }
+  | { kind: "newRule"; table: string }
   | { kind: "link"; link: string }
   /** `norm`: its key. It belongs to no table: any object can show it. */
   | { kind: "norm"; norm: string }
@@ -64,6 +67,10 @@ function partsOf(place: Place): string[] {
       return [...table, "champs", place.field];
     case "newField":
       return [...table, ...(place.group ? ["champs", place.group] : []), "nouveau-champ"];
+    case "rule":
+      return [...table, "regles", place.rule];
+    case "newRule":
+      return [...table, "nouvelle-regle"];
     case "value":
       return [...table, "valeurs", place.value];
     case "newValue":
@@ -91,6 +98,8 @@ export function placeOf(rest: string, main: string): Place | null {
   if (!next) return { kind: "table", table: key };
   if (next === "nouveau-champ" && !id) return { kind: "newField", table: key, group: null };
   if (next === "nouvelle-valeur" && !id) return { kind: "newValue", table: key, parent: null };
+  if (next === "nouvelle-regle" && !id) return { kind: "newRule", table: key };
+  if (next === "regles" && id && !last) return { kind: "rule", table: key, rule: id };
   if (next === "champs" && id) {
     if (!last) return { kind: "field", table: key, field: id };
     if (last === "nouveau-champ") return { kind: "newField", table: key, group: id };

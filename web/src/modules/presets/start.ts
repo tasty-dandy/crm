@@ -59,6 +59,24 @@ const plain = (draft: Draft | undefined) => {
   return text === "[]" ? EMPTY : text;
 };
 
+/** What is not typed yet, as another record has it: what is there stays. */
+export function completed<Key extends string>(
+  now: Content<Key>,
+  from: Given,
+  properties: Field[],
+  schemas: ExtendedSchema[],
+): Content<Key> {
+  const all = startWith(now, from, properties, schemas);
+  const kept = <Drafts extends DraftObject>(before: Drafts, after: Drafts) =>
+    Object.fromEntries(
+      Object.entries(after).map(([key, draft]) => [
+        key,
+        plain(before[key]) === EMPTY ? draft : before[key]!,
+      ]),
+    ) as Drafts;
+  return { fields: kept(now.fields, all.fields), extended: kept(now.extended, all.extended) };
+}
+
 /** Keys of what someone typed, that differs from how the form opened. */
 export function typedIn<Key extends string>(now: Content<Key>, start: Content<Key>): string[] {
   const differs = (now: DraftObject, start: DraftObject) =>

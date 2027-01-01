@@ -283,8 +283,13 @@ export function describeCommon<Key extends string>(
 }
 
 const madeRecords = (made: WorkflowRecord[]) =>
-  made.flatMap(({ target, id, labels }) =>
-    target ? [{ target, id, object: capital(named(labels)) }] : [],
+  made.flatMap(({ target, id, labels, archived_duplicate: twin }) =>
+    target
+      ? [
+          { target, id, object: capital(named(labels)) },
+          ...(twin ? [{ target, id: twin, object: t.duplicates.twin }] : []),
+        ]
+      : [],
   );
 
 /** What a workflow could not do for a record. */

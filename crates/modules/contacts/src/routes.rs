@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::{self, Change, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result, TenantTx};
+use crm_schemas::Creating;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -15,7 +16,9 @@ use crate::model::{
     NewContact,
 };
 use crate::reach::{EMAILS, PHONES, Reach};
-use crate::{ARCHIVE, LINKS, READ, WRITE, anonymising, retention, store};
+use crate::{
+    ARCHIVE, EMAIL_TABLE, LINKS, PHONE_TABLE, READ, TABLE, WRITE, anonymising, retention, store,
+};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -137,6 +140,7 @@ async fn visible_accounts(
 async fn create(
     State(db): State<Db>,
     ctx: Context,
+    Query(creating): Query<Creating>,
     Json(new): Json<NewContact>,
 ) -> Result<(StatusCode, Json<ExtendedContact>)> {
     if new.account.is_some() {
@@ -144,6 +148,9 @@ async fn create(
     }
     let mut tx = db.begin(&ctx, WRITE).await?;
     let contact = store::create(&mut tx, new).await?;
+    // The form has them: whoever makes the contact saw them.
+    let given = [EMAIL_TABLE.name, PHONE_TABLE.name];
+    crm_schemas::created(&mut tx, TABLE.name, contact.contact.id, creating, &given).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(contact)))
 }

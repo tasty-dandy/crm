@@ -19,6 +19,7 @@ import {
 } from "../../ui/controls.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
+import { ArchivedTwins, askedOf, CopiedNote, type Copied } from "../records/ArchivedTwins.tsx";
 import { apiOf, targetOf, titleOf } from "../records/kind.ts";
 import { type Origin, originOf } from "../records/linked.ts";
 import { type New, WithNew } from "../records/actions.tsx";
@@ -109,13 +110,25 @@ function Form({
   const unsaved = useUnsavedChanges(start.typed, form);
   const adding = useAdding(kind.one, action);
   const back = adding.back ?? (origin && path(origin.back));
+  const [copied, setCopied] = useState<Copied | null>(null);
+  const leave = ({ id }: { id: string }) =>
+    unsaved.leave(back ?? path(`${kind.path}/${id}`), { replace: true });
   const create = useRecordChange(
     kind,
-    (input: OwnRecordInput) =>
-      adding.create(() => perform<ExtendedOwnRecord>(action, "POST", apiOf(kind), input)),
-    (record) => unsaved.leave(back ?? path(`${kind.path}/${record.id}`), { replace: true }),
+    ({ input, asked }: { input: OwnRecordInput; asked: string }) =>
+      adding.create(() => perform<ExtendedOwnRecord>(action, "POST", apiOf(kind) + asked, input)),
+    leave,
     unsaved.release,
   );
+  const send = (asked: string) =>
+    create.mutate({
+      asked,
+      input: {
+        name: draft.name,
+        assigned_user_id: owner || null,
+        extended: valuesOf(start.asked, start.extended, schemas),
+      },
+    });
   useFocusOnRefusal(create.error, form);
   const locked = action.off !== null;
   return (
@@ -125,15 +138,12 @@ function Form({
       onSubmit={(event) => {
         event.preventDefault();
         if (create.isPending || locked) return;
-        create.mutate({
-          name: draft.name,
-          assigned_user_id: owner || null,
-          extended: valuesOf(asked, start.extended, schemas),
-        });
+        send(askedOf(copied));
       }}
     >
       {locked && <RecordLockNote what={t.own.toCreate} />}
       <AddingNote adding={adding} />
+      <CopiedNote copied={copied} />
       {start.choice}
       <TextInput
         label={kind.labels.name}
@@ -167,6 +177,21 @@ function Form({
         </Button>
         <LinkButton to={back ?? path(kind.path)}>{t.common.cancel}</LinkButton>
       </div>
+      <ArchivedTwins
+        kind={kind}
+        error={create.error}
+        onCreate={() => send("")}
+        onCopy={(copied) => {
+          start.complete({ fields: copied.copy.values, extended: copied.copy.extended });
+          setCopied(copied);
+        }}
+        restored={adding.create}
+        onRestored={(record) => {
+          unsaved.release();
+          leave(record);
+        }}
+        onClose={create.reset}
+      />
       {unsaved.dialog}
     </form>
   );

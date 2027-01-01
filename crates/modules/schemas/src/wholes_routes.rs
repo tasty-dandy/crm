@@ -22,6 +22,7 @@ use serde_json::Value;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::duplicates;
 use crate::linked::{self, LINKED, Linked};
 use crate::links;
 use crate::modules::{self, MODULES};
@@ -158,6 +159,7 @@ fn used(usage: Usage) -> ModuleUse {
         "transaction" => ModuleUse::Transaction(usage.labels),
         "service_fill" => ModuleUse::Fill(usage.labels),
         "service" => ModuleUse::Service(usage.labels),
+        duplicates::RULE => ModuleUse::DuplicateRule(usage.labels),
         _ => ModuleUse::Screen(usage.labels),
     }
 }

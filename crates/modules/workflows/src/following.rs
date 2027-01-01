@@ -1929,7 +1929,7 @@ pub async fn add_record(tx: &mut TenantTx, id: Uuid, added: Added) -> Result<()>
         return Ok(());
     }
     // The step is the same: its history only tells of the record.
-    let made = [Made::new(kind, added.id)];
+    let made = [Made::added(tx, kind, added.id).await?];
     sqlx::query(
         "UPDATE workflows.instances
          SET last = last || jsonb_build_object('at', $2::timestamptz, 'made', $3::jsonb)
