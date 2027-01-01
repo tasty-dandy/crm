@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ExtendedOwnRecord } from "../../api/types/ExtendedOwnRecord.ts";
 import type { OwnRecordInput } from "../../api/types/OwnRecordInput.ts";
@@ -19,6 +20,7 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { apiOf, targetOf, titleOf } from "../records/kind.ts";
+import { type Origin, originOf } from "../records/linked.ts";
 import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
 import { useOwnerOptions } from "../records/owner.tsx";
 import { useRecordChange } from "../records/queries.ts";
@@ -31,21 +33,32 @@ import { AddingNote } from "../workflows/AddingNote.tsx";
 import { useAdding } from "../workflows/adding.ts";
 import type { OwnKind } from "./kind.ts";
 
-/** Only asks for the minimum. The rest is completed on the record. */
+/**
+ * Only asks for the minimum. The rest is completed on the record. Someone who comes from the
+ * screen of another one goes back there.
+ */
 export function NewOwn({ kind }: { kind: OwnKind }) {
   usePageTitle(t.own.list.create);
   const { path } = useTenant();
   const schemas = useSchemas();
+  const [params] = useSearchParams();
+  const [origin] = useState(() => originOf(params));
   return (
     <div className="stack">
-      <BackLink to={path(kind.path)}>{titleOf(kind)}</BackLink>
+      {origin ? (
+        <BackLink to={path(origin.back)}>{t.pages.back}</BackLink>
+      ) : (
+        <BackLink to={path(kind.path)}>{titleOf(kind)}</BackLink>
+      )}
       <div className="page-title">
         <IconTile icon={kind.icon} color={kind.color} size="large" />
         <h1>{t.own.list.create}</h1>
       </div>
       {schemas.data ? (
         <WithPresets target={targetOf(kind)}>
-          {(presets) => <Form kind={kind} schemas={schemas.data} presets={presets} />}
+          {(presets) => (
+            <Form kind={kind} schemas={schemas.data} presets={presets} origin={origin} />
+          )}
         </WithPresets>
       ) : schemas.error ? (
         <LoadFailure error={schemas.error} retry={() => void schemas.refetch()} />
@@ -60,24 +73,34 @@ function Form({
   kind,
   schemas,
   presets,
+  origin,
 }: {
   kind: OwnKind;
   schemas: ExtendedSchema[];
   presets: AvailablePreset[];
+  origin: Origin | null;
 }) {
   const { tenant, user, api, path } = useTenant();
-  const start = useStart({ target: targetOf(kind), schemas, presets, usual: { name: "" } });
+  const link = origin?.link;
+  const start = useStart({
+    target: targetOf(kind),
+    schemas,
+    presets,
+    usual: { name: "" },
+    ...(link && { given: { [link.field]: link.record } }),
+  });
   const { draft, set, asked } = start;
   const [owner, setOwner] = useState(user.id);
   const owners = useOwnerOptions(kind, user.id);
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(start.typed, form);
   const adding = useAdding(kind.one);
+  const back = adding.back ?? (origin && path(origin.back));
   const create = useRecordChange(
     kind,
     (input: OwnRecordInput) =>
       adding.create(() => api<ExtendedOwnRecord>("POST", apiOf(kind), input)),
-    (record) => unsaved.leave(adding.back ?? path(`${kind.path}/${record.id}`), { replace: true }),
+    (record) => unsaved.leave(back ?? path(`${kind.path}/${record.id}`), { replace: true }),
     unsaved.release,
   );
   useFocusOnRefusal(create.error, form);
@@ -129,7 +152,7 @@ function Form({
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.own.create}
         </Button>
-        <LinkButton to={adding.back ?? path(kind.path)}>{t.common.cancel}</LinkButton>
+        <LinkButton to={back ?? path(kind.path)}>{t.common.cancel}</LinkButton>
       </div>
       {unsaved.dialog}
     </form>

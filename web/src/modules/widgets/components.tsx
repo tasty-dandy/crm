@@ -38,11 +38,16 @@ function useCell(columns: WidgetColumn[]) {
   };
 }
 
+/** Where the records of a type are, once their module told it. */
+export function useLookOf(object: string) {
+  const modules = useContext(Modules);
+  return modules.map(({ objects }) => objects?.[object]).find(Boolean);
+}
+
 /** The name of a record, which opens it if the widget does so. */
 function Name({ widget, id, children }: { widget: WidgetView; id: string | null; children: string }) {
   const { path } = useTenant();
-  const modules = useContext(Modules);
-  const look = modules.map(({ objects }) => objects?.[widget.object]).find(Boolean);
+  const look = useLookOf(widget.object);
   const to = widget.opens && id !== null && look?.path?.(id);
   const name = children || t.common.notFilled;
   return to ? <Opener to={path(to)}>{name}</Opener> : <strong>{name}</strong>;

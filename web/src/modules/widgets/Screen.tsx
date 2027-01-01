@@ -5,15 +5,19 @@ import type { ItemView } from "../../api/types/ItemView.ts";
 import type { LinkView } from "../../api/types/LinkView.ts";
 import type { SectionView } from "../../api/types/SectionView.ts";
 import type { TabView } from "../../api/types/TabView.ts";
+import type { WidgetAddsView } from "../../api/types/WidgetAddsView.ts";
 import type { WidgetData } from "../../api/types/WidgetData.ts";
 import type { WidgetView } from "../../api/types/WidgetView.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Button, LinkButton, LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
 import { ButtonLook, WidgetButton } from "../buttons/WidgetButton.tsx";
+import { addressFrom } from "../records/linked.ts";
+import { usePause } from "../records/lock.tsx";
 import { type Linked, pageAt } from "./address.ts";
-import { COMPONENTS } from "./components.tsx";
+import { COMPONENTS, useLookOf } from "./components.tsx";
 import { FormDrawing } from "./forms/FormDrawing.tsx";
 import { ListOnPage } from "./ListOnPage.tsx";
 import { PageLinkText } from "./PageLinkText.tsx";
@@ -193,6 +197,31 @@ function Widget({ widget, whole }: { widget: WidgetView; whole: Whole }) {
   return <WidgetCard widget={widget} data={data} open={whole.open} shown={whole} />;
 }
 
+/** Makes one more of the records of a widget, linked to the one of the screen. */
+function Add({
+  adds: { labels, field },
+  object,
+  shown,
+}: {
+  adds: WidgetAddsView;
+  object: string;
+  shown: Shown | null;
+}) {
+  const { path } = useTenant();
+  const { pathname, search } = useLocation();
+  const locked = usePause();
+  const list = useLookOf(object)?.list;
+  if (!list) return null;
+  const back = pathname.slice(path("").length) + search;
+  const link = field && shown?.record ? { field, record: shown.record } : null;
+  return (
+    <LinkButton writes to={path(addressFrom(`${list}/nouveau`, { back, link }))} locked={locked}>
+      <Icon name="plus" />
+      {named(labels)}
+    </LinkButton>
+  );
+}
+
 /** A widget with what it shows, once this is read. */
 export function WidgetCard({
   widget,
@@ -237,6 +266,7 @@ export function WidgetCard({
         {steps.length > 0 && (
           <span className="muted">{t.widgets.stepsDone(done, steps.length)}</span>
         )}
+        {widget.adds && <Add adds={widget.adds} object={widget.object} shown={shown} />}
       </div>
       {data.data && Drawing ? (
         <Drawing widget={widget} data={data.data} open={open} />

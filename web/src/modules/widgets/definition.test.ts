@@ -7,6 +7,7 @@ import type { WidgetDetail } from "../../api/types/WidgetDetail.ts";
 import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import { load } from "../../i18n/index.ts";
 import {
+  canAdd,
   emptied,
   problemsOf,
   reshaped,
@@ -105,6 +106,20 @@ test("another form keeps what the places have in common", () => {
   expect(reshaped(one, NUMBER, KNOWN, false)).toEqual(one);
   // There is no single number to show for several records.
   expect(reshaped(one, NUMBER, KNOWN, true)).toEqual({ places: {} });
+});
+
+test("the button that makes a record stays with what shows several of the company", () => {
+  const adds = { labels: { fr: "Nouveau ticket" } };
+  expect(canAdd(LIST, "m_support:ticket")).toBe(true);
+  expect(canAdd(LIST, "contact")).toBe(false);
+  expect(canAdd(NUMBER, "m_support:ticket")).toBe(false);
+  expect(reshaped({ adds }, { ...LIST, key: "table" }, KNOWN, true).adds).toEqual(adds);
+  expect(reshaped({ adds }, NUMBER, KNOWN, true).adds).toBeUndefined();
+  // Its text is about these records.
+  expect(emptied({ adds })).toEqual({});
+  const mute = { ...PLACED, definition: { ...PLACED.definition, adds: { labels: {} } } };
+  expect(problemsOf(mute, LIST, "fr")).toEqual({ "definition.adds.labels.fr": "text" });
+  expect(same(mute, PLACED)).toBe(false);
 });
 
 test("what is missing is told where it is", () => {

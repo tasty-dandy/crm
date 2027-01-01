@@ -10,6 +10,7 @@ import type { WidgetInput } from "../../api/types/WidgetInput.ts";
 import type { WidgetPlace } from "../../api/types/WidgetPlace.ts";
 import type { WidgetPlug } from "../../api/types/WidgetPlug.ts";
 import { t } from "../../i18n/index.ts";
+import { isOwnTarget } from "../schemas/keys.ts";
 import type { Node } from "./tree/paths.ts";
 
 export type Settings = Omit<WidgetInput, "key">;
@@ -31,7 +32,11 @@ function ordered(value: unknown): unknown {
   const entries = Object.entries(value)
     .filter(([key, one]) => !isLeftOut(key, one))
     .map(([key, one]) => [key, ordered(one)] as const)
-    .filter(([, one]) => !(typeof one === "object" && one && Object.keys(one).length === 0));
+    .filter(
+      // A button to add is there even before it has a text.
+      ([key, one]) =>
+        key === "adds" || !(typeof one === "object" && one && Object.keys(one).length === 0),
+    );
   return Object.fromEntries(entries.toSorted(([a], [b]) => (a < b ? -1 : 1)));
 }
 
@@ -46,6 +51,10 @@ export const suits = (place: WidgetPlace, { kind }: WidgetInformation) =>
 
 export const accepts = (place: WidgetPlace, type: "calculation" | "text") =>
   place.accepts.some((one) => one.type === type);
+
+/** Whether a button can make one more of its records. The same on the server. */
+export const canAdd = ({ reading }: WidgetComponent, object: string) =>
+  reading === "many" && isOwnTarget(object);
 
 /** Whether it only means something for a single record. */
 export const needsOne = ({ reading, places }: WidgetComponent) =>
@@ -140,7 +149,7 @@ export function reshaped(
     const kept = (definition.places?.[place.key] ?? []).filter(fits(place)).slice(0, place.most);
     return kept.length > 0 ? [[place.key, kept] as const] : [];
   });
-  const { guard, sort, limit, opens, steps, button } = definition;
+  const { guard, sort, limit, opens, adds, steps, button } = definition;
   // It has a guard of its own, that tells why it waits.
   if (to.reading === "button") return { button: button ?? { event: "" } };
   return {
@@ -148,6 +157,7 @@ export function reshaped(
     ...(many && sort && { sort }),
     ...(many && limit && { limit }),
     ...(to.opens && opens && { opens }),
+    ...(many && adds && { adds }),
     ...(to.reading === "steps" && {
       steps: steps ?? { type: "guards" as const, in_order: true, steps: [] },
     }),
@@ -201,6 +211,9 @@ export function problemsOf(
         problems[`definition.places.${place.key}[${index}].labels.${own}`] = "text";
       }
     });
+  }
+  if (definition.adds && !definition.adds.labels[own]?.trim()) {
+    problems[`definition.adds.labels.${own}`] = "text";
   }
   if (component.reading === "steps") {
     const { steps } = definition;

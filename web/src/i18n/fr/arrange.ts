@@ -168,6 +168,11 @@ export default {
   onClick: "Au clic",
   openRecord: "Ouvrir la fiche",
   nothing: "Rien",
+  adds: "Bouton d'ajout",
+  addsHelp:
+    "Il crée une fiche, pour qui en a le droit. Sur la fiche d'un autre objet, elle y est reliée tout de suite : il ne se voit que si le widget passe par un lien direct.",
+  addsText: "Texte du bouton",
+  addsExample: "Exemple : Nouveau ticket",
   information: "Informations",
   calculations: "Calculs",
   count: "Nombre de fiches",
