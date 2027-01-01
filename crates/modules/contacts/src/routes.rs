@@ -183,6 +183,7 @@ async fn detail(
         emails: EMAILS.of_one(&mut tx, id).await?,
         phones: PHONES.of_one(&mut tx, id).await?,
         accounts: accounts.remove(&id).unwrap_or_default(),
+        specializations: crm_schemas::specializations(&mut tx, &TABLE, id).await?,
     }))
 }
 

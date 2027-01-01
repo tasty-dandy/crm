@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::{self, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result};
-use crm_schemas::Creating;
+use crm_schemas::{Creating, Specialization};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -104,6 +104,7 @@ struct Detail {
     #[serde(flatten)]
     account: ExtendedAccount,
     addresses: Vec<ExtendedAddress>,
+    specializations: Vec<Specialization>,
 }
 
 #[derive(Deserialize)]
@@ -121,11 +122,20 @@ async fn detail(
     let mut tx = db.begin(&ctx, READ).await?;
     if let Some(at) = query.at {
         let (account, addresses) = store::get_at(&mut tx, id, at).await?;
-        return Ok(Json(Detail { account, addresses }));
+        let specializations = crm_schemas::specializations_at(&mut tx, &TABLE, id, at).await?;
+        return Ok(Json(Detail {
+            account,
+            addresses,
+            specializations,
+        }));
     }
     let account = store::get_extended(&mut tx, id).await?;
     let addresses = store::addresses(&mut tx, id).await?;
-    Ok(Json(Detail { account, addresses }))
+    Ok(Json(Detail {
+        account,
+        addresses,
+        specializations: crm_schemas::specializations(&mut tx, &TABLE, id).await?,
+    }))
 }
 
 /// The version is the one the client last read.

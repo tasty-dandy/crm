@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::auth::{self, Calls, Oidc};
 use crate::conditions::{Asked, Condition};
+use crate::culture::Labels;
 use crate::db::Content;
 use crate::deeds::{Asks, Deed, Done, Place};
 use crate::duplicates::Duplicates;
@@ -313,6 +314,16 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<Option<Condition>>> {
         let _ = (tx, asked);
         Box::pin(async { Ok(None) })
+    }
+
+    /// Keys and names of those that are about this type of record alone.
+    fn conditions_about<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, crate::Result<Vec<(String, Labels)>>> {
+        let _ = (tx, object);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Its tables that hold settings: what a tenant tries apart, then puts in

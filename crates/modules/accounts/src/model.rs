@@ -99,6 +99,10 @@ pub struct AccountInput {
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations, by key then by property. Those that are not there stay
+    /// as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }
 
 impl AccountInput {
@@ -127,6 +131,7 @@ impl AccountInput {
             parent_id: self.parent_id,
             assigned_user_id: self.assigned_user_id,
             extended: self.extended,
+            specializations: self.specializations,
         })
     }
 }

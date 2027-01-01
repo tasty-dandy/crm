@@ -4,6 +4,7 @@ import { addressOf, archiveAt, pathToArchive } from "./archives.ts";
 
 const archive = (part: Partial<ModuleArchive>): ModuleArchive => ({
   kind: "module",
+  specialization: false,
   module: "sales",
   object: null,
   key: "sales",

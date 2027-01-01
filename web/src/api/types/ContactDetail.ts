@@ -2,6 +2,7 @@
 import type { ContactAccount } from "./ContactAccount";
 import type { ContactAnonymised } from "./ContactAnonymised";
 import type { ExtendedReach } from "./ExtendedReach";
+import type { Specialization } from "./Specialization";
 import type { JsonValue } from "./serde_json/JsonValue";
 
 export type ContactDetail = { 
@@ -12,7 +13,7 @@ emails: Array<ExtendedReach>, phones: Array<ExtendedReach>,
 /**
  * Empty for people who may not see accounts.
  */
-accounts: Array<ContactAccount>, anonymised: ContactAnonymised | null, extended: { [key in string]: JsonValue }, id: string, first_name: string | null, last_name: string, 
+accounts: Array<ContactAccount>, anonymised: ContactAnonymised | null, specializations: Array<Specialization>, extended: { [key in string]: JsonValue }, id: string, first_name: string | null, last_name: string, 
 /**
  * Member in charge of this contact.
  */

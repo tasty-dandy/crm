@@ -71,7 +71,7 @@ impl Content {
     fn of(state: &SettingsState) -> Self {
         Self {
             objects: rows(state, OBJECTS),
-            linked: linked::rows(state),
+            linked: linked::only_lines(linked::rows(state)),
             references: rows(state, REFERENCE),
         }
     }
@@ -79,7 +79,7 @@ impl Content {
     pub async fn read(tx: &mut TenantTx) -> Result<Self> {
         Ok(Self {
             objects: own::find_all(tx).await?,
-            linked: linked::find_all(tx).await?,
+            linked: linked::only_lines(linked::find_all(tx).await?),
             references: sqlx::query_as("SELECT * FROM schemas.reference ORDER BY id")
                 .fetch_all(tx.conn())
                 .await?,
@@ -135,7 +135,7 @@ impl Whole {
 
 impl Shape {
     async fn read(tx: &mut TenantTx, own: &'static Own) -> Result<Self> {
-        let linked = linked::find_all(tx).await?;
+        let linked = linked::only_lines(linked::find_all(tx).await?);
         let mut shape = Self {
             table: (&own.table, own.table.definition(tx).await?),
             linked: Vec::new(),

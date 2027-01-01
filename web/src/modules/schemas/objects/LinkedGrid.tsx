@@ -7,14 +7,17 @@ import type { Labels } from "../../../api/types/Labels.ts";
 import type { LinkedTable } from "../../../api/types/LinkedTable.ts";
 import type { LinkedTableInput } from "../../../api/types/LinkedTableInput.ts";
 import type { LinkedTableUpdate } from "../../../api/types/LinkedTableUpdate.ts";
+import type { SpecializationConcerned } from "../../../api/types/SpecializationConcerned.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
+import { useAction } from "../../../api/useAction.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
-import { Button, LinkButton, useUnsavedChanges, SaveButton } from "../../../ui/controls.tsx";
+import { Button, Dialog, ErrorNote, LinkButton, useUnsavedChanges, SaveButton } from "../../../ui/controls.tsx";
 import { useFillGroup } from "../../services/FillGroup.tsx";
+import { useGuards } from "../../guards/queries.ts";
 import { objectKeyFor } from "../keys.ts";
 import { useDuplicateRules, useSchemaChange } from "../queries.ts";
 import { Asked } from "./Asked.tsx";
@@ -29,14 +32,16 @@ import {
   useNamedElsewhere,
 } from "./Grid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
-import { addedFields, inText, nativeFields, ownerOf } from "./model.ts";
+import { useResumed } from "./linkGuards.ts";
+import { addedFields, countOf, inText, nativeFields, ownerOf } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy } from "./needs.ts";
 import { groupsIn, propertyOf } from "./parameters.ts";
-import { newModulePath, pathTo, pathToModule } from "./place.ts";
+import { newModulePath, pathTo, pathToModule, type Place } from "./place.ts";
 import { AskedRemoval } from "./Removal.tsx";
 import { type Arrival, useObject } from "./scope.ts";
+import { useSpecializationGuard } from "./specializationGuard.ts";
 import { TableActions } from "./TableActions.tsx";
 import { archivedGroup, linksGroup, rulesGroup } from "./TableGrid.tsx";
 
@@ -44,6 +49,11 @@ interface LinkedProps {
   table: StructureTable;
   linked: LinkedTable;
   module: OwnModule;
+}
+
+interface Draft {
+  labels: Labels;
+  guard: string | null;
 }
 
 /** One of them: neither its object nor its key ever changes. */
@@ -56,18 +66,30 @@ export const LinkedGrid = (props: LinkedProps) => (
 );
 
 function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm }) {
-  const { path, perform } = useTenant();
+  const { path, perform, api } = useTenant();
   const { scope, open } = useObject();
   const navigate = useNavigate();
   const { state } = useLocation();
   const lock = useModuleLock();
   const locked = lock !== null;
-  const [typed, setTyped] = useState<Labels | null>(null);
+  const place: Place = { kind: "table", table: table.key };
+  const resumed = useResumed<Draft>(place);
+  const [typed, setTyped] = useState(resumed);
+  /** How many records would no longer have it, once it is told. */
+  const [asking, setAsking] = useState<{ input: LinkedTableUpdate; records: number } | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
-  const labels = typed ?? linked.labels;
-  useNamedElsewhere(linked.labels, (labels) => setTyped((now) => now && { ...now, ...labels }));
+  const specialized = linked.kind === "specialization";
+  const draft = typed ?? { labels: linked.labels, guard: linked.guard };
+  const { labels } = draft;
+  function change(changes: Partial<Draft>) {
+    setTyped({ ...draft, ...changes });
+    setDone(null);
+  }
+  useNamedElsewhere(linked.labels, (labels) =>
+    setTyped((now) => now && { ...now, labels: { ...now.labels, ...labels } }),
+  );
   const owner = ownerOf(scope, table) ?? scope.main;
   const save = useSchemaChange(
     (input: LinkedTableUpdate) =>
@@ -79,14 +101,49 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
       ),
     () => {
       setTyped(null);
+      setAsking(null);
       setDone(t.objects.saved);
     },
   );
+  /** With another guard, some records may no longer have it: someone agrees first. */
+  const ask = useAction({
+    mutationFn: async (input: LinkedTableUpdate) => {
+      if (input.guard === linked.guard) return { input, records: 0 };
+      const query = new URLSearchParams({
+        key: linked.key,
+        ...(input.guard && { guard: input.guard }),
+      });
+      const { leaving: records } = await api<SpecializationConcerned>(
+        "GET",
+        `/schemas/specializations/${linked.object}/concerned?${query}`,
+      );
+      return { input, records };
+    },
+    onSuccess(told) {
+      if (told.records > 0) setAsking(told);
+      else save.mutate(told.input);
+    },
+  });
+  const guard = useSpecializationGuard({
+    place,
+    from: named(labels),
+    specialization: specialized ? linked.key : undefined,
+    asked: guardOf(form, locked),
+    draft,
+    changed: typed !== null,
+    change: (guard) => change({ guard }),
+    locked,
+    leaving,
+  });
+  const former = useGuards().data?.find(({ key }) => key === linked.guard);
+  const busy = save.isPending || ask.isPending;
+  const error = ask.error ?? save.error;
   const fill = useFillGroup(table);
   const rules = useDuplicateRules().data;
   const properties: Property[] = [
     ...fill.properties,
-    ...form.parameters.map((one) => propertyOf(one, locked)),
+    ...othersOf(form, locked),
+    ...(guard.property ? [guard.property] : []),
     { ...READ_ONLY, key: "standard", label: t.objects.standard },
     {
       ...READ_ONLY,
@@ -109,12 +166,13 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
       <Grid
         form={toSave}
         subject={locked ? `${table.key} locked` : table.key}
-        kind={t.objects.part}
+        kind={specialized ? t.linked.specializationOf(ownName(owner.one)) : t.objects.part}
         title={named(linked.labels)}
         lock={lock?.why}
         done={done}
         groups={[
           ...groupsIn(form, "general"),
+          ...groupsIn(form, "conditions"),
           { key: "fields", label: t.objects.fields },
           ...linksGroup(scope, table, open),
           ...rulesGroup(rules, table, open),
@@ -126,7 +184,8 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
         values={{
           ...nameValues(labels),
           key: linked.key,
-          standard: t.objects.part,
+          standard: specialized ? t.linked.specialization : t.objects.part,
+          guard: guard.value,
           object: ownName(owner.one),
           module: named(module.labels),
           // The server refuses a table whose changes are not kept.
@@ -134,24 +193,46 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
           native: nativeFields(scope, table).length,
           added: addedFields(scope, table).length,
         }}
-        onChange={(key, value) => {
-          setTyped(renamed(labels, key, value) ?? labels);
-          setDone(null);
-        }}
-        errors={errorsOf(save.error, properties)}
-        {...(!locked && { onSubmit: () => !save.isPending && save.mutate({ labels }) })}
+        onChange={(key, value) => change({ labels: renamed(labels, key, value) ?? labels })}
+        errors={errorsOf(error, properties)}
+        {...(!locked && { onSubmit: () => !busy && ask.mutate(draft) })}
         actions={<TableActions table={table.key} />}
         footer={
           lock ? (
             lock.action
           ) : (
             <>
-              <OtherError error={save.error} properties={properties} />
-              <SaveButton changed={typed !== null} busy={save.isPending} />
+              <OtherError error={asking ? null : error} properties={properties} />
+              <SaveButton changed={typed !== null} busy={busy} />
             </>
           )
         }
       />
+      {asking && (
+        <Dialog
+          title={
+            former
+              ? t.linked.changingGuard(named(former.labels))
+              : t.guards.changeUsed(named(linked.labels))
+          }
+          onClose={() => setAsking(null)}
+        >
+          <p>
+            {t.linked.leaving(
+              countOf(asking.records, owner),
+              named(linked.labels),
+              asking.records === 1,
+            )}
+          </p>
+          <ErrorNote error={save.error} />
+          <div className="row">
+            <Button primary busy={save.isPending} onClick={() => save.mutate(asking.input)}>
+              {t.common.save}
+            </Button>
+            <Button onClick={() => setAsking(null)}>{t.common.cancel}</Button>
+          </div>
+        </Dialog>
+      )}
       {!lock && (
         <AskedRemoval
           what={{
@@ -169,8 +250,26 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
   );
 }
 
+const isGuard = ({ key }: { key: string }) => key === "guard";
+
+/** As the server tells it: only a specialization has one. */
+function guardOf({ parameters }: ActionForm, locked = false): Property | undefined {
+  const asked = parameters.find(isGuard);
+  return asked && propertyOf(asked, locked);
+}
+
+const othersOf = ({ parameters }: ActionForm, locked = false) =>
+  parameters.filter((one) => !isGuard(one)).map((one) => propertyOf(one, locked));
+
 /** Another one, for the object on the screen. */
-export function NewLinkedGrid({ modules }: { modules: OwnModule[] }) {
+export function NewLinkedGrid({
+  modules,
+  specialization = false,
+}: {
+  modules: OwnModule[];
+  /** What only some records have, instead of a table of lines. */
+  specialization?: boolean;
+}) {
   const { path } = useTenant();
   const navigate = useNavigate();
   const { scope } = useObject();
@@ -185,18 +284,28 @@ export function NewLinkedGrid({ modules }: { modules: OwnModule[] }) {
       );
   if (!lock && homes.length > 0) {
     return (
-      <Asked path={`tables/${main.target}/new-linked-table`}>
-        {(form) => <New only={homes.length === 1 ? homes[0]!.key : null} form={form} />}
+      <Asked
+        path={`tables/${main.target}/new-${specialization ? "specialization" : "linked-table"}`}
+      >
+        {(form) => (
+          <New
+            only={homes.length === 1 ? homes[0]!.key : null}
+            form={form}
+            specialization={specialization}
+          />
+        )}
       </Asked>
     );
   }
   const block = structure.blocks.find(({ key }) => key === main.block);
+  const needed = block ? ownName(block.names) : main.block;
+  const noModule = specialization ? t.linked.noModuleForIt(needed) : t.linked.noModule(needed);
   return (
     <Grid
       subject="new table locked"
       kind={ownName(main.one)}
-      title={t.linked.newTable}
-      lock={lock?.why ?? t.linked.noModule(block ? ownName(block.names) : main.block)}
+      title={specialization ? t.linked.newSpecialization : t.linked.newTable}
+      lock={lock?.why ?? noModule}
       groups={
         !lock && modules.length > 0
           ? [
@@ -230,15 +339,30 @@ export function NewLinkedGrid({ modules }: { modules: OwnModule[] }) {
   );
 }
 
+interface NewDraft extends Draft {
+  module: string | null;
+}
+
 /** `only`: the module where it will be, when there is no other. */
-function New({ only, form }: { only: string | null; form: ActionForm }) {
+function New({
+  only,
+  form,
+  specialization,
+}: {
+  only: string | null;
+  form: ActionForm;
+  specialization: boolean;
+}) {
   const { tenant, perform } = useTenant();
   const { main } = useObject().scope;
-  const [labels, setLabels] = useState<Labels>({});
-  const [module, setModule] = useState(only);
-  const [touched, setTouched] = useState(false);
+  const place: Place = { kind: specialization ? "newSpecialization" : "newTable" };
+  const resumed = useResumed<NewDraft>(place);
+  const [typed, setTyped] = useState(resumed);
+  const draft = typed ?? { labels: {}, module: only, guard: null };
+  const { labels, module } = draft;
+  const change = (changes: Partial<NewDraft>) => setTyped({ ...draft, ...changes });
   const toSave = useRef<HTMLFormElement>(null);
-  const leaving = useUnsavedChanges(touched, toSave);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
   // One that is taken is refused: the key shown is always the one it gets.
   const key = keyOf(labels, [], objectKeyFor);
@@ -249,18 +373,34 @@ function New({ only, form }: { only: string | null; form: ActionForm }) {
         object: main.target!,
         key,
         labels: namesToSend(tenant, labels, LABELS),
+        kind: specialization ? "specialization" : "lines",
+        guard: draft.guard,
       };
       if (!module) throw new ApiError(422, "invalid", "module", { reason: "required" });
       return perform<LinkedTable>(form.action, "POST", `/schemas/modules/${module}/linked_tables`, input);
     },
     ({ table }) => {
       leaving.release();
-      goTo(pathTo(main.object, { kind: "table", table }), { notice: t.linked.created });
+      goTo(pathTo(main.object, { kind: "table", table }), {
+        notice: specialization ? t.linked.specializationCreated : t.linked.created,
+      });
     },
   );
+  const guard = useSpecializationGuard({
+    place,
+    from: named(labels) || t.linked.newSpecialization,
+    specialization: specialization ? null : undefined,
+    asked: guardOf(form),
+    draft,
+    changed: typed !== null,
+    change: (guard) => change({ guard }),
+    locked: false,
+    leaving,
+  });
   const supplied = { ...READ_ONLY, group: "supplied", multiline: true };
   const properties: Property[] = [
-    ...form.parameters.map((one) => propertyOf(one)),
+    ...othersOf(form),
+    ...(guard.property ? [guard.property] : []),
     { ...supplied, key: "fields", label: t.objects.fields },
     { ...supplied, key: "history", label: t.objects.history },
   ];
@@ -275,9 +415,10 @@ function New({ only, form }: { only: string | null; form: ActionForm }) {
         subject="new table"
         making
         kind={ownName(main.one)}
-        title={t.linked.newTable}
+        title={specialization ? t.linked.newSpecialization : t.linked.newTable}
         groups={[
           ...groupsIn(form, "general"),
+          ...groupsIn(form, "conditions"),
           { key: "supplied", label: t.modules.supplied },
           ...groupsIn(form, "translations"),
         ]}
@@ -286,13 +427,12 @@ function New({ only, form }: { only: string | null; form: ActionForm }) {
           ...nameValues(labels),
           key,
           module,
-          fields: t.linked.suppliedFields(one),
+          fields: specialization ? t.linked.noSuppliedField : t.linked.suppliedFields(one),
           history: t.linked.suppliedHistory(one),
         }}
         onChange={(property, value) => {
-          if (property === "module") setModule(value === null ? null : String(value));
-          else setLabels(renamed(labels, property, value) ?? labels);
-          setTouched(true);
+          if (property === "module") change({ module: value === null ? null : String(value) });
+          else change({ labels: renamed(labels, property, value) ?? labels });
         }}
         errors={errors}
         onSubmit={() => {
@@ -304,7 +444,7 @@ function New({ only, form }: { only: string | null; form: ActionForm }) {
           <>
             <OtherError error={add.error} properties={properties} />
             <Button type="submit" primary busy={add.isPending}>
-              {t.linked.createTable}
+              {specialization ? t.linked.createSpecialization : t.linked.createTable}
             </Button>
             <CancelButton to={{ kind: "table", table: main.key }} />
           </>

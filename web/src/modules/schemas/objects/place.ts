@@ -17,6 +17,8 @@ export type Place =
   | { kind: "newNorm" }
   /** A table to link to the object. */
   | { kind: "newTable" }
+  /** What only some records of the object will have. */
+  | { kind: "newSpecialization" }
   /** A list of values that no field has yet. */
   | { kind: "newList" }
   /** Of an object that the tenant made: what comes with its module. */
@@ -55,6 +57,7 @@ function partsOf(place: Place): string[] {
   if (place.kind === "norm") return ["normes", place.norm];
   if (place.kind === "newNorm") return ["nouvelle-norme"];
   if (place.kind === "newTable") return ["nouvelle-table"];
+  if (place.kind === "newSpecialization") return ["nouvelle-specialisation"];
   if (place.kind === "newList") return ["nouvelle-liste"];
   if (place.kind === "references") return ["donnees"];
   if (place.kind === "reference") return ["donnees", place.reference];
@@ -87,6 +90,7 @@ export function placeOf(rest: string, main: string): Place | null {
   if (what === "normes" && key && after.length === 0) return { kind: "norm", norm: key };
   if (what === "nouvelle-norme" && !key) return { kind: "newNorm" };
   if (what === "nouvelle-table" && !key) return { kind: "newTable" };
+  if (what === "nouvelle-specialisation" && !key) return { kind: "newSpecialization" };
   if (what === "nouvelle-liste" && !key) return { kind: "newList" };
   if (what === "nouvelle-donnee" && !key) return { kind: "newReference" };
   if (what === "donnees" && after.length === 0) {

@@ -217,6 +217,9 @@
   stroke: var(--ink);
   stroke-width: 4;
 }
+.dg .react-flow__edge-path.dg-dashed {
+  stroke-dasharray: 6 4;
+}
 /* Drawn, although nobody sees it: the browser only looks for clicks where a line is drawn. */
 .dg .react-flow__edge-interaction {
   stroke: transparent;
@@ -262,6 +265,13 @@
 }
 .dg-key.dg-dotted::before {
   border: 1px dashed var(--ink);
+  background: none;
+}
+.dg-key.dg-sometimes::before {
+  width: 18px;
+  height: 0;
+  border-top: 2px dashed #7f89a3;
+  border-radius: 0;
   background: none;
 }
 .dg-key.dg-linked::before {

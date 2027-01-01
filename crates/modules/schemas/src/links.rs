@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::routes::Tables;
 use crate::structure::Properties;
-use crate::{Definition, Field, FieldType, Reason, Table, own, reach};
+use crate::{Definition, Field, FieldType, Reason, Table, linked, own, reach};
 
 /// Of the records whose names are asked for at once.
 const MAX_IDS: usize = 100;
@@ -106,6 +106,9 @@ pub async fn leading_to(tx: &mut TenantTx, target: &str) -> Result<Vec<(&'static
 /// Kind of a field among the settings that rely on others.
 pub const FIELD: &str = "schema.field";
 
+/// The same for a table linked to an object.
+pub const TABLE: &str = "linked_table";
+
 /// The guard with this key, for the rows called `t` of the records of an object.
 async fn guard(
     tx: &mut TenantTx,
@@ -118,6 +121,7 @@ async fn guard(
         object: record.object.name,
         row: "t",
         parameter,
+        draft: None,
     };
     conditions::find(tx, named).await
 }
@@ -156,7 +160,15 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         id,
         labels,
     };
-    Ok(fields.into_iter().map(usage).collect())
+    let mut all: Vec<_> = fields.into_iter().map(usage).collect();
+    let tables = linked::find_every(tx).await?.into_iter();
+    let tables = tables.filter(|one| one.guard.as_deref() == Some(setting.key));
+    all.extend(tables.map(|one| Usage {
+        object: TABLE,
+        id: one.id,
+        labels: one.labels,
+    }));
+    Ok(all)
 }
 
 /// The fields whose guard is no longer there, or no longer means anything.
@@ -187,6 +199,20 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
                     break;
                 }
             }
+        }
+    }
+    for one in linked::find_all(tx).await? {
+        let (Some(key), Some(record)) = (&one.guard, find(tx, &one.object).await?) else {
+            continue;
+        };
+        match guard(tx, key, &record, 1).await {
+            Ok(_) => {}
+            Err(error @ (Error::Database(_) | Error::Internal(_))) => return Err(error),
+            Err(_) => unsound.push(Usage {
+                object: TABLE,
+                id: one.id,
+                labels: one.labels,
+            }),
         }
     }
     Ok(unsound)

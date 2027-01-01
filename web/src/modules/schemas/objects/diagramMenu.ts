@@ -123,7 +123,10 @@ export function useDiagramMenu() {
       ...(list && { see_records: () => void navigate(path(list)) }),
       add_field: () => open({ kind: "newField", table: key, group: null }),
       // The grid of a new one links it to the object of the diagram.
-      ...(key === main.key && { add_linked_table: () => open({ kind: "newTable" }) }),
+      ...(key === main.key && {
+        add_linked_table: () => open({ kind: "newTable" }),
+        add_specialization: () => open({ kind: "newSpecialization" }),
+      }),
       add_duplicate_rule: () => open({ kind: "newRule", table: key }),
       add_values: () => open({ kind: "newValue", table: key, parent: null }),
       delete: remove(place),

@@ -391,6 +391,9 @@ export const reasons: ReasonTexts = {
       : `Der Schlüssel „${key}“ ist dem CRM vorbehalten. Ändern Sie den englischen Namen.`,
   table_exists: ({ name }) => `Eine Tabelle dieses Objekts heißt bereits „${name}“: Wählen Sie einen anderen Namen.`,
   archived_record: "Dieser Eintrag ist archiviert: Stellen Sie ihn wieder her, um ihn zu ändern.",
+  specialization_inactive: ({ specialization, guard }) =>
+    `„${named(specialization)}“ gilt für diesen Eintrag nicht${guard ? `: Er erfüllt „${named(guard)}“ nicht` : ""}. Die Angaben dort lassen sich nicht mehr ändern.`,
+  only_for_specialization: "Nur eine Spezialisierung kann einen Guard haben.",
   duplicate: ({ fields, record }) =>
     `Ein anderer Eintrag hat schon ${fields.length === 1 ? "denselben Wert" : "dieselben Werte"} in ${quotedAll(fields)}${record ? `: ${record.name}` : ""}.`,
   archived_twins: () => "Ein archivierter Eintrag hat diese Werte schon.",

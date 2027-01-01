@@ -105,8 +105,22 @@ export function differences<Key extends string>(
       .map((field) =>
         propertyDifference(field, before.extended[field.key], after.extended[field.key], words.schemas),
       ),
+    ...(after.specializations ?? []).flatMap(({ key, labels, table, extended }) => {
+      const old = before.specializations?.find((one) => one.key === key)?.extended ?? {};
+      return fieldsOf(table, words.schemas)
+        .filter((field) => !same(old[field.key], extended[field.key]))
+        .map((field) => ({
+          ...propertyDifference(field, old[field.key], extended[field.key], words.schemas),
+          key: `specializations.${key}.${field.key}`,
+          label: inSpecialization(labels, named(field.labels)),
+        }));
+    }),
   ];
 }
+
+/** « Panne matérielle, Numéro de série ». */
+const inSpecialization = (specialization: Labels, what: string) =>
+  `${named(specialization)}, ${what}`;
 
 export interface Line {
   icon: IconName;
@@ -157,7 +171,8 @@ type RowChange = "added" | "changed" | "removed";
 
 /** What changed in the tables that the tenant linked to the record. */
 function linkedChanges(event: Event, { linked = [], schemas }: Words<never>) {
-  return linked.flatMap(({ table, labels }) => {
+  const tables = linked.filter(({ kind }) => kind === "lines");
+  return tables.flatMap(({ table, labels }) => {
     const fields = fieldsOf(table, schemas);
     return rowsOf(event, table).map(({ before, after }) => {
       const what: RowChange = !before ? "added" : after ? "changed" : "removed";
@@ -174,6 +189,18 @@ function linkedChanges(event: Event, { linked = [], schemas }: Words<never>) {
       return { what, table: named(labels), row: rowText(fields, values, schemas), details };
     });
   });
+}
+
+/** What changed in its specializations. */
+function specializedChanges(event: Event, { linked = [], schemas }: Words<never>): string[] {
+  const all = linked.filter(({ kind }) => kind === "specialization");
+  return all.flatMap(({ table, labels }) =>
+    rowsOf(event, table).flatMap(({ before = {}, after = {} }) =>
+      columnDifferences(before, after, { fields: fieldsOf(table, schemas), schemas }).map(
+        ({ label, text }) => `${inSpecialization(labels, label)}${t.common.colon}${text}`,
+      ),
+    ),
+  );
 }
 
 /** Enough to know which one it is. */
@@ -250,6 +277,7 @@ export function describeCommon<Key extends string>(
       const details = changedFields(kind, event, words).map(
         ({ label, text }) => `${label}${t.common.colon}${text}`,
       );
+      details.push(...specializedChanges(event, words as unknown as Words<never>));
       const rows = linkedChanges(event, words as unknown as Words<never>);
       const [only] = rows;
       if (only && rows.length === 1 && details.length === 0) {

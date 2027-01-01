@@ -4,10 +4,10 @@
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{self, Asks, Deed, Done, Place};
 use crm_kernel::fields::{Choice, Field, Kind};
-use crm_kernel::records::{self, EXTENDED, RecordType};
+use crm_kernel::records::{self, EXTENDED, RecordType, SPECIALIZATIONS};
 use crm_kernel::{Context, Error, Reason, Result, TenantTx};
 use crm_presets::AvailablePreset;
-use crm_schemas::{Norm, Table, record_fields, record_values, values_of};
+use crm_schemas::{Norm, Table, record_fields, record_values, specialization_key, values_of};
 use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
@@ -83,9 +83,29 @@ pub async fn asks(
             asks
         }
         (EDIT, Some(one)) => {
-            let (fields, _) = record_fields(tx, &place.record).await?;
+            let (mut fields, _) = record_fields(tx, &place.record).await?;
+            let mut start = current(tx, &place.record, one.id).await?;
+            let tables = crm_schemas::tables(tx, tables).await?;
+            let object = place.record.object.table;
+            let object = tables.iter().find(|table| table.name == object);
+            let all = match object {
+                Some(object) => crm_schemas::specializations(tx, object, one.id).await?,
+                None => Vec::new(),
+            };
+            let active = |field: &str| match specialization_key(field) {
+                Some((key, _)) => all.iter().any(|one| one.active && one.key == key),
+                None => true,
+            };
+            fields.retain(|field| active(&field.key));
+            for one in all.iter().filter(|one| one.active) {
+                let values = one.extended.iter();
+                start.extend(values.map(|(key, value)| {
+                    let key = format!("{SPECIALIZATIONS}.{}.{key}", one.key);
+                    (key, value.clone())
+                }));
+            }
             return Ok(Asks {
-                start: current(tx, &place.record, one.id).await?,
+                start,
                 version: Some(one.version.to_string()),
                 fields,
                 ..Asks::default()

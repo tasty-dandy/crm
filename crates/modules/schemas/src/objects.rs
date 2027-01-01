@@ -217,6 +217,14 @@ const LINKED: ObjectType = ObjectType {
     links: &[("module", structure::MODULE)],
     fields: &[
         Column {
+            key: "kind",
+            names: Names::new("Standard", "Standard", "Estándar", "Standard", "Standard"),
+        },
+        Column {
+            key: "guard",
+            names: Names::new("Guard", "Guard", "Guard", "Guard", "Guard"),
+        },
+        Column {
             key: "module",
             names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
         },

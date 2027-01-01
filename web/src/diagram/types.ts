@@ -54,6 +54,10 @@ export interface DiagramLink {
   to: string;
   /** Next to each end, e.g. "n" and "1". */
   ends: [string, string];
+  /** What it leads to is not always there. */
+  dashed?: boolean;
+  /** In the middle of the line, e.g. when it is there. */
+  note?: string;
 }
 
 export type Selection =

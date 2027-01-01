@@ -160,7 +160,7 @@ function ArchiveGrid({
   const lock = useModuleLock(texts.elsewhere, texts.openFirst);
   const [restoring, setRestoring] = useState(false);
   useLayoutEffect(onShown, [onShown]);
-  const { kind, module, key, labels, archived_at, by, held, needs } = archive;
+  const { kind, specialization, module, key, labels, archived_at, by, held, needs } = archive;
   const name = named(labels);
   // Alone, it only comes back in a module that is there.
   const home = modules.find((one) => one.key === module);
@@ -218,7 +218,7 @@ function ArchiveGrid({
     <>
       <Grid
         subject={`archived ${pathToArchive(archive)}${lock ? " locked" : ""}`}
-        kind={{ module: t.objects.module, object: t.objects.object, table: t.objects.part }[kind]}
+        kind={{ module: t.objects.module, object: t.objects.object, table: specialization ? t.linked.specialization : t.objects.part }[kind]}
         title={name}
         about={production ? texts.notice : texts.noticeHere}
         lock={why}

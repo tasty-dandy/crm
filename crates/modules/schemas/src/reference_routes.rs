@@ -138,7 +138,7 @@ async fn checked(
     let extended = values::validate(definition.as_ref(), &input.extended, &current.extended)?;
     let content = Content::read(tx).await?;
     check_links(&content, definition.as_ref(), &extended)?;
-    let tables = linked::find_all(tx).await?;
+    let tables = linked::only_lines(linked::find_all(tx).await?);
     let mut linked = Rows::new();
     for (key, rows) in input.linked {
         let within = format!("linked.{key}");
