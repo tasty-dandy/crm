@@ -56,6 +56,8 @@ import {
   useExternalContracts,
 } from "./queries.ts";
 import { Reading } from "./Reading.tsx";
+import { NewCategory } from "../categories/CategoryDialogs.tsx";
+import { categoryChoices, NONE, useCategories } from "../categories/queries.ts";
 import "../../widgets/build/build.css";
 import "./contracts.css";
 
@@ -90,6 +92,9 @@ function Adding({
   const [read, setRead] = useState<ExternalContractReading | null>(null);
   const [name, setName] = useState("");
   const [site, setSite] = useState("");
+  const [category, setCategory] = useState(NONE);
+  const categories = useCategories().data;
+  const [categorizing, setCategorizing] = useState(false);
   const [asked, setAsked] = useState(false);
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(read !== null, toSave);
@@ -109,10 +114,11 @@ function Adding({
     event.preventDefault();
     setAsked(true);
     if (!read || !name.trim() || add.isPending) return;
-    add.mutate({ module: module.key, name, url: read.url, site, files: read.files });
+    add.mutate({ module: module.key, name, category: category || null, url: read.url, site, files: read.files });
   };
   const nameProblem = asked && !name.trim() ? t.reasons.required : problemOf(add.error, "name");
   const siteProblem = problemOf(add.error, "site");
+  const categoryProblem = problemOf(add.error, "category");
   return (
     <>
       <Layout
@@ -154,6 +160,23 @@ function Adding({
                     onChange={setName}
                     error={nameProblem}
                   />
+                  <div className="stack tight">
+                    <Select
+                      label={t.categories.choose}
+                      value={category}
+                      onChange={setCategory}
+                      options={[{ value: NONE, label: t.categories.without }, ...categoryChoices(categories)]}
+                      error={categoryProblem}
+                    />
+                    {categories && !categories.add.off && (
+                      <p className="muted">
+                        {t.categories.missing}{" "}
+                        <Button onClick={() => setCategorizing(true)}>
+                          {ownName(categories.add.names)}
+                        </Button>
+                      </p>
+                    )}
+                  </div>
                   <Select
                     label={texts.site}
                     help={read.sites.length > 1 ? texts.sitesHelp : texts.siteHelp}
@@ -162,7 +185,7 @@ function Adding({
                     options={read.sites.map((one) => ({ value: one, label: one }))}
                     error={siteProblem}
                   />
-                  {add.error && !nameProblem && !siteProblem && <ErrorNote error={add.error} />}
+                  {add.error && !nameProblem && !siteProblem && !categoryProblem && <ErrorNote error={add.error} />}
                   <div className="row">
                     <Button type="submit" primary busy={add.isPending}>
                       {ownName(action.names)}
@@ -179,6 +202,16 @@ function Adding({
           )}
         </div>
       </Layout>
+      {categorizing && categories && (
+        <NewCategory
+          action={categories.add}
+          onClose={() => setCategorizing(false)}
+          onDone={({ key }) => {
+            setCategory(key);
+            setCategorizing(false);
+          }}
+        />
+      )}
       {unsaved.dialog}
     </>
   );
@@ -215,7 +248,14 @@ export function SeeContract() {
   );
 }
 
-type Question = "delete" | "conflict" | ExternalContractReread;
+type Question = "delete" | "conflict" | "category" | ExternalContractReread;
+
+/** What can be typed about one. */
+const settingsOf = ({ name, category, site }: ExternalContractView) => ({
+  name,
+  category: category ?? NONE,
+  site,
+});
 
 function Seeing({
   data,
@@ -233,28 +273,38 @@ function Seeing({
   const { state, pathname } = useLocation();
   const lock = useModuleLock();
   const readOnly = lock !== null;
-  const [first, setFirst] = useState({ name: contract.name, site: contract.site });
+  const [first, setFirst] = useState(() => settingsOf(contract));
   const [settings, setSettings] = useState(first);
   const [version, setVersion] = useState(contract.version);
   const [question, setQuestion] = useState<Question | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const [refused, setRefused] = useState<string | null>(null);
-  const changed = settings.name !== first.name || settings.site !== first.site;
+  const categories = useCategories().data;
+  const changed =
+    settings.name !== first.name ||
+    settings.category !== first.category ||
+    settings.site !== first.site;
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(changed, toSave);
   usePageTitle(contract.name);
 
   const save = useContractChange<ExternalContractReread | null, ExternalContractView>(
     ({ perform }, read) => {
-      const { name } = settings;
+      const { name, category } = settings;
       // The other program may not name its former site any more.
       const site = !read || read.sites.includes(settings.site) ? settings.site : read.sites[0]!;
-      const input: ExternalContractUpdate = { name, site, files: read?.files ?? null, version };
+      const input: ExternalContractUpdate = {
+        name,
+        category: category || null,
+        site,
+        files: read?.files ?? null,
+        version,
+      };
       return perform(contract.change, "PUT", contractAddress(contract.id), input);
     },
     {
       onDone: (saved) => {
-        const next = { name: saved.name, site: saved.site };
+        const next = settingsOf(saved);
         setFirst(next);
         setSettings(next);
         setVersion(saved.version);
@@ -291,6 +341,22 @@ function Seeing({
 
   const properties: Property[] = [
     { key: "name", label: texts.name, group: "general", type: "text", required: true, readOnly },
+    {
+      key: "category",
+      label: t.categories.one,
+      group: "general",
+      type: "choice",
+      readOnly,
+      choices: categoryChoices(categories),
+      ...(!readOnly &&
+        categories &&
+        !categories.add.off && {
+          action: {
+            label: ownName(categories.add.names),
+            onClick: () => setQuestion("category"),
+          },
+        }),
+    },
     { ...READ_ONLY, key: "contract_version", label: texts.version },
     { ...READ_ONLY, key: "origin", label: texts.comes, group: "origin" },
     { ...READ_ONLY, key: "read_at", label: texts.readAt, group: "origin" },
@@ -321,6 +387,7 @@ function Seeing({
   ];
   const values = {
     name: settings.name,
+    category: settings.category || null,
     contract_version: contract.contract_version ?? texts.noVersion,
     origin: contract.url ?? texts.fromFile,
     read_at: moment(contract.read_at),
@@ -421,6 +488,16 @@ function Seeing({
             <Button onClick={() => setQuestion(null)}>{t.arrange.stay}</Button>
           </div>
         </Dialog>
+      )}
+      {question === "category" && categories && (
+        <NewCategory
+          action={categories.add}
+          onClose={() => setQuestion(null)}
+          onDone={({ key }) => {
+            setSettings((now) => ({ ...now, category: key }));
+            setQuestion(null);
+          }}
+        />
       )}
       {question === "delete" && (
         <Deletion

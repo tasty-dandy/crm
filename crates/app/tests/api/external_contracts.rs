@@ -74,7 +74,8 @@ async fn ready(db: &Db) -> (Company, Value, Client, Site) {
 
 /// What to send to keep a contract that was just read.
 pub fn input(read: &Value, name: &str) -> Value {
-    json!({ "module": "postal", "name": name, "url": read["url"], "site": read["sites"][0],
+    json!({ "module": "postal", "name": name, "category": null, "url": read["url"],
+            "site": read["sites"][0],
             "files": read["files"] })
 }
 
@@ -137,10 +138,10 @@ async fn a_module_has_the_contract_of_a_site(pool: PgPool) {
             ["GET /contacts", "Chercher un contact"]
         ])
     );
-    let all = all(&recette).await;
+    let rows = all(&recette).await;
     let row = json!({ "id": made["id"], "module": "postal", "key": "messagerie",
-                      "name": "Messagerie" });
-    assert_eq!(all, json!([row]));
+                      "name": "Messagerie", "category": null });
+    assert_eq!(rows, json!([row]));
 
     // Each method tells what it asks for and answers.
     let method = async |key: &str| {
@@ -270,7 +271,7 @@ async fn a_contract_only_changes_when_someone_says_so(pool: PgPool) {
     );
     assert_eq!(recette.ok("GET", &at(&made), Value::Null).await, made);
 
-    let wanted = json!({ "name": "Messages", "site": made["site"], "files": told["files"],
+    let wanted = json!({ "name": "Messages", "category": null, "site": made["site"], "files": told["files"],
                          "version": made["version"] });
     let moved = recette.ok("PUT", &at(&made), wanted.clone()).await;
     assert_eq!(
@@ -282,7 +283,7 @@ async fn a_contract_only_changes_when_someone_says_so(pool: PgPool) {
     let answer = recette.send("PUT", &at(&made), wanted).await;
     assert_eq!(why(&answer), refusal(409, "-", "external_contract_changed"));
     // Another name only is no other reading.
-    let named = json!({ "name": "Messagerie", "site": moved["site"], "files": null,
+    let named = json!({ "name": "Messagerie", "category": null, "site": moved["site"], "files": null,
                         "version": moved["version"] });
     let named = recette.ok("PUT", &at(&made), named).await;
     assert_eq!(named["read_at"], moved["read_at"]);
@@ -342,4 +343,102 @@ async fn a_contract_goes_with_its_module(pool: PgPool) {
         .ok("DELETE", &format!("{MODULES}/postal"), Value::Null)
         .await;
     assert_eq!(all(&recette).await, json!([]));
+}
+
+const CATEGORIES: &str = "/services/categories";
+
+fn category(key: &str, fr: &str, en: &str) -> Value {
+    json!({ "key": key, "labels": { "fr": fr, "en": en } })
+}
+
+/// What can be done, and why not.
+fn off(action: &Value) -> &Value {
+    &action["off"]["reason"]
+}
+
+#[sqlx::test(migrations = false)]
+async fn contracts_are_sorted_in_the_categories_of_the_company(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy, recette, site) = ready(&db).await;
+    let claire = &norelia.client;
+    let empty = recette.ok("GET", CATEGORIES, Value::Null).await;
+    assert_eq!(empty["categories"], json!([]));
+    assert_eq!(empty["add"]["off"], Value::Null);
+
+    let sms = category("sms_service", "Service de SMS", "SMS service");
+    let sms = recette.ok("POST", CATEGORIES, sms).await;
+    assert_eq!(sms["key"], "sms_service");
+    // Its key comes from its name in English, or from what there is.
+    let labels = json!({ "labels": { "fr": "Recherche d'adresse", "en": "Address search" } });
+    let search = recette.ok("POST", CATEGORIES, labels).await;
+    assert_eq!(search["key"], "address_search");
+    for (input, refused) in [
+        (
+            category("other", "service de sms", "Other"),
+            refusal(409, "labels.fr", "category_exists"),
+        ),
+        (
+            category("sms_service", "Autre", "Other"),
+            refusal(409, "key", "key_taken"),
+        ),
+        (
+            category("2fa", "Autre", "Other"),
+            refusal(422, "key", "key_format"),
+        ),
+    ] {
+        let answer = recette.send("POST", CATEGORIES, input).await;
+        assert_eq!(why(&answer), refused);
+    }
+
+    // A contract has one when it is added, or later, or none.
+    let read = recette.ok("POST", READ, site.at("/api.yaml")).await;
+    let mut wanted = input(&read, "Messagerie");
+    wanted["category"] = json!("nowhere");
+    let answer = recette.send("POST", CONTRACTS, wanted.clone()).await;
+    assert_eq!(why(&answer), refusal(422, "category", "unknown_category"));
+    wanted["category"] = json!("sms_service");
+    let made = recette.ok("POST", CONTRACTS, wanted).await;
+    assert_eq!(made["category"], "sms_service");
+    assert_eq!(all(&recette).await[0]["category"], "sms_service");
+    let moved = json!({ "name": "Messagerie", "category": "address_search", "site": made["site"],
+                        "files": null, "version": made["version"] });
+    let made = recette.ok("PUT", &at(&made), moved).await;
+    assert_eq!(made["category"], "address_search");
+
+    // Another name is the same category.
+    let search = format!("{CATEGORIES}/{}", id(&search));
+    let names = json!({ "labels": { "fr": "Adresses", "en": "Addresses" } });
+    let renamed = recette.ok("PUT", &search, names).await;
+    assert_eq!(renamed["key"], "address_search");
+    assert_eq!(renamed["used_by"][0]["id"], made["id"]);
+    assert_eq!(off(&renamed["delete"]), "setting_used");
+
+    // One that has a contract stays. One that has none leaves.
+    let answer = recette.send("DELETE", &search, Value::Null).await;
+    assert_eq!(why(&answer), refusal(409, "-", "setting_used"));
+    assert_eq!(answer.1["error"]["used_by"], renamed["used_by"]);
+    let sms = format!("{CATEGORIES}/{}", id(&sms));
+    recette.ok("DELETE", &sms, Value::Null).await;
+    assert_eq!(recette.status("DELETE", &sms, Value::Null).await, 404);
+
+    // The list goes to the production and to git with the other settings, and is locked there.
+    let closed = recette
+        .ok("POST", CLOSE, json!({ "name": "Catégories" }))
+        .await;
+    let number = closed["number"].as_i64().unwrap();
+    deliver(claire, &copy, number, json!({})).await;
+    let there = claire.ok("GET", CATEGORIES, Value::Null).await;
+    assert_eq!(there["categories"][0]["labels"]["fr"], "Adresses");
+    assert_eq!(off(&there["add"]), "settings_locked");
+    assert_eq!(off(&there["categories"][0]["rename"]), "settings_locked");
+    let other = category("other", "Autre", "Other");
+    assert_eq!(claire.status("POST", CATEGORIES, other).await, 409);
+    claire
+        .ok("POST", "/environments/repository/check", Value::Null)
+        .await;
+    let files = norelia
+        .git
+        .git("norelia", &["ls-tree", "-r", "--name-only", "crm"])
+        .await;
+    assert!(files.contains("services.categories"), "{files}");
 }

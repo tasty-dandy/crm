@@ -631,11 +631,14 @@ Un contrat externe dit, au format OpenAPI (3.0 ou 3.1, en JSON ou en YAML), ce q
 | `GET /api/services/contracts`, `GET …/{id}` | Les contrats, puis un seul avec ses méthodes. Demande `schemas.write` |
 | `GET /api/services/contracts/{id}/method?key=POST /messages` | Ce qu'une méthode demande et répond, champ par champ |
 | `POST /api/services/contracts/read` | Lire un contrat, d'une adresse (`url`) ou d'un fichier (`text`). N'enregistre rien. Demande aussi `schemas.create_modules`, dans une copie et un lot ouvert, comme les suivants |
-| `POST /api/services/contracts` | Ajouter celui qui vient d'être lu : `module`, `name`, `site`, `files` |
+| `POST /api/services/contracts` | Ajouter celui qui vient d'être lu : `module`, `name`, `category`, `site`, `files` |
 | `POST /api/services/contracts/{id}/read` | Le relire : `same`, ou ce qui a changé (`changes`). N'enregistre rien |
-| `PUT /api/services/contracts/{id}`, `DELETE …` | Changer son nom, son site ou ses fichiers ; le supprimer si rien ne l'utilise |
+| `PUT /api/services/contracts/{id}`, `DELETE …` | Changer son nom, son site, sa catégorie ou ses fichiers ; le supprimer si rien ne l'utilise |
+| `GET /api/services/categories`, `POST …` | Les catégories de services, avec les contrats de chacune ; en ajouter une. Demande `schemas.write` |
+| `PUT /api/services/categories/{id}`, `DELETE …` | La renommer ; la supprimer si aucun contrat n'est dedans |
 
 - **Le CRM garde sa propre copie** du contrat. Un changement chez l'autre logiciel ne change rien ici tant que personne ne relit le contrat et ne l'accepte.
+- **Une catégorie dit à quoi sert un contrat**, comme « Service de SMS ». Elle est facultative, et la liste est commune à toute l'entreprise. Sa clé, comme `sms_service`, vient de son nom en anglais et ne change jamais : un module venu d'une autre entreprise retrouve ainsi la même.
 - **Un seul site est appelé**, choisi en ajoutant le contrat, le même dans tous les environnements. Un fichier doit donner l'adresse complète de son site.
 - **Aucune clé** n'est dans un contrat : elle se donne dans chaque service.
 - **3 Mo au maximum**, avec les fichiers vers lesquels il renvoie.
@@ -918,6 +921,16 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Il ne survit pas au CRM** : son entrée se ferme quand le CRM s'arrête, même tué, et il s'arrête aussitôt.
 - **Une erreur dit d'où elle vient** (`Failure::origin`) : du script, avec la ligne et la colonne quand on les connaît, ou de la donnée. Le moteur ne le dit pas : ce qui a échoué est essayé avec d'autres valeurs, et vient du script si tout échoue. L'explication du moteur (`detail`) est en français.
 
+**Lire une fiche par sa clé** (`records.rs`, dans `crm-scripts` et dans le module des services)
+
+`record("account", $.account)` rend la fiche, avec ses champs, ses propriétés et son `id`, tous au même niveau. On peut enchaîner : `{ "a:": record("account", $.account), "groupe": record("account", a:$.parent_id).name }`.
+
+- **Seul un script lancé par `run_with` a cette fonction**, avec `reads_records` pour le vérifier. Les autres ne la connaissent pas : l'identifiant d'un message et les transactions ne lisent que leur message.
+- **Le processus du script n'ouvre toujours rien.** Il écrit la fiche qu'il veut sur sa sortie et attend. Le CRM la lit, avec les droits de la personne pour qui le script tourne, et la lui donne. Chaque lecture a sa propre transaction, très courte.
+- **Une fiche absente, archivée, ou que la personne ne voit pas** donne la même réponse : `null`. Une clé vide aussi. Rien ne dit laquelle de ces raisons.
+- **Le nom de l'objet est écrit en toutes lettres** dans le script : le CRM sait ainsi ce qui est lu (`Reads::records`). `crm_services::check_read` refuse à l'enregistrement un objet inconnu, ou d'un module qui n'est pas dans « A besoin de ».
+- **Une même fiche n'est lue qu'une fois** par exécution.
+
 | Limite | Valeur | Pourquoi |
 |---|---|---|
 | Temps de processeur | 2 secondes | Le plus gros JSON accepté demande 0,25 seconde |
@@ -926,6 +939,7 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 | Script | 64 Kio | |
 | Données | 1 Mio et 64 Kio | Un message reçu, avec ce que le CRM y ajoute |
 | Résultat | 1 Mio | |
+| Fiches lues | 50, et 1 Mio en tout | Un script qui en lit trop s'arrête, avec cette raison |
 | En même temps | 6, dont 2 par entreprise | Il faut trois entreprises en même temps pour prendre toutes les places, et chacune est rendue après 2 secondes de calcul |
 
 Mesuré le 1er janvier 2027, sur 4 cœurs, avec un programme optimisé : cent scripts courts à la suite prennent 0,36 seconde, soit 3 millisecondes chacun (10 au plus). Avec le programme de développement : 0,95 seconde. Une commande de 1 000 lignes prend 10 millisecondes, une de 12 000 lignes 120. `cargo test -p crm-app --test api a_hundred_short_scripts -- --nocapture` refait la première mesure.

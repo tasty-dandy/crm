@@ -302,6 +302,7 @@ mod tests {
     fn personal(method: &str, path: &str, marks: &Marks) -> bool {
         let names = path.split('.').filter(|name| !name.is_empty());
         let reads = Reads {
+            records: Vec::new(),
             paths: vec![names.map(str::to_owned).collect()],
             ..Reads::default()
         };
@@ -360,6 +361,7 @@ mod tests {
                 shorten: true,
             },
             reads: Reads {
+                records: Vec::new(),
                 unknown: true,
                 ..Reads::default()
             },

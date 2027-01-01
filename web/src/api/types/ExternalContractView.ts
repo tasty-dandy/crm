@@ -37,4 +37,8 @@ version: string, id: string,
 /**
  * Key of its module.
  */
-module: string, key: string, name: string, };
+module: string, key: string, name: string, 
+/**
+ * Key of its category, if it has one.
+ */
+category: string | null, };

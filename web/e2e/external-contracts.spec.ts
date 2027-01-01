@@ -71,6 +71,16 @@ test("a module has the contract of a site, and only moves to another when someon
   await expect(page.getByText("Messagerie, version 2.1 : 3 méthodes.")).toBeVisible();
   await expect(page.getByLabel("Nom", { exact: true })).toHaveValue("Messagerie");
   await page.getByLabel("Site appelé").selectOption(`${site.state.url}/test`);
+  // Its category is not in the list yet: nothing is lost while it is made.
+  await page.getByRole("button", { name: "Ajouter une catégorie" }).click();
+  const category = page.getByRole("dialog", { name: "Nouvelle catégorie de services" });
+  await category.getByLabel("Nom", { exact: true }).fill("Service de SMS");
+  await category.getByLabel("Nom en anglais").fill("SMS service");
+  await expect(category).toContainText("sms_service");
+  await category.getByRole("button", { name: "Créer la catégorie" }).click();
+  await expect(category).toBeHidden();
+  await expect(page.getByLabel("Catégorie (facultatif)")).toHaveValue("sms_service");
+  await expect(page.getByLabel("Site appelé")).toHaveValue(`${site.state.url}/test`);
   await page.getByRole("button", { name: "Ajouter le contrat" }).click();
 
   const grid = gridOf(page);
@@ -92,6 +102,34 @@ test("a module has the contract of a site, and only moves to another when someon
   await expect(asked).toContainText("Le numéro du destinataire");
   const answered = methods(page).getByRole("region", { name: "Ce qu'elle répond" });
   await expect(answered.getByRole("row", { name: /^id/ })).toContainText("texte");
+
+  // The list of the company: one that has a contract stays, and can have another name.
+  await expect(grid.getByLabel("Catégorie")).toHaveValue("sms_service");
+  const contract = page.url();
+  const categories = await opened(page, "Catégories de services");
+  await categories.getByRole("link", { name: "Voir la liste" }).click();
+  const line = page.getByRole("row", { name: /Service de SMS/ });
+  await expect(line).toContainText("Messagerie");
+  await line.getByRole("button", { name: "Supprimer" }).click();
+  const kept = page.getByRole("dialog");
+  await expect(kept.getByRole("link", { name: "Messagerie" })).toBeVisible();
+  await kept.getByRole("button", { name: "Fermer" }).click();
+  await line.getByRole("link", { name: "Service de SMS" }).click();
+  const renaming = page.getByRole("dialog", { name: "Renommer « Service de SMS »" });
+  await renaming.getByLabel("Nom", { exact: true }).fill("SMS");
+  await renaming.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(renaming).toBeHidden();
+  await expect(page.getByRole("row", { name: /^SMS/ })).toContainText("sms_service");
+  await page.goto(contract);
+  await grid.getByLabel("Catégorie").selectOption("", SLOW);
+  await grid.getByLabel("Nom", { exact: true }).press("Enter");
+  await expect(grid).toContainText("Modifications enregistrées.");
+  await categories.getByRole("link", { name: "Voir la liste" }).click();
+  await page.getByRole("row", { name: /^SMS/ }).getByRole("button", { name: "Supprimer" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Supprimer la catégorie" }).click();
+  await expect(page.getByRole("heading", { name: "Aucune catégorie" })).toBeVisible();
+  await page.goto(contract);
+  await expect(version).toContainText("2.1", SLOW);
 
   // Nothing changed, then something did.
   await button(page, "Relire le contrat").click();

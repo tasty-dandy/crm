@@ -8,4 +8,8 @@ export type ExternalContractInput = {
 /**
  * Never changes.
  */
-module: string, name: string, url: string | null, site: string, files: Array<ContractFile>, };
+module: string, name: string, 
+/**
+ * Key of one.
+ */
+category: string | null, url: string | null, site: string, files: Array<ContractFile>, };

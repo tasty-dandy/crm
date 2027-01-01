@@ -5,7 +5,13 @@ use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::MODULE;
 
-use crate::{CONTRACT, CONTRACTS, FILL, FILLS, SERVICE, SERVICES};
+use crate::{CATEGORIES, CATEGORY, CONTRACT, CONTRACTS, FILL, FILLS, SERVICE, SERVICES};
+
+crm_kernel::declare_events! { CATEGORY_EVENTS:
+    CATEGORY_CREATED = "service_category.created", CREATED;
+    CATEGORY_UPDATED = "service_category.updated", UPDATED;
+    CATEGORY_DELETED = "service_category.deleted", DELETED;
+}
 
 crm_kernel::declare_events! { CONTRACT_EVENTS:
     CONTRACT_CREATED = "service_contract.created", CREATED;
@@ -25,7 +31,36 @@ crm_kernel::declare_events! { FILL_EVENTS:
     FILL_DELETED = "service_fill.deleted", DELETED;
 }
 
-pub static OBJECTS: [ObjectType; 3] = [
+pub static OBJECTS: [ObjectType; 4] = [
+    ObjectType {
+        name: CATEGORY,
+        names: Names::new(
+            "Catégorie de services",
+            "Service category",
+            "Categoría de servicios",
+            "Dienstkategorie",
+            "Categoria di servizi",
+        ),
+        table: CATEGORIES,
+        list: None,
+        id: "id",
+        title: &["labels"],
+        links: &[],
+        fields: &[
+            Column {
+                key: "key",
+                names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+            },
+            Column {
+                key: "labels",
+                names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: CATEGORY_EVENTS,
+    },
     // Its files are not told: they can be long. The date when they were read says enough.
     ObjectType {
         name: CONTRACT,
@@ -53,6 +88,16 @@ pub static OBJECTS: [ObjectType; 3] = [
             Column {
                 key: "name",
                 names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+            },
+            Column {
+                key: "category",
+                names: Names::new(
+                    "Catégorie",
+                    "Category",
+                    "Categoría",
+                    "Kategorie",
+                    "Categoria",
+                ),
             },
             Column {
                 key: "url",

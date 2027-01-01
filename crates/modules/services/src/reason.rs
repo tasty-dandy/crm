@@ -73,6 +73,21 @@ pub enum Reason {
         /// Key of the one that it lacks.
         module: String,
     },
+    /// A script reads records of a type that is not there.
+    ScriptObjectUnknown {
+        object: String,
+    },
+    /// A script reads records of a module that its own does not say it needs.
+    ScriptObjectOutOfReach {
+        object: String,
+        /// Key of the one that it lacks.
+        module: String,
+    },
+    /// Another category has this name.
+    CategoryExists {
+        name: String,
+    },
+    UnknownCategory,
     /// Another contract of the module has this name.
     ExternalContractNameTaken,
     /// Someone saved it since it was read.

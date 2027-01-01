@@ -7,13 +7,14 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::process::Command;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use crate::apart::{DONE, FAILED, request};
+use crate::apart::{DONE, FAILED, WANTED, request};
+use crate::records::{Count, Records, Wanted};
 use crate::{
     AT_ONCE, AT_ONCE_BY_TENANT, Ask, Big, COMMAND, Failure, MAX_DATA, MAX_JSON, MAX_SCRIPT,
 };
@@ -62,29 +63,61 @@ impl Runner {
         self.reads(tenant, script).await.map(drop)
     }
 
+    /// What a script reads that can read records too: see [`Records`].
+    pub async fn reads_records(&self, tenant: Uuid, script: &str) -> Result<Reads, Failure> {
+        let request = request(Ask::Reads, true, script, "");
+        let told = self.ask(tenant, script, "", &request, None).await?;
+        serde_json::from_str(&told).map_err(|_| Failure::Stopped)
+    }
+
+    /// Runs one, with whoever reads the records that it wants.
+    pub async fn run_with(
+        &self,
+        tenant: Uuid,
+        script: &str,
+        data: &str,
+        records: &dyn Records,
+    ) -> Result<String, Failure> {
+        let request = request(Ask::Value, true, script, data);
+        self.ask(tenant, script, data, &request, Some(records))
+            .await
+    }
+
     /// The same, and tells what it reads.
     pub async fn reads(&self, tenant: Uuid, script: &str) -> Result<Reads, Failure> {
-        let told = self.ask(tenant, Ask::Reads, script, "").await?;
+        let told = self.plain(tenant, Ask::Reads, script, "").await?;
         serde_json::from_str(&told).map_err(|_| Failure::Stopped)
     }
 
     /// Runs a script on data, both as texts: numbers stay exact, whatever their
     /// size. Gives JSON back.
     pub async fn run(&self, tenant: Uuid, script: &str, data: &str) -> Result<String, Failure> {
-        self.ask(tenant, Ask::Value, script, data).await
+        self.plain(tenant, Ask::Value, script, data).await
     }
 
     /// The same, for rows to write in records: see [`Ask::Rows`].
     pub async fn rows(&self, tenant: Uuid, script: &str, data: &str) -> Result<String, Failure> {
-        self.ask(tenant, Ask::Rows, script, data).await
+        self.plain(tenant, Ask::Rows, script, data).await
     }
 
-    async fn ask(
+    async fn plain(
         &self,
         tenant: Uuid,
         ask: Ask,
         script: &str,
         data: &str,
+    ) -> Result<String, Failure> {
+        let request = request(ask, false, script, data);
+        self.ask(tenant, script, data, &request, None).await
+    }
+
+    async fn ask(
+        &self,
+        tenant: Uuid,
+        script: &str,
+        data: &str,
+        request: &[u8],
+        records: Option<&dyn Records>,
     ) -> Result<String, Failure> {
         if script.len() > MAX_SCRIPT {
             return Err(Failure::TooBig(Big::Script));
@@ -95,7 +128,7 @@ impl Runner {
         let _turn = timeout(WAIT, self.turn(tenant))
             .await
             .map_err(|_| Failure::Busy)?;
-        self.start(&request(ask, script, data)).await
+        self.start(request, records).await
     }
 
     /// Its own turn comes first: the scripts of a tenant that wait take the place
@@ -114,7 +147,11 @@ impl Runner {
         Some([own, all])
     }
 
-    async fn start(&self, request: &[u8]) -> Result<String, Failure> {
+    async fn start(
+        &self,
+        request: &[u8],
+        records: Option<&dyn Records>,
+    ) -> Result<String, Failure> {
         let mut process = Command::new(&self.program)
             .arg(COMMAND)
             .env_clear()
@@ -139,7 +176,15 @@ impl Runner {
         let exchange = async {
             // It may stop before it has read everything: its status tells why.
             let _ = input.write_all(request).await;
-            let (output, errors) = tokio::join!(read(output, MAX_JSON + 1), read(errors, 4096));
+            let answer = async {
+                let answer = answer(output, &mut input, records).await;
+                if answer.is_err() {
+                    // It waits for a record that it will not have.
+                    let _ = process.start_kill();
+                }
+                answer
+            };
+            let (output, errors) = tokio::join!(answer, read(errors, 4096));
             let status = process.wait().await;
             // Closed before, the process would believe that the CRM has stopped.
             drop(input);
@@ -154,7 +199,7 @@ impl Runner {
             tracing::error!(%error, "a script was lost");
             Failure::Stopped
         })?;
-        match output.split_first() {
+        match output?.split_first() {
             Some((&DONE, result)) if status.success() => {
                 String::from_utf8(result.to_vec()).map_err(|_| Failure::Stopped)
             }
@@ -164,6 +209,45 @@ impl Runner {
             _ => Err(stopped(status, &errors)),
         }
     }
+}
+
+/// What a process writes, once it was handed the records that it wanted.
+async fn answer(
+    mut output: impl AsyncRead + Unpin,
+    input: &mut (impl AsyncWrite + Unpin),
+    records: Option<&dyn Records>,
+) -> Result<Vec<u8>, Failure> {
+    let mut count = Count::default();
+    loop {
+        let mut all = vec![0];
+        if output.read_exact(&mut all).await.is_err() {
+            return Ok(Vec::new());
+        }
+        if all != [WANTED] {
+            all.extend(read(output, MAX_JSON + 1).await);
+            return Ok(all);
+        }
+        let records = records.ok_or(Failure::Stopped)?;
+        count.ask()?;
+        let wanted = wanted(&mut output).await.ok_or(Failure::Stopped)?;
+        let record = records.read(&wanted).await.map_err(|_| Failure::Stopped)?;
+        let record = record.unwrap_or_else(|| "null".to_owned());
+        count.give(&record)?;
+        // It may stop meanwhile: its status tells why.
+        let _ = input.write_all(&(record.len() as u32).to_le_bytes()).await;
+        let _ = input.write_all(record.as_bytes()).await;
+    }
+}
+
+/// The record that a process wants. `None` if this is not what it says.
+async fn wanted(output: &mut (impl AsyncRead + Unpin)) -> Option<Wanted> {
+    let size = output.read_u32_le().await.ok()? as usize;
+    if size > MAX_SCRIPT {
+        return None;
+    }
+    let mut wanted = vec![0; size];
+    output.read_exact(&mut wanted).await.ok()?;
+    serde_json::from_slice(&wanted).ok()
 }
 
 /// At most this many bytes: the process writes no more by itself.

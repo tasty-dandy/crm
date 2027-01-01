@@ -54,6 +54,7 @@ mod primary_address;
 mod reference;
 mod removal;
 mod schemas;
+mod script_records;
 mod scripts;
 mod servers;
 mod service_base;

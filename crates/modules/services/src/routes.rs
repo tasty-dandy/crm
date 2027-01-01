@@ -16,7 +16,7 @@ use crate::model::{
     FillInput, FillView, Proposal, Service, ServiceDraft, ServiceInput, ServiceTrial, ServiceView,
     site,
 };
-use crate::{contracts, fills, store};
+use crate::{categories, contracts, fills, store};
 
 pub fn routes(tables: &'static [Table]) -> Router<Db> {
     let fill = move |db, ctx, target, input| fill(tables, db, ctx, target, input);
@@ -32,6 +32,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/fills", get(every_fill))
         .route("/fills/{target}", put(fill).delete(empty))
         .route("/fills/{target}/search", post(search))
+        .nest("/categories", categories::routes())
         .nest("/contracts", contracts::routes())
         .route("/{id}", get(detail).put(update).delete(delete))
         .route("/{id}/try", post(try_saved))

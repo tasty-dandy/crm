@@ -837,6 +837,7 @@ dependencies = [
  "crm-openapi",
  "crm-presets",
  "crm-schemas",
+ "crm-scripts",
  "hex",
  "percent-encoding",
  "serde",
@@ -844,6 +845,7 @@ dependencies = [
  "sha2 0.11.3",
  "sqlx",
  "tokio",
+ "tracing",
  "ts-rs",
  "uuid",
 ]

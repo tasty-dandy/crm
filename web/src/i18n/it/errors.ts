@@ -608,6 +608,11 @@ export const reasons: ReasonTexts = {
       : `Questo contratto è in versione ${found}. Serve un contratto OpenAPI 3.0 o 3.1.`,
   contract_without_method: "Questo non è un contratto OpenAPI utilizzabile: non descrive alcun metodo da chiamare.",
   contract_without_site: "Questo contratto non nomina alcun sito che il CRM possa chiamare. Serve un indirizzo completo, in https.",
+  script_object_unknown: ({ object }) => `Lo script legge una scheda dell'oggetto «${object}», che non esiste.`,
+  script_object_out_of_reach: ({ object, module }) =>
+    `Lo script legge una scheda dell'oggetto «${object}», ma questo modulo non ha spuntato ${module === "base" ? "il modulo di base" : `quello con chiave «${module}»`} in «Ha bisogno di».`,
+  category_exists: ({ name }) => `C'è già una categoria chiamata «${name}».`,
+  unknown_category: "Questa categoria non esiste più. Ne scelga un'altra.",
   external_contract_name_taken: "Un contratto con questo nome è già in questo modulo.",
   external_contract_changed: "Qualcuno ha salvato questo contratto nel frattempo.",
   site_unknown: "Scelga uno dei siti del contratto.",

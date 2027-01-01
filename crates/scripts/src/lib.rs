@@ -4,17 +4,20 @@
 //! runs in a process of its own, that can really be stopped: the program starts
 //! itself again with [`COMMAND`], gives it the script and the data, and nothing
 //! else. That process has no environment, hence no secret, and can open neither
-//! file nor connection. Only the core of the engine is there, without any plugin.
+//! file nor connection. Only the core of the engine is there, without any plugin. A record
+//! that a script may read is asked to the CRM, which reads it: see [`Records`].
 
 mod apart;
 mod blame;
 mod reads;
+mod records;
 mod rows;
 mod runner;
 mod script;
 
 pub use apart::run_apart;
 pub use reads::{Reads, Rows};
+pub use records::{MAX_RECORDS, Records, Unread, Wanted};
 pub use runner::Runner;
 
 /// What is asked of a script.
@@ -90,6 +93,9 @@ pub enum Failure {
     Data { detail: String },
     #[error("too big: {0:?}")]
     TooBig(Big),
+    /// It wants more records than a script can read.
+    #[error("the script reads more than {max} records")]
+    TooManyRecords { max: usize },
     #[error("the script computed for too long")]
     TooLong,
     #[error("the script took too much memory")]
@@ -108,6 +114,7 @@ impl Failure {
             Self::Invalid { .. }
             | Self::Script { .. }
             | Self::TooBig(Big::Script | Big::Result)
+            | Self::TooManyRecords { .. }
             | Self::TooLong
             | Self::TooMuchMemory => Origin::Script,
             Self::Data { .. } | Self::TooBig(Big::Data) => Origin::Data,

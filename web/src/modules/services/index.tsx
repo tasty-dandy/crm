@@ -8,7 +8,7 @@ import { Loading } from "../../ui/controls.tsx";
 import { missingScreen } from "../../ui/outdated.tsx";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { useOwnModules } from "../schemas/queries.ts";
-import { CONTRACTS_PATH, contractPath, fillPath, FILLS_PATH, servicePath, SERVICES_PATH } from "./address.ts";
+import { CATEGORIES_PATH, categoryPath, CONTRACTS_PATH, contractPath, fillPath, FILLS_PATH, servicePath, SERVICES_PATH } from "./address.ts";
 import { fullName, useServices } from "./queries.ts";
 import { ToTable } from "./ToTable.tsx";
 
@@ -21,6 +21,10 @@ const loadContract = () => import("./contracts/ContractPage.tsx");
 const AddContract = lazy(() => loadContract().then((page) => ({ default: page.NewContract }), missingScreen));
 const SeeContract = lazy(() => loadContract().then((page) => ({ default: page.SeeContract }), missingScreen));
 
+const CategoriesPage = lazy(() =>
+  import("./categories/CategoriesPage.tsx").then((page) => ({ default: page.CategoriesPage }), missingScreen),
+);
+
 const shown = (Page: ComponentType) => (
   <Suspense fallback={<Loading />}>
     <Page />
@@ -28,6 +32,7 @@ const shown = (Page: ComponentType) => (
 );
 
 const service: ObjectLook = { icon: "globe", color: "purple", path: (id) => servicePath(id) };
+const category: ObjectLook = { icon: "check", color: "purple", path: (id) => categoryPath(id) };
 const contract: ObjectLook = { icon: "page", color: "purple", path: (id) => contractPath(id) };
 const fill: ObjectLook = { icon: "globe", color: "purple", path: (id) => fillPath(id) };
 
@@ -40,9 +45,11 @@ export const services: ScreenModule = {
     { path: `${SERVICES_PATH}/:id`, element: shown(Edit) },
     { path: `${CONTRACTS_PATH}/nouveau`, element: shown(AddContract) },
     { path: `${CONTRACTS_PATH}/:id`, element: shown(SeeContract) },
+    { path: CATEGORIES_PATH, element: shown(CategoriesPage) },
+    { path: `${CATEGORIES_PATH}/:id`, element: shown(CategoriesPage) },
     { path: `${FILLS_PATH}/:id`, element: <ToTable /> },
   ],
-  objects: { service, service_contract: contract, service_fill: fill, service_access: { icon: "key", color: "purple", path: (id) => servicePath(id) } },
+  objects: { service, service_category: category, service_contract: contract, service_fill: fill, service_access: { icon: "key", color: "purple", path: (id) => servicePath(id) } },
   useObjects: () => {
     const modules = useOwnModules().data;
     const structure = useStructure().data;

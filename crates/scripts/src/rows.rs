@@ -117,10 +117,13 @@ fn without_absent(row: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use urban_json::FunctionRegistry;
+
     use crate::{Ask, Failure, Place, script};
 
     fn rows(text: &str, data: &str) -> String {
-        script::run(text, data, Ask::Rows).unwrap_or_else(|failure| panic!("{text}: {failure}"))
+        script::run(text, data, Ask::Rows, FunctionRegistry::builtin())
+            .unwrap_or_else(|failure| panic!("{text}: {failure}"))
     }
 
     #[test]
@@ -164,7 +167,13 @@ mod tests {
             assert_eq!(rows(text, data), expected, "{text}");
         }
         // Only for rows: elsewhere, nothing changes.
-        let plain = script::run(r#"{ "n": $.c }"#, data, Ask::Value).unwrap();
+        let plain = script::run(
+            r#"{ "n": $.c }"#,
+            data,
+            Ask::Value,
+            FunctionRegistry::builtin(),
+        )
+        .unwrap();
         assert_eq!(plain, r#"{"n":null}"#);
     }
 
@@ -174,20 +183,25 @@ mod tests {
         let given = rows(r#"{ "a": $.a, "b": $.b, "c": "absent" }"#, data);
         assert_eq!(given, r#"{"a":"absent","b":"crm_given($.z)","c":"absent"}"#);
         // Nor can a script.
-        let refused = script::run(r#"{ "a": crm_given($.z) }"#, data, Ask::Rows);
+        let refused = script::run(
+            r#"{ "a": crm_given($.z) }"#,
+            data,
+            Ask::Rows,
+            FunctionRegistry::builtin(),
+        );
         assert!(matches!(refused, Err(Failure::Invalid { .. })));
     }
 
     #[test]
     fn an_error_is_where_it_was_written() {
         let text = "{ \"a\": $.a, \"b\": $.b,\n  \"c\": $.c, \"d\": \"x\" #integer }";
-        let Err(failure) = script::run(text, "{}", Ask::Rows) else {
+        let Err(failure) = script::run(text, "{}", Ask::Rows, FunctionRegistry::builtin()) else {
             panic!("it cannot work")
         };
         let Failure::Script { at, .. } = &failure else {
             panic!("{failure}")
         };
-        let plain = script::run(text, "{}", Ask::Value).unwrap_err();
+        let plain = script::run(text, "{}", Ask::Value, FunctionRegistry::builtin()).unwrap_err();
         assert_eq!(failure, plain);
         assert_eq!(at.map(|Place { line, .. }| line), Some(2));
     }

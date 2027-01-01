@@ -26,7 +26,7 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{CONTRACT, CONTRACTS, Reason, objects, store};
+use crate::{CONTRACT, CONTRACTS, Reason, categories, objects, store};
 
 /// Of a request: a contract inside JSON takes more room. What it says is measured
 /// afterwards.
@@ -53,6 +53,8 @@ pub struct Row {
     module: String,
     key: String,
     name: String,
+    /// Key of its category, if it has one.
+    category: Option<String>,
 }
 
 /// What can be done with the contracts: the buttons of the screens, and what a program
@@ -110,19 +112,20 @@ pub struct Stored {
     pub module: String,
     pub key: String,
     pub name: String,
+    pub category: Option<String>,
     pub url: Option<String>,
     pub site: String,
     pub files: Jsonb<Vec<File>>,
     pub read_at: DateTime<Utc>,
 }
 
-const COLUMNS: &str = "module, key, name, url, site, files, read_at";
+const COLUMNS: &str = "module, key, name, category, url, site, files, read_at";
 const THERE: &str = "NOT schemas.is_archived('m_' || module || '.')";
 
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<All>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     let contracts = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT id, module, key, name FROM services.contracts WHERE {THERE}
+        "SELECT id, module, key, name, category FROM services.contracts WHERE {THERE}
          ORDER BY module, lower(name)"
     )))
     .fetch_all(tx.conn())
@@ -143,7 +146,7 @@ pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Stored> {
 
 async fn version(tx: &mut TenantTx, id: Uuid) -> Result<String> {
     Ok(sqlx::query_scalar(
-        "SELECT md5(concat_ws(' ', name, site, read_at, files)) FROM services.contracts
+        "SELECT md5(concat_ws(' ', name, COALESCE(category, ''), site, read_at, files)) FROM services.contracts
          WHERE id = $1",
     )
     .bind(id)
@@ -242,6 +245,8 @@ struct Input {
     /// Never changes.
     module: String,
     name: String,
+    /// Key of one.
+    category: Option<String>,
     url: Option<String>,
     site: String,
     files: Vec<File>,
@@ -292,6 +297,7 @@ async fn create(
     let mut tx = begin_module(&db, &ctx).await?;
     crm_schemas::check_module(&mut tx, &input.module).await?;
     uses::lock(&mut tx).await?;
+    categories::check(&mut tx, input.category.as_deref()).await?;
     let keys: Vec<String> =
         sqlx::query_scalar("SELECT key FROM services.contracts WHERE module = $1")
             .bind(&input.module)
@@ -299,8 +305,8 @@ async fn create(
             .await?;
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO services.contracts (id, module, key, name, url, site, files, read_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, now())",
+        "INSERT INTO services.contracts (id, module, key, name, url, site, files, category, read_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())",
     )
     .bind(id)
     .bind(&input.module)
@@ -309,6 +315,7 @@ async fn create(
     .bind(url)
     .bind(&input.site)
     .bind(Jsonb(&files))
+    .bind(input.category)
     .execute(tx.conn())
     .await
     .map_err(taken)?;
@@ -411,6 +418,7 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<View> {
             module: stored.module,
             key: stored.key,
             name: stored.name,
+            category: stored.category,
         },
         url: stored.url,
         site: stored.site,
@@ -527,6 +535,8 @@ async fn read_again(
 #[ts(export, rename = "ExternalContractUpdate")]
 struct Update {
     name: String,
+    /// Key of one.
+    category: Option<String>,
     site: String,
     /// As they were read again. None: those that it has stay.
     files: Option<Vec<File>>,
@@ -553,8 +563,9 @@ async fn update(
     if version(&mut tx, id).await? != input.version {
         return Err(Error::conflict(Reason::ExternalContractChanged));
     }
+    categories::check(&mut tx, input.category.as_deref()).await?;
     sqlx::query(
-        "UPDATE services.contracts SET name = $2, site = $3,
+        "UPDATE services.contracts SET name = $2, site = $3, category = $6,
              files = CASE WHEN $5 THEN $4 ELSE files END,
              read_at = CASE WHEN $5 THEN now() ELSE read_at END
          WHERE id = $1",
@@ -564,6 +575,7 @@ async fn update(
     .bind(&input.site)
     .bind(Jsonb(&files))
     .bind(is_new)
+    .bind(input.category)
     .execute(tx.conn())
     .await
     .map_err(taken)?;
@@ -593,6 +605,7 @@ pub fn kept(settings: &SettingsState) -> Result<Vec<Stored>> {
 /// Refuses contracts that could not be what someone saved here.
 pub fn check_settings(settings: &SettingsState) -> Result<()> {
     let modules = store::modules(settings);
+    let categories = categories::kept(settings);
     for contract in kept(settings)? {
         let Stored { module, key, .. } = &contract;
         if !modules.contains_key(module) {
@@ -600,6 +613,11 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
                 name: Labels::in_every_language(&contract.name),
                 needed: module.clone(),
             }));
+        }
+        if let Some(category) = &contract.category
+            && !categories.contains(category.as_str())
+        {
+            return Err(Error::conflict(Reason::UnknownCategory));
         }
         if contract.files.is_empty() || Url::parse(&contract.site).is_err() {
             let name = format!("{module}:{key}");
