@@ -431,7 +431,7 @@ export function AddedFieldGrid({
     } else kind.onChange(key, value);
   };
   const deleteButton = !used && (
-    <Button locked={locked} onClick={() => setDeleting(true)}>
+    <Button danger locked={locked} onClick={() => setDeleting(true)}>
       {t.common.delete}
     </Button>
   );
@@ -559,6 +559,9 @@ interface NewDraft extends Rules, KindDraft {
   after: string;
 }
 
+/** Value of the button that stays here, to make the next one. */
+const ANOTHER = "another";
+
 /** A field to add to a table, or to a group of fields. */
 export function NewFieldGrid({
   table,
@@ -576,6 +579,8 @@ export function NewFieldGrid({
     : schemaOf(scope, table);
   const siblings = activeOnly(schema?.fields ?? []);
   const last = placeAmong(siblings);
+  /** Those just made from here, one after the other. */
+  const [made, setMade] = useState<string[]>([]);
   const place: Place = { kind: "newField", table: table.key, group: group?.id ?? null };
   const returned = useReturned<NewDraft>();
   const resumed = useResumed<NewDraft>(place);
@@ -628,7 +633,7 @@ export function NewFieldGrid({
     leaving,
   });
   const add = useSchemaChange(
-    async (entered: NewDraft) => {
+    async ({ entered, another }: { entered: NewDraft; another: boolean }) => {
       // First the names, before anything is made.
       const input: FieldInput = {
         key,
@@ -648,9 +653,14 @@ export function NewFieldGrid({
         const fields = reordered(siblings, field.id, draft.after);
         await api("PUT", `/schemas/${id}/order`, { fields });
       }
-      return field;
+      return { field, another };
     },
-    (field) => {
+    ({ field, another }) => {
+      if (another) {
+        setMade([...made, named(field.labels)]);
+        setTyped(null);
+        return;
+      }
       leaving.release();
       if (kind.newList) {
         goTo(pathTo(object, { kind: "table", table: field.list! }), {
@@ -725,11 +735,12 @@ export function NewFieldGrid({
     <>
       <Grid
         form={toSave}
-        subject="new"
+        subject={`new ${made.length}`}
+        making
         kind={group ? named(group.labels) : ownName(table.names)}
         title={t.objects.newField}
         lock={lock}
-        done={arrival.notice}
+        done={made.length > 0 ? t.objects.fieldCreated(made.at(-1)!) : arrival.notice}
         groups={[
           { key: "general", label: t.objects.general },
           ...newTranslations(tenant),
@@ -768,14 +779,17 @@ export function NewFieldGrid({
           else if (!kind.onChange(property, value)) change({ [property]: value });
         }}
         errors={unfilled ? {} : errorsOf(add.error, properties)}
-        onSubmit={() => {
-          if (!add.isPending && !locked) add.mutate(draft);
+        onSubmit={(by) => {
+          if (!add.isPending && !locked) add.mutate({ entered: draft, another: by === ANOTHER });
         }}
         footer={
           <>
             <OtherError error={add.error} properties={properties} />
             <Button type="submit" primary locked={locked} busy={add.isPending}>
               {t.objects.createField}
+            </Button>
+            <Button type="submit" value={ANOTHER} locked={locked} busy={add.isPending}>
+              {t.objects.createFieldAndAnother}
             </Button>
             <CancelButton
               to={
@@ -791,7 +805,10 @@ export function NewFieldGrid({
         <Unfilled
           by={unfilled}
           busy={add.isPending}
-          onConfirm={() => add.mutate({ ...draft, confirmed: true })}
+          onConfirm={() => add.mutate({
+              entered: { ...draft, confirmed: true },
+              another: add.variables?.another ?? false,
+            })}
           onClose={add.reset}
         />
       )}

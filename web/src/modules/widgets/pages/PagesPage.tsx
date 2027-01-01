@@ -326,6 +326,7 @@ function NewPageGrid({ module, kind }: { module: OwnModule; kind: OwnPageKind })
       <Grid
         form={toSave}
         subject={`new ${isTitle ? "title" : "page"}${lock ? " locked" : ""}`}
+        making
         kind={t.pages.inModule(named(module.labels))}
         title={title}
         lock={lock?.why}

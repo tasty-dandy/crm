@@ -467,7 +467,7 @@ function Panel({ event, rule, schema, guards, objects }: PanelProps & { objects:
               {rule ? (
                 <>
                   <SaveButton changed={typed !== null} busy={save.isPending} />
-                  <Button onClick={() => setDeleting(true)}>{t.common.delete}</Button>
+                  <Button danger onClick={() => setDeleting(true)}>{t.common.delete}</Button>
                 </>
               ) : (
                 <>

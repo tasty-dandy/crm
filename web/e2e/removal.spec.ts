@@ -151,7 +151,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await expect(page.locator("optgroup")).toHaveCount(0);
   await button(page, "Supprimer").click();
   await expect(dialog.getByRole("heading", { name: "Supprimer « Opportunités » ?" })).toBeVisible();
-  for (const name of ["Opportunité", "Lignes", "Affaire nommée", "Suivi"]) {
+  for (const name of ["Opportunité", "Lignes", "Produit", "Affaire nommée", "Suivi"]) {
     await expect(dialog.getByText(name, { exact: true })).toBeVisible(SLOW);
   }
   await dialog.getByRole("button", { name: "Supprimer" }).click();

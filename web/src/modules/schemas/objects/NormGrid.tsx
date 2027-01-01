@@ -201,7 +201,7 @@ export function NormGrid({ norm }: { norm: Norm }) {
               <OtherError error={save.error} properties={properties} />
               <SaveButton changed={typed !== null} busy={save.isPending} locked={locked} />
               {users.length === 0 && (
-                <Button locked={locked} onClick={() => setDeleting(true)}>
+                <Button danger locked={locked} onClick={() => setDeleting(true)}>
                   {t.common.delete}
                 </Button>
               )}
@@ -282,6 +282,7 @@ export function NewNormGrid() {
       <Grid
         form={toSave}
         subject="new"
+        making
         kind={t.norms.oneOf((production ?? tenant).name)}
         title={t.norms.add}
         lock={lock}
