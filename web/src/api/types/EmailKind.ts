@@ -3,4 +3,4 @@
 /**
  * Why an e-mail is sent.
  */
-export type EmailKind = "invitation" | "forgotten_password" | "customer_invitation" | "no_password" | "trial";
+export type EmailKind = "invitation" | "forgotten_password" | "customer_invitation" | "no_password" | "code_removed" | "trial";

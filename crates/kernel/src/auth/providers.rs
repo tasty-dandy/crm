@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::entrance::is_imposed;
 use super::external::{Purpose, StartedFlow, start_flow};
 use super::members::admins;
 use super::oidc::{Oidc, Provider, Service};
@@ -334,6 +335,9 @@ async fn update(
         store_secret(&mut tx, service, id, &secret).await?;
     }
     if was_active && !row.active {
+        if is_imposed(&mut tx, id).await? {
+            return Err(Error::conflict(Reason::ProviderImposed).on("active"));
+        }
         check_way_in(&db, &ctx, &mut tx, id).await?;
         // People signed in with it lose access at once.
         for query in [

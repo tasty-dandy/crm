@@ -4,7 +4,11 @@ import type { Tenant } from "./Tenant";
 import type { UnfinishedTenant } from "./UnfinishedTenant";
 import type { User } from "./User";
 
-export type NewSession = { token: string, expires_at: string, user: User, tenants: Array<Tenant>, 
+export type NewSession = { token: string, expires_at: string, 
+/**
+ * How many backup codes are left, if one was just used.
+ */
+codes_left: number | null, user: User, tenants: Array<Tenant>, 
 /**
  * Those that the person is creating.
  */

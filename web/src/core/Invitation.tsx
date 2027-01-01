@@ -9,6 +9,8 @@ import type { InvitationPreview } from "../api/types/InvitationPreview.ts";
 import type { NewSession } from "../api/types/NewSession.ts";
 import { useAction } from "../api/useAction.ts";
 import { Button, ErrorNote, Loading, PasswordInput, TextInput, usePageTitle } from "../ui/controls.tsx";
+import { useCodeStep } from "./codes.ts";
+import { CodeStep } from "./CodeStep.tsx";
 import { customerPath } from "./customers.ts";
 import { Entrance } from "./Entrance.tsx";
 import { ProviderButtons } from "./oidc.tsx";
@@ -58,15 +60,18 @@ function ToTenant({ token }: { token: string }) {
   return (
     <Entrance title={t.core.join(tenant.name)} intro={t.core.invitedAs(profileOf(preview.data))}>
       <div className="stack tight">
-        <Accept
-          token={token}
-          path={path}
-          email={email}
-          hasAccount={has_account}
-          next={`${basePath(place, tenant.slug)}/`}
-        >
-          {has_account ? t.core.joinAction(tenant.name) : t.core.createAccount}
-        </Accept>
+        {/* A password would not open it. */}
+        {!tenant.only_provider && (
+          <Accept
+            token={token}
+            path={path}
+            email={email}
+            hasAccount={has_account}
+            next={`${basePath(place, tenant.slug)}/`}
+          >
+            {has_account ? t.core.joinAction(tenant.name) : t.core.createAccount}
+          </Accept>
+        )}
         <ProviderButtons page={tenant} verb={t.core.joinWith} invitation={token} />
       </div>
     </Entrance>
@@ -116,13 +121,28 @@ function Accept({
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const step = useCodeStep();
   const accept = useAction({
     mutationFn: (body: Acceptance) => request<NewSession>("POST", path, { body }),
     onSuccess: async (session) => {
       open(session);
       await navigate(next, { replace: true });
     },
+    onError: step.onError,
   });
+  if (step.asked) {
+    return (
+      <CodeStep
+        error={accept.error}
+        busy={accept.isPending}
+        onCode={(code) => accept.mutate({ token, password, name: null, code })}
+        onBack={() => {
+          step.leave();
+          accept.reset();
+        }}
+      />
+    );
+  }
   const refused = isRefused(accept.error, "wrong_credentials");
   return (
     <form
@@ -130,7 +150,7 @@ function Accept({
       onSubmit={(event) => {
         event.preventDefault();
         if (accept.isPending) return;
-        accept.mutate({ token, password, name: hasAccount ? null : name });
+        accept.mutate({ token, password, name: hasAccount ? null : name, code: null });
       }}
     >
       <div className="lines">
