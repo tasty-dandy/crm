@@ -101,6 +101,19 @@ pub async fn sure_rules_of(tx: &mut TenantTx, target: &str) -> Result<Vec<Duplic
     Ok(rules)
 }
 
+/// The names in the schemas of the objects that have such a rule, on them or on a table linked
+/// to them.
+pub async fn compared_targets(tx: &mut TenantTx) -> Result<HashSet<String>> {
+    let targets: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT split_part(target, '.', 1) FROM schemas.duplicate_rules
+         WHERE alike = '{}' AND target NOT LIKE 'm\\_%'
+         UNION SELECT target FROM schemas.duplicate_rules WHERE alike = '{}'",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(targets.into_iter().collect())
+}
+
 /// Those of some settings.
 fn rules_in(state: &SettingsState) -> Vec<DuplicateRule> {
     let rows = state.get(RULES).into_iter().flatten();

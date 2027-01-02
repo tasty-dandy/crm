@@ -386,6 +386,65 @@ pub async fn likenesses_of(tx: &mut TenantTx, record: &str, id: Uuid) -> Result<
     Ok(found.filter(|one| told.contains(&one.owner)).collect())
 }
 
+/// A record that a new one may be, for a rule.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[ts(export, rename = "DuplicateCandidate")]
+pub struct Candidate {
+    pub id: Uuid,
+    pub name: String,
+    pub archived: bool,
+    /// It is the same one. Otherwise it only looks like it.
+    pub same: bool,
+    /// Names of the fields of the rule.
+    pub fields: Vec<Labels>,
+}
+
+/// Those of a record that was just made, by its type: the archived ones that are the same, then
+/// those that look like it, the nearest first. Only those that whoever asks sees.
+pub async fn candidates_of(tx: &mut TenantTx, record: &str, id: Uuid) -> Result<Vec<Candidate>> {
+    let twins = duplicates::twins_of(tx, record, id).await?.into_iter();
+    let twins = twins.map(|twin| Candidate {
+        id: twin.id,
+        name: twin.name,
+        archived: true,
+        same: true,
+        fields: twin.fields,
+    });
+    let mut all: Vec<Candidate> = twins.collect();
+    let similar = similar_of(tx, record, id).await?;
+    if similar.is_empty() {
+        return Ok(all);
+    }
+    let near = likenesses_of(tx, record, id).await?;
+    let records = tx.records().await?;
+    let kind = records.iter().find(|one| one.object.name == record);
+    let kind = kind.ok_or(Error::NotFound)?;
+    for (one, archived) in similar {
+        if all.iter().any(|known| known.id == one.id) {
+            continue;
+        }
+        let rule = near.iter().find(|near| near.owner == one.id);
+        let rule = rule.map(|near| near.rule);
+        let rule: Option<(String, Vec<String>)> =
+            sqlx::query_as("SELECT target, fields FROM schemas.duplicate_rules WHERE id = $1")
+                .bind(rule)
+                .fetch_optional(tx.conn())
+                .await?;
+        let fields = match rule {
+            Some((target, fields)) => duplicates::names_of(tx, kind, &target, &fields).await?,
+            None => Vec::new(),
+        };
+        all.push(Candidate {
+            id: one.id,
+            name: one.name,
+            archived,
+            same: false,
+            fields,
+        });
+    }
+    Ok(all)
+}
+
 async fn nearest(
     tx: &mut TenantTx,
     record: &RecordType,

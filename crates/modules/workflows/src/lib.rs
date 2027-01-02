@@ -46,6 +46,7 @@ mod drafting;
 mod drawing;
 mod during;
 mod engine;
+mod finding;
 mod following;
 mod forcing;
 mod merging;

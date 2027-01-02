@@ -30,6 +30,7 @@ use crate::counting::{self, Counted};
 use crate::delay::Delay;
 use crate::during::{self, ActionName};
 use crate::engine::{self, Trigger};
+use crate::finding::{Settled, Settling};
 use crate::forcing::{self, Forced, WayView};
 use crate::model::{Action, Change, Definition, Step, Transition};
 use crate::moving::{self, Moved};
@@ -153,6 +154,8 @@ pub struct Cause {
     pub person: Option<Uuid>,
     /// The event of the record that tells their answers to the button: see [`asking`].
     pub answers: Option<Uuid>,
+    /// Someone who presses a button can say what becomes of the records: see [`crate::finding`].
+    pub settling: Option<Settling>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -479,6 +482,7 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
         event: Some(event.id),
         person,
         answers: None,
+        settling: None,
     });
     let sent = cause.as_ref().and_then(|cause| cause.sent.as_ref());
     let aimed = match sent {
@@ -745,6 +749,7 @@ async fn settled(
             event: None,
             person,
             answers: None,
+            settling: None,
         };
         let refused = Failure::of(&instance);
         point(tx, "SAVEPOINT advancing").await?;
@@ -1321,6 +1326,7 @@ async fn start(
         about: &cause.about,
         sent: cause.sent.as_ref(),
         person: cause.person,
+        settling: cause.settling.as_ref(),
     };
     acting::act(tx, &going, &moved, &mut AllMade::new()).await?;
     Ok(true)
@@ -1548,6 +1554,7 @@ pub async fn advance(
         about: &cause.about,
         sent: sent.as_ref(),
         person: cause.person,
+        settling: cause.settling.as_ref(),
     };
     acting::act(tx, &going, &moved, &mut made).await?;
     Ok(true)
@@ -1876,6 +1883,17 @@ pub struct Press {
     #[serde(default)]
     #[ts(as = "Option<Values>", optional)]
     pub values: Values,
+    /// Nothing is done as long as they did not see what becomes of the records that it finds
+    /// or makes: what it refuses then tells them. Otherwise it only uses those that are the
+    /// same one without any doubt.
+    #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
+    pub ask: bool,
+    /// What they chose once they saw them, by key of action. One that is missing is asked for
+    /// again if the CRM cannot tell.
+    #[serde(default)]
+    #[ts(optional)]
+    pub settled: Option<BTreeMap<String, Settled>>,
 }
 
 /// Refuses whoever cannot change a record, and one that is archived.
@@ -1957,6 +1975,7 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
         event: None,
         person: auth::someone(tx).await?,
         answers,
+        settling: Some(Settling::new(ctx.clone(), press.ask, press.settled)),
     };
     match advance(tx, &ctx, &catalogue, one, has, &cause).await? {
         true => Ok(()),
@@ -2082,6 +2101,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
                 event: None,
                 person,
                 answers: None,
+                settling: None,
             };
             advance(tx, &ctx, &catalogue, one, Has::Expired, &cause).await?;
             return Ok(());
@@ -2102,6 +2122,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
                 event: None,
                 person,
                 answers: None,
+                settling: None,
             };
             advance(tx, &ctx, &catalogue, one, Has::Settled(rank), &cause).await?;
             return Ok(());
@@ -2141,6 +2162,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         event: None,
         person,
         answers: None,
+        settling: None,
     };
     if instance.is_some() {
         let open = open(tx, &object, record).await?.into_iter();

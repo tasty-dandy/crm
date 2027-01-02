@@ -21,4 +21,12 @@ archived_duplicate?: string,
 /**
  * Those that look like it, for a duplicate rule: it may be one of them. The nearest first.
  */
-similar?: Array<string>, };
+similar?: Array<string>, 
+/**
+ * It was there already: see [`crate::finding`].
+ */
+found?: boolean, 
+/**
+ * Names of its fields that were empty, and were filled in then.
+ */
+filled?: Array<Labels>, };

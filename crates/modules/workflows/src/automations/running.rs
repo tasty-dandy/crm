@@ -34,7 +34,7 @@ use crate::acting::{AllMade, Doing, Done, Going, Made, Named, refused};
 use crate::drawing::Places;
 use crate::following::{ADVANCING, By, Cause, is_archived, now, point, rounds, seen};
 use crate::model::Moment;
-use crate::objects::{RUN_ENDED, RUN_FAILED, RUN_MADE, RUN_STARTED, RUN_STOPPED};
+use crate::objects::{RUN_ENDED, RUN_FAILED, RUN_FOUND, RUN_MADE, RUN_STARTED, RUN_STOPPED};
 use crate::origin;
 use crate::sending::{EventSent, Sender};
 use crate::store::{Held, Workflow};
@@ -495,6 +495,7 @@ async fn perform(
         about: &run.about,
         sent: sent.as_ref(),
         person: run.person_id,
+        settling: None,
     };
     let mut doing = Doing {
         step,
@@ -512,12 +513,8 @@ async fn perform(
     point(tx, "RELEASE SAVEPOINT performing").await?;
     let mut answer = Answer::success();
     match done {
-        Ok(Done::Here(id)) => {
-            if let Some((object, id)) = action.makes().zip(id) {
-                let kind = catalogue.record(object).map_err(Error::conflict)?;
-                answer.made = Some(Made::added(tx, kind, id).await?);
-            }
-        }
+        Ok(Done::Here) => {}
+        Ok(Done::Made(made, _)) => answer.made = Some(*made),
         Ok(Done::Sent(event)) => answer.sent = Some(event),
         Ok(Done::Kept(field)) => answer.kept = Some(field),
         Ok(Done::Launched(launched)) => answer.launched = Some(launched),
@@ -653,7 +650,11 @@ async fn finish(
             .await?;
         // Its own history says where it comes from.
         let about: &[(&str, Uuid)] = &[(&made.object, made.id)];
-        events::record_about(tx, RUN_MADE, run.id, about).await?;
+        let event = match made.found {
+            true => RUN_FOUND,
+            false => RUN_MADE,
+        };
+        events::record_about(tx, event, run.id, about).await?;
     }
     end_if_over(tx, run).await
 }

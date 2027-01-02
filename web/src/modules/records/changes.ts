@@ -22,7 +22,7 @@ import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
 import { whyText } from "../workflows/refused.ts";
 import { named } from "../../i18n/names.ts";
-import { capital, type Reason } from "../../i18n/words.ts";
+import { capital, enumeration, type Reason } from "../../i18n/words.ts";
 import { byText, endText } from "../workflows/automations/runs.ts";
 import { unmetText } from "../workflows/words.ts";
 
@@ -415,13 +415,21 @@ export function describeCommon<Key extends string>(
   }
 }
 
-const madeRecords = (made: WorkflowRecord[]) =>
-  made.flatMap(({ target, id, labels, archived_duplicate: twin }) =>
+const madeRecords = (made: WorkflowRecord[], tell = (object: string, _found: boolean) => object) =>
+  made.flatMap(({ target, id, labels, found, archived_duplicate: twin }) =>
     target
       ? [
-          { target, id, object: capital(named(labels)) },
+          { target, id, object: tell(capital(named(labels)), found ?? false) },
           ...(twin ? [{ target, id: twin, object: t.duplicates.twin }] : []),
         ]
+      : [],
+  );
+
+/** What was empty in the records that were there already, and is not any more. */
+export const filledTexts = (made: WorkflowRecord[]) =>
+  made.flatMap(({ labels, filled = [] }) =>
+    filled.length > 0
+      ? [t.workflows.told.filled(capital(named(labels)), enumeration(filled.map(named)))]
       : [],
   );
 
@@ -495,6 +503,8 @@ function runLine(event: Event): Line | null {
       return { icon: "tree", color: "orange", verb: told.stopped(name), details };
     case "automation_run.record_made":
       return { icon: "tree", color: "teal", verb: told.made(name), details: [] };
+    case "automation_run.record_found":
+      return { icon: "tree", color: "teal", verb: told.found(name), details: [] };
     default:
       return null;
   }
@@ -560,16 +570,18 @@ function passageLine(event: Event): Line | null {
   // What the step that it left had still to do.
   const dropped = passage.dropped ? [told.dropped(passage.dropped)] : [];
   const kept = (passage.kept ?? []).map((field) => told.kept(named(field)));
-  const reasons = [why, ...guard, ...from, ...sent, ...kept, ...dropped];
-  const look = {
+  const filled = filledTexts(passage.made ?? []);
+  const reasons = [why, ...guard, ...from, ...sent, ...filled, ...kept, ...dropped];
+  const isAdded = event.kind === "workflow_instance.record_added";
+  const look: Pick<Line, "icon" | "color" | "records"> = {
     icon: "tree",
     color: "blue",
-    records: madeRecords([
+    records: [
       // The one that the event comes from, when it led to this one.
-      ...(by.kind === "event" && by.record ? [by.record] : []),
-      ...(passage.made ?? []),
-    ]),
-  } as const;
+      ...madeRecords(by.kind === "event" && by.record ? [by.record] : []),
+      ...madeRecords(passage.made ?? [], isAdded ? undefined : told.madeOne),
+    ],
+  };
   switch (event.kind) {
     case "workflow_instance.started":
       return { ...look, verb: told.started(workflow, to), details: reasons };
@@ -585,6 +597,7 @@ function passageLine(event: Event): Line | null {
         ...(by.button ? [told.button(named(by.button))] : []),
         told.unmet(unmetText(by.unmet)),
         ...sent,
+        ...filled,
         ...dropped,
       ];
       return { ...look, color: "orange", verb: told.forced(workflow, before, to), details };
@@ -613,6 +626,8 @@ function passageLine(event: Event): Line | null {
     case "workflow_instance.records_made":
       // Told by the records themselves: the others that it made have their own history.
       return { icon: "tree", color: "blue", verb: told.made(workflow, to), details: [] };
+    case "workflow_instance.records_found":
+      return { icon: "tree", color: "blue", verb: told.found(workflow, to), details: [] };
     case "workflow_instance.record_added":
       return { ...look, verb: told.added(workflow), details: [] };
     case "workflow_instance.start_refused":

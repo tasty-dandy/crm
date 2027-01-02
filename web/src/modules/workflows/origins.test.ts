@@ -30,6 +30,7 @@ const type = (object: string, fr: string, relations: WidgetObject["relations"]):
   names: { fr },
   information: [],
   relations,
+  told_apart: false,
 });
 const objects = [
   type("account", "compte", [relation("parent", "account", false, "Compte parent")]),

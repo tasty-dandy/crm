@@ -96,8 +96,8 @@ use uuid::Uuid;
 
 pub use agreeing::{check_confirmed, confirmed, naming, together};
 pub use alike::{
-    Likeness, Look, Similar, SimilarRecord, likenesses, likenesses_of, looks_of, similar_of,
-    written_alike,
+    Candidate, Likeness, Look, Similar, SimilarRecord, candidates_of, likenesses, likenesses_of,
+    looks_of, similar_of, written_alike,
 };
 pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed};
 pub use asked::{
@@ -113,7 +113,7 @@ pub use business::{
 };
 pub use definition::{Definition, MAX_TEXT};
 pub use duplicates::{
-    Creating, DuplicateRule, Same, Twin, created, refuse as refuse_duplicates,
+    Creating, DuplicateRule, Same, Twin, compared_targets, created, refuse as refuse_duplicates,
     rules_of as all_duplicate_rules_of, same_as, sure_rules_of as duplicate_rules_of, twins_of,
 };
 pub use event_building::{NOBODY as NOBODY_LISTENS, USED_BY, fully_named, users as users_told};

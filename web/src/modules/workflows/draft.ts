@@ -110,6 +110,8 @@ export interface DraftAction {
   guard: string | null;
   /** Of what is done during the step only. */
   after?: DraftDelay;
+  /** Uses the record that is the same, rather than making another one. */
+  find_first?: boolean;
   /** By key of field. The others stay empty. */
   values: Record<string, PresetFill>;
 }
@@ -238,12 +240,13 @@ const sentDelay = ({ amount, unit }: DraftDelay) => ({
 });
 
 const sentActions = (actions: DraftAction[]): WorkflowAction[] =>
-  actions.map(({ key, service, context, guard, after, values }) => ({
+  actions.map(({ key, service, context, guard, after, find_first, values }) => ({
     key,
     service,
     context,
     guard,
     ...(after && { after: sentDelay(after) }),
+    ...(find_first && { find_first }),
     values,
   }));
 
