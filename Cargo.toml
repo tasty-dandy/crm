@@ -37,6 +37,7 @@ crm-widgets = { path = "crates/modules/widgets" }
 crm-refusals = { path = "crates/modules/refusals" }
 crm-relations = { path = "crates/modules/relations" }
 crm-workflows = { path = "crates/modules/workflows" }
+crm-territories = { path = "crates/modules/territories" }
 odata-params = { path = "crates/odata-params" }
 anyhow = "1"
 argon2 = "0.6"
@@ -53,6 +54,8 @@ csv = "1"
 encoding_rs = "0.8"
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+geo = { version = "0.34", default-features = false }
+h3o = { version = "0.12", features = ["geo"] }
 hex = "0.4"
 hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
@@ -119,6 +122,8 @@ opt-level = 3
 [profile.dev.package]
 argon2.opt-level = 3
 blake2.opt-level = 3
+geo.opt-level = 3
+h3o.opt-level = 3
 hmac.opt-level = 3
 sha2.opt-level = 3
 num-bigint-dig.opt-level = 3
