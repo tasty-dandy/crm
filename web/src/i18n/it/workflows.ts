@@ -258,6 +258,7 @@ const workflows: Texts["workflows"] = {
   recordNamed: (object, name) => `${object} «${name}»`,
   does: {
     create: (what) => `Creare una scheda: ${what}`,
+    findOrCreate: (what) => `Trovare o creare una scheda: ${what}`,
     fill: (field) => `Compilare «${field}»`,
     assign: "Assegnare un responsabile",
     send: (event) => `Attivare «${event}»`,
@@ -387,6 +388,35 @@ const workflows: Texts["workflows"] = {
     add: "Aggiungere un campo",
     about: (button, record) => `${button} «${record}»`,
   },
+  /** What becomes of the records that a passage finds or makes, before it is done. */
+  settling: {
+    help: "Ecco che cosa ha trovato il CRM. Non è ancora stato salvato nulla.",
+    record: "Scheda",
+    found: "Che cosa ha trovato il CRM",
+    next: "Che cosa succederà",
+    exists: "Esiste già",
+    looks: "Somiglia",
+    nothing: "Niente",
+    alwaysNew: "sempre nuova",
+    hidden: "una scheda che Lei non vede",
+    same: (fields) => `stesso valore: ${fields}`,
+    filled: "Saranno compilati solo i suoi campi vuoti.",
+    use: (name) => `Usare «${name}»`,
+    useHidden: "Usare questa scheda",
+    restore: (name) => `Ripristinare e usare «${name}»`,
+    create: (name) => (name ? `Creare «${name}»` : "Creare una scheda"),
+    anyway: (name) => `${name ? `Creare «${name}»` : "Creare una scheda"} comunque`,
+    choose: "Scegliere…",
+    choice: (record) => `Che cosa succederà per ${record}`,
+  },
+  /** Of an action that makes a record. */
+  finding: {
+    label: "Se esiste già",
+    create: "Creare sempre",
+    find: "Trovare o creare",
+    help: "Se una regola di duplicati esatta dice che è la stessa, viene usata, e si compilano solo i suoi campi vuoti. Se una scheda somiglia soltanto, sceglie la persona che fa clic.",
+    noRule: "Questo tipo di scheda non ha alcuna regola di duplicati esatta: sarà sempre creata una scheda, salvo che la persona ne scelga una che somiglia.",
+  },
   sureHelp: (button, workflow) => `«${button}» cambia fase nel workflow «${workflow}».`,
 
   /** Going on without the condition. */
@@ -506,6 +536,9 @@ const workflows: Texts["workflows"] = {
     kept: (field) => `Nessuno ha fatto questo passaggio: «${field}» conserva il suo valore`,
     guard: (guard) => `Guard soddisfatto: «${guard}»`,
     made: (workflow, step) => `ha creato questa scheda dal workflow «${workflow}», alla fase «${step}»`,
+    found: (workflow, step) => `ha usato questa scheda, che esisteva già, dal workflow «${workflow}», alla fase «${step}»`,
+    madeOne: (object, found) => `${object}, scheda ${found ? "trovata" : "creata"}`,
+    filled: (object, fields) => `Campi vuoti compilati (${object}): ${fields}`,
     stayed: (workflow) => `non ha fatto avanzare niente in «${workflow}»`,
     notAdvanced: (workflow) => `non ha potuto far avanzare «${workflow}»`,
     notStarted: (workflow) => `non ha potuto avviare il workflow «${workflow}»`,

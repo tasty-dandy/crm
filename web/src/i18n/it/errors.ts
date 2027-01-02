@@ -775,6 +775,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Nessun caso è soddisfatto: la scheda resta alla sua fase.",
   record_not_counted: "Questo workflow non attende nessuna scheda di questo oggetto.",
+  records_to_settle: () => "Guardi prima che cosa diventano le schede, e scelga.",
   nothing_to_force: "La condizione è soddisfatta: non c'è nulla da forzare.",
   newer_version: ({ version }) => `Nel frattempo questo workflow è passato alla versione ${version}. Controlli la nuova fase, poi riprovi.`,
   latest_version: "Questa scheda segue già l'ultima versione.",

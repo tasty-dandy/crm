@@ -325,7 +325,7 @@ describe("a way that waits for records", () => {
           object: "m_support.ticket",
           one: labels("Ticket"),
           names: labels("Tickets"),
-          relations: [],
+          told_apart: false, relations: [],
           information: [
             {
               key: "extended.cost",

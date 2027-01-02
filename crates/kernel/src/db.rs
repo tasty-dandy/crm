@@ -724,8 +724,9 @@ impl TenantTx {
         &self.ctx
     }
 
-    /// Someone else asks from now on. Gives back who did: see [`events::react`].
-    pub(crate) fn asked_by(&mut self, ctx: Context) -> Context {
+    /// Someone else asks from now on. Gives back who did: see [`events::react`]. In the middle
+    /// of a reaction, this tells what whoever did the event sees.
+    pub fn asked_by(&mut self, ctx: Context) -> Context {
         std::mem::replace(&mut self.ctx, ctx)
     }
 

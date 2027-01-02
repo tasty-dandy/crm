@@ -450,6 +450,20 @@ pub const AUTOMATION: Names = Names::new(
     "Zu startende Automatisierung",
     "Automatismo da avviare",
 );
+pub const FIND_FIRST: Names = Names::new(
+    "Retrouver avant de créer",
+    "Find before creating",
+    "Buscar antes de crear",
+    "Vor dem Erstellen suchen",
+    "Cercare prima di creare",
+);
+pub const FIND_FIRST_HELP: Names = Names::new(
+    "Seulement pour créer une fiche. Si une fiche est la même pour une règle de doublon exacte, elle sert à sa place, et seuls ses champs vides sont remplis.",
+    "Only to create a record. If a record is the same one for an exact duplicate rule, it is used instead, and only its empty fields are filled in.",
+    "Solo para crear una ficha. Si una ficha es la misma según una regla de duplicados exacta, se usa en su lugar, y solo se rellenan sus campos vacíos.",
+    "Nur zum Erstellen eines Eintrags. Ist ein Eintrag nach einer genauen Dublettenregel derselbe, wird er stattdessen verwendet, und nur seine leeren Felder werden ausgefüllt.",
+    "Solo per creare una scheda. Se una scheda è la stessa per una regola di duplicati esatta, viene usata al suo posto, e si compilano solo i suoi campi vuoti.",
+);
 pub const AFTER: Names = Names::new("Après", "After", "Después de", "Nach", "Dopo");
 pub const AFTER_HELP: Names = Names::new(
     "Seulement pendant l'étape. Compté depuis l'entrée dans l'étape.",

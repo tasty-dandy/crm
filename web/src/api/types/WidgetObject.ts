@@ -14,4 +14,8 @@ one: Labels,
 /**
  * Several.
  */
-names: Labels, information: Array<WidgetInformation>, relations: Array<WidgetRelation>, };
+names: Labels, information: Array<WidgetInformation>, relations: Array<WidgetRelation>, 
+/**
+ * An exact duplicate rule tells when two of them are the same one.
+ */
+told_apart: boolean, };

@@ -259,6 +259,11 @@ pub fn action_line(step: &str, moment: Moment, action: &Action) -> Given {
     for (name, value) in &action.context {
         set(&mut line, name, Some(json!(value)));
     }
+    set(
+        &mut line,
+        "find_first",
+        action.find_first.then_some(json!(true)),
+    );
     set(&mut line, "guard", Some(json!(action.guard)));
     if let Some(after) = &action.after {
         set(&mut line, "after", Some(json!(after.amount)));
@@ -1068,6 +1073,7 @@ impl Draft {
                     context: BTreeMap::new(),
                     guard: None,
                     after: None,
+                    find_first: false,
                     values: BTreeMap::new(),
                 };
                 (action, place, Moment::Enter)
@@ -1086,6 +1092,9 @@ impl Draft {
                     action.context.insert(name.to_owned(), value);
                 }
             }
+        }
+        if let Some(find_first) = line.get("find_first").and_then(Value::as_bool) {
+            action.find_first = find_first;
         }
         if says(&line, &["guard"]) {
             action.guard = text(&line, "guard").map(str::to_owned);

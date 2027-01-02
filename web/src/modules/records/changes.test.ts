@@ -128,7 +128,7 @@ test("what a workflow made or could not do is told", () => {
     );
   const advanced = line("workflow_instance.advanced", "workflows.instances", { last });
   expect(advanced.records).toEqual([
-    { target: "m_support.ticket", id: "9", object: "Ticket" },
+    { target: "m_support.ticket", id: "9", object: "Ticket, fiche créée" },
   ]);
   const ofTicket = line("workflow_instance.records_made", "workflows.instances", { last });
   expect(ofTicket.verb).toBe(

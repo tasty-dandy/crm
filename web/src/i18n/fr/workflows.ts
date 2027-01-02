@@ -269,6 +269,7 @@ export default {
   recordNamed: (object: string, name: string) => `${object} « ${name} »`,
   does: {
     create: (what: string) => `Créer une fiche : ${what}`,
+    findOrCreate: (what: string) => `Retrouver ou créer une fiche : ${what}`,
     fill: (field: string) => `Remplir « ${field} »`,
     assign: "Désigner un responsable",
     send: (event: string) => `Déclencher « ${event} »`,
@@ -404,6 +405,35 @@ export default {
     add: "Ajouter un champ",
     about: (button: string, record: string) => `${button} « ${record} »`,
   },
+  /** What becomes of the records that a passage finds or makes, before it is done. */
+  settling: {
+    help: "Voici ce que le CRM a trouvé. Rien n'est encore enregistré.",
+    record: "Fiche",
+    found: "Ce que le CRM a trouvé",
+    next: "Ce qui va se passer",
+    exists: "Existe déjà",
+    looks: "Ressemble",
+    nothing: "Rien",
+    alwaysNew: "toujours nouvelle",
+    hidden: "une fiche que vous ne voyez pas",
+    same: (fields: string) => `même valeur : ${fields}`,
+    filled: "Seuls ses champs vides seront remplis.",
+    use: (name: string) => `Utiliser « ${name} »`,
+    useHidden: "Utiliser cette fiche",
+    restore: (name: string) => `Restaurer et utiliser « ${name} »`,
+    create: (name: string | null) => (name ? `Créer « ${name} »` : "Créer une fiche"),
+    anyway: (name: string | null) => `${name ? `Créer « ${name} »` : "Créer une fiche"} quand même`,
+    choose: "Choisir…",
+    choice: (record: string) => `Ce qui va se passer pour ${record}`,
+  },
+  /** Of an action that makes a record. */
+  finding: {
+    label: "Si elle existe déjà",
+    create: "Toujours créer",
+    find: "Retrouver ou créer",
+    help: "Une règle de doublon exacte dit que c'est la même : elle est utilisée, et seuls ses champs vides sont remplis. Si une fiche ressemble seulement, la personne qui clique choisit.",
+    noRule: "Ce type de fiche n'a aucune règle de doublon exacte : une fiche sera toujours créée, sauf si la personne en choisit une qui ressemble.",
+  },
   sureHelp: (button: string, workflow: string) =>
     `« ${button} » fait changer d'étape dans le workflow « ${workflow} ».`,
 
@@ -526,6 +556,9 @@ export default {
     kept: (field: string) => `Personne n'a fait ce passage : « ${field} » garde sa valeur`,
     guard: (guard: string) => `Guard rempli : « ${guard} »`,
     made: (workflow: string, step: string) => `a créé cette fiche depuis le workflow « ${workflow} », à l'étape « ${step} »`,
+    found: (workflow: string, step: string) => `a utilisé cette fiche, qui existait déjà, depuis le workflow « ${workflow} », à l'étape « ${step} »`,
+    madeOne: (object: string, found: boolean) => `${object}, fiche ${found ? "trouvée" : "créée"}`,
+    filled: (object: string, fields: string) => `Champs vides remplis (${object}) : ${fields}`,
     stayed: (workflow: string) => `n'a rien fait avancer dans « ${workflow} »`,
     notAdvanced: (workflow: string) => `n'a pas pu faire avancer « ${workflow} »`,
     notStarted: (workflow: string) => `n'a pas pu démarrer le workflow « ${workflow} »`,

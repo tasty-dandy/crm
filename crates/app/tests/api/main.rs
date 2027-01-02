@@ -140,6 +140,7 @@ mod workflow_asks;
 mod workflow_cases;
 mod workflow_events;
 mod workflow_expiry;
+mod workflow_finds;
 mod workflow_origins;
 mod workflow_person;
 mod workflow_records;

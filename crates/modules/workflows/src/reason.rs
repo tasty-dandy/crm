@@ -77,6 +77,11 @@ pub enum Reason {
     },
     /// The condition is met: there is nothing to force.
     NothingToForce,
+    /// Nothing is done yet: the person looks at what becomes of the records first, and chooses
+    /// where the CRM cannot tell.
+    RecordsToSettle {
+        records: Vec<crate::finding::ToSettle>,
+    },
     /// Someone saved the workflow since its version was shown.
     NewerVersion {
         version: i32,
