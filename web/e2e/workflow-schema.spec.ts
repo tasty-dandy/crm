@@ -158,6 +158,45 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
   await expect(arrow(page, "En cours, Compte · Archivage, toujours, vers Clos")).toBeVisible();
 
+  // The same one again: one of the two arrows needs a guard, and is tried before the other.
+  const again = async () => {
+    await pull(page, "En cours", box(page, "En attente"));
+    await looked.click();
+    await asked(page).getByRole("treeitem", { name: "Archivage Déjà là" }).click(SLOW);
+    await expect(asked(page)).toContainText("« Compte · Archivage » mène déjà à « Clos »");
+  };
+  const adds = asked(page).getByRole("button", { name: "Ajouter la flèche" });
+  await again();
+  await adds.click();
+  await expect(asked(page)).toContainText("Choisissez un guard : sans lui");
+  await shot(page, "schema-deux-fleches");
+  await asked(page).getByLabel("Guard", { exact: true }).selectOption("Grand compte");
+  await expect(asked(page)).toContainText("S'il n'est pas rempli, la fiche va à « Clos »");
+  await adds.click();
+  await expect(arrow(page, "En cours, Compte · Archivage, si « Grand compte », vers En attente")).toBeVisible();
+  await expect(arrow(page, "En cours, Compte · Archivage, sinon, vers Clos")).toBeVisible();
+  await expect(gridOf(page).getByRole("button", { name: "1. Guard" })).toBeVisible();
+  await shot(page, "schema-deux-fleches-ajoutees");
+  await page.keyboard.press("Control+z");
+  // The guard can be for the one that was there.
+  await again();
+  await asked(page).getByRole("radio", { name: "Celle qui est là, vers « Clos »" }).check();
+  await asked(page).getByLabel("Guard", { exact: true }).selectOption("Grand compte");
+  await adds.click();
+  await expect(arrow(page, "En cours, Compte · Archivage, si « Grand compte », vers Clos")).toBeVisible();
+  await expect(arrow(page, "En cours, Compte · Archivage, sinon, vers En attente")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  // Whoever leaves to make the guard finds the arrow when they come back.
+  await again();
+  await asked(page).getByRole("button", { name: "Nouveau guard" }).click();
+  await expect(page).toHaveURL(/guards/);
+  await page.goBack();
+  const waiting = arrow(page, "En cours, Compte · Archivage, guard à choisir, vers En attente");
+  await expect(waiting).toBeVisible(SLOW);
+  await page.keyboard.press("Control+z");
+  await expect(waiting).toHaveCount(0);
+  await expect(arrow(page, "En cours, Compte · Archivage, toujours, vers Clos")).toBeVisible();
+
   // To the same step: what happens there can, the time cannot.
   await pull(page, "Résolu", box(page, "Résolu"));
   await expect(asked(page)).toContainText("De « Résolu » à « Résolu »");
