@@ -42,6 +42,8 @@ pub enum ModuleUse {
 #[serde(tag = "reason", rename_all = "snake_case")]
 #[ts(export, rename = "SchemasReason")]
 pub enum Reason {
+    /// A program has to say that the person agrees with what this does besides.
+    ConfirmationNeeded,
     KeyFormat,
     KeyTaken {
         key: String,

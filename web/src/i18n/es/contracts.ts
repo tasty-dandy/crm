@@ -97,6 +97,34 @@ const texts: Texts["contracts"] = {
   moved: (version: string | null) =>
     version === null ? "Ahora utiliza el nuevo contrato." : `Ahora utiliza la versión ${version}.`,
   deleteHelp: "Ningún servicio lo utiliza.",
+
+  /** Where a program makes it lead: a person lets it call there. */
+  approval: {
+    title: "Validación",
+    added: "Añadido por",
+    changedBy: "Modificado por",
+    agent: "Este contrato lo añadió un agente.",
+    none: (sites: string) => `Ningún servicio puede llamar a ${sites} hasta que una persona lo valide.`,
+    moved: (version: string | null, sites: string) =>
+      `${version === null ? "Este contrato" : `La versión ${version}`} llama a otro sitio: ${sites}. Hay que validarlo. Mientras tanto, los servicios de este contrato no llaman a nada.`,
+    open: "Validar este sitio…",
+    who: "Una persona con el permiso «Crear módulos» puede validarlo.",
+    waits: "Por validar",
+    done: "Validado",
+    ask: (sites: string) => `¿Validar ${sites}?`,
+    means: "Los servicios de este contrato podrán llamar a este sitio desde este entorno. El agente podrá crear otros en este mismo sitio sin volver a preguntarle.",
+    waiting: "Servicios que lo esperan",
+    noService: "Ninguno por ahora",
+    would: "Lo que enviaría",
+    production: "La puesta en producción pedirá además el acuerdo de un administrador.",
+    approvedBy: (name: string) => `Por ${name}`,
+    withdraw: "Retirar la validación…",
+    askWithdraw: (sites: string) => `¿Retirar la validación de ${sites}?`,
+    withdrawHelp: "Al retirarla se detienen enseguida las llamadas a este sitio desde este entorno.",
+    stops: "Servicios que ya no llamarán a nada",
+    forSomeone: (program: string, name: string) => `${program}, para ${name}`,
+    openContract: "Abrir el contrato",
+  },
 };
 
 export default texts;

@@ -69,11 +69,11 @@ impl CategoryAction {
 }
 
 #[derive(Clone, Debug, sqlx::FromRow)]
-struct Row {
+pub struct Row {
     id: Uuid,
-    key: String,
+    pub key: String,
     #[sqlx(json)]
-    labels: Labels,
+    pub labels: Labels,
 }
 
 #[derive(Serialize, TS)]
@@ -128,7 +128,7 @@ async fn category(tx: &mut TenantTx, row: Row, lock: Option<&Error>) -> Result<C
     })
 }
 
-async fn rows(tx: &mut TenantTx) -> Result<Vec<Row>> {
+pub async fn rows(tx: &mut TenantTx) -> Result<Vec<Row>> {
     Ok(
         sqlx::query_as("SELECT id, key, labels FROM services.categories ORDER BY key")
             .fetch_all(tx.conn())

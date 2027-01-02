@@ -13,20 +13,24 @@ use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
 use crm_kernel::actions::Action;
 use crm_kernel::culture::{Labels, Names};
+use crm_kernel::events::ByProgram;
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::services::{Caller, Url};
+use crm_kernel::services::{self, ApprovedSites, Caller, Url};
 use crm_kernel::uses::{self, Setting, Usage};
-use crm_kernel::{Context, Db, Error, Result, SettingsState, TenantTx, events, text};
+use crm_kernel::{
+    Context, Db, Error, Result, Sends, SettingsState, TenantTx, actor_name, events, program_name,
+    text,
+};
 use crm_openapi::reading::{self, File};
 use crm_openapi::{Access, Calls, Change, Model, Operation, Reason as Unread, Told, calls};
-use crm_schemas::{WRITE, begin_module, module_lock};
+use crm_schemas::{CREATE_MODULES, WRITE, begin_module, module_lock};
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::name_of;
+use crate::model::{Service, name_of};
 use crate::{CONTRACT, CONTRACTS, Reason, categories, objects, store};
 
 /// Of a request: a contract inside JSON takes more room. What it says is measured
@@ -42,6 +46,7 @@ pub fn routes() -> Router<Db> {
         .route("/{id}", get(detail).put(update).delete(delete))
         .route("/{id}/method", get(method))
         .route("/{id}/read", post(read_again))
+        .route("/{id}/approval", post(approve).delete(withdraw))
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
@@ -56,6 +61,9 @@ pub struct Row {
     name: String,
     /// Key of its category, if it has one.
     category: Option<String>,
+    /// A program added it, and a person has to approve where it leads, here.
+    #[sqlx(default)]
+    to_approve: bool,
 }
 
 /// What can be done with the contracts: the buttons of the screens, and what a program
@@ -63,16 +71,20 @@ pub struct Row {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, rename = "ExternalContractAction")]
-enum ContractAction {
+pub enum ContractAction {
     Add,
     /// Its name, the site that is called, or the contract itself once it is read again.
     Change,
     Delete,
+    /// Lets its services call its sites here, when a program added it. Only for people: no
+    /// program is ever offered it, nor the next one.
+    Approve,
+    Withdraw,
 }
 
 impl ContractAction {
     /// `off`: what would refuse it now.
-    fn told(self, off: Option<&Error>) -> Action<Self> {
+    pub fn told(self, off: Option<&Error>) -> Action<Self> {
         let names = match self {
             Self::Add => Names::new(
                 "Ajouter le contrat",
@@ -95,6 +107,20 @@ impl ContractAction {
                 "Vertrag löschen",
                 "Eliminare il contratto",
             ),
+            Self::Approve => Names::new(
+                "Valider ce site",
+                "Approve this site",
+                "Validar este sitio",
+                "Diese Website freigeben",
+                "Convalidare questo sito",
+            ),
+            Self::Withdraw => Names::new(
+                "Retirer la validation",
+                "Withdraw the approval",
+                "Retirar la validación",
+                "Freigabe zurückziehen",
+                "Ritirare la convalida",
+            ),
         };
         Action::new(self, names, off)
     }
@@ -110,6 +136,8 @@ struct All {
 
 #[derive(Debug, Deserialize, sqlx::FromRow)]
 pub struct Stored {
+    #[serde(default)]
+    pub id: Uuid,
     pub module: String,
     pub key: String,
     pub name: String,
@@ -118,21 +146,69 @@ pub struct Stored {
     pub site: String,
     pub files: Jsonb<Vec<File>>,
     pub read_at: DateTime<Utc>,
+    /// Name of the one that added it, or that changed where it leads.
+    pub program: Option<String>,
 }
 
-const COLUMNS: &str = "module, key, name, category, url, site, files, read_at";
+const COLUMNS: &str = "id, module, key, name, category, url, site, files, read_at, program";
 const THERE: &str = "NOT schemas.is_archived('m_' || module || '.')";
 
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<All>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let contracts = sqlx::query_as(AssertSqlSafe(format!(
+    let mut contracts: Vec<Row> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT id, module, key, name, category FROM services.contracts WHERE {THERE}
          ORDER BY module, lower(name)"
     )))
     .fetch_all(tx.conn())
     .await?;
     let add = ContractAction::Add.told(module_lock(&mut tx).await?.as_ref());
+    let by_programs = by_programs(&mut tx).await?;
+    drop(tx);
+    if !by_programs.is_empty() {
+        let approved = services::approved_sites(&db, &ctx, None).await?;
+        for (id, site, files) in by_programs {
+            let waits = !waiting(&approved, id, &origins_of(files.0, site).await?).is_empty();
+            if let Some(row) = contracts.iter_mut().find(|row| row.id == id) {
+                row.to_approve = waits;
+            }
+        }
+    }
     Ok(Json(All { contracts, add }))
+}
+
+/// Those that a program added, with where they lead.
+async fn by_programs(tx: &mut TenantTx) -> Result<Vec<(Uuid, String, Jsonb<Vec<File>>)>> {
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT id, site, files FROM services.contracts WHERE program IS NOT NULL AND {THERE}"
+    )))
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+/// What its methods call: the site that was chosen, and those of the methods that say their
+/// own. As `https://api.example.com`, each once.
+pub async fn origins_of(files: Vec<File>, site: String) -> Result<Vec<String>> {
+    Ok(origins(&told(files, calls::names).await?, &site))
+}
+
+pub fn origins(calls: &Calls, site: &str) -> Vec<String> {
+    let own = (calls.methods.iter()).filter_map(|method| method.site.as_deref());
+    let mut all = Vec::new();
+    for site in std::iter::once(site).chain(own) {
+        if let Ok(url) = Url::parse(site) {
+            let origin = url.origin().ascii_serialization();
+            if !all.contains(&origin) {
+                all.push(origin);
+            }
+        }
+    }
+    all
+}
+
+/// Those that a person still has to approve here.
+pub fn waiting(approved: &ApprovedSites, id: Uuid, origins: &[String]) -> Vec<String> {
+    let waits = origins.iter().filter(|site| !approved.allows(id, site));
+    waits.cloned().collect()
 }
 
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Stored> {
@@ -156,6 +232,16 @@ pub async fn named(tx: &mut TenantTx, name: &str) -> Result<Option<Stored>> {
     .await?)
 }
 
+/// Full name and name of each one.
+pub async fn choices(tx: &mut TenantTx) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT 'm_' || module || ':' || key, name FROM services.contracts WHERE {THERE}
+         ORDER BY lower(name)"
+    )))
+    .fetch_all(tx.conn())
+    .await?)
+}
+
 /// Keys of the methods that it has now. None if it is not there.
 pub async fn methods(tx: &mut TenantTx, name: &str) -> Result<Vec<String>> {
     let Some(stored) = named(tx, name).await? else {
@@ -165,7 +251,7 @@ pub async fn methods(tx: &mut TenantTx, name: &str) -> Result<Vec<String>> {
     Ok(calls.methods.into_iter().map(|method| method.key).collect())
 }
 
-async fn version(tx: &mut TenantTx, id: Uuid) -> Result<String> {
+pub async fn version(tx: &mut TenantTx, id: Uuid) -> Result<String> {
     Ok(sqlx::query_scalar(
         "SELECT md5(concat_ws(' ', name, COALESCE(category, ''), site, read_at, files)) FROM services.contracts
          WHERE id = $1",
@@ -192,7 +278,7 @@ pub async fn told<T: Send + 'static>(
 #[derive(Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, rename = "ExternalContractOrigin")]
-enum Origin {
+pub enum Origin {
     Url(String),
     Text(String),
 }
@@ -211,7 +297,7 @@ struct Reading {
     files: Vec<File>,
 }
 
-async fn fetched(
+pub async fn fetched(
     ctx: &Context,
     caller: &Caller,
     origin: Origin,
@@ -262,20 +348,20 @@ async fn read(
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "ExternalContractInput")]
-struct Input {
+pub struct Input {
     /// Never changes.
-    module: String,
-    name: String,
+    pub module: String,
+    pub name: String,
     /// Key of one.
-    category: Option<String>,
-    url: Option<String>,
-    site: String,
-    files: Vec<File>,
+    pub category: Option<String>,
+    pub url: Option<String>,
+    pub site: String,
+    pub files: Vec<File>,
 }
 
 /// The name, and the site that someone chose among those of the contract. Its name is
 /// looked up: to call without any transaction open.
-async fn checked(
+pub async fn checked(
     caller: &Caller,
     name: String,
     site: &str,
@@ -316,33 +402,48 @@ async fn create(
     };
     let (name, files) = checked(&caller, input.name, &input.site, input.files).await?;
     let mut tx = begin_module(&db, &ctx).await?;
-    crm_schemas::check_module(&mut tx, &input.module).await?;
-    uses::lock(&mut tx).await?;
-    categories::check(&mut tx, input.category.as_deref()).await?;
+    let input = Input {
+        name,
+        files,
+        url,
+        ..input
+    };
+    let id = insert(&mut tx, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(view(&db, &ctx, id).await?)))
+}
+
+/// `input` is checked.
+pub async fn insert(tx: &mut TenantTx, input: Input) -> Result<Uuid> {
+    crm_schemas::check_module(tx, &input.module).await?;
+    uses::lock(tx).await?;
+    categories::check(tx, input.category.as_deref()).await?;
     let keys: Vec<String> =
         sqlx::query_scalar("SELECT key FROM services.contracts WHERE module = $1")
             .bind(&input.module)
             .fetch_all(tx.conn())
             .await?;
+    let program = program_name(tx).await?;
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO services.contracts (id, module, key, name, url, site, files, category, read_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())",
+        "INSERT INTO services.contracts
+             (id, module, key, name, url, site, files, category, program, read_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())",
     )
     .bind(id)
     .bind(&input.module)
-    .bind(free_key(&name, &keys.into_iter().collect()))
-    .bind(&name)
-    .bind(url)
+    .bind(free_key(&input.name, &keys.into_iter().collect()))
+    .bind(&input.name)
+    .bind(input.url)
     .bind(&input.site)
-    .bind(Jsonb(&files))
+    .bind(Jsonb(&input.files))
     .bind(input.category)
+    .bind(program)
     .execute(tx.conn())
     .await
     .map_err(taken)?;
-    events::record(&mut tx, objects::CONTRACT_CREATED, id).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(view(&db, &ctx, id).await?)))
+    events::record(tx, objects::CONTRACT_CREATED, id).await?;
+    Ok(id)
 }
 
 /// « 3CX » gives `contract_3cx`: a key starts with a letter.
@@ -397,9 +498,102 @@ struct View {
     delete: Action<ContractAction>,
     /// What it is now, to give back when it is saved.
     version: String,
+    /// `null` if only people wrote it, or in a production: an administrator accepts there what
+    /// each service sends.
+    approval: Option<Approval>,
 }
 
-fn setting<'a>(module: &'a str, key: &'a str) -> Setting<'a> {
+/// Where a program makes it lead, and what a person said of it here.
+#[derive(Serialize, TS)]
+#[ts(export, rename = "ContractApproval")]
+struct Approval {
+    /// Name of the program.
+    program: String,
+    /// Who it did it for. `null` if it was in another environment.
+    by: Option<ByProgram>,
+    /// What nobody approved yet.
+    waiting: Vec<String>,
+    /// It led elsewhere before: to a site that is approved, or one that a person chose.
+    moved: bool,
+    approved: Vec<ApprovedBy>,
+    /// What calls it, and what would leave.
+    services: Vec<Leaves>,
+    /// `null` without anything to approve, or for whoever cannot.
+    approve: Option<Action<ContractAction>>,
+    withdraw: Option<Action<ContractAction>>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, rename = "SiteApproval")]
+struct ApprovedBy {
+    site: String,
+    /// `null` once nobody knows their name.
+    name: Option<String>,
+    at: DateTime<Utc>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, rename = "ServiceLeaves")]
+struct Leaves {
+    service: Usage,
+    /// The type of record that it works on.
+    object: Option<Labels>,
+    /// `null` if its method is gone.
+    sends: Option<Sends>,
+}
+
+async fn approval(
+    db: &Db,
+    ctx: &Context,
+    (id, program, origins): (Uuid, String, Vec<String>),
+    calling: Vec<Service>,
+) -> Result<Option<Approval>> {
+    let told = services::approved_sites(db, ctx, Some(id)).await?;
+    if !told.copy {
+        return Ok(None);
+    }
+    let waiting = waiting(&told, id, &origins);
+    let mut tx = db.begin(ctx, WRITE).await?;
+    let by = events::by_program(&mut tx, id).await?;
+    let moved = told.all.iter().any(|one| !origins.contains(&one.site))
+        || by.as_ref().is_some_and(|by| !by.made);
+    let mut approved = Vec::new();
+    for one in told.all {
+        if origins.contains(&one.site) {
+            approved.push(ApprovedBy {
+                name: actor_name(&mut tx, &one.by).await?,
+                site: one.site,
+                at: one.at,
+            });
+        }
+    }
+    let mut services = Vec::new();
+    let records = tx.records().await?;
+    for service in calling {
+        let object = service.definition.object.as_deref();
+        let object = object.and_then(|name| records.iter().find(|one| one.object.name == name));
+        let sends = service.code(None, Labels::default(), false)?.sends;
+        services.push(Leaves {
+            object: object.map(|one| one.object.names.into()),
+            sends,
+            service: store::usage(service),
+        });
+    }
+    let can = ctx.allows(CREATE_MODULES);
+    let action = |one: ContractAction, useful: bool| (can && useful).then(|| one.told(None));
+    Ok(Some(Approval {
+        program,
+        by,
+        moved,
+        approve: action(ContractAction::Approve, !waiting.is_empty()),
+        withdraw: action(ContractAction::Withdraw, !approved.is_empty()),
+        waiting,
+        approved,
+        services,
+    }))
+}
+
+pub fn setting<'a>(module: &'a str, key: &'a str) -> Setting<'a> {
     Setting {
         kind: CONTRACT,
         within: module,
@@ -430,6 +624,13 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<View> {
         let callers = (calling.iter()).filter(|one| one.definition.method == method);
         callers.cloned().map(store::usage).collect()
     };
+    let approval = match stored.program {
+        Some(program) => {
+            let origins = origins(&calls, &stored.site);
+            approval(db, ctx, (id, program, origins), calling.clone()).await?
+        }
+        None => None,
+    };
     let row = |method: Operation| MethodRow {
         used_by: callers(&method.key),
         key: method.key,
@@ -445,6 +646,7 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<View> {
             key: stored.key,
             name: stored.name,
             category: stored.category,
+            to_approve: (approval.as_ref()).is_some_and(|one| !one.waiting.is_empty()),
         },
         url: stored.url,
         site: stored.site,
@@ -458,6 +660,7 @@ async fn view(db: &Db, ctx: &Context, id: Uuid) -> Result<View> {
         change: ContractAction::Change.told(lock.as_ref()),
         delete: ContractAction::Delete.told(lock.as_ref().or(used.as_ref())),
         version,
+        approval,
     })
 }
 
@@ -474,10 +677,10 @@ struct Which {
 /// What a method asks for, and what it answers.
 #[derive(Serialize, TS)]
 #[ts(export, rename = "ExternalMethodView")]
-struct MethodView {
-    method: Operation,
+pub struct MethodView {
+    pub method: Operation,
     /// Those that it leads to.
-    models: Vec<Model>,
+    pub models: Vec<Model>,
 }
 
 async fn method(
@@ -489,12 +692,16 @@ async fn method(
     let mut tx = db.begin(&ctx, WRITE).await?;
     let stored = find(&mut tx, id).await?;
     drop(tx);
+    let view = exchange(stored, key).await?;
+    Ok(Json(view.ok_or(Error::NotFound)?))
+}
+
+/// `None` if it does not have this method.
+pub async fn exchange(stored: Stored, key: String) -> Result<Option<MethodView>> {
     let calls = told(stored.files.0, move |sources| calls::one(sources, &key)).await?;
-    let mut methods = calls.methods;
-    Ok(Json(MethodView {
-        method: methods.pop().ok_or(Error::NotFound)?,
-        models: calls.models,
-    }))
+    let models = calls.models;
+    let method = calls.methods.into_iter().next();
+    Ok(method.map(|method| MethodView { method, models }))
 }
 
 /// The file that takes its place. None: it is read again where it is published.
@@ -559,15 +766,15 @@ async fn read_again(
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "ExternalContractUpdate")]
-struct Update {
-    name: String,
+pub struct Update {
+    pub name: String,
     /// Key of one.
-    category: Option<String>,
-    site: String,
+    pub category: Option<String>,
+    pub site: String,
     /// As they were read again. None: those that it has stay.
-    files: Option<Vec<File>>,
+    pub files: Option<Vec<File>>,
     /// Of the one that was read.
-    version: String,
+    pub version: String,
 }
 
 async fn update(
@@ -584,43 +791,115 @@ async fn update(
     let files = input.files.unwrap_or(stored.files.0);
     let (name, files) = checked(&caller, input.name, &input.site, files).await?;
     let mut tx = begin_module(&db, &ctx).await?;
-    uses::lock(&mut tx).await?;
-    find(&mut tx, id).await?;
-    if version(&mut tx, id).await? != input.version {
-        return Err(Error::conflict(Reason::ExternalContractChanged));
-    }
-    categories::check(&mut tx, input.category.as_deref()).await?;
-    sqlx::query(
-        "UPDATE services.contracts SET name = $2, site = $3, category = $6,
-             files = CASE WHEN $5 THEN $4 ELSE files END,
-             read_at = CASE WHEN $5 THEN now() ELSE read_at END
-         WHERE id = $1",
-    )
-    .bind(id)
-    .bind(&name)
-    .bind(&input.site)
-    .bind(Jsonb(&files))
-    .bind(is_new)
-    .bind(input.category)
-    .execute(tx.conn())
-    .await
-    .map_err(taken)?;
-    events::record(&mut tx, objects::CONTRACT_UPDATED, id).await?;
+    let input = Update {
+        name,
+        files: is_new.then_some(files),
+        ..input
+    };
+    save(&mut tx, id, input, false).await?;
     tx.commit().await?;
     Ok(Json(view(&db, &ctx, id).await?))
 }
 
+/// `input` is checked. `leads_away`: a program makes it call another site. One that a program
+/// added stays so, whoever changes it.
+pub async fn save(tx: &mut TenantTx, id: Uuid, input: Update, leads_away: bool) -> Result<()> {
+    uses::lock(tx).await?;
+    find(tx, id).await?;
+    if version(tx, id).await? != input.version {
+        return Err(Error::conflict(Reason::ExternalContractChanged));
+    }
+    categories::check(tx, input.category.as_deref()).await?;
+    let program = match leads_away {
+        true => program_name(tx).await?,
+        false => None,
+    };
+    sqlx::query(
+        "UPDATE services.contracts SET name = $2, site = $3, category = $5,
+             files = COALESCE($4, files),
+             read_at = CASE WHEN $4 IS NULL THEN read_at ELSE now() END,
+             program = COALESCE(program, $6)
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&input.name)
+    .bind(&input.site)
+    .bind(input.files.map(Jsonb))
+    .bind(input.category)
+    .bind(program)
+    .execute(tx.conn())
+    .await
+    .map_err(taken)?;
+    events::record(tx, objects::CONTRACT_UPDATED, id).await
+}
+
 async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = begin_module(&db, &ctx).await?;
-    let stored = find(&mut tx, id).await?;
-    uses::check_none(&mut tx, setting(&stored.module, &stored.key)).await?;
+    remove(&mut tx, id).await?;
+    tx.commit().await?;
+    services::withdraw_sites(&db, &ctx, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What its environments have for it goes afterwards: see [`services::withdraw_sites`].
+pub async fn remove(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    let stored = find(tx, id).await?;
+    uses::check_none(tx, setting(&stored.module, &stored.key)).await?;
     sqlx::query("DELETE FROM services.contracts WHERE id = $1")
         .bind(id)
         .execute(tx.conn())
         .await?;
-    events::record(&mut tx, objects::CONTRACT_DELETED, id).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    events::record(tx, objects::CONTRACT_DELETED, id).await
+}
+
+/// Who approves, or withdraws it: a person who makes modules. The settings do not change, so
+/// that no batch has to be open.
+async fn approving(db: &Db, ctx: &Context, id: Uuid) -> Result<Stored> {
+    ctx.require(WRITE)?;
+    ctx.require(CREATE_MODULES)?;
+    if ctx.is_program() {
+        return Err(Error::forbidden(crm_kernel::Reason::OnlyPeople));
+    }
+    find(&mut db.begin(ctx, WRITE).await?, id).await
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "SitesApproved")]
+struct Approved {
+    /// Those that the person read.
+    sites: Vec<String>,
+}
+
+async fn approve(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(Approved { sites }): Json<Approved>,
+) -> Result<Json<View>> {
+    let stored = approving(&db, &ctx, id).await?;
+    let now = match &stored.program {
+        Some(_) => origins_of(stored.files.0, stored.site).await?,
+        None => Vec::new(),
+    };
+    let now = waiting(
+        &services::approved_sites(&db, &ctx, Some(id)).await?,
+        id,
+        &now,
+    );
+    // It leads elsewhere since: the person has to read where first.
+    if now != sites {
+        return Err(Error::conflict(Reason::ExternalContractChanged));
+    }
+    let labels = Labels::in_every_language(&stored.name);
+    services::approve_sites(&db, &ctx, id, &labels, &sites).await?;
+    Ok(Json(view(&db, &ctx, id).await?))
+}
+
+async fn withdraw(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<Json<View>> {
+    approving(&db, &ctx, id).await?;
+    services::withdraw_sites(&db, &ctx, id).await?;
+    Ok(Json(view(&db, &ctx, id).await?))
 }
 
 pub fn kept(settings: &SettingsState) -> Result<Vec<Stored>> {

@@ -388,13 +388,6 @@ pub const HOLES_HELP: Names = Names::new(
     "Uno spazio tra parentesi graffe è sostituito da ciò che dice la scheda:",
 );
 
-pub const CONFIRMED_NAMES: Names = Names::new(
-    "Confirmé par la personne",
-    "Confirmed by the person",
-    "Confirmado por la persona",
-    "Von der Person bestätigt",
-    "Confermato dalla persona",
-);
 pub const PLACED_NAMES: Names = Names::new(
     "Où il est placé",
     "Where it is placed",

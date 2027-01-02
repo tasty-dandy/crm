@@ -12,6 +12,7 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::Response;
+use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Error, Result};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, JsonObject,
@@ -63,7 +64,11 @@ taking a widget off only changes that page; its own `update` changes it on every
 `add_form` writes a drawing for widgets, in code: the help of `files` tells all that the code \
 can use. Its `try` checks everything without saving, and gives the data that it would \
 receive. The code is read there, never run: ask a person to look at the drawing. Nobody but an \
-administrator accepts it for the production, on the screen. When \
+administrator accepts it for the production, on the screen. To call another site, \
+`add_contract` reads its OpenAPI file, `find_methods` and `read_method` of the contract tell \
+what it can be asked, and `add_service` describes one call, with its scripts. Nothing leaves \
+before a person approved the site on the screen, nor without the access key that only a \
+person enters there: the `note` of the answers tells where. Never ask anyone for a key. When \
 `confirmed` is asked, its help tells what else changes: ask the person, unless they said so \
 already. A module only uses the lists and the objects of the modules that it needs: \
 `update_module` adds one. Only a person ends these changes or \
@@ -279,6 +284,9 @@ impl Agent {
         let Some(ctx) = parts.extensions.get::<Context>() else {
             return Some(Err(Error::Unauthorized));
         };
+        let Some(caller) = parts.extensions.get::<Caller>() else {
+            return Some(Err(Error::Internal("nobody calls the sites".to_owned())));
+        };
         let (db, headers) = (&self.db, &parts.headers);
         Some(match name {
             LIST_VIEWS => {
@@ -339,7 +347,7 @@ impl Agent {
                         request: asked.request,
                         override_reason: asked.override_reason,
                     };
-                    told(calls::act(db, ctx, headers, program, chosen, doing).await?)
+                    told(calls::act((db, ctx, caller), headers, program, chosen, doing).await?)
                 }
                 .await
             }

@@ -10,8 +10,9 @@ use crate::deeds::Deed;
 use crate::elements::Element;
 use crate::fields::Field;
 use crate::parameters::{Parameter, ParameterGroup};
+use crate::services::Caller;
 use crate::views::Table;
-use crate::{Error, Result, TenantTx};
+use crate::{Context, Db, Error, Result, TenantTx};
 
 /// What something is done to.
 #[derive(Debug)]
@@ -39,6 +40,30 @@ pub struct Form {
     pub records: Option<String>,
     /// What was told is only true for this version of what it changes.
     pub version: Option<String>,
+    /// Something comes before, with no transaction open: see [`Ahead`].
+    pub ahead: bool,
+}
+
+/// What an action does before, with no transaction open: to ask an outside site, or to run
+/// scripts.
+#[derive(Clone, Copy)]
+pub struct Ahead<'a> {
+    pub db: &'a Db,
+    pub ctx: &'a Context,
+    pub caller: &'a Caller,
+    pub site: &'a Site,
+    pub key: &'a str,
+    /// As [`build`] will have them.
+    pub values: &'a Map<String, Value>,
+}
+
+/// What came of it.
+#[derive(Debug)]
+pub enum Came {
+    /// What is then given to [`build`], with the values. The same is checked again before.
+    Ready(Map<String, Value>),
+    /// That was all: nothing is changed.
+    Over(Built),
 }
 
 pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
@@ -90,6 +115,26 @@ pub async fn build(
         }
     }
     Ok(None)
+}
+
+/// What comes before, for a [`Form`] that says so.
+pub async fn ahead(asked: Ahead<'_>) -> Result<Option<Came>> {
+    for module in asked.db.settings().modules() {
+        if let Some(came) = module.build_ahead(asked).await? {
+            return Ok(Some(came));
+        }
+    }
+    Ok(None)
+}
+
+/// Once it is done for good: what goes with it elsewhere than in the database of the tenant.
+/// It is done, whatever comes of that.
+pub async fn after(db: &Db, ctx: &Context, site: &Site, key: &str) {
+    for module in db.settings().modules() {
+        if let Err(error) = module.built(db, ctx, site, key).await {
+            tracing::error!(?error, key, "what goes with an action stays");
+        }
+    }
 }
 
 /// What came of one of them.

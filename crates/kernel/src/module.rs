@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::acts::Act;
 use crate::auth::{self, Calls, Oidc};
-use crate::building::{Built, Form, Site};
+use crate::building::{Ahead, Built, Came, Form, Site};
 use crate::conditions::{Asked, Condition};
 use crate::culture::Labels;
 use crate::db::{Content, Sharing};
@@ -404,6 +404,24 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<Option<Built>>> {
         let _ = (tx, site, key, values);
         Box::pin(async { Ok(None) })
+    }
+
+    /// What one of these does before, with no transaction open. `None` for those of the others.
+    fn build_ahead<'a>(&'a self, asked: Ahead<'a>) -> BoxFuture<'a, crate::Result<Option<Came>>> {
+        let _ = asked;
+        Box::pin(async { Ok(None) })
+    }
+
+    /// One of these is done for good.
+    fn built<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (db, ctx, site, key);
+        Box::pin(async { Ok(()) })
     }
 
     /// What programs call, under `/api/v1`, and nothing else for them. Its contract is

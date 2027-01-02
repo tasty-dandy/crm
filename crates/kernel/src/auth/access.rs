@@ -181,6 +181,11 @@ impl Context {
         }
     }
 
+    /// A program does it for the person: it never does what only people can.
+    pub fn is_program(&self) -> bool {
+        self.connection.is_some()
+    }
+
     pub fn tenant_id(&self) -> Uuid {
         self.tenant_id
     }
