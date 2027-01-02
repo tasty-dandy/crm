@@ -8,7 +8,9 @@ use crm_kernel::fields::{Choice, Field, Kind};
 use crm_kernel::records::{self, EXTENDED, RecordType, SPECIALIZATIONS};
 use crm_kernel::{Context, Error, Reason, Result, TenantTx};
 use crm_presets::AvailablePreset;
-use crm_schemas::{Norm, Table, record_fields, record_values, specialization_key, values_of};
+use crm_schemas::{
+    Norm, Table, current, norms_of, record_fields, record_values, specialization_key,
+};
 use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
@@ -193,27 +195,6 @@ fn fill(asks: &mut Asks, presets: Vec<AvailablePreset>, given: &Given) {
     }
 }
 
-/// What a record has now, by field.
-pub async fn current(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<Given> {
-    // The name of a table comes from the code, or was checked: see `OwnObject`.
-    let row: Value = sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT to_jsonb(t) FROM {} t WHERE id = $1",
-        record.object.table
-    )))
-    .bind(id)
-    .fetch_one(tx.conn())
-    .await?;
-    let own = record.table.fields.iter().map(|shown| {
-        let value = row.get(shown.key).cloned().unwrap_or_default();
-        (shown.key.to_owned(), value)
-    });
-    let mut all: Given = own.collect();
-    let properties = values_of(tx, record, id).await?.into_iter();
-    all.extend(properties.map(|(key, value)| (format!("{EXTENDED}.{key}"), value)));
-    all.retain(|_, value| !value.is_null());
-    Ok(all)
-}
-
 /// Nobody else changes this record until the end of the transaction.
 pub async fn hold(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<()> {
     deeds::hold(tx, id).await?;
@@ -322,15 +303,6 @@ pub fn check(
         }
     }
     Ok(value)
-}
-
-/// The norms of some fields, and of those inside them.
-pub fn norms_of(fields: &[Field]) -> Vec<String> {
-    let all = fields.iter().flat_map(|field| {
-        let inside = norms_of(&field.fields);
-        field.norm.clone().into_iter().chain(inside)
-    });
-    all.collect()
 }
 
 /// The values that suit the fields, and what is wrong with the others. What was not given

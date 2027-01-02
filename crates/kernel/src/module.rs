@@ -23,7 +23,7 @@ use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
     BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
-    Listener, MessagesTouched, ObjectType, Processing, Received, Told,
+    Listener, MessagesTouched, ObjectType, Processing, Received, Together, Told,
 };
 use crate::masks::MaskedColumn;
 use crate::merging::{Holding, Merge, Moved, Question};
@@ -286,6 +286,17 @@ pub trait Module: Send + Sync {
         tx: &'a mut TenantTx,
         record: Uuid,
     ) -> BoxFuture<'a, crate::Result<Vec<Uuid>>> {
+        let _ = (tx, record);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The events of this record that one of its followers tells with its own: what people
+    /// did at once makes a single line of its history.
+    fn told_together<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        record: Uuid,
+    ) -> BoxFuture<'a, crate::Result<Vec<Together>>> {
         let _ = (tx, record);
         Box::pin(async { Ok(Vec::new()) })
     }

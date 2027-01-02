@@ -776,6 +776,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Seule une modification de la fiche elle-même peut préciser un champ.",
   same_value: "Choisissez une autre valeur : rien ne changerait.",
   unknown_event: "Cet évènement n'existe pas pour cet objet. Choisissez-en un autre.",
+  asked_twice: "Le bouton demande déjà ce champ.",
   unknown_field: "Cet objet n'a pas ce champ. Il a peut-être été supprimé.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"

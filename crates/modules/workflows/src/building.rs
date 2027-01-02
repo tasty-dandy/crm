@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::asking;
 use crate::building_words::*;
 use crate::composing::{self, ComposeInput, Why, Written};
 use crate::drafting::{self as lines, About, Draft, Given, lines_of, text};
@@ -229,6 +230,8 @@ pub struct Board {
     sent: Vec<ParameterChoice>,
     automations: Vec<ParameterChoice>,
     roles: Vec<ParameterChoice>,
+    /// The fields that a button can ask for.
+    asked: Vec<Asked>,
     /// What a text can read, before the list of it.
     holes: Names,
 }
@@ -323,6 +326,10 @@ impl Board {
         let automations = automations.collect();
         let roles = auth::role_names(tx).await?.into_iter();
         let roles = roles.map(|one| ParameterChoice::new(one.id.to_string(), one.labels()));
+        let asked = match catalogue.record(object).ok().cloned() {
+            Some(record) => asking::offered(tx, &record).await?,
+            None => Vec::new(),
+        };
         Ok(Self {
             object: object.to_owned(),
             languages: culture::languages(tx).await?,
@@ -333,6 +340,7 @@ impl Board {
             sent,
             automations,
             roles: roles.collect(),
+            asked,
             holes,
             catalogue,
         })
@@ -484,6 +492,11 @@ impl Board {
 
     /// What the cases of something share.
     fn happening(&self) -> Vec<Parameter> {
+        let fields = |key: &str, names: Names| {
+            let choices = self.asked.iter();
+            let choices = choices.map(|one| ParameterChoice::new(&one.key, one.labels.clone()));
+            asked(key, names, ParameterKind::Choices).choices(choices.collect())
+        };
         let mut all = vec![self.event_choice()];
         all.extend(self.texts("labels", BUTTON_TEXT));
         all.extend([
@@ -492,6 +505,9 @@ impl Board {
             asked("roles", ROLES, ParameterKind::Choices)
                 .choices(self.roles.clone())
                 .help(ROLES_HELP),
+            fields("asks", ASKS).help(ASKS_HELP),
+            fields("asks_required", ASKS_REQUIRED),
+            fields("asks_filled", ASKS_FILLED),
             asked("follows", FOLLOWS, ParameterKind::Text).help(FOLLOWS_HELP),
             asked("match_field", MATCH_FIELD, ParameterKind::Text).help(MATCH_HELP),
             asked("match_to", MATCH_TO, ParameterKind::Text),

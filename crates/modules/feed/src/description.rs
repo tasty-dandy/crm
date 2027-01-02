@@ -103,9 +103,14 @@ pub fn metadata(tables: &[Table], language: Language) -> String {
                     way.name
                 );
             } else {
+                // A part of the key always has a value, so what it leads to is always there.
+                let needed = match table.key().iter().any(|key| key.name == way.here.name) {
+                    true => " Nullable=\"false\"",
+                    false => "",
+                };
                 let _ = write!(
                     types,
-                    "<NavigationProperty Name=\"{}\" Type=\"{NAMESPACE}.{to}\"{partner}>\
+                    "<NavigationProperty Name=\"{}\" Type=\"{NAMESPACE}.{to}\"{needed}{partner}>\
                      <ReferentialConstraint Property=\"{}\" ReferencedProperty=\"{}\"/>\
                      </NavigationProperty>",
                     way.name, way.here.name, way.there.name

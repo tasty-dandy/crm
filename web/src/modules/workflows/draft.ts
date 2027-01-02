@@ -4,6 +4,7 @@ import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { TextPart } from "../../api/types/TextPart.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowAction } from "../../api/types/WorkflowAction.ts";
+import type { WorkflowAsked } from "../../api/types/WorkflowAsked.ts";
 import type { WorkflowMatch } from "../../api/types/WorkflowMatch.ts";
 import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
@@ -70,6 +71,8 @@ export interface DraftEvent {
   question: TextPart[];
   /** Their ids. Without any, those who can change the record. */
   roles: string[];
+  /** The fields that a button has people fill in first. */
+  asks: WorkflowAsked[];
   event: string;
   /** By type of the record that it comes from: where the one that advances is. */
   follows: Record<string, string>;
@@ -200,6 +203,7 @@ export const newEvent = (events: DraftEvent[], more: Partial<DraftEvent> = {}): 
   confirm: false,
   question: [],
   roles: [],
+  asks: [],
   event: "",
   follows: {},
   matches: null,
@@ -304,6 +308,7 @@ function eventsOf(
         confirm: button?.confirm ?? false,
         question: button?.question ?? [],
         roles: button?.roles ?? [],
+        asks: button?.asks ?? [],
         event: event ?? "",
         follows: follows ?? {},
         matches: matches ?? null,
@@ -400,12 +405,13 @@ export function savedDraft({ steps: sent }: WorkflowDraft, workflow: Parameters<
 }
 
 /** What the server knows. It tells what is missing. */
-const buttonOf = ({ button, confirm, question, roles }: DraftEvent, key: string) => ({
+const buttonOf = ({ button, confirm, question, roles, asks }: DraftEvent, key: string) => ({
   ...(key && { key }),
   labels: button,
   confirm,
   ...(confirm && question.length > 0 && { question }),
   ...(roles.length > 0 && { roles }),
+  ...(asks.length > 0 && { asks }),
 });
 
 function expirationOf({ expiration }: DraftStep, steps: DraftStep[]): WorkflowExpiration {
@@ -653,7 +659,7 @@ export function linked(
   if (cause.by === "expiration") {
     return {
       draft: changedStep(draft, step.id, { expiration: { ...cause.after, to } }),
-      subject: { type: "step", step: step.id },
+      subject: { type: "expiration", step: step.id },
     };
   }
   const subjectAt = (event: number): Subject => ({ type: "event", step: step.id, event });
@@ -672,13 +678,31 @@ export function linked(
   };
 }
 
+/** One way out of a step: a case of something that happens there, or its expiration. */
+export type Exit = { event: number; case: number } | "expiration";
+
+/** Without an arrow. What happens goes with the last of its own. */
+export function withoutExit(draft: WorkflowDraft, id: number, exit: Exit): WorkflowDraft {
+  const step = draft.steps.find((one) => one.id === id);
+  if (!step) return draft;
+  if (exit === "expiration") return changedStep(draft, id, { expiration: NEVER });
+  return changedStep(draft, id, {
+    events: step.events.flatMap((event) => {
+      if (event.id !== exit.event) return [event];
+      const cases = event.cases.filter((one) => one.id !== exit.case);
+      return cases.length > 0 ? [{ ...event, cases }] : [];
+    }),
+  });
+}
+
 /** What is on the right. */
 export type Subject =
   | { type: "workflow" }
   | { type: "step"; step: number }
   | { type: "event"; step: number; event: number }
-  /** `to`: where it will lead, when an arrow was drawn there. */
-  | { type: "new event"; step: number; to?: number }
+  /** Set with the rest of the step. */
+  | { type: "expiration"; step: number }
+  | { type: "new event"; step: number }
   | { type: "action"; step: number; moment: WorkflowMoment; action: number }
   | { type: "new action"; step: number; moment: WorkflowMoment }
   | { type: "new step" };

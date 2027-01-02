@@ -11,13 +11,18 @@ import { happensText, type Known } from "./words.ts";
 
 const UNITS = ["minute", "hour", "day"] as const satisfies WorkflowDelayUnit[];
 
+/** In the place of an event. No event has this name. */
+const CREATE = "+";
+
 export function LinkDialog({
   from,
   to,
   known,
   nameOf,
   onLink,
+  others,
   onOther,
+  onCreate,
   onClose,
 }: {
   from: DraftStep;
@@ -26,8 +31,11 @@ export function LinkDialog({
   known: Known;
   nameOf: (step: number | null) => string;
   onLink: (cause: Cause) => void;
-  /** Something else that is still to be chosen, among all that can happen. */
-  onOther: () => void;
+  /** All that can happen and is not at the step yet. */
+  others: { key: string; label: string; group: string }[];
+  onOther: (key: string) => void;
+  /** Leaves to make an event of the company. */
+  onCreate: () => void;
   onClose: () => void;
 }) {
   const texts = t.workflows.schema;
@@ -35,6 +43,7 @@ export function LinkDialog({
   const [language] = languagesOf(tenant);
   const { events, expires } = causesOf(from, to);
   const [by, setBy] = useState<string>(events[0] ? String(events[0].id) : "button");
+  const [other, setOther] = useState("");
   const [text, setText] = useState("");
   const [amount, setAmount] = useState("1");
   const [unit, setUnit] = useState<WorkflowDelayUnit>("day");
@@ -44,7 +53,11 @@ export function LinkDialog({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setAsked(true);
-    if (by === "other") return onOther();
+    if (by === "other") {
+      if (other === CREATE) onCreate();
+      else if (other) onOther(other);
+      return;
+    }
     if (by === "button") {
       const button: Labels = { [language]: text.trim() };
       if (text.trim()) onLink({ by, button });
@@ -73,6 +86,19 @@ export function LinkDialog({
             ...(expires ? [{ value: "expiration", label: t.workflows.expiration.line }] : []),
           ]}
         />
+        {by === "other" && (
+          <Select
+            label={texts.choose}
+            value={other}
+            onChange={setOther}
+            options={[
+              { value: "", label: t.objects.choose },
+              ...others.map(({ key, label, group }) => ({ value: key, label, group })),
+              { value: CREATE, label: `+ ${texts.create}`, group: t.workflows.ofCompany },
+            ]}
+            error={asked && !other ? t.reasons.required : null}
+          />
+        )}
         {by === "button" && (
           <TextInput
             label={t.workflows.buttonName}
@@ -100,7 +126,7 @@ export function LinkDialog({
         )}
         <div className="row">
           <Button type="submit" primary>
-            {by === "other" ? texts.choose : texts.submit}
+            {by === "other" && other === CREATE ? texts.create : texts.submit}
           </Button>
           <Button onClick={onClose}>{t.common.cancel}</Button>
         </div>

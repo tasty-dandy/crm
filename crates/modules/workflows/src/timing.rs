@@ -212,6 +212,7 @@ fn itself(by: By, at: DateTime<Utc>) -> Cause {
         sent: None,
         event: None,
         person: None,
+        answers: None,
     }
 }
 

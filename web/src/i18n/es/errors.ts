@@ -773,6 +773,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Solo una modificación de la propia ficha puede precisar un campo.",
   same_value: "Elija otro valor: no cambiaría nada.",
   unknown_event: "Este evento no existe para este objeto. Elija otro.",
+  asked_twice: "El botón ya pide este campo.",
   unknown_field: "Este objeto no tiene este campo. Quizá se haya eliminado.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"

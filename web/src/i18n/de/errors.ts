@@ -776,6 +776,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Nur eine Änderung des Datensatzes selbst kann ein Feld angeben.",
   same_value: "Wählen Sie einen anderen Wert: Es würde sich nichts ändern.",
   unknown_event: "Dieses Ereignis gibt es für dieses Objekt nicht. Wählen Sie ein anderes.",
+  asked_twice: "Die Schaltfläche fragt dieses Feld bereits ab.",
   unknown_field: "Dieses Objekt hat dieses Feld nicht. Vielleicht wurde es gelöscht.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"

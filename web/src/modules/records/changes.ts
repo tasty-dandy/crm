@@ -329,8 +329,8 @@ export function addedChanges(
   return [...own.map(({ label, text }) => `${label}${t.common.colon}${text}`), ...theirs];
 }
 
-/** The values of the record that changed, one line each. */
-function valuesChanged<Key extends string>(
+/** What changed in a record and in what only some have, one line each. */
+function changeTexts<Key extends string>(
   kind: RecordKind<Key>,
   event: Event,
   words: Words<Key>,
@@ -366,7 +366,7 @@ export function describeCommon<Key extends string>(
     case `${kind.one}.restored`:
       return { icon: "undo", color: "green", verb: t.records.restored, details: [] };
     case `${kind.one}.updated`: {
-      const details = valuesChanged(kind, event, words);
+      const details = changeTexts(kind, event, words);
       const rows = linkedChanges(event, words as unknown as Words<never>);
       const [only] = rows;
       if (only && rows.length === 1 && details.length === 0) {
@@ -387,11 +387,17 @@ export function describeCommon<Key extends string>(
         icon: "box",
         color: "purple",
         verb: t.merging.told,
-        details: valuesChanged(kind, event, words),
+        details: changeTexts(kind, event, words),
         ...(event.merged_with && {
           records: [{ target: targetOf(kind), id: event.merged_with, object: t.merging.other }],
         }),
       };
+    case "workflow_instance.advanced": {
+      const line = passageLine(event);
+      // The button asked for them: this is a single thing for whoever pressed it.
+      if (line) return { ...line, details: [...changeTexts(kind, event, words), ...line.details] };
+      return { icon: "pen", color: "purple", verb: t.records.otherChange, details: [] };
+    }
     default:
       // The company made it, and it was sent from this record.
       if (event.labels) {

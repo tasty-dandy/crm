@@ -20,7 +20,7 @@ use crm_kernel::merging::{self, Merge, Moved, Question, Side};
 use crm_kernel::records::{self, EXTENDED, SPECIALIZATIONS};
 use crm_kernel::views::{self, Column, Kind, Sheet};
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, actor_name};
-use crm_schemas::{Table, property_key, record_fields, record_values, specialization_key};
+use crm_schemas::{Table, current, property_key, record_fields, record_values, specialization_key};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use ts_rs::TS;
@@ -248,7 +248,7 @@ async fn whole(
     id: Uuid,
 ) -> Result<(Given, Vec<crm_schemas::WholeSpecialization>)> {
     let record = &place.record;
-    let mut all = deeds::current(tx, record, id).await?;
+    let mut all = current(tx, record, id).await?;
     let (_, masked) = crm_schemas::values_with_masked(tx, record, id).await?;
     let masked = masked.into_iter();
     all.extend(masked.map(|(key, (_, value))| (format!("{EXTENDED}.{key}"), value)));

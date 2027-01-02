@@ -323,3 +323,20 @@ test("what changes in the specialization of a row is told with this row", () => 
   // Nothing else changed in the row.
   expect(told(site)).toEqual(["Chantier, Numéro : S-1 → S-2"]);
 });
+
+test("what a button asked for is told with the passage", () => {
+  const last = { workflow: { fr: "Vente" }, from: { fr: "Ouvert" }, to: { fr: "Perdu" },
+    by: { kind: "button", labels: { fr: "Perdre" } } };
+  const changes = [
+    change("1", { name: "ACME" }, { name: "ACME 2" }, "accounts.accounts"),
+    change("2", null, { last }, "workflows.instances"),
+  ];
+  const event = { kind: "workflow_instance.advanced", changes } as unknown as Event;
+  const named = { name: "accounts", one: "account", fields: ["name"], labels: { name: "Nom" } };
+  const line = describeCommon(named as unknown as RecordKind<string>, event, {
+    ...words,
+    own: undefined,
+  } as never);
+  expect(line.verb).toContain("Perdu");
+  expect(line.details.some((one) => one.includes("Nom") && one.includes("ACME 2"))).toBe(true);
+});

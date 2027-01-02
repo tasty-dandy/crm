@@ -11,8 +11,9 @@ use chrono::{DateTime, Utc};
 use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{self, Deed, ScreenAction};
-use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, Sent, SentEvent};
-use crm_kernel::records::RecordType;
+use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, Sent, SentEvent, Together};
+use crm_kernel::fields::Field;
+use crm_kernel::records::{RecordType, Values};
 use crm_kernel::{
     Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx, auth, uses,
 };
@@ -38,7 +39,7 @@ use crate::person;
 use crate::sending::{self, EventSent, Sender};
 use crate::store::{self, Held, Workflow, objects};
 use crate::timing::{self, Expires, Planned};
-use crate::{AUTOMATIONS, Reason, WORKFLOW, automations, does, sources};
+use crate::{AUTOMATIONS, Reason, WORKFLOW, asking, automations, does, sources};
 
 /// Times that a workflow can go to the same step in a chain of events that lead one to
 /// another. Beyond, it answers itself without end.
@@ -91,6 +92,9 @@ pub struct Passed {
     /// The version that it followed then, if it follows another one since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<Uuid>,
+    /// The event of the record that tells what the button which led out of it asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Uuid>,
 }
 
 /// What happened last to a record in a workflow, in the words of that day: its history
@@ -147,6 +151,8 @@ pub struct Cause {
     pub event: Option<Uuid>,
     /// Who did it: see [`person`].
     pub person: Option<Uuid>,
+    /// The event of the record that tells their answers to the button: see [`asking`].
+    pub answers: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -472,6 +478,7 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
         sent: origin::told(event),
         event: Some(event.id),
         person,
+        answers: None,
     });
     let sent = cause.as_ref().and_then(|cause| cause.sent.as_ref());
     let aimed = match sent {
@@ -737,6 +744,7 @@ async fn settled(
             sent: None,
             event: None,
             person,
+            answers: None,
         };
         let refused = Failure::of(&instance);
         point(tx, "SAVEPOINT advancing").await?;
@@ -761,6 +769,11 @@ async fn answered(
     for instance in open(tx, object, id).await? {
         // Someone pressed a button since: this step had not begun yet.
         if cause.at < instance.entered_at {
+            continue;
+        }
+        // What people answered to a button led here: this is not one more thing.
+        let answered = instance.passed.iter().filter_map(|one| one.answers);
+        if answered.into_iter().any(|one| Some(one) == cause.event) {
             continue;
         }
         let has = Has::Happened(news);
@@ -1475,6 +1488,7 @@ pub async fn advance(
         entered_at: instance.entered_at,
         left_at: at,
         version: None,
+        answers: cause.answers,
     });
     let passage = Passage {
         workflow: instance.labels.clone(),
@@ -1643,8 +1657,12 @@ pub struct ButtonView {
     pub confirm: bool,
     /// What it asks then, about this record.
     pub question: Option<String>,
-    /// Whether it does something now. It is looked at again when it is pressed: the record
-    /// may change until then.
+    /// The fields that it has the person fill in first, and what they have then.
+    #[ts(as = "Vec<Field>")]
+    pub asks: Vec<Field>,
+    pub start: Values,
+    /// Whether it does something now, or may once it is given what it asks for. It is looked
+    /// at again when it is pressed: the record may change until then.
     pub met: bool,
     pub otherwise: Option<Labels>,
 }
@@ -1755,7 +1773,7 @@ async fn view(
             Some(button) => crm_filling::may_press(ctx, kind, &button.roles),
             None => changes,
         });
-        if let Some((catalogue, _)) = shown {
+        if let Some((catalogue, kind)) = shown {
             let guard = by.guard.as_deref();
             let to_come = origin::is_to_come(tx, catalogue, &one.object, by).await?;
             let met = ready && (to_come || known.meets(tx, ctx, catalogue, guard).await?);
@@ -1771,6 +1789,10 @@ async fn view(
                     }
                 }
                 Some(button) => {
+                    let asking::Asks { fields, start } =
+                        asking::asks(tx, kind, one.record_id, button).await?;
+                    // The answers may change what its guards say.
+                    let met = met || !fields.is_empty();
                     let (object, id) = (one.object.as_str(), one.record_id);
                     let question = &button.question;
                     let about = (one.id, one.step.as_str(), transition);
@@ -1780,8 +1802,10 @@ async fn view(
                         labels: button.labels.clone(),
                         confirm: button.confirm,
                         question: crm_filling::written(tx, catalogue, object, id, question).await?,
+                        asks: fields,
+                        start,
                         met,
-                        otherwise,
+                        otherwise: otherwise.filter(|_| !met),
                     });
                 }
                 None => {
@@ -1848,6 +1872,10 @@ pub struct Press {
     pub entered_at: DateTime<Utc>,
     #[ts(type = "number")]
     pub transition: usize,
+    /// What it asks for, by key of field. What is not given stays as it opened.
+    #[serde(default)]
+    #[ts(as = "Option<Values>", optional)]
+    pub values: Values,
 }
 
 /// Refuses whoever cannot change a record, and one that is archived.
@@ -1916,6 +1944,9 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
     crm_filling::check_press(&ctx, &kind, &button.roles)?;
     let labels = button.labels.clone();
     let otherwise = pressed.otherwise.clone();
+    let asks = asking::asks(tx, &kind, one.record_id, button).await?;
+    // Before the guards look at the record. All of it is undone if they refuse.
+    let answers = asking::answer(tx, &kind, one.record_id, &asks, &press.values).await?;
     let has = Has::Pressed(press.transition);
     let cause = Cause {
         by: By::Button { labels },
@@ -1925,6 +1956,7 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
         sent: None,
         event: None,
         person: auth::someone(tx).await?,
+        answers,
     };
     match advance(tx, &ctx, &catalogue, one, has, &cause).await? {
         true => Ok(()),
@@ -2049,6 +2081,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
                 sent: None,
                 event: None,
                 person,
+                answers: None,
             };
             advance(tx, &ctx, &catalogue, one, Has::Expired, &cause).await?;
             return Ok(());
@@ -2068,6 +2101,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
                 sent: None,
                 event: None,
                 person,
+                answers: None,
             };
             advance(tx, &ctx, &catalogue, one, Has::Settled(rank), &cause).await?;
             return Ok(());
@@ -2106,6 +2140,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         sent: sent.clone(),
         event: None,
         person,
+        answers: None,
     };
     if instance.is_some() {
         let open = open(tx, &object, record).await?.into_iter();
@@ -2271,6 +2306,19 @@ pub fn restructure(before: &SettingsState, after: &SettingsState) -> Vec<String>
         )
     })
     .collect()
+}
+
+/// The changes of a record that the passage of a button tells: see [`asking`].
+pub async fn told_together(tx: &mut TenantTx, record: Uuid) -> Result<Vec<Together>> {
+    let told = sqlx::query_as(
+        "SELECT e.id AS event, e.operation_id, i.id AS teller
+         FROM workflows.instances i, jsonb_array_elements(i.passed) AS left_step
+             JOIN kernel.events a ON a.uid = (left_step ->> 'answers')::uuid
+             JOIN kernel.events e ON e.operation_id = a.operation_id
+                 AND e.entity_id = a.entity_id AND e.kind = a.kind
+         WHERE i.record_id = $1",
+    );
+    Ok(told.bind(record).fetch_all(tx.conn()).await?)
 }
 
 pub fn listeners() -> Vec<Arc<dyn Listener>> {
