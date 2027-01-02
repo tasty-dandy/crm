@@ -319,6 +319,10 @@ pub enum Reason {
         module: Labels,
         archived: bool,
     },
+    /// The module of an event has no such workflow.
+    UnknownWorkflow {
+        key: String,
+    },
     /// No event has this key.
     UnknownBusinessEvent,
     /// What sends an event is in a module that does not need the one that brings it.

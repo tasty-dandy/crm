@@ -3,6 +3,11 @@ import type { Labels } from "./Labels";
 
 export type BusinessEventInput = { module: string, 
 /**
- * Made from its name in English. Neither ever changes.
+ * Key of the workflow of this module that it is made for, if it is for one.
+ */
+workflow?: string, 
+/**
+ * Its own part of the key, made from its name in English: what comes before is added to
+ * it. None of this ever changes.
  */
 key: string, labels: Labels, roles?: Array<string>, };

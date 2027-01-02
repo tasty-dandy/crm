@@ -358,6 +358,10 @@ pub enum Reason {
     OnlyPeople,
     /// A version of the settings is being applied: the records wait a moment.
     RecordsPaused,
+    /// What people make reports with does not answer.
+    ReportToolStopped,
+    /// The server of this database does not let the CRM make accounts for those who read.
+    NoReportReaders,
     /// This person was anonymised: nothing of their record changes any more.
     Anonymised,
     /// The settings are not being changed in this copy.

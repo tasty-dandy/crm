@@ -107,7 +107,7 @@ async fn names(program: &Client, path: &str) -> Vec<String> {
 }
 
 /// The names of the tables that it reads.
-async fn tables(program: &Client) -> Vec<String> {
+pub async fn tables(program: &Client) -> Vec<String> {
     let (status, all) = program.get(DATA).await;
     assert_eq!(status, 200, "{all}");
     let all = all["value"].as_array().unwrap().iter();

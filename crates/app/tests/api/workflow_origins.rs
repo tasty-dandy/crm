@@ -18,9 +18,9 @@ use crate::workflow_actions::{
 };
 use crate::workflow_services::{SMS, bodies, settle as call_services};
 
-pub const EVENT: &str = "event.installation_requested";
-pub const ON_EVENT: &str = "m_installation.event:installation_requested";
-const DAY: &str = "started.installation_requested.extended.wished_date";
+pub const EVENT: &str = "event.installation.installation_requested";
+pub const ON_EVENT: &str = "m_installation.event:installation.installation_requested";
+const DAY: &str = "started.installation.installation_requested.extended.wished_date";
 pub const MAIN: &str = "record.extended.main_account";
 
 /// « Support » has tickets, and a contact has a main account. The event has a date.
@@ -103,7 +103,7 @@ pub async fn contact(client: &Client, first: &str, last: &str, account: Option<&
 }
 
 pub async fn send(client: &Client, from: Option<(&str, &str)>) {
-    let mut input = json!({ "event": "installation_requested",
+    let mut input = json!({ "event": "installation.installation_requested",
                             "values": { "wished_date": "2027-03-01" } });
     if let Some((object, record)) = from {
         input["object"] = json!(object);
@@ -224,7 +224,7 @@ async fn a_linked_record_is_followed_and_the_click_stays_known(pool: PgPool) {
         assert_eq!(why(&answer).2, "setting_used", "{key}: {}", answer.1);
     }
     close(recette).await;
-    let input = json!({ "event": "installation_requested", "object": "account", "record": acme,
+    let input = json!({ "event": "installation.installation_requested", "object": "account", "record": acme,
                         "values": { "wished_date": "2030-01-01" } });
     recette.ok("POST", SEND, input).await;
     place.settle().await;
@@ -720,7 +720,7 @@ fn sends(object: &str, event: &str, others: Value) -> Value {
     let mut values = others;
     values["record"] = link("record");
     json!({ "key": "send", "service": "crm:send_event", "values": values,
-            "context": { "object": object, "event": format!("m_installation.event:{event}") } })
+            "context": { "object": object, "event": format!("m_installation.event:installation.{event}") } })
 }
 
 /// A workflow with a single step, that this has start.
@@ -777,7 +777,7 @@ async fn what_a_workflow_sends_is_followed_from_record_to_record(pool: PgPool) {
         "customer",
         "Suivi client",
         "account",
-        json!([{ "event": "event.installed" }]),
+        json!([{ "event": "event.installation.installed" }]),
         json!([]),
     );
     recette.ok("POST", SUPPORT, third).await;
@@ -819,6 +819,67 @@ async fn what_a_workflow_sends_is_followed_from_record_to_record(pool: PgPool) {
     }
 }
 
+/// The key of an event that is made for a workflow has three parts. All that names it follows.
+#[sqlx::test(migrations = false)]
+async fn an_event_made_for_a_workflow_says_so_everywhere(pool: PgPool) {
+    let (place, _) = support(&pool).await;
+    let recette = &place.recette;
+    let made_for = |workflow: &str| {
+        json!({ "module": "support", "workflow": workflow, "key": "ready",
+                "labels": labels("Chantier prêt") })
+    };
+    let first = installation(json!({ "event": "account.created" }));
+    recette.ok("POST", SUPPORT, first).await;
+    for (input, field) in [
+        (made_for("nothing"), "workflow"),
+        // It is in another module.
+        (
+            json!({ "module": "installation", "workflow": "installation", "key": "ready",
+                    "labels": labels("Chantier prêt") }),
+            "workflow",
+        ),
+    ] {
+        let answer = recette.send("POST", "/schemas/events", input).await;
+        assert_eq!(why(&answer), refusal(422, field, "unknown_workflow"));
+    }
+    let event = made_for("installation");
+    let event = recette.ok("POST", "/schemas/events", event).await;
+    assert_eq!(event["key"], "support.installation.ready");
+    let day = field("wished_date", "Date souhaitée", "date");
+    recette.ok("POST", &fields(&event), day).await;
+
+    let source = "started.support.installation.ready.extended.wished_date";
+    let guard = json!({ "key": "dated", "labels": labels("Date connue"),
+        "object": "m_support.event:support.installation.ready",
+        "definition": { "matching": "all", "conditions": [
+            { "type": "field", "field": "extended.wished_date", "is": "filled" }] } });
+    recette.ok("POST", "/guards", guard).await;
+    let start = json!({ "event": "event.support.installation.ready", "guard": "dated",
+                        "follows": { "contact": MAIN } });
+    let mut second = installation(start);
+    second["key"] = json!("visit");
+    second["labels"] = labels("Visite");
+    let ticket = json!({ "extended.day": copy(source), "extended.account": link("record") });
+    second["definition"]["steps"][0]["actions"] = json!([create("call", TICKET, "-", ticket)]);
+    let name = json!({ "mode": "text", "text": [{ "text": "Le " }, hole(source)] });
+    second["definition"]["steps"][0]["actions"][0]["values"]["name"] = name;
+    recette.ok("POST", SUPPORT, second).await;
+    close(recette).await;
+
+    let acme = recette.create("ACME", None).await;
+    let claire = contact(recette, "Claire", "Morvan", Some(&acme)).await;
+    let input = json!({ "event": "support.installation.ready", "by": "support",
+        "values": { "wished_date": "2027-03-01" }, "object": "contact", "record": claire });
+    recette.ok("POST", SEND, input).await;
+    place.settle().await;
+    let tickets = made(recette, TICKETS).await;
+    assert_eq!(names(&tickets), ["Le 01/03/2027"]);
+    let own = recette.ok("GET", "/schemas/events", Value::Null).await["own"].clone();
+    let own = own.as_array().unwrap().iter();
+    let own = own.clone().find(|one| one["key"] == event["key"]).unwrap();
+    assert_eq!(own["heard_by"][0]["labels"]["fr"], "Visite");
+}
+
 /// From a contact to its account, and back.
 #[sqlx::test(migrations = false)]
 async fn a_loop_through_a_linked_record_stops(pool: PgPool) {
@@ -830,7 +891,7 @@ async fn a_loop_through_a_linked_record_stops(pool: PgPool) {
     main["target"] = json!("contacts");
     let accounts = schema_of(recette, "accounts").await;
     recette.ok("POST", &accounts, main).await;
-    let back = json!({ "event": "event.back",
+    let back = json!({ "event": "event.installation.back",
                        "follows": { "account": "record.extended.main_contact" } });
     let first = single(
         "people",
@@ -844,7 +905,7 @@ async fn a_loop_through_a_linked_record_stops(pool: PgPool) {
         "companies",
         "Sociétés",
         "account",
-        json!([{ "event": "event.there", "follows": { "contact": MAIN } }]),
+        json!([{ "event": "event.installation.there", "follows": { "contact": MAIN } }]),
         json!([sends("account", "back", json!({}))]),
     );
     recette.ok("POST", SUPPORT, second).await;

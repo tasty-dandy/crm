@@ -139,6 +139,8 @@ async fn save_system(db: &Db) -> Result<()> {
         bytes: tools::size_of(&place),
     };
     super::record(&mut *db.system().acquire().await?, &made).await?;
+    // Told like any failure, but the rest is saved.
+    super::report_tool::save(db, &place).await?;
     files::save_new(db, None).await
 }
 

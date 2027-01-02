@@ -19,6 +19,7 @@ jobs:
       packages: write
     env:
       IMAGE: ghcr.io/tasty-dandy/app-crm
+      SUPERSET: ghcr.io/tasty-dandy/crm-superset
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -42,9 +43,23 @@ jobs:
             ${{ env.IMAGE }}:${{ env.CHANNEL }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - uses: docker/build-push-action@v6
+        with:
+          context: superset
+          load: true
+          tags: |
+            ${{ env.SUPERSET }}:sha-${{ github.sha }}
+            ${{ env.SUPERSET }}:${{ env.CHANNEL }}
+          cache-from: type=gha,scope=superset
+          cache-to: type=gha,mode=max,scope=superset
       # Une image peut se construire et ne pas démarrer.
       - run: .github/scripts/try_image.sh "$CHANNEL"
-      - run: docker push "$IMAGE:sha-$GITHUB_SHA" && docker push "$IMAGE:$CHANNEL"
+      # Superset d'abord : le CRM peut l'attendre, pas l'inverse.
+      - run: |
+          for image in "$SUPERSET" "$IMAGE"; do
+            docker push "$image:sha-$GITHUB_SHA"
+            docker push "$image:$CHANNEL"
+          done
 
   # Après la publication de l'image : un webhook GitHub sur le push, comme pour
   # dev, partirait avant, et Komodo redéploierait l'image précédente.

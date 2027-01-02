@@ -201,12 +201,13 @@ fn through(link: &Column, to: &Table, column: &Column, catalogue: &Catalogue) ->
         let row = inner(to.record_row);
         catalogue.seen(record, &row)
     });
+    let conditions = catalogue.allowed(to.read).into_iter().chain(seen);
+    let conditions: String = conditions.map(|one| format!(" AND {one}")).collect();
     format!(
-        "(SELECT {} FROM {} WHERE {key} = {}{})",
+        "(SELECT {} FROM {} WHERE {key} = {}{conditions})",
         inner(&column.sql),
         inner(&to.from),
-        link.sql,
-        seen.map(|seen| format!(" AND {seen}")).unwrap_or_default()
+        link.sql
     )
 }
 

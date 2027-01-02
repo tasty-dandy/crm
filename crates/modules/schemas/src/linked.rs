@@ -458,8 +458,11 @@ pub fn followed(
     let gone = was.keys().filter(|name| !now.contains_key(*name));
     let new = now.iter().filter(|(name, _)| !was.contains_key(*name));
     let gone = gone.map(|name| auth::profiles_follow(name, None));
-    gone.chain(new.map(|(name, like)| auth::profiles_follow(name, Some(like))))
-        .collect()
+    let all = gone.chain(new.map(|(name, like)| auth::profiles_follow(name, Some(like))));
+    // The same settings always make the same file.
+    let mut all: Vec<_> = all.map(|one| format!("{one};")).collect();
+    all.sort();
+    all
 }
 
 /// The statements that make those that `before` does not have, once their

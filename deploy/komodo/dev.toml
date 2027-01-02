@@ -28,6 +28,12 @@ POSTGRES_PASSWORD = [[CRM_POSTGRES_PASSWORD:HEX-24]]
 CRM_DATABASE_PASSWORD = [[CRM_DATABASE_PASSWORD:HEX-24]]
 # Durable : elle chiffre les secrets des services de connexion. 32 octets exactement.
 SECRET_KEY = [[CRM_SECRET_KEY:HEX-32]]
+# Superset, où l'on crée des rapports. Il ne démarre que si le profil est là.
+COMPOSE_PROFILES = reports
+REPORTS_PORT = 8531
+REPORTS_URL = [[CRM_REPORTS_URL:INPUT]]
+# Durable : la base et les comptes des rapports sont créés avec.
+REPORTS_SECRET = [[CRM_REPORTS_SECRET:HEX-32]]
 """
 
 # Adresse publique : deux NOMS de clés de `environment`, jamais des valeurs.
