@@ -6,7 +6,7 @@ import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { Structure } from "../../api/types/Structure.ts";
 import type { StructureTable } from "../../api/types/StructureTable.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
-import type { ObjectLook } from "../../core/module.ts";
+import type { ObjectLook, SettingPlace } from "../../core/module.ts";
 import { eventPath, EVENTS } from "../events/address.ts";
 import { ownObjectName } from "./keys.ts";
 import { objectsOf } from "./objects/model.ts";
@@ -86,6 +86,10 @@ export function settingAddresses({
     );
   }
 
+  /** A field of the CRM. */
+  const ofSupplied = ({ table_name, key }: SettingPlace) =>
+    ofTable(structure.tables.find((one) => one.key === table_name), key ?? undefined);
+
   return {
     // One of its properties, or all of them.
     schema: ({ id }, owner) => {
@@ -98,8 +102,8 @@ export function settingAddresses({
     module: ({ key }) =>
       key && modules.some((one) => one.key === key) ? pathToModule(key) : undefined,
     norm: ({ key }) => (key ? ofObject(first, { kind: "norm", norm: key }) : undefined),
-    personal_field: ({ table_name, key }) =>
-      ofTable(structure.tables.find((one) => one.key === table_name), key ?? undefined),
+    personal_field: ofSupplied,
+    searchable_field: ofSupplied,
     // That of an archived object leads nowhere.
     duplicate_rule: ({ target, id }) => {
       const table = structure.tables.find((one) => target && one.target === target);

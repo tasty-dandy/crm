@@ -18,6 +18,10 @@ format?: FieldFormat | null,
  */
 personal?: boolean | null, 
 /**
+ * The search of the whole CRM looks in its values.
+ */
+searchable?: boolean | null, 
+/**
  * See [`Field`].
  */
 masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<string> | null, needs_approval?: boolean | null, approvers?: Array<string> | null, 

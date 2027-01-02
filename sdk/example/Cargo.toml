@@ -1,0 +1,23 @@
+[package]
+name = "calculate-price"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+# cdylib : le fichier que lit le CRM. rlib : pour les tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+crm-service = { git = "https://github.com/tasty-dandy/crm" }
+
+# Un petit fichier : il se télécharge et démarre plus vite.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Ce dossier se copie ailleurs : il ne dépend d'aucun autre.
+[workspace]

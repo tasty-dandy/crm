@@ -12,6 +12,7 @@ import type { Labels } from "../../../api/types/Labels.ts";
 import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { NativeField } from "../../../api/types/NativeField.ts";
 import type { PersonalInput } from "../../../api/types/PersonalInput.ts";
+import type { SearchableInput } from "../../../api/types/SearchableInput.ts";
 import type { Schema } from "../../../api/types/Schema.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
@@ -83,7 +84,7 @@ import { changedFileRules, type FileRules, fileRulesFor, fileRulesOf, fileValues
 import { changedMask, type Mask, maskOf, maskValues, NO_MASK, sameMask } from "./mask.ts";
 import { pathTo, pathToModule, type Place } from "./place.ts";
 import { useTableLock } from "./TableGrid.tsx";
-import { useFieldCounts, usePersonalFields } from "./queries.ts";
+import { useFieldCounts, usePersonalFields, useSearchableFields } from "./queries.ts";
 import { useOffRules } from "./offRules.tsx";
 import {
   changedRules,
@@ -98,7 +99,7 @@ import {
 import { type Arrival, useDeleting, useObject } from "./scope.ts";
 import { useTry } from "./useTry.ts";
 
-/** A field of the CRM: only whether it tells who someone is can be changed. */
+/** A field of the CRM: only what its company says of it can be changed. */
 export function NativeFieldGrid({
   table,
   field,
@@ -115,19 +116,30 @@ export function NativeFieldGrid({
   const { scope, open } = useObject();
   // The values of a list say nothing of anyone.
   const known = usePersonalFields().data?.supplied[home]?.[field.key];
+  // Nothing to type finds a yes or a no.
+  const sought = useSearchableFields().data?.supplied[home]?.[field.key];
   const off = known?.change.off as Reason | null | undefined;
   const byModule = off?.reason === "personal_by_module";
   const tableLock = useTableLock(table);
-  const lock = known && !byModule ? tableLock : undefined;
-  const locked = Boolean(off || lock);
-  const { typed, draft: personal, setTyped, sends, keeps } = useTyped(known?.personal ?? false);
+  const lock = (known && !byModule) || sought ? tableLock : undefined;
+  const locked = { personal: Boolean(off || lock), searchable: Boolean(sought?.change.off || lock) };
+  const canChange = (known && !locked.personal) || (sought && !locked.searchable);
+  const saved = { personal: known?.personal ?? false, searchable: sought?.searchable ?? false };
+  const { typed, draft, setTyped, sends, keeps } = useTyped(saved);
   const [done, setDone] = useState<string | null>(null);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const save = useSchemaChange(
-    (input: PersonalInput) => {
-      sends(input.personal);
-      return perform(known!.change, "PUT", `/schemas/personal/${home}/${field.key}`, input);
+    async ({ personal, searchable }: typeof saved) => {
+      sends({ personal, searchable });
+      if (known && personal !== saved.personal) {
+        const input: PersonalInput = { personal };
+        await perform(known.change, "PUT", `/schemas/personal/${home}/${field.key}`, input);
+      }
+      if (sought && searchable !== saved.searchable) {
+        const input: SearchableInput = { searchable };
+        await perform(sought.change, "PUT", `/schemas/searchable/${home}/${field.key}`, input);
+      }
     },
     () => {
       setDone(keeps() ? t.objects.saved : null);
@@ -154,8 +166,19 @@ export function NativeFieldGrid({
       group: "entry",
       type: "boolean",
       required: true,
-      readOnly: locked,
+      readOnly: locked.personal,
       ...(help && { help }),
+    });
+  }
+  if (sought) {
+    properties.push({
+      key: "searchable",
+      label: t.schemas.searchable,
+      group: "entry",
+      type: "boolean",
+      required: true,
+      readOnly: locked.searchable,
+      help: t.schemas.searchableHelp,
     });
   }
   if (link) {
@@ -187,16 +210,16 @@ export function NativeFieldGrid({
           table: ownName(table.names),
           link: link ? linkName(scope, link) : null,
           required: field.required,
-          personal,
+          ...draft,
         }}
         onChange={(key, value) => {
-          if (key !== "personal") return;
-          setTyped(value === true);
+          if (key !== "personal" && key !== "searchable") return;
+          setTyped((now) => ({ ...(now ?? saved), [key]: value === true }));
           setDone(null);
         }}
         errors={errorsOf(save.error, properties)}
-        {...(known && !locked && {
-          onSubmit: () => !save.isPending && save.mutate({ personal }),
+        {...(canChange && {
+          onSubmit: () => !save.isPending && save.mutate(draft),
           footer: (
             <>
               <OtherError error={save.error} properties={properties} />
@@ -240,6 +263,8 @@ interface Draft extends Rules, Mask, Approval, OneRow, FileRules, KindDraft, Fil
   required: boolean;
   /** It tells who someone is. */
   personal: boolean;
+  /** The search of the whole CRM looks in it. */
+  searchable: boolean;
   /** What does not fill it in is known: see `Unfilled`. */
   confirmed?: boolean;
   /** What comes before it. */
@@ -290,6 +315,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     labels: field.labels,
     required: field.required,
     personal: field.personal,
+    searchable: field.searchable,
     ...kindOf(field),
     after: placeAmong(byKey(siblings), field.key),
     ...rulesOf(field),
@@ -361,7 +387,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     async (entered: Draft) => {
       const { confirmed: _, ...sent } = entered;
       sends(sent);
-      const { labels, required, personal, multiple, after, ...rules } = entered;
+      const { labels, required, personal, searchable, multiple, after, ...rules } = entered;
       const turned =
         entered.type !== saved.type ||
         entered.list !== saved.list ||
@@ -371,6 +397,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         format: entered.format,
         required,
         personal,
+        searchable,
         confirmed: entered.confirmed ?? (entered.opens_known || entered.only_known || false),
         multiple,
         guard: entered.guard,
@@ -391,6 +418,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         labels !== saved.labels ||
         required !== saved.required ||
         personal !== saved.personal ||
+        searchable !== saved.searchable ||
         multiple !== saved.multiple ||
         entered.format !== saved.format ||
         rules.guard !== saved.guard ||
@@ -461,6 +489,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     after: draft.after,
     required: draft.required,
     personal: draft.personal || byGroup,
+    searchable: draft.searchable,
     ...ruleValues(draft),
     ...maskValues(draft),
     ...approvalValues(draft),
@@ -594,6 +623,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     else if (rules) change(rules);
     else if (key === "required") change({ required: value === true });
     else if (key === "personal") change({ personal: value === true });
+    else if (key === "searchable") change({ searchable: value === true });
     else if (key === "after") change({ after: String(value) });
     else if (key === "type") {
       // What is asked of a text means nothing for a date. Back to its own, it is as it was.

@@ -169,8 +169,8 @@ const workflows: Texts["workflows"] = {
 
   schema: {
     of: (name) => `Esquema del workflow «${name}»`,
-    help: "Intro para configurarla. Alt y las flechas para mover la casilla. Las flechas del esquema se añaden desde el panel de la etapa.",
-    drag: "Arrastre un punto del borde de una casilla hasta otra casilla para añadir una flecha. Para eliminar una, haga clic en su nombre y pulse Supr.",
+    help: "Intro para configurarla. Alt y las flechas para mover la casilla. Supr para eliminar la etapa. Las flechas del esquema se añaden desde el panel de la etapa.",
+    drag: "Arrastre un punto del borde de una casilla hasta otra casilla para añadir una flecha. Clic derecho en el fondo para añadir una etapa. Para eliminar una etapa o una flecha, haga clic en ella y pulse Supr.",
     tidy: "Ordenar las casillas",
     does: {
       enter: (count) => `${plural(count, "acción", "acciones")} al entrar`,

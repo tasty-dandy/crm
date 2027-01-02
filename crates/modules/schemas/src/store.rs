@@ -24,7 +24,7 @@ use crate::rules::{self, Budget, Norm, Rule, When};
 use crate::structure::{self, Place, Properties};
 use crate::{
     Definition, Reason, Table, approvals, business, calculated, duplicates, links, lists, modules,
-    named, norms, numbers, objects, reach, reference, sources,
+    named, norms, numbers, objects, reach, reference, searchable, sources,
 };
 
 /// The schema extending a type of record, if the tenant defined one.
@@ -336,6 +336,8 @@ pub async fn add_field(
         links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
     }
     norms::check(tx, input.norm.as_deref()).await?;
+    let searchable = input.searchable.unwrap_or_default();
+    searchable::check(searchable, input.field_type, own_target.as_deref())?;
     let mask = Mask {
         masked: input.masked.unwrap_or_default(),
         visible: input.visible_characters.unwrap_or(visible_characters()),
@@ -398,10 +400,10 @@ pub async fn add_field(
               column_name, norm, minimum, maximum, target, guard, search_guard,
               format, personal, masked, visible_characters, seen_by, needs_approval, approvers,
               among_team, opens_record, accepts, max_size, only_one, always_one, formula,
-              tells_history, numbering, position)
+              tells_history, searchable, numbering, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
              $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
-             $31, $32, $33,
+             $31, $32, $33, $34,
              COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
@@ -439,6 +441,7 @@ pub async fn add_field(
     .bind(one.always)
     .bind((!input.formula.is_empty()).then_some(Json(&input.formula)))
     .bind(tells_history)
+    .bind(searchable)
     .bind(numbering.as_ref().map(Json))
     .fetch_optional(tx.conn())
     .await?
@@ -1147,6 +1150,10 @@ pub async fn update_field(
     if mask.masked && !before.masked && reference::uses_of_field(tx, id).await?.any > 0 {
         return Err(Error::conflict(Reason::MaskedInReference).on("masked"));
     }
+    // Another type leaves it, unless it is asked for.
+    let searchable =
+        (input.searchable).unwrap_or(before.searchable && searchable::can_be(field_type));
+    searchable::check(searchable, field_type, target.as_deref())?;
     let approval = Approval {
         needed: input.needs_approval.unwrap_or(before.needs_approval),
         approvers: input.approvers.unwrap_or_else(|| before.approvers.clone()),
@@ -1267,8 +1274,8 @@ pub async fn update_field(
              masked = $17, visible_characters = $18, seen_by = $19,
              needs_approval = $20, approvers = $21, among_team = $22, opens_record = $23,
              accepts = $24, max_size = $25, only_one = $26, always_one = $27,
-             formula = $28, tells_history = $29,
-             numbering = $30
+             formula = $28, tells_history = $29, searchable = $30,
+             numbering = $31
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -1300,6 +1307,7 @@ pub async fn update_field(
     .bind(one.always)
     .bind(formula.as_ref().map(Json))
     .bind(tells_history)
+    .bind(searchable)
     .bind(numbering.as_ref().map(Json))
     .fetch_one(tx.conn())
     .await?;

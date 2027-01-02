@@ -1,0 +1,4 @@
+# rustup installe de lui-même ce qu'il faut pour construire le fichier.
+[toolchain]
+channel = "stable"
+targets = ["wasm32v1-none"]

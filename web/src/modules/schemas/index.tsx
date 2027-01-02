@@ -51,6 +51,7 @@ const looks: Record<string, ObjectLook> = {
   module: { icon: "box", color: "orange", path: () => "objets" },
   norm: { icon: "check", color: "orange", path: () => "objets" },
   personal_field: { icon: "sliders", color: "purple", path: () => "objets" },
+  searchable_field: { icon: "search", color: "purple", path: () => "objets" },
   duplicate_rule: { icon: "check", color: "orange", path: () => "objets" },
   list_value: { icon: "tree", color: "orange", path: () => "objets" },
   object: { icon: "box", color: "orange", path: () => "objets" },
@@ -161,17 +162,18 @@ export const schemas: ScreenModule = {
       // Two tables can have different ones with the same key.
       return names.size === 1 ? [...names][0] : undefined;
     };
+    const ofField: Partial<ObjectLook> = {
+      title: fieldName,
+      value: (field, value) => {
+        if (field === "key") return fieldName(String(value));
+        const table = supplied.find(({ key }) => key === value);
+        return table && ownName(table.names);
+      },
+    };
     return {
       ...looks,
-      personal_field: {
-        ...looks.personal_field!,
-        title: fieldName,
-        value: (field, value) => {
-          if (field === "key") return fieldName(String(value));
-          const table = supplied.find(({ key }) => key === value);
-          return table && ownName(table.names);
-        },
-      },
+      personal_field: { ...looks.personal_field!, ...ofField },
+      searchable_field: { ...looks.searchable_field!, ...ofField },
       reference_record: {
         ...looks.reference_record!,
         value: (field, value) => {

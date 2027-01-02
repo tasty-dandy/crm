@@ -86,7 +86,9 @@ async fn columns(
         .into_iter()
         .filter(|one| one.key != KEY && one.key != AFTER);
     let personal = Parameter::new(PERSONAL, personal::NAMES, GENERAL, ParameterKind::YesNo);
-    let all = [key].into_iter().chain(rest).chain([personal]);
+    let searchable = field_building::searchable();
+    let marks = [personal, searchable];
+    let all = [key].into_iter().chain(rest).chain(marks);
     Ok(all
         .map(|one| Parameter {
             // None is required of a field that is known.

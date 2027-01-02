@@ -9,7 +9,9 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | Dossier | Rôle |
 |---|---|
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
+| `crates/sandbox` | L'exécution des services écrits en Rust (WebAssembly), dans une boîte fermée : ni réseau, ni fichiers, ni heure. Pas un module. Moteur : `wasmi` |
 | `crates/scripts` | L'exécution des scripts JSLT écrits par une entreprise, chacun dans un processus à part. Pas un module. Moteur : `urban-json` |
+| `sdk` | De quoi écrire un service en Rust : la bibliothèque, l'outil d'essai, un exemple à copier et [le guide](sdk/GUIDE.md). Compilé à part du CRM ; `sdk/test.sh` essaie le tout |
 | `crates/openapi` | La lecture des contrats OpenAPI : ce qu'un logiciel envoie, et ce qu'on peut lui demander. Pas un module |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
@@ -18,6 +20,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/filling` | Ce que les réglages ont en commun pour remplir et demander : copies d'une fiche, textes composés, boutons. Pas un module : il ne garde rien |
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
+| `crates/modules/search` | La recherche globale : retrouve les fiches par les champs que l'entreprise a choisis, leur aperçu, et les dernières que chacun a ouvertes |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise règle dans ses modules d'après un contrat OpenAPI, avec les tables qu'ils remplissent |
 | `crates/modules/webhooks` | Les services webhook : ce que d'autres logiciels envoient à l'entreprise, d'après leur contrat OpenAPI, et ce qui y est personnel |
@@ -634,6 +637,8 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `DELETE /api/schemas/norms/{norme}` | La supprimer. Refusé (`norm_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
 | `GET /api/schemas/personal` | Quels champs sont des données personnelles (RGPD) : ceux du CRM (`supplied`, par table puis par clé, chacun avec son action `change`), et les identifiants des champs ajoutés qui le sont, par eux-mêmes ou par leur groupe (`added`). Ouvert à chaque membre |
 | `PUT /api/schemas/personal/{table}/{champ}` | Marquer un champ du CRM, comme `accounts.accounts/industry`, ou retirer la marque : `{ "personal": true }`. Demande le droit sur les propriétés. Retirer une marque posée par le module est refusé (`personal_by_module`). Un champ ajouté se change avec le reste du champ (`personal`) |
+| `GET /api/schemas/searchable` | Quels champs se cherchent dans la recherche globale, dit de la même façon : `supplied` et `added`. Un champ du CRM qui n'y est pas ne peut pas l'être, comme un oui ou non |
+| `PUT /api/schemas/searchable/{table}/{champ}` | Rendre un champ du CRM trouvable, ou non : `{ "searchable": true }`. Demande le droit sur les propriétés. Un champ ajouté se change avec le reste du champ (`searchable`) |
 | `POST /api/schemas/norms/try` | Essayer une valeur : `{ "norm": "schemas.siret", "value": "…" }`, ou `pattern` au lieu de `norm`. Répond `{ "accepted": true }` |
 | `GET /api/schemas/tables/{table}/off_rule/{id}` | Combien de fiches non archivées ne respectent pas la norme ou les limites d'une propriété : `count`, et `partial` si le compte s'est arrêté avant la fin |
 | `GET /api/schemas/duplicate_rules` | Toutes les règles de dédoublonnage. Ouvert à chaque membre |
@@ -691,6 +696,7 @@ Un compte donne ses valeurs dans `extended` :
   - L'entreprise l'ajoute sur les autres, et peut la retirer. C'est un réglage : elle suit les versions et apparaît dans l'historique. Si le code marque plus tard le même champ, celle de l'entreprise reste derrière.
   - Un champ ajouté est à Non au départ, sauf sur un contact et dans un évènement, où il est à Oui. Un groupe marqué rend personnel tout ce qu'il contient.
   - Un module lit les marques avec `crm_schemas::Personal::read(tx)`, sans connaître les champs à l'avance.
+- **Trouvable dans la recherche globale** (`searchable.rs`) : se choisit champ par champ, sur tous les objets et leurs tables liées. Aucun ne l'est au départ. C'est un réglage, qui suit les versions. Voir « Recherche globale ».
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
 - Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne ou sa sous-table disparaît.
 - **Une valeur retirée d'une liste** (`archived_at`, `archived_by`) n'est jamais effacée, même inutilisée, et garde sa clé. Seule la suppression d'une liste entière emporte ses valeurs.
@@ -701,6 +707,27 @@ Un compte donne ses valeurs dans `extended` :
 - Le nom de la colonne ou de la sous-table vient de la clé et ne change jamais. Une nouvelle propriété qui reprend la clé d'une propriété supprimée a un autre nom, comme `x_effectif_2` : l'historique ne les confond pas.
 - Ajouter ou supprimer une propriété, ou changer « Plusieurs », demande un court instant sans autre travail sur la table. Si elle reste occupée 3 secondes, la demande est refusée (`table_busy`), sans rien changer.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
+
+### Recherche globale
+
+Ctrl+K ou Alt+K (⌘K sur Mac), ou « Rechercher » en haut du menu, ouvre la recherche depuis n'importe quel écran. Elle trouve les fiches (`crates/modules/search`) et les écrans (`web/src/core/search`).
+
+| Appel | Effet |
+|---|---|
+| `GET /api/search?text=morel` | Les fiches qui ont tous les mots, dix à la fois : `skip`, `take` (10 au plus), et `object` pour un seul type. `types` compte celles de chaque type, `spots` dit où chaque mot a été trouvé. `is_set` est faux si aucun champ n'est choisi, `complete` tant que des fiches se préparent encore |
+| `GET /api/search/preview/{objet}/{id}` | L'aperçu d'une fiche : son nom, ses premiers champs remplis, sa dernière modification |
+| `GET /api/search/opened` | Les dix dernières fiches ouvertes par la personne connectée. Personne d'autre ne les voit |
+| `POST /api/search/opened/{objet}/{id}` | Noter qu'on ouvre une fiche. Ce n'est ni une activité du contact, ni une ligne d'historique |
+
+- **Ce qui se trouve** : une partie de mot suffit, dans n'importe quel ordre, sans accents ni majuscules. Un téléphone ou un numéro d'entreprise se trouve avec ou sans espaces. Les fiches archivées ne sortent pas.
+- **Les droits** : chacun ne trouve et ne compte que les fiches et les champs qu'il voit. Une valeur masquée ne se trouve que tapée en entier, par qui peut la voir.
+- **Ce qui est préparé** : les noms et les valeurs cherchées sont rangés dans deux tables (`names`, `entries`), découpés en morceaux de deux et trois lettres, avec un index de PostgreSQL. Aucun autre moteur de recherche.
+  - Un changement y est dès qu'il est enregistré, dans la même transaction (`settle`). Une fiche anonymisée ou supprimée n'y laisse rien.
+  - Quand un réglage change, `work` reprend les fiches par paquets. La recherche marche pendant ce temps et dit que des résultats peuvent manquer.
+  - Ces tables se refont à partir des fiches : elles ne sont ni suivies, ni copiées.
+- **Vitesse** : sur 200 000 fiches, une page arrive en moins d'une demi-seconde, même pour un mot qu'elles ont toutes.
+- **Un nouveau module** n'a rien à écrire : ses champs viennent de `structure()`, ses fiches de `records()`, son aperçu de sa vue, et ses écrans de son menu.
+- **Les écrans** viennent du menu de la personne et des onglets de « Réglages » (`web/src/core/settingsTabs.ts`) : un écran qu'elle ne peut pas ouvrir n'y est jamais.
 
 ### Guards
 
@@ -1056,7 +1083,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 
 - **Sections** : quatre niveaux au plus, l'un dans l'autre. Une section range son contenu à gauche, en haut ou en onglets. Ce qui est caché ne laisse pas de trou, et une section dont tout est caché disparaît.
 - **Nom d'une section** : il se voit en titre au-dessus d'elle, dans la langue de chacun (`labels`, facultatif). Sans nom, rien ne se voit.
-- **Composer sur place** : dans l'éditeur, le nom d'une section se change d'un double-clic, sa largeur avec le crayon, et « + » propose d'y ajouter une section, un widget ou un lien. Chaque type de widget y a son icône (`web/src/modules/widgets/icons.ts`). Un composant ou une section se tire par toute sa surface, et se supprime d'un clic droit ; « ⋯ », en haut de sa grille, fait la même chose sans souris. Ctrl+Z annule et Ctrl+R rétablit, tant que rien n'est enregistré (`web/src/modules/widgets/arrange/history.ts`).
+- **Composer sur place** : dans l'éditeur, le nom d'une section se change d'un double-clic, sa largeur avec le crayon, et « + » propose d'y ajouter une section, un widget ou un lien. Chaque type de widget y a son icône (`web/src/modules/widgets/icons.ts`). Un composant ou une section se tire par toute sa surface, et se supprime d'un clic droit ; « ⋯ », en haut de sa grille, fait la même chose sans souris. Ctrl+Z annule et Ctrl+R rétablit (Cmd sur Mac), tant que rien n'est enregistré. Les workflows et les automatismes font pareil (`web/src/ui/useUndoing.ts`) ; l'écran appelle `remember()` avant chaque changement. Avec Maj, Ctrl+R et Cmd+R rechargent toujours la page.
 - **Régler un widget sur son aperçu**, dans « Modules » : un clic droit le renomme ou le supprime, un double-clic change son titre, « + » coche ses colonnes et elles se glissent par leur titre (`web/src/modules/widgets/Arranging.tsx`). Ailleurs, un aperçu se regarde seulement.
 - **Enregistrer dans « Modules »** : le bouton est toujours en haut à droite, dans le bandeau d'une copie ou dans une barre sans elle, et Ctrl+S ou Cmd+S font pareil. Un écran écrit `SaveButton` ou `SavingButton` là où il veut : `web/src/ui/Saving.tsx` l'y amène. Sur un téléphone, il reste en bas.
 - **Chemin** : trois relations au plus, depuis la fiche de l'écran. Une fiche atteinte par deux chemins ne compte qu'une fois.
@@ -1298,7 +1325,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
   - L'API et les agents reçoivent ces champs comme paramètres de l'action.
 - **Un évènement venu d'ailleurs** fait avancer la fiche à laquelle il mène. Par un lien : `follows`, par type de fiche d'où il vient, comme pour un départ (`{"contact": "record.extended.main_account"}`). Par une valeur, pour un évènement de la société : `matches`, un champ de l'évènement (`field`) égal à un champ de la fiche (`to`), qui ne peut pas être le même sur deux fiches (`not_single` sinon). Aujourd'hui, seul un index unique de la base le garantit. Un évènement qui nomme directement la fiche n'a rien à régler. Le guard d'un cas peut porter sur la fiche suivie, sur celle d'où vient l'évènement, ou sur ce qu'il dit : on ne sait alors qu'à son arrivée s'il est rempli.
 - **S'il ne mène à aucune fiche** (lien vide, aucune fiche avec cette valeur, fiche archivée), rien n'avance, et l'historique de la fiche d'où il vient dit pourquoi, ou celui du workflow s'il ne vient d'aucune. Une fiche qui est à une étape sans passage pour cet évènement y reste, sans rien dire.
-- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Tirer une flèche demande un évènement (arbre de `eventTree.ts`, dans une liste qui se déplie, `ui/TreeSelect.tsx`) ou l'expiration. Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
+- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Tirer une flèche demande un évènement (arbre de `eventTree.ts`, dans une liste qui se déplie, `ui/TreeSelect.tsx`) ou l'expiration. Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Le clic droit (ou Maj+F10) ouvre le même menu que dans le schéma des objets (`ui/Menu.tsx`) : sur le fond, ajouter une étape, dont la case arrive à cet endroit ; sur une étape, la supprimer. Suppr ou Retour arrière supprime l'étape choisie. Supprimer une étape demande toujours une confirmation, et la première reste. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
 - **Un passage peut ramener à la même étape**, pour refaire ce qu'elle fait en entrant. Pas s'il se fait tout seul : ni l'expiration, ni l'attente de fiches.
 - **Une étape peut expirer** : `expiration` donne la durée (`after` : `amount` et `unit`, `minute`, `hour` ou `day`) et l'étape où aller (`to`). Le temps compte depuis l'entrée dans l'étape. Des jours sont ceux du calendrier de l'entreprise : ils tombent à la même heure, même si l'heure change entre-temps. À l'échéance, la fiche avance comme après un évènement, avec ses actions, et un échec se réessaie depuis la fiche. Si elle quitte l'étape avant, rien ne se passe. Archivée, elle ne bouge pas ; restaurée après l'échéance, elle avance aussitôt. Ce qui attend (`workflows.timers`) ne se copie pas dans un autre environnement.
 - **Une étape peut faire des actions pendant que la fiche y est** : `timed_actions`, chacune avec son délai (`after`, comme pour l'expiration), compté depuis l'entrée. Elles se font dans l'ordre du temps, puis dans celui de la liste, et toujours avant l'expiration. La condition est regardée à ce moment-là. Une action qui échoue n'arrête ni les suivantes ni l'expiration : elle se réessaie depuis la fiche tant que celle-ci est à l'étape. Sortir de l'étape supprime celles qui restent, et l'historique dit combien ; y revenir les reprogramme toutes. Rien ne se fait sur une fiche archivée : une fois restaurée, ce qui est tombé entre-temps ne se fait pas.

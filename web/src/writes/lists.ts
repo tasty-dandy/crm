@@ -11,6 +11,8 @@ export const SCREEN_ONLY: Calls = {
   "modules/schemas/files/FilesInput.tsx": ["DELETE `/schemas/files/${gone}`"],
   "core/AuthorizeAgent.tsx": ['POST "/auth/agents/preview"'],
   "core/Emails.tsx": ['POST "/emails/preview"'],
+  // The last records that each person opened, which only they are shown.
+  "core/search/opened.ts": ["POST `/search/opened/${object}/${id}`"],
   "modules/imports/ImportSettings.tsx": ["POST `${IMPORTS}/read?${query}`"],
   "modules/records/specializations.tsx": ["POST `/schemas/specializations/${target}/active`"],
   "modules/schemas/formula/queries.ts": [

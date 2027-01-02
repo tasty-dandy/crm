@@ -16,7 +16,7 @@ use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
 use crate::{
     Reason, Table, WRITE, approvals, asked, business, copying, duplicate_routes, held, layouts,
     linked_routes, links, lists, masked, menus, modules, norms, own, own_routes, personal,
-    reference_routes, sources, specializations, store, unseen, wholes_routes,
+    reference_routes, searchable, sources, specializations, store, unseen, wholes_routes,
 };
 
 pub type Tables = Extension<&'static [Table]>;
@@ -48,6 +48,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .merge(approvals::routes())
         .merge(held::routes())
         .nest("/personal", personal::routes())
+        .nest("/searchable", searchable::routes())
         .nest("/layouts", layouts::routes())
         .route("/{id}", get(detail).put(rename))
         .route("/{id}/archive", post(archive))
