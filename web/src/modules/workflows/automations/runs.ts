@@ -48,6 +48,7 @@ export function passageDetails(passage: AutomationPassage): string[] {
     ...(state === "failed" ? [failureText(passage)] : []),
     ...(passage.sent ? [texts.sent(named(passage.sent.labels))] : []),
     ...(passage.launched ? [texts.launched(named(passage.launched.labels))] : []),
+    ...(passage.kept ? [texts.kept(named(passage.kept))] : []),
     ...(passage.example ? [t.workflows.calls.example] : []),
   ];
 }

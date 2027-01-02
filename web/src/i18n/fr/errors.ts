@@ -799,6 +799,8 @@ export const reasons: ReasonTexts = {
   not_single: ({ name }) => `Deux fiches peuvent avoir la même valeur dans « ${named(name)} » : on ne saurait pas laquelle faire avancer.`,
   unlike_fields: "Ces deux champs ne sont pas du même type.",
   no_fixed_record: "Un réglage ne désigne jamais une fiche ni une personne précise. Choisissez d'où elle vient.",
+  nobody_there:
+    "Ce champ reçoit la personne qui fait le passage. Personne ne l'a fait, et ce champ est obligatoire.",
   too_many_days: ({ max }) => `Au plus ${number(max)} jours.`,
   action_failed: (details) =>
     actionFailed(details, {

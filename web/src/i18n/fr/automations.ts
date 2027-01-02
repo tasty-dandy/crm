@@ -123,6 +123,7 @@ export default {
     field: (field: string, why: string) => `Champ « ${field} » : ${why}`,
     sent: (event: string) => `A déclenché « ${event} »`,
     launched: (name: string) => `A lancé « ${name} »`,
+    kept: (field: string) => `Personne n'était là : « ${field} » garde sa valeur`,
     byAdministrator: "Un administrateur l'a arrêté.",
     stop: "Arrêter",
     stopThis: (name: string) => `Arrêter « ${name} »`,

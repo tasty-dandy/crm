@@ -11,7 +11,9 @@ import {
   madeText,
   linksOf,
   modesOf,
+  maybeNobody,
   placesAt,
+  readsPerson,
   sourceKey,
   sourcesOf,
   suits,
@@ -252,4 +254,42 @@ it("sends an event from the record that follows the workflow", () => {
   const chosen = { ...send, context: { object: "account", event: target } };
   const names = { [target]: { fr: "Installation terminée" } };
   expect(actionText(chosen, objects, names)).toBe("Déclencher « Installation terminée »");
+});
+
+describe("whoever makes the passage", () => {
+  const person = [field("id", { type: "member" }), field("team_id", { type: "team" }), field("name")];
+  const places = placesAt(
+    draft,
+    { step: draft.steps[1]!, moment: "enter", rank: 0 },
+    "account",
+    relations,
+    events,
+    objects,
+    person,
+  );
+
+  it("goes where a person, a team or a text does", () => {
+    const keys = (more: Partial<ServiceField>) =>
+      sourcesOf(field("x", more), places, {}).map(({ key }) => key);
+    expect(keys({ type: "member" })).toContain("person.fields.id");
+    expect(keys({ type: "date" })).toEqual([]);
+    expect(places.at(-1)?.label).toBe("La personne qui fait le passage");
+    const holes = insertablesOf(places, {}, "enter", objects).map(({ key }) => key);
+    expect(holes).toContain("person.fields.name");
+  });
+
+  it("warns when nobody may be there", () => {
+    expect(readsPerson({ user: { mode: "copy", source: "person.fields.id" } })).toBe(true);
+    const hole = { source: "person.fields.name", look: "as_is" as const, otherwise: null };
+    expect(readsPerson({ name: { mode: "text", text: [{ hole }] } })).toBe(true);
+    expect(readsPerson({ name: { mode: "copy", source: "record.fields.name" } })).toBe(false);
+    const [first, second] = [newStep([]), { ...newStep([]), id: 1 }];
+    const pressed = { ...newEvent([], { by: "button" }), cases: [{ ...newCase([]), to: 1 }] };
+    const only = { ...draft, starts: [], steps: [{ ...first, events: [pressed] }, second] };
+    expect(maybeNobody(only, second, "enter")).toBe(false);
+    const late = { amount: 3, unit: "day" as const, to: 1 };
+    const timely = { ...only, steps: [{ ...first, events: [pressed], expiration: late }, second] };
+    expect(maybeNobody(timely, second, "enter")).toBe(true);
+    expect(maybeNobody(timely, timely.steps[0]!, "exit")).toBe(true);
+  });
 });

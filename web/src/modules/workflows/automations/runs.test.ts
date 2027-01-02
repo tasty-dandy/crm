@@ -15,6 +15,7 @@ const passage: AutomationPassage = {
   made: null,
   sent: null,
   launched: null,
+  kept: null,
   example: false,
 };
 
@@ -31,6 +32,9 @@ it("tells each time that a box is done", () => {
   expect(field[0]).toMatch(/^Champ « Dossier » : /);
   const launched = { id: "r2", labels: { fr: "Relancer" } };
   expect(passageDetails({ ...passage, launched })).toEqual(["A lancé « Relancer »"]);
+  expect(passageDetails({ ...passage, kept: { fr: "Responsable" } })).toEqual([
+    "Personne n'était là : « Responsable » garde sa valeur",
+  ]);
 });
 
 it("knows a wait from a call", () => {

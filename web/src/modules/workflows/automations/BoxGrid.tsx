@@ -17,7 +17,7 @@ import { FieldFill } from "../ActionFields.tsx";
 import { CREATE, datesOf, FOLLOWED, insertablesOf, isMissing, isOutside, SEND, sourcesOf } from "../actions.ts";
 import type { DraftStart } from "../draft.ts";
 import { actionPart } from "../grids.tsx";
-import { useRelations, useServiceFields } from "../queries.ts";
+import { usePersonFields, useRelations, useServiceFields } from "../queries.ts";
 import type { Sendable } from "../sending.ts";
 import { changedBox, freeOutcome, type Outcome, unsureOf } from "./graph.ts";
 import { NOWHERE, waysPart } from "./parts.ts";
@@ -157,7 +157,16 @@ export function BoxGrid({
     (key) => context[key],
   );
   const relations = useRelations(object, true);
-  const places = placesFor(names, box, object, relations.data ?? [], starts, events);
+  const person = usePersonFields();
+  const places = placesFor(
+    names,
+    box,
+    object,
+    relations.data ?? [],
+    starts,
+    events,
+    person.data,
+  );
   const reachable = [
     // The fields of an event are told with it.
     ...new Set(places.filter(({ fields }) => !fields).map((place) => place.object)),
