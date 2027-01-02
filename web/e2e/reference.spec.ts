@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
+import { putInProduction } from "./production.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
@@ -153,11 +154,7 @@ test("records are typed with a module, delivered, then corrected without undoing
 
   // Three of them go to production, not the one made in test.
   const update = `${home}/reglages/environnements/${copy.id}/production`;
-  const apply = async () => {
-    const put = page.getByRole("button", { name: "Mettre en production", exact: true });
-    await put.click();
-    await expect(put).toHaveCount(0, { timeout: 60_000 });
-  };
+  const apply = () => putInProduction(page);
   await page.goto(update);
   const arriving = page.locator("section", { hasText: "Fiches livrées par les modules" });
   await expect(arriving).toContainText("3 ajoutées", SLOW);

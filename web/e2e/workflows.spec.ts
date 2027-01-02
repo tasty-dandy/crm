@@ -3,6 +3,7 @@ import { expect, test } from "./company.ts";
 import { startGit } from "./git.ts";
 import { account, sales } from "./installation.ts";
 import { copiesOn } from "./norelia.ts";
+import { putInProduction } from "./production.ts";
 import { startEmpty } from "./server.ts";
 import { listed, opened } from "./families.ts";
 
@@ -247,9 +248,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await claire(copy.id, "POST", "/environments/batch/close", { name: "Terminé" });
   await page.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
   await expect(page.getByText("Workflow : Installation").first()).toBeVisible(SLOW);
-  const put = page.getByRole("button", { name: "Mettre en production", exact: true });
-  await put.click();
-  await expect(put).toHaveCount(0, { timeout: 60_000 });
+  await putInProduction(page);
   await page.goto(`${HOME}/${production.slug}/objets/workflows?module=sales`);
   await page.getByRole("row", { name: /^Installation/ }).getByRole("link").click(SLOW);
   await listed(page);
