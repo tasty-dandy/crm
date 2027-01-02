@@ -8,10 +8,13 @@ import {
   useParams,
   useSearchParams,
 } from "react-router";
+import type { Action } from "../../api/types/Action.ts";
 import type { BusinessEvent } from "../../api/types/BusinessEvent.ts";
 import type { BusinessEventInput } from "../../api/types/BusinessEventInput.ts";
 import type { BusinessEventUpdate } from "../../api/types/BusinessEventUpdate.ts";
 import type { DateRule } from "../../api/types/DateRule.ts";
+import type { DateDeed } from "../../api/types/DateDeed.ts";
+import type { EventDeed } from "../../api/types/EventDeed.ts";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { Names } from "../../api/types/Names.ts";
@@ -24,7 +27,7 @@ import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
 import { culture, t } from "../../i18n/index.ts";
-import { named } from "../../i18n/names.ts";
+import { named, ownName } from "../../i18n/names.ts";
 import type { Property, Value } from "../../property-grid/index.ts";
 import {
   BackLink,
@@ -69,7 +72,7 @@ import { type EventTrip, eventTripOf, type MadeEvent } from "./roundTrip.ts";
 import { eventPath, EVENTS, eventsPath, NEW_DATE, withoutDate } from "./address.ts";
 import { Around, DatePanel, useDateRules } from "./DateRules.tsx";
 import { DeparturesOf } from "./Departures.tsx";
-import { EVENTS_API, useApplicationEvents } from "./queries.ts";
+import { EVENTS_API, useApplicationEvents, useDateActions, useEventActions } from "./queries.ts";
 import "../widgets/build/build.css";
 
 interface Data {
@@ -78,17 +81,26 @@ interface Data {
   structure: Structure;
   schemas: ExtendedSchema[];
   lists: ValueList[];
+  actions: Action<EventDeed>[];
 }
 
 function useData(): { data: Data; waiting: null } | { data: null; waiting: ReactNode } {
-  const [events, modules, structure, schemas, lists] = [
+  const [events, modules, structure, schemas, lists, actions] = [
     useApplicationEvents(),
     useOwnModules(),
     useStructure(),
     useSchemas(),
     useLists(),
+    useEventActions(),
   ];
-  if (events.data && modules.data && structure.data && schemas.data && lists.data) {
+  if (
+    events.data &&
+    modules.data &&
+    structure.data &&
+    schemas.data &&
+    lists.data &&
+    actions.data
+  ) {
     return {
       data: {
         events: events.data.own,
@@ -96,11 +108,12 @@ function useData(): { data: Data; waiting: null } | { data: null; waiting: React
         structure: structure.data,
         schemas: schemas.data,
         lists: lists.data,
+        actions: actions.data,
       },
       waiting: null,
     };
   }
-  const failed = [events, modules, structure, schemas, lists].find(({ error }) => error);
+  const failed = [events, modules, structure, schemas, lists, actions].find(({ error }) => error);
   return {
     data: null,
     waiting: failed ? (
@@ -128,9 +141,16 @@ const keyProperty = (help?: string): Property => ({
   ...(help && { help }),
 });
 
-function Making({ modules, structure, first, trip }: Data & { first: string; trip: EventTrip | null }) {
+function Making({
+  modules,
+  structure,
+  actions,
+  first,
+  trip,
+}: Data & { first: string; trip: EventTrip | null }) {
   const [own] = languagesOf(useTenant().tenant);
-  const { tenant, api, path } = useTenant();
+  const { tenant, perform, path } = useTenant();
+  const adding = actions.find(({ key }) => key === "add")!;
   const { pathname } = useLocation();
   const lock = useModuleLock();
   const readOnly = lock !== null;
@@ -154,7 +174,7 @@ function Making({ modules, structure, first, trip }: Data & { first: string; tri
         key,
         labels: namesToSend(tenant, draft.labels, LABELS),
       };
-      return api<BusinessEvent>("POST", EVENTS_API, input);
+      return perform<BusinessEvent>(adding, "POST", EVENTS_API, input);
     },
     ({ id, key }) => {
       leaving.release();
@@ -222,7 +242,7 @@ function Making({ modules, structure, first, trip }: Data & { first: string; tri
                 <>
                   <OtherError error={add.error} properties={properties} />
                   <Button type="submit" primary busy={add.isPending}>
-                    {trip ? t.guards.createAndReturn : t.events.submit}
+                    {trip ? t.guards.createAndReturn : ownName(adding.names)}
                   </Button>
                   <LinkButton to={path(trip?.back ?? origin ?? eventsPath)}>{t.common.cancel}</LinkButton>
                 </>
@@ -251,6 +271,7 @@ export function EditEvent() {
   const { data, waiting } = useData();
   const rules = useDateRules();
   const guards = useGuards();
+  const dates = useDateActions();
   const { "*": address = "" } = useParams();
   const { rest, date } = withoutDate(address);
   const { path } = useTenant();
@@ -271,8 +292,8 @@ export function EditEvent() {
     }
     return <UnknownPage />;
   }
-  if (!rules.data || !guards.data) {
-    const failed = [rules, guards].find(({ error }) => error);
+  if (!rules.data || !guards.data || !dates.data) {
+    const failed = [rules, guards, dates].find(({ error }) => error);
     return failed ? (
       <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
     ) : (
@@ -289,6 +310,7 @@ export function EditEvent() {
       date={date}
       rules={its}
       guards={guards.data}
+      dateActions={dates.data}
     />
   );
 }
@@ -309,6 +331,8 @@ function Editing({
   date,
   rules,
   guards,
+  actions,
+  dateActions,
 }: Data & {
   event: BusinessEvent;
   place: Place;
@@ -316,6 +340,7 @@ function Editing({
   date: string | null;
   rules: DateRule[];
   guards: GuardDetail[];
+  dateActions: Action<DateDeed>[];
 }) {
   const { path } = useTenant();
   const navigate = useNavigate();
@@ -376,7 +401,14 @@ function Editing({
   const rule = rules.find(({ id }) => id === date);
   if (date && ((date !== NEW_DATE && !rule) || place.kind !== "table")) return <UnknownPage />;
   const beside = date ? (
-    <DatePanel key={date} event={event} rule={rule ?? null} schema={schema} guards={guards} />
+    <DatePanel
+      key={date}
+      event={event}
+      rule={rule ?? null}
+      schema={schema}
+      guards={guards}
+      actions={dateActions}
+    />
   ) : field ? (
     <AddedFieldGrid key={field.id} table={table} field={field} used={false} />
   ) : adding ? (
@@ -393,7 +425,13 @@ function Editing({
           <BackLink to={path(eventsPath)}>{t.events.title}</BackLink>
           <div className="card">
             {/* Going to a field or to a date leaves it, as any other page. */}
-            <Settings key={pathname} event={event} module={module} notice={!beside} />
+            <Settings
+              key={pathname}
+              event={event}
+              module={module}
+              actions={actions}
+              notice={!beside}
+            />
           </div>
           <section className="card stack" aria-label={t.events.itsFields}>
             <h2>{t.events.itsFields}</h2>
@@ -424,7 +462,7 @@ function Editing({
               </div>
             )}
           </section>
-          <Around event={event} rules={rules} open={date} />
+          <Around event={event} rules={rules} open={date} actions={dateActions} />
           {rule && <DeparturesOf key={rule.id} rule={rule} guards={guards} />}
         </div>
       </Layout>
@@ -435,14 +473,18 @@ function Editing({
 function Settings({
   event,
   module,
+  actions,
   notice,
 }: {
   event: BusinessEvent;
   module: OwnModule;
+  actions: Action<EventDeed>[];
   /** Whether what was just done is about the event, and not about a field. */
   notice: boolean;
 }) {
-  const { tenant, api, path } = useTenant();
+  const { tenant, perform, path } = useTenant();
+  const of = (key: EventDeed) => actions.find((one) => one.key === key)!;
+  const [changing, deletion] = [of("change"), of("delete")];
   const { state } = useLocation();
   const lock = useModuleLock();
   const readOnly = lock !== null;
@@ -454,14 +496,14 @@ function Settings({
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const url = `${EVENTS_API}/${event.id}`;
   const save = useSchemaChange(
-    (input: BusinessEventUpdate) => api("PUT", url, input),
+    (input: BusinessEventUpdate) => perform(changing, "PUT", url, input),
     () => {
       setTyped(null);
       setDone(t.events.saved);
     },
   );
   const remove = useSchemaChange(async () => {
-    await api("DELETE", url);
+    await perform(deletion, "DELETE", url);
     // Before the events are read again: this one is not there any more.
     leaving.release();
     leaving.leave(path(eventsPath), { replace: true });
@@ -511,7 +553,7 @@ function Settings({
       {deleting && (
         <Deletion
           name={named(event.labels)}
-          what={t.events.delete}
+          what={ownName(deletion.names)}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate(undefined)}

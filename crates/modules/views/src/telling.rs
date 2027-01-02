@@ -60,7 +60,7 @@ fn text_of(reason: &str) -> Option<Names> {
             "Fügen Sie mindestens einen Start hinzu.",
             "Aggiunga almeno un avvio.",
         ),
-        "workflow_out_of_reach" => Names::new(
+        "workflow_out_of_reach" | "date_out_of_reach" => Names::new(
             "Ce module n'a pas besoin de « {module} ». Ajoutez-le d'abord avec « Modifier le module », dans « A besoin de ».",
             "This module does not need “{module}”. Add it first with “Change the module”, in “Needs”.",
             "Este módulo no necesita «{module}». Añádalo primero con «Modificar el módulo», en «Necesita».",

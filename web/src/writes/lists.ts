@@ -154,19 +154,13 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 41;
+export const WAITING_COUNT = 35;
 export const WAITING: Calls = {
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
   "core/LanguageSettings.tsx": ['PUT "/tenant/cultures"'],
   "core/Teams.tsx": ["PUT `/teams/${team.id}`", 'POST "/teams"', "DELETE `/teams/${team.id}${query}`"],
   "core/TenantSettings.tsx": ['PUT "/tenant"'],
   "core/TimezoneSettings.tsx": ['PUT "/tenant/timezone"'],
-  "modules/events/DateRules.tsx": [
-    "POST `/agenda/events/${event.key}/rules`",
-    "PUT `/agenda/rules/${rule.id}`",
-    "DELETE `/agenda/rules/${rule.id}`",
-  ],
-  "modules/events/EventPage.tsx": ["POST EVENTS_API", "PUT url", "DELETE url"],
   "modules/guards/GuardsPage.tsx": [
     'POST "/guards"',
     "PUT `/guards/${guard.id}`",

@@ -172,34 +172,46 @@ async fn check(
     Ok(date.labels.clone())
 }
 
-/// Every field that the event requires has something, that suits it.
 fn check_values(catalogue: &Catalogue, fields: &Definition, input: &DateRuleInput) -> Result<()> {
+    let mut all = wrong_values(catalogue, fields, input).into_iter();
+    all.next().map_or(Ok(()), Err)
+}
+
+/// Every field that the event requires has something, that suits it. Each refusal names the
+/// field: `values.amount`.
+pub fn wrong_values(
+    catalogue: &Catalogue,
+    fields: &Definition,
+    input: &DateRuleInput,
+) -> Vec<Error> {
     let on = |error: Error, key: &str| error.on(format!("values.{key}"));
+    let mut wrong = Vec::new();
     let known: HashMap<&str, &Field> = fields
         .active_fields()
         .map(|field| (field.key.as_str(), field))
         .collect();
-    if let Some(key) = input.values.keys().find(|key| !known.contains_key(&***key)) {
-        return Err(on(Error::invalid(Reason::UnknownEventField), key));
-    }
-    for (key, field) in &known {
-        if field.required && !input.values.contains_key(*key) {
-            return Err(on(Error::invalid(Common::Required), key));
+    for field in fields.active_fields() {
+        if field.required && !input.values.contains_key(&field.key) {
+            wrong.push(on(Error::invalid(Common::Required), &field.key));
         }
     }
     for (key, fill) in &input.values {
+        let Some(field) = known.get(key.as_str()) else {
+            wrong.push(on(Error::invalid(Reason::UnknownEventField), key));
+            continue;
+        };
         match fill {
             Fill::Constant { value } => {
                 let value = Map::from_iter([(key.clone(), value.clone())]);
                 let checked = fields.validate_some(&value, &Map::new());
-                checked.map_err(|error| on(error, key))?;
+                wrong.extend(checked.err().map(|error| on(error, key)));
             }
-            Fill::Copy { source }
-                if copies::is_suited(catalogue, &input.object, source, known[&**key]) => {}
-            _ => return Err(on(Error::invalid(Reason::DateValueUnsuited), key)),
+            Fill::Copy { source } if copies::is_suited(catalogue, &input.object, source, field) => {
+            }
+            _ => wrong.push(on(Error::invalid(Reason::DateValueUnsuited), key)),
         }
     }
-    Ok(())
+    wrong
 }
 
 impl Rule {

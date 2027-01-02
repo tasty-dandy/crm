@@ -45,10 +45,12 @@ pub async fn free_name(
     // Two tenants created at once do not choose the same.
     lock_names(tx).await?;
     Ok(sqlx::query_scalar(
+        // One more than those that are taken: one of them is free.
         "SELECT candidate FROM (
              SELECT i, CASE WHEN plain ~ '^[a-z]' THEN '' ELSE 'crm_' END || plain || $4
                        || CASE WHEN i > 1 THEN '_' || i ELSE '' END AS candidate
-             FROM replace(system.plain_name($1), '-', '_') plain, generate_series(1, 100000) i
+             FROM replace(system.plain_name($1), '-', '_') plain, generate_series(1, 1
+                 + cardinality($3) + (SELECT count(*) FROM system.tenants WHERE server_id = $2)) i
          ) candidates
          WHERE candidate <> ALL ($3)
            AND NOT EXISTS (SELECT FROM system.tenants t

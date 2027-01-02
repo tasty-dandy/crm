@@ -78,7 +78,11 @@ an action shows what a text gives on a record. `add_automation` makes what goes 
 itself, in the same way: boxes that call services, and arrows that say what comes next, at \
 once, when it is done or when it failed. One that goes back says how many times at most. \
 The `note` tells what to check, such as an error that nobody would see: say it to the \
-person. When \
+person. \
+`add_event` of a module makes an event of the company with its fields, which a button, a \
+workflow or an automation then sends or listens to. `add_date` of an event has it leave by \
+itself some time before or after a date of the records, those that already exist included. \
+When \
 `confirmed` is asked, its help tells what else changes: ask the person, unless they said so \
 already. A module only uses the lists and the objects of the modules that it needs: \
 `update_module` adds one. Only a person ends these changes or \

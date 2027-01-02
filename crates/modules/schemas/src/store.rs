@@ -523,11 +523,11 @@ async fn choose_list(
 /// apart from the columns of the modules, present and to come.
 async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
     Ok(sqlx::query_scalar(
-        // At most 63 bytes, all of them ASCII.
+        // At most 63 bytes, all of them ASCII. One more than those of the history: one is free.
         "SELECT candidate FROM (
              SELECT i, 'x_' || left($1, 54) || CASE WHEN i > 1 THEN '_' || i ELSE '' END
                  AS candidate
-             FROM generate_series(1, 100000) i
+             FROM generate_series(1, 1 + (SELECT count(*) FROM schemas.fields_history)) i
          ) candidates
          WHERE NOT EXISTS (SELECT FROM schemas.fields_history
                            WHERE data ->> 'column_name' = candidate)
