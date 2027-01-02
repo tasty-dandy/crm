@@ -170,7 +170,7 @@ const imports: Texts["imports"] = {
   result: "Ergebnis",
   undone: "Rückgängig gemacht",
   stopped: "Vor dem Ende gestoppt",
-  undoHelp: "Beim Rückgängigmachen werden die erstellten Datensätze archiviert und die früheren Werte wiederhergestellt. Ein Datensatz, den seitdem jemand geändert hat, bleibt unberührt und wird genannt.",
+  undoHelp: "Beim Rückgängigmachen werden die erstellten Datensätze archiviert und die früheren Werte wiederhergestellt, auch Adressen, E-Mails und Telefonnummern. Ein Datensatz, den seitdem jemand geändert hat, bleibt unberührt und wird genannt.",
   api: {
     title: "Die Datei über die API senden",
     address: "Adresse",
@@ -216,6 +216,15 @@ const imports: Texts["imports"] = {
   onExisting: {
     update: "Aktualisieren",
     keep: "Nicht anfassen",
+  },
+  anonymised: "Eine anonymisierte Person wird nie erkannt: Das CRM hat nichts über sie behalten. Enthält Ihre Datei sie noch, entfernen Sie sie vor dem Import. Andernfalls wird ein neuer Datensatz erstellt.",
+  forAll: {
+    title: "Was die Datei nicht sagt",
+    help: "Diese Werte kommen in jeden erstellten Datensatz. Ein Datensatz, den es schon gibt, behält seine eigenen.",
+    nothing: "Leer lassen",
+    gone: "Wert, den es nicht mehr gibt",
+    add: "Ein weiteres Feld ausfüllen",
+    choose: "Feld wählen",
   },
   duplicates: {
     title: "Dubletten.",

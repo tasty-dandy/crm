@@ -4,11 +4,13 @@ import type { TransactionMissing } from "./TransactionMissing";
 
 export type TransactionStep = { 
 /**
- * Full name of a table of the module: `m_sales.order`.
+ * Full name of a table of the module, `m_sales.order`, or `accounts`, `contacts` and
+ * what goes with them.
  */
 table: string, action: TransactionAction, 
 /**
- * Keys of the fields that tell a record from the others. None when it only adds some.
+ * Keys of the fields that tell a record from the others. None when it only adds some, nor
+ * for an account or a contact that the duplicate rules are to find.
  */
 key: Array<string>, 
 /**

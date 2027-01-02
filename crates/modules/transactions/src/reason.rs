@@ -23,7 +23,7 @@ pub enum Reason {
     TransactionTooLong {
         max: usize,
     },
-    /// A step only writes in the tables of its module.
+    /// A step only writes in the tables of its module, in the accounts and in the contacts.
     TransactionTable,
     /// The rows of this table need a record: a step before has to make or find it.
     TransactionParent {

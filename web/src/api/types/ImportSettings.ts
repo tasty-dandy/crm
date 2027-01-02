@@ -9,4 +9,9 @@ export type ImportSettings = {
 /**
  * Of a file that has several. The first one without it.
  */
-sheet: string | null, on_existing: OnExisting, columns: Array<ImportColumn>, };
+sheet: string | null, on_existing: OnExisting, columns: Array<ImportColumn>, 
+/**
+ * What the file does not say of the records that it makes, by field: the id of a member, or
+ * the key of a value.
+ */
+fixed: { [key in string]: string }, };

@@ -175,7 +175,7 @@ export default {
   result: "Résultat",
   undone: "Annulé",
   stopped: "Arrêté avant la fin",
-  undoHelp: "Annuler archive les fiches créées et remet les anciennes valeurs. Une fiche modifiée depuis par quelqu'un n'est pas touchée, et elle est nommée.",
+  undoHelp: "Annuler archive les fiches créées et remet les anciennes valeurs, adresses, e-mails et téléphones compris. Une fiche modifiée depuis par quelqu'un n'est pas touchée, et elle est nommée.",
   api: {
     title: "Envoyer le fichier par l'API",
     address: "Adresse",
@@ -221,6 +221,15 @@ export default {
   onExisting: {
     update: "La mettre à jour",
     keep: "Ne pas y toucher",
+  },
+  anonymised: "Une personne anonymisée n'est jamais reconnue : le CRM n'a rien gardé d'elle. Si votre fichier la contient encore, retirez-la avant d'importer. Sinon, une nouvelle fiche sera créée.",
+  forAll: {
+    title: "Ce que le fichier ne dit pas",
+    help: "Ces valeurs vont dans chaque fiche créée. Une fiche qui existe déjà garde les siennes.",
+    nothing: "Ne rien mettre",
+    gone: "Valeur qui n'existe plus",
+    add: "Remplir un autre champ",
+    choose: "Choisir un champ",
   },
   duplicates: {
     title: "Doublons.",

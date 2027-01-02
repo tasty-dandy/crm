@@ -27,7 +27,7 @@ const row = (more: Partial<TransactionTrialRow>): TransactionTrialRow => ({
   ...more,
 });
 const shown = (more: Partial<TransactionTrialRow>) => {
-  const { title, values } = triedRow(row(more), STEPS, SCHEMAS, (id) => `Membre ${id}`);
+  const { title, values } = triedRow(row(more), STEPS, SCHEMAS, (_, key, value) => (key === "assigned_user_id" ? `Membre ${value as string}` : undefined));
   return [title, ...values.map(({ label, text }) => `${label} ${text}`)];
 };
 
@@ -54,4 +54,11 @@ test("a row of a linked table is told by its key", () => {
   expect(shown({ effect: "removed", before: { quantity: 1, article: "Cadre" } })).toEqual(["Cadre", "Quantité 1"]);
   // Nothing of what someone does not see.
   expect(shown({ effect: "removed", hidden: true })).toEqual([null]);
+});
+
+test("someone is told by their whole name, and an address by its own fields", () => {
+  const contact = { step: 1, table: "contacts", after: { first_name: "Ada", last_name: "Byron" } };
+  expect(shown(contact)).toEqual(["Ada Byron"]);
+  const address = { table: "accounts.addresses", after: { kind: "billing", city: "Lyon" } };
+  expect(shown(address)).toEqual(["billing", "Ville Lyon"]);
 });

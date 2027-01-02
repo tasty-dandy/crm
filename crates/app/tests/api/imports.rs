@@ -241,12 +241,11 @@ async fn a_file_shows_its_columns_and_where_they_could_go(pool: PgPool) {
     let mut objects = objects.as_array().unwrap().clone();
     objects.sort_by_key(|one| one["name"].to_string());
     let names: Vec<_> = objects.iter().map(|one| &one["name"]).collect();
-    // Neither the accounts nor the contacts.
-    assert_eq!(names, [PRODUCT, "m_shop:supplier"]);
-    let product = &objects[0];
+    assert_eq!(names, ["account", "contact", PRODUCT, "m_shop:supplier"]);
+    let product = &objects[2];
     assert_eq!(product["rules"][0]["labels"]["fr"], "Même référence");
     assert_eq!(product["rules"][0]["fields"], json!(["extended.reference"]));
-    assert_eq!(objects[1]["rules"], json!([]));
+    assert_eq!(objects[3]["rules"], json!([]));
     let fields = product["fields"].as_array().unwrap().iter();
     let of = |name: &str| fields.clone().find(|one| one["field"] == name).unwrap();
     assert_eq!(of("name")["required"], true);
@@ -363,10 +362,10 @@ async fn what_could_not_work_is_not_saved(pool: PgPool) {
         assert_eq!(answer.1["error"]["reason"], reason, "{}", answer.1);
         assert_eq!(answer.1["error"]["field"], format!("columns[{rank}]"));
     }
-    // Accounts and contacts are not filled this way.
-    let mut account = with(6, brand.clone());
-    account["object"] = json!("account");
-    let answer = refused(&account).await;
+    // The settings of the program are not filled this way.
+    let mut types = with(6, brand.clone());
+    types["object"] = json!("email_type");
+    let answer = refused(&types).await;
     assert_eq!(why(&answer), refusal(422, "object", "object_not_filled"));
 
     let made = claire.ok("POST", IMPORTS, with(6, brand.clone())).await;
