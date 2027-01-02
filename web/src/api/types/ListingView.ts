@@ -5,7 +5,11 @@ import type { ListingSort } from "./ListingSort";
 /**
  * The same for the screens, that have their own way to draw each column.
  */
-export type ListingView = { columns: Array<ListingColumn>, filters: Array<ListingColumn>, sorts: Array<ListingSort>, 
+export type ListingView = { columns: Array<ListingColumn>, 
+/**
+ * Those that it only has when a page chooses them.
+ */
+more: Array<ListingColumn>, filters: Array<ListingColumn>, sorts: Array<ListingSort>, 
 /**
  * What is at the top of the page of a record.
  */

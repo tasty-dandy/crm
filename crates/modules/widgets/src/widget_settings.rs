@@ -140,7 +140,7 @@ pub fn needs_one(component: &Component) -> bool {
     match component.reading {
         Reading::Steps | Reading::Button => true,
         Reading::One => !component.places.iter().any(counts),
-        Reading::Many | Reading::Groups => false,
+        Reading::Many | Reading::Groups | Reading::Times => false,
     }
 }
 
@@ -149,7 +149,7 @@ fn plugs_for(place: &Place, offers: &[Offer]) -> Vec<Plug> {
     let active = offers.iter().filter(|offer| !offer.archived);
     let suited = active
         .clone()
-        .filter(|offer| place.accepts.contains(&Accepted::Information(offer.kind)));
+        .filter(|offer| Accepted::suits(place.accepts, offer));
     let mut all: Vec<_> = suited
         .map(|offer| Plug::Information {
             key: offer.key.clone(),
@@ -157,7 +157,7 @@ fn plugs_for(place: &Place, offers: &[Offer]) -> Vec<Plug> {
         .collect();
     if place.accepts.contains(&Accepted::Calculation) {
         all.push(plug_of(COUNT_CODE));
-        let numbers = active.filter(|offer| offer.kind == Kind::Number && !offer.several());
+        let numbers = active.filter(|offer| offer.is_counted());
         all.extend(numbers.flat_map(|offer| {
             [Calculation::Sum, Calculation::Average].map(|calculation| Plug::Calculation {
                 calculation,
@@ -176,7 +176,7 @@ fn fits(place: &Place, offers: &[Offer], plug: &Plug) -> bool {
     match plug {
         Plug::Information { key } => {
             let offer = offer::find(offers, key);
-            offer.is_ok_and(|one| place.accepts.contains(&Accepted::Information(one.kind)))
+            offer.is_ok_and(|one| Accepted::suits(place.accepts, one))
         }
         Plug::Calculation { .. } => place.accepts.contains(&Accepted::Calculation),
         Plug::Text { .. } => place.accepts.contains(&Accepted::Text),
@@ -450,7 +450,9 @@ impl<'a> Setting<'a> {
                 }
                 None => {}
             },
-            Reading::One | Reading::Many | Reading::Groups => set(GUARD, json!(guard)),
+            Reading::One | Reading::Many | Reading::Groups | Reading::Times => {
+                set(GUARD, json!(guard))
+            }
         }
         for place in &self.component.places {
             let key = format!("{PLACES}{}", place.key);
@@ -1193,7 +1195,7 @@ fn line_of(step: &Step) -> Value {
 /// Both directions, in words.
 fn orders(kind: Kind) -> [Names; 2] {
     match kind {
-        Kind::Number => NUMBER_ORDERS,
+        Kind::Number | Kind::Duration => NUMBER_ORDERS,
         Kind::Date => DATE_ORDERS,
         Kind::Boolean => BOOLEAN_ORDERS,
         Kind::Choice | Kind::List => LISTED_ORDERS,

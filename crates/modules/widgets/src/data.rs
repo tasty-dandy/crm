@@ -2,8 +2,9 @@
 //! totals that it works out by itself.
 
 use crm_guards::{Catalogue, Conditions, Kind};
-use crm_kernel::culture::{self, Labels};
-use crm_kernel::structure::Choice;
+use crm_kernel::culture::{self, Labels, Names};
+use crm_kernel::measures;
+use crm_kernel::structure::Choices;
 use crm_kernel::views::Page;
 use crm_kernel::{Context, Error, Result, TenantTx, countries};
 use serde::Serialize;
@@ -66,7 +67,7 @@ pub struct Column {
     choices: Vec<ChoiceView>,
     /// The same, for the program.
     #[serde(skip)]
-    pub of_choices: &'static [Choice],
+    pub of_choices: Choices,
     /// What it is made of: see [`crm_kernel::views::Column`].
     #[serde(skip)]
     pub about: Vec<(String, String)>,
@@ -77,7 +78,7 @@ pub struct Column {
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "WidgetChoice")]
 pub struct ChoiceView {
-    key: &'static str,
+    key: String,
     labels: Labels,
 }
 
@@ -151,10 +152,11 @@ impl Plugged<'_> {
             .offer
             .filter(|_| matches!(self.plug, Plug::Information { .. }));
         let kind = match self.plug {
-            Plug::Calculation { .. } => Kind::Number,
+            // A total of durations is one.
+            Plug::Calculation { .. } => self.offer.map_or(Kind::Number, |offer| offer.kind),
             _ => information.map_or(Kind::Text, |offer| offer.kind),
         };
-        let choices = information.map_or(&[][..], |offer| offer.choices);
+        let choices = information.map_or(Choices::NONE, |offer| offer.choices.clone());
         Column {
             place: self.place.to_owned(),
             labels: match self.plug {
@@ -167,16 +169,16 @@ impl Plugged<'_> {
                 .map(|offer| offer.key.clone()),
             information: information.map(|offer| offer.key.clone()),
             list: information.and_then(|offer| offer.list.clone()),
-            of_choices: choices,
             about: information.map(Offer::about).unwrap_or_default(),
             added: information.and_then(|offer| Some(offer.property.as_ref()?.id)),
             choices: choices
                 .iter()
-                .map(|choice| ChoiceView {
-                    key: choice.key,
-                    labels: choice.names.into(),
+                .map(|(key, labels)| ChoiceView {
+                    key: key.to_owned(),
+                    labels,
                 })
                 .collect(),
+            of_choices: choices,
         }
     }
 
@@ -293,7 +295,7 @@ pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
         return Ok(Data::Steps { steps });
     }
     let plugged = plugged(asked.component, definition, &offers).map_err(Error::conflict)?;
-    let columns = plugged.iter().map(Plugged::column).collect();
+    let mut columns: Vec<_> = plugged.iter().map(Plugged::column).collect();
     let mut ranks = None;
     let mut sort = None;
     let sql = match asked.component.reading {
@@ -314,6 +316,15 @@ pub async fn read(tx: &mut TenantTx, asked: &Asked<'_>) -> Result<Data> {
             }
         }
         Reading::Groups => groups(&plugged, limited(asked.wanted.part, MAX_GROUPS), &from)?,
+        Reading::Times => {
+            // They are all there, in the order of the workflow.
+            for column in &mut columns {
+                column.sort = None;
+            }
+            columns.extend([AVERAGE, LONGEST].map(|(key, names)| duration(key, names)));
+            let step = plugged.first().and_then(|one| one.offer);
+            times(step, &offers, &from)
+        }
         _ => one(&plugged, &from.all()),
     };
     #[derive(sqlx::FromRow)]
@@ -406,12 +417,10 @@ async fn order(
                 "(SELECT lower(g.name) FROM kernel.teams g WHERE g.id = {value})"
             )));
         }
-        Kind::Number | Kind::Date | Kind::Boolean | Kind::Rows | Kind::File => {
+        Kind::Number | Kind::Duration | Kind::Date | Kind::Boolean | Kind::Rows | Kind::File => {
             return Ok(Some(value));
         }
-        Kind::Choice => (offer.choices.iter())
-            .map(|choice| choice.key.to_owned())
-            .collect(),
+        Kind::Choice => offer.choices.keys().map(str::to_owned).collect(),
         Kind::Country => {
             let language = culture::reference(tx).await?.language();
             countries::by_name(tx, language).await?
@@ -495,6 +504,76 @@ fn groups(plugged: &[Plugged], limited: String, records: &Records) -> Result<Str
     ))
 }
 
+const AVERAGE: (&str, Names) = (
+    "average",
+    Names::new(
+        "En moyenne",
+        "On average",
+        "De media",
+        "Im Durchschnitt",
+        "In media",
+    ),
+);
+const LONGEST: (&str, Names) = (
+    "longest",
+    Names::new(
+        "La plus longue",
+        "The longest",
+        "La más larga",
+        "Am längsten",
+        "La più lunga",
+    ),
+);
+
+/// A column that the component adds by itself.
+fn duration(key: &str, names: Names) -> Column {
+    Column {
+        place: key.to_owned(),
+        labels: Some(names.into()),
+        kind: Kind::Duration,
+        sort: None,
+        information: None,
+        list: None,
+        choices: Vec::new(),
+        of_choices: Choices::NONE,
+        about: Vec::new(),
+        added: None,
+    }
+}
+
+/// Each step of a workflow where time is spent, with that of the records: what each one
+/// spent there in all, the time of those that are still there included.
+fn times(step: Option<&Offer>, offers: &[Offer], records: &Records) -> String {
+    let steps = step.into_iter().flat_map(|step| {
+        step.choices.keys().filter_map(|key| {
+            let time = measures::beside(&step.key, &format!("{}{key}", measures::TIME))?;
+            let time = offer::find(offers, &time).ok()?.single("t")?;
+            Some((crm_kernel::quoted(key), time))
+        })
+    });
+    let steps: Vec<_> = steps.collect();
+    if steps.is_empty() {
+        return format!(
+            "SELECT NULL::uuid AS id, '[]'::jsonb AS values, 0::bigint AS total
+             FROM {} AND false",
+            records.all()
+        );
+    }
+    let numbered = || steps.iter().enumerate();
+    let each = joined(numbered().map(|(i, (_, time))| format!("{time} AS t{i}")));
+    let totals =
+        joined(numbered().map(|(i, _)| format!("round(avg(t{i}), 2) AS a{i}, max(t{i}) AS m{i}")));
+    let lines = joined(numbered().map(|(i, (key, _))| format!("({i}, {key}, a{i}, m{i})")));
+    format!(
+        "SELECT NULL::uuid AS id, jsonb_build_array(s.key, s.average, s.longest) AS values,
+                count(*) OVER () AS total
+         FROM (SELECT {totals} FROM (SELECT {each} FROM {}) spent) found
+             CROSS JOIN LATERAL (VALUES {lines}) s (place, key, average, longest)
+         ORDER BY s.place",
+        records.all()
+    )
+}
+
 async fn steps(
     tx: &mut TenantTx,
     asked: &Asked<'_>,
@@ -556,7 +635,7 @@ async fn steps(
                         .collect()
                 }
                 None => (offer.choices.iter())
-                    .map(|choice| (choice.key.to_owned(), choice.names.into()))
+                    .map(|(key, labels)| (key.to_owned(), labels))
                     .collect(),
             };
             let current = steps

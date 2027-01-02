@@ -17,6 +17,12 @@ export default {
   allOwners: "Tous les responsables",
   youByDefault: "Vous, par défaut.",
 
+  /** Filters about the workflow of the records. */
+  measured: {
+    any: (what: string) => `${what} : peu importe`,
+    not: (what: string) => `${what} : non`,
+    tooLong: "Trop longtemps",
+  },
   sort: "Trier",
   clearFilters: "Effacer les filtres",
   export: {

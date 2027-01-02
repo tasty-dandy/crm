@@ -581,6 +581,8 @@ function passageLine(event: Event, member?: (id: string) => string): Line | null
             ? t.workflows.expiration.told(by.after.amount ?? 0, by.after.unit)
             : by.kind === "timed"
               ? t.workflows.timed.told(by.after.amount ?? 0, by.after.unit, to)
+              : by.kind === "late"
+              ? t.workflows.normal.told(by.after.amount ?? 0, by.after.unit)
               : by.kind === "launch"
               ? byText(by)
               : by.kind === "merge"
@@ -638,6 +640,8 @@ function passageLine(event: Event, member?: (id: string) => string): Line | null
     }
     case "workflow_instance.stopped":
       return { ...look, color: "orange", verb: told.stopped(workflow, to), details: reasons };
+    case "workflow_instance.overdue":
+      return { ...look, color: "orange", verb: told.overdue(workflow, to), details: [why] };
     case "workflow_instance.acted":
       if (by.kind !== "timed") return null;
       return { ...look, verb: told.acted(toldAction(by.action), workflow), details: reasons };

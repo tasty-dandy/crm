@@ -451,6 +451,7 @@ impl Automation {
                 })
                 .collect(),
             expiration: None,
+            normal: None,
         });
         Definition {
             multiple: true,

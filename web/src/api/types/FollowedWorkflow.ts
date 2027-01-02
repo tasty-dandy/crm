@@ -2,13 +2,19 @@
 import type { FollowedAction } from "./FollowedAction";
 import type { FollowedButton } from "./FollowedButton";
 import type { FollowedExpiration } from "./FollowedExpiration";
+import type { FollowedLimit } from "./FollowedLimit";
 import type { FollowedRecords } from "./FollowedRecords";
+import type { FollowedStay } from "./FollowedStay";
 import type { FollowedStep } from "./FollowedStep";
 import type { ForcedWay } from "./ForcedWay";
 import type { Labels } from "./Labels";
 import type { ScreenAction } from "./ScreenAction";
 
-export type FollowedWorkflow = { id: string, labels: Labels, version: number, started_at: string, entered_at: string, ended_at: string | null, 
+export type FollowedWorkflow = { id: string, labels: Labels, version: number, started_at: string, entered_at: string, 
+/**
+ * Since when it is at its step, whatever the version that it followed there.
+ */
+arrived_at: string, ended_at: string | null, 
 /**
  * Key of the step where it is.
  */
@@ -17,6 +23,15 @@ step: string, steps: Array<FollowedStep>,
  * Those that it left in another version, when the steps of this one do not show them.
  */
 former: Array<FollowedStep>, 
+/**
+ * Each time that it was at a step, in order.
+ */
+stays: Array<FollowedStay>, 
+/**
+ * How long it is normal to stay where it is. None if nothing says it, or for an archived
+ * record.
+ */
+limit: FollowedLimit | null, 
 /**
  * Those that the person can press. None on an archived record.
  */

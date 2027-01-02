@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use crm_guards::Narrowing;
 use crm_kernel::events::EventType;
 use crm_kernel::records::{self, Values};
 use crm_kernel::{
@@ -86,8 +87,8 @@ pub struct Filter {
     pub assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     pub off_rule: Option<Uuid>,
-    /// Key of a guard that they meet, for the person who asks.
-    pub guard: Option<String>,
+    /// A guard that they meet, and where they are in their workflows.
+    pub narrowing: Narrowing,
     /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
     pub people: Vec<(String, String)>,
     pub archived: bool,
@@ -134,13 +135,9 @@ pub async fn list(
     };
     let owners = owners(tx, own);
     let people = crm_schemas::naming_all(tx, &own.table, "r", &filter.people).await?;
-    let guard = match &filter.guard {
-        Some(key) => {
-            let filter = crm_guards::filter(tx, ctx, key, own.object.object.name, None, "r", 6);
-            filter.await.map_err(|error| error.on("guard"))?
-        }
-        None => crm_guards::Filter::none(6),
-    };
+    let (guard, first) = (filter.narrowing)
+        .sql(tx, ctx, own.object.object.name, "r", 6)
+        .await?;
     let masked = crm_schemas::with_masked(tx, &own.table, "r.id", filter.search.as_deref()).await?;
     let matches = format!(
         "FROM {} r
@@ -164,7 +161,7 @@ pub async fn list(
         .fetch_one(tx.conn())
         .await?;
     let records: Vec<Record> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY {} {}, r.id LIMIT $7 OFFSET $8",
+        "SELECT {COLUMNS} {matches} ORDER BY {first}{} {}, r.id LIMIT $7 OFFSET $8",
         filter.sort.sql(),
         if filter.descending { "DESC" } else { "ASC" }
     )))

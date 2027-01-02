@@ -104,7 +104,8 @@ async fn choices(
         };
         for one in &there.operands {
             // What someone is does not leave their record.
-            if way.key == OWNER || !calculated::tells(&personal, there, one) {
+            let is_told = way.key == OWNER || !calculated::tells(&personal, there, one);
+            if is_told && one.measured.is_none() {
                 fields.push(told(Some(way.key.clone()), way.labels.clone(), one));
             }
         }

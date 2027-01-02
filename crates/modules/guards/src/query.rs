@@ -10,6 +10,7 @@ use std::cell::{Cell, RefCell};
 
 use crm_kernel::Context;
 use crm_kernel::masks::HIDDEN;
+use crm_kernel::measures;
 use crm_kernel::records::Way;
 use serde_json::{Map, Value, json};
 use sqlx::types::Json;
@@ -146,6 +147,25 @@ impl<'a> Query<'a> {
         self.all(guard, Source::Row(row))
     }
 
+    /// The same for what a list is asked about its records: each information has this value.
+    pub fn with(&self, object: &str, values: Vec<(String, Value)>, row: &str) -> Sql {
+        let conditions = values.into_iter().map(|(field, value)| Condition::Field {
+            field,
+            is: Comparison::Is,
+            value: Some(value),
+            other: None,
+            case_sensitive: false,
+            accent_sensitive: false,
+        });
+        let conditions: Vec<_> = conditions.collect();
+        self.group(
+            self.about(object),
+            Matching::All,
+            &conditions,
+            Source::Row(row),
+        )
+    }
+
     pub fn draft(&self, guard: &Guard, draft: &Value) -> Sql {
         self.all(guard, Source::Draft(draft))
     }
@@ -161,7 +181,7 @@ impl<'a> Query<'a> {
     fn about<'b>(&'b self, object: &'b str) -> About<'b> {
         About {
             object,
-            information: self.catalogue.all_of(object),
+            information: self.catalogue.known_of(object),
         }
     }
 
@@ -355,7 +375,7 @@ impl<'a> Query<'a> {
     /// An information of the other record. Nothing if the person may not see it.
     fn of_other(&self, key: &str) -> Result<Operand, Reason> {
         let object = self.other.ok_or(Reason::NoOtherRecord)?;
-        let information = information::find(self.catalogue.all_of(object), key)?;
+        let information = information::find(self.catalogue.known_of(object), key)?;
         let record = self.catalogue.record(object)?;
         if !self.ctx.allows(read(record)) {
             return Ok(Operand::One(format!("NULL::{}", information.kind.sql())));
@@ -383,6 +403,14 @@ impl<'a> Query<'a> {
                     Some(masked) => self.unmasked(source, &masked.table, column, value),
                     None => value,
                 })
+            }
+            Place::Measure(sql) => {
+                // What is typed changes nothing there. A record being added has no id yet.
+                let id = match source {
+                    Source::Other(_) => format!("({} ->> 'other')::uuid", self.input),
+                    _ => self.column(source, "id"),
+                };
+                Operand::One(measures::of(sql, &id))
             }
             Place::Rows {
                 table,

@@ -65,6 +65,11 @@ export function Diagram({
                 </span>
               </span>
             )}
+            {step.normal.amount !== null && (
+              <span className="muted">
+                {t.workflows.normal.badge(step.normal.amount, step.normal.unit)}
+              </span>
+            )}
             {step.fields.length > 0 && (
               <span className="muted">{t.workflows.fieldCount(step.fields.length)}</span>
             )}

@@ -95,6 +95,13 @@ crm_kernel::declare_events! { INSTANCE_EVENTS:
         "Geplante Aktion übersprungen",
         "Azione programmata saltata",
     );
+    OVERDUE = "workflow_instance.overdue", Names::new(
+        "Trop longtemps à une étape",
+        "Too long at a step",
+        "Demasiado tiempo en una etapa",
+        "Zu lange in einem Schritt",
+        "Troppo tempo in una fase",
+    );
     RECORDS_MADE = "workflow_instance.records_made", Names::new(
         "Fiches créées par un workflow",
         "Records created by a workflow",
@@ -448,6 +455,26 @@ pub static OBJECTS: [ObjectType; 8] = [
                     "En esta etapa desde",
                     "In diesem Schritt seit",
                     "In questa fase dal",
+                ),
+            },
+            Column {
+                key: "arrived_at",
+                names: Names::new(
+                    "Arrivée à cette étape",
+                    "Arrived at this step",
+                    "Llegada a esta etapa",
+                    "Ankunft in diesem Schritt",
+                    "Arrivo in questa fase",
+                ),
+            },
+            Column {
+                key: "late_at",
+                names: Names::new(
+                    "Signalée en retard le",
+                    "Flagged as late",
+                    "Señalada con retraso el",
+                    "Als verspätet gemeldet",
+                    "Segnalata in ritardo il",
                 ),
             },
             Column {

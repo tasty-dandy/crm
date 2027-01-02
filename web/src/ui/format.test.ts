@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { elapsed, firstWeekday, monthName, monthOf, moment, size, weekdayLetters, wholeDate } from "./format.ts";
+import { elapsed, firstWeekday, lasting, monthName, monthOf, moment, size, weekdayLetters, wholeDate } from "./format.ts";
 
 test("recent times are told from today", () => {
   const now = new Date(2026, 0, 1, 12, 0);
@@ -39,4 +39,15 @@ test("a calendar has the words and the weeks of the culture", () => {
   expect(monthName(12)).toBe("Décembre");
   expect(firstWeekday()).toBe(1);
   expect(weekdayLetters().join("")).toBe("LMMJVSD");
+});
+
+test("how long something lasts is told in a single unit", () => {
+  const told = (days: number) => lasting(days).replace(/\s/g, " ");
+  expect(told(0)).toBe("moins d'une minute");
+  expect(told(5 / 1440)).toBe("5 minutes");
+  expect(told(3 / 24)).toBe("3 heures");
+  expect(told(1.5)).toBe("36 heures");
+  expect(told(2)).toBe("2 jours");
+  expect(told(18.9)).toBe("18 jours");
+  expect(told(65)).toBe("9 semaines");
 });

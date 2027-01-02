@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::HeaderMap;
@@ -5,7 +7,7 @@ use axum::routing::{any, get, post};
 use crm_kernel::deeds::{Place, ScreenAction};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::services::Caller;
-use crm_kernel::{Context, Db, Permission, Result};
+use crm_kernel::{Context, Db, Error, Permission, Reason, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -14,13 +16,14 @@ use uuid::Uuid;
 use crate::Program;
 use crate::calls::{self, Chosen, Opening};
 use crate::contract::{Action, Doing, Done, Record, Records, View, Views};
-use crate::listing::{self, ListingView};
+use crate::listing::ListingView;
 use crate::{deeds, exports, files, mcp, merging, reason};
 
 pub fn for_screens(program: Program) -> Router<Db> {
     Router::new()
         .merge(exports::routes())
         .route("/{object}", get(of_object))
+        .route("/{object}/measures", get(measures_of))
         .route("/{object}/actions", get(actions_of_list))
         .route("/{object}/actions/create", get(new_record))
         .route("/{object}/records/{id}/actions", get(actions_of_record))
@@ -58,6 +61,39 @@ async fn actions_of_record(
     Path((object, id)): Path<(String, Uuid)>,
 ) -> Result<Json<Vec<ScreenAction>>> {
     Ok(Json(actions(&db, &ctx, &object, Some(id)).await?))
+}
+
+#[derive(Deserialize)]
+struct Measuring {
+    /// Of some records, between commas.
+    ids: String,
+    /// Keys of the columns, between commas.
+    columns: String,
+}
+
+/// How many records are measured together: those of a page of a list.
+const MAX_MEASURED: usize = 200;
+
+/// What the columns of a list measure for these records, by their id then by column. Those
+/// that the person does not see are left out.
+async fn measures_of(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(object): Path<String>,
+    Query(asked): Query<Measuring>,
+) -> Result<Json<HashMap<Uuid, Map<String, Value>>>> {
+    let ids = asked.ids.split(',').map(str::parse::<Uuid>);
+    let ids = ids.map(|id| id.map_err(|_| Error::NotFound));
+    let ids: Vec<Uuid> = ids.collect::<Result<_>>()?;
+    if ids.len() > MAX_MEASURED {
+        let max = i64::try_from(MAX_MEASURED).unwrap_or(i64::MAX);
+        return Err(Error::invalid(Reason::OutOfRange { min: 1, max }).on("ids"));
+    }
+    let keys: Vec<String> = asked.columns.split(',').map(str::to_owned).collect();
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(
+        crm_guards::measured(&mut tx, &object, &ids, &keys).await?,
+    ))
 }
 
 /// What the form of a new record starts with, before any preset.
@@ -98,8 +134,9 @@ async fn of_object(
         let keys = all.split(',').map(str::to_owned);
         keys.collect::<Vec<_>>()
     });
-    let listing = listing::listing(&mut tx, &object, chosen.as_deref()).await?;
-    Ok(Json(listing.into()))
+    Ok(Json(
+        ListingView::of(&mut tx, &object, chosen.as_deref()).await?,
+    ))
 }
 
 /// Each address is in the contract: see [`crate::openapi`]. That of agents has its own

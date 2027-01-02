@@ -538,7 +538,7 @@ fn field_details() -> Vec<Column> {
                 "type" => Some(Column::new(
                     "field_type",
                     TYPE_OF_FIELD,
-                    Kind::Choice(&TYPES),
+                    Kind::Choice((&TYPES).into()),
                 )),
                 _ => Some(column),
             }),
@@ -746,7 +746,7 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
         Column::new(
             "standard",
             Names::new("Standard", "Standard", "Estándar", "Standard", "Standard"),
-            Kind::Choice(&elements::KINDS),
+            Kind::Choice((&elements::KINDS).into()),
         ),
         Column::new(
             "target",
@@ -791,7 +791,11 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
         }
     }
     if let Some(linked) = tables.linked(Some(element.id)) {
-        columns.push(Column::new("kind", KIND, Kind::Choice(&LINKED_KINDS)));
+        columns.push(Column::new(
+            "kind",
+            KIND,
+            Kind::Choice((&LINKED_KINDS).into()),
+        ));
         columns.push(Column::new("guard", GUARD, Kind::Text));
         values["kind"] = json!(linked.kind);
         values["guard"] = json!(linked.guard);
@@ -976,11 +980,11 @@ fn field_columns() -> Vec<Column> {
     vec![
         Column::new("name", NAME, Kind::Labels),
         text("key", KEY),
-        Column::new("type", TYPE, Kind::Choice(&TYPES)),
+        Column::new("type", TYPE, Kind::Choice((&TYPES).into())),
         Column::new(
             "origin",
             Names::new("Origine", "Origin", "Origen", "Herkunft", "Origine"),
-            Kind::Choice(&ORIGINS),
+            Kind::Choice((&ORIGINS).into()),
         ),
         yes(
             "required",
@@ -1060,7 +1064,7 @@ fn link_columns() -> Vec<Column> {
                 "Verknüpft über",
                 "Tramite",
             ),
-            Kind::Choice(&LINKS),
+            Kind::Choice((&LINKS).into()),
         ),
         Column::new(
             "field",

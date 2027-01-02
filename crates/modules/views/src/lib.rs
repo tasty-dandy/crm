@@ -63,7 +63,7 @@ impl Module for Views {
     }
 
     fn dependencies(&self) -> &'static [&'static str] {
-        &["schemas", "presets", "services", "widgets"]
+        &["schemas", "guards", "presets", "services", "widgets"]
     }
 
     fn holdings(&self) -> &'static [Holding] {

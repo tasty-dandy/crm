@@ -127,6 +127,8 @@ export interface DraftStep {
   /** Those that are done during it are not in the order of time: see `inTime`. */
   actions: Record<WorkflowMoment, DraftAction[]>;
   expiration: DraftExpiration;
+  /** How long it is normal to stay there. Nothing is told as late without an amount. */
+  normal: DraftDelay;
 }
 
 /** When a record leaves a step by itself, and where it goes then. */
@@ -159,6 +161,8 @@ export const newStart = (starts: DraftStart[]): DraftStart => ({
   follows: {},
 });
 
+const NO_LIMIT: DraftDelay = { amount: null, unit: "day" };
+
 const NEVER: DraftExpiration = { amount: null, unit: "day", to: null };
 
 /** Whether a record leaves a step by itself. */
@@ -173,6 +177,7 @@ export const newStep = (steps: DraftStep[]): DraftStep => ({
   events: [],
   actions: { enter: [], during: [], exit: [] },
   expiration: NEVER,
+  normal: NO_LIMIT,
 });
 
 export const newRecords = (object: string): DraftRecords => ({
@@ -370,7 +375,7 @@ export function draftOf({
       guard,
       follows: follows ?? {},
     })),
-    steps: steps.map(({ key, labels, fields, transitions, actions, timed_actions, exit_actions, expiration }, id) => ({
+    steps: steps.map(({ key, labels, fields, transitions, actions, timed_actions, exit_actions, expiration, normal }, id) => ({
       id,
       key,
       saved: true,
@@ -385,6 +390,7 @@ export function draftOf({
       expiration: expiration
         ? { ...expiration.after, to: steps.findIndex((step) => step.key === expiration.to) }
         : NEVER,
+      normal: normal ?? NO_LIMIT,
     })),
     places,
   };
@@ -479,6 +485,7 @@ export function definitionOf({ multiple, starts, steps }: WorkflowDraft): Workfl
       ...(actions.exit.length > 0 && { exit_actions: sentActions(actions.exit) }),
       transitions: transitionsOf(step, steps),
       ...(expires(step) && { expiration: expirationOf(step, steps) }),
+      ...(step.normal.amount !== null && { normal: sentDelay(step.normal) }),
       };
     }),
   };
@@ -623,6 +630,7 @@ export const losesWith = ({ steps }: WorkflowDraft, { id, fields, events, action
   fields.length > 0 ||
   events.length > 0 ||
   step.expiration.amount !== null ||
+  step.normal.amount !== null ||
   MOMENTS.some((moment) => actions[moment].length > 0) ||
   steps.some((one) => one.id !== id && nextOf(one).includes(id));
 
