@@ -144,6 +144,101 @@ crate::declare_events! { RECEIVER_EVENTS:
     RECEIVER_FORGOTTEN = "receiver.forgotten", DELETED;
 }
 
+crate::declare_events! { SNOWFLAKE_EVENTS:
+    SNOWFLAKE_LINKED = "snowflake.linked", Names::new(
+        "Snowflake relié",
+        "Snowflake linked",
+        "Snowflake vinculado",
+        "Snowflake verbunden",
+        "Snowflake collegato",
+    );
+    SNOWFLAKE_UPDATED = "snowflake.updated", UPDATED;
+    SNOWFLAKE_UNLINKED = "snowflake.unlinked", Names::new(
+        "Envoi arrêté",
+        "Sending stopped",
+        "Envío detenido",
+        "Übertragung beendet",
+        "Invio interrotto",
+    );
+}
+
+/// Never the key itself: it is in a table that nothing follows.
+const SNOWFLAKE: ObjectType = ObjectType {
+    name: "snowflake",
+    names: Names::new(
+        "Envoi vers Snowflake",
+        "Sending to Snowflake",
+        "Envío a Snowflake",
+        "Übertragung an Snowflake",
+        "Invio a Snowflake",
+    ),
+    table: "system.snowflake",
+    list: None,
+    id: "id",
+    title: &["account"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "account",
+            names: Names::new("Compte", "Account", "Cuenta", "Konto", "Account"),
+        },
+        Column {
+            key: "username",
+            names: Names::new("Utilisateur", "User", "Usuario", "Benutzer", "Utente"),
+        },
+        Column {
+            key: "role",
+            names: Names::new("Rôle", "Role", "Rol", "Rolle", "Ruolo"),
+        },
+        Column {
+            key: "warehouse",
+            names: Names::new(
+                "Entrepôt de calcul",
+                "Warehouse",
+                "Almacén de cálculo",
+                "Warehouse",
+                "Warehouse",
+            ),
+        },
+        Column {
+            key: "database",
+            names: Names::new("Base", "Database", "Base de datos", "Datenbank", "Database"),
+        },
+        Column {
+            key: "schema",
+            names: Names::new("Schéma", "Schema", "Esquema", "Schema", "Schema"),
+        },
+        Column {
+            key: "hour",
+            names: Names::new("Heure", "Hour", "Hora", "Uhrzeit", "Ora"),
+        },
+        Column {
+            key: "timezone",
+            names: Names::new(
+                "Fuseau horaire",
+                "Timezone",
+                "Zona horaria",
+                "Zeitzone",
+                "Fuso orario",
+            ),
+        },
+        Column {
+            key: "public_key",
+            names: Names::new(
+                "Clé publique",
+                "Public key",
+                "Clave pública",
+                "Öffentlicher Schlüssel",
+                "Chiave pubblica",
+            ),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: SNOWFLAKE_EVENTS,
+};
+
 /// Neither the address nor the secret: they are in a table that nothing follows.
 const RECEIVER: ObjectType = ObjectType {
     name: "receiver",
@@ -358,8 +453,9 @@ const VERSION: ObjectType = ObjectType {
     events: VERSION_EVENTS,
 };
 
-pub(crate) static OBJECTS: [ObjectType; 8] = [
+pub(crate) static OBJECTS: [ObjectType; 9] = [
     VERSION,
+    SNOWFLAKE,
     CODE,
     SERVICE,
     SITE,

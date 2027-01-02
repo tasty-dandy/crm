@@ -73,6 +73,8 @@ rustix = { version = "1", default-features = false, features = ["std", "process"
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
 schemars = { version = "1", features = ["chrono04", "uuid1"] }
+# The one that openidconnect already has.
+rsa = { version = "0.9", features = ["sha2"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3.2", default-features = false, features = ["deserialize"] }
 serde_json = "1"
@@ -113,4 +115,5 @@ argon2.opt-level = 3
 blake2.opt-level = 3
 hmac.opt-level = 3
 sha2.opt-level = 3
+num-bigint-dig.opt-level = 3
 sqlx-postgres.opt-level = 3

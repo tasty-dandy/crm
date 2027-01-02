@@ -55,6 +55,7 @@ chrono.workspace = true
 chrono-tz.workspace = true
 openidconnect.workspace = true
 rand.workspace = true
+rsa.workspace = true
 serde.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }
 tower.workspace = true

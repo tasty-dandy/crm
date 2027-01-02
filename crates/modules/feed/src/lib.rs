@@ -5,6 +5,7 @@
 //!   columns: see [`exposure`].
 //! - They also prepare views: some records of a type, and some columns. See [`views`].
 //! - A program reads what was chosen, and what its access profile and its owner may see.
+//! - They can also have the same data sent to Snowflake each night: see [`snowflake`].
 //! - The tables are flat, and linked by identifiers: the program does the rest. They are made
 //!   from what each module tells of its records: see [`tables`].
 
@@ -20,6 +21,7 @@ mod reading;
 mod reason;
 mod refused;
 mod serving;
+mod snowflake;
 mod tables;
 mod views;
 
@@ -33,6 +35,7 @@ use crm_kernel::{
 };
 
 pub use reason::Reason;
+pub use snowflake::{keep_sending as keep_sending_to_snowflake, send_all as send_to_snowflake};
 
 const EXPOSURE: &str = "data_exposure";
 const EXPOSED: &str = "feed.exposed_objects";
@@ -109,7 +112,9 @@ impl Module for Feed {
     }
 
     fn routes(&self) -> Router<Db> {
-        choosing::routes().merge(preparing::routes())
+        choosing::routes()
+            .merge(preparing::routes())
+            .merge(snowflake::routes())
     }
 
     fn published(&self) -> Option<Router<Db>> {

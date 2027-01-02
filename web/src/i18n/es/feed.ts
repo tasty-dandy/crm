@@ -77,6 +77,38 @@ export default {
       ? `Esta conexión lee los contactos para informes: ${names}. Pida que se actualicen allí sus datos.`
       : `Estas conexiones leen los contactos para informes: ${names}. Pida que se actualicen allí sus datos.`,
 
+  /** The same data, sent each night. */
+  snowflake: {
+    title: "Envío a Snowflake",
+    intro: "Cada noche, el CRM puede enviar estos mismos datos a la cuenta de Snowflake de su empresa. Cada envío sustituye al anterior.",
+    seenByAll: "Se envían todas las fichas, sin tener en cuenta los derechos de cada persona. Después, Snowflake decide quién las lee y factura el cálculo.",
+    account: "Cuenta de Snowflake",
+    accountHelp: "Por ejemplo «miorg-micuenta», o la dirección de su cuenta.",
+    hour: "Cada noche a las",
+    hourHelp: (timezone: string) => `Hora de ${timezone}.`,
+    names: "Nombres usados en Snowflake",
+    username: "Usuario",
+    role: "Rol",
+    warehouse: "Almacén de cálculo",
+    database: "Base de datos",
+    schema: "Esquema",
+    toDo: "Falta abrir el acceso en Snowflake",
+    toDoHelp: "Un administrador de Snowflake ejecuta este script una sola vez y luego usted prueba la conexión. No se envía nada antes.",
+    script: "Script que ejecutar en Snowflake",
+    scriptHelp: (role: string) =>
+      `El CRM demuestra su identidad con una clave: no hay contraseña. Dé el rol ${role}_READER a quien deba leer los datos. La última línea vale para toda la cuenta: evita que los datos enviados se lean en el historial de consultas.`,
+    ready: "El envío está activado.",
+    waiting: (hour: string) => `El primer envío saldrá a las ${hour}.`,
+    sent: (moment: string, tables: number, rows: number) =>
+      `Último envío: ${moment}, ${plural(tables, "tabla", "tablas")}, ${plural(rows, "fila", "filas")}.`,
+    sending: "Envío en curso…",
+    failed: (moment: string) => `El envío del ${moment} no se completó.`,
+    retry: "Los datos del último envío correcto siguen ahí. El CRM lo vuelve a intentar cada hora.",
+    tried: "La conexión funciona.",
+    stopping: "¿Detener el envío a Snowflake?",
+    stoppingHelp: "El CRM olvida su clave y no envía nada más. Las tablas que ya están en Snowflake se quedan: elimínelas allí si es necesario.",
+  },
+
   /** What an administrator prepares: some records of an object, and some columns. */
   prepared: {
     views: "Vistas preparadas",
