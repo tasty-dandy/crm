@@ -17,6 +17,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use crm_guards::Catalogue;
 use crm_kernel::culture::Labels;
 use crm_kernel::events::{self, Due, EventType};
+use crm_kernel::merging::Merge;
 use crm_kernel::people::Person;
 use crm_kernel::{Error, Result, TenantTx};
 use serde::{Deserialize, Serialize};
@@ -789,6 +790,53 @@ pub async fn forget(tx: &mut TenantTx, person: &Person) -> Result<()> {
         cut(tx, &run, None).await?;
     }
     Ok(())
+}
+
+/// Two records are merged: what is in progress on the other one goes on with the one that
+/// stays. Gives how many. An event about both had it start twice: once is enough.
+pub async fn merge(tx: &mut TenantTx, merge: &Merge<'_>) -> Result<usize> {
+    let twice: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT r.id FROM workflows.runs r
+         WHERE r.ended_at IS NULL AND r.record_id = $2 AND EXISTS (
+             SELECT FROM workflows.runs o
+             WHERE o.automation_id = r.automation_id AND o.event_id = r.event_id
+                 AND o.record_id = $1)
+         ORDER BY r.id FOR UPDATE",
+    )
+    .bind(merge.kept)
+    .bind(merge.other)
+    .fetch_all(tx.conn())
+    .await?;
+    for run in twice {
+        let run = Run::find(tx, run).await?;
+        cut(tx, &run, None).await?;
+    }
+    let moved: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE workflows.runs SET record_id = $1
+         WHERE ended_at IS NULL AND record_id = $2 RETURNING id",
+    )
+    .bind(merge.kept)
+    .bind(merge.other)
+    .fetch_all(tx.conn())
+    .await?;
+    let waits: Vec<Uuid> =
+        sqlx::query_scalar("SELECT passage_id FROM workflows.pending WHERE run_id = ANY ($1)")
+            .bind(&moved)
+            .fetch_all(tx.conn())
+            .await?;
+    events::plan_for(tx, &waits, merge.other, merge.kept).await?;
+    // What a box made, and what the event was about. An id is only there as an id.
+    sqlx::query(
+        "UPDATE workflows.runs
+         SET made = replace(made::text, $2::text, $1::text)::jsonb,
+             about = replace(about::text, $2::text, $1::text)::jsonb
+         WHERE ended_at IS NULL AND strpos(made::text || about::text, $2::text) > 0",
+    )
+    .bind(merge.kept)
+    .bind(merge.other)
+    .execute(tx.conn())
+    .await?;
+    Ok(moved.len())
 }
 
 /// Something went wrong in the program, not in what the box asks: it is tried again later,

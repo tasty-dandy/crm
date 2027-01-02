@@ -180,6 +180,8 @@ pub enum By {
     Force(Forced),
     /// An administrator, to another version.
     Move(Moved),
+    /// Its record was merged with another one, that follows the same workflow: this one stops.
+    Merge,
     /// Another automation, or a step of a workflow. Only an automation starts so.
     Launch(Sender),
 }
@@ -1013,7 +1015,7 @@ fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
 }
 
 /// What a record follows and has not finished.
-async fn open(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Vec<Instance>> {
+pub async fn open(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Vec<Instance>> {
     let sql = format!(
         "{FOUND} WHERE i.object = $1 AND i.record_id = $2 AND i.ended_at IS NULL
          ORDER BY i.id FOR UPDATE OF i"
@@ -1992,7 +1994,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     let name = match &by {
         By::Event { name, .. } => name.clone(),
         // Whoever did it was told at once.
-        By::Button { .. } | By::Force(_) | By::Move(_) | By::Launch(_) => {
+        By::Button { .. } | By::Force(_) | By::Move(_) | By::Merge | By::Launch(_) => {
             return Err(Error::Internal("nothing else leaves a failure".to_owned()));
         }
         By::Timed { .. } => {

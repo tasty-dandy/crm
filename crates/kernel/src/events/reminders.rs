@@ -124,6 +124,19 @@ pub async fn unplan(tx: &mut TenantTx, rule_id: Uuid, object_id: Uuid) -> Result
     Ok(())
 }
 
+/// What these rules planned for a record is for another one from now on.
+pub async fn plan_for(tx: &mut TenantTx, rules: &[Uuid], from: Uuid, to: Uuid) -> Result<()> {
+    sqlx::query(
+        "UPDATE kernel.reminders SET object_id = $3 WHERE rule_id = ANY ($1) AND object_id = $2",
+    )
+    .bind(rules)
+    .bind(from)
+    .bind(to)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
 /// What a rule planned, now due.
 #[derive(Clone, Copy, Debug)]
 pub struct Due {

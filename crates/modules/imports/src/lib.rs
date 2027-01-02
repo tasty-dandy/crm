@@ -43,6 +43,7 @@ mod work;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, CalledOut, ObjectType};
+use crm_kernel::merging::Holding;
 use crm_kernel::people::Person;
 use crm_kernel::{Context, Db, Migration, Module, Permission, Result, TenantTx};
 use crm_schemas::Table;
@@ -75,6 +76,16 @@ impl Module for Imports {
             "transactions",
             "webhooks",
         ]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        const {
+            &[Holding::stays(
+                "imports.rows",
+                "record_id",
+                "it tells what the line of the file became",
+            )]
+        }
     }
 
     fn migrations(&self) -> &'static [Migration] {

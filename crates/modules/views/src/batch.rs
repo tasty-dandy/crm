@@ -227,6 +227,7 @@ pub async fn open(
     Ok(Record {
         view: VIEW.to_owned(),
         key: id,
+        merged_key: None,
         name: CHANGE_SETTINGS.names.get(teller.words.language).to_owned(),
         version: i32::try_from(changes.len()).unwrap_or(i32::MAX),
         created_at: opening.opened_at,

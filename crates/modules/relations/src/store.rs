@@ -36,6 +36,13 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Type>> {
     Ok(all.fetch_all(tx.conn()).await?)
 }
 
+/// Those that are gone with something else too.
+pub async fn every(tx: &mut TenantTx) -> Result<Vec<Type>> {
+    let sql = format!("SELECT {COLUMNS} FROM relations.types ORDER BY id");
+    let all = sqlx::query_as(AssertSqlSafe(sql));
+    Ok(all.fetch_all(tx.conn()).await?)
+}
+
 /// It does not change until the end of the transaction.
 pub async fn current(tx: &mut TenantTx, id: Uuid) -> Result<Type> {
     let sql = format!("SELECT {COLUMNS} FROM relations.types WHERE id = $1 AND {SHOWN} FOR SHARE");

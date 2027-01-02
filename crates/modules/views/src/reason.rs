@@ -85,6 +85,30 @@ enum Refused {
     ExportRunning,
 }
 
+/// Why two records are not merged.
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[ts(export, rename = "MergeReason")]
+enum NotMerged {
+    /// Twice the same one.
+    MergeSameRecord,
+    MergeArchived,
+    /// They differ where whoever asks may not see, or may not change anything.
+    MergeUnseen,
+}
+
+pub fn same_record() -> Error {
+    Error::invalid(NotMerged::MergeSameRecord)
+}
+
+pub fn merge_archived() -> Error {
+    Error::conflict(NotMerged::MergeArchived)
+}
+
+pub fn merge_unseen() -> Error {
+    Error::conflict(NotMerged::MergeUnseen)
+}
+
 pub fn nothing_to_export() -> Error {
     Error::conflict(Refused::NothingToExport)
 }

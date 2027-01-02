@@ -83,7 +83,16 @@ async fn met(tx: &mut TenantTx, act: &Act<'_>, rules: &[Rule]) -> Result<Vec<(Uu
     let subject = Subject::Saved(act.record);
     let mut found = Vec::new();
     for rule in rules {
-        match crm_guards::is_met(tx, &ctx, &rule.guard, act.object, subject, None).await {
+        let met = crm_guards::is_met(tx, &ctx, &rule.guard, act.object, subject, act.other);
+        let met = match (met.await, act.other) {
+            // Whichever of the two stays.
+            (Ok(false), Some(other)) => {
+                let (subject, other) = (Subject::Saved(other), Some(act.record));
+                crm_guards::is_met(tx, &ctx, &rule.guard, act.object, subject, other).await
+            }
+            (met, _) => met,
+        };
+        match met {
             Ok(true) => found.push((rule.id, false)),
             Ok(false) => {}
             // What cannot be read lets nothing through.

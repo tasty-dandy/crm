@@ -13,9 +13,11 @@ use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
+use crate::merging::{self, MERGE, MERGES};
+
 pub const CREATE: &str = "create";
 pub const EDIT: &str = "edit";
-const ARCHIVE: &str = "archive";
+pub const ARCHIVE: &str = "archive";
 const RESTORE: &str = "restore";
 
 const PRESET: &str = "preset";
@@ -61,7 +63,12 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
                 }
                 all.push(place.deed(tx, EDIT, EDITS, needs));
             }
-            let archive = record.archive;
+            let (archive, both) = (record.archive, record.write.zip(record.archive));
+            // Whoever lacks one of them does not know that it can be done.
+            let merges = record.merge.zip(both).filter(|(merge, (write, archive))| {
+                [*merge, *write, *archive].iter().all(|one| tx.allows(*one))
+            });
+            all.extend(merges.map(|(needs, _)| place.deed(tx, MERGE, MERGES, needs)));
             all.extend(archive.map(|needs| place.deed(tx, ARCHIVE, ARCHIVES, needs)));
         }
     }
@@ -130,6 +137,7 @@ pub async fn asks(
             });
         }
         (ARCHIVE | RESTORE, Some(_)) => return Ok(Asks::default()),
+        (MERGE, Some(_)) => return merging::asks(tx, ctx, tables, place, given).await,
         _ => of_module.ok_or_else(|| Error::Internal(format!("no module knows the deed {key}")))?,
     };
     if let Some(target) = asks.target {
@@ -186,7 +194,7 @@ fn fill(asks: &mut Asks, presets: Vec<AvailablePreset>, given: &Given) {
 }
 
 /// What a record has now, by field.
-async fn current(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<Given> {
+pub async fn current(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<Given> {
     // The name of a table comes from the code, or was checked: see `OwnObject`.
     let row: Value = sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT to_jsonb(t) FROM {} t WHERE id = $1",
@@ -220,12 +228,21 @@ pub async fn hold(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<()
 }
 
 /// Does one of them, with all its values. Whoever calls undoes it if it fails.
-async fn act(tx: &mut TenantTx, place: &Place, key: &str, values: &Given) -> Result<Done> {
+async fn act(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    place: &Place,
+    key: &str,
+    values: &Given,
+) -> Result<Done> {
     let object = place.object();
     let mut values = values.clone();
     values.remove(PRESET);
     if let Some(done) = deeds::act(tx, place, key, &values).await? {
         return Ok(done);
+    }
+    if key == MERGE {
+        return merging::act(tx, tables, place, &values).await;
     }
     let id = match (key, place.on) {
         (CREATE, None) => records::create(tx, object, &record_values(&values)).await?,
@@ -364,6 +381,7 @@ fn blamed<'a>(fields: &'a [Field], error: &Error) -> Option<&'a Field> {
 /// next one.
 pub async fn run(
     tx: &mut TenantTx,
+    tables: &'static [Table],
     place: &Place,
     key: &str,
     asks: &Asks,
@@ -381,7 +399,7 @@ pub async fn run(
     }
     loop {
         point(tx, "SAVEPOINT deed").await?;
-        let error = match act(tx, place, key, &values).await {
+        let error = match act(tx, tables, place, key, &values).await {
             Ok(done) if wrong.is_empty() => return Ok(Outcome::Done(done)),
             Ok(_) => return Ok(Outcome::Wrong(wrong)),
             Err(error) => error,
@@ -422,7 +440,7 @@ fn put_back(values: &mut Given, asks: &Asks, field: &Field) {
     values.insert(field.key.clone(), value);
 }
 
-async fn point(tx: &mut TenantTx, sql: &'static str) -> Result<()> {
+pub async fn point(tx: &mut TenantTx, sql: &'static str) -> Result<()> {
     sqlx::query(sql).execute(tx.conn()).await?;
     Ok(())
 }

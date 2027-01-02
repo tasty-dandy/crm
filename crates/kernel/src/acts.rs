@@ -13,13 +13,15 @@ use uuid::Uuid;
 
 use crate::culture::Labels;
 use crate::records::{EXTENDED, SPECIALIZATIONS};
-use crate::{Result, TenantTx};
+use crate::{Error, Reason, Result, TenantTx, merging};
 
 pub const CREATE: &str = "create";
 /// Its fields, and the rows linked to it.
 pub const EDIT: &str = "edit";
 pub const ARCHIVE: &str = "archive";
 pub const RESTORE: &str = "restore";
+/// With [`Act::other`], that joins the record.
+pub const MERGE: &str = "merge";
 
 /// Before the key of a table linked to a type of record, among [`Act::fields`].
 const PART: &str = "parts.";
@@ -36,6 +38,8 @@ pub struct Act<'a> {
     /// What changes, for [`EDIT`]: « status », « extended.size » for a property, and
     /// « parts.addresses » for the rows of a linked table.
     pub fields: &'a [String],
+    /// The record that joins this one, for [`MERGE`].
+    pub other: Option<Uuid>,
 }
 
 /// What one transaction did so far. An operation often writes a record in several times: all
@@ -51,12 +55,15 @@ pub fn part(field: &str) -> String {
     format!("{PART}{field}")
 }
 
-/// Refuses it if a module does.
+/// Refuses it if a module does, and whatever is done to a record that was merged into another.
 pub async fn check(tx: &mut TenantTx, act: Act<'_>) -> Result<()> {
     match act.key {
         CREATE => drop(tx.acts.created.insert(act.record)),
         // Its rows are a part of what makes it.
         EDIT if tx.acts.created.contains(&act.record) => return Ok(()),
+        _ if merging::merged(tx, act.record).await?.is_some() => {
+            return Err(Error::conflict(Reason::RecordMerged));
+        }
         _ => {}
     }
     let settings = tx.settings();
@@ -73,6 +80,7 @@ pub async fn check_rows(tx: &mut TenantTx, object: &str, record: Uuid, field: &s
         record,
         key: EDIT,
         fields: &[part(field)],
+        other: None,
     };
     check(tx, act).await
 }
@@ -101,6 +109,7 @@ pub async fn check_fields<B: Serialize, A: Serialize>(
         record,
         key: EDIT,
         fields: &fields,
+        other: None,
     };
     check(tx, act).await
 }
@@ -117,6 +126,7 @@ pub async fn check_archiving(
         record,
         key: if archived { ARCHIVE } else { RESTORE },
         fields: &[],
+        other: None,
     };
     check(tx, act).await
 }
@@ -128,6 +138,24 @@ pub async fn check_new(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<
         record,
         key: CREATE,
         fields: &[],
+        other: None,
+    };
+    check(tx, act).await
+}
+
+/// The same when `other` is about to join it.
+pub async fn check_merging(
+    tx: &mut TenantTx,
+    object: &str,
+    record: Uuid,
+    other: Uuid,
+) -> Result<()> {
+    let act = Act {
+        object,
+        record,
+        key: MERGE,
+        fields: &[],
+        other: Some(other),
     };
     check(tx, act).await
 }

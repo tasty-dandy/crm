@@ -2,7 +2,7 @@
 
 use crm_kernel::culture::Names;
 use crm_kernel::events::names::{
-    ARCHIVED, CREATED, DELETED, PUT_BACK, REORDERED, RESTORED, UPDATED, WITHDRAWN,
+    ARCHIVED, CREATED, DELETED, MERGED, PUT_BACK, REORDERED, RESTORED, UPDATED, WITHDRAWN,
 };
 use crm_kernel::events::{Column, EventType, ObjectType, Part};
 use crm_schemas::{ValueEvents, WITHDRAWN_ON};
@@ -14,6 +14,7 @@ crm_kernel::declare_events! { ACCOUNT_EVENTS:
     ACCOUNT_UPDATED = "account.updated", UPDATED;
     ACCOUNT_ARCHIVED = "account.archived", ARCHIVED;
     ACCOUNT_RESTORED = "account.restored", RESTORED;
+    ACCOUNT_MERGED = "account.merged", MERGED;
     ADDRESS_ADDED = "account.address_added", Names::new("Ajout d'une adresse", "Address added", "Dirección añadida", "Adresse hinzugefügt", "Indirizzo aggiunto");
     ADDRESS_UPDATED = "account.address_updated", Names::new("Modification d'une adresse", "Address changed", "Dirección modificada", "Adresse geändert", "Indirizzo modificato");
     ADDRESS_REMOVED = "account.address_removed", Names::new("Retrait d'une adresse", "Address removed", "Dirección retirada", "Adresse entfernt", "Indirizzo rimosso");

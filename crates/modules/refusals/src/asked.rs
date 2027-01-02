@@ -1,7 +1,7 @@
 //! What a rule asks for: the grid of the screens, and what a program is told.
 
 use crm_guards::Guard;
-use crm_kernel::acts::{self, ARCHIVE, CREATE, EDIT, RESTORE};
+use crm_kernel::acts::{self, ARCHIVE, CREATE, EDIT, MERGE, RESTORE};
 use crm_kernel::culture::{self, Labels, Names};
 use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterGroup, ParameterKind};
 use crm_kernel::records::{EXTENDED, RecordType, SPECIALIZATIONS};
@@ -47,6 +47,13 @@ const GUARD_HELP: Names = Names::new(
     "Un guard sobre la ficha. Mira todas las fichas, incluso las que la persona no ve.",
     "Ein Guard zum Eintrag. Er prüft alle Einträge, auch die, die die Person nicht sieht.",
     "Un guard sulla scheda. Guarda tutte le schede, anche quelle che la persona non vede.",
+);
+const MERGE_HELP: Names = Names::new(
+    "Un guard sur la fiche, ou un guard qui la compare à une autre fiche : il regarde alors les deux fiches, dans les deux sens. Il regarde toutes les fiches, même celles que la personne ne voit pas.",
+    "A guard about the record, or one that compares it with another record: it then looks at both, each way. It looks at all the records, even those that the person does not see.",
+    "Un guard sobre la ficha, o uno que la compara con otra ficha: entonces mira las dos, en ambos sentidos. Mira todas las fichas, incluso las que la persona no ve.",
+    "Ein Guard zum Eintrag oder einer, der ihn mit einem anderen Eintrag vergleicht: Er prüft dann beide, in beide Richtungen. Er prüft alle Einträge, auch die, die die Person nicht sieht.",
+    "Un guard sulla scheda, o uno che la confronta con un'altra scheda: guarda allora entrambe, nei due sensi. Guarda tutte le schede, anche quelle che la persona non vede.",
 );
 const MESSAGE_HELP: Names = Names::new(
     "Ce que voit la personne. N'y mettez rien qu'elle n'a pas le droit de savoir.",
@@ -96,6 +103,7 @@ fn name_of(action: &str) -> Names {
             "Wiederherstellen",
             "Ripristinare",
         ),
+        MERGE => Names::new("Fusionner", "Merge", "Fusionar", "Zusammenführen", "Unire"),
         _ => ACTION,
     }
 }
@@ -175,13 +183,19 @@ pub async fn parameters(
         );
     }
     let guards = crm_guards::all(tx).await?.into_iter();
-    let guards = guards.filter(|guard| guard.object == object && guard.other.is_none());
+    let other = action.and_then(|action| store::other(action, object));
+    let guards = guards.filter(|guard| {
+        guard.object == object && (guard.other.is_none() || guard.other.as_deref() == other)
+    });
     let guards = guards.map(|guard| ParameterChoice::new(guard.key, guard.labels));
     all.push(
         Parameter::new("guard", REFUSED_IF, RULE, Choice)
             .required()
             .choices(guards.collect())
-            .help(GUARD_HELP),
+            .help(match other {
+                Some(_) => MERGE_HELP,
+                None => GUARD_HELP,
+            }),
     );
     let (messages, translated): (Vec<_>, Vec<_>) =
         crm_schemas::asked_texts("message", MESSAGE, &languages)

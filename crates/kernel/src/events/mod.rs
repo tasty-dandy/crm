@@ -66,7 +66,7 @@ pub(crate) use looks::Looks;
 pub use occurrence::{Occurrence, Related};
 pub use processing::{Processing, Received};
 pub use queues::Expected;
-pub use reminders::{Due, Planned, cancel_reminder, depart, pause, plan, remind, unplan};
+pub use reminders::{Due, Planned, cancel_reminder, depart, pause, plan, plan_for, remind, unplan};
 pub use replaying::{Checked, Former};
 pub use retention::{
     Judged, Keeping, MarksChange, MessageEnd, MessagesTouched, Methods, Personal, Place,

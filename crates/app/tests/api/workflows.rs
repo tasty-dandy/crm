@@ -14,12 +14,12 @@ use crate::removal::apply;
 use crate::updates::{ended, update_of};
 
 const WORKFLOWS: &str = "/workflows";
-const SALES: &str = "/workflows/sales";
+pub const SALES: &str = "/workflows/sales";
 const INSTALLATION: &str = "/workflows/sales/installation";
 
 /// Norelia, with a copy being changed whose module « Ventes » has opportunities and can
 /// use the accounts, with a guard on each.
-async fn ready(db: &Db) -> (Company, Value, Client) {
+pub async fn ready(db: &Db) -> (Company, Value, Client) {
     let (norelia, copy, recette) = with_deals(db).await;
     let sales = format!("{MODULES}/sales");
     recette.ok("PUT", &sales, change("Ventes", &["base"])).await;
@@ -55,7 +55,7 @@ fn step(key: &str, name: &str, transitions: Value) -> Value {
 }
 
 /// From « À préparer » to « Clôturé », on the accounts that are customers.
-fn installation() -> Value {
+pub fn installation() -> Value {
     let mut ready = step("ready", "À préparer", json!([button("Lancer", "running")]));
     ready["fields"] = json!(["extended.headcount"]);
     let finish = json!({ "button": { "labels": labels("Clôturer"), "confirm": true },
@@ -79,12 +79,12 @@ async fn all(client: &Client) -> Value {
 }
 
 /// Handles the events that are waiting, as the program does on its own.
-async fn settle(db: &Db) {
+pub async fn settle(db: &Db) {
     let dispatcher = crm_app::registry().unwrap().dispatcher(db.clone());
     dispatcher.run_pending().await.unwrap();
 }
 
-async fn account(client: &Client, name: &str, status: &str, headcount: i64) -> String {
+pub async fn account(client: &Client, name: &str, status: &str, headcount: i64) -> String {
     let account = json!({ "name": name, "status": status, "extended": { "headcount": headcount } });
     let made = client.ok("POST", "/accounts", account).await;
     id(&made).to_owned()
@@ -99,13 +99,13 @@ async fn save(client: &Client, account: &str, status: &str, headcount: i64) {
     client.ok("PUT", &path, body).await;
 }
 
-async fn followed(client: &Client, object: &str, record: &str) -> Value {
+pub async fn followed(client: &Client, object: &str, record: &str) -> Value {
     let path = format!("{WORKFLOWS}/records/{object}/{record}");
     client.ok("GET", &path, Value::Null).await
 }
 
 /// The step of each workflow that an account follows.
-async fn steps(client: &Client, account: &str) -> Vec<(String, String, i64)> {
+pub async fn steps(client: &Client, account: &str) -> Vec<(String, String, i64)> {
     let shown = followed(client, "account", account).await;
     let workflows = shown["workflows"].as_array().unwrap().iter();
     let text = |value: &Value| value.as_str().unwrap().to_owned();
@@ -122,7 +122,7 @@ fn at(step: &str, version: i64) -> Vec<(String, String, i64)> {
 }
 
 /// Presses the button of this rank of a workflow, as the screen does.
-async fn press(client: &Client, one: &Value, transition: usize) -> (u16, String, String) {
+pub async fn press(client: &Client, one: &Value, transition: usize) -> (u16, String, String) {
     let path = format!("{WORKFLOWS}/instances/{}/press", id(one));
     let body = json!({ "step": one["step"], "entered_at": one["entered_at"],
                        "transition": transition });

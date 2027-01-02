@@ -25,6 +25,7 @@ pub mod history;
 mod holidays;
 pub mod http;
 pub mod masks;
+pub mod merging;
 mod migrate;
 mod module;
 mod outside;

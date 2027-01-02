@@ -26,6 +26,7 @@ use crate::events::{
     Listener, MessagesTouched, ObjectType, Processing, Received, Told,
 };
 use crate::masks::MaskedColumn;
+use crate::merging::{Holding, Merge, Moved, Question};
 use crate::{
     Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Emptied,
     Migration, Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole,
@@ -242,6 +243,35 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<Option<crate::Error>>> {
         let _ = (tx, place, key);
         Box::pin(async { Ok(None) })
+    }
+
+    /// Every column where it has the id of a record, and what becomes of it when this record is
+    /// merged into another: see [`crate::merging`].
+    fn holdings(&self) -> &'static [Holding] {
+        &[]
+    }
+
+    /// What has to be chosen before these records are merged, because only one of them can have
+    /// it at the end. Nothing changes.
+    fn merge_questions<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, crate::Result<Vec<Question>>> {
+        let _ = (tx, merge);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Moves what it has about a record to the one that stays. Gives what people are told of it,
+    /// those that they do not see included: only how many. Whoever calls this checked that it can
+    /// be done, and undoes the transaction if it fails.
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, crate::Result<Vec<Moved>>> {
+        let _ = (tx, merge);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Its tables of records that follow those of any type: see [`Follower`].
@@ -1036,6 +1066,10 @@ pub enum RegistryError {
         standard: &'static str,
         lacks: String,
     },
+    #[error(
+        "{table}.{column} holds the id of a record: tell in `holdings()` what becomes of it when this record is merged into another"
+    )]
+    UntoldHolding { table: String, column: String },
     #[error("nothing tells what the settings in {0} are: declare an object, or a part of one")]
     UntoldSettings(&'static str),
     #[error(
@@ -1125,7 +1159,7 @@ impl Registry {
             .filter_map(|m| Some((m.structure()?, m.objects())));
         let structure = structure::view(&told.collect::<Vec<_>>(), &catalogue)?;
         for module in &modules {
-            standard::check(module.as_ref())?;
+            standard::check(module.as_ref(), &modules)?;
         }
         let records = records::of(&modules)?;
         let screens = screens::of(&modules, &records)?;
