@@ -42,6 +42,7 @@ use crate::person;
 use crate::sending::{self, EventSent, Sender};
 use crate::store::{self, Held, Workflow, objects};
 use crate::timing::{self, Expires, Planned};
+use crate::turns::Chosen;
 use crate::{
     AUTOMATION_VERSIONS, AUTOMATIONS, FAILURES, INSTANCES, REFUSALS, RUNS, Reason, VERSIONS,
     WORKFLOW, WORKFLOWS, asking, automations, does, sources,
@@ -133,6 +134,10 @@ pub struct Passage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub kept: Option<Vec<Labels>>,
+    /// How someone of a team was chosen for each field that goes to one, or why nobody was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub chosen: Option<Vec<Chosen>>,
     /// How many actions of the step that it left were still to come, and never will.
     #[serde(default, skip_serializing_if = "is_none")]
     #[ts(as = "Option<u32>", optional)]
@@ -1258,6 +1263,7 @@ async fn start(
             made: None,
             sent_events: None,
             kept: None,
+            chosen: None,
             dropped: 0,
         };
         sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")
@@ -1284,6 +1290,7 @@ async fn start(
         made: None,
         sent_events: None,
         kept: None,
+        chosen: None,
         dropped: 0,
     };
     let id = Uuid::now_v7();
@@ -1511,6 +1518,7 @@ pub async fn advance(
         made: None,
         sent_events: None,
         kept: None,
+        chosen: None,
         dropped: timing::leave(tx, instance.id, instance.record_id).await?,
     };
     sqlx::query(

@@ -56,5 +56,19 @@ const members: Texts["members"] = {
   sentHelp: "Das CRM sendet ihr den Einladungslink, 7 Tage gültig.",
   send: "Einladung senden",
   emailLanguage: "Sprache der E-Mail",
+
+  /** Until when someone receives no new record. */
+  absence: {
+    myProfile: "Mein Profil",
+    title: "Neue Einträge",
+    day: "Bis",
+    mine: "Meine Einträge bleiben bei mir. Bis einschließlich dieses Tages erhalte ich keine neuen.",
+    theirs: "Ihre Einträge bleiben bei dieser Person. Bis einschließlich dieses Tages erhält sie keine neuen.",
+    receives: "Erhält neue Einträge",
+    receivers: "Wer neue Einträge erhält",
+    managers: "Wer die Mitglieder verwaltet, kann es für jemand anderen ändern. Jeder ändert es auch unter „Mein Profil“.",
+    until: (day) => `Abwesend bis ${day}`,
+    named: (name, absence) => `${name} (${absence})`,
+  },
 };
 export default members;

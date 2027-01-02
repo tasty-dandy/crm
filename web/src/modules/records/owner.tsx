@@ -1,4 +1,5 @@
 /** The person in charge of a record, whatever its type. */
+import { nameToChoose } from "../../core/Absence.tsx";
 import { useMembers } from "../../core/queries.ts";
 import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -29,7 +30,7 @@ export function useOwnerOptions(kind: RecordKind<string>, current: string | null
   return [
     ...members.map((member) => ({
       value: member.id,
-      label: member.active ? member.name : t.records.accessClosed(member.name),
+      label: member.active ? nameToChoose(member) : t.records.accessClosed(member.name),
     })),
     ...(seen ? [] : [{ value: "", label: t.records.noOwner }]),
   ];

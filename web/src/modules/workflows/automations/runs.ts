@@ -8,7 +8,7 @@ import { textOf } from "../../../i18n/messages.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Reason } from "../../../i18n/words.ts";
 import { moment } from "../../../ui/format.ts";
-import { filledTexts } from "../../records/changes.ts";
+import { chosenTexts, filledTexts } from "../../records/changes.ts";
 import { whyOf } from "../calls.ts";
 
 /** What had one start: « Compte · Création », or what launched it. */
@@ -41,7 +41,11 @@ function failureText({ field, reason }: Pick<AutomationPassage, "field" | "reaso
 }
 
 /** What a passage says beside its result. The record that it made is told apart. */
-export function passageDetails(passage: AutomationPassage): string[] {
+export function passageDetails(
+  passage: AutomationPassage,
+  /** Name of a member. */
+  member?: (id: string) => string,
+): string[] {
   const texts = t.automations.runs;
   const state = stateOf(passage);
   return [
@@ -50,6 +54,7 @@ export function passageDetails(passage: AutomationPassage): string[] {
     ...filledTexts(passage.made ? [passage.made] : []),
     ...(passage.sent ? [texts.sent(named(passage.sent.labels))] : []),
     ...(passage.launched ? [texts.launched(named(passage.launched.labels))] : []),
+    ...chosenTexts(passage.chosen ?? [], member),
     ...(passage.kept ? [texts.kept(named(passage.kept))] : []),
     ...(passage.example ? [t.workflows.calls.example] : []),
   ];

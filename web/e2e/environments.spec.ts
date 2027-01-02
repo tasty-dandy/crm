@@ -222,7 +222,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByLabel("Priorité").fill("Haute");
   await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
   await expect(page.getByRole("button", { name: "Enregistrer la fiche" })).toHaveCount(0);
-  await expect(page.getByText("Haute")).toBeVisible();
+  await expect(page.getByText("Haute", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Voir les changements" }).click();
   await expect(page.getByText("Rôle : Ventes")).toBeVisible();
   await expect(page.getByText("Ajout", { exact: true })).toHaveCount(2);

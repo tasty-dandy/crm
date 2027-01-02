@@ -157,6 +157,7 @@ export const reasons: ReasonTexts = {
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "ficha se abre" : "fichas se abren"} a las personas designadas: confírmelo.`,
   unknown_member: "Esta persona no es miembro de la empresa.",
+  absence_over: "Este día ya ha pasado.",
   owner_out_of_sight:
     "Ya no vería esta ficha. Elíjase a usted, o a alguien cuyas fichas vea.",
   unknown_permission: ({ name }) => `El permiso «${name}» no existe.`,
@@ -823,6 +824,7 @@ export const reasons: ReasonTexts = {
   no_fixed_record: "Un ajuste nunca designa una ficha ni una persona concreta. Elija de dónde viene.",
   nobody_there:
     "Este campo recibe a la persona que hace el paso. Nadie lo ha hecho, y este campo es obligatorio.",
+  nobody_free: "No hay nadie libre en el equipo, y este campo es obligatorio.",
   too_many_days: ({ max }) => `${number(max)} días como máximo.`,
   action_failed: (details) =>
     actionFailed(details, {

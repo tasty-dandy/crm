@@ -7,7 +7,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use axum::{Extension, Router};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
@@ -23,6 +23,7 @@ use super::{
     Context, Permission, access_profiles, agents, connections, entrance, hash_secret, new_secret,
     objects, teams, tenant,
 };
+use crate::actions::Action;
 use crate::assignment::{self, Assigned, Assignment, Named};
 use crate::culture::{self, Labels, Language, Names};
 use crate::db::SystemTx;
@@ -50,6 +51,7 @@ pub fn routes(
         .route("/users/{id}", put(update_member).delete(remove_member))
         .route("/users/{id}/assigned", get(list_assigned))
         .route("/users/{id}/restore", post(restore_member))
+        .route("/users/{id}/absence", put(set_absence))
         .route(
             "/users/invitations",
             get(list_invitations).post(create_invitation),
@@ -98,7 +100,7 @@ pub async fn member_with_email(tx: &mut TenantTx, email: &str) -> Result<Option<
     }
 }
 
-#[derive(Serialize, sqlx::FromRow, TS)]
+#[derive(Serialize, TS)]
 #[ts(export)]
 struct Member {
     /// Id of the person.
@@ -107,7 +109,31 @@ struct Member {
     email: String,
     profile_id: Uuid,
     active: bool,
+    /// Last day when they receive no new record from what shares them out. None if they do.
+    away_until: Option<NaiveDate>,
+    /// To say it. None for whoever cannot: it is for the person, or for who manages them.
+    set_absence: Option<Action<MemberAction>>,
 }
+
+/// What can be done with a member.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+enum MemberAction {
+    SetAbsence,
+}
+
+const RECEIVE_RECORDS: Names = Names::new(
+    "Recevoir de nouvelles fiches",
+    "Receive new records",
+    "Recibir fichas nuevas",
+    "Neue Einträge erhalten",
+    "Ricevere nuove schede",
+);
+
+/// The day it is for the company, in SQL.
+pub(super) const TODAY: &str =
+    "(now() AT TIME ZONE (SELECT timezone FROM kernel.settings LIMIT 1))::date";
 
 /// Members, sorted by name. One of them if `only` is given.
 async fn members(db: &Db, tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<Member>> {
@@ -117,12 +143,15 @@ async fn members(db: &Db, tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<M
         name: String,
         profile_id: Uuid,
         active: bool,
+        away_until: Option<NaiveDate>,
     }
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT user_id AS id, name, profile_id, active FROM kernel.members
+    let rows: Vec<Row> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT user_id AS id, name, profile_id, active,
+                CASE WHEN away_until >= {TODAY} THEN away_until END AS away_until
+         FROM kernel.members
          WHERE $1::uuid IS NULL OR user_id = $1
          ORDER BY lower(name), user_id",
-    )
+    )))
     .bind(only)
     .fetch_all(tx.conn())
     .await?;
@@ -133,6 +162,7 @@ async fn members(db: &Db, tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<M
             .fetch_all(db.system())
             .await?;
     let mut emails: HashMap<Uuid, String> = emails.into_iter().collect();
+    let (own, manages) = (tx.context().user_id(), tx.allows(Permission::Admin));
     // Someone whose account is still being created has none yet.
     let members = rows.into_iter().filter_map(|row| {
         Some(Member {
@@ -141,6 +171,9 @@ async fn members(db: &Db, tx: &mut TenantTx, only: Option<Uuid>) -> Result<Vec<M
             name: row.name,
             profile_id: row.profile_id,
             active: row.active,
+            away_until: row.away_until,
+            set_absence: (row.active && (manages || own == Some(row.id)))
+                .then(|| Action::new(MemberAction::SetAbsence, RECEIVE_RECORDS, None)),
         })
     });
     Ok(members.collect())
@@ -196,6 +229,52 @@ async fn update_member(
         .await?;
     check_admin_left(&mut tx, had_admin).await?;
     events::record(&mut tx, objects::USER_UPDATED, id).await?;
+    let member = one_member(&db, &mut tx, id).await?;
+    tx.commit().await?;
+    Ok(member)
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+#[serde(deny_unknown_fields)]
+struct AbsenceInput {
+    /// The last day without new records. None to receive some again now.
+    until: Option<NaiveDate>,
+}
+
+/// Says until when someone receives no new record: themselves, or who manages the members.
+async fn set_absence(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Json(input): Json<AbsenceInput>,
+) -> Result<Json<Member>> {
+    let needed = match ctx.user_id() == Some(id) {
+        true => Permission::Member,
+        false => Permission::Admin,
+    };
+    let mut tx = db.begin(&ctx, needed).await?;
+    if let Some(until) = input.until {
+        let sql = format!("SELECT $1 < {TODAY}");
+        let is_past: bool = sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(until)
+            .fetch_one(tx.conn())
+            .await?;
+        if is_past {
+            return Err(Error::invalid(Reason::AbsenceOver).on("until"));
+        }
+    }
+    let changed = sqlx::query(
+        "UPDATE kernel.members SET away_until = $2 WHERE user_id = $1 AND active
+             AND away_until IS DISTINCT FROM $2",
+    )
+    .bind(id)
+    .bind(input.until)
+    .execute(tx.conn())
+    .await?;
+    if changed.rows_affected() > 0 {
+        events::record(&mut tx, objects::USER_ABSENCE_CHANGED, id).await?;
+    }
     let member = one_member(&db, &mut tx, id).await?;
     tx.commit().await?;
     Ok(member)

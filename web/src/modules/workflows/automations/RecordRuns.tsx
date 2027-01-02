@@ -10,6 +10,7 @@ import { capital } from "../../../i18n/words.ts";
 import { Button, Dialog, ErrorNote } from "../../../ui/controls.tsx";
 import { moment } from "../../../ui/format.ts";
 import { actorName } from "../../records/changes.ts";
+import { useMemberNames } from "../../records/owner.tsx";
 import { Made } from "../../records/Made.tsx";
 import type { RecordKind } from "../../records/kind.ts";
 import { useStop } from "./queries.ts";
@@ -145,6 +146,7 @@ function Run({
 function Passage({ passage }: { passage: AutomationPassage }) {
   const texts = t.automations.runs;
   const state = stateOf(passage);
+  const member = useMemberNames();
   const { made } = passage;
   const at = passage.ended_at ?? passage.asked_at;
   return (
@@ -161,7 +163,7 @@ function Passage({ passage }: { passage: AutomationPassage }) {
           made.similar?.map((id) => (
             <Made key={id} target={made.target!} id={id} object={t.duplicates.alike.made} />
           ))}
-        {passageDetails(passage).map((detail) => (
+        {passageDetails(passage, member).map((detail) => (
           <span key={detail}>{detail}</span>
         ))}
       </span>

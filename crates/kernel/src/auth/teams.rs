@@ -4,10 +4,13 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::members::TODAY;
 use super::{Context, Permission, objects};
 use crate::assignment::{self, Assigned, Named};
 use crate::http::{Json, Path, Query};
@@ -174,6 +177,75 @@ pub async fn check_team(tx: &mut TenantTx, id: Uuid, field: &'static str) -> Res
         Some(_) => Ok(()),
         None => Err(Error::invalid(Reason::UnknownTeam).on(field)),
     }
+}
+
+/// Someone of a team who can come in, for what shares records out.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct TeamMember {
+    pub id: Uuid,
+    pub name: String,
+    /// Last day when they receive no new record. None if they do.
+    pub away_until: Option<NaiveDate>,
+    /// Whether their role has the permission that was asked about.
+    pub allowed: bool,
+}
+
+/// Those of a team, by name. Only `person` if there is one, whatever their team.
+async fn members_of(
+    tx: &mut TenantTx,
+    (team, person): (Option<Uuid>, Option<Uuid>),
+    permission: Permission,
+) -> Result<Vec<TeamMember>> {
+    let granted = match permission {
+        Permission::Member => "true",
+        Permission::Admin => "r.is_admin",
+        Permission::Grantable { .. } => "(r.is_admin OR $3 = ANY (r.permissions))",
+    };
+    let sql = format!(
+        "SELECT m.user_id AS id, m.name, {granted} AS allowed,
+                CASE WHEN m.away_until >= {TODAY} THEN m.away_until END AS away_until
+         FROM kernel.members m JOIN kernel.profiles p ON p.id = m.profile_id
+             JOIN kernel.roles r ON r.id = p.role_id
+         WHERE m.active AND (p.team_id = $1 OR m.user_id = $2) AND $3::text IS NOT NULL
+         ORDER BY lower(m.name), m.user_id"
+    );
+    Ok(sqlx::query_as(AssertSqlSafe(sql))
+        .bind(team)
+        .bind(person)
+        .bind(permission.name())
+        .fetch_all(tx.conn())
+        .await?)
+}
+
+/// Those who can come in, in this team, and whether each one has a permission.
+pub async fn team_members(
+    tx: &mut TenantTx,
+    team: Uuid,
+    permission: Permission,
+) -> Result<Vec<TeamMember>> {
+    members_of(tx, (Some(team), None), permission).await
+}
+
+/// The same for one person, in any team or in none. None once they left.
+pub async fn team_member(
+    tx: &mut TenantTx,
+    person: Uuid,
+    permission: Permission,
+) -> Result<Option<TeamMember>> {
+    let mut found = members_of(tx, (None, Some(person)), permission).await?;
+    Ok(found.pop())
+}
+
+/// Every team, with its name.
+pub async fn team_names(tx: &mut TenantTx) -> Result<Vec<(Uuid, String)>> {
+    let sql = "SELECT id, name FROM kernel.teams ORDER BY lower(name), id";
+    Ok(sqlx::query_as(sql).fetch_all(tx.conn()).await?)
+}
+
+/// Everyone who can come in, with their name.
+pub async fn member_names(tx: &mut TenantTx) -> Result<Vec<(Uuid, String)>> {
+    let sql = "SELECT user_id, name FROM kernel.members WHERE active ORDER BY lower(name), user_id";
+    Ok(sqlx::query_as(sql).fetch_all(tx.conn()).await?)
 }
 
 fn name_taken(error: sqlx::Error) -> Error {

@@ -14,7 +14,7 @@ import { Grid } from "../../schemas/objects/Grid.tsx";
 import { offersOf } from "../../services/offers.ts";
 import type { Building } from "../../widgets/arrange/queries.ts";
 import { FieldFill } from "../ActionFields.tsx";
-import { CREATE, datesOf, FOLLOWED, insertablesOf, isMissing, isOutside, SEND, sourcesOf } from "../actions.ts";
+import { countedBy, CREATE, datesOf, FOLLOWED, insertablesOf, isMissing, isOutside, SEND, sourcesOf } from "../actions.ts";
 import type { DraftStart } from "../draft.ts";
 import { actionPart } from "../grids.tsx";
 import { usePersonFields, useRelations, useServiceFields } from "../queries.ts";
@@ -237,6 +237,7 @@ export function BoxGrid({
             partProblem={(part) => problem(path + part)}
             insertables={insertables}
             guards={{ guards: guards.guards, also: guards.also, trip: { object, back: guards.back, from: guards.from } }}
+            counted={countedBy({ service, context: context as Record<string, string> }, field.key)}
             readOnly={readOnly}
             empty={empty}
             trying={null}

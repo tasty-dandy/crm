@@ -156,6 +156,7 @@ export const reasons: ReasonTexts = {
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "record opens" : "records open"} to the people named: please confirm.`,
   unknown_member: "This person is not a member of the company.",
+  absence_over: "This day is already over.",
   owner_out_of_sight:
     "You would no longer see this record. Choose yourself, or someone whose records you see.",
   unknown_permission: ({ name }) => `The permission “${name}” does not exist.`,
@@ -823,6 +824,7 @@ export const reasons: ReasonTexts = {
   no_fixed_record: "A setting never names a given record or person. Choose where it comes from.",
   nobody_there:
     "This field receives the person who makes the passage. Nobody did, and this field is required.",
+  nobody_free: "Nobody is free in the team, and this field is required.",
   too_many_days: ({ max }) => `${number(max)} days at most.`,
   action_failed: (details) =>
     actionFailed(details, {

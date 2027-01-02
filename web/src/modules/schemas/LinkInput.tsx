@@ -1,11 +1,12 @@
 import { type ComponentType, createContext, createElement, useContext, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
+import { useAbsences } from "../../core/Absence.tsx";
 import { t } from "../../i18n/index.ts";
 import { type Choice, Chooser } from "../records/Picker.tsx";
 import { useTarget } from "./FieldText.tsx";
 import { SHOWN, useFound } from "./found.ts";
 import { peopleHelp } from "./People.tsx";
-import { leadsToPeople } from "./people.ts";
+import { leadsToPeople, USER } from "./people.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { linkedRecord, namesOf } from "./values.ts";
 
@@ -31,16 +32,24 @@ function AnyRecord(props: LinkInputProps) {
   const [search, setSearch] = useState("");
   const found = useFound(props.field, search, props.value === "");
   const names = namesOf(props.field, props.schemas);
+  const absence = useAbsences();
+  // Nobody is refused for it.
+  const withAbsence = (choice: Choice): Choice => {
+    const note = props.field.target === USER ? absence(choice.id) : null;
+    return note ? { ...choice, note } : choice;
+  };
+  const chosen = chosenIn(props);
   return (
     <Chooser
-      {...chosenIn(props)}
+      {...chosen}
+      value={chosen.value && withAbsence(chosen.value)}
       search={search}
       onSearch={setSearch}
       searchLabel={people ? t.schemas.people.search : t.links.search(label)}
       noMatch={people ? t.schemas.people.noMatch : t.links.noMatch}
       {...(people && { help: peopleHelp(props.field, props.schemas) })}
       found={found}
-      choices={found.data}
+      choices={found.data?.map(withAbsence)}
       more={found.data?.length === SHOWN}
       onChange={(choice) => {
         const record = found.data?.find(({ id }) => id === choice?.id);

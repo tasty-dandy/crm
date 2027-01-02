@@ -9,7 +9,7 @@ import type { ExtendedSchema } from "../modules/schemas/schema.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
 import { countryName, cultureName, number, type PermissionTexts } from "../i18n/words.ts";
-import { moment } from "../ui/format.ts";
+import { calendarDate, moment } from "../ui/format.ts";
 import type { SettingChange } from "../api/types/SettingChange.ts";
 import { COMPANY_CONNECTIONS_PAGE } from "./apiAccess.ts";
 import type { Changed, ObjectLook, ScreenModule } from "./module.ts";
@@ -122,6 +122,7 @@ function text(
   if (typeof value === "string") {
     if (field === "culture") return cultureName(value);
     if (field === "country") return countryName(value);
+    if (field === "away_until") return calendarDate(value);
     if (INSTANT.test(value)) return moment(value);
     // Means nothing to people.
     return ID.test(value) ? t.journal.hidden : value;

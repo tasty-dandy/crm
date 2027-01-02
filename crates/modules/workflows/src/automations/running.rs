@@ -38,6 +38,7 @@ use crate::objects::{RUN_ENDED, RUN_FAILED, RUN_FOUND, RUN_MADE, RUN_STARTED, RU
 use crate::origin;
 use crate::sending::{EventSent, Sender};
 use crate::store::{Held, Workflow};
+use crate::turns::Chosen;
 use crate::{AUTOMATION, Reason};
 
 /// What the agenda calls a wait.
@@ -376,6 +377,9 @@ pub struct Answer {
     /// The field that stays as it was: it goes to the person, and nobody was there.
     #[serde(skip)]
     pub(super) kept: Option<Labels>,
+    /// Who was chosen in a team, or why nobody was.
+    #[serde(skip)]
+    pub(super) chosen: Vec<Chosen>,
 }
 
 impl Answer {
@@ -504,6 +508,7 @@ async fn perform(
         action,
         service: None,
         fields: Vec::new(),
+        chosen: Vec::new(),
     };
     point(tx, "SAVEPOINT performing").await?;
     let done = going.one(tx, &mut doing, &run.made).await;
@@ -512,6 +517,9 @@ async fn perform(
     }
     point(tx, "RELEASE SAVEPOINT performing").await?;
     let mut answer = Answer::success();
+    if done.is_ok() {
+        answer.chosen = std::mem::take(&mut doing.chosen);
+    }
     match done {
         Ok(Done::Here) => {}
         Ok(Done::Made(made, _)) => answer.made = Some(*made),
@@ -621,7 +629,7 @@ async fn finish(
     sqlx::query(
         "UPDATE workflows.passages
          SET ended_at = now(), outcome = $2, reason = $3, field = $4, made = $5, sent = $6,
-             launched = $7, example = $8, kept = $9
+             launched = $7, example = $8, kept = $9, chosen = $10
          WHERE id = $1",
     )
     .bind(pending.passage_id)
@@ -633,6 +641,7 @@ async fn finish(
     .bind(answer.launched.as_ref().map(Json))
     .bind(answer.example)
     .bind(answer.kept.as_ref().map(Json))
+    .bind((!answer.chosen.is_empty()).then_some(Json(&answer.chosen)))
     .execute(tx.conn())
     .await?;
     sqlx::query("DELETE FROM workflows.pending WHERE passage_id = $1")

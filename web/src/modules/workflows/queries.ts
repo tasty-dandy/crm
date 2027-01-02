@@ -1,5 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import type { TeamSharing } from "../../api/types/TeamSharing.ts";
+import type { TeamTurn } from "../../api/types/TeamTurn.ts";
+import type { Counted } from "./actions.ts";
 import type { Action } from "../../api/types/Action.ts";
 import type { AutomationRuns } from "../../api/types/AutomationRuns.ts";
 import type { FollowedWorkflows } from "../../api/types/FollowedWorkflows.ts";
@@ -79,6 +82,25 @@ export function usePersonFields() {
   return useQuery({
     queryKey: [tenant.id, "schemas", "workflow person"],
     queryFn: () => api<ServiceField[]>("GET", `${WORKFLOWS}/person`),
+  });
+}
+
+/** Who of a team would receive the next record, as these settings are now. */
+export function useTurns({ team, way, guard, most }: TeamSharing, { object, field }: Counted) {
+  const { tenant, api } = useTenant();
+  const query = new URLSearchParams({
+    object,
+    field,
+    way,
+    ...(guard && { guard }),
+    ...(most && { most: String(most) }),
+  });
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "workflow turns", team, query.toString()],
+    queryFn: () => api<TeamTurn[]>("GET", `${WORKFLOWS}/turns/${team}?${query}`),
+    // It moves each time that a record arrives.
+    staleTime: 0,
+    placeholderData: keepPreviousData,
   });
 }
 

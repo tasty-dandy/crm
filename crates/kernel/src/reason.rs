@@ -63,6 +63,8 @@ pub enum Reason {
     UnknownTeam,
     /// Not among the active members.
     UnknownMember,
+    /// The last day of an absence is over already.
+    AbsenceOver,
     /// Whoever saves the record would not see it any more.
     OwnerOutOfSight,
     UnknownPermission {

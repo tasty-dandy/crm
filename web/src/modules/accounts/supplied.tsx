@@ -35,7 +35,7 @@ function Changes({ record, at, schemas }: Props) {
   const country = useCountryName();
   const own = ownWords({ member, industry, country });
   const linked = useTablesOf(ACCOUNTS);
-  const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), linked, own };
+  const words = { schemas, fields: propertiesOf(ACCOUNTS, schemas), linked, own, member };
   return (
     <History
       kind={ACCOUNTS}
