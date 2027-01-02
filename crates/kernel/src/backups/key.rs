@@ -15,6 +15,7 @@ enum Kind {
     Server,
     Mailer,
     Translation,
+    Registry,
     Phone,
     Email,
     Provider,
@@ -26,7 +27,7 @@ enum Kind {
 
 /// Every encrypted value, with its column. Each query gives what it is bound to, the value,
 /// the name of what it opens, and its company: `NULL` for the CRM itself.
-const VALUES: [(Kind, &str, &str); 11] = [
+const VALUES: [(Kind, &str, &str); 12] = [
     (
         Kind::Storage,
         "system.backup_storage.secret",
@@ -50,6 +51,12 @@ const VALUES: [(Kind, &str, &str); 11] = [
         "system.translation.access_key",
         "SELECT id, access_key AS secret, NULL AS name, NULL AS company, true AS kept
          FROM system.translation",
+    ),
+    (
+        Kind::Registry,
+        "system.registries.access_key",
+        "SELECT id, access_key AS secret, name, NULL AS company, true AS kept
+         FROM system.registries WHERE access_key IS NOT NULL ORDER BY name",
     ),
     (
         Kind::Phone,
@@ -154,6 +161,10 @@ impl fmt::Display for Lost {
             Kind::Translation => {
                 f.write_str("la clé de la traduction, dans Administration › Traduction")
             }
+            Kind::Registry => write!(
+                f,
+                "la clé du registre « {name} », dans Administration › Registres"
+            ),
             Kind::Phone => write!(
                 f,
                 "le code de connexion sur téléphone, à activer de nouveau (personnes : {count}). \
@@ -257,9 +268,10 @@ mod tests {
     use super::*;
 
     /// Not encrypted, or good for a few minutes only.
-    const OTHERS: [&str; 2] = [
+    const OTHERS: [&str; 3] = [
         "system.email_logos.content",
         "system.second_factors_to_prove.secret",
+        "system.service_files.content",
     ];
 
     #[test]

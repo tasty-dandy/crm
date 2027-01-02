@@ -81,8 +81,16 @@ test("an event is made with its fields, and all of them are in one list", async 
   await expect(making.getByLabel("Module", { exact: true })).toHaveValue("sales");
   await making.getByLabel("Nom", { exact: true }).fill("Installation demandée");
   await making.getByLabel("Nom en anglais", { exact: true }).fill("Installation requested");
-  await expect(making.getByText("installation_requested", { exact: true })).toBeVisible();
+  await expect(making.getByText("sales.installation_requested", { exact: true })).toBeVisible();
   await making.getByLabel("Module", { exact: true }).selectOption("Ventes");
+  // For a workflow, the key says so.
+  const workflow = making.getByLabel("Workflow", { exact: true });
+  await workflow.selectOption("Installation");
+  await expect(
+    making.getByText("sales.installation.installation_requested", { exact: true }),
+  ).toBeVisible();
+  await shot(page, "evenement-workflow");
+  await workflow.selectOption("Aucun");
   await making.getByRole("button", { name: "Créer l'évènement" }).click();
 
   // Its fields are set as those of a table.
@@ -119,7 +127,7 @@ test("an event is made with its fields, and all of them are in one list", async 
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const renamed = grid(page, "Installation voulue");
   await expect(renamed).toContainText("Modifications enregistrées.");
-  await expect(renamed.getByText("installation_requested", { exact: true })).toBeVisible();
+  await expect(renamed.getByText("sales.installation_requested", { exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Tous les évènements" }).click();
   const own = page.getByRole("table", { name: "Fonctionnels" });
@@ -128,7 +136,7 @@ test("an event is made with its fields, and all of them are in one list", async 
   );
   await shot(page, "evenements-liste");
 
-  // The same key again, whatever the module: it says where it is.
+  // The same key again: it says where it is.
   await create.click();
   await making.getByLabel("Nom", { exact: true }).fill("Autre");
   await making.getByLabel("Nom en anglais", { exact: true }).fill("Installation requested");

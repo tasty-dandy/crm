@@ -90,7 +90,7 @@ test("a start chooses the record to follow, and the click stays known", async ({
   });
 
   const button = {
-    event: "m_support.event:installation_requested",
+    event: "m_support.event:support.installation_requested",
     values: { wished_date: { mode: "constant", value: "2027-03-01" } },
   };
   const widget = await inCopy<{ key: string }>("POST", "/widgets", {
@@ -121,7 +121,7 @@ test("a start chooses the record to follow, and the click stays known", async ({
   const start = steps.getByRole("button", { name: /^Départ/ });
   await start.click(SLOW);
   const starts = page.getByRole("region", { name: "Démarre quand" });
-  await starts.getByLabel("Évènement", { exact: true }).selectOption("event.installation_requested");
+  await starts.getByLabel("Évènement", { exact: true }).selectOption("event.support.installation_requested");
   const followed = starts.getByRole("group", { name: "La fiche suivie" });
   await expect(followed.getByText(/Envoyé depuis\s: compte/i)).toBeVisible();
 
@@ -188,7 +188,7 @@ test("a start chooses the record to follow, and the click stays known", async ({
   await page.keyboard.type(" ");
   await insert("origin.contact.fields.last_name");
   await page.keyboard.type(" pour le ");
-  await insert("started.installation_requested.extended.wished_date");
+  await insert("started.support.installation_requested.extended.wished_date");
   await save.click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
   await page.reload();

@@ -12,10 +12,10 @@ import {
   Position,
   useConnection,
 } from "@xyflow/react";
-import { createContext, useCallback, useContext } from "react";
+import { createContext, useCallback, useContext, useEffect } from "react";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { Canvas, type Drawn, sized, useSteps } from "./Canvas.tsx";
+import { type Asked, Canvas, type Drawn, type Offer, sized, useSteps } from "./Canvas.tsx";
 import {
   aloneIn,
   type DraftEvent,
@@ -26,7 +26,7 @@ import {
   type Subject,
   type WorkflowDraft,
 } from "./draft.ts";
-import { HEIGHT, type Places, WIDTH } from "./drawing.ts";
+import { anchored, HEIGHT, type Places, WIDTH } from "./drawing.ts";
 import { type Arrow, LABEL_WIDTH, pathOf, schemaOf, START, type Tie } from "./schema.ts";
 import { caseText, happensText, type Known, startText } from "./words.ts";
 
@@ -36,6 +36,8 @@ interface SharedProps {
   onOpen: (subject: Subject) => void;
   /** `step`: where the arrow leaves. */
   onRemove: (step: number, exit: Exit) => void;
+  /** Asks first. The first one always stays. */
+  onRemoveStep: (step: number) => void;
 }
 
 interface SchemaProps extends SharedProps {
@@ -46,6 +48,8 @@ interface SchemaProps extends SharedProps {
   unsent: Set<string>;
   nameOf: (step: number | null) => string;
   onMove: (places: Places) => void;
+  /** `places`: of all the boxes, as they are seen, and of the new one. */
+  onAdd: (place: Places[string], places: Places) => void;
   /** Ids of the steps. */
   onLink: (from: number, to: number) => void;
 }
@@ -60,11 +64,15 @@ interface Way extends Tie {
   isUnsent: boolean;
 }
 
-type StepNode = Node<{ id: number; name: string; does: string; isAlone: boolean }, "step">;
+type StepNode = Node<{ id: number; name: string; does: string; isAlone: boolean; isFirst: boolean }, "step">;
 type StartNode = Node<{ starts: string[] }, "start">;
 type WayEdge = Edge<{ arrow: Arrow; way: Way | undefined; chosen: boolean }, "way">;
 
 const Shared = createContext<SharedProps | null>(null);
+
+/** The key « Suppr » of a Mac is the second one. */
+const isDeleting = (event: { key: string; repeat: boolean }) =>
+  !event.repeat && ["Delete", "Backspace"].includes(event.key);
 
 const SIDES = [Position.Top, Position.Right, Position.Bottom, Position.Left];
 
@@ -138,7 +146,7 @@ function waysOf({ steps }: WorkflowDraft, known: Known, unsent: Set<string>, nam
 const BLUE = "#2350c9";
 const ORANGE = "#e08a00";
 
-export function Schema({ name, draft, known, unsent, nameOf, onMove, onLink, ...shared }: SchemaProps) {
+export function Schema({ name, draft, known, unsent, nameOf, onMove, onAdd, onLink, ...shared }: SchemaProps) {
   const { subject, readOnly } = shared;
   const texts = t.workflows.schema;
   const { steps, starts } = draft;
@@ -177,6 +185,7 @@ export function Schema({ name, draft, known, unsent, nameOf, onMove, onLink, ...
               name: nameOf(step.id),
               does: doesText(step),
               isAlone: alone.has(step.id),
+              isFirst: step === steps[0],
             },
           })),
         ],
@@ -212,6 +221,49 @@ export function Schema({ name, draft, known, unsent, nameOf, onMove, onLink, ...
     // oxlint-disable-next-line react/exhaustive-deps -- the names come from these
     [draft, readOnly, subject, known.events, known.guards, silent],
   );
+  const { onRemoveStep } = shared;
+  const removable =
+    !readOnly && subject.type === "step" && subject.step !== steps[0]!.id ? subject.step : null;
+  // The one that is chosen, when nothing has the focus: after a click on the background.
+  useEffect(() => {
+    if (removable === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target !== document.body || !isDeleting(event)) return;
+      event.preventDefault();
+      onRemoveStep(removable);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [removable, onRemoveStep]);
+
+  function menuOf({ box, place, boxes }: Asked): Offer | null {
+    if (readOnly) return null;
+    const words = t.workflows;
+    if (box === null) {
+      // The box comes around the pointer.
+      const at = anchored({ x: place.x - WIDTH / 2, y: place.y - HEIGHT / 2 });
+      const add = { key: "add", label: words.addStep, icon: "plus", onSelect: () => onAdd(at, boxes) } as const;
+      return { title: name, items: [add] };
+    }
+    const step = steps.find(({ key }) => key === box);
+    if (!step) return null;
+    const isFirst = step === steps[0];
+    return {
+      title: nameOf(step.id),
+      items: [
+        {
+          key: "delete",
+          label: words.deleteStep,
+          icon: "trash",
+          danger: true,
+          disabled: isFirst,
+          onSelect: () => onRemoveStep(step.id),
+        },
+      ],
+      ...(isFirst && { note: words.firstStays }),
+    };
+  }
+
   return (
     <Shared value={shared}>
       <Canvas
@@ -227,6 +279,7 @@ export function Schema({ name, draft, known, unsent, nameOf, onMove, onLink, ...
         // All of the box receives an arrow, and nothing around it does.
         reach={1}
         onMove={onMove}
+        menuOf={menuOf}
         onLink={(from, _, to) => {
           const idOf = (key: string) => steps.find((step) => step.key === key)!.id;
           onLink(idOf(from), idOf(to));
@@ -236,9 +289,9 @@ export function Schema({ name, draft, known, unsent, nameOf, onMove, onLink, ...
   );
 }
 
-function StepShape({ id: key, data: { id, name, does, isAlone } }: NodeProps<StepNode>) {
-  const { subject, readOnly, onOpen } = useContext(Shared)!;
-  const steps = useSteps(key);
+function StepShape({ id: key, data: { id, name, does, isAlone, isFirst } }: NodeProps<StepNode>) {
+  const { subject, readOnly, onOpen, onRemoveStep } = useContext(Shared)!;
+  const { onKeyDown, ...steps } = useSteps(key);
   const isLinking = useConnection((connection) => connection.inProgress);
   const isHere = "step" in subject && subject.step === id;
   const detail = isAlone ? t.workflows.schema.alone : does;
@@ -252,6 +305,12 @@ function StepShape({ id: key, data: { id, name, does, isAlone } }: NodeProps<Ste
         aria-pressed={isHere && subject.type !== "event" && subject.type !== "expiration"}
         onClick={() => onOpen({ type: "step", step: id })}
         {...steps}
+        aria-keyshortcuts={readOnly || isFirst ? undefined : "Delete"}
+        onKeyDown={(event) => {
+          if (readOnly || isFirst || !isDeleting(event)) return onKeyDown?.(event);
+          event.preventDefault();
+          onRemoveStep(id);
+        }}
       >
         <strong>{name}</strong>
         {detail && <span>{detail}</span>}
@@ -339,8 +398,7 @@ function WayShape({ id, data, markerEnd }: EdgeProps<WayEdge>) {
               aria-keyshortcuts={readOnly ? undefined : "Delete"}
               onClick={() => onOpen(way.opens)}
               onKeyDown={(event) => {
-                // The key « Suppr » of a Mac is the second one.
-                if (readOnly || !["Delete", "Backspace"].includes(event.key)) return;
+                if (readOnly || !isDeleting(event)) return;
                 event.preventDefault();
                 remove(event.currentTarget);
               }}

@@ -67,6 +67,7 @@ mod reference_routes;
 mod routes;
 mod rows;
 mod rules;
+mod searchable;
 mod sorting;
 mod sources;
 mod specializations;
@@ -173,6 +174,7 @@ pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input, writable};
 pub use rules::{Norm, date};
+pub use searchable::{Sought, can_see_whole, sought};
 pub use sorting::{by_field, calculated_sorts, order_by};
 pub use sources::{HistoryQuery, history, history_page};
 pub use specializations::{
@@ -184,6 +186,7 @@ pub use specializations::{
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use stored::{Stored, StoredFields, StoredIn};
 pub use table::{Inner, Table};
+pub use unseen::rights_apart;
 pub use values::{definition_of, is_empty, told, validate, values_of, values_with_masked};
 pub use views::{
     columns, named_values, property_name, specialized_columns, specialized_values, tracked,
@@ -207,7 +210,7 @@ pub struct Schemas {
 
 /// What makes a module of the tenant is told apart: see `reach`. The
 /// norms are for all of them.
-const SETTINGS: [SettingsTable; 12] = [
+const SETTINGS: [SettingsTable; 13] = [
     SettingsTable::new(modules::MODULES)
         .named_by(&["key"])
         .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
@@ -238,6 +241,11 @@ const SETTINGS: [SettingsTable; 12] = [
         .named_by(&["table_name", "key"])
         .also_in_modules(|settings| {
             own::rows_in_modules(settings, personal::PERSONAL, "table_name")
+        }),
+    SettingsTable::new(searchable::SEARCHABLE)
+        .named_by(&["table_name", "key"])
+        .also_in_modules(|settings| {
+            own::rows_in_modules(settings, searchable::SEARCHABLE, "table_name")
         }),
     SettingsTable::new(reference::REFERENCE).in_modules(reach::references_in),
 ];
@@ -392,6 +400,18 @@ impl Module for Schemas {
             Migration {
                 version: 36,
                 sql: include_str!("../migrations/0036_gathered.sql"),
+            },
+            Migration {
+                version: 37,
+                sql: include_str!("../migrations/0037_searchable.sql"),
+            },
+            Migration {
+                version: 38,
+                sql: include_str!("../migrations/0038_values_for_reports.sql"),
+            },
+            Migration {
+                version: 39,
+                sql: include_str!("../migrations/0039_event_names.sql"),
             },
         ]
     }

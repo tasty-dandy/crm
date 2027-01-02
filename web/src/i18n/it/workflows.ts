@@ -169,8 +169,8 @@ const workflows: Texts["workflows"] = {
 
   schema: {
     of: (name) => `Schema del workflow «${name}»`,
-    help: "Invio per impostarla. Alt e le frecce per spostare la casella. Le frecce dello schema si aggiungono dal pannello della fase.",
-    drag: "Trascini un punto dal bordo di una casella su un'altra casella per aggiungere una freccia. Per eliminarne una, faccia clic sul suo nome, poi prema Canc.",
+    help: "Invio per impostarla. Alt e le frecce per spostare la casella. Canc per eliminare la fase. Le frecce dello schema si aggiungono dal pannello della fase.",
+    drag: "Trascini un punto dal bordo di una casella su un'altra casella per aggiungere una freccia. Clic destro sullo sfondo per aggiungere una fase. Per eliminare una fase o una freccia, faccia clic su di essa, poi prema Canc.",
     tidy: "Riordina le caselle",
     does: {
       enter: (count) => `${plural(count, "azione", "azioni")} all'ingresso`,

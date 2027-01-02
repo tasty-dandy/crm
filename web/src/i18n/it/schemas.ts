@@ -46,6 +46,8 @@ const schemas: Texts["schemas"] = {
   personalGroup: "Sì, come il gruppo che contiene questo campo.",
   /** In a diagram. */
   personalShort: "GDPR",
+  searchable: "Trovabile nella ricerca globale",
+  searchableHelp: "Ciò che si scrive con Ctrl+K viene cercato anche in questo campo.",
 
   addTo: (name) => `Aggiungi: ${name}`,
   addRow: "Aggiungi una riga",

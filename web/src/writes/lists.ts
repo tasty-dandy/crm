@@ -11,6 +11,8 @@ export const SCREEN_ONLY: Calls = {
   "modules/schemas/files/FilesInput.tsx": ["DELETE `/schemas/files/${gone}`"],
   "core/AuthorizeAgent.tsx": ['POST "/auth/agents/preview"'],
   "core/Emails.tsx": ['POST "/emails/preview"'],
+  // The last records that each person opened, which only they are shown.
+  "core/search/opened.ts": ["POST `/search/opened/${object}/${id}`"],
   "modules/imports/ImportSettings.tsx": ["POST `${IMPORTS}/read?${query}`"],
   "modules/records/specializations.tsx": ["POST `/schemas/specializations/${target}/active`"],
   "modules/schemas/formula/queries.ts": [
@@ -120,6 +122,12 @@ export const PEOPLE_ONLY: Calls = {
     "PUT `/oidc-providers/${id}`",
   ],
   "core/Providers.tsx": ["PUT `/oidc-providers/${id}`"],
+  "core/RegistryForm.tsx": [
+    'POST "/auth/registries/test"',
+    "PUT `/auth/registries/${known.id}`",
+    'POST "/auth/registries"',
+  ],
+  "core/RegistryPage.tsx": ["DELETE `/auth/registries/${registry.id}`"],
   "core/Roles.tsx": [
     "PUT `/roles/${role.id}`",
     'POST "/roles"',

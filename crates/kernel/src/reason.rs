@@ -246,6 +246,53 @@ pub enum Reason {
 
     /// Nothing can encrypt a password: the server started without its key.
     NoSecretKey,
+    RegistryNameTaken,
+    /// `name` is that of the registry with the same address.
+    RegistryExists {
+        name: String,
+    },
+    /// Like `ghcr.io/example`.
+    RegistryAddressFormat,
+    /// Everything that is read there is encrypted on the way.
+    RegistryNotHttps,
+    /// No registry there.
+    RegistryNotThere,
+    /// Nothing came, or not in time.
+    RegistrySilent,
+    /// The address leads to an internal network.
+    RegistryNotPublic,
+    RegistryKeyRefused,
+    RegistryRefuses {
+        status: u16,
+    },
+    /// Its answer is not what a registry says, or was cut on the way.
+    RegistryUnreadable,
+    /// `count` services are from there.
+    RegistryInUse {
+        count: usize,
+    },
+    /// `count` companies do not answer: nobody knows whether they use it.
+    RegistryUsesUnknown {
+        count: usize,
+    },
+    /// Nobody allows it any more.
+    RegistryGone,
+    PackageFormat,
+    /// Nobody allowed anything out of `address`.
+    PackageOutside {
+        address: String,
+    },
+    /// Neither this package nor this version.
+    PackageMissing,
+    /// It is not there, or it takes a key.
+    PackagePrivate,
+    /// It holds something else than one file.
+    PackageNotService,
+    /// `max` is in megabytes.
+    PackageTooBig {
+        max: usize,
+    },
+    VersionFormat,
     ServerNameTaken,
     /// `name` is that of the connection to the same server.
     ServerExists {
@@ -311,6 +358,10 @@ pub enum Reason {
     OnlyPeople,
     /// A version of the settings is being applied: the records wait a moment.
     RecordsPaused,
+    /// What people make reports with does not answer.
+    ReportToolStopped,
+    /// The server of this database does not let the CRM make accounts for those who read.
+    NoReportReaders,
     /// This person was anonymised: nothing of their record changes any more.
     Anonymised,
     /// The settings are not being changed in this copy.

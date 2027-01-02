@@ -197,6 +197,7 @@ mod tests {
             field_type: FieldType::Text,
             format: None,
             personal,
+            searchable: false,
             masked: false,
             visible_characters: 4,
             seen_by: Vec::new(),

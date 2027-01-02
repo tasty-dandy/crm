@@ -167,7 +167,7 @@ async fn count(
             format!("held.{column}"),
         ),
         // Nobody is worked out.
-        Place::Measure(_) => return Err(Error::conflict(Reason::UnsuitedSource)),
+        Place::Measure(..) => return Err(Error::conflict(Reason::UnsuitedSource)),
     };
     let sql = format!(
         "SELECT {person}, count(DISTINCT t.id) FROM {} t {join}

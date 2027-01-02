@@ -43,6 +43,7 @@ import {
   GRID,
   ROW,
 } from "./layout.ts";
+import { Icon } from "../ui/Icon.tsx";
 import { Menu, placeFor } from "../ui/Menu.tsx";
 import type {
   DiagramLink,
@@ -659,7 +660,7 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
         )}
         {ties("", ["left", "right"])}
       </div>
-      {table.fields.map(({ key, label, detail, mark, added, renaming }) => {
+      {table.fields.map(({ key, label, detail, mark, searched, added, renaming }) => {
         const selection: Selection = { kind: "field", table: table.key, field: key };
         return (
           <div key={key} className="dg-line">
@@ -680,6 +681,12 @@ function Table({ data: { table, tied }, selected: chosen }: NodeProps<TableNode>
                 title={renaming ? `${label} – ${texts.rename}` : label}
               >
                 <span className="dg-name">{label}</span> <span className="dg-detail">{detail}</span>
+                {searched && (
+                  <span className="dg-searched">
+                    <Icon name="search" size={13} />
+                    <span className="visually-hidden"> {searched}</span>
+                  </span>
+                )}
                 {mark && (
                   <>
                     {" "}

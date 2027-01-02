@@ -20,7 +20,7 @@ use crate::updates::update_of;
 
 const EVENTS: &str = "/schemas/events";
 const RULES: &str = "/agenda/rules";
-const TO_RENEW: &str = "/agenda/events/to_renew/rules";
+const TO_RENEW: &str = "/agenda/events/sales.to_renew/rules";
 const TIMEZONE: &str = "/tenant/timezone";
 const CURRENCIES: &str = "/tenant/currencies";
 
@@ -175,7 +175,7 @@ impl Place {
         let path = "/events?limit=100";
         let all = self.recette.ok("GET", path, Value::Null).await;
         let all = all.as_array().unwrap().iter().rev();
-        all.filter(|one| one["event"] == "event.to_renew")
+        all.filter(|one| one["event"] == "event.sales.to_renew")
             .cloned()
             .collect()
     }
@@ -508,7 +508,7 @@ async fn it_leaves_at_the_time_of_the_place(pool: PgPool) {
         );
     }
     let offered = recette
-        .ok("GET", "/agenda/events/to_renew/objects", Value::Null)
+        .ok("GET", "/agenda/events/sales.to_renew/objects", Value::Null)
         .await;
     let offered = offered.as_array().unwrap();
     let ours = offered.iter().find(|one| one["object"] == DEAL).unwrap();
@@ -826,7 +826,7 @@ async fn a_rule_only_uses_what_is_there(pool: PgPool) {
     let answer = recette
         .send(
             "POST",
-            "/agenda/events/late/rules",
+            "/agenda/events/claims.late/rules",
             with(rule(), json!({ "values": {} })),
         )
         .await;
@@ -942,7 +942,8 @@ async fn a_rule_follows_its_module(pool: PgPool) {
     let sent = async |client: &Client| {
         let all = client.ok("GET", "/events?limit=100", Value::Null).await;
         let all = all.as_array().unwrap().iter();
-        all.filter(|one| one["event"] == "event.to_renew").count()
+        all.filter(|one| one["event"] == "event.sales.to_renew")
+            .count()
     };
     assert_eq!(sent(claire).await, 1);
 
@@ -1043,7 +1044,7 @@ async fn what_will_leave_is_shown_with_its_reasons(pool: PgPool) {
                         "timezone": { "object": "account", "link": "extended.account" } });
     let made = recette.ok("POST", TO_RENEW, with(rule(), local)).await;
     let after = json!({ "key": "after", "labels": { "fr": "Relancer" }, "object": DEAL,
-        "places": {}, "definition": { "starts": [{ "event": "event.to_renew" }], "boxes": [
+        "places": {}, "definition": { "starts": [{ "event": "event.sales.to_renew" }], "boxes": [
             { "key": "pause", "service": "crm:wait", "context": {}, "values": {
                 "amount": { "mode": "constant", "value": 3 },
                 "unit": { "mode": "constant", "value": "days" } } }] } });
@@ -1075,7 +1076,10 @@ async fn what_will_leave_is_shown_with_its_reasons(pool: PgPool) {
     assert_eq!(one["leaves"], format!("{}T08:00:00", day(76)));
     assert_eq!(
         (&one["event"], &one["labels"]["fr"]),
-        (&json!("event.to_renew"), &json!("Contrat à renouveler"))
+        (
+            &json!("event.sales.to_renew"),
+            &json!("Contrat à renouveler")
+        )
     );
     assert_eq!(
         (&one["object_type"], &one["object_id"]),
@@ -1140,17 +1144,17 @@ async fn what_will_leave_is_shown_with_its_reasons(pool: PgPool) {
     assert_eq!(
         choices,
         json!({ "objects": [DEAL],
-                                "events": ["automation_run.waiting", "event.to_renew"] })
+                                "events": ["automation_run.waiting", "event.sales.to_renew"] })
     );
     assert_eq!(
-        titles(&coming(recette, "event=event.to_renew").await),
+        titles(&coming(recette, "event=event.sales.to_renew").await),
         ["Atelier"]
     );
     assert_eq!(
         titles(&coming(recette, "event=automation_run.waiting").await),
         ["Usine"]
     );
-    let both = format!("object={DEAL}&event=event.to_renew");
+    let both = format!("object={DEAL}&event=event.sales.to_renew");
     assert_eq!(titles(&coming(recette, &both).await), ["Atelier"]);
     assert_eq!(coming(recette, "object=account").await["items"], json!([]));
 }
@@ -1213,7 +1217,7 @@ async fn what_will_leave_comes_page_after_page(pool: PgPool) {
     sqlx::raw_sql(complete).execute(&inside).await.unwrap();
     assert_eq!(titles(&coming(recette, &filtered).await).len(), 12);
     // What is asked goes straight to its rows, however many there are.
-    for (column, value) in [("object_type", DEAL), ("kind", "event.to_renew")] {
+    for (column, value) in [("object_type", DEAL), ("kind", "event.sales.to_renew")] {
         let mut tx = inside.begin().await.unwrap();
         // Only if there is no other way.
         sqlx::query("SET LOCAL enable_sort = off")

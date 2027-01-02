@@ -16,6 +16,7 @@ import {
 import {
   createContext,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   useCallback,
   useContext,
   useEffect,
@@ -25,6 +26,7 @@ import {
 } from "react";
 import { Zoom } from "../../diagram/index.ts";
 import { culture, t } from "../../i18n/index.ts";
+import { Menu, type MenuItem, placeFor } from "../../ui/Menu.tsx";
 import { anchored, GRID, type Places, type Shape } from "./drawing.ts";
 import "@xyflow/react/dist/base.css";
 import "../../diagram/diagram.css";
@@ -38,6 +40,21 @@ export interface Drawn {
   edges: Edge[];
   /** All that is to be seen, when arrows go around the boxes. */
   around?: Shape;
+}
+
+/** What a right click offers, or Shift and F10 with the keyboard. */
+export interface Offer {
+  title: string;
+  items: MenuItem[];
+  note?: string;
+}
+
+/** Where it was asked for: on a box, or on the background. */
+export interface Asked {
+  box: string | null;
+  place: Places[string];
+  /** Of all the boxes, as they are seen. */
+  boxes: Places;
 }
 
 interface CanvasProps {
@@ -56,6 +73,8 @@ interface CanvasProps {
   /** How far from the middle of a box an arrow can be let go, in pixels. */
   reach: number;
   onMove: (places: Places) => void;
+  /** `null` when there is nothing to offer there. */
+  menuOf?: (asked: Asked) => Offer | null;
   /** `handle`: where the arrow leaves. */
   onLink: (from: string, handle: string | null, to: string) => void;
 }
@@ -122,6 +141,7 @@ function Inside({
   edgeTypes,
   reach,
   onMove,
+  menuOf,
   onLink,
 }: CanvasProps) {
   const flow = useReactFlow();
@@ -171,6 +191,16 @@ function Inside({
     // oxlint-disable-next-line react/exhaustive-deps -- only when one of these changes
   }, [chosen, count, width, height]);
 
+  const [menu, setMenu] = useState<(Offer & { box: string | null; x: number; y: number }) | null>(null);
+  const openMenu = (event: MouseEvent | ReactMouseEvent, box: string | null) => {
+    const at = placeFor(event, event.target as Element);
+    const place = flow.screenToFlowPosition(at);
+    const offer = menuOf?.({ box, place, boxes });
+    if (!offer) return;
+    event.preventDefault();
+    setMenu({ ...offer, ...at, box });
+  };
+
   /** Everything stays where it is seen, once something was moved. */
   const settle = (moved: Places) => onMove({ ...boxes, ...moved });
   const step = useCallback(
@@ -214,6 +244,8 @@ function Inside({
             const before = draw(places).boxes[node.id]!;
             if (place.x !== before.x || place.y !== before.y) settle({ [node.id]: place });
           }}
+          onPaneContextMenu={(event) => openMenu(event, null)}
+          onNodeContextMenu={(event, { id }) => openMenu(event, id)}
           onConnect={({ source, sourceHandle, target }) => {
             if (boxes[source] && boxes[target]) onLink(source, sourceHandle, target);
           }}
@@ -252,6 +284,18 @@ function Inside({
             }
           />
         </ReactFlow>
+        {menu && (
+          <Menu
+            {...menu}
+            onClose={(isChosen) => {
+              setMenu(null);
+              if (isChosen || menu.box === null) return;
+              frame.current
+                ?.querySelector<HTMLElement>(`[data-id="${CSS.escape(menu.box)}"] .chart-box`)
+                ?.focus({ preventScroll: true });
+            }}
+          />
+        )}
       </section>
     </Steps>
   );

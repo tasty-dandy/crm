@@ -11,6 +11,13 @@ use crate::linked::{self, Linked};
 /// Names of those that whoever asks may not see. Those that are gone too: the history still
 /// has their values.
 pub async fn targets(tx: &mut TenantTx) -> Result<Vec<String>> {
+    let mut all = apart(tx).await?;
+    all.retain(|name| !tx.allows_named(&linked::rights_of(name).0));
+    Ok(all)
+}
+
+/// Names of all those that have rights of their own.
+async fn apart(tx: &mut TenantTx) -> Result<Vec<String>> {
     let all: Vec<Json<Linked>> = sqlx::query_scalar(
         "SELECT data FROM (
              SELECT DISTINCT ON (row_id) data FROM schemas.linked_tables_history
@@ -20,9 +27,33 @@ pub async fn targets(tx: &mut TenantTx) -> Result<Vec<String>> {
     .fetch_all(tx.conn())
     .await?;
     let all = all.into_iter().filter_map(|Json(one)| one.table());
-    let mut all: Vec<String> = all.collect();
-    all.retain(|name| !tx.allows_named(&linked::rights_of(name).0));
+    Ok(all.collect())
+}
+
+/// The tables that do not follow the rights of their record, with those of their fields, and
+/// the permission that lets see each one.
+pub async fn rights_apart(tx: &mut TenantTx) -> Result<Vec<(String, String)>> {
+    let mut all = Vec::new();
+    for name in apart(tx).await? {
+        let (read, _) = linked::rights_of(&name);
+        let inner = inner(tx, std::slice::from_ref(&name)).await?;
+        all.extend(inner.into_iter().map(|inner| (inner, read.clone())));
+        all.push((name, read));
+    }
     Ok(all)
+}
+
+/// A field with several values has a table with the name of its column.
+async fn inner(tx: &mut TenantTx, targets: &[String]) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT split_part(s.target, '.', 1) || '.' || (f.data ->> 'column_name')
+         FROM schemas.fields_history f JOIN schemas.schemas s
+             ON s.id = (f.data ->> 'schema_id')::uuid
+         WHERE s.target = ANY ($1) AND f.data ->> 'column_name' IS NOT NULL",
+    )
+    .bind(targets)
+    .fetch_all(tx.conn())
+    .await?)
 }
 
 /// Those that whoever asks may not know of: to change the modules, one has to know what is in
@@ -40,16 +71,7 @@ pub async fn tables(tx: &mut TenantTx) -> Result<Vec<String>> {
     if found.is_empty() {
         return Ok(found);
     }
-    // A field with several values has a table with the name of its column.
-    let inner: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT split_part(s.target, '.', 1) || '.' || (f.data ->> 'column_name')
-         FROM schemas.fields_history f JOIN schemas.schemas s
-             ON s.id = (f.data ->> 'schema_id')::uuid
-         WHERE s.target = ANY ($1) AND f.data ->> 'column_name' IS NOT NULL",
-    )
-    .bind(&found)
-    .fetch_all(tx.conn())
-    .await?;
+    let inner = inner(tx, &found).await?;
     found.extend(inner);
     Ok(found)
 }

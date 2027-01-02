@@ -220,9 +220,68 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await expect(archived).toHaveCount(0);
   await expect(updated).toBeVisible();
   await expect(box(page, "Clos")).toBeFocused();
-  // On the step itself, the key does nothing.
+  // On the step itself, the key asks first, as a right click does.
+  const asksFirst = async () => {
+    await expect(asked(page)).toContainText("Supprimer « Clos » ?");
+    await asked(page).getByRole("button", { name: "Annuler" }).click();
+    await expect(updated).toBeVisible();
+  };
+  for (const key of ["Delete", "Backspace"]) {
+    await box(page, "Clos").focus();
+    await page.keyboard.press(key);
+    await asksFirst();
+  }
+  const menu = page.getByRole("menu");
+  await box(page, "Clos").click({ button: "right" });
+  await shot(page, "schema-menu-etape");
+  await menu.getByRole("menuitem", { name: "Supprimer l'étape" }).click();
+  await asksFirst();
+  // The first one stays, and the menu says why.
+  await box(page, "En cours").click({ button: "right" });
+  await expect(menu).toContainText("cette étape ne se supprime pas");
+  await expect(menu.getByRole("menuitem")).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  // A right click on the background adds a step there.
+  const pane = (await schema(page).locator(".react-flow__pane").boundingBox())!;
+  const spot = { x: pane.x + 110, y: pane.y + pane.height - 50 };
+  await page.mouse.click(spot.x, spot.y, { button: "right" });
+  await shot(page, "schema-menu-fond");
+  await menu.getByRole("menuitem", { name: "Ajouter une étape" }).click();
+  await typed(page, "Nom").fill("Archives");
+  await typed(page, "Nom en anglais").fill("Archives");
+  await gridOf(page).getByRole("button", { name: "Ajouter l'étape" }).click();
+  await expect(box(page, "Archives")).toBeVisible();
+  await shot(page, "schema-etape-ajoutee");
+  // Empty as it is, deleting it is asked too. Nothing has the focus after a click beside it.
+  await box(page, "Archives").click();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.keyboard.press("Delete");
-  await expect(updated).toBeVisible();
+  await asked(page).getByRole("button", { name: "Supprimer l'étape" }).click();
+  await expect(box(page, "Archives")).toHaveCount(0);
+
+  // Each change is undone, the last one first, then put back. A name is a single one.
+  await page.keyboard.press("Control+z");
+  await expect(box(page, "Archives")).toHaveAttribute("aria-pressed", "true");
+  await typed(page, "Nom").press("End");
+  await typed(page, "Nom").pressSequentially(" mortes");
+  await expect(box(page, "Archives mortes")).toBeVisible();
+  await page.keyboard.press("Meta+z");
+  await expect(typed(page, "Nom")).toHaveValue("Archives");
+  await page.keyboard.press("Meta+r");
+  await expect(box(page, "Archives mortes")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect(box(page, "Archives")).toHaveCount(0);
+  // Nothing more to put back after that, and the page is not read again.
+  await page.keyboard.press("Control+r");
+  await expect(box(page, "Archives")).toBeVisible();
+  await page.keyboard.press("Control+r");
+  await page.keyboard.press("Control+r");
+  await expect(box(page, "Archives mortes")).toBeVisible();
+  for (let times = 0; times < 2; times++) await page.keyboard.press("Control+z");
+  await expect(box(page, "Archives")).toHaveCount(0);
   await pull(page, "Clos", box(page, "En attente"));
   await asked(page).getByRole("radio", { name: "L'étape expire" }).check();
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
@@ -247,6 +306,8 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await makingOne("Pièce reçue");
   await expect(page.getByRole("textbox", { name: "Nom", exact: true })).toHaveValue("Pièce reçue");
   await page.getByRole("textbox", { name: "Nom en anglais" }).fill("Part received");
+  // The workflow that asked for it is chosen already.
+  await expect(page.getByText(/^[a-z_]+\.[a-z_]+\.part_received$/)).toBeVisible();
   await page.getByRole("button", { name: "Créer et revenir" }).click();
   const received = arrow(page, "Clos, Ventes · Pièce reçue, toujours, vers En attente");
   await expect(received).toHaveAttribute("aria-pressed", "true");
@@ -268,6 +329,7 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await expect(box(page, "Contrôle")).toContainText("Rien n'y mène");
   await shot(page, "schema-seule");
   await remove.click();
+  await asked(page).getByRole("button", { name: "Supprimer l'étape" }).click();
   await expect(box(page, "Contrôle")).toHaveCount(0);
   await save(page);
   await expect.poll(async () => (await saved()).version).toBe(2);

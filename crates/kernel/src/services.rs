@@ -126,6 +126,8 @@ pub struct Caller {
     http: Option<Http>,
     /// For what takes time.
     patient: Option<Http>,
+    /// For the registries of services, that have their own rule about internal networks.
+    registries: Option<Http>,
     translator: Option<Url>,
     address_finder: Option<Url>,
     turns: Arc<Mutex<Turns>>,
@@ -194,6 +196,7 @@ impl Caller {
         Self {
             http: http.ok(),
             patient: oidc.patient().ok(),
+            registries: oidc.registries().ok(),
             translator: oidc.translator().cloned(),
             address_finder: oidc.address_finder().cloned(),
             turns: Arc::default(),
@@ -268,7 +271,11 @@ impl Caller {
         accepted(http.ask(request).await?)
     }
 
-    fn take_place(
+    pub(crate) fn registries(&self) -> Option<&Http> {
+        self.registries.as_ref()
+    }
+
+    pub(crate) fn take_place(
         &self,
         ctx: &Context,
     ) -> std::result::Result<OwnedSemaphorePermit, ServiceFailure> {

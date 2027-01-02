@@ -29,6 +29,7 @@ import {
   Loading,
   usePageTitle,
 } from "../../../ui/controls.tsx";
+import { Icon } from "../../../ui/Icon.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
 import { useDuplicateRules, useLinkedTables, useLists, useNormActions, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { ArchivePage } from "./Archives.tsx";
@@ -67,7 +68,7 @@ import { isOwn } from "./ownLists.ts";
 import { ObjectGrid } from "./ObjectGrid.tsx";
 import { ARCHIVES, NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
 import { References, ReferenceOf, Tabs } from "./References.tsx";
-import { useArrange, useLayouts, usePersonalFields, useStructure, useValues } from "./queries.ts";
+import { useArrange, useLayouts, usePersonalFields, useSearchableFields, useStructure, useValues } from "./queries.ts";
 import { NewRuleGrid, RuleGrid } from "./RuleGrid.tsx";
 import { type Arrival, CurrentObject, type Picking, useObject } from "./scope.ts";
 import { useFieldLock } from "./Grid.tsx";
@@ -167,6 +168,7 @@ function ObjectPage({
   // Already read, for the menu.
   const own = useOwnObjects().data?.find((one) => ownObjectName(one) === object);
   const personal = usePersonalFields();
+  const searchable = useSearchableFields();
   const guards = useGuardNames();
   const [tidying, setTidying] = useState(false);
   /** The object whose tables were moved for nobody else. */
@@ -194,8 +196,8 @@ function ObjectPage({
     [pathname],
   );
   const diagram = useMemo(
-    () => scope && diagramOf(picking ? withTargets(scope, picking.targets) : scope, personal.data, guards),
-    [scope, picking, personal.data, guards],
+    () => scope && diagramOf(picking ? withTargets(scope, picking.targets) : scope, personal.data, guards, searchable.data),
+    [scope, picking, personal.data, guards, searchable.data],
   );
   const pointed = useMemo(
     () =>
@@ -432,6 +434,9 @@ function Legend() {
       <span className="dg-added">{t.objects.addedBy(tenant.name)}</span>
       <span className="dg-sign">
         <span className="dg-mark">{t.schemas.personalShort}</span> {t.schemas.personal}
+      </span>
+      <span className="dg-sign">
+        <Icon name="search" size={13} /> {t.schemas.searchable}
       </span>
     </>
   );

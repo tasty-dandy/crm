@@ -1,11 +1,7 @@
 import { expect, test } from "vitest";
-import { askedBy, type History, type Moment, MOST, NOTHING, recorded, stepped } from "./history.ts";
+import { askedBy, type History, MOST, NOTHING, recorded, stepped } from "./history.ts";
 
-const at = (version: string): Moment => ({
-  draft: { version, sections: [], removed: [] },
-  page: null,
-});
-const [a, b, c] = [at("a"), at("b"), at("c")];
+const [a, b, c] = ["a", "b", "c"];
 
 test("each change is undone, the last one first, then put back", () => {
   const history = recorded(recorded(NOTHING, a), b);
@@ -28,10 +24,10 @@ test("a new change forgets what was undone", () => {
 });
 
 test("only the last changes are kept", () => {
-  let history: History = NOTHING;
-  for (let n = 0; n < MOST + 5; n++) history = recorded(history, at(String(n)));
+  let history: History<string> = NOTHING;
+  for (let n = 0; n < MOST + 5; n++) history = recorded(history, String(n));
   expect(history.past).toHaveLength(MOST);
-  expect(history.past[0]).toEqual(at("5"));
+  expect(history.past[0]).toEqual("5");
 });
 
 test("the shortcuts of each system", () => {
@@ -43,9 +39,10 @@ test("the shortcuts of each system", () => {
   expect(askedBy({ ...ctrl, key: "Z", shiftKey: true })).toBe("redo");
   expect(askedBy({ ...cmd, key: "Z", shiftKey: true })).toBe("redo");
   expect(askedBy({ ...ctrl, key: "r" })).toBe("redo");
+  expect(askedBy({ ...cmd, key: "r" })).toBe("redo");
   expect(askedBy({ ...ctrl, key: "y" })).toBe("redo");
   // These still reload the page.
-  expect(askedBy({ ...cmd, key: "r" })).toBeNull();
+  expect(askedBy({ ...cmd, key: "R", shiftKey: true })).toBeNull();
   expect(askedBy({ ...ctrl, key: "R", shiftKey: true })).toBeNull();
   // AltGr is Ctrl and Alt together.
   expect(askedBy({ ...ctrl, key: "z", altKey: true })).toBeNull();

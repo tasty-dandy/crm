@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use crm_guards::{Catalogue, GUARD, Guard};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::events;
-use crm_kernel::measures::{self, OF_STEP, OF_WORKFLOW};
+use crm_kernel::measures;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Reason as Common, Result, SettingsState, TenantTx};
 use serde::{Deserialize, Serialize};
@@ -201,12 +201,13 @@ fn through(link: &Column, to: &Table, column: &Column, catalogue: &Catalogue) ->
         let row = inner(to.record_row);
         catalogue.seen(record, &row)
     });
+    let conditions = catalogue.allowed(to.read).into_iter().chain(seen);
+    let conditions: String = conditions.map(|one| format!(" AND {one}")).collect();
     format!(
-        "(SELECT {} FROM {} WHERE {key} = {}{})",
+        "(SELECT {} FROM {} WHERE {key} = {}{conditions})",
         inner(&column.sql),
         inner(&to.from),
-        link.sql,
-        seen.map(|seen| format!(" AND {seen}")).unwrap_or_default()
+        link.sql
     )
 }
 
@@ -407,11 +408,11 @@ fn is_field(table: &Table, column: &Column, key: &str) -> bool {
 
 /// The views that rely on a guard, a property, a workflow or one of its steps.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, GUARD | PROPERTY | OF_WORKFLOW | OF_STEP) {
+    if !matches!(setting.kind, GUARD | PROPERTY) && !measures::come_from(setting.kind) {
         return Ok(Vec::new());
     }
     let mut views = all(tx).await?;
-    if matches!(setting.kind, OF_WORKFLOW | OF_STEP) && !views.is_empty() {
+    if measures::come_from(setting.kind) && !views.is_empty() {
         let tables = tables::all(tx).await?;
         views.retain(|view| {
             let Some(main) = main_of(&tables, &view.object) else {

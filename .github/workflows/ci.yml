@@ -46,6 +46,14 @@ jobs:
       - run: rm -r web/src/api/types && cargo test --workspace --lib --bins --test catalogue --locked
       - run: git status --short web/src && test -z "$(git status --porcelain web/src)"
 
+  # La bibliothèque des services en Rust : son outil, et l'exemple copié ailleurs.
+  sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: sdk/test.sh
+
   # main ne doit jamais être cassé : la suite complète, avant et après la fusion.
   check:
     if: github.event_name == 'push' || github.base_ref == 'main'

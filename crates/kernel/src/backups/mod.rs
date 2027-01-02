@@ -11,6 +11,7 @@
 mod key;
 mod night;
 mod rebuild;
+mod report_tool;
 mod settings;
 mod storage;
 
@@ -33,6 +34,7 @@ use crate::{Context, Db, Permission, Result};
 pub use key::Lost;
 pub use night::{back_up as back_up_all, keep_backing_up};
 pub use rebuild::{Choices, Done, Outcome, Rebuilt, Trouble, rebuild};
+pub use report_tool::{keep_report_tool_ready, make as make_report_tool_database};
 pub use storage::StorageLogin;
 pub(crate) use storage::{LIMITS, Problem, Storage};
 

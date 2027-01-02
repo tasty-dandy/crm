@@ -142,6 +142,11 @@ impl<'a> Query<'a> {
         }))
     }
 
+    /// How the SQL names what [`Query::input`] gives.
+    pub fn parameter(&self) -> &str {
+        &self.input
+    }
+
     /// The whole condition, for the rows called `row`.
     pub fn row(&self, guard: &Guard, row: &str) -> Sql {
         self.all(guard, Source::Row(row))
@@ -317,8 +322,13 @@ impl<'a> Query<'a> {
             return Ok(None);
         }
         let met = if matching_only { &met } else { "true" };
+        let allowed = match link.via {
+            Via::Records { read, .. } => self.catalogue.allowed(read),
+            Via::Rows { .. } | Via::Owner { .. } => None,
+        };
+        let allowed = allowed.map_or_else(String::new, |allowed| format!(" AND {allowed}"));
         Ok(Some(Related {
-            from: format!("{from} AND {met}"),
+            from: format!("{from} AND {met}{allowed}"),
             // Two rows can link the same records.
             distinct: matches!(link.via, Via::Records { .. }),
         }))
@@ -404,7 +414,7 @@ impl<'a> Query<'a> {
                     None => value,
                 })
             }
-            Place::Measure(sql) => {
+            Place::Measure(sql, _) => {
                 // What is typed changes nothing there. A record being added has no id yet.
                 let id = match source {
                     Source::Other(_) => format!("({} ->> 'other')::uuid", self.input),

@@ -196,7 +196,7 @@ async fn an_event_of_the_company_advances_what_its_sender_leads_to(pool: PgPool)
 
     // Sent from the account itself, nothing has to be set. What it says chooses the case.
     assert_eq!(press(recette, &acme, 0).await.0, 204);
-    let input = json!({ "event": "installation_requested", "object": "account", "record": acme,
+    let input = json!({ "event": "installation.installation_requested", "object": "account", "record": acme,
                         "values": { "wished_date": "2029-01-01" } });
     recette.ok("POST", SEND, input).await;
     place.settle().await;
@@ -247,7 +247,7 @@ async fn a_value_finds_the_only_record_that_has_it(pool: PgPool) {
     );
 
     let say = async |number: Option<&str>, from: Option<&str>| {
-        let mut input = json!({ "event": "installation_requested",
+        let mut input = json!({ "event": "installation.installation_requested",
             "values": { "wished_date": "2027-03-01", "number": number } });
         if let Some(from) = from {
             (input["object"], input["record"]) = (json!("contact"), json!(from));

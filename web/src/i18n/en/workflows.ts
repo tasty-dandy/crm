@@ -169,8 +169,8 @@ const workflows: Texts["workflows"] = {
 
   schema: {
     of: (name) => `Diagram of the workflow “${name}”`,
-    help: "Enter to set it. Alt and the arrow keys to move the box. Arrows of the diagram are added from the panel of the step.",
-    drag: "Drag a dot from the edge of a box to another box to add an arrow. To delete one, click its name, then press Delete.",
+    help: "Enter to set it. Alt and the arrow keys to move the box. Delete to delete the step. Arrows of the diagram are added from the panel of the step.",
+    drag: "Drag a dot from the edge of a box to another box to add an arrow. Right-click the background to add a step. To delete a step or an arrow, click it, then press Delete.",
     tidy: "Tidy the boxes",
     does: {
       enter: (count) => `${plural(count, "action", "actions")} on entering`,
