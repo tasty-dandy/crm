@@ -336,7 +336,7 @@ pub(crate) async fn fetch_all(
     storage: &Storage,
     http: &Http,
     tenant: Option<Uuid>,
-) -> Result<()> {
+) -> Answer<()> {
     disk::start(db).await?;
     let all: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM system.files
@@ -344,7 +344,8 @@ pub(crate) async fn fetch_all(
     )
     .bind(tenant)
     .fetch_all(db.system())
-    .await?;
+    .await
+    .map_err(Error::from)?;
     if all.is_empty() {
         return Ok(());
     }

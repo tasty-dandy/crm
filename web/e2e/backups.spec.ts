@@ -88,6 +88,27 @@ test("whoever administers the CRM says when and where backups go", async ({ page
   await expect(page.getByLabel("Nouveau secret")).toHaveValue("");
   await expect(page.getByText("Pas de second emplacement.")).toBeHidden();
 
+  // Never green while the second place does not have them.
+  const shown = async (failure: object | null) => {
+    await page.route("**/api/auth/backups", async (route) => {
+      const settings = await (await route.fetch()).json();
+      settings.last = { made_at: new Date().toISOString(), companies: 2, bytes: 2_000_000 };
+      Object.assign(settings.storage, { failure, waiting: failure ? 3 : 0 });
+      await route.fulfill({ json: settings });
+    });
+    await page.reload();
+  };
+  const allGood = page.getByText("Toutes les entreprises sont sauvegardées.");
+  await shown({ reason: "storage_secret_unreadable" });
+  await expect(page.getByText("sauvegardées, mais pas au second emplacement.")).toBeVisible();
+  await expect(page.getByText("saisissez de nouveau le secret ci-dessous.")).toBeVisible();
+  await expect(allGood).toBeHidden();
+  await page.unroute("**/api/auth/backups");
+  await shown(null);
+  await expect(allGood).toBeVisible();
+  await page.unroute("**/api/auth/backups");
+  await page.reload();
+
   await page.getByRole("button", { name: "Ne plus utiliser" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Ne plus utiliser" }).click();
