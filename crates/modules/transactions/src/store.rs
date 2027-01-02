@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::base::Base;
 use crate::model::{Action, MAX_STEPS, Missing, Step, object_of};
 use crate::objects::{TRANSACTION_CREATED, TRANSACTION_DELETED, TRANSACTION_UPDATED};
+use crate::playing::has_rules;
 use crate::{Reason, TRANSACTION, TRANSACTIONS};
 
 const COLUMNS: &str =
@@ -512,6 +513,13 @@ pub async fn checked(
             .await
             .map_err(|error| error.on(at("key")))?;
     }
+    // Once they are all known: the rows that a record gets can tell which one it is.
+    for (rank, step) in steps.iter().enumerate() {
+        let is_found = step.action == Action::Add || !step.key.is_empty();
+        if !is_found && !has_rules(tx, tables, (&steps, rank)).await? {
+            return Err(Error::invalid(Common::Required).on(format!("steps[{rank}].key")));
+        }
+    }
     Ok(steps)
 }
 
@@ -521,17 +529,6 @@ async fn check_key(tx: &mut TenantTx, table: &'static Table, step: &mut Step) ->
         return Ok(());
     }
     let base = Base::of(table.target);
-    if step.key.is_empty() {
-        // The duplicate rules of an account or of a contact find it, if there are any.
-        let rules = match base.filter(|base| base.parent().is_none()) {
-            Some(_) => crm_schemas::duplicate_rules_of(tx, table.target).await?,
-            None => Vec::new(),
-        };
-        return match rules.is_empty() {
-            true => Err(Error::invalid(Common::Required)),
-            false => Ok(()),
-        };
-    }
     let definition = table.definition(tx).await?;
     let mut known = BTreeSet::new();
     step.key.retain(|key| known.insert(key.clone()));

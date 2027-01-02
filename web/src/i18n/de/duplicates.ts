@@ -20,6 +20,9 @@ export default {
   comparison: "Vergleich",
   ifDuplicate: "Bei einer Dublette",
   refused: "Der Eintrag wird abgelehnt",
+  /** Of a rule about the rows of a linked table. */
+  shared: "Zwei Einträge können dann nicht mehr denselben Wert haben.",
+  sharedEmail: "Zwei Kontakte können dann nicht mehr dieselbe E-Mail haben, wie kontakt@firma.de.",
   /** What the rule finds among the records there are. */
   today: "Heute",
   found: "Dubletten",

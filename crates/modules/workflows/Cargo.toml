@@ -16,6 +16,7 @@ crm-guards.workspace = true
 crm-presets.workspace = true
 crm-schemas.workspace = true
 crm-services.workspace = true
+crm-transactions.workspace = true
 axum.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true

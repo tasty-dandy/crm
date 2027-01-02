@@ -15,7 +15,8 @@ use crm_kernel::http::{Json, Path};
 use crm_kernel::receivers::{self, ReceiverView};
 use crm_kernel::uses::Usage;
 use crm_kernel::{Context, Db, Permission, Result, TenantTx};
-use crm_schemas::{DuplicateRule, Table, block_of, needs_of};
+use crm_schemas::{Table, block_of, needs_of};
+use crm_transactions::row_field;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::types::Json as Jsonb;
@@ -197,8 +198,13 @@ async fn objects(
         let Some(record) = Record::find(&mut tx, name).await? else {
             continue;
         };
+        let record = record.within(&module, &needs);
         let rules = store::rules(&mut tx, &record).await?.into_iter();
-        let fields: Vec<Field> = record.asked().cloned().collect();
+        // A record can do without the rows that go with it.
+        let fields = record
+            .asked()
+            .filter(|field| row_field(&field.key).is_none());
+        let fields: Vec<Field> = fields.cloned().collect();
         let asked = asking::offered(&mut tx, &record).await?;
         let needed = |asked: &Asked| {
             let mut fields = fields.iter();
@@ -210,7 +216,7 @@ async fn objects(
             object: name.to_owned(),
             labels: record.labels(),
             rules: rules
-                .map(|DuplicateRule { key, labels, .. }| RuleView { key, labels })
+                .map(|(key, labels)| RuleView { key, labels })
                 .collect(),
             fields: asked
                 .into_iter()

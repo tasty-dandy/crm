@@ -20,6 +20,9 @@ export default {
   comparison: "Comparison",
   ifDuplicate: "If it is a duplicate",
   refused: "The record is refused",
+  /** Of a rule about the rows of a linked table. */
+  shared: "Two records will no longer be able to share the same value.",
+  sharedEmail: "Two contacts will no longer be able to share an e-mail, like contact@company.com.",
   /** What the rule finds among the records there are. */
   today: "Today",
   found: "Duplicates",

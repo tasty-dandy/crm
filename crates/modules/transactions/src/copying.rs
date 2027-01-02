@@ -125,7 +125,8 @@ pub async fn offered(
         for (rank, step) in one.steps.iter().enumerate() {
             let Some(object) = objects
                 .get(&step.table)
-                .filter(|_| step.action != Action::Add)
+                // Without a key, the company said itself when two of them are the same one.
+                .filter(|_| step.action != Action::Add && !step.key.is_empty())
             else {
                 continue;
             };

@@ -43,7 +43,7 @@ on: Labels | null,
 /**
  * Why, as the service tells it. None if nothing can be told of it.
  */
-cause: JsonValue | null, } | { "reason": "service_result_unknown" } | { "reason": "run_ended" } | { "reason": "run_archived" } | { "reason": "automation_key_taken", key: string, name: Labels, } | { "reason": "automation_exists", name: string, } | { "reason": "automation_changed", by: string | null, } | { "reason": "box_missing" } | { "reason": "box_key_taken", key: string, } | { "reason": "arrow_twice" } | { "reason": "no_such_box" } | { "reason": "box_out_of_reach", key: string, } | { "reason": "return_without_limit" } | { "reason": "exit_returns" } | { "reason": "box_done_after", 
+cause: JsonValue | null, } | { "reason": "service_result_unknown" } | { "reason": "run_ended" } | { "reason": "several_records" } | { "reason": "run_archived" } | { "reason": "automation_key_taken", key: string, name: Labels, } | { "reason": "automation_exists", name: string, } | { "reason": "automation_changed", by: string | null, } | { "reason": "box_missing" } | { "reason": "box_key_taken", key: string, } | { "reason": "arrow_twice" } | { "reason": "no_such_box" } | { "reason": "box_out_of_reach", key: string, } | { "reason": "return_without_limit" } | { "reason": "exit_returns" } | { "reason": "box_done_after", 
 /**
  * Rank of the box that makes it, from 1.
  */

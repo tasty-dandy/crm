@@ -65,6 +65,9 @@ import {
 /** What can be typed for a rule. A field not chosen yet is empty. */
 type Draft = DuplicateRuleUpdate;
 
+/** The table of the e-mails of the contacts. */
+const EMAILS = "contacts.emails";
+
 const LINE = "fields.";
 /** How the field of a line is compared, and the words that it ignores. */
 const LEVEL = "level.";
@@ -172,7 +175,12 @@ function propertiesOf(
       key: "refused",
       label: t.duplicates.ifDuplicate,
       group: "comparison",
-      ...(isAlike(draft) && { help: t.duplicates.alike.warnedHelp }),
+      ...(isAlike(draft)
+        ? { help: t.duplicates.alike.warnedHelp }
+        : // What two people share, like the e-mail of a company, cannot be there twice.
+          table.kind !== "object" && {
+            help: table.target === EMAILS ? t.duplicates.sharedEmail : t.duplicates.shared,
+          }),
     },
     ...(!tells
       ? []

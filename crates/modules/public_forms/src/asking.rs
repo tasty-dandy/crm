@@ -8,6 +8,7 @@ use crm_kernel::fields::{Field, Kind};
 use crm_kernel::records::RecordType;
 use crm_kernel::{Error, Result, TenantTx, countries};
 use crm_schemas::{Definition, FieldFormat, FieldType, MirroredField, property_key};
+use crm_transactions::{LinkedTable, row_field};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -15,6 +16,10 @@ use crate::form::{Form, FormInput, Question};
 
 /// Starts the keys of what the program adds to the event of a form.
 const OWN: &str = "form_";
+/// Starts those of what is asked for a row of a linked table.
+const ROW: &str = "form_row_";
+/// The longest key that a field of an event can have.
+const MAX_FIELD: usize = 63;
 pub const PAGE: &str = "form_page";
 pub const VERSION: &str = "form_version";
 pub const CONSENT: &str = "form_consent";
@@ -23,6 +28,16 @@ pub const CAMPAIGN: [&str; 3] = ["form_utm_source", "form_utm_medium", "form_utm
 /// The records that a form is about, with what can be asked of them.
 pub struct Record {
     pub record: RecordType,
+    pub fields: Vec<Field>,
+    pub definition: Option<Definition>,
+    /// Those whose rows can be asked for with it: the e-mails of a contact.
+    pub linked: Vec<Linked>,
+}
+
+/// A table linked to these records. A form asks for one row of it at most.
+pub struct Linked {
+    pub table: LinkedTable,
+    /// By their names among those of the record: `emails.value`.
     pub fields: Vec<Field>,
     pub definition: Option<Definition>,
 }
@@ -43,21 +58,49 @@ impl Record {
 
     async fn of(tx: &mut TenantTx, record: RecordType) -> Result<Self> {
         let (mut fields, definition) = crm_schemas::record_fields(tx, &record).await?;
-        let left: BTreeSet<String> = (definition.iter())
-            .flat_map(Definition::active_fields)
-            .filter(|field| field.masked || field.is_given())
-            .map(|field| field.key.clone())
-            .collect();
+        let left = left_out(definition.as_ref());
         // Those of a specialization are for the records that have it already.
         fields.retain(|field| crm_schemas::specialization_key(&field.key).is_none());
         // Nobody outside is asked for what most people of the company do not see, nor for what
         // the CRM fills in.
         fields.retain(|field| !property_key(&field.key).is_some_and(|key| left.contains(key)));
+        let mut linked = Vec::new();
+        for table in LinkedTable::of(tx, &record).await? {
+            let definition = table.table.definition(tx).await?;
+            let left = left_out(definition.as_ref());
+            let mut fields = table.fields(tx).await?;
+            fields.retain(|field| {
+                let key = row_field(&field.key).and_then(|(_, key)| property_key(key));
+                is_asked(field) && !key.is_some_and(|key| left.contains(key))
+            });
+            linked.push(Linked {
+                table,
+                fields,
+                definition,
+            });
+        }
         Ok(Self {
             record,
             fields,
             definition,
+            linked,
         })
+    }
+
+    /// Without the tables of a module that the one of the form does not need.
+    pub fn within(mut self, module: &str, needs: &[String]) -> Self {
+        let is_near =
+            |one: &Linked| crate::store::is_in_reach(module, needs, one.table.table.target);
+        self.linked.retain(is_near);
+        self
+    }
+
+    /// The table that this field is of, and its name there.
+    pub fn linked_of<'a>(&self, field: &'a str) -> Option<(&Linked, &'a str)> {
+        let (table, key) = row_field(field)?;
+        let mut linked = self.linked.iter();
+        let linked = linked.find(|one| one.table.key == table)?;
+        Some((linked, key))
     }
 
     pub fn labels(&self) -> Labels {
@@ -66,7 +109,11 @@ impl Record {
 
     /// What someone outside can be asked: neither people, nor other records, nor files.
     pub fn asked(&self) -> impl Iterator<Item = &Field> {
-        self.fields.iter().filter(|field| is_asked(field))
+        let rows = self.linked.iter().flat_map(|one| &one.fields);
+        self.fields
+            .iter()
+            .filter(|field| is_asked(field))
+            .chain(rows)
     }
 
     pub fn field(&self, key: &str) -> Option<&Field> {
@@ -76,7 +123,9 @@ impl Record {
     /// What a new record needs, and that this form neither asks nor gives: what it makes
     /// waits for someone.
     pub fn lacks<'a>(&'a self, form: &'a FormInput) -> impl Iterator<Item = &'a Field> {
-        self.fields.iter().filter(|field| {
+        let rows = self.linked.iter().flat_map(|one| &one.fields);
+        let rows = rows.filter(|field| is_begun(form, field));
+        self.fields.iter().chain(rows).filter(|field| {
             let asks = |one: &Question| one.field == field.key && one.required;
             field.required
                 && !form.presets.contains_key(&field.key)
@@ -125,6 +174,28 @@ impl Record {
     }
 }
 
+/// What most people of the company do not see, and what the CRM fills in.
+fn left_out(definition: Option<&Definition>) -> BTreeSet<String> {
+    (definition.into_iter())
+        .flat_map(Definition::active_fields)
+        .filter(|field| field.masked || field.is_given())
+        .map(|field| field.key.clone())
+        .collect()
+}
+
+/// Whether a row can have something else than this field: without it, this row could not be
+/// written. Its type alone makes none.
+fn is_begun(form: &FormInput, field: &Field) -> bool {
+    let Some((table, key)) = row_field(&field.key) else {
+        return false;
+    };
+    let questions = form.questions.iter().map(|one| &one.field);
+    let mut others = questions.chain(form.presets.keys());
+    others.any(|other| {
+        row_field(other).is_some_and(|(of, other)| of == table && other != key && other != "kind")
+    })
+}
+
 fn is_asked(field: &Field) -> bool {
     let is_simple = matches!(
         field.kind,
@@ -141,11 +212,27 @@ fn is_asked(field: &Field) -> bool {
 
 /// Key of an answer in the event. Never one of those of the program.
 pub fn event_field(field: &str) -> String {
+    if let Some((table, field)) = row_field(field) {
+        let field = property_key(field).unwrap_or(field);
+        return shortened(format!("{ROW}{table}__{field}"));
+    }
     let key = property_key(field).unwrap_or(field);
     match key.starts_with(OWN) {
         true => format!("answer_{key}"),
         false => key.to_owned(),
     }
+}
+
+/// A name that is too long ends with a mark of its own.
+fn shortened(key: String) -> String {
+    if key.len() <= MAX_FIELD {
+        return key;
+    }
+    // FNV-1a: the same one each time, whatever the version of the program.
+    let mark = key.bytes().fold(0x811c_9dc5_u32, |mark, byte| {
+        (mark ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    format!("{}_{mark:08x}", &key[..MAX_FIELD - 9])
 }
 
 fn event_type(kind: Kind) -> FieldType {
@@ -269,10 +356,20 @@ async fn asked(
 }
 
 fn format_of(record: &Record, field: &str) -> Option<&'static str> {
-    let Some(key) = property_key(field) else {
-        return (field == "website").then_some("url");
+    let linked = record.linked_of(field);
+    let (definition, name) = match linked {
+        Some((linked, name)) => (&linked.definition, name),
+        None => (&record.definition, field),
     };
-    let mut fields = record.definition.iter().flat_map(Definition::active_fields);
+    let Some(key) = property_key(name) else {
+        return match (linked.map(|(one, _)| one.table.key), name) {
+            (None, "website") => Some("url"),
+            (Some("emails"), "value") => Some("email"),
+            (Some("phones"), "value") => Some("tel"),
+            _ => None,
+        };
+    };
+    let mut fields = definition.iter().flat_map(Definition::active_fields);
     let field = fields.find(|one| one.key == key)?;
     if field.format == Some(FieldFormat::Multiline) {
         return Some("long");
@@ -316,8 +413,23 @@ mod tests {
         assert_eq!(event_field("name"), "name");
         assert_eq!(event_field("extended.email"), "email");
         assert_eq!(event_field("extended.form_page"), "answer_form_page");
+        assert_eq!(event_field("emails.value"), "form_row_emails__value");
+        assert_eq!(event_field("emails.extended.note"), "form_row_emails__note");
         for (key, _) in crate::words::OWN_FIELDS {
             assert!(key.starts_with(OWN));
         }
+    }
+    #[test]
+    fn a_long_name_stays_its_own() {
+        let long = |end: &str| {
+            event_field(&format!(
+                "{}.extended.{}{end}",
+                "t".repeat(40),
+                "f".repeat(60)
+            ))
+        };
+        assert_eq!(long("a").len(), MAX_FIELD);
+        assert!(crm_schemas::is_key(&long("a")));
+        assert_ne!(long("a"), long("b"));
     }
 }

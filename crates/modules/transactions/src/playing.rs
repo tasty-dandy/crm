@@ -26,13 +26,14 @@ use crm_kernel::merging;
 use crm_kernel::records::{EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Db, Error, Reason as Common, Result, TenantTx};
 use crm_linked::Place;
-use crm_schemas::{Definition, Heirs, Own, Reason as Schemas, Table, property_key};
+use crm_schemas::{Definition, Heirs, Own, Reason as Schemas, Table};
 use crm_scripts::Failure;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::base::{Along, Base};
 use crate::model::{Action, EVENT, Given, ID, Missing, Step, name_of, object_of, told, warn};
+use crate::same::{ByRule, Same, is_comparable, same_as};
 use crate::store::{self, NAME};
 
 /// The member in charge, that every record of an object has beside its name.
@@ -227,15 +228,20 @@ impl Target {
         }
     }
 
-    /// Whether its records are found by the duplicate rules when a step has no key.
-    fn by_rules(&self, step: &Step) -> Option<Base> {
+    /// Whether its records are found by the duplicate rules: the step has no key.
+    fn by_rules(&self, step: &Step) -> bool {
+        self.rows_of().is_none() && step.key.is_empty() && step.action != Action::Add
+    }
+
+    /// Why a step does nothing with an archived record.
+    fn archived(&self, id: Uuid) -> StepFailure {
         match self {
-            Self::Base(base)
-                if base.parent().is_none() && step.key.is_empty() && step.action != Action::Add =>
-            {
-                Some(*base)
-            }
-            _ => None,
+            Self::Own(own) => archived(own, id),
+            Self::Linked(place) => StepFailure::Archived {
+                object: object_of(record_table(place.table.object)),
+                id,
+            },
+            Self::Base(base) => base.archived(id),
         }
     }
 
@@ -401,9 +407,6 @@ struct Touched {
     is: Is,
 }
 
-/// What makes a record the same one as another: a rule, and what it compares.
-type Same = (Uuid, Vec<u8>);
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Is {
     There,
@@ -440,6 +443,16 @@ async fn plan(
                 return Err(at(rank, row, why));
             }
         };
+        // Apart too. Before its record is found: they are what tells which one it is.
+        let beside = match &given.rows[..] {
+            [values] if step.key.is_empty() && step.action != Action::Add => {
+                let told = Value::Object(provisional(values.clone()));
+                let input = format!("{input},\"{}\":{told}", name_of(rank));
+                coming_rows(db, tenant, opens, tables, (steps, rank), input).await
+            }
+            _ => Ok(Vec::new()),
+        };
+        let beside = beside.map_err(|why| at(rank, None, why))?;
         // Apart: no transaction waits for it.
         let looks = match step.missing == Missing::Delete && !given.is_nothing() {
             true => has_lists(db, tenant, step, &data, given.rows.is_empty()).await,
@@ -467,6 +480,7 @@ async fn plan(
             step,
             rank,
             parent,
+            beside,
         };
         let mut rows = Vec::new();
         for (row, values) in given.rows.into_iter().enumerate() {
@@ -490,6 +504,127 @@ async fn plan(
         planned.push(one);
     }
     Ok(())
+}
+
+/// The steps after this one that give rows to its record: those before another one on the same
+/// object.
+fn steps_of(steps: &[Step], rank: usize) -> impl Iterator<Item = (usize, &Step)> {
+    let object = &steps[rank].table;
+    let after = steps.iter().enumerate().skip(rank + 1);
+    after.take_while(move |(_, one)| one.table != *object || one.action == Action::Delete)
+}
+
+/// What a script gave, with an id that no record has: that of its own is not known yet.
+fn provisional(mut values: Map<String, Value>) -> Map<String, Value> {
+    values.insert(ID.to_owned(), Uuid::now_v7().to_string().into());
+    values
+}
+
+/// The rows that the next steps will give to the record of this one, when a duplicate rule
+/// compares them: it is found by them too, before it is written. Their scripts have their
+/// turn later, with what there really is by then: what one says wrong is told there, and
+/// [`write`] looks again with the rows that it writes.
+async fn coming_rows(
+    db: &Db,
+    tenant: Uuid,
+    opens: &dyn Opens,
+    tables: &'static [Table],
+    (steps, rank): (&[Step], usize),
+    mut input: String,
+) -> std::result::Result<Vec<Beside>, Halt> {
+    let mut tx = opens.open().await?;
+    if !Target::find(&mut tx, tables, &steps[rank])
+        .await?
+        .by_rules(&steps[rank])
+    {
+        return Ok(Vec::new());
+    }
+    let mut compared = Vec::new();
+    for (at, step) in steps_of(steps, rank) {
+        if let Some(table) = compared_rows(&mut tx, tables, &steps[rank], step).await? {
+            compared.push((at, table));
+        }
+    }
+    drop(tx);
+    let Some((last, _)) = compared.last() else {
+        return Ok(Vec::new());
+    };
+    let mut rows = Vec::new();
+    for (at, step) in steps.iter().enumerate().take(last + 1).skip(rank + 1) {
+        let data = format!("{input}}}");
+        let given = match db.scripts().rows(tenant, &step.script, &data).await.0 {
+            Ok(result) => match Given::read(&result) {
+                Ok(given) => given,
+                Err(_) => break,
+            },
+            // Nobody knows what it would have said.
+            Err(failure) if told(&failure).is_none() => return Err(Halt::Later),
+            Err(_) => break,
+        };
+        if let Some((_, table)) = compared.iter().find(|(one, _)| *one == at) {
+            let mut tx = opens.open().await?;
+            for values in &given.rows {
+                if is_comparable(&mut tx, table, values).await? {
+                    let values = values.clone();
+                    rows.push(Beside { table, values });
+                }
+            }
+        }
+        let all = given.rows.into_iter().map(provisional).map(Value::Object);
+        let told = match given.listed {
+            true => all.collect(),
+            false => all.into_iter().next().unwrap_or(Value::Null),
+        };
+        input.push_str(&format!(",\"{}\":{told}", name_of(at)));
+    }
+    Ok(rows)
+}
+
+/// The table where a step writes, if it gives rows to the records of another one and an exact
+/// duplicate rule compares them.
+async fn compared_rows(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    of: &Step,
+    step: &Step,
+) -> Result<Option<&'static Table>> {
+    if step.action == Action::Delete {
+        return Ok(None);
+    }
+    let target = Target::find(tx, tables, step).await?;
+    if target.rows_of() != Some(of.table.as_str()) {
+        return Ok(None);
+    }
+    let table = target.table();
+    let rules = crm_schemas::duplicate_rules_of(tx, table.target).await?;
+    Ok((!rules.is_empty()).then_some(table))
+}
+
+/// Whether the rules can tell the record of a step that has no key: those of its own table, or
+/// those of the rows that the next steps give to it.
+pub async fn has_rules(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    (steps, rank): (&[Step], usize),
+) -> Result<bool> {
+    let step = &steps[rank];
+    let target = Target::find(tx, tables, step).await?;
+    if !target.by_rules(step) {
+        return Ok(false);
+    }
+    let rules = crm_schemas::duplicate_rules_of(tx, target.table().target).await?;
+    if !rules.is_empty() {
+        return Ok(true);
+    }
+    for (_, after) in steps_of(steps, rank) {
+        // One that is not there is told with its own step.
+        match compared_rows(tx, tables, step, after).await {
+            Ok(Some(_)) => return Ok(true),
+            Ok(None) | Err(Error::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the lists that a script goes through are in what it reads: a row that it does
@@ -549,6 +684,12 @@ impl Planned {
     }
 }
 
+/// A row that a later step gives to the record.
+struct Beside {
+    table: &'static Table,
+    values: Map<String, Value>,
+}
+
 /// Tells which record each row of a step is.
 struct Finder<'a> {
     tx: TenantTx,
@@ -557,6 +698,8 @@ struct Finder<'a> {
     step: &'a Step,
     rank: usize,
     parent: Option<(Uuid, bool)>,
+    /// What the duplicate rules compare besides its own values.
+    beside: Vec<Beside>,
 }
 
 impl Finder<'_> {
@@ -582,8 +725,8 @@ impl Finder<'_> {
             Action::Add => None,
             action => {
                 let found = match self.target.by_rules(self.step) {
-                    Some(base) => self.same(base, &values, touched).await?,
-                    None => self.found(&key, touched).await?,
+                    true => self.same(&values, touched).await?,
+                    false => self.found(&key, touched).await?,
                 };
                 if let Some(id) = found {
                     stays = self.kept_out(id, &key, &values, touched).await?;
@@ -634,16 +777,11 @@ impl Finder<'_> {
         is: Is,
         stays: &[String],
     ) -> std::result::Result<(), Halt> {
-        let same = match self.target {
-            Target::Base(base) if base.parent().is_none() => {
-                match same_as(&mut self.tx, base, self.definition.as_ref(), &values).await {
-                    Ok(found) => found.into_iter().map(|one| one.same).collect(),
-                    // A former value that is no longer as it has to be.
-                    Err(error) if error.reason().is_some() => Vec::new(),
-                    Err(error) => return Err(error.into()),
-                }
-            }
-            _ => Vec::new(),
+        let same = match same_as(&mut self.tx, &[(self.target.table(), &values)]).await {
+            Ok(found) => found.into_iter().map(|one| one.same).collect(),
+            // A former value that is no longer as it has to be.
+            Err(error) if error.reason().is_some() => Vec::new(),
+            Err(error) => return Err(error.into()),
         };
         touched.retain(|one| one.id != id);
         touched.push(Touched {
@@ -671,8 +809,8 @@ impl Finder<'_> {
         if let Some(one) = touched.iter().find(|one| one.id == id) {
             return Ok(one.stays.clone());
         }
-        if let Some(base) = self.target.by_rules(self.step) {
-            let found = same_as(&mut self.tx, base, self.definition.as_ref(), values).await?;
+        if self.target.by_rules(self.step) {
+            let found = self.of_rules(values).await?;
             return Ok(stays_of(&found));
         }
         // Nothing else leads to a record that does not have the key.
@@ -696,11 +834,11 @@ impl Finder<'_> {
     ) -> std::result::Result<Row, Halt> {
         let key = self.key(&values)?;
         let id = match self.target.by_rules(self.step) {
-            Some(base) => match self.same(base, &values, touched).await {
+            true => match self.same(&values, touched).await {
                 Err(Halt::Failed(StepFailure::Archived { .. })) => None,
                 found => found?,
             },
-            None => self.found(&key, touched).await?,
+            false => self.found(&key, touched).await?,
         };
         // The one that was merged is archived already, and the one that stands for it stays.
         let stays = match id {
@@ -783,44 +921,70 @@ impl Finder<'_> {
         key_value(self.definition.as_ref(), field, value)
     }
 
+    /// What the duplicate rules find for these values, and for the rows that go with them.
+    async fn of_rules(&mut self, values: &Map<String, Value>) -> Result<Vec<ByRule>> {
+        let theirs = self.beside.iter().map(|row| (row.table, &row.values));
+        let own = (self.target.table(), values);
+        let looked: Vec<_> = std::iter::once(own).chain(theirs).collect();
+        same_as(&mut self.tx, &looked).await
+    }
+
     /// The record that the duplicate rules say is the same one as these values, if there is
     /// one: in the database, or as the steps before leave it. Never an archived one.
     async fn same(
         &mut self,
-        base: Base,
         values: &Map<String, Value>,
         touched: &[Touched],
     ) -> std::result::Result<Option<Uuid>, Halt> {
-        let of_rules = same_as(&mut self.tx, base, self.definition.as_ref(), values).await?;
-        let others = touched.iter();
-        let others = others.filter(|one| one.table == base.table().target);
-        let others: Vec<_> = others.collect();
+        let of_rules = self.of_rules(values).await?;
+        let own = self.target.table().target;
+        let is_of = |id: Uuid| {
+            let mut others = touched.iter().filter(|one| one.table == own);
+            others.find(|one| one.id == id)
+        };
         let (mut found, mut archived) = (BTreeSet::new(), BTreeSet::new());
         // One that has these values is the right one, whatever those that were merged had.
         let has = of_rules.iter().any(ByRule::is_direct);
         for one in of_rules {
             let passed = has && one.merged.is_some();
-            let (same, records) = (one.same, one.records);
-            for (id, active) in records.into_iter().filter(|_| !passed) {
-                if !others.iter().any(|one| one.id == id) {
-                    match active {
-                        true => found.insert(id),
-                        false => archived.insert(id),
-                    };
+            let rows = one.rows.iter().map(Some).chain(std::iter::repeat(None));
+            for ((id, active), row) in one.records.iter().zip(rows) {
+                // As the steps before leave it: see below.
+                let is_touched = |row: &Uuid| touched.iter().any(|other| other.id == *row);
+                if passed || row.is_some_and(is_touched) {
+                    continue;
                 }
+                match is_of(*id) {
+                    Some(_) if one.target == own => false,
+                    Some(one) if one.is != Is::There => archived.insert(*id),
+                    _ if *active => found.insert(*id),
+                    _ => archived.insert(*id),
+                };
             }
-            for one in others.iter().filter(|one| one.same.contains(&same)) {
-                match one.is {
-                    Is::There if one.step == self.rank && self.step.action != Action::Delete => {
+            let same = touched
+                .iter()
+                .filter(|other| other.same.contains(&one.same));
+            for other in same {
+                // A row that is gone says nothing of its record.
+                let record = match (one.target == own, other.parent, other.is) {
+                    (true, ..) => other,
+                    (false, Some(parent), Is::There) => match is_of(parent) {
+                        Some(record) => record,
+                        None => continue,
+                    },
+                    _ => continue,
+                };
+                match record.is {
+                    Is::There if record.step == self.rank && self.step.action != Action::Delete => {
                         return Err(StepFailure::KeyRepeated.into());
                     }
-                    Is::There => found.insert(one.id),
-                    _ => archived.insert(one.id),
+                    Is::There => found.insert(record.id),
+                    _ => archived.insert(record.id),
                 };
             }
         }
         match (found.len(), found.pop_first(), archived.pop_first()) {
-            (0, _, Some(id)) => Err(base.archived(id).into()),
+            (0, _, Some(id)) => Err(self.target.archived(id).into()),
             (0 | 1, found, _) => Ok(found),
             _ => Err(StepFailure::Several.into()),
         }
@@ -904,65 +1068,6 @@ impl Finder<'_> {
             values.insert(NAME.to_owned(), record.name.into());
         }
         Ok(values)
-    }
-}
-
-/// What each duplicate rule of an object of the program finds for these values, with whether
-/// each record is active. Only the rules whose fields are all filled in say something.
-async fn same_as(
-    tx: &mut TenantTx,
-    base: Base,
-    definition: Option<&Definition>,
-    values: &Map<String, Value>,
-) -> Result<Vec<ByRule>> {
-    let rules = crm_schemas::duplicate_rules_of(tx, base.table().target).await?;
-    if rules.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut kept = base.kept(values)?;
-    if let Some(definition) = definition {
-        let mut own = values.clone();
-        // A wrong field is told when the record is written.
-        let can_have = |key: &str| {
-            let mut fields = definition.active_fields();
-            fields.any(|field| field.key == key && !field.is_given())
-        };
-        own.retain(|key, _| can_have(key));
-        for (key, value) in definition.validate_some(&own, &Map::new())? {
-            kept.insert(format!("{EXTENDED}.{key}"), value);
-        }
-    }
-    let mut all = Vec::new();
-    for rule in rules {
-        if let Some(found) = crm_schemas::same_as(tx, &rule, &kept).await? {
-            let fields = rule.fields.into_iter();
-            let fields = fields.map(|field| match property_key(&field) {
-                Some(key) => key.to_owned(),
-                None => field,
-            });
-            all.push(ByRule {
-                same: (rule.id, found.hash),
-                records: found.records,
-                merged: found.merged.then(|| fields.collect()),
-            });
-        }
-    }
-    Ok(all)
-}
-
-/// What a duplicate rule finds.
-struct ByRule {
-    same: Same,
-    /// With whether each one is active.
-    records: Vec<(Uuid, bool)>,
-    /// The fields of the rule, when they are those of records that were merged into these.
-    merged: Option<Vec<String>>,
-}
-
-impl ByRule {
-    /// It finds a record by what it has itself.
-    fn is_direct(&self) -> bool {
-        self.merged.is_none() && !self.records.is_empty()
     }
 }
 
@@ -1054,8 +1159,10 @@ async fn write(
         }
         for (row, values) in one.rows.iter().enumerate() {
             let row = one.listed.then_some(row);
-            if let Some(base) = target.by_rules(&one.step) {
-                let same = check_same(tx, base, definition.as_ref(), values).await;
+            if target.by_rules(&one.step) {
+                let beside = rows_given(tx, tables, planned, rank, values.id).await;
+                let beside = beside.map_err(whole)?;
+                let same = check_same(tx, target.table(), values, &beside).await;
                 same.map_err(|why| at(rank, row, why))?;
             }
             let written = write_row(tx, &target, definition.as_ref(), one.parent, values);
@@ -1146,17 +1253,44 @@ async fn remove_missing(
     Ok(true)
 }
 
+/// The rows that the next steps are about to give to this record, for the rules that compare
+/// them.
+async fn rows_given<'a>(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    planned: &'a [Planned],
+    rank: usize,
+    record: Option<Uuid>,
+) -> Result<Vec<(&'static Table, &'a Map<String, Value>)>> {
+    let mut all = Vec::new();
+    for one in &planned[rank + 1..] {
+        if record.is_none() || one.parent != record {
+            continue;
+        }
+        if let Some(table) = compared_rows(tx, tables, &planned[rank].step, &one.step).await? {
+            for Row { values, .. } in &one.rows {
+                if is_comparable(tx, table, values).await? {
+                    all.push((table, values));
+                }
+            }
+        }
+    }
+    Ok(all)
+}
+
 /// Whether the duplicate rules still find the record that was planned, and no other.
 async fn check_same(
     tx: &mut TenantTx,
-    base: Base,
-    definition: Option<&Definition>,
+    table: &'static Table,
     row: &Row,
+    beside: &[(&'static Table, &Map<String, Value>)],
 ) -> std::result::Result<(), Halt> {
     if row.does == Does::Nothing && !row.stays.is_empty() {
         return Ok(());
     }
-    let found = same_as(tx, base, definition, &row.values).await?;
+    let own = std::iter::once((table, &row.values));
+    let looked: Vec<_> = own.chain(beside.iter().copied()).collect();
+    let found = same_as(tx, &looked).await?;
     let has = found.iter().any(ByRule::is_direct);
     let found = found.into_iter();
     let found = found.filter(|one| !has || one.merged.is_none());
@@ -1387,7 +1521,7 @@ pub async fn put_base(
 }
 
 /// Has the database check at once what it only does at the end.
-async fn check_now(tx: &mut TenantTx) -> sqlx::Result<()> {
+pub(crate) async fn check_now(tx: &mut TenantTx) -> sqlx::Result<()> {
     for command in [
         "SET CONSTRAINTS ALL IMMEDIATE",
         "SET CONSTRAINTS ALL DEFERRED",

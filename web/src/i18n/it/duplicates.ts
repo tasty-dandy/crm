@@ -20,6 +20,9 @@ export default {
   comparison: "Confronto",
   ifDuplicate: "Se è un duplicato",
   refused: "La scheda viene rifiutata",
+  /** Of a rule about the rows of a linked table. */
+  shared: "Due schede non potranno più condividere lo stesso valore.",
+  sharedEmail: "Due contatti non potranno più condividere un'e-mail, come contatto@azienda.it.",
   /** What the rule finds among the records there are. */
   today: "Oggi",
   found: "Duplicati",

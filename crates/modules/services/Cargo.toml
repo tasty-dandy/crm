@@ -15,6 +15,7 @@ crm-openapi.workspace = true
 crm-presets.workspace = true
 crm-schemas.workspace = true
 crm-scripts.workspace = true
+crm-transactions.workspace = true
 axum.workspace = true
 base64.workspace = true
 chrono.workspace = true

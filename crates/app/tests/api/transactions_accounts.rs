@@ -5,10 +5,11 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::batches::open;
+use crate::common::Client;
 use crate::modules::{MODULES, change, refusal, why};
 use crate::objects::{field, id, schema_of};
 use crate::removal::{ended_batch, get};
-use crate::transactions::{CREATED, ORDER, SALES, Sales, failed, input, step};
+use crate::transactions::{CREATED, LINES, ORDER, SALES, Sales, failed, input, step};
 
 const ACCOUNT: &str = r#"{ "name": $.event.societe, "country": "FR",
   "registration_number": $.event.siren }"#;
@@ -182,4 +183,162 @@ async fn a_message_tells_what_its_account_looks_like(pool: PgPool) {
         "{second}"
     );
     assert_eq!(get(recette, "/accounts").await["total"], 2);
+}
+
+/// A contact and its e-mail, and nothing else. No key says which contact it is.
+fn by_email() -> Value {
+    json!([
+        step("contacts", "upsert", &[], CONTACT),
+        step("contacts.emails", "upsert", &["value"], EMAIL),
+    ])
+}
+
+fn from(name: &str, first: &str, email: &str) -> Value {
+    json!({ "_type": CREATED, "numero": email, "nom": name, "prenom": first, "email": email })
+}
+
+async fn needing(pool: &PgPool) -> Sales {
+    let sales = Sales::ready(pool).await;
+    let needs = change("Ventes", &["base"]);
+    let path = format!("{MODULES}/sales");
+    sales.recette.ok("PUT", &path, needs).await;
+    sales
+}
+
+async fn rule(client: &Client, table: &str, key: &str, fields: &[&str]) {
+    let rule = json!({ "key": key, "labels": { "fr": key }, "fields": fields, "loose": true });
+    let path = format!("/schemas/tables/{table}/duplicate_rules");
+    client.ok("POST", &path, rule).await;
+}
+
+async fn contacts(client: &Client) -> Vec<Value> {
+    let all = get(client, "/contacts").await;
+    let mut contacts = Vec::new();
+    for one in all["items"].as_array().unwrap() {
+        contacts.push(get(client, &format!("/contacts/{}", id(one))).await);
+    }
+    contacts
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_message_finds_a_contact_by_its_e_mail(pool: PgPool) {
+    let sales = needing(&pool).await;
+    let recette = &sales.recette;
+    // Nothing says yet when two contacts are the same one.
+    let refused = recette
+        .send("POST", SALES, input(&sales.made, &by_email()))
+        .await;
+    assert_eq!(why(&refused), refusal(422, "steps[0].key", "required"));
+    rule(recette, "contacts.emails", "email", &["value"]).await;
+    // Its step still has to give the e-mail.
+    let refused = json!([by_email()[0]]);
+    let refused = recette
+        .send("POST", SALES, input(&sales.made, &refused))
+        .await;
+    assert_eq!(why(&refused), refusal(422, "steps[0].key", "required"));
+    sales.saved(&by_email()).await;
+    ended_batch(recette).await;
+
+    sales.done(&from("Byron", "Ada", "ada@example.com")).await;
+    sales
+        .done(&from("Lovelace", "Ada", "Ada@Example.com"))
+        .await;
+    let all = contacts(recette).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["last_name"], "Lovelace");
+    assert_eq!(all[0]["emails"].as_array().unwrap().len(), 1);
+    // Another e-mail is someone else.
+    sales.done(&from("Lovelace", "Ada", "l@example.com")).await;
+    assert_eq!(contacts(recette).await.len(), 2);
+
+    // Nobody brings back by themselves someone who was put aside.
+    let lovelace = all[0]["id"].as_str().unwrap();
+    let archive = format!("/contacts/{lovelace}/archive");
+    recette.ok("POST", &archive, Value::Null).await;
+    let error = sales.stuck(&from("Byron", "Paul", "ada@example.com")).await;
+    assert_eq!(error["failure"]["why"], "archived", "{error}");
+    assert_eq!(error["failure"]["id"], lovelace);
+    assert_eq!(contacts(recette).await.len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_name_and_an_e_mail_of_two_people_write_nothing(pool: PgPool) {
+    let sales = needing(&pool).await;
+    let recette = &sales.recette;
+    rule(recette, "contacts.emails", "email", &["value"]).await;
+    rule(recette, "contacts", "name", &["last_name", "first_name"]).await;
+    sales.saved(&by_email()).await;
+    ended_batch(recette).await;
+    sales.done(&from("Byron", "Ada", "ada@example.com")).await;
+    sales.done(&from("Riou", "Paul", "paul@example.com")).await;
+    let before = contacts(recette).await;
+    let error = sales.stuck(&from("Riou", "Paul", "ada@example.com")).await;
+    assert_eq!(error["step"], 1, "{error}");
+    assert_eq!(error["failure"]["why"], "several", "{error}");
+    assert_eq!(contacts(recette).await, before);
+    // By their name, they get the e-mail that they did not have.
+    sales.done(&from("Riou", "Paul", "riou@example.com")).await;
+    let all = contacts(recette).await;
+    assert_eq!(all.len(), 2);
+    let riou = all.iter().find(|one| one["last_name"] == "Riou").unwrap();
+    assert_eq!(riou["emails"].as_array().unwrap().len(), 2);
+}
+
+/// Two messages at once: the same person is made once.
+#[sqlx::test(migrations = false)]
+async fn messages_at_once_make_one_contact(pool: PgPool) {
+    let sales = needing(&pool).await;
+    let recette = &sales.recette;
+    rule(recette, "contacts.emails", "email", &["value"]).await;
+    sales.saved(&by_email()).await;
+    ended_batch(recette).await;
+    for first in ["Ada", "Augusta", "King"] {
+        let message = from("Byron", first, "ada@example.com");
+        sales.shop.kept(&message.to_string()).await;
+    }
+    let work = || async { sales.work.run_pending().await.unwrap() };
+    tokio::join!(work(), work(), work());
+    work().await;
+    let all = contacts(recette).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["emails"].as_array().unwrap().len(), 1);
+}
+
+/// The same for an object and its table that only this company has.
+#[sqlx::test(migrations = false)]
+async fn a_message_finds_an_order_by_one_of_its_lines(pool: PgPool) {
+    let sales = Sales::ready(&pool).await;
+    let recette = &sales.recette;
+    let steps = json!([
+        step(
+            ORDER,
+            "upsert",
+            &[],
+            r#"{ "name": $.event.nom, "note": $.event.nom }"#
+        ),
+        step(
+            LINES,
+            "upsert",
+            &["article"],
+            r#"{ "article": $.event.article }"#
+        ),
+    ]);
+    let refused = recette
+        .send("POST", SALES, input(&sales.made, &steps))
+        .await;
+    assert_eq!(why(&refused), refusal(422, "steps[0].key", "required"));
+    rule(recette, LINES, "article", &["extended.article"]).await;
+    sales.saved(&steps).await;
+    ended_batch(recette).await;
+    let message = |name: &str, article: &str| json!({ "_type": CREATED, "numero": name, "nom": name, "article": article });
+    sales.done(&message("Un", "Tuiles")).await;
+    sales.done(&message("Deux", "Tuiles")).await;
+    sales.done(&message("Trois", "Pose")).await;
+    let orders = sales.orders().await;
+    let mut names: Vec<_> = orders.iter().map(|one| &one["name"]).collect();
+    names.sort_by_key(|name| name.as_str());
+    assert_eq!(names, ["Deux", "Trois"]);
+    for order in &orders {
+        assert_eq!(sales.lines(order).await.len(), 1);
+    }
 }

@@ -6,6 +6,7 @@ use crm_kernel::culture::Names;
 use crm_kernel::records::{self, EXTENDED, RecordType, Values};
 use crm_kernel::{Error, IN_CHARGE, Permission, Result, TenantTx, acts};
 use crm_schemas::{Definition, property_key, record_fields, record_values, specialization_key};
+use crm_transactions::{LinkedTable, Rows, apart};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -94,10 +95,13 @@ impl Native {
         if self == Self::AssignOwner && record.in_charge.is_none() {
             return Err(refused(Reason::ContextUnknown, Expected::Object));
         }
-        let (fields, definition) = match self {
+        let (mut fields, definition) = match self {
             Self::AssignOwner => (Vec::new(), None),
             _ => record_fields(tx, &record).await?,
         };
+        if self == Self::CreateRecord {
+            fields.extend(with_rows(tx, &record).await?);
+        }
         let field = match self {
             Self::FillField => {
                 let mut fields = fields.iter();
@@ -115,6 +119,26 @@ impl Native {
             field,
         })
     }
+}
+
+/// What a new record can have with it: its e-mail, its address, a row of a table that the
+/// company linked to it.
+async fn with_rows(tx: &mut TenantTx, record: &RecordType) -> Result<Vec<Field>> {
+    let mut all = Vec::new();
+    for linked in LinkedTable::of(tx, record).await? {
+        let mut fields = linked.fields(tx).await?;
+        fields.retain(|field| {
+            let kinds = [Kind::Member, Kind::Team, Kind::File, Kind::Group, Kind::Any];
+            !kinds.contains(&field.kind)
+        });
+        // Nobody has to give any: what a row that is given lacks is refused with it.
+        let fields = fields.into_iter().map(|field| Field {
+            required: false,
+            ..field
+        });
+        all.extend(fields);
+    }
+    Ok(all)
 }
 
 pub fn refused(reason: Reason, what: Expected) -> Error {
@@ -138,6 +162,8 @@ pub struct Act {
     /// Adds a record otherwise.
     id: Option<Uuid>,
     values: Values,
+    /// What goes with a new record.
+    rows: Rows,
     /// The field that is written, and the key that it was given with.
     from: Option<(String, &'static str)>,
 }
@@ -182,7 +208,8 @@ impl Within {
             _ => Some((IN_CHARGE.key.to_owned(), MEMBER)),
         };
         let Some((field, from)) = target else {
-            let mut values = record_values(given);
+            let (own, rows) = apart(given);
+            let mut values = record_values(&own);
             if let Some(Value::Object(extended)) = values.get_mut(EXTENDED) {
                 let checked =
                     crm_schemas::validate(self.definition.as_ref(), extended, &Map::new());
@@ -192,6 +219,7 @@ impl Within {
                 record: self.record,
                 id: None,
                 values,
+                rows,
                 from: None,
             });
         };
@@ -226,6 +254,7 @@ impl Within {
             record: self.record,
             id: Some(id),
             values,
+            rows: Rows::new(),
             from: Some((field, from)),
         })
     }
@@ -261,7 +290,10 @@ pub async fn run(tx: &mut TenantTx, act: Act) -> Result<Found> {
         }
         _ => {
             let made = records::create(tx, object, &act.values).await;
-            made.map_err(|error| error.within("inputs"))?
+            let made = made.map_err(|error| error.within("inputs"))?;
+            let added = crm_transactions::add_rows(tx, &act.record, made, &act.rows).await;
+            added.map_err(|error| error.within("inputs"))?;
+            made
         }
     };
     Ok(Found::from([(RECORD.to_owned(), id.to_string())]))

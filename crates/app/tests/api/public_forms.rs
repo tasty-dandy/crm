@@ -101,7 +101,7 @@ pub async fn make(client: &Client, form: Value) -> Value {
     client.ok("POST", FORMS, input).await
 }
 
-fn at(form: &Value, what: &str) -> String {
+pub fn at(form: &Value, what: &str) -> String {
     format!("{FORMS}/{}{what}", id(form))
 }
 
@@ -119,10 +119,10 @@ pub struct Visitor {
     token: String,
 }
 
-struct Answer {
-    status: u16,
+pub struct Answer {
+    pub status: u16,
     headers: HeaderMap,
-    body: Value,
+    pub body: Value,
 }
 
 impl Visitor {
@@ -151,7 +151,7 @@ impl Visitor {
         }
     }
 
-    async fn read(&self) -> Value {
+    pub async fn read(&self) -> Value {
         let answer = self.ask("GET", Body::empty()).await;
         assert_eq!(answer.status, 200, "{}", answer.body);
         answer.body
@@ -164,12 +164,12 @@ impl Visitor {
         self.db.seal(self.form, &seal.to_string()).unwrap()
     }
 
-    fn page(&self, answers: Value) -> Value {
+    pub fn page(&self, answers: Value) -> Value {
         json!({ "seal": self.seal(chrono::Duration::minutes(1)), "answers": answers,
                 "language": "fr", "page": "https://www.example.com/contact?who=claire" })
     }
 
-    async fn send(&self, page: &Value) -> Answer {
+    pub async fn send(&self, page: &Value) -> Answer {
         self.ask("POST", page.to_string()).await
     }
 
@@ -184,7 +184,7 @@ impl Visitor {
     }
 }
 
-async fn records(client: &Client, path: &str) -> Vec<Value> {
+pub async fn records(client: &Client, path: &str) -> Vec<Value> {
     let page = client.ok("GET", path, Value::Null).await;
     let mut all = Vec::new();
     for item in page["items"].as_array().unwrap() {

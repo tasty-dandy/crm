@@ -9,8 +9,8 @@
 //!   script reads the message in `$.event`, and what each step before gave, with the id of
 //!   its record, in `$.step_1`, `$.step_2`…
 //! - The **key** of a step tells which record is meant. What a script does not give is
-//!   left as it is, and what it gives as `null` is emptied. Without a key, an account or a
-//!   contact is the one that the duplicate rules find.
+//!   left as it is, and what it gives as `null` is emptied. Without a key, a record is the one
+//!   that the duplicate rules find, those of its linked tables too: see [`same`].
 //! - A step can also **delete**: a record is archived, a row of a linked table is removed.
 //!   The rows that a record has and that its message does not give are kept, unless the step
 //!   says otherwise ([`model::Missing`]).
@@ -36,6 +36,8 @@ mod playing;
 mod reason;
 mod review;
 mod routes;
+mod rows;
+mod same;
 mod store;
 mod trial;
 
@@ -55,6 +57,7 @@ pub use base::{Along, Base};
 pub use completing::{Completed, Wanted, complete};
 pub use playing::{Unwritten, put, put_base, take_turn};
 pub use reason::Reason;
+pub use rows::{LinkedTable, Rows, TABLES, add_rows, apart, known, row_field};
 
 /// Kind of a transaction among the settings that rely on others.
 pub const TRANSACTION: &str = "transaction";

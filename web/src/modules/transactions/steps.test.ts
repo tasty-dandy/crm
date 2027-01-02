@@ -44,7 +44,7 @@ test("a module that needs the accounts and the contacts writes in them too", () 
   const startOf = (name: string) => starter(targets.find((one) => one.table === name)!, "lignes");
   expect(startOf("contacts")).toBe('{\n  "last_name": $.event._external_id\n}');
   expect(gives(startOf("accounts.addresses"), "city")).toBe(true);
-  expect([writable("accounts")?.byRules, writable("accounts.addresses")?.byRules]).toEqual([true, false]);
+  expect([writable("accounts")?.parent, writable("accounts.addresses")?.parent]).toEqual([null, "accounts"]);
   expect(writable("m_sales.order")).toBeUndefined();
 });
 
