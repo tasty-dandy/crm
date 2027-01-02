@@ -36,6 +36,7 @@ import { groupsIn, propertyOf } from "./parameters.ts";
 import { pathTo, pathToModule } from "./place.ts";
 import { followed } from "./plurals.ts";
 import { AskedRemoval } from "./Removal.tsx";
+import { useTableDeletion } from "./queries.ts";
 import { SeeArchived } from "./SeeArchived.tsx";
 import { type Arrival, useObject } from "./scope.ts";
 import { TableActions } from "./TableActions.tsx";
@@ -76,6 +77,7 @@ export const ObjectGrid = (props: ObjectProps) => (
 function Known({ table, object, module, form }: ObjectProps & { form: ActionForm }) {
   const { path, perform } = useTenant();
   const { scope, open } = useObject();
+  const deletion = useTableDeletion(scope.main.block, table.key);
   const navigate = useNavigate();
   const { state } = useLocation();
   const lock = useModuleLock();
@@ -162,6 +164,7 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
       />
       {!lock && (
         <AskedRemoval
+          action={deletion}
           what={{ kind: "object", module: module.key, object: null, key: object.key }}
           name={named(object.labels)}
           to={pathToModule(module.key)}

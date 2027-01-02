@@ -33,6 +33,10 @@ export function useModuleActions(module: string) {
   });
 }
 
+/** What deletes this object, or this linked table, from the diagrams of a module. */
+export const useTableDeletion = (module: string, table: string) =>
+  useModuleActions(module).data?.tables[table]?.find(({ key }) => key === "delete");
+
 /** Which fields tell who someone is, and whether it can be changed, as the server tells it. */
 export function usePersonalFields() {
   const { tenant, api } = useTenant();

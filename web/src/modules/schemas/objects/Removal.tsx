@@ -1,6 +1,8 @@
 /** Taking away a module, an object or a table that the tenant made. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
+import type { Action } from "../../../api/types/Action.ts";
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { ModuleArchive } from "../../../api/types/ModuleArchive.ts";
 import type { ModuleRemoval } from "../../../api/types/ModuleRemoval.ts";
 import type { SettingChange } from "../../../api/types/SettingChange.ts";
@@ -18,6 +20,7 @@ import { addressOf } from "./archives.ts";
 import { useDeleting } from "./scope.ts";
 
 type Which = Pick<ModuleArchive, "kind" | "module" | "object" | "key">;
+type Told = Action<ModuleAction>;
 
 /**
  * A change of what a module has: everything read before may be about it. Goes elsewhere first,
@@ -38,6 +41,8 @@ export function useWholeChange(change: () => Promise<unknown>, onDone: () => voi
 }
 
 interface Props {
+  /** As the server tells it. Nothing is asked without it. */
+  action: Told | undefined;
   what: Which;
   name: string;
   /** Where to go once it is gone, inside the tenant. */
@@ -47,23 +52,30 @@ interface Props {
 /** Only where it can be done: elsewhere, the grid tells where to. */
 export function AskedRemoval(props: Props) {
   const [asked, setAsked] = useDeleting();
-  return asked && <Removal {...props} onClose={() => setAsked(false)} />;
+  return asked && props.action && <Removal {...props} action={props.action} onClose={() => setAsked(false)} />;
 }
 
 /** The same with the button that asks for it. */
-export function RemoveButton({ label = t.common.delete, ...props }: Props & { label?: string }) {
+export function RemoveButton({ action, ...props }: Props) {
   const [asked, setAsked] = useDeleting();
+  if (!action) return null;
   return (
     <>
-      <Button danger onClick={() => setAsked(true)}>{label}</Button>
-      {asked && <Removal {...props} onClose={() => setAsked(false)} />}
+      <Button danger onClick={() => setAsked(true)}>{ownName(action.names)}</Button>
+      {asked && <Removal {...props} action={action} onClose={() => setAsked(false)} />}
     </>
   );
 }
 
-function Removal({ what, name, to, onClose }: Props & { onClose: () => void }) {
+function Removal({
+  action,
+  what,
+  name,
+  to,
+  onClose,
+}: Props & { action: Told; onClose: () => void }) {
   const texts = t.removal;
-  const { tenant, api, path } = useTenant();
+  const { tenant, api, path, perform } = useTenant();
   const navigate = useNavigate();
   const address = addressOf(what);
   // Asked again each time: what goes with it changes with the rest.
@@ -74,7 +86,7 @@ function Removal({ what, name, to, onClose }: Props & { onClose: () => void }) {
     retry: false,
   });
   const remove = useWholeChange(
-    () => api("DELETE", address),
+    async () => perform(action, "DELETE", address),
     () => void navigate(path(to), { replace: true }),
   );
   const { data, error } = removal;
@@ -109,7 +121,7 @@ function Removal({ what, name, to, onClose }: Props & { onClose: () => void }) {
       <ErrorNote error={remove.error} />
       <div className="row">
         <Button danger primary idle={!data} busy={remove.isPending} onClick={() => remove.mutate()}>
-          {archived ? texts.erase : t.common.delete}
+          {ownName(action.names)}
         </Button>
         <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>

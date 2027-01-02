@@ -11,6 +11,10 @@ export type ModuleActions = {
  */
 module: Array<Action<ModuleAction>>, 
 /**
+ * Of the module as a whole: at the bottom of its own grid.
+ */
+whole: Array<Action<ModuleAction>>, 
+/**
  * Of each object, linked table and list, by its key in the structure. Those of the
  * other modules are there too: they are shown next to those of this one.
  */

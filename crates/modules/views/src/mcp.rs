@@ -85,7 +85,10 @@ itself some time before or after a date of the records, those that already exist
 `add_guard`, `add_preset` and `add_norm` of any module make what the whole company shares: \
 conditions that a record meets or not, values that a new record starts with, and the rule \
 that a text follows. `try` of a guard or of a norm tells what it gives, and saves nothing. \
-When \
+`delete` of a module takes it away from the copy with all that is in it: `confirmation` tells \
+what goes with it and what changes elsewhere. Production does not change yet: a person \
+chooses there to archive its records or to delete them for good, which you never do. \
+`bring_back` restores what is archived: modules are found with the filter `archived`. When \
 `confirmed` is asked, its help tells what else changes: ask the person, unless they said so \
 already. A module only uses the lists and the objects of the modules that it needs: \
 `update_module` adds one. Only a person ends these changes or \

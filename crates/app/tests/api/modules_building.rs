@@ -271,7 +271,13 @@ async fn a_program_changes_only_what_it_gives(pool: PgPool) {
     let base = opened(&claude, &base).await;
     assert_eq!(
         names(&base["actions"], "name"),
-        ["add_linked_table", "add_list", "add_norm", "add_widget"]
+        [
+            "add_linked_table",
+            "add_list",
+            "add_norm",
+            "delete",
+            "add_widget"
+        ]
     );
     let form = asked(&claude, Some(sales), "update_module").await;
     recette.ok("POST", CLOSE, json!({ "name": "Ventes" })).await;

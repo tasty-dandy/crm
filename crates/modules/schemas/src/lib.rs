@@ -68,6 +68,7 @@ mod table;
 mod table_building;
 mod values;
 mod views;
+mod whole_building;
 mod wholes;
 mod wholes_routes;
 
