@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::process::Output;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -28,6 +29,7 @@ use crate::objects::{field, id, schema_of};
 const SETTINGS: &str = "/auth/backups";
 const STORAGE: &str = "/auth/backups/storage";
 const KEY_ID: &str = "crm-key";
+const PRIVATE: &str = "--allow-private-network";
 
 /// Stands in for an online storage, on this machine. It only looks at the name of the key:
 /// signatures are the business of a library.
@@ -308,6 +310,39 @@ impl Site {
         };
         let registry = crm_app::registry().unwrap();
         backups::rebuild(&registry, self.pool.clone(), Some(key), &login, choices).await
+    }
+
+    /// The command itself, with a key made of these two characters, and an option that is not
+    /// the usual one. Nothing that it says gives a secret away.
+    async fn command(&self, key: &str, change: (&str, &str), others: &[&str]) -> Output {
+        let mut database = Url::parse(&std::env::var("DATABASE_URL").unwrap()).unwrap();
+        database.set_path(self.pool.connect_options().get_database().unwrap());
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_crm"));
+        command.arg("rebuild").args(others);
+        for (name, usual) in [
+            ("--storage", self.address.as_str()),
+            ("--bucket", "backups"),
+            ("--region", "eu-west"),
+            ("--key-id", KEY_ID),
+        ] {
+            command.args([name, if change.0 == name { change.1 } else { usual }]);
+        }
+        let key = key.repeat(32);
+        let ended = command
+            .env("DATABASE_URL", database.as_str())
+            .env("CRM_SECRET_KEY", &key)
+            .env("CRM_STORAGE_SECRET", "the-secret")
+            .env("CRM_BACKUPS", std::env::temp_dir().join("crm-backups"))
+            .env("CRM_FILES", std::env::temp_dir().join("crm-files"))
+            .env("NO_COLOR", "1")
+            .output()
+            .await
+            .unwrap();
+        for said in [&ended.stdout, &ended.stderr] {
+            let said = String::from_utf8_lossy(said);
+            assert!(!said.contains("the-secret") && !said.contains(&key));
+        }
+        ended
     }
 
     /// The CRM once it is made again, for Ada.
@@ -721,6 +756,11 @@ async fn another_key_is_noticed_before_any_company_comes_back(pool: PgPool) {
     let Err(Trouble::WrongKey) = &refused else {
         panic!("it should stop: {:?}", refused.err());
     };
+    let ended = site.command("cd", ("", ""), &[PRIVATE]).await;
+    assert!(!ended.status.success());
+    let told = String::from_utf8(ended.stderr).unwrap();
+    assert!(told.contains("n'est pas la clé d'avant"), "{told}");
+    assert!(told.contains("--secret-key-lost"), "{told}");
     let there = "SELECT EXISTS (SELECT FROM pg_database d JOIN system.tenants t
                                     ON t.database_name = d.datname)";
     let there: bool = sqlx::query_scalar(there).fetch_one(&pool).await.unwrap();
@@ -782,8 +822,13 @@ async fn without_its_key_the_crm_comes_back_and_says_what_to_type_again(pool: Pg
     assert_eq!(shown["failure"], Value::Null);
     assert_eq!(shown["waiting"], 0);
     // From now on, this key is the right one, whatever it does not open.
-    let done = site.rebuild(another_key(), false).await.unwrap();
-    assert_eq!(done.lost.len(), 1);
+    let ended = site.command("cd", ("", ""), &[PRIVATE]).await;
+    let told = String::from_utf8(ended.stdout).unwrap();
+    assert!(ended.status.success(), "{told}");
+    assert!(told.contains("déjà là, rien n'a changé"), "{told}");
+    assert!(told.contains("À saisir de nouveau"), "{told}");
+    assert!(told.contains("« Boutique »"), "{told}");
+    assert!(!told.contains("second emplacement"), "{told}");
 }
 
 #[sqlx::test(migrations = false)]
@@ -851,43 +896,10 @@ async fn the_backup_that_gave_the_system_database_goes_away_in_its_turn(pool: Pg
 #[sqlx::test(migrations = false)]
 async fn the_command_says_why_the_storage_gives_nothing(pool: PgPool) {
     let site = Site::start(&pool).await;
-    let options = pool.connect_options();
-    let database = std::env::var("DATABASE_URL").unwrap();
-    let mut database = Url::parse(&database).unwrap();
-    database.set_path(options.get_database().unwrap());
     sqlx::raw_sql("DROP SCHEMA system CASCADE")
         .execute(&pool)
         .await
         .unwrap();
-    let run = async |change: (&str, &str), private: bool| -> String {
-        let folder = std::env::temp_dir().join("crm-backups");
-        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_crm"));
-        command.arg("rebuild");
-        for (name, usual) in [
-            ("--storage", site.address.as_str()),
-            ("--bucket", "backups"),
-            ("--region", "eu-west"),
-            ("--key-id", KEY_ID),
-        ] {
-            let value = if change.0 == name { change.1 } else { usual };
-            command.args([name, value]);
-        }
-        if private {
-            command.arg("--allow-private-network");
-        }
-        command
-            .env("DATABASE_URL", database.as_str())
-            .env("CRM_SECRET_KEY", "ab".repeat(32))
-            .env("CRM_STORAGE_SECRET", "the-secret")
-            .env("CRM_BACKUPS", &folder)
-            .env("CRM_FILES", std::env::temp_dir().join("crm-files"))
-            .env("NO_COLOR", "1");
-        let ended = command.output().await.unwrap();
-        assert!(!ended.status.success());
-        let told = String::from_utf8(ended.stderr).unwrap();
-        assert!(!told.contains("the-secret") && !told.contains(&"ab".repeat(32)));
-        told
-    };
     for (change, private, expected) in [
         (("", ""), false, "--allow-private-network"),
         (("", ""), true, "aucune sauvegarde de la base système"),
@@ -899,7 +911,10 @@ async fn the_command_says_why_the_storage_gives_nothing(pool: PgPool) {
             "le stockage ne répond pas.",
         ),
     ] {
-        let told = run(change, private).await;
+        let options: &[&str] = if private { &[PRIVATE] } else { &[] };
+        let ended = site.command("ab", change, options).await;
+        assert!(!ended.status.success());
+        let told = String::from_utf8(ended.stderr).unwrap();
         assert!(told.contains(expected), "{change:?}: {told}");
     }
 }
