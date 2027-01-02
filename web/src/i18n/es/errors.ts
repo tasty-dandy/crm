@@ -281,6 +281,29 @@ export const reasons: ReasonTexts = {
   site_name_used: ({ name, tenant }) => `«${name}» ya es la dirección de ${tenant}.`,
   no_secret_key:
     "El CRM no puede guardar contraseñas: se inició sin clave de cifrado (CRM_SECRET_KEY).",
+  registry_name_taken: "Un registro ya tiene ese nombre.",
+  registry_exists: ({ name }) => `Esta dirección ya está autorizada con el nombre «${name}».`,
+  registry_address_format: "Se espera la dirección de un registro, como ghcr.io/ejemplo.",
+  registry_not_https: "La dirección debe ser https: lo que viene de ahí debe estar protegido.",
+  registry_not_there: "No hay ningún registro en esta dirección.",
+  registry_silent: "El registro no responde.",
+  registry_not_public:
+    "Esta dirección lleva a una red interna. Solo un ajuste del servidor puede autorizarla (CRM_REGISTRY_ALLOW_PRIVATE_NETWORK).",
+  registry_key_refused: "El registro rechaza la clave.",
+  registry_refuses: ({ status }) => `El registro rechaza la petición (código ${status}).`,
+  registry_unreadable: "El registro envía una respuesta incompleta o que el CRM no sabe leer.",
+  registry_in_use: ({ count }) =>
+    `${plural(count, "servicio viene", "servicios vienen")} de este registro: no se puede cambiar nada.`,
+  registry_uses_unknown: ({ count }) =>
+    `${plural(count, "empresa no responde", "empresas no responden")}: no se puede saber si usan este registro. Inténtelo más tarde.`,
+  registry_gone: "Este registro ya no está autorizado.",
+  package_format: "Se espera el nombre de un paquete: minúsculas, cifras, guiones y /.",
+  package_outside: ({ address }) => `Este paquete no está en lo que está autorizado (${address}).`,
+  package_missing: "Este paquete o esta versión no existe en el registro.",
+  package_private: "El registro no deja leer este paquete: no existe, o pide una clave.",
+  package_not_service: "Este paquete no contiene un servicio del CRM.",
+  package_too_big: ({ max }) => `Este archivo es demasiado grande: ${number(max)} MB como máximo.`,
+  version_format: "Se espera un número de versión, como 1.4.0.",
   server_name_taken: "Ya hay una conexión con este nombre.",
   server_exists: ({ name }) =>
     `Este servidor ya está conectado con el nombre «${name}».`,

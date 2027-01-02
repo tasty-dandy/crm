@@ -283,6 +283,30 @@ export const reasons: ReasonTexts = {
   site_name_used: ({ name, tenant }) => `« ${name} » est déjà l'adresse de ${tenant}.`,
   no_secret_key:
     "Le CRM ne peut pas garder de mot de passe : il a démarré sans clé de chiffrement (CRM_SECRET_KEY).",
+  registry_name_taken: "Un registre porte déjà ce nom.",
+  registry_exists: ({ name }) => `Cette adresse est déjà autorisée sous le nom « ${name} ».`,
+  registry_address_format: "Une adresse de registre est attendue, comme ghcr.io/exemple.",
+  registry_not_https: "L'adresse doit être en https : ce qui en vient doit être protégé.",
+  registry_not_there: "Aucun registre à cette adresse.",
+  registry_silent: "Le registre ne répond pas.",
+  registry_not_public:
+    "Cette adresse mène à un réseau interne. Seul un réglage du serveur peut l'autoriser (CRM_REGISTRY_ALLOW_PRIVATE_NETWORK).",
+  registry_key_refused: "Le registre refuse la clé.",
+  registry_refuses: ({ status }) => `Le registre refuse la demande (code ${status}).`,
+  registry_unreadable: "Le registre envoie une réponse incomplète ou que le CRM ne sait pas lire.",
+  registry_in_use: ({ count }) =>
+    `${plural(count, "service vient", "services viennent")} de ce registre : rien ne peut changer.`,
+  registry_uses_unknown: ({ count }) =>
+    `${plural(count, "entreprise ne répond pas", "entreprises ne répondent pas")} : impossible de savoir si ce registre leur sert. Réessayez plus tard.`,
+  registry_gone: "Ce registre n'est plus autorisé.",
+  package_format: "Un nom de paquet est attendu : lettres minuscules, chiffres, tirets et /.",
+  package_outside: ({ address }) => `Ce paquet n'est pas dans ce qui est autorisé (${address}).`,
+  package_missing: "Ce paquet ou cette version n'existe pas dans le registre.",
+  package_private:
+    "Le registre ne laisse pas lire ce paquet : il n'existe pas, ou il demande une clé.",
+  package_not_service: "Ce paquet ne contient pas un service du CRM.",
+  package_too_big: ({ max }) => `Ce fichier est trop gros : ${number(max)} Mo au maximum.`,
+  version_format: "Un numéro de version est attendu, comme 1.4.0.",
   server_name_taken: "Une connexion porte déjà ce nom.",
   server_exists: ({ name }) =>
     `Ce serveur est déjà connecté sous le nom « ${name} ».`,

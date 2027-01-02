@@ -122,6 +122,12 @@ export const PEOPLE_ONLY: Calls = {
     "PUT `/oidc-providers/${id}`",
   ],
   "core/Providers.tsx": ["PUT `/oidc-providers/${id}`"],
+  "core/RegistryForm.tsx": [
+    'POST "/auth/registries/test"',
+    "PUT `/auth/registries/${known.id}`",
+    'POST "/auth/registries"',
+  ],
+  "core/RegistryPage.tsx": ["DELETE `/auth/registries/${registry.id}`"],
   "core/Roles.tsx": [
     "PUT `/roles/${role.id}`",
     'POST "/roles"',

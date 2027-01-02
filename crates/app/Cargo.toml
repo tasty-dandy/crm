@@ -47,6 +47,8 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
+sha2.workspace = true
 h3o.workspace = true
 calamine.workspace = true
 rust_xlsxwriter.workspace = true
