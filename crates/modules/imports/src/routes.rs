@@ -19,6 +19,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{Object, Settings};
+use crate::preview::{self, Change, Preview, Tested};
 use crate::published::{Page, Refusals, RefusedRow, Tables};
 use crate::reading::{self, Fillable, Reading};
 use crate::refusals::{self, Asked, Group};
@@ -65,6 +66,11 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/read", post(read))
         .route("/{id}", get(one).put(update).delete(remove))
         .route("/runs/{run}", get(run))
+        .route("/runs/{run}/file", get(reading_again))
+        .route("/runs/{run}/again", post(again))
+        .route("/runs/{run}/preview", get(preview))
+        .route("/runs/{run}/preview/changes", get(changes))
+        .route("/runs/{run}/preview/rows/{number}", get(tried))
         .route("/runs/{run}/refusals", get(refused))
         .route("/runs/{run}/refusals/file", get(file))
         .route("/runs/{run}/refusals/groups", get(groups))
@@ -127,10 +133,21 @@ struct ImportRunPage {
     newer: Option<DateTime<Utc>>,
     /// Until when what its refused rows hold is kept.
     kept_until: Option<DateTime<Utc>>,
+    /// Of a trial: how many of its records changed since.
+    changed_since: i32,
     /// Of a trial: what its records would start.
     starts: Vec<Start>,
     /// Records that an undoing left.
     left: Vec<Left>,
+}
+
+/// The file of a trial, as if it were dropped again.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "ImportFileAgain")]
+struct FileAgain {
+    #[serde(flatten)]
+    detail: Detail,
+    reading: Reading,
 }
 
 /// Whoever cannot write in the object does not know that it has imports: their rows say what
@@ -260,7 +277,7 @@ async fn read(
     let mut tx = db.begin(&ctx, RUN).await?;
     let object = store::object(&mut tx, tables, &asked.object).await?;
     Ok(Json(
-        reading::told(&mut tx, &object, settings.as_ref(), sheet).await?,
+        reading::told(&mut tx, &object, settings.as_ref(), None, sheet).await?,
     ))
 }
 
@@ -358,6 +375,10 @@ async fn page(
         Some(object) if run.trial && run.state == RunState::Done => run.starts(tx, object).await?,
         _ => Vec::new(),
     };
+    let changed_since = match run.trial && run.state == RunState::Done {
+        true => preview::changed_since(tx, id).await?,
+        false => 0,
+    };
     let language = culture::asked(tx, ctx, headers).await?;
     let left = match run.kept {
         0 => Vec::new(),
@@ -394,6 +415,7 @@ async fn page(
         object: import.object,
         newer,
         kept_until,
+        changed_since,
         starts,
         left,
     })
@@ -603,6 +625,95 @@ async fn retry(
         object: object.as_ref(),
     };
     settling.retry(&mut tx, &ctx, retry).await?;
+    let started = page(&mut tx, &ctx, &headers, tables, id).await?;
+    tx.commit().await?;
+    Ok(Json(started))
+}
+
+/// Some of the records as a trial would make them: those of the rows that it went through.
+async fn preview(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Query(page): Query<Page>,
+    Query(asked): Query<preview::Asked>,
+) -> Result<Json<preview::Page>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = found(&mut tx, tables, id).await?;
+    let sight = settling::sight(&mut tx, &run, &import, object.as_ref()).await?;
+    let preview = Preview::of(&run, object.as_ref(), &sight)?;
+    let (total, rows) = preview.page(&mut tx, &asked, false, page.part()).await?;
+    let rows = rows.into_iter().map(|one| one.row).collect();
+    Ok(Json(preview::Page { total, rows }))
+}
+
+/// The fields that it would change.
+async fn changes(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<Change>>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = found(&mut tx, tables, id).await?;
+    let sight = settling::sight(&mut tx, &run, &import, object.as_ref()).await?;
+    let preview = Preview::of(&run, object.as_ref(), &sight)?;
+    Ok(Json(preview.changes(&mut tx).await?))
+}
+
+async fn tried(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((id, number)): Path<(Uuid, i32)>,
+) -> Result<Json<Tested>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = found(&mut tx, tables, id).await?;
+    let sight = settling::sight(&mut tx, &run, &import, object.as_ref()).await?;
+    let preview = Preview::of(&run, object.as_ref(), &sight)?;
+    Ok(Json(preview.row(&mut tx, number).await?))
+}
+
+/// What the file of a trial has, for whoever settles its import again. Nothing is saved.
+async fn reading_again(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<FileAgain>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = found(&mut tx, tables, id).await?;
+    check_again(&run, &import, &ctx)?;
+    let object = object.ok_or_else(|| Error::conflict(crate::Reason::ObjectGone))?;
+    let sight = settling::sight(&mut tx, &run, &import, Some(&object)).await?;
+    let sheet = receive::read_again(&mut tx, &run).await?;
+    let settings = import.settings();
+    let reading = reading::told(&mut tx, &object, Some(&settings), Some(&sight), sheet).await?;
+    let detail = run.detail(&import, Some(&object), &tx, false);
+    Ok(Json(FileAgain { detail, reading }))
+}
+
+/// Whoever did not send the file does not know that it can be tried again.
+fn check_again(run: &Run, import: &Import, ctx: &Context) -> Result<()> {
+    if !run.is_sent_by(ctx) {
+        return Err(Error::NotFound);
+    }
+    run.off_again(import).map_or(Ok(()), Err)
+}
+
+/// Tries its rows again, with the import as it is now.
+async fn again(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ImportRunPage>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, _) = locked(&mut tx, tables, id).await?;
+    check_again(&run, &import, &ctx)?;
+    receive::try_again(&mut tx, tables, &run).await?;
     let started = page(&mut tx, &ctx, &headers, tables, id).await?;
     tx.commit().await?;
     Ok(Json(started))

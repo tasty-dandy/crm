@@ -31,19 +31,20 @@ const REASON: Names = Names::new("Raison", "Reason", "Motivo", "Grund", "Motivo"
 const GROUP: &str = "md5(jsonb_build_array(
     p -> 'column', p -> 'refusal' -> 'reason', p -> 'refusal' -> 'rules')::text)";
 
+/// The text of the cells of a row, but for the columns at these places.
+pub const CELLS: &str = "(SELECT string_agg(CASE jsonb_typeof(c.cell)
+        WHEN 'object' THEN (SELECT value FROM jsonb_each_text(c.cell))
+        ELSE c.cell #>> '{}' END, ' | ')
+    FROM jsonb_array_elements(r.cells) WITH ORDINALITY c (cell, rank)
+    WHERE c.rank <> ALL ({HIDDEN}))";
+
 /// Some of the refused rows of a run.
 const ASKED: &str = "FROM imports.rows r
     WHERE r.run_id = $1 AND r.state = ANY ($2)
         AND ($3::text IS NULL OR EXISTS (
             SELECT FROM jsonb_array_elements(r.problems) p WHERE {GROUP} = $3))
         AND ($4::text IS NULL OR r.number::text = btrim($4) OR strpos(
-            schemas.plain_label((
-                SELECT string_agg(CASE jsonb_typeof(c.cell)
-                    WHEN 'object' THEN (SELECT value FROM jsonb_each_text(c.cell))
-                    ELSE c.cell #>> '{}' END, ' | ')
-                FROM jsonb_array_elements(r.cells) WITH ORDINALITY c (cell, rank)
-                WHERE c.rank <> ALL ($5))),
-            schemas.plain_label($4)) > 0)";
+            schemas.plain_label({CELLS}), schemas.plain_label($4)) > 0)";
 
 /// Which of them are asked for.
 #[derive(Debug, Default, Deserialize)]
@@ -107,7 +108,8 @@ pub fn is_reasons(title: &str) -> bool {
 }
 
 fn asked() -> String {
-    ASKED.replace("{GROUP}", GROUP)
+    let cells = CELLS.replace("{HIDDEN}", "$5");
+    ASKED.replace("{GROUP}", GROUP).replace("{CELLS}", &cells)
 }
 
 pub async fn page(
@@ -279,7 +281,7 @@ impl Sight {
 
     /// The ones that are not searched, as the database counts them: nobody finds a value that
     /// they do not see.
-    fn ranks(&self) -> Vec<i64> {
+    pub fn ranks(&self) -> Vec<i64> {
         let ranks = self
             .hidden
             .iter()

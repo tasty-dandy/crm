@@ -499,7 +499,7 @@ export const reasons: ReasonTexts = {
   row_emptied: "El contenido de esta fila ya no se conserva. Envíe de nuevo el archivo o abandone la fila.",
   confirm_changed: ({ record }) => `La ficha${record ? ` «${record}»` : ""} ha cambiado desde este archivo.`,
   column_not_used: ({ name }) => `Esta importación no lee la columna «${name}».`,
-  masked_column_moved: ({ columns }) => `No ve enteros los valores de: ${list(columns)}. Esta columna va ahora a otro sitio: solo quien los ve enteros puede resolver estas filas.`,
+  masked_column_moved: ({ columns }) => `Lo que contiene esta columna está oculto: ${list(columns)}. Ahora va a un campo que no lo está: solo la persona que envió el archivo puede resolver estas filas.`,
   not_last_run: "Solo se puede anular el último envío de una importación.",
   already_undone: "Esta importación ya está anulada.",
   nothing_to_undo: "Esta importación no ha creado ni modificado ninguna ficha.",

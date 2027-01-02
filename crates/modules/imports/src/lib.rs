@@ -11,7 +11,8 @@
 //!   other, and never wait for a file: rows have their own table, and their own turn ([`work`]).
 //! - The record that a row is already is told by the duplicate rules of the object, and by
 //!   nothing else.
-//! - A **trial** does all of it, and takes each row back.
+//! - A **trial** does all of it, and takes each row back. What the record would have been is
+//!   kept, to look at it ([`preview`]), until the rows are imported or forgotten.
 //! - A row that is refused stays so until someone settles it ([`settling`]): it is corrected,
 //!   tried again with the import as it is now, or given up. What enters then belongs to the
 //!   same run.
@@ -23,6 +24,7 @@ mod file;
 mod model;
 mod objects;
 mod plan;
+mod preview;
 mod problem;
 pub mod published;
 mod reading;
@@ -78,6 +80,10 @@ impl Module for Imports {
             Migration {
                 version: 2,
                 sql: include_str!("../migrations/0002_settling.sql"),
+            },
+            Migration {
+                version: 3,
+                sql: include_str!("../migrations/0003_preview.sql"),
             },
         ]
     }

@@ -4,7 +4,7 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::actions::Action;
 use crm_kernel::culture::{Labels, Names};
-use crm_kernel::{Error, Result, TenantTx, events};
+use crm_kernel::{Context, Error, Result, TenantTx, events};
 use crm_schemas::{AskedRecords, Table};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -52,6 +52,14 @@ const RETRY: Names = Names::new(
     "Riprova tutti i rifiuti",
 );
 
+const AGAIN: Names = Names::new(
+    "Essayer de nouveau",
+    "Try again",
+    "Probar de nuevo",
+    "Erneut testen",
+    "Prova di nuovo",
+);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, rename = "ImportRunAction")]
@@ -60,6 +68,8 @@ pub enum RunAction {
     Undo,
     Download,
     Retry,
+    /// A trial, without sending its file again.
+    Again,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, sqlx::Type, TS, schemars::JsonSchema)]
@@ -125,6 +135,10 @@ pub struct Run {
     pub undone_by: Option<String>,
     pub undone_at: Option<DateTime<Utc>>,
     #[serde(skip)]
+    actor: String,
+    #[serde(skip)]
+    connection_id: Option<Uuid>,
+    #[serde(skip)]
     version: i32,
     #[serde(skip)]
     pub headers: Vec<String>,
@@ -183,7 +197,8 @@ const COLUMNS: &str = "r.id, r.import_id, r.trial, r.state, r.stopped, r.file, r
     r.retried_entered, r.retried_refused, t.name AS retried_by, r.retried_at, r.retry_stopped,
     r.archived, r.restored, r.kept,
     COALESCE(m.name, substring(r.actor FROM '^token:(.*)$')) AS by, c.name AS connection, r.at,
-    r.ended_at, u.name AS undone_by, r.undone_at, r.version, r.headers, r.settings, r.cause,
+    r.ended_at, u.name AS undone_by, r.undone_at, r.actor,
+    r.connection AS connection_id, r.version, r.headers, r.settings, r.cause,
     r.keep_until";
 const FROM: &str = "FROM imports.runs r
     LEFT JOIN kernel.members m ON r.actor = 'user:' || m.user_id
@@ -236,6 +251,11 @@ impl Run {
         matches!(self.state, State::Running | State::Undoing) || self.retrying
     }
 
+    /// Whoever asks sent its file, in the same way: they have all of it already.
+    pub fn is_sent_by(&self, ctx: &Context) -> bool {
+        self.actor == ctx.actor() && self.connection_id == ctx.connection()
+    }
+
     /// Why its rows cannot be imported now.
     pub fn off_import(&self, import: &Import, running: bool) -> Option<Error> {
         let refused = |reason| Some(Error::conflict(reason));
@@ -261,6 +281,18 @@ impl Run {
             return refused(Reason::ImportRunning);
         }
         None
+    }
+
+    /// Why its file cannot be tried again without being sent. Only whoever sent it is offered
+    /// to: a column that goes elsewhere would show what was masked to the others.
+    pub fn off_again(&self, import: &Import) -> Option<Error> {
+        let refused = |reason| Some(Error::conflict(reason));
+        if !self.trial {
+            return refused(Reason::AlreadyImported);
+        }
+        import
+            .archived
+            .then(|| Error::conflict(Reason::ImportArchived))
     }
 
     /// Why it cannot be undone now.
@@ -357,6 +389,10 @@ impl Run {
             let off = self.off_download(object);
             let names = if self.trial { DOWNLOAD } else { DOWNLOAD_LEFT };
             actions.push(Action::new(RunAction::Download, names, off.as_ref()));
+        }
+        if self.trial && self.is_sent_by(tx.context()) {
+            let off = self.off_again(import);
+            actions.push(Action::new(RunAction::Again, AGAIN, off.as_ref()));
         }
         // Each one only where it has a sense.
         actions.push(match self.trial {

@@ -142,9 +142,9 @@ impl Object {
         fields.filter(|field| !field.multiple && field.field_type != FieldType::Object)
     }
 
-    /// How much is told of the fields whose values whoever asks only sees in part, by name.
+    /// How much is told of the fields whose values are only told in part, by name.
     pub async fn masked(&self, tx: &mut TenantTx) -> Result<HashMap<String, usize>> {
-        let all = crm_schemas::hidden_from(tx, self.own.table.target).await?;
+        let all = crm_schemas::masked_keys(tx, self.own.table.target).await?;
         let all = all.into_iter();
         Ok(all
             .map(|(key, shown)| (extended_name(&key), shown))
