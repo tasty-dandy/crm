@@ -74,6 +74,8 @@ pub enum Wrong {
         record: Option<Record>,
     },
     HiddenRecord,
+    /// An account already has several of this type: nobody can say which one the file is about.
+    SeveralAddresses,
     /// When a row is tried again: what it has is older than what the record has now.
     ChangedSinceFile {
         record: Option<Record>,
@@ -310,6 +312,13 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "fórmula con error",
             "fehlerhafte Formel",
             "formula in errore",
+        ],
+        "several_addresses" => [
+            "ce compte a déjà plusieurs adresses de ce type",
+            "this account already has several addresses of this type",
+            "esta cuenta ya tiene varias direcciones de este tipo",
+            "diese Firma hat bereits mehrere Adressen dieser Art",
+            "questa azienda ha già più indirizzi di questo tipo",
         ],
         "same_row" if !has("number") => [
             "même fiche qu'une autre ligne du fichier",

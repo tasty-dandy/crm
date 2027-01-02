@@ -32,9 +32,13 @@ use crm_kernel::{
 use crm_schemas::{Table, ValueList, value_events};
 use uuid::Uuid;
 
-pub use model::{Account, Status};
+pub use model::{Account, AccountInput, AddressInput, Status};
 pub use reason::Reason;
-pub use store::{find, names};
+// Whoever writes with these checked that the person may.
+pub use store::{
+    add_address_as, create_as, find, get, names, remove_address, set_archived, update_address,
+    write,
+};
 pub use structure::BASE;
 
 pub const READ: Permission = Permission::new("accounts.read");
@@ -251,6 +255,11 @@ const COPIED: &str = "\
         FROM accounts.accounts a JOIN tree t ON a.parent_id = t.id
     )
     SELECT id FROM (SELECT id FROM tree ORDER BY path, id LIMIT 1000) chosen";
+
+/// What an account is for the events.
+pub fn object() -> &'static ObjectType {
+    &objects::OBJECTS[0]
+}
 
 pub struct Accounts;
 

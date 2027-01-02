@@ -229,8 +229,12 @@ async fn named(
 }
 
 pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContact> {
+    create_as(tx, Uuid::now_v7(), new).await
+}
+
+/// The same with an id that was chosen before.
+pub async fn create_as(tx: &mut TenantTx, id: Uuid, new: NewContact) -> Result<ExtendedContact> {
     let input = new.contact.validated()?;
-    let id = Uuid::now_v7();
     check_in_charge(tx, READ, input.assigned_user_id, None).await?;
     let definition = TABLE.definition(tx).await?;
     let given = TABLE
@@ -259,7 +263,7 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
         .map(|link| (ACCOUNT, link.account_id))
         .collect();
     if let Some(link) = new.account {
-        insert_link(tx, id, link)
+        insert_link(tx, (id, Uuid::now_v7()), link)
             .await
             .map_err(|error| error.within("account"))?;
     }
@@ -443,14 +447,27 @@ pub async fn has_contacts(tx: &mut TenantTx, account_id: Uuid) -> Result<bool> {
 
 /// Links a contact to one more account.
 pub async fn link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
+    link_as(tx, (id, Uuid::now_v7()), input).await
+}
+
+/// The same with an id that was chosen before, for the link.
+pub async fn link_as(
+    tx: &mut TenantTx,
+    (id, link_id): (Uuid, Uuid),
+    input: LinkInput,
+) -> Result<()> {
     get(tx, id).await?;
     acts::check_rows(tx, CONTACT, id, LINKS_FIELD).await?;
     let account = (ACCOUNT, input.account_id);
-    insert_link(tx, id, input).await?;
+    insert_link(tx, (id, link_id), input).await?;
     events::record_about(tx, objects::ACCOUNT_ADDED, id, &[account]).await
 }
 
-async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
+async fn insert_link(
+    tx: &mut TenantTx,
+    (id, link_id): (Uuid, Uuid),
+    input: LinkInput,
+) -> Result<()> {
     let job_title = optional("job_title", input.job_title)?;
     let definition = LINKS.definition(tx).await?;
     let given = LINKS
@@ -459,7 +476,6 @@ async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()
     if crm_accounts::find(tx, input.account_id).await?.is_none() {
         return Err(Error::invalid(crm_accounts::Reason::UnknownAccount).on("account_id"));
     }
-    let link_id = Uuid::now_v7();
     let added = sqlx::query(
         "INSERT INTO contacts.links (id, contact_id, account_id, job_title)
          VALUES ($1, $2, $3, $4) ON CONFLICT (contact_id, account_id) DO NOTHING",

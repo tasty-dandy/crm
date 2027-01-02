@@ -5,9 +5,17 @@ import type { Labels } from "./Labels";
 
 export type ImportField = { 
 /**
- * `name`, or `extended.reference`.
+ * `name`, `extended.reference`, or `addresses.city` for what goes with the record.
  */
 field: string, labels: Labels, type: FieldType, required: boolean, 
+/**
+ * An empty cell can empty it.
+ */
+clears: boolean, 
+/**
+ * The import can say it once for all the records that it makes.
+ */
+fixable: boolean, 
 /**
  * For a list: those that can be chosen.
  */

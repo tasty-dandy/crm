@@ -5,15 +5,17 @@ use std::collections::BTreeMap;
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::masks::mask;
 use crm_kernel::{Result, TenantTx};
-use crm_schemas::{FieldType, Table};
+use crm_schemas::{DuplicateRule, FieldType, Table};
+use crm_transactions::Base;
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::cell::Cell;
 use crate::convert::{Form, Words, guess, plain};
 use crate::file::{Sheet, same};
-use crate::model::{self, Column, NAME, Object, Settings, Target, extended_name};
+use crate::model::{Column, Object, Settings};
 use crate::refusals::{Sight, is_reasons};
+use crate::slots;
 
 /// Values of a column that are shown, and words that someone can settle at once.
 const EXAMPLES: usize = 3;
@@ -31,17 +33,23 @@ pub struct Fillable {
     pub fields: Vec<Filled>,
     /// The ones that tell two records are the same.
     pub rules: Vec<Rule>,
+    /// Its records are people: nobody recognises someone who was anonymised.
+    pub people: bool,
 }
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "ImportField")]
 pub struct Filled {
-    /// `name`, or `extended.reference`.
+    /// `name`, `extended.reference`, or `addresses.city` for what goes with the record.
     pub field: String,
     pub labels: Labels,
     #[serde(rename = "type")]
     pub field_type: FieldType,
     pub required: bool,
+    /// An empty cell can empty it.
+    pub clears: bool,
+    /// The import can say it once for all the records that it makes.
+    pub fixable: bool,
     /// For a list: those that can be chosen.
     pub values: Vec<Choice>,
     /// For a link: what its record can be found by.
@@ -90,8 +98,8 @@ pub struct ReadColumn {
 
 pub async fn objects(tx: &mut TenantTx, tables: &'static [Table]) -> Result<Vec<Fillable>> {
     let mut all = Vec::new();
-    for own in Object::all(tx).await? {
-        if let Some(object) = Object::find(tx, tables, own.object.object.name).await? {
+    for name in Object::all(tx).await? {
+        if let Some(object) = Object::find(tx, tables, name).await? {
             all.push(fillable(tx, &object).await?);
         }
     }
@@ -99,59 +107,82 @@ pub async fn objects(tx: &mut TenantTx, tables: &'static [Table]) -> Result<Vec<
 }
 
 async fn fillable(tx: &mut TenantTx, object: &Object) -> Result<Fillable> {
-    let mut fields = vec![Filled {
-        field: NAME.to_owned(),
-        labels: object.label(NAME).unwrap_or_default(),
-        field_type: FieldType::Text,
-        required: true,
-        values: Vec::new(),
-        by: Vec::new(),
-    }];
-    for field in object.fields() {
-        let values = match &field.list {
-            Some(list) => crm_schemas::listed(tx, list).await?,
-            None => Vec::new(),
-        };
-        let by = match field.field_type {
-            FieldType::Link => object.found_by(tx, field).await?,
+    let mut fields = Vec::new();
+    for slot in &object.slots {
+        let by = match slot.kind {
+            FieldType::Link => object.found_by(tx, slot).await?,
             _ => Vec::new(),
         };
         // Nothing could find its records.
-        if field.field_type == FieldType::Link && by.is_empty() {
+        if slot.kind == FieldType::Link && by.is_empty() {
             continue;
         }
-        let values = values.into_iter().filter(|value| !value.archived);
         fields.push(Filled {
-            field: extended_name(&field.key),
-            labels: field.labels.clone(),
-            field_type: field.field_type,
-            required: field.required,
-            values: values
-                .map(|value| Choice {
-                    key: value.key,
-                    labels: value.labels,
-                })
-                .collect(),
+            field: slot.name.clone(),
+            labels: slot.labels.clone(),
+            field_type: slot.kind,
+            required: slot.required,
+            clears: slot.clears,
+            fixable: slot.is_fixable(),
+            values: slots::choices(tx, slot).await?,
             by: by
                 .into_iter()
                 .map(|(key, labels)| Choice { key, labels })
                 .collect(),
         });
     }
-    let rules = crm_schemas::duplicate_rules_of(tx, object.own.table.target).await?;
+    let rules = crm_schemas::duplicate_rules_of(tx, object.table().target).await?;
+    let mut rules: Vec<Rule> = rules
+        .into_iter()
+        .map(|rule| Rule {
+            labels: rule.labels,
+            fields: rule.fields,
+        })
+        .collect();
+    let mut beside: Vec<Base> = Vec::new();
+    for (of, _) in object.slots.iter().filter_map(|slot| slot.part.as_ref()) {
+        if !beside.contains(of) {
+            beside.push(*of);
+        }
+    }
+    for of in beside {
+        for rule in crm_schemas::duplicate_rules_of(tx, of.table().target).await? {
+            rules.extend(rules_beside(object, of, &rule));
+        }
+    }
     Ok(Fillable {
+        people: object.is_people(),
         name: object.name(),
-        names: object.own.object.object.names,
-        plurals: object.own.table.names,
+        names: object.written.object().names,
+        plurals: object.table().names,
         fields,
-        rules: rules
-            .into_iter()
-            .map(|rule| Rule {
-                labels: rule.labels,
-                fields: rule.fields,
-            })
-            .collect(),
+        rules,
     })
+}
+
+/// A rule on what goes with the record, by the columns that are enough for it: any type of
+/// e-mail is, when it compares them. Nothing if it compares what no column fills.
+fn rules_beside(object: &Object, of: Base, rule: &DuplicateRule) -> Vec<Rule> {
+    let slots = object.slots.iter().filter(|slot| slot.of(of).is_some());
+    let made = |fields| Rule {
+        labels: rule.labels.clone(),
+        fields,
+    };
+    if matches!(of, Base::Email | Base::Phone) {
+        let known = |field: &String| ["kind", "value"].contains(&field.as_str());
+        return match rule.fields.iter().all(known) {
+            true => slots.map(|slot| made(vec![slot.name.clone()])).collect(),
+            false => Vec::new(),
+        };
+    }
+    let slots: Vec<_> = slots.collect();
+    let fields = rule.fields.iter().map(|field| {
+        let mut slots = slots.iter();
+        let slot = slots.find(|slot| slot.of(of) == Some(field))?;
+        Some(slot.name.clone())
+    });
+    let fields: Option<Vec<String>> = fields.collect();
+    fields.map(made).into_iter().collect()
 }
 
 /// `settings`: those of the import that is being changed. `sight`: of a file that is not read
@@ -165,10 +196,10 @@ pub async fn told(
 ) -> Result<Reading> {
     // Once for each field: every column is looked at with all of them.
     let mut lists: Vec<(String, Words)> = Vec::new();
-    for field in object.fields() {
-        if matches!(field.field_type, FieldType::List | FieldType::Boolean) {
-            let words = model::words_of(tx, field, &BTreeMap::new()).await?;
-            lists.push((extended_name(&field.key), words));
+    for slot in &object.slots {
+        if matches!(slot.kind, FieldType::List | FieldType::Boolean) {
+            let words = slots::words_of(tx, slot, &BTreeMap::new()).await?;
+            lists.push((slot.name.clone(), words));
         }
     }
     let masked = object.masked(tx).await?;
@@ -266,30 +297,29 @@ async fn propose(
     taken: &[String],
 ) -> Result<Column> {
     let mut column = left_out(name);
-    let called = |labels: &Labels| labels.iter().any(|(_, label)| plain(label) == plain(name));
-    let is_name = object.label(NAME).is_some_and(|labels| called(&labels));
-    let own = is_name.then(|| NAME.to_owned());
-    let mut fields = object.fields();
-    let field = fields.find(|field| called(&field.labels) || plain(name) == field.key);
-    let found = own.or(field.map(|field| extended_name(&field.key)));
-    let Some(found) = found.filter(|found| !taken.contains(found)) else {
+    let word = plain(name);
+    let called = |labels: &Labels| labels.iter().any(|(_, label)| plain(label) == word);
+    let free = |slot: &&slots::Slot| !taken.contains(&slot.name);
+    // What a title says exactly goes before what it only could.
+    let mut exact = object.slots.iter().filter(free);
+    let exact = exact.find(|slot| called(&slot.labels) || plain(&slot.key) == word);
+    let mut others = object.slots.iter().filter(free);
+    let Some(slot) = exact.or_else(|| others.find(|slot| slot.also.iter().any(called))) else {
         return Ok(column);
     };
-    if let Some(Target::Field(field)) = object.target(&found) {
-        match field.field_type {
-            FieldType::Date => column.form = date,
-            FieldType::Number => column.form = number,
-            FieldType::Link => {
-                let by = object.found_by(tx, field).await?;
-                // Nobody can settle it: left out, as the screen does.
-                let Some((first, _)) = by.into_iter().next() else {
-                    return Ok(column);
-                };
-                column.by = Some(first);
-            }
-            _ => {}
+    match slot.kind {
+        FieldType::Date => column.form = date,
+        FieldType::Number => column.form = number,
+        FieldType::Link => {
+            let by = object.found_by(tx, slot).await?;
+            // Nobody can settle it: left out, as the screen does.
+            let Some((first, _)) = by.into_iter().next() else {
+                return Ok(column);
+            };
+            column.by = Some(first);
         }
+        _ => {}
     }
-    column.field = Some(found);
+    column.field = Some(slot.name.clone());
     Ok(column)
 }

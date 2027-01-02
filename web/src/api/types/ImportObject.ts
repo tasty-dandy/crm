@@ -14,4 +14,8 @@ name: string, names: Names, plurals: Names, fields: Array<ImportField>,
 /**
  * The ones that tell two records are the same.
  */
-rules: Array<ImportRule>, };
+rules: Array<ImportRule>, 
+/**
+ * Its records are people: nobody recognises someone who was anonymised.
+ */
+people: boolean, };

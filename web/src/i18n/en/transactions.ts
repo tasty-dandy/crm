@@ -32,6 +32,8 @@ const transactions: Texts["transactions"] = {
   onlyKey: "Only the fields of the key count.",
   key: "Key",
   keyHelp: "What tells a record from the others.",
+  keyRules: "Without a key, the duplicate rules of the object find the record, as on the screen.",
+  byRules: "Duplicate rules",
   addKey: "Add a field to the key",
   chooseKey: "Choose a field",
   keyInside: (rank) => `Looked for among the rows of the record of step ${number(rank)}.`,

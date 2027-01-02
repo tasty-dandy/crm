@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
+import type { LinkedTable } from "../../api/types/LinkedTable.ts";
+import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { TransactionStep } from "../../api/types/TransactionStep.ts";
-import { draftsOf, gives, nextTarget, parentStep, starter, targetsOf, toSend } from "./steps.ts";
+import { draftsOf, gives, nextTarget, parentStep, starter, targetsOf, toSend, writable } from "./steps.ts";
 
 const labels = { fr: "Commande" };
 const order = { id: "1", module: "sales", key: "order", labels, plurals: labels };
@@ -13,11 +15,11 @@ const table = (module: string, object: string, key: string) => ({
   kind: "lines" as const,
   guard: null,
 });
-const TARGETS = targetsOf(
-  "sales",
+const ALL: [OwnObject[], LinkedTable[]] = [
   [order, { ...order, id: "2", module: "claims", key: "claim" }],
   [table("sales", "m_sales.order", "lines"), table("sales", "accounts", "contracts"), table("claims", "m_claims.claim", "notes")],
-);
+];
+const TARGETS = targetsOf({ key: "sales", needs: [] }, ...ALL);
 const step = (on: string): TransactionStep => ({ table: on, action: "upsert", key: ["number"], script: "{}" });
 
 test("a step writes in the objects of its module, and in what is linked to them", () => {
@@ -29,6 +31,18 @@ test("a step writes in the objects of its module, and in what is linked to them"
   expect(nextTarget([], TARGETS)?.table).toBe("m_sales.order");
   expect(nextTarget([step("m_sales.order")], TARGETS)?.table).toBe("m_sales.order__lines");
   expect(nextTarget([], [])).toBeUndefined();
+});
+
+test("a module that needs the accounts and the contacts writes in them too", () => {
+  const targets = targetsOf({ key: "sales", needs: ["base"] }, ...ALL);
+  const added = targets.slice(TARGETS.length).map(({ table: one, parent }) => [one, parent]);
+  expect(added).toContainEqual(["accounts", null]);
+  expect(added).toContainEqual(["contacts.emails", "contacts"]);
+  const startOf = (name: string) => starter(targets.find((one) => one.table === name)!, "lignes");
+  expect(startOf("contacts")).toBe('{\n  "last_name": $.event._external_id\n}');
+  expect(gives(startOf("accounts.addresses"), "city")).toBe(true);
+  expect([writable("accounts")?.byRules, writable("accounts.addresses")?.byRules]).toEqual([true, false]);
+  expect(writable("m_sales.order")).toBeUndefined();
 });
 
 test("the rows belong to the last step on their object", () => {

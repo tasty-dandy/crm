@@ -95,10 +95,10 @@ test.describe("a module saves what another program sends", () => {
   type Norelia = Awaited<ReturnType<typeof norelia>>;
 
   /** Orders with their lines, and a shop that sends some. */
-  async function ready({ claire, copy }: Norelia, text = SHOP, exposed = ["commande.creee"]): Promise<string> {
+  async function ready({ claire, copy }: Norelia, text = SHOP, exposed = ["commande.creee"], needs: string[] = []): Promise<string> {
     const ask = <T>(method: string, path: string, body?: unknown) => claire<T>(copy.id, method, path, body);
     await ask("POST", "/environments/batch");
-    const module = { key: "sales", labels: { fr: "Ventes" }, descriptions: {}, needs: [] };
+    const module = { key: "sales", labels: { fr: "Ventes" }, descriptions: {}, needs };
     await ask("POST", "/schemas/modules", module);
     const made = { key: "order", labels: { fr: "Commande" }, plurals: { fr: "Commandes" } };
     await ask("POST", "/schemas/modules/sales/objects", made);
@@ -531,6 +531,44 @@ test.describe("a module saves what another program sends", () => {
     await expect(one.getByRole("row")).toHaveCount(2);
     await expect(one.getByRole("row", { name: /^v2/ })).toContainText("2 prêtes");
     await expect(one.getByRole("button", { name: /^Supprimer/ })).toHaveCount(0);
+  });
+
+  test("a message makes its account, found by the duplicate rules", async ({ browser }) => {
+    test.slow();
+    const all = await norelia();
+    await ready(all, SHOP, ["commande.creee"], ["base"]);
+    const { claire, copy, token } = all;
+    const rule = { key: "name", labels: { fr: "Même nom" }, fields: ["name"], loose: true };
+    await claire(copy.id, "POST", "/schemas/tables/accounts/duplicate_rules", rule);
+    const page = await pageOf(browser, token);
+    await page.goto(`${HOME}/${copy.slug}/objets/nos-modules/sales`);
+    const family = page.getByRole("navigation", { name: "Quand un évènement arrive" });
+    await family.getByRole("link", { name: "Nouvelle transaction" }).click();
+    await page.getByLabel("Évènement reçu").selectOption({ label: "commande.creee" });
+    const step = (name: string) => page.getByRole("region", { name });
+    await step("Étape 1 · Commande").getByLabel("Table").selectOption({ label: "Compte" });
+    // No key to choose: the rules of the accounts find it.
+    const first = step("Étape 1 · Compte");
+    await expect(first.getByText(/Sans clé, les règles de doublons/)).toBeVisible();
+    await write(page, 1, '{ "name": "Client " + $.event.numero, "country": "FR" }');
+    await button(page, "Ajouter une étape").click();
+    await step("Étape 2 · Commande").getByLabel("Table").selectOption({ label: "Adresse" });
+    const second = step("Étape 2 · Adresse");
+    await second.getByLabel("Clé").selectOption({ label: "Type" });
+    await write(page, 2, '{ "kind": "billing", "line1": "12 rue des Lilas", "city": "Lyon", "country": "FR" }');
+    await button(page, "Essayer avec un message").click();
+    await button(page, "Essayer").click();
+    const result = page.getByRole("region", { name: "Ce qui serait écrit" });
+    await expect(result).toContainText("Essai réussi. Rien n'a été enregistré.");
+    await expect(result.getByRole("row", { name: /Client numero/ })).toContainText(/Pays\s: France/);
+    await expect(result.getByRole("row", { name: /Facturation/ })).toContainText(/Ville\s: Lyon/);
+    await shot(page, "10-transaction-compte");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot(page, "11-transaction-compte-telephone");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await button(page, "Créer la transaction").click();
+    await expect(page.getByText(/La transaction est créée/)).toBeVisible();
+    await page.close();
   });
 
   test("a message is tried before anything is saved", async ({ browser }) => {

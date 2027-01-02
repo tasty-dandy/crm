@@ -10,13 +10,14 @@ use crm_kernel::events::{self, CalledOut, StepFailure};
 use crm_kernel::people::Person;
 use crm_kernel::{Context, Db, Error, IN_CHARGE, Permission, Result, TenantTx, auth};
 use crm_schemas::Table;
-use crm_transactions::Unwritten;
+use crm_transactions::{Along, Base, Unwritten};
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::RUN;
+use crate::beside::{self, Change, Chosen, Row};
 use crate::cell::Cell;
-use crate::model::{NAME, Object, OnExisting, Settings};
+use crate::model::{NAME, Object, OnExisting, Settings, Written};
 use crate::plan::{Plan, Values};
 use crate::preview::{self, Tried};
 use crate::problem::{FORGET, Problem, Record, Wrong};
@@ -188,20 +189,28 @@ async fn forget(tx: &mut TenantTx) -> Result<CalledOut> {
     })
 }
 
-/// Empties the rows that speak of someone. Their names are not enough to say so: others have
+/// Empties the rows that speak of someone, and those of their record. Their names are not enough to say so: others have
 /// the same.
 pub async fn forget_person(tx: &mut TenantTx, person: &Person) -> Result<()> {
     let query = format!(
-        "UPDATE imports.rows r SET cells = NULL, problems = {FORGET}, before = NULL,
-             after = NULL, state = CASE state WHEN 'retrying' THEN 'refused' ELSE state END
-         WHERE EXISTS (SELECT FROM unnest($1::text[]) e
-                       WHERE strpos(lower(r.cells::text), e) > 0
-                           OR strpos(lower(r.before::text), e) > 0
-                           OR strpos(lower(r.after::text), e) > 0)
-             AND r.state <> 'waiting'"
+        r"UPDATE imports.rows r SET cells = NULL, problems = {FORGET}, before = NULL,
+             after = NULL, parts = NULL,
+             state = CASE state WHEN 'retrying' THEN 'refused' ELSE state END
+         FROM (SELECT run_id, number,
+                      concat_ws(' ', cells, before, after, parts) AS text FROM imports.rows) t
+         WHERE t.run_id = r.run_id AND t.number = r.number AND r.state <> 'waiting'
+             AND (r.record_id = $3
+                 OR EXISTS (SELECT FROM unnest($1::text[]) e WHERE strpos(lower(t.text), e) > 0)
+                 -- Reading each value is long: only where there may be something.
+                 OR EXISTS (SELECT FROM unnest($2::text[]) p
+                            WHERE strpos(regexp_replace(t.text, '\D', '', 'g'), p) > 0)
+                    AND kernel.speaks_of(jsonb_build_array(r.cells, r.before, r.after, r.parts),
+                                         $1, $2))"
     );
     sqlx::query(sqlx::AssertSqlSafe(query))
         .bind(&person.emails)
+        .bind(&person.phones)
+        .bind(person.id)
         .execute(tx.conn())
         .await?;
     Ok(())
@@ -312,8 +321,8 @@ async fn keep(tx: &mut TenantTx) -> sqlx::Result<()> {
 /// What became of a row.
 pub enum Outcome {
     Created(Uuid),
-    /// With what its fields had.
-    Updated(Uuid, Values),
+    /// With what its fields had, and what was done to what goes with it.
+    Updated(Uuid, Values, Vec<Change>),
     Unchanged(Uuid),
     Refused(Vec<Problem>),
 }
@@ -330,7 +339,7 @@ impl Outcome {
 
     pub fn record(&self) -> Option<Uuid> {
         match self {
-            Self::Created(id) | Self::Updated(id, _) | Self::Unchanged(id) => Some(*id),
+            Self::Created(id) | Self::Updated(id, ..) | Self::Unchanged(id) => Some(*id),
             Self::Refused(_) => None,
         }
     }
@@ -372,7 +381,7 @@ async fn write(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<(
     .fetch_all(tx.conn())
     .await?;
     if !due.trial {
-        crm_transactions::take_turn(tx, plan.object.own.table.name).await?;
+        crm_transactions::take_turn(tx, plan.object.table().name).await?;
     }
     let start = Instant::now();
     let mut counts = Counts::default();
@@ -403,18 +412,23 @@ async fn write(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<(
 
 async fn save(tx: &mut TenantTx, pass: &Pass, number: i32, outcome: Outcome) -> sqlx::Result<()> {
     let state = outcome.state();
+    let record = outcome.record();
     let (record, before, problems) = match outcome {
         // It was taken back.
         Outcome::Created(_) if pass.trial => (None, None, None),
-        Outcome::Updated(id, _) if pass.trial => (Some(id), None, None),
-        Outcome::Created(id) | Outcome::Unchanged(id) => (Some(id), None, None),
-        Outcome::Updated(id, before) => (Some(id), Some(Json(before)), None),
+        Outcome::Updated(_, before, parts) if !pass.trial => {
+            let parts = (!parts.is_empty()).then_some(Json(parts));
+            (record, Some((Json(before), parts)), None)
+        }
         Outcome::Refused(problems) => (None, None, Some(Json(problems))),
+        _ => (record, None, None),
     };
+    let (before, parts) = before.unzip();
     sqlx::query(
         "UPDATE imports.rows SET state = $3, record_id = $4, before = $5, problems = $6,
              cells = CASE WHEN $7 OR $3 = 'refused' THEN cells END,
-             settled_at = CASE WHEN $8 AND $3 <> 'refused' THEN clock_timestamp() END
+             settled_at = CASE WHEN $8 AND $3 <> 'refused' THEN clock_timestamp() END,
+             parts = $9
          WHERE run_id = $1 AND number = $2",
     )
     .bind(pass.run)
@@ -425,6 +439,7 @@ async fn save(tx: &mut TenantTx, pass: &Pass, number: i32, outcome: Outcome) -> 
     .bind(problems)
     .bind(pass.trial)
     .bind(pass.again.is_some())
+    .bind(parts.flatten())
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -510,7 +525,7 @@ async fn settled(
     if let Some(again) = &pass.again {
         events::follow(tx, again.cause).await?;
     }
-    crm_transactions::take_turn(tx, plan.object.own.table.name).await?;
+    crm_transactions::take_turn(tx, plan.object.table().name).await?;
     let outcome = row(tx, plan, pass, number, cells, &mut None).await?;
     sqlx::query("DELETE FROM imports.keys WHERE run_id = $1")
         .bind(pass.run)
@@ -527,7 +542,7 @@ async fn settled(
     enter(tx, pass.run, &counts).await?;
     let told = match &outcome {
         Outcome::Created(id) => Outcome::Created(*id),
-        Outcome::Updated(id, _) => Outcome::Updated(*id, Values::new()),
+        Outcome::Updated(id, ..) => Outcome::Updated(*id, Values::new(), Vec::new()),
         Outcome::Unchanged(id) => Outcome::Unchanged(*id),
         Outcome::Refused(problems) => Outcome::Refused(problems.clone()),
     };
@@ -618,6 +633,7 @@ async fn row(
             if pass.trial && problems.is_empty() {
                 let now = seen(read(tx, &plan.object, id).await)?;
                 *tried = now.map(|now| {
+                    let now = plan.told(now, None);
                     let one = Tried::of(&plan.object, Some(&now), now.clone(), Values::new());
                     one.since(last_event)
                 });
@@ -640,8 +656,9 @@ async fn row(
         };
         // A cell that could not be read was told already.
         let told: Vec<_> = problems.iter().map(|one| one.column.clone()).collect();
-        let mut others = plan.check(&values, before.as_ref())?;
-        others.extend(plan.check_people(tx, &values, before.as_ref()).await?);
+        let current = before.as_ref().map(|before| &before.values);
+        let mut others = plan.check(&values, current)?;
+        others.extend(plan.check_people(tx, &values, current).await?);
         problems.extend(others.into_iter().filter(|one| !told.contains(&one.column)));
         if !problems.is_empty() {
             return Ok(Outcome::Refused(problems));
@@ -657,42 +674,49 @@ async fn row(
         {
             let name = before
                 .as_ref()
-                .and_then(|values| values.get(NAME)?.as_str());
-            let record = name.map(|name| Record {
-                id,
-                name: name.to_owned(),
-            });
+                .and_then(|before| plan.object.title(&before.values));
+            let record = name.map(|name| Record { id, name });
             let changed = Wrong::ChangedSinceFile { record };
             return Ok(Outcome::Refused(vec![Problem::new(None, changed)]));
         }
-        savepoint(tx).await?;
-        let given = match existing {
-            Some(_) => values.clone(),
-            None => plan.new_record(values.clone()),
+        let rows = before.as_ref().map_or(&[][..], |before| &before.rows);
+        let written = match plan.written(&values, current, rows) {
+            Ok(written) => written,
+            Err(problem) => return Ok(Outcome::Refused(vec![problem])),
         };
-        let put = crm_transactions::put(tx, plan.object.own, existing, given).await;
+        savepoint(tx).await?;
+        let (given, along) = (written.values, written.along);
+        let put = put(tx, &plan.object, existing, given, along).await;
         let outcome = match put {
             Ok(id) => match before {
                 None => {
                     if pass.trial {
                         let after = seen(read(tx, &plan.object, id).await)?;
                         let waits = proposed(tx, &plan.object, id).await?;
-                        *tried = after.map(|after| Tried::of(&plan.object, None, after, waits));
+                        *tried = after.map(|after| {
+                            let after = plan.told(after, Some(Chosen::default()));
+                            Tried::of(&plan.object, None, after, waits)
+                        });
                     }
                     Outcome::Created(id)
                 }
                 Some(before) => {
                     let after = read(tx, &plan.object, id).await?;
-                    let changed = changed(&before, &after);
+                    let changed = changed(&before.values, &after.values);
+                    let parts = beside::changes(&before.rows, &after.rows);
                     if pass.trial {
                         let waits = proposed(tx, &plan.object, id).await?;
+                        let chosen = beside::chosen(&written.found, &before.rows, &after.rows);
+                        let before = plan.told(before, Some(chosen));
+                        let after = plan.told(after, Some(chosen));
                         let one = Tried::of(&plan.object, Some(&before), after, waits);
                         *tried = Some(one.since(last_event));
                     }
                     // What someone else has to accept is not in the record yet.
-                    match changed.is_empty() && !crm_schemas::just_asked(tx, id).await? {
+                    let same = changed.is_empty() && parts.is_empty();
+                    match same && !crm_schemas::just_asked(tx, id).await? {
                         true => Outcome::Unchanged(id),
-                        false => Outcome::Updated(id, changed),
+                        false => Outcome::Updated(id, changed, parts),
                     }
                 }
             },
@@ -729,7 +753,7 @@ async fn proposed(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Values
 }
 
 /// `None` for a record that the person does not see.
-fn seen(read: Result<Values>) -> Result<Option<Values>> {
+fn seen(read: Result<Whole>) -> Result<Option<Whole>> {
     match read {
         Ok(values) => Ok(Some(values)),
         Err(Error::NotFound) => Ok(None),
@@ -737,12 +761,53 @@ fn seen(read: Result<Values>) -> Result<Option<Values>> {
     }
 }
 
+/// A record as it is, with what goes with it.
+pub struct Whole {
+    pub values: Values,
+    pub rows: Vec<Row>,
+}
+
+/// Writes a record with what goes with it.
+async fn put(
+    tx: &mut TenantTx,
+    object: &Object,
+    id: Option<Uuid>,
+    values: Values,
+    along: Vec<Along>,
+) -> std::result::Result<Uuid, Unwritten> {
+    match object.written {
+        Written::Own(own) => crm_transactions::put(tx, own, id, values).await,
+        Written::Base(base) => crm_transactions::put_base(tx, base, id, &values, along).await,
+    }
+}
+
 /// What a record has, its name and who is in charge beside its fields. Masked values are whole.
-async fn read(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Values> {
-    let record = crm_records::get(tx, object.own, id).await?;
-    let table = &object.own.table;
-    let mut values = table.read(tx, id, object.definition.as_ref()).await?;
-    let mut fields = object.fields();
+async fn read(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Whole> {
+    let definition = object.definition.as_ref();
+    let (mut values, rows) = match object.written {
+        Written::Own(own) => {
+            let record = crm_records::get(tx, own, id).await?;
+            let mut values = own.table.read(tx, id, definition).await?;
+            values.insert(NAME.to_owned(), record.name.into());
+            if let Some(member) = record.assigned_user_id {
+                values.insert(IN_CHARGE.key.to_owned(), member.to_string().into());
+            }
+            (values, Vec::new())
+        }
+        Written::Base(base) => {
+            // Refused to whoever does not see it.
+            match base {
+                Base::Account => drop(crm_accounts::get(tx, id).await?),
+                _ => drop(crm_contacts::get(tx, id).await?),
+            }
+            let mut there = base.read(tx, definition, &[id]).await?;
+            let state = there.remove(&id).ok_or(Error::NotFound)?;
+            (state.values, beside::read(tx, base, id).await?)
+        }
+    };
+    let mut fields = definition
+        .into_iter()
+        .flat_map(crm_schemas::Definition::active_fields);
     if let Some(kind) = object.record()
         && fields.any(|field| field.masked)
     {
@@ -750,11 +815,7 @@ async fn read(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Values> {
         let (_, whole) = crm_schemas::values_with_masked(tx, kind, id).await?;
         values.extend(whole.into_iter().map(|(key, (_, value))| (key, value)));
     }
-    values.insert(NAME.to_owned(), record.name.into());
-    if let Some(member) = record.assigned_user_id {
-        values.insert(IN_CHARGE.key.to_owned(), member.to_string().into());
-    }
-    Ok(values)
+    Ok(Whole { values, rows })
 }
 
 /// What the fields that are not the same had before: `null` for those that were empty.
@@ -765,18 +826,25 @@ pub fn changed(before: &Values, after: &Values) -> Values {
         .collect()
 }
 
+/// Its number, its record, whether it made it, what its fields had, and what it did to what
+/// goes with it.
+type ToUndo = (
+    i32,
+    Uuid,
+    bool,
+    Option<Json<Values>>,
+    Option<Json<Vec<Change>>>,
+);
+
 /// The next ones to undo: those that were settled after the file, then the last rows first. What
 /// they led to goes before what they needed.
-async fn to_undo(
-    tx: &mut TenantTx,
-    run: Uuid,
-) -> sqlx::Result<Vec<(i32, Uuid, bool, Option<Json<Values>>)>> {
+async fn to_undo(tx: &mut TenantTx, run: Uuid) -> sqlx::Result<Vec<ToUndo>> {
     for order in [
         "AND settled_at IS NOT NULL ORDER BY settled_at DESC",
         "AND settled_at IS NULL ORDER BY number DESC",
     ] {
         let query = format!(
-            "SELECT number, record_id, state = 'created', before FROM imports.rows
+            "SELECT number, record_id, state = 'created', before, parts FROM imports.rows
              WHERE run_id = $1 AND state IN ('created', 'updated') AND undone IS NULL
                  AND record_id IS NOT NULL {order} LIMIT $2"
         );
@@ -794,27 +862,41 @@ async fn to_undo(
 
 async fn undo(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<()> {
     let object = Object::of(tx, tables, &due.object).await?;
-    let [_, write, archive] = object.own.object.permissions;
-    tx.context().require(write)?;
+    tx.context().require(object.write())?;
     let rows = to_undo(tx, due.id).await?;
     let all: Vec<Uuid> = rows.iter().map(|(_, id, ..)| *id).collect();
     let root = due.cause.unwrap_or_default();
     let apart = events::changed_apart(tx, &all, root).await?;
-    crm_transactions::take_turn(tx, object.own.table.name).await?;
+    crm_transactions::take_turn(tx, object.table().name).await?;
     let mut counts = [0; 3];
-    for (number, id, created, before) in &rows {
+    let over = rows.is_empty();
+    for (number, id, created, before, parts) in rows {
+        let (id, created) = (&id, &created);
         savepoint(tx).await?;
         let done = match before {
             _ if apart.contains(id) => Err(Problem::new(None, Wrong::ChangedSince)),
             _ if *created => {
-                tx.context().require(archive)?;
-                let done = crm_records::set_archived(tx, object.own, *id, true).await;
-                told(done.map(|_| ()).map_err(Unwritten::from))?
+                tx.context().require(object.archive())?;
+                let done = match object.written {
+                    Written::Own(own) => {
+                        let done = crm_records::set_archived(tx, own, *id, true).await;
+                        done.map(|_| ())
+                    }
+                    Written::Base(base) => base.archive(tx, *id).await,
+                };
+                told(done.map_err(Unwritten::from))?
             }
             Some(Json(before)) => {
                 crm_schemas::cancel_asked_by(tx, *id, root).await?;
-                let put = crm_transactions::put(tx, object.own, Some(*id), before.clone());
-                told(put.await.map(|_| ()))?
+                let parts = parts.map(|Json(parts)| parts).unwrap_or_default();
+                // What it added goes first: what was there takes its place back.
+                match beside::undo(tx, *id, parts).await {
+                    Ok(along) => {
+                        let put = put(tx, &object, Some(*id), before, along).await;
+                        told(put.map(|_| ()))?
+                    }
+                    Err(error) => told(Err(Unwritten::from(error)))?,
+                }
             }
             // What it had is no longer known.
             None => Err(Problem::new(None, Wrong::ChangedSince)),
@@ -830,7 +912,8 @@ async fn undo(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<()
         };
         counts[rank] += 1;
         sqlx::query(
-            "UPDATE imports.rows SET undone = $3, left_as = $4, before = NULL
+            "UPDATE imports.rows SET undone = $3, left_as = $4, before = NULL,
+                 parts = NULL
              WHERE run_id = $1 AND number = $2",
         )
         .bind(due.id)
@@ -841,7 +924,6 @@ async fn undo(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<()
         .await?;
     }
     let [archived, restored, kept] = counts;
-    let over = rows.is_empty();
     if over {
         // Nobody settles them any more.
         sqlx::query(

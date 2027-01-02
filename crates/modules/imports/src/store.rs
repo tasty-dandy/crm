@@ -1,5 +1,7 @@
 //! The imports themselves, in the database.
 
+use std::collections::BTreeMap;
+
 use crm_kernel::text::{key_of, required};
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, events};
 use crm_schemas::Table;
@@ -27,13 +29,14 @@ pub struct Import {
     sheet: Option<String>,
     on_existing: OnExisting,
     columns: Json<Vec<Column>>,
+    fixed: Json<BTreeMap<String, String>>,
     pub version: i32,
     pub last_run: Option<Uuid>,
     pub archived: bool,
 }
 
-const COLUMNS: &str = "id, key, name, object, sheet, on_existing, columns, version, last_run,
-    archived_at IS NOT NULL AS archived";
+const COLUMNS: &str = "id, key, name, object, sheet, on_existing, columns, fixed, version,
+    last_run, archived_at IS NOT NULL AS archived";
 
 impl Import {
     pub fn settings(&self) -> Settings {
@@ -41,6 +44,7 @@ impl Import {
             sheet: self.sheet.clone(),
             on_existing: self.on_existing,
             columns: self.columns.0.clone(),
+            fixed: self.fixed.0.clone(),
         }
     }
 }
@@ -140,7 +144,7 @@ async fn new_key(tx: &mut TenantTx, name: &str) -> Result<String> {
 pub async fn object(tx: &mut TenantTx, tables: &'static [Table], name: &str) -> Result<Object> {
     let object = Object::find(tx, tables, name).await?;
     let object = object.ok_or_else(|| Error::invalid(Reason::ObjectNotFilled).on("object"))?;
-    tx.context().require(object.own.object.permissions[1])?;
+    tx.context().require(object.write())?;
     Ok(object)
 }
 
@@ -155,8 +159,9 @@ pub async fn create(
     let id = Uuid::now_v7();
     let settings = input.settings.validated(tx, &object).await?;
     sqlx::query(
-        "INSERT INTO imports.imports (id, key, name, object, sheet, on_existing, columns, version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 1)",
+        "INSERT INTO imports.imports (id, key, name, object, sheet, on_existing, columns, fixed,
+                                      version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)",
     )
     .bind(id)
     .bind(key)
@@ -165,6 +170,7 @@ pub async fn create(
     .bind(settings.sheet)
     .bind(settings.on_existing)
     .bind(Json(settings.columns))
+    .bind(Json(settings.fixed))
     .execute(tx.conn())
     .await?;
     events::record(tx, IMPORT_CREATED, id).await?;
@@ -189,7 +195,7 @@ pub async fn update(
     }
     sqlx::query(
         "UPDATE imports.imports SET name = $2, sheet = $3, on_existing = $4, columns = $5,
-             version = version + 1
+             fixed = $6, version = version + 1
          WHERE id = $1",
     )
     .bind(id)
@@ -197,6 +203,7 @@ pub async fn update(
     .bind(settings.sheet)
     .bind(settings.on_existing)
     .bind(Json(settings.columns))
+    .bind(Json(settings.fixed))
     .execute(tx.conn())
     .await?;
     events::record(tx, IMPORT_UPDATED, id).await

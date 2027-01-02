@@ -1,4 +1,5 @@
-//! Files of spreadsheets that fill the objects of the tenant, without any script.
+//! Files of spreadsheets that fill the accounts, the contacts and the objects of the tenant,
+//! without any script.
 //!
 //! - An **import** says once where each column goes. It is then run again with each new file.
 //!   It is settled right in the production: neither a setting, nor in a version, nor in a copy.
@@ -7,7 +8,8 @@
 //! - Each row is what a message is for a transaction: it enters whole, or not at all, and it
 //!   is written by the same [`crm_transactions::put`], with the same norms, lists, links,
 //!   events and history as on the screens. Only what it gives was worked out from its cells
-//!   ([`plan`]) instead of a script. The messages that programs send are done one after the
+//!   ([`plan`]) instead of a script. An account and a contact are written by their own
+//!   functions, with what goes with them on the same row ([`beside`]). The messages that programs send are done one after the
 //!   other, and never wait for a file: rows have their own table, and their own turn ([`work`]).
 //! - The record that a row is already is told by the duplicate rules of the object, and by
 //!   nothing else.
@@ -18,6 +20,7 @@
 //!   same run.
 //! - The last run of an import can be undone, but for what someone changed since.
 
+mod beside;
 mod cell;
 mod convert;
 mod file;
@@ -34,6 +37,7 @@ mod refusals;
 mod routes;
 mod runs;
 mod settling;
+mod slots;
 mod store;
 mod work;
 
@@ -64,6 +68,8 @@ impl Module for Imports {
     fn dependencies(&self) -> &'static [&'static str] {
         &[
             "schemas",
+            "accounts",
+            "contacts",
             "workflows",
             "records",
             "transactions",
@@ -84,6 +90,10 @@ impl Module for Imports {
             Migration {
                 version: 3,
                 sql: include_str!("../migrations/0003_preview.sql"),
+            },
+            Migration {
+                version: 4,
+                sql: include_str!("../migrations/0004_accounts.sql"),
             },
         ]
     }

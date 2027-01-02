@@ -241,12 +241,11 @@ async fn a_file_shows_its_columns_and_where_they_could_go(pool: PgPool) {
     let mut objects = objects.as_array().unwrap().clone();
     objects.sort_by_key(|one| one["name"].to_string());
     let names: Vec<_> = objects.iter().map(|one| &one["name"]).collect();
-    // Neither the accounts nor the contacts.
-    assert_eq!(names, [PRODUCT, "m_shop:supplier"]);
-    let product = &objects[0];
+    assert_eq!(names, ["account", "contact", PRODUCT, "m_shop:supplier"]);
+    let product = &objects[2];
     assert_eq!(product["rules"][0]["labels"]["fr"], "Même référence");
     assert_eq!(product["rules"][0]["fields"], json!(["extended.reference"]));
-    assert_eq!(objects[1]["rules"], json!([]));
+    assert_eq!(objects[3]["rules"], json!([]));
     let fields = product["fields"].as_array().unwrap().iter();
     let of = |name: &str| fields.clone().find(|one| one["field"] == name).unwrap();
     assert_eq!(of("name")["required"], true);

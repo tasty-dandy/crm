@@ -30,6 +30,7 @@ use crm_scripts::Failure;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::base::{Along, Base};
 use crate::model::{Action, EVENT, Given, ID, Missing, Step, name_of, object_of, told, warn};
 use crate::store::{self, NAME};
 
@@ -177,10 +178,15 @@ struct Halted {
 pub enum Target {
     Own(&'static Own),
     Linked(Place),
+    /// An account, a contact, or a row of one.
+    Base(Base),
 }
 
 impl Target {
     pub async fn find(tx: &mut TenantTx, tables: &'static [Table], step: &Step) -> Result<Self> {
+        if let Some(base) = Base::of(&step.table) {
+            return Ok(Self::Base(base));
+        }
         let own = crm_schemas::own_objects(tx).await?;
         match own.into_iter().find(|own| own.table.target == step.table) {
             Some(own) => Ok(Self::Own(own)),
@@ -194,8 +200,47 @@ impl Target {
         match self {
             Self::Own(own) => &own.table,
             Self::Linked(place) => place.table,
+            Self::Base(base) => base.table(),
         }
     }
+
+    /// The name, in the steps, of the object whose records have these rows. `None` for the
+    /// records themselves.
+    pub fn rows_of(&self) -> Option<&'static str> {
+        match self {
+            Self::Own(_) => None,
+            Self::Linked(place) => Some(record_table(place.table.object)),
+            Self::Base(base) => base.parent().map(|parent| parent.table().target),
+        }
+    }
+
+    /// Whether its records are found by the duplicate rules when a step has no key.
+    fn by_rules(&self, step: &Step) -> Option<Base> {
+        match self {
+            Self::Base(base)
+                if base.parent().is_none() && step.key.is_empty() && step.action != Action::Add =>
+            {
+                Some(*base)
+            }
+            _ => None,
+        }
+    }
+
+    /// The ids of the rows of a record, the oldest first.
+    async fn rows(&self, tx: &mut TenantTx, parent: Uuid) -> Result<Vec<Uuid>> {
+        match self {
+            Self::Own(_) => Ok(Vec::new()),
+            Self::Linked(place) => crm_linked::ids(tx, place, parent).await,
+            Self::Base(base) => base.rows(tx, parent).await,
+        }
+    }
+}
+
+/// How a step names the table of some records, by its name in the database.
+pub fn record_table(name: &'static str) -> &'static str {
+    let mut all = Base::ALL.iter().map(|base| base.table());
+    let table = all.find(|table| table.name == name);
+    table.map_or(name, |table| table.target)
 }
 
 /// What the message asked for, done and saved.
@@ -334,8 +379,13 @@ struct Touched {
     id: Uuid,
     step: usize,
     values: Map<String, Value>,
+    /// By the duplicate rules, when they are what finds it.
+    same: Vec<Same>,
     is: Is,
 }
+
+/// What makes a record the same one as another: a rule, and what it compares.
+type Same = (Uuid, Vec<u8>);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Is {
@@ -383,10 +433,10 @@ async fn plan(
         let mut tx = opened.map_err(|error| at(rank, None, error))?;
         let target = Target::find(&mut tx, tables, step).await;
         let target = target.map_err(|error| at(rank, None, error))?;
-        let parent = match &target {
+        let parent = match target.rows_of() {
             // An empty list says something of its record too.
-            Target::Linked(place) if !given.rows.is_empty() || looks => {
-                let parent = parent_of(planned, place.table.object, &touched);
+            Some(object) if !given.rows.is_empty() || looks => {
+                let parent = parent_of(planned, object, &touched);
                 Some(parent.map_err(|failure| at(rank, None, failure))?)
             }
             _ => None,
@@ -501,8 +551,10 @@ impl Finder<'_> {
         if self.step.action == Action::Delete {
             return self.deleted(values, touched).await;
         }
-        if let Target::Own(_) = self.target {
-            check_own(&values)?;
+        match self.target {
+            Target::Own(_) => check_own(&values)?,
+            Target::Base(base) => base.check(&values)?,
+            Target::Linked(_) => {}
         }
         let key = match self.step.action {
             Action::Add => Key::new(),
@@ -511,7 +563,10 @@ impl Finder<'_> {
         let id = match self.step.action {
             Action::Add => None,
             action => {
-                let found = self.found(&key, touched).await?;
+                let found = match self.target.by_rules(self.step) {
+                    Some(base) => self.same(base, &values, touched).await?,
+                    None => self.found(&key, touched).await?,
+                };
                 if found.is_none() && action == Action::Modify {
                     return Err(StepFailure::Missing.into());
                 }
@@ -524,8 +579,14 @@ impl Finder<'_> {
         };
         whole.extend(values.clone());
         let is_named = !matches!(whole.get(NAME), None | Some(Value::Null));
-        if !is_named && matches!(self.target, Target::Own(_)) {
-            return Err(refused(NAME, Common::Required));
+        match self.target {
+            Target::Own(_) if !is_named => return Err(refused(NAME, Common::Required)),
+            Target::Base(base) => {
+                if let Some(field) = base.lacks(&whole) {
+                    return Err(refused(field, Common::Required));
+                }
+            }
+            _ => {}
         }
         let does = if id.is_some() {
             Does::Change
@@ -533,7 +594,7 @@ impl Finder<'_> {
             Does::Add
         };
         let id = id.unwrap_or_else(Uuid::now_v7);
-        self.touch(touched, id, whole, Is::There);
+        self.touch(touched, id, whole, Is::There).await?;
         Ok(Row {
             id: Some(id),
             does,
@@ -543,7 +604,24 @@ impl Finder<'_> {
     }
 
     /// The next steps find the record as this one leaves it.
-    fn touch(&self, touched: &mut Vec<Touched>, id: Uuid, values: Map<String, Value>, is: Is) {
+    async fn touch(
+        &mut self,
+        touched: &mut Vec<Touched>,
+        id: Uuid,
+        values: Map<String, Value>,
+        is: Is,
+    ) -> std::result::Result<(), Halt> {
+        let same = match self.target {
+            Target::Base(base) if base.parent().is_none() => {
+                match same_as(&mut self.tx, base, self.definition.as_ref(), &values).await {
+                    Ok(found) => found.into_iter().map(|(same, _)| same).collect(),
+                    // A former value that is no longer as it has to be.
+                    Err(error) if error.reason().is_some() => Vec::new(),
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            _ => Vec::new(),
+        };
         touched.retain(|one| one.id != id);
         touched.push(Touched {
             table: self.target.table().target,
@@ -551,8 +629,10 @@ impl Finder<'_> {
             id,
             step: self.rank,
             values,
+            same,
             is,
         });
+        Ok(())
     }
 
     /// What is not there, or archived already, is no error: it is as the message says.
@@ -562,16 +642,22 @@ impl Finder<'_> {
         touched: &mut Vec<Touched>,
     ) -> std::result::Result<Row, Halt> {
         let key = self.key(&values)?;
-        let id = self.found(&key, touched).await?;
+        let id = match self.target.by_rules(self.step) {
+            Some(base) => match self.same(base, &values, touched).await {
+                Err(Halt::Failed(StepFailure::Archived { .. })) => None,
+                found => found?,
+            },
+            None => self.found(&key, touched).await?,
+        };
         let mut does = Does::Nothing;
         if let Some(id) = id {
-            let is = match self.target {
-                Target::Own(_) => Is::Archived,
-                Target::Linked(_) => Is::Gone,
+            let is = match self.target.rows_of() {
+                None => Is::Archived,
+                Some(_) => Is::Gone,
             };
             match self.current(id, touched).await {
                 Ok(whole) => {
-                    self.touch(touched, id, whole, is);
+                    self.touch(touched, id, whole, is).await?;
                     does = Does::Delete;
                 }
                 Err(Halt::Failed(StepFailure::Archived { .. })) => {}
@@ -592,22 +678,21 @@ impl Finder<'_> {
         &mut self,
         touched: &mut Vec<Touched>,
     ) -> std::result::Result<Vec<Uuid>, Halt> {
-        let (Target::Linked(place), Some((parent, false))) = (&self.target, self.parent) else {
-            // A new one had none.
+        // A new one had none.
+        let Some((parent, false)) = self.parent else {
             return Ok(Vec::new());
         };
-        let mut missing = crm_linked::ids(&mut self.tx, place, parent).await?;
+        let mut missing = self.target.rows(&mut self.tx, parent).await?;
         missing.retain(|id| !touched.iter().any(|one| one.id == *id));
         for id in &missing {
-            self.touch(touched, *id, Map::new(), Is::Gone);
+            self.touch(touched, *id, Map::new(), Is::Gone).await?;
         }
         Ok(missing)
     }
 
     fn key(&self, values: &Map<String, Value>) -> std::result::Result<Key, Halt> {
         let of = |field: &String| {
-            let value = values.get(field).unwrap_or(&Value::Null);
-            let value = key_value(self.definition.as_ref(), field, value)?;
+            let value = self.key_value(field, values)?;
             let field = field.clone();
             match value {
                 Some(value) => Ok((field, value)),
@@ -615,6 +700,61 @@ impl Finder<'_> {
             }
         };
         self.step.key.iter().map(of).collect()
+    }
+
+    fn key_value(
+        &self,
+        field: &str,
+        values: &Map<String, Value>,
+    ) -> std::result::Result<Option<String>, Halt> {
+        if let Target::Base(base) = self.target
+            && base.is_own(field)
+        {
+            let kept = base.kept(values)?;
+            let value = kept.get(field).and_then(Value::as_str);
+            return Ok(value.map(str::to_owned));
+        }
+        let value = values.get(field).unwrap_or(&Value::Null);
+        key_value(self.definition.as_ref(), field, value)
+    }
+
+    /// The record that the duplicate rules say is the same one as these values, if there is
+    /// one: in the database, or as the steps before leave it. Never an archived one.
+    async fn same(
+        &mut self,
+        base: Base,
+        values: &Map<String, Value>,
+        touched: &[Touched],
+    ) -> std::result::Result<Option<Uuid>, Halt> {
+        let of_rules = same_as(&mut self.tx, base, self.definition.as_ref(), values).await?;
+        let others = touched.iter();
+        let others = others.filter(|one| one.table == base.table().target);
+        let others: Vec<_> = others.collect();
+        let (mut found, mut archived) = (BTreeSet::new(), BTreeSet::new());
+        for (same, records) in of_rules {
+            for (id, active) in records {
+                if !others.iter().any(|one| one.id == id) {
+                    match active {
+                        true => found.insert(id),
+                        false => archived.insert(id),
+                    };
+                }
+            }
+            for one in others.iter().filter(|one| one.same.contains(&same)) {
+                match one.is {
+                    Is::There if one.step == self.rank && self.step.action != Action::Delete => {
+                        return Err(StepFailure::KeyRepeated.into());
+                    }
+                    Is::There => found.insert(one.id),
+                    _ => archived.insert(one.id),
+                };
+            }
+        }
+        match (found.len(), found.pop_first(), archived.pop_first()) {
+            (0, _, Some(id)) => Err(base.archived(id).into()),
+            (0 | 1, found, _) => Ok(found),
+            _ => Err(StepFailure::Several.into()),
+        }
     }
 
     /// The record with this key, if there is one: in the database, or as the steps before
@@ -643,8 +783,7 @@ impl Finder<'_> {
         for one in others.into_iter().filter(|one| one.is != Is::Gone) {
             let mut fields = key.iter();
             let has = |(field, wanted): &(String, String)| {
-                let value = one.values.get(field).unwrap_or(&Value::Null);
-                let value = key_value(self.definition.as_ref(), field, value);
+                let value = self.key_value(field, &one.values);
                 value.is_ok_and(|value| value.as_ref() == Some(wanted))
             };
             if fields.all(has) {
@@ -670,10 +809,19 @@ impl Finder<'_> {
         if let Some(one) = touched.iter().find(|one| one.id == id) {
             return match (one.is, &self.target) {
                 (Is::Archived, Target::Own(own)) => Err(archived(own, id).into()),
+                (Is::Archived, Target::Base(base)) => Err(base.archived(id).into()),
                 _ => Ok(one.values.clone()),
             };
         }
         let definition = self.definition.as_ref();
+        if let Target::Base(base) = self.target {
+            let mut there = base.read(&mut self.tx, definition, &[id]).await?;
+            return match there.remove(&id) {
+                None => Err(Halt::Moved),
+                Some(state) if state.archived => Err(base.archived(id).into()),
+                Some(state) => Ok(state.values),
+            };
+        }
         let mut values = self
             .target
             .table()
@@ -688,6 +836,36 @@ impl Finder<'_> {
         }
         Ok(values)
     }
+}
+
+/// What each duplicate rule of an object of the program finds for these values, with whether
+/// each record is active. Only the rules whose fields are all filled in say something.
+async fn same_as(
+    tx: &mut TenantTx,
+    base: Base,
+    definition: Option<&Definition>,
+    values: &Map<String, Value>,
+) -> Result<Vec<(Same, Vec<(Uuid, bool)>)>> {
+    let rules = crm_schemas::duplicate_rules_of(tx, base.table().target).await?;
+    if rules.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut kept = base.kept(values)?;
+    if let Some(definition) = definition {
+        let mut own = values.clone();
+        // A wrong field is told when the record is written.
+        own.retain(|key, _| definition.active_fields().any(|field| field.key == *key));
+        for (key, value) in definition.validate_some(&own, &Map::new())? {
+            kept.insert(format!("{EXTENDED}.{key}"), value);
+        }
+    }
+    let mut all = Vec::new();
+    for rule in rules {
+        if let Some(found) = crm_schemas::same_as(tx, &rule, &kept).await? {
+            all.push(((rule.id, found.hash), found.records));
+        }
+    }
+    Ok(all)
 }
 
 fn archived(own: &'static Own, id: Uuid) -> StepFailure {
@@ -740,7 +918,9 @@ async fn write(
     planned: &[Planned],
 ) -> std::result::Result<(), Halted> {
     // Always in the same order: two of them never wait for each other.
-    let names: BTreeSet<&str> = planned.iter().map(|one| one.step.table.as_str()).collect();
+    let names = planned.iter().map(|one| one.step.table.as_str());
+    let names = names.map(|name| Base::of(name).map_or(name, |base| base.table().name));
+    let names: BTreeSet<&str> = names.collect();
     for name in names {
         take_turn(tx, name)
             .await
@@ -759,14 +939,16 @@ async fn write(
                 .map_err(whole)?;
         }
         let mut changed = false;
-        if let (Target::Linked(place), Some(parent), Some(missing)) =
-            (&target, one.parent, &one.missing)
-        {
-            let removed = remove_missing(tx, place, parent, &planned[..=rank], missing);
+        if let (Some(parent), Some(missing)) = (one.parent, &one.missing) {
+            let removed = remove_missing(tx, &target, parent, &planned[..=rank], missing);
             changed |= removed.await.map_err(|why| at(rank, None, why))?;
         }
         for (row, values) in one.rows.iter().enumerate() {
             let row = one.listed.then_some(row);
+            if let Some(base) = target.by_rules(&one.step) {
+                let same = check_same(tx, base, definition.as_ref(), values).await;
+                same.map_err(|why| at(rank, row, why))?;
+            }
             let written = write_row(tx, &target, definition.as_ref(), one.parent, values);
             changed |= written.await.map_err(|why| at(rank, row, why))?;
         }
@@ -787,14 +969,14 @@ async fn write(
 /// still the ones that were planned. Returns whether there was any.
 async fn remove_missing(
     tx: &mut TenantTx,
-    place: &Place,
+    target: &Target,
     parent: Uuid,
     planned: &[Planned],
     missing: &[Uuid],
 ) -> std::result::Result<bool, Halt> {
     let given = planned.iter().flat_map(|one| &one.rows);
     let given: BTreeSet<Uuid> = given.filter_map(|row| row.id).collect();
-    let mut now = crm_linked::ids(tx, place, parent).await?;
+    let mut now = target.rows(tx, parent).await?;
     now.retain(|id| !given.contains(id));
     if now != missing {
         return Err(Halt::Moved);
@@ -802,8 +984,35 @@ async fn remove_missing(
     if missing.is_empty() {
         return Ok(false);
     }
-    crm_linked::take_out(tx, place, parent, missing).await?;
+    match target {
+        Target::Linked(place) => crm_linked::take_out(tx, place, parent, missing).await?,
+        Target::Base(base) => {
+            for id in missing {
+                base.remove(tx, (parent, *id)).await?;
+            }
+        }
+        Target::Own(_) => {}
+    }
     Ok(true)
+}
+
+/// Whether the duplicate rules still find the record that was planned, and no other.
+async fn check_same(
+    tx: &mut TenantTx,
+    base: Base,
+    definition: Option<&Definition>,
+    row: &Row,
+) -> std::result::Result<(), Halt> {
+    let found = same_as(tx, base, definition, &row.values).await?;
+    let found = found.into_iter().flat_map(|(_, records)| records);
+    let found: BTreeSet<Uuid> = found
+        .filter_map(|(id, active)| active.then_some(id))
+        .collect();
+    let planned = row.id.filter(|_| row.does != Does::Add);
+    match found == BTreeSet::from_iter(planned) {
+        true => Ok(()),
+        false => Err(Halt::Moved),
+    }
 }
 
 /// Returns whether anything changed.
@@ -865,7 +1074,51 @@ async fn write_row(
                 Does::Nothing => Ok(false),
             }
         }
+        Target::Base(base) => {
+            write_base(tx, *base, (parent, id), row).await?;
+            // Nobody else tells it: each of its functions does.
+            Ok(true)
+        }
     }
+}
+
+/// The same for an account, a contact, or a row of one.
+async fn write_base(
+    tx: &mut TenantTx,
+    base: Base,
+    (parent, id): (Option<Uuid>, Uuid),
+    row: &Row,
+) -> std::result::Result<(), Halt> {
+    if base.parent().is_some() {
+        let parent = parent.ok_or(StepFailure::NoParent)?;
+        match row.does {
+            Does::Add => base.add(tx, (parent, id), &row.values).await?,
+            Does::Change => drop(base.change(tx, (parent, id), &row.values).await?),
+            Does::Delete => base.remove(tx, (parent, id)).await?,
+            Does::Nothing => return Ok(()),
+        }
+        let object = base.table().object;
+        crm_schemas::refuse_duplicates(tx, object, None, parent).await?;
+        return Ok(());
+    }
+    let is_archived = match row.does {
+        Does::Add => false,
+        _ => {
+            let there = base.read(tx, None, &[id]).await?;
+            there.get(&id).ok_or(Error::NotFound)?.archived
+        }
+    };
+    match row.does {
+        Does::Add => base.create(tx, id, &row.values, Vec::new()).await?,
+        Does::Change if is_archived => return Err(base.archived(id).into()),
+        Does::Change => base.update(tx, id, &row.values).await?,
+        // Someone restored it meanwhile.
+        Does::Nothing if !is_archived => return Err(Halt::Moved),
+        Does::Nothing => return Ok(()),
+        Does::Delete => return Ok(base.archive(tx, id).await?),
+    }
+    // Told better than what the database would say.
+    Ok(crm_schemas::refuse_duplicates(tx, base.table().name, None, id).await?)
 }
 
 /// Why a record worked out without a script was not written: see [`put`].
@@ -931,6 +1184,43 @@ pub async fn put(
     write_row(tx, &Target::Own(own), None, None, &row).await?;
     // Told better than what the database would say.
     crm_schemas::refuse_duplicates(tx, own.table.name, None, id).await?;
+    check_now(tx).await.map_err(Halt::from)?;
+    Ok(id)
+}
+
+/// The same for an account or a contact, with the rows that go with it: those of `along` that
+/// have an id are changed, and the others added. A new one is made with them all, so that the
+/// rules of the tenant see it whole.
+pub async fn put_base(
+    tx: &mut TenantTx,
+    base: Base,
+    id: Option<Uuid>,
+    values: &Map<String, Value>,
+    along: Vec<Along>,
+) -> std::result::Result<Uuid, Unwritten> {
+    let id = match id {
+        None => {
+            let id = Uuid::now_v7();
+            base.create(tx, id, values, along).await?;
+            id
+        }
+        Some(id) => {
+            let there = base.read(tx, None, &[id]).await?;
+            match there.get(&id) {
+                None => return Err(Unwritten::Moved),
+                Some(state) if state.archived => {
+                    return Err(Unwritten::Failed(base.archived(id)));
+                }
+                Some(_) => {}
+            }
+            base.update(tx, id, values).await?;
+            for one in along {
+                one.write(tx, id).await?;
+            }
+            id
+        }
+    };
+    crm_schemas::refuse_duplicates(tx, base.table().name, None, id).await?;
     check_now(tx).await.map_err(Halt::from)?;
     Ok(id)
 }
@@ -1028,6 +1318,7 @@ mod tests {
             id: id(1),
             step: 1,
             values: Map::new(),
+            same: Vec::new(),
             is: Is::Archived,
         };
         let lost = parent_of(&with, "m_sales.order", &[touched]);

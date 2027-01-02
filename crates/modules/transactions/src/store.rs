@@ -2,9 +2,10 @@ use std::collections::BTreeSet;
 
 use crm_kernel::culture::Labels;
 use crm_kernel::events::Expected;
+use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Error, Reason as Common, Result, SettingsState, TenantTx, Whole, events};
-use crm_schemas::{Definition, Table, TableIn};
+use crm_schemas::{BASE, Definition, Table, TableIn};
 use crm_webhooks::{METHOD, Methods, SERVICE, version_within};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -13,6 +14,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::base::Base;
 use crate::model::{Action, MAX_STEPS, Missing, Step, object_of};
 use crate::objects::{TRANSACTION_CREATED, TRANSACTION_DELETED, TRANSACTION_UPDATED};
 use crate::{Reason, TRANSACTION, TRANSACTIONS};
@@ -408,8 +410,8 @@ struct Writable {
     object: Option<(String, Labels)>,
 }
 
-/// Those of a module of the tenant. Never one of the program: accounts and contacts have
-/// rules of their own.
+/// Those of a module of the tenant and, if it needs them, those of the program that have
+/// people and companies.
 async fn writable(
     tx: &mut TenantTx,
     tables: &'static [Table],
@@ -441,7 +443,20 @@ async fn writable(
         table,
         object: None,
     });
-    Ok(own.chain(linked).collect())
+    let needs = crm_schemas::needs_of(tx, module).await?;
+    let base = Base::ALL.into_iter().filter(|_| needs_base(&needs));
+    let base = base.map(|one| Writable {
+        table: one.table(),
+        object: one.parent().map(|parent| {
+            let object = parent.table();
+            (object.target.to_owned(), object.one.into())
+        }),
+    });
+    Ok(own.chain(linked).chain(base).collect())
+}
+
+fn needs_base(needs: &[String]) -> bool {
+    needs.iter().any(|needed| needed == BASE)
 }
 
 /// The steps as they are saved: each one can be done. Their scripts are checked before.
@@ -467,7 +482,14 @@ pub async fn checked(
         let at = |what: &str| format!("steps[{rank}].{what}");
         let mut found = writable.iter();
         let Some(found) = found.find(|one| one.table.target == step.table) else {
-            return Err(Error::invalid(Reason::TransactionTable).on(at("table")));
+            let refused = match Base::of(&step.table) {
+                Some(_) => {
+                    let module = BASE.to_owned();
+                    Error::invalid(crm_schemas::Reason::ObjectOutOfReach { module })
+                }
+                None => Error::invalid(Reason::TransactionTable),
+            };
+            return Err(refused.on(at("table")));
         };
         match &found.object {
             // A record that was just archived gets no row.
@@ -498,17 +520,30 @@ async fn check_key(tx: &mut TenantTx, table: &'static Table, step: &mut Step) ->
         step.key.clear();
         return Ok(());
     }
+    let base = Base::of(table.target);
     if step.key.is_empty() {
-        return Err(Error::invalid(Common::Required));
+        // The duplicate rules of an account or of a contact find it, if there are any.
+        let rules = match base.filter(|base| base.parent().is_none()) {
+            Some(_) => crm_schemas::duplicate_rules_of(tx, table.target).await?,
+            None => Vec::new(),
+        };
+        return match rules.is_empty() {
+            true => Err(Error::invalid(Common::Required)),
+            false => Ok(()),
+        };
     }
     let definition = table.definition(tx).await?;
     let mut known = BTreeSet::new();
     step.key.retain(|key| known.insert(key.clone()));
     let is_known = |key: &String| {
-        let own = key == NAME && table.owner.is_none();
+        let own = match base {
+            Some(base) => base.is_key(key),
+            None => key == NAME && table.owner.is_none(),
+        };
         let fields = definition.iter().flat_map(Definition::active_fields);
         let mut fields = fields.filter(|field| Definition::is_key(field));
-        own || fields.any(|field| field.key == *key)
+        // There is one link with each account: nothing else tells it.
+        own || base != Some(Base::Link) && fields.any(|field| field.key == *key)
     };
     match step.key.iter().all(is_known) {
         true => Ok(()),
@@ -542,16 +577,21 @@ pub async fn usages(tx: &mut TenantTx, found: Vec<Transaction>) -> Result<Vec<Us
     Ok(found.into_iter().map(usage).collect())
 }
 
-/// Those that are for a service or one of its methods, or that write in a field.
+/// Those that are for a service or one of its methods, that write in a field, or that have a
+/// module need the accounts and the contacts.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     let Setting { kind, within, key } = *setting;
-    if !matches!(kind, SERVICE | METHOD | PROPERTY) {
+    if !matches!(kind, SERVICE | METHOD | PROPERTY | MODULE) {
         return Ok(Vec::new());
     }
     let relies = |one: &Transaction| match kind {
         SERVICE => one.service_id.to_string() == key,
         METHOD => {
             version_within(one.service_id, &one.contract_version) == within && one.method == key
+        }
+        MODULE => {
+            let mut steps = one.steps.iter();
+            one.module == within && key == BASE && steps.any(|step| Base::of(&step.table).is_some())
         }
         _ => {
             let mut steps = one.steps.iter().filter(|step| step.table == within);
@@ -608,8 +648,14 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
         if !of_version.any(|service| service.exposed.contains(&one.method)) {
             return Err(Error::conflict(Reason::TransactionMethod));
         }
-        let mut steps = one.steps.iter();
-        if !steps.all(|step| is_there(&one.module, &step.table)) {
+        let has_base = needs
+            .get(&one.module)
+            .is_some_and(|needs| needs_base(needs));
+        let is_there = |step: &Step| match Base::of(&step.table) {
+            Some(_) => has_base,
+            None => is_there(&one.module, &step.table),
+        };
+        if !one.steps.iter().all(is_there) {
             return Err(Error::conflict(Reason::TransactionTable));
         }
     }

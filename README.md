@@ -815,13 +815,20 @@ Le bouton « Exporter », à droite du titre d'une liste ou d'un widget « Liste
 
 ### Importer un fichier Excel ou CSV
 
-`crates/modules/imports`. Un **import** dit une fois où va chaque colonne, puis se relance avec chaque nouveau fichier. Il remplit les objets créés dans « Modules », pas encore les comptes et les contacts.
+`crates/modules/imports`. Un **import** dit une fois où va chaque colonne, puis se relance avec chaque nouveau fichier. Il remplit les comptes, les contacts et les objets créés dans « Modules ».
 
 - **Un droit à part**, « Importer un fichier Excel ou CSV » (`imports.run`), seul aux administrateurs au départ. Il n'ajoute rien aux autres : sans le droit de modifier l'objet, la personne ne voit pas ses imports. Un profil d'accès peut le donner à une connexion API.
 - **Ni réglage, ni version, ni copie** : un import se règle directement en production, et chaque environnement a les siens.
 - **Pas un second moteur** : une ligne est écrite par `crm_transactions::put`, comme un message reçu. Normes, listes, liens, évènements et historique sont donc ceux des écrans. Une transaction de base par ligne : elle entre en entier, ou pas du tout.
 - **Un champ qui désigne des personnes** (`plan.rs`) se remplit par l'adresse e-mail d'un membre actif, ou par le nom d'une équipe. L'équipe du champ (`among_team`) est respectée, et une personne déjà sur la fiche y reste. Introuvable : la ligne est refusée (`unknown_member`, `unknown_team`, `not_in_team`). Un tel champ à plusieurs réponses n'est pas proposé, comme tout champ à plusieurs valeurs.
 - **Les doublons** sont ceux des règles de l'objet. L'import choisit seulement entre mettre à jour la fiche trouvée et ne pas y toucher.
+- **Un compte ou un contact vient avec ce qu'il contient** (`slots.rs`, `beside.rs`) : une même ligne remplit l'adresse d'un compte, ou les e-mails, les téléphones et le compte d'un contact, avec sa fonction. Tout passe par les fonctions des écrans (`crm_transactions::Base`).
+  - L'adresse : celle du même type est mise à jour. S'il y en a plusieurs, la première ligne de l'adresse les départage, sinon la ligne est refusée. Une adresse d'un autre type s'ajoute. Elle est entière ou absente, et prend le pays du compte si rien n'en donne un. La première d'un compte est la principale.
+  - Un e-mail ou un téléphone s'ajoute, et les anciens restent. Le même, quel que soit son type, n'est pas ajouté deux fois. Une colonne par type.
+  - Le compte d'un contact est retrouvé, jamais créé : aucun ou plusieurs, et la ligne est refusée.
+  - `rows.parts` garde ce que la ligne a ajouté ou changé : annuler retire l'un et remet l'autre, et rien de plus.
+- **Ce que le fichier ne dit pas** (`settings.fixed`) : le responsable, une valeur de liste ou un pays, choisis une fois pour toutes les fiches créées. Une colonne l'emporte, et une fiche qui existe déjà garde ses valeurs. Sans colonne ni choix, une fiche créée n'a pas de responsable. Ces valeurs comptent pour les règles de doublons : deux imports peuvent ainsi remplir des clients et des fournisseurs qui ont le même SIREN.
+- **Une personne anonymisée n'est jamais reconnue** : le CRM n'a rien gardé d'elle. L'écran le rappelle avant d'importer des contacts. L'anonymiser efface aussi ce que les imports gardaient d'elle.
 - **Le fichier** (`file.rs`) est lu hors de toute transaction : 50 Mio, 100 000 lignes, et une taille décompressée bornée. Une formule n'est jamais calculée, sa dernière valeur est lue.
 - **Le travail** (`work.rs`) se fait par petites parts, dans une file à lui (`Module::go_on`) : ni les autres entreprises ni les messages reçus ne l'attendent. Chaque ligne faite est marquée dans sa propre transaction : après un arrêt, il reprend sans rien doubler.
 - **Annuler** (`Module::bringing`, l'origine écrite sur chaque évènement) archive ce que le dernier passage a créé et remet les anciennes valeurs, sauf si quelqu'un a modifié la fiche depuis.
@@ -1301,7 +1308,7 @@ Un message qui contient des données personnelles n'est pas gardé pour toujours
 
 ### Transactions
 
-Une transaction range les messages d'une méthode dans les tables d'un module. Elle se règle dans « Modules », sous « Quand un évènement arrive ». C'est une suite d'étapes : chacune écrit dans un objet du module, ou dans une table liée à l'un d'eux, ce que rend son script JSLT.
+Une transaction range les messages d'une méthode dans les tables d'un module. Elle se règle dans « Modules », sous « Quand un évènement arrive ». C'est une suite d'étapes : chacune écrit dans un objet du module, ou dans une table liée à l'un d'eux, ce que rend son script JSLT. Elle peut aussi écrire dans les comptes et les contacts.
 
 | Appel | Effet |
 |---|---|
@@ -1326,7 +1333,8 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Comme à l'écran** : mêmes normes, mêmes listes, mêmes évènements, même historique. L'auteur est l'expéditeur du service (`sender:<expéditeur>`), et chaque évènement a le message pour cause.
 - **Rien n'est supprimé en silence** : une table, un champ, un service ou une méthode qu'une transaction utilise reste tant qu'elle s'en sert (`Module::uses`, `webhook_method_used`). Les champs cités par un script comptent aussi.
 - **Une transaction copiée pour une nouvelle version** est relue sans être exécutée (`review.rs`, `crm_scripts::Places`). Elle est « à revoir » si son script lit un champ retiré, tant qu'il le lit, ou un champ dont le type a changé. Elle est « à vérifier » si le CRM ne peut pas savoir ce qu'il lit. Une méthode identique donne une transaction prête. Un lot ne se termine pas tant qu'il en reste une « à revoir » (`transactions_to_review`, par `Module::check_closing`).
-- **20 étapes au plus**, et 1 000 fiches par étape. Les comptes et les contacts ne sont pas proposés, et le serveur les refuse.
+- **Les comptes et les contacts** (`base.rs`) sont proposés si le module dit qu'il en a besoin (`needs` : `base`), avec leurs adresses, e-mails, téléphones et liens, chacun dans une étape. Ils passent par les mêmes fonctions que les écrans. Sans clé, les règles de doublons de l'objet retrouvent la fiche : il en faut au moins une. Une règle sur un e-mail ne sert pas ici, parce que l'étape du contact passe avant celle de ses e-mails.
+- **20 étapes au plus**, et 1 000 fiches par étape.
 
 **Faire un message** (`processing.rs` dans le noyau, `playing.rs` dans le module)
 

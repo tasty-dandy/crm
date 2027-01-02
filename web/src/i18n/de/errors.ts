@@ -493,6 +493,7 @@ export const reasons: ReasonTexts = {
   required_without_column: ({ fields }) => `Keine Spalte füllt diese Pflichtfelder: ${quotedAll(fields)}.`,
   field_twice: ({ name }) => `Eine andere Spalte geht bereits in „${named(name)}“.`,
   column_twice: ({ name }) => `Die Spalte „${name}“ ist zweimal vorhanden.`,
+  fixed_gone: ({ name }) => `Den für „${named(name)}“ gewählten Wert gibt es nicht mehr: Wählen Sie einen anderen.`,
   no_column_used: "Geben Sie für mindestens eine Spalte an, wohin sie gehört.",
   nothing_to_fill: "Es gibt kein Objekt, das Sie füllen können. Ein Import füllt die unter „Module“ erstellten Objekte.",
   found_by_nothing: "Geben Sie an, über welches Feld der Datensatz gefunden wird.",

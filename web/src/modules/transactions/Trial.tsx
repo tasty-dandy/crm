@@ -5,15 +5,22 @@ import type { TransactionStep } from "../../api/types/TransactionStep.ts";
 import type { TransactionTrial } from "../../api/types/TransactionTrial.ts";
 import type { TransactionTrialEffect } from "../../api/types/TransactionTrialEffect.ts";
 import { IncomingProblem, IncomingWarnings } from "../../core/IncomingProblem.tsx";
+import { useCountryName } from "../../core/countries.ts";
 import { useMembers } from "../../core/queries.ts";
 import { t } from "../../i18n/index.ts";
 import { messageOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
 import { Code } from "../../ui/code/index.tsx";
 import { Button, ErrorNote } from "../../ui/controls.tsx";
+import { ownWords } from "../accounts/changes.ts";
+import { useIndustryNames } from "../accounts/industries.ts";
+import { type AccountField, ADDRESS_TYPES, ADDRESSES } from "../accounts/kind.ts";
+import { EMAILS, PHONES } from "../contacts/channels.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
+import { useTypeNames } from "../schemas/typeLists.ts";
+import { nameText } from "../schemas/values.ts";
 import type { Target } from "./steps.ts";
-import { triedRow } from "./trial.ts";
+import { triedRow, type WordOf } from "./trial.ts";
 
 const LOOKS: Record<TransactionTrialEffect, string> = {
   added: "customer",
@@ -111,6 +118,7 @@ function Result({
   const isWarned = warnings.told.length > 0;
   const members = useMembers().data;
   const member = (id: string) => members?.find((one) => one.id === id)?.name ?? t.links.hidden;
+  const wordOf = useWords(member, schemas);
   const nameOf = (table: string) => {
     const found = targets.find((one) => one.table === table);
     return found ? named(found.labels) : table;
@@ -154,7 +162,7 @@ function Result({
               </thead>
               <tbody>
                 {rows.map((row, index) => {
-                  const { title, values } = triedRow(row, steps, schemas, member);
+                  const { title, values } = triedRow(row, steps, schemas, wordOf);
                   return (
                     <tr key={index}>
                       <td data-label={t.transactions.table}>{nameOf(row.table)}</td>
@@ -187,4 +195,25 @@ function Result({
       )}
     </>
   );
+}
+
+/** The names of the values that the accounts and the contacts have by themselves. */
+function useWords(member: (id: string) => string, schemas: ExtendedSchema[]): WordOf {
+  const country = useCountryName();
+  const industry = useIndustryNames().full;
+  const types: Record<string, (key: string) => string> = {
+    [ADDRESSES]: useTypeNames(ADDRESS_TYPES),
+    [EMAILS.table]: useTypeNames(EMAILS.types),
+    [PHONES.table]: useTypeNames(PHONES.types),
+  };
+  const own = ownWords({ member, industry, country });
+  const names = schemas.find((schema) => schema.names)?.names;
+  return (table, field, value) => {
+    if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
+    if (field === "kind") return types[table]?.(String(value));
+    if (field === "account_id" || field === "parent_id") {
+      return nameText(names?.get("accounts", String(value)));
+    }
+    return own(field as AccountField, value);
+  };
 }

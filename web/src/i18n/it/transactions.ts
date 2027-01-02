@@ -32,6 +32,8 @@ const transactions: Texts["transactions"] = {
   onlyKey: "Contano solo i campi della chiave.",
   key: "Chiave",
   keyHelp: "Ciò che distingue una scheda dalle altre.",
+  keyRules: "Senza chiave, le regole dei doppioni dell'oggetto trovano la scheda, come sullo schermo.",
+  byRules: "Regole dei doppioni",
   addKey: "Aggiungere un campo alla chiave",
   chooseKey: "Scelga un campo",
   keyInside: (rank) => `Cercata tra le righe della scheda della fase ${number(rank)}.`,

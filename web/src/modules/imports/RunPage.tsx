@@ -243,6 +243,7 @@ function Actions({ run }: { run: ImportRunPage }) {
         <p className="banner warm">{texts.preview.changedCount(run.changed_since)}</p>
       )}
       {why && <p className="muted">{why}</p>}
+      {run.trial && run.people && <p className="banner info">{texts.anonymised}</p>}
       <div className="row end">
         {run.trial && <BackToSettings run={run} />}
         {again && (isOld || run.changed_since > 0 || run.stopped) && (

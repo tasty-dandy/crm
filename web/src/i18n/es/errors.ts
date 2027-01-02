@@ -490,6 +490,7 @@ export const reasons: ReasonTexts = {
   required_without_column: ({ fields }) => `Ninguna columna rellena lo que es obligatorio: ${quotedAll(fields)}.`,
   field_twice: ({ name }) => `Otra columna ya va en «${named(name)}».`,
   column_twice: ({ name }) => `La columna «${name}» aparece dos veces.`,
+  fixed_gone: ({ name }) => `El valor elegido para «${named(name)}» ya no existe: elija otro.`,
   no_column_used: "Indique al menos adónde va una columna.",
   nothing_to_fill: "No hay ningún objeto que pueda rellenar. Una importación rellena los objetos creados en «Módulos».",
   found_by_nothing: "Indique por qué campo se encuentra la ficha.",

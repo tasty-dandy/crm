@@ -7,7 +7,7 @@ import { columnName, named } from "../../i18n/names.ts";
 import { arrow, same } from "../records/changes.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeFields, valueText } from "../schemas/values.ts";
-import { IN_CHARGE, NAME } from "./steps.ts";
+import { IN_CHARGE, NAME, writable } from "./steps.ts";
 
 export interface TriedRow {
   /** What tells it from the others. `null` when nothing does, or when it is not for who tries. */
@@ -22,17 +22,26 @@ interface Shown {
   text: (value: JsonValue) => string;
 }
 
-/** `member`: the name of someone. */
+/** What the values of the program are called, by table and field. Nothing: as they are. */
+export type WordOf = (table: string, field: string, value: JsonValue) => string | undefined;
+
+/** What names a record of these tables. */
+const TITLES = [NAME, "first_name", "last_name"];
+
+
 export function triedRow(
   row: TransactionTrialRow,
   steps: TransactionStep[],
   schemas: ExtendedSchema[],
-  member: (id: string) => string,
+  wordOf: WordOf,
 ): TriedRow {
   const schema = schemas.find((one) => one.target === row.table && one.archived_at === null);
   const fields: Shown[] = [
-    { key: NAME, label: t.common.name, text: String },
-    { key: IN_CHARGE, label: columnName("accounts", IN_CHARGE) ?? IN_CHARGE, text: (id) => member(String(id)) },
+    ...(writable(row.table)?.fields ?? [NAME, IN_CHARGE]).map((key) => ({
+      key,
+      label: columnName(writable(row.table) ? row.table : "accounts", key) ?? key,
+      text: (value: JsonValue) => wordOf(row.table, key, value) ?? String(value),
+    })),
     ...activeFields(schema).map((field) => ({
       key: field.key,
       label: named(field.labels),
@@ -48,10 +57,10 @@ export function triedRow(
   // Its name, its key, or the first thing that it says.
   const keys = steps[row.step - 1]?.key ?? [];
   const held = (field: Shown) => textOf(now, field) !== null;
-  const itsName = fields.filter(({ key }) => key === NAME).filter(held);
+  const itsName = fields.filter(({ key }) => TITLES.includes(key)).filter(held);
   const byKey = fields.filter(({ key }) => keys.includes(key)).filter(held);
   const titles = [itsName, byKey, fields.filter(held).slice(0, 1)].find(({ length }) => length > 0) ?? [];
-  const title = titles.map((field) => textOf(now, field)).join(" · ") || null;
+  const title = titles.map((field) => textOf(now, field)).join(titles === itsName ? " " : " · ") || null;
   if (effect === "changed" && before) {
     const changed = fields.filter(({ key }) => !same(before[key] ?? null, after?.[key] ?? null));
     const values = changed.map((field) => {

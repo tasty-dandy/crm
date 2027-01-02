@@ -78,8 +78,8 @@ async fn each_record_is_seen_as_it_will_be(pool: PgPool) {
     // What the file does not say is there too, as the record would start.
     assert_eq!(of(&new, "extended.color")["column"], Value::Null);
     assert_eq!(of(&new, "extended.price")["column"], "Prix HT");
-    let owner = of(&new, "assigned_user_id");
-    assert!(owner["after"]["name"].is_string(), "{owner}");
+    // Nobody is in charge: neither the file nor the import says who is.
+    assert_eq!(of(&new, "assigned_user_id")["after"], Value::Null);
 
     let chair = opened(claire, &run, 2).await;
     assert_eq!(
