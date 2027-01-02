@@ -77,6 +77,38 @@ export default {
       ? `Questa connessione legge i contatti per dei report: ${names}. Chieda che i dati vi siano aggiornati.`
       : `Queste connessioni leggono i contatti per dei report: ${names}. Chieda che i dati vi siano aggiornati.`,
 
+  /** The same data, sent each night. */
+  snowflake: {
+    title: "Invio a Snowflake",
+    intro: "Ogni notte il CRM può inviare questi stessi dati all'account Snowflake della sua azienda. Ogni invio sostituisce il precedente.",
+    seenByAll: "Vengono inviate tutte le schede, senza tenere conto dei diritti di ciascuno. Poi è Snowflake a decidere chi le legge e a fatturare il calcolo.",
+    account: "Account Snowflake",
+    accountHelp: "Per esempio «miaorg-mioaccount», o l'indirizzo del suo account.",
+    hour: "Ogni notte alle",
+    hourHelp: (timezone: string) => `Ora di ${timezone}.`,
+    names: "Nomi usati in Snowflake",
+    username: "Utente",
+    role: "Ruolo",
+    warehouse: "Warehouse",
+    database: "Database",
+    schema: "Schema",
+    toDo: "Resta da aprire l'accesso in Snowflake",
+    toDoHelp: "Un amministratore di Snowflake esegue questo script una sola volta, poi lei prova la connessione. Prima non viene inviato nulla.",
+    script: "Script da eseguire in Snowflake",
+    scriptHelp: (role: string) =>
+      `Il CRM prova la sua identità con una chiave: non c'è password. Dia il ruolo ${role}_READER a chi deve leggere i dati. L'ultima riga vale per tutto l'account: evita che i dati inviati si leggano nella cronologia delle query.`,
+    ready: "L'invio è attivo.",
+    waiting: (hour: string) => `Il primo invio partirà alle ${hour}.`,
+    sent: (moment: string, tables: number, rows: number) =>
+      `Ultimo invio: ${moment}, ${plural(tables, "tabella", "tabelle")}, ${plural(rows, "riga", "righe")}.`,
+    sending: "Invio in corso…",
+    failed: (moment: string) => `L'invio del ${moment} non è riuscito.`,
+    retry: "I dati dell'ultimo invio riuscito restano al loro posto. Il CRM riprova ogni ora.",
+    tried: "La connessione funziona.",
+    stopping: "Interrompere l'invio a Snowflake?",
+    stoppingHelp: "Il CRM dimentica la sua chiave e non invia più nulla. Le tabelle già in Snowflake vi restano: le elimini lì se necessario.",
+  },
+
   /** What an administrator prepares: some records of an object, and some columns. */
   prepared: {
     views: "Viste preparate",

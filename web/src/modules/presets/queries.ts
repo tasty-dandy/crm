@@ -84,7 +84,11 @@ export function usePresetChange<Input, Output>(
 ) {
   const { tenant } = useTenant();
   const queryClient = useQueryClient();
-  const refresh = () => queryClient.invalidateQueries({ queryKey: [tenant.id, "presets"] });
+  // An import shows the preset that completes its records.
+  const refresh = () =>
+    Promise.all(
+      ["presets", "imports"].map((key) => queryClient.invalidateQueries({ queryKey: [tenant.id, key] })),
+    );
   return useAction({
     mutationFn: change,
     onSuccess: () => {

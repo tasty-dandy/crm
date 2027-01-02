@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crm_kernel::culture::Labels;
+use crm_kernel::uses::Usage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::types::Json;
@@ -35,6 +36,37 @@ pub enum Fill {
         #[serde(default)]
         otherwise: Composed,
     },
+    /// With someone of a team.
+    Team(Sharing),
+}
+
+/// How someone is chosen in a team.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "TeamSharing")]
+pub struct Sharing {
+    /// Id of the team.
+    pub team: Uuid,
+    pub way: Way,
+    /// Key of the guard that a record meets to count. Without it, they all do.
+    #[serde(default)]
+    pub guard: Option<String>,
+    /// Whoever has as many records that count is given no other one.
+    #[serde(default)]
+    pub most: Option<u32>,
+    /// Who it is when nobody is free. Without anyone, the field has nobody.
+    #[serde(default)]
+    pub otherwise: Option<Uuid>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "SharingWay")]
+pub enum Way {
+    /// Whoever received one the longest ago.
+    Turn,
+    /// Whoever has the fewest records that count.
+    Least,
 }
 
 /// A text with holes: what is typed, and the informations that take their place in it. A
@@ -128,6 +160,9 @@ pub struct PresetDetail {
     pub preset: Preset,
     /// The profiles that have it.
     pub profiles: Vec<PresetProfile>,
+    /// The imports that complete their records with it, among those that the person may know
+    /// of. They wait for another choice once it is deleted.
+    pub used_by: Vec<Usage>,
 }
 
 #[derive(Debug, Serialize, TS)]

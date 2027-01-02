@@ -2,6 +2,7 @@ import type { Labels } from "../../api/types/Labels.ts";
 import type { Change } from "../../api/types/Change.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
+import type { TeamChoice } from "../../api/types/TeamChoice.ts";
 import type { WorkflowCall } from "../../api/types/WorkflowCall.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import type { WorkflowPassage } from "../../api/types/WorkflowPassage.ts";
@@ -393,7 +394,7 @@ export function describeCommon<Key extends string>(
         }),
       };
     case "workflow_instance.advanced": {
-      const line = passageLine(event);
+      const line = passageLine(event, words.member);
       // The button asked for them: this is a single thing for whoever pressed it.
       if (line) return { ...line, details: [...changeTexts(kind, event, words), ...line.details] };
       return { icon: "pen", color: "purple", verb: t.records.otherChange, details: [] };
@@ -405,7 +406,7 @@ export function describeCommon<Key extends string>(
         return { icon: "bolt", color: "orange", verb, details: [] };
       }
       return (
-        passageLine(event) ?? {
+        passageLine(event, words.member) ?? {
           icon: "pen",
           color: "purple",
           verb: t.records.otherChange,
@@ -432,6 +433,24 @@ export const filledTexts = (made: WorkflowRecord[]) =>
       ? [t.workflows.told.filled(capital(named(labels)), enumeration(filled.map(named)))]
       : [],
   );
+
+/** Who received it among those of a team, and why, or why nobody did. */
+export const chosenTexts = (chosen: TeamChoice[], member: (id: string) => string = () => "…") =>
+  chosen.map(({ field, team, way, person, by_default, count, guard, passed_over: passed }) => {
+    const { told, gone } = t.workflows.team;
+    const [what, where] = [named(field), team ?? gone];
+    if (!person) {
+      const why = passed
+        ? (["away", "full", "barred"] as const).flatMap((one) => (passed[one] ? [told.passed[one](passed[one])] : []))
+        : [];
+      return told.nobody(what, where, why.join(", "));
+    }
+    const name = member(person);
+    if (by_default) return told.byDefault(what, name, where);
+    return way === "turn"
+      ? told.turn(what, name, where)
+      : told.least(what, name, where, count ?? 0, guard ? named(guard) : null);
+  });
 
 /** What a workflow could not do for a record. */
 function failureLine(event: Event): Line | null {
@@ -535,7 +554,7 @@ function refusalLine(event: Event): Line | null {
 }
 
 /** Where a record goes in a workflow, and why. */
-function passageLine(event: Event): Line | null {
+function passageLine(event: Event, member?: (id: string) => string): Line | null {
   if (event.kind === "workflow_failure.created") return failureLine(event);
   if (event.kind.startsWith("automation_run.")) return runLine(event);
   if (event.kind.startsWith("workflow_refusal.")) return refusalLine(event);
@@ -571,7 +590,8 @@ function passageLine(event: Event): Line | null {
   const dropped = passage.dropped ? [told.dropped(passage.dropped)] : [];
   const kept = (passage.kept ?? []).map((field) => told.kept(named(field)));
   const filled = filledTexts(passage.made ?? []);
-  const reasons = [why, ...guard, ...from, ...sent, ...filled, ...kept, ...dropped];
+  const chosen = chosenTexts(passage.chosen ?? [], member);
+  const reasons = [why, ...guard, ...from, ...sent, ...filled, ...chosen, ...kept, ...dropped];
   const isAdded = event.kind === "workflow_instance.record_added";
   const look: Pick<Line, "icon" | "color" | "records"> = {
     icon: "tree",
@@ -598,6 +618,7 @@ function passageLine(event: Event): Line | null {
         told.unmet(unmetText(by.unmet)),
         ...sent,
         ...filled,
+        ...chosen,
         ...dropped,
       ];
       return { ...look, color: "orange", verb: told.forced(workflow, before, to), details };

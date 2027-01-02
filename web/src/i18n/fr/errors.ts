@@ -157,6 +157,7 @@ export const reasons: ReasonTexts = {
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "fiche va s'ouvrir" : "fiches vont s'ouvrir"} aux personnes désignées : confirmez-le.`,
   unknown_member: "Cette personne n'est pas membre de l'entreprise.",
+  absence_over: "Ce jour est déjà passé.",
   owner_out_of_sight:
     "Vous ne verriez plus cette fiche. Choisissez-vous, ou quelqu'un dont vous voyez les fiches.",
   unknown_permission: ({ name }) => `Le droit « ${name} » n'existe pas.`,
@@ -178,6 +179,14 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Une autre vue s'appelle déjà « ${name} ».`,
   view_guard_about_me:
     "Ce guard contient « est moi » : ce qui sort changerait selon le propriétaire de la clé. Choisissez-en un autre.",
+  snowflake_account_format: "Indiquez le nom du compte, par exemple « monorg-moncompte », ou son adresse en snowflakecomputing.com.",
+  snowflake_name_format: "Utilisez des lettres sans accent, des chiffres et « _ », en commençant par une lettre.",
+  snowflake_not_linked: "Aucun compte Snowflake n'est relié.",
+  snowflake_not_tried: "Testez d'abord la connexion.",
+  snowflake_silent: "Snowflake ne répond pas. Vérifiez le nom du compte.",
+  snowflake_closed: ({ message }) => "Snowflake refuse l'accès au CRM. Vérifiez que le script a été exécuté." + (message && ` (${message})`),
+  snowflake_refuses: ({ code, message }) => `Snowflake a refusé la demande : ${message} (${code})`,
+  snowflake_unread: "Le CRM n'a pas réussi à préparer les données.",
   view_guard_missing: ({ name }) => `La vue « ${named(name)} » utilise un guard qui n'est pas là.`,
   invalid_agent_request: "Cette demande n'est pas valable. Rien n'a été autorisé. Recommencez depuis l'application.",
   key_in_address: "Une clé ne s'écrit jamais dans une adresse : envoyez-la dans l'en-tête Authorization. Coupez celle-ci, et créez-en une autre.",
@@ -522,6 +531,9 @@ export const reasons: ReasonTexts = {
   field_twice: ({ name }) => `Une autre colonne va déjà dans « ${named(name)} ».`,
   column_twice: ({ name }) => `La colonne « ${name} » est là deux fois.`,
   fixed_gone: ({ name }) => `La valeur choisie pour « ${named(name)} » n'existe plus : choisissez-en une autre.`,
+  preset_gone: "Le preset de cet import a été supprimé : choisissez-en un autre, ou « Aucun preset ».",
+  preset_not_offered: "Votre profil ne propose pas ce preset : choisissez-en un autre, ou « Aucun preset ».",
+  preset_value_gone: ({ preset, name }) => `Le preset « ${named(preset)} » donne à « ${named(name)} » une valeur qui n'existe plus : corrigez le preset, choisissez-en un autre, ou « Aucun preset ».`,
   no_column_used: "Dites au moins où va une colonne.",
   nothing_to_fill: "Il n'y a aucun objet que vous pouvez remplir. Un import remplit les objets créés dans « Modules ».",
   found_by_nothing: "Dites par quel champ retrouver la fiche.",
@@ -814,6 +826,7 @@ export const reasons: ReasonTexts = {
   no_fixed_record: "Un réglage ne désigne jamais une fiche ni une personne précise. Choisissez d'où elle vient.",
   nobody_there:
     "Ce champ reçoit la personne qui fait le passage. Personne ne l'a fait, et ce champ est obligatoire.",
+  nobody_free: "Personne n'est libre dans l'équipe, et ce champ est obligatoire.",
   too_many_days: ({ max }) => `Au plus ${number(max)} jours.`,
   action_failed: (details) =>
     actionFailed(details, {

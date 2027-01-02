@@ -56,5 +56,19 @@ const members: Texts["members"] = {
   sentHelp: "The CRM sends them the invitation link, valid for 7 days.",
   send: "Send the invitation",
   emailLanguage: "Language of the email",
+
+  /** Until when someone receives no new record. */
+  absence: {
+    myProfile: "My profile",
+    title: "New records",
+    day: "Until",
+    mine: "My records stay mine. I receive no new one up to and including this day.",
+    theirs: "Their records stay theirs. They are given no new one up to and including this day.",
+    receives: "Receives new records",
+    receivers: "Who receives new records",
+    managers: "Whoever manages the members can change it for someone else. Each person can also change it in “My profile”.",
+    until: (day) => `Away until ${day}`,
+    named: (name, absence) => `${name} (${absence.toLowerCase()})`,
+  },
 };
 export default members;

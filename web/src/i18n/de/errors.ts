@@ -155,6 +155,7 @@ export const reasons: ReasonTexts = {
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "Datensatz wird" : "Datensätze werden"} für die genannten Personen sichtbar: Bitte bestätigen Sie.`,
   unknown_member: "Diese Person ist kein Mitglied des Unternehmens.",
+  absence_over: "Dieser Tag ist schon vorbei.",
   owner_out_of_sight:
     "Sie würden diesen Eintrag nicht mehr sehen. Wählen Sie sich selbst oder jemanden, dessen Einträge Sie sehen.",
   unknown_permission: ({ name }) => `Die Berechtigung „${name}“ gibt es nicht.`,
@@ -176,6 +177,14 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Eine andere Ansicht heißt schon „${name}“.`,
   view_guard_about_me:
     "Dieser Guard enthält „bin ich“: Was ausgegeben wird, hinge vom Eigentümer des Schlüssels ab. Wählen Sie einen anderen.",
+  snowflake_account_format: "Geben Sie den Namen des Kontos an, zum Beispiel „meineorg-meinkonto“, oder seine Adresse unter snowflakecomputing.com.",
+  snowflake_name_format: "Verwenden Sie Buchstaben ohne Akzente, Ziffern und „_“, beginnend mit einem Buchstaben.",
+  snowflake_not_linked: "Kein Snowflake-Konto ist verbunden.",
+  snowflake_not_tried: "Testen Sie zuerst die Verbindung.",
+  snowflake_silent: "Snowflake antwortet nicht. Prüfen Sie den Namen des Kontos.",
+  snowflake_closed: ({ message }) => "Snowflake verweigert dem CRM den Zugang. Prüfen Sie, ob das Skript ausgeführt wurde." + (message && ` (${message})`),
+  snowflake_refuses: ({ code, message }) => `Snowflake hat die Anfrage abgelehnt: ${message} (${code})`,
+  snowflake_unread: "Das CRM konnte die Daten nicht vorbereiten.",
   view_guard_missing: ({ name }) => `Die Ansicht „${named(name)}“ verwendet einen Guard, der nicht da ist.`,
   invalid_agent_request: "Diese Anfrage ist ungültig. Es wurde nichts zugelassen. Beginnen Sie in der Anwendung von vorn.",
   key_in_address: "Ein Schlüssel gehört nie in eine Adresse: Senden Sie ihn im Header Authorization. Trennen Sie diesen, und erstellen Sie einen neuen.",
@@ -522,6 +531,9 @@ export const reasons: ReasonTexts = {
   field_twice: ({ name }) => `Eine andere Spalte geht bereits in „${named(name)}“.`,
   column_twice: ({ name }) => `Die Spalte „${name}“ ist zweimal vorhanden.`,
   fixed_gone: ({ name }) => `Den für „${named(name)}“ gewählten Wert gibt es nicht mehr: Wählen Sie einen anderen.`,
+  preset_gone: "Das Preset dieses Imports wurde gelöscht: Wählen Sie ein anderes oder „Kein Preset“.",
+  preset_not_offered: "Ihr Profil bietet dieses Preset nicht an: Wählen Sie ein anderes oder „Kein Preset“.",
+  preset_value_gone: ({ preset, name }) => `Das Preset „${named(preset)}“ gibt „${named(name)}“ einen Wert, den es nicht mehr gibt: Korrigieren Sie das Preset, wählen Sie ein anderes oder „Kein Preset“.`,
   no_column_used: "Geben Sie für mindestens eine Spalte an, wohin sie gehört.",
   nothing_to_fill: "Es gibt kein Objekt, das Sie füllen können. Ein Import füllt die unter „Module“ erstellten Objekte.",
   found_by_nothing: "Geben Sie an, über welches Feld der Datensatz gefunden wird.",
@@ -814,6 +826,7 @@ export const reasons: ReasonTexts = {
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
   nobody_there:
     "Dieses Feld erhält die Person, die den Schritt ausführt. Niemand hat es getan, und dieses Feld ist ein Pflichtfeld.",
+  nobody_free: "Im Team ist niemand frei, und dieses Feld ist ein Pflichtfeld.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>
     actionFailed(details, {

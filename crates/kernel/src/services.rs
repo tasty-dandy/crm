@@ -124,6 +124,8 @@ impl From<ServiceFailure> for Error {
 #[derive(Clone)]
 pub struct Caller {
     http: Option<Http>,
+    /// For what takes time.
+    patient: Option<Http>,
     translator: Option<Url>,
     turns: Arc<Mutex<Turns>>,
 }
@@ -190,6 +192,7 @@ impl Caller {
         }
         Self {
             http: http.ok(),
+            patient: oidc.patient().ok(),
             translator: oidc.translator().cloned(),
             turns: Arc::default(),
         }
@@ -232,6 +235,16 @@ impl Caller {
     ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
         let _place = self.take_place(ctx)?;
         self.ask(request).await
+    }
+
+    /// The same for the CRM itself, when the answer takes time: more than a minute. Any
+    /// answer is given back, refusals too: they tell why.
+    pub(crate) async fn ask_patiently(
+        &self,
+        request: Request<Vec<u8>>,
+    ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
+        let http = self.patient.as_ref().ok_or(ServiceFailure::ServiceSilent)?;
+        Ok(http.ask(request).await?)
     }
 
     /// Where names are translated, if it is not at the usual place.

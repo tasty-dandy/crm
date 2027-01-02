@@ -25,6 +25,7 @@ function Changes({ kind, record, at, schemas }: Props) {
     fields: propertiesOf(kind, schemas),
     linked: useTablesOf(kind),
     own: ownWords(member),
+    member,
   };
   return (
     <History

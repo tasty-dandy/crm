@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 import { RouterProvider } from "react-router/dom";
+import { MY_PROFILE_PAGE, MyProfile } from "./core/Absence.tsx";
 import { AccessProfilePage, AccessProfiles, ApiAccess, NewAccessProfile } from "./core/ApiAccess.tsx";
 import { CompanyConnection, CompanyConnections } from "./core/CompanyConnections.tsx";
 import { NewKey } from "./core/Connections.tsx";
@@ -57,6 +58,7 @@ const tenantPages = {
     { index: true, element: <FirstPage /> },
     ...modules.flatMap((module) => module.routes),
     { path: CHANGES_PAGE, element: <ChangesPage /> },
+    { path: MY_PROFILE_PAGE, element: <MyProfile /> },
     {
       path: API_ACCESS_PAGE,
       element: <ApiAccess />,

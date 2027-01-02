@@ -132,6 +132,8 @@ pub enum Reason {
     /// The field goes to the person who makes the passage. Nobody does, and the record needs
     /// someone there.
     NobodyThere,
+    /// Nobody of the team is free, and the record needs someone.
+    NobodyFree,
     /// The workflow has itself start again without end.
     WorkflowLoop {
         /// The step that it goes to each time.

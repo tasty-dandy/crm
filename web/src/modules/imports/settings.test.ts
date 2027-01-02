@@ -1,6 +1,19 @@
 import { expect, test } from "vitest";
 import type { ImportField } from "../../api/types/ImportField.ts";
-import { fixableIn, fixedToSend, goneFrom, type Row, rulesFor, sentTo, withWord, wordsOf } from "./settings.ts";
+import type { ImportPreset } from "../../api/types/ImportPreset.ts";
+import {
+  fixableIn,
+  fixedToSend,
+  goneFrom,
+  isGivenBy,
+  presetsOf,
+  type Row,
+  rulesFor,
+  sentTo,
+  winnerOver,
+  withWord,
+  wordsOf,
+} from "./settings.ts";
 
 const field = (name: string, type: ImportField["type"], more: Partial<ImportField> = {}) => ({
   field: name,
@@ -78,4 +91,42 @@ test("the import says what no column does, and the type of an address once there
 test("the columns that a new file lost are told, unless they went nowhere", () => {
   const before = [row("Code", "reference"), row("Prix", "price"), row("Note")];
   expect(goneFrom(before.map(({ column }) => column), [row("CODE ")])).toEqual(["Prix"]);
+});
+
+const offered = (id: string, ...fields: [string, string | null][]): ImportPreset => ({
+  id,
+  labels: { fr: id },
+  fields: fields.map(([name, value]) => ({
+    field: name,
+    labels: { fr: name },
+    value,
+    words: {},
+    copied: value === null,
+    withdrawn: false,
+  })),
+});
+
+test("a column wins over the preset, then what the import says for all", () => {
+  const preset = offered("salon", ["origin", "fair"], ["size", "large"], ["color", "blue"]);
+  const rows = [row("Origine", "origin"), row("Note")];
+  const winners = preset.fields.map((told) => winnerOver(told, rows, { size: "small", color: "" }));
+  expect(winners).toEqual([{ column: "Origine" }, "fixed", null]);
+});
+
+test("a preset counts for the rules, but for what it has nothing for", () => {
+  const rule = (...fields: string[]) => ({ labels: { fr: fields.join() }, sure: true, fields });
+  const rules = [rule("reference", "origin"), rule("reference", "team")];
+  const code = [row("Code", "reference")];
+  const preset = offered("salon", ["origin", "fair"], ["team", null]);
+  expect(rulesFor({ rules }, code, {})).toEqual([]);
+  expect(rulesFor({ rules }, code, {}, preset)).toEqual([rules[0]]);
+  expect(isGivenBy(preset, field("origin", "list"))).toBe(true);
+  expect(isGivenBy(preset, field("team", "text"))).toBe(false);
+});
+
+test("the preset of an import stays offered to whoever cannot choose it", () => {
+  const [salon, web] = [offered("salon"), offered("web")];
+  expect(presetsOf({ presets: [web] }, salon)).toEqual([web, salon]);
+  expect(presetsOf({ presets: [web, salon] }, salon)).toEqual([web, salon]);
+  expect(presetsOf({ presets: [web] }, null)).toEqual([web]);
 });

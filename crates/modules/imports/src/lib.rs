@@ -11,6 +11,8 @@
 //!   ([`plan`]) instead of a script. An account and a contact are written by their own
 //!   functions, with what goes with them on the same row ([`beside`]). The messages that programs send are done one after the
 //!   other, and never wait for a file: rows have their own table, and their own turn ([`work`]).
+//! - What neither a column nor the import says of a new record can come from a preset
+//!   ([`presets`]), read again each time.
 //! - The record that a row is already is told by the duplicate rules of the object, and by
 //!   nothing else.
 //! - A **trial** does all of it, and takes each row back. What the record would have been is
@@ -30,6 +32,7 @@ mod file;
 mod model;
 mod objects;
 mod plan;
+mod presets;
 mod preview;
 mod problem;
 pub mod published;
@@ -48,6 +51,7 @@ use axum::Router;
 use crm_kernel::events::{BoxFuture, CalledOut, ObjectType};
 use crm_kernel::merging::Holding;
 use crm_kernel::people::Person;
+use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Context, Db, Migration, Module, Permission, Result, TenantTx};
 use crm_schemas::Table;
 
@@ -72,6 +76,7 @@ impl Module for Imports {
     fn dependencies(&self) -> &'static [&'static str] {
         &[
             "schemas",
+            "presets",
             "accounts",
             "contacts",
             "workflows",
@@ -113,6 +118,10 @@ impl Module for Imports {
                 version: 5,
                 sql: include_str!("../migrations/0005_alike.sql"),
             },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_presets.sql"),
+            },
         ]
     }
 
@@ -141,6 +150,15 @@ impl Module for Imports {
 
     fn bringing(&self) -> &'static [&'static str] {
         objects::BRINGING
+    }
+
+    /// Nothing waits for them: a preset that they have can be deleted.
+    fn uses<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Usage>>> {
+        Box::pin(presets::users(tx, setting))
     }
 
     fn go_on<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, Result<CalledOut>> {

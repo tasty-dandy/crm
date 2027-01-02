@@ -9,6 +9,7 @@ import type { ImportFileAgain } from "../../api/types/ImportFileAgain.ts";
 import type { ImportField } from "../../api/types/ImportField.ts";
 import type { ImportInput } from "../../api/types/ImportInput.ts";
 import type { ImportObject } from "../../api/types/ImportObject.ts";
+import type { ImportPreset } from "../../api/types/ImportPreset.ts";
 import type { ImportReading } from "../../api/types/ImportReading.ts";
 import type { ImportRunPage } from "../../api/types/ImportRunPage.ts";
 import type { OnExisting } from "../../api/types/OnExisting.ts";
@@ -32,10 +33,13 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
+import { PresetChoice } from "../presets/useStart.tsx";
+import { useSchemas } from "../schemas/queries.ts";
 import { pathTo } from "../schemas/objects/place.ts";
 import { importPath, IMPORTS_PATH, runPath, TRIAL } from "./address.ts";
 import { FileDrop } from "./FilePicker.tsx";
 import "./imports.css";
+import { Value } from "./Preview.tsx";
 import {
   IMPORTS,
   useFileAgain,
@@ -52,12 +56,15 @@ import {
   fixedToSend,
   goneFrom,
   isAsked,
+  isGivenBy,
   isNeeded,
   namesOf,
   NUMBERS,
+  presetsOf,
   type Row,
   rulesFor,
   sentTo,
+  winnerOver,
   withWord,
   wordsOf,
 } from "./settings.ts";
@@ -142,11 +149,16 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
       [],
   );
   const [fixed, setFixed] = useState<Fixed>(first?.settings.fixed ?? {});
+  const [preset, setPreset] = useState(first?.settings.preset ?? null);
   const [file, setFile] = useState<File | null>(null);
   const [reading, setReading] = useState<ImportReading | null>(again?.reading ?? null);
   const [refused, setRefused] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
   const object = objects.find((one) => one.name === target);
+  // As the server has it now: someone can delete it meanwhile.
+  const current = (first ?? saved)?.preset ?? null;
+  const presets = object ? presetsOf(object, current) : [];
+  const chosen = presets.find(({ id }) => id === preset) ?? null;
 
   const read = useAction({
     mutationFn: ({ file, object, sheet }: { file: File; object: string; sheet: string | null }) => {
@@ -188,6 +200,7 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
         on_existing: onExisting,
         columns: rows.map(({ column }) => column),
         fixed: object ? fixedToSend(object, rows, fixed) : fixed,
+        preset,
         version: saved?.version ?? null,
       };
       const edit = saved?.actions.find(({ key }) => key === "edit");
@@ -254,6 +267,7 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
                 setChanged(true);
                 setRows([]);
                 setFixed({});
+                setPreset(null);
                 if (file) read.mutate({ file, object: value, sheet: reading?.sheet ?? null });
               }}
               options={objects.map((one) => ({ value: one.name, label: ownName(one.plurals) }))}
@@ -317,7 +331,16 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
               object={object}
               rows={rows}
               fixed={fixed}
+              presets={presets}
+              preset={chosen}
+              gone={chosen ? null : preset}
               error={problemOf(save.error, "fixed")}
+              presetError={problemOf(save.error, "preset")}
+              onChoose={(next) => {
+                save.reset();
+                setPreset(next?.id ?? null);
+                setChanged(true);
+              }}
               onChange={(next) => {
                 save.reset();
                 setFixed(next);
@@ -328,6 +351,7 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
               object={object}
               rows={rows}
               fixed={fixed}
+              preset={chosen}
               settles={can("schemas.write")}
               value={onExisting}
               onChange={(value) => {
@@ -337,7 +361,7 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
             />
           </>
         )}
-        {atRow === null && field !== "name" && field !== "object" && field !== "fixed" && <ErrorNote error={save.error} />}
+        {atRow === null && !SHOWN.includes(field ?? "") && <ErrorNote error={save.error} />}
         <div className="row end">
           <Link className="button" to={path(saved ? importPath(saved.id) : IMPORTS_PATH)}>
             {t.common.cancel}
@@ -351,6 +375,9 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
     </div>
   );
 }
+
+/** Told where they are. */
+const SHOWN = ["name", "object", "fixed", "preset"];
 
 const rowsOf = ({ columns }: ImportReading): Row[] =>
   columns.map((one) => ({ column: one.proposed, read: one }));
@@ -503,13 +530,24 @@ function ForAll({
   object,
   rows,
   fixed,
+  presets,
+  preset,
+  gone,
   error,
+  presetError,
+  onChoose,
   onChange,
 }: {
   object: ImportObject;
   rows: Row[];
   fixed: Fixed;
+  presets: ImportPreset[];
+  preset: ImportPreset | null;
+  /** The id of the one that was chosen, and deleted since. */
+  gone: string | null;
   error: string | null;
+  presetError: string | null;
+  onChoose: (preset: ImportPreset | null) => void;
   onChange: (fixed: Fixed) => void;
 }) {
   const texts = t.imports.forAll;
@@ -518,7 +556,11 @@ function ForAll({
   const fields = fixableIn(object, rows);
   const isShown = (field: ImportField) => isAsked(field) || fixed[field.field] !== undefined;
   const [shown, others] = [fields.filter(isShown), fields.filter((field) => !isShown(field))];
-  if (fields.length === 0) return null;
+  if (fields.length === 0 && presets.length === 0 && !gone) return null;
+  const emptyOf = (field: ImportField) => {
+    if (isGivenBy(preset, field)) return texts.asPreset;
+    return field.type === "link" ? t.records.noOwner : texts.nothing;
+  };
   const optionsOf = (field: ImportField) => {
     const all =
       field.type === "link"
@@ -532,7 +574,7 @@ function ForAll({
     const now = fixed[field.field];
     const isGone = now && !all.some(({ value }) => value === now);
     return [
-      { value: "", label: field.type === "link" ? t.records.noOwner : texts.nothing },
+      { value: "", label: emptyOf(field) },
       ...(isGone ? [{ value: now, label: texts.gone, withdrawn: true as const }] : []),
       ...all,
     ];
@@ -543,6 +585,19 @@ function ForAll({
         <h2 id={title}>{texts.title}</h2>
         <p className="muted">{texts.help}</p>
       </div>
+      {(presets.length > 0 || gone) && (
+        <div className="import-head">
+          <PresetChoice
+            presets={presets}
+            chosen={preset}
+            gone={gone}
+            onChoose={onChoose}
+            help={texts.presetHelp}
+            error={gone ? textOf({ reason: "preset_gone" }) : presetError}
+          />
+          {preset && <OfPreset preset={preset} object={object} rows={rows} fixed={fixed} />}
+        </div>
+      )}
       <div className="import-head">
         {shown.map((field) => (
           <Select
@@ -575,11 +630,70 @@ function ForAll({
   );
 }
 
+/** What the chosen preset gives to the new records, and what wins over it. */
+function OfPreset({
+  preset,
+  object,
+  rows,
+  fixed,
+}: {
+  preset: ImportPreset;
+  object: ImportObject;
+  rows: Row[];
+  fixed: Fixed;
+}) {
+  const texts = t.imports.forAll;
+  const title = useId();
+  const schemas = useSchemas();
+  if (preset.fields.length === 0) return <p className="muted">{texts.presetEmpty}</p>;
+  if (!schemas.data) {
+    if (!schemas.error) return <Loading />;
+    return <LoadFailure error={schemas.error} retry={() => void schemas.refetch()} />;
+  }
+  const schema = schemas.data.find(({ target }) => target === object.target);
+  return (
+    <div className="stack tight">
+      <h3 id={title}>{texts.presetFills}</h3>
+      <ul className="import-preset" aria-labelledby={title}>
+        {preset.fields.map((told) => {
+          const winner = winnerOver(told, rows, fixed);
+          const field = schema?.fields.find(({ key }) => `extended.${key}` === told.field);
+          return (
+            <li key={told.field}>
+              <strong>{named(told.labels)}</strong>
+              <span>
+                {winner ? (
+                  <span className="muted">
+                    {winner === "fixed" ? texts.byChoice : texts.byColumn(winner.column)}
+                  </span>
+                ) : told.withdrawn ? (
+                  <span className="error">{texts.withdrawn}</span>
+                ) : (
+                  <>
+                    <Value
+                      told={{ hidden: false, words: told.words }}
+                      field={field}
+                      value={told.value}
+                      schemas={schemas.data}
+                    />{" "}
+                    {told.copied && <small className="muted">{texts.copied}</small>}
+                  </>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /** Which rules tell a record that is already there, and what becomes of it. */
 function Duplicates({
   object,
   rows,
   fixed,
+  preset,
   settles,
   value,
   onChange,
@@ -587,6 +701,7 @@ function Duplicates({
   object: ImportObject;
   rows: Row[];
   fixed: Fixed;
+  preset: ImportPreset | null;
   /** The person can add a rule. */
   settles: boolean;
   value: OnExisting;
@@ -594,7 +709,7 @@ function Duplicates({
 }) {
   const texts = t.imports.duplicates;
   const { path } = useTenant();
-  const filled = rulesFor(object, rows, fixed);
+  const filled = rulesFor(object, rows, fixed, preset);
   const all = object.rules.filter(({ sure }) => sure);
   const rules = filled.filter(({ sure }) => sure);
   const near = filled.filter(({ sure }) => !sure);

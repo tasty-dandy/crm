@@ -22,6 +22,14 @@ pub enum Reason {
     ReportViewExists {
         name: String,
     },
+    /// Letters, digits, "-", "_" and "." only: "myorg-myaccount".
+    SnowflakeAccountFormat,
+    /// Letters, digits and "_", from a letter.
+    SnowflakeNameFormat,
+    /// No account of Snowflake was given.
+    SnowflakeNotLinked,
+    /// Nothing is sent before a try went well.
+    SnowflakeNotTried,
     /// Its guard has « est moi »: what comes out would depend on the owner of the key.
     ViewGuardAboutMe,
     /// A view uses a guard that is not there.

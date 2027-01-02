@@ -52,9 +52,10 @@ const Owner = ({ record }: Props) => (
 
 function Changes({ record, at, schemas }: Props) {
   const account = useAccountNames(record);
-  const own = ownWords({ member: useMemberNames() });
+  const member = useMemberNames();
+  const own = ownWords({ member });
   const linked = useTablesOf(CONTACTS);
-  const words = { schemas, fields: propertiesOf(CONTACTS, schemas), linked, own };
+  const words = { schemas, fields: propertiesOf(CONTACTS, schemas), linked, own, member };
   const typeNames = useNames();
   return (
     <History

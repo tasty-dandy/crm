@@ -268,6 +268,15 @@ const imports: Texts["imports"] = {
     gone: "Value that no longer exists",
     add: "Fill in another field",
     choose: "Choose a field",
+    /** Of a preset. */
+    presetHelp: "Completes the records that are created, where the file has no column.",
+    presetFills: "What this preset fills in",
+    presetEmpty: "This preset fills in no field.",
+    byColumn: (column) => `The column “${column}” wins`,
+    byChoice: "The value chosen below wins",
+    copied: "Read again for whoever imports",
+    withdrawn: "This value no longer exists",
+    asPreset: "Same as the preset",
   },
   duplicates: {
     title: "Duplicates.",

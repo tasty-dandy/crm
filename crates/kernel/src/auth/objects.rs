@@ -35,6 +35,13 @@ crate::declare_events! { USER_EVENTS:
         "Sprachauswahl",
         "Scelta della lingua",
     );
+    USER_ABSENCE_CHANGED = "user.absence_changed", Names::new(
+        "Réception de nouvelles fiches",
+        "Receiving new records",
+        "Recepción de fichas nuevas",
+        "Erhalt neuer Einträge",
+        "Ricezione di nuove schede",
+    );
 }
 
 crate::declare_events! { SETTINGS_EVENTS:
@@ -264,6 +271,16 @@ const CULTURE: Column = Column {
     key: "culture",
     names: Names::new("Langue", "Language", "Idioma", "Sprache", "Lingua"),
 };
+const AWAY_UNTIL: Column = Column {
+    key: "away_until",
+    names: Names::new(
+        "Pas de nouvelle fiche jusqu'au",
+        "No new record until",
+        "Sin fichas nuevas hasta el",
+        "Keine neuen Einträge bis",
+        "Nessuna nuova scheda fino al",
+    ),
+};
 const CULTURES: Column = Column {
     key: "cultures",
     names: Names::new("Langues", "Languages", "Idiomas", "Sprachen", "Lingue"),
@@ -481,7 +498,7 @@ pub(crate) static OBJECTS: [ObjectType; 15] = [
         title: &["name"],
         // They had a role of their own before the profiles: it is in the history.
         links: &[("profile_id", "profile"), ("role_id", "role")],
-        fields: &[NAME, PROFILE, ROLE, ACTIVE, CULTURE],
+        fields: &[NAME, PROFILE, ROLE, ACTIVE, CULTURE, AWAY_UNTIL],
         archivable: false,
         parts: &[],
         properties: None,

@@ -24,6 +24,7 @@ import {
 } from "../ui/controls.tsx";
 import { list } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { Receivers } from "./Absence.tsx";
 import { useCounted } from "./counted.ts";
 import { useMembers, useProfiles, useRefresh, useTeams } from "./queries.ts";
 import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
@@ -49,11 +50,17 @@ export function TeamPage() {
   const { path } = useTenant();
   return (
     <WithTeams>
-      {({ teams, profiles }) => {
+      {({ teams, profiles, members }) => {
         const team = teams.find((one) => one.id === id);
         // Someone may have deleted it.
         if (!team) return <Navigate to={path("reglages/equipes")} replace />;
-        return <Form key={team.id} team={team} teams={teams} profiles={profilesOf(team, profiles)} />;
+        const given = profilesOf(team, profiles);
+        return (
+          <div className="stack" key={team.id}>
+            <Form team={team} teams={teams} profiles={given} />
+            <Receivers members={peopleOf(given, members)} />
+          </div>
+        );
       }}
     </WithTeams>
   );
@@ -88,6 +95,12 @@ function Loaded({ children }: { children: (data: Data) => ReactNode }) {
 const profilesOf = (team: Team, profiles: MemberProfile[]) =>
   profiles.filter((profile) => profile.team_id === team.id);
 
+/** Those who can come in with one of these profiles. */
+function peopleOf(profiles: MemberProfile[], members: Member[]): Member[] {
+  const ids = profiles.map(({ id }) => id);
+  return members.filter((one) => one.active && ids.includes(one.profile_id));
+}
+
 function List({ teams, profiles, members }: Data) {
   const texts = t.teams;
   const { tenant, path } = useTenant();
@@ -95,9 +108,7 @@ function List({ teams, profiles, members }: Data) {
   const details = (team: Team) => {
     const given = profilesOf(team, profiles);
     if (!given.length) return texts.noProfile;
-    const ids = given.map(({ id }) => id);
-    const people = members.filter((one) => one.active && ids.includes(one.profile_id)).length;
-    return `${list(given.map(({ name }) => name))} · ${t.roles.people(people)}`;
+    return `${list(given.map(({ name }) => name))} · ${t.roles.people(peopleOf(given, members).length)}`;
   };
   return (
     <>

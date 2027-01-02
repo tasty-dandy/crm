@@ -11,7 +11,7 @@ use crm_guards::{Catalogue, Kind as Information};
 use crm_kernel::building::Wrong;
 use crm_kernel::culture::{Labels, Language};
 use crm_kernel::{Error, Reason as Common, Result, TenantTx};
-use crm_presets::{Case, Composed, Fill, Since};
+use crm_presets::{Case, Composed, Fill, Sharing, Since, Way};
 use crm_schemas::{given_texts, in_given_order, labels_told};
 use crm_services::{Expected, Field, FieldKind};
 use serde::Serialize;
@@ -291,6 +291,10 @@ pub fn value_lines(action: &Action) -> Vec<Given> {
             Fill::Date { days, since } => add(json!({ "days": days, "since": since })),
             Fill::DaysAfter { days, source } => add(json!({ "days": days, "source": source })),
             Fill::Text { text } => add(json!({ "text": texts::spelled(text) })),
+            Fill::Team(one) => add(
+                json!({ "team": one.team, "way": one.way, "guard": one.guard,
+                "most": one.most, "otherwise": one.otherwise }),
+            ),
             Fill::Cases { cases, otherwise } => {
                 for one in cases {
                     add(json!({ "guard": one.guard, "text": texts::spelled(&one.text) }));
@@ -1176,7 +1180,9 @@ impl Draft {
             }
         }
         for (field, all) in by_field {
-            let has_cases = all.len() > 1 || text(&lines[all[0]], "guard").is_some();
+            let first = &lines[all[0]];
+            let is_case = text(first, "guard").is_some() && text(first, "team").is_none();
+            let has_cases = all.len() > 1 || is_case;
             let read = match has_cases {
                 true => read_cases(lines, &all),
                 false => {
@@ -1198,6 +1204,18 @@ impl Draft {
 
     /// Nothing when it is emptied.
     fn read_fill(&self, field: &Field, line: &Given, about: &About<'_>) -> Result<Option<Fill>> {
+        if let Some(team) = text(line, "team") {
+            // What is no such id is refused as one that is not there.
+            let id = |id: &str| id.parse().unwrap_or_default();
+            let most = line.get("most").and_then(whole);
+            return Ok(Some(Fill::Team(Sharing {
+                team: id(team),
+                way: named(line, "way").unwrap_or(Way::Turn),
+                guard: text(line, "guard").map(str::to_owned),
+                most: most.map(|most| u32::try_from(most).unwrap_or_default()),
+                otherwise: text(line, "otherwise").map(id),
+            })));
+        }
         let source = text(line, "source").map(str::to_owned);
         // What is no such number is refused as one that is too big.
         let days = line.get("days").and_then(whole);
@@ -1316,8 +1334,26 @@ impl Draft {
         said_at(STEPS, self.steps.get(&step.key).copied(), &step.key, column)
     }
 
+    fn fill_at(&self, action: &str, field: &str) -> Option<&Fill> {
+        let (place, moment, rank) = self.action_at(action)?;
+        let step = &self.definition.steps[place];
+        step.list(moment).get(rank)?.values.get(field)
+    }
+
     /// `rest`: the field, then where it is wrong, if it is told.
     fn value_at(&self, action: &str, rest: &str) -> String {
+        let said = |field: &str| self.values.get(&(action.to_owned(), field.to_owned()));
+        // « seller.team »: how someone of a team is chosen. A field can also be called so.
+        if said(rest).is_none()
+            && let Some((field, column)) = rest.rsplit_once('.')
+            && ["team", "guard", "most", "otherwise"].contains(&column)
+            && let Some(Fill::Team(_)) = self.fill_at(action, field)
+        {
+            return match said(field).and_then(|all| all.first()) {
+                Some(at) => format!("{VALUES}[{at}].{column}"),
+                None => format!("{VALUES}.{action}.{field}"),
+            };
+        }
         let (field, inside) = match rest.find(".cases[").or_else(|| rest.find(".otherwise")) {
             Some(at) => rest.split_at(at),
             None => match rest.find(".text").filter(|_| !rest.ends_with(".text.text")) {
@@ -1339,19 +1375,13 @@ impl Draft {
         let column = match case {
             Some((_, inside)) if inside.starts_with("guard") => "guard",
             _ if !inside.is_empty() => "text",
-            _ => {
-                let found = self.action_at(action);
-                let found = found.and_then(|(place, moment, rank)| {
-                    let step = &self.definition.steps[place];
-                    step.list(moment).get(rank)?.values.get(field)
-                });
-                match found {
-                    Some(Fill::Copy { .. } | Fill::Link { .. }) => "source",
-                    Some(Fill::Date { .. } | Fill::DaysAfter { .. }) => "days",
-                    Some(Fill::Text { .. } | Fill::Cases { .. }) => "text",
-                    _ => "value",
-                }
-            }
+            _ => match self.fill_at(action, field) {
+                Some(Fill::Copy { .. } | Fill::Link { .. }) => "source",
+                Some(Fill::Date { .. } | Fill::DaysAfter { .. }) => "days",
+                Some(Fill::Text { .. } | Fill::Cases { .. }) => "text",
+                Some(Fill::Team(_)) => "team",
+                _ => "value",
+            },
         };
         format!("{VALUES}[{at}].{column}")
     }

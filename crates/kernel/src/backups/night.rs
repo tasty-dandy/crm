@@ -4,8 +4,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Days, NaiveTime, Utc};
-use chrono_tz::Tz;
+use chrono::Utc;
 use sqlx::postgres::PgConnectOptions;
 use uuid::Uuid;
 
@@ -43,7 +42,7 @@ pub async fn back_up(db: &Db, oidc: &Oidc) -> Result<()> {
         sqlx::query_as("SELECT hour, timezone FROM system.backup_settings")
             .fetch_one(db.system())
             .await?;
-    let due = last_due(Utc::now(), timezone::named(&zone)?, hour);
+    let due = timezone::last_due(Utc::now(), timezone::named(&zone)?, hour);
     let waiting: Vec<Uuid> = sqlx::query_scalar(
         "SELECT t.id FROM system.tenants t
          WHERE t.state = 'open' AND t.production_id IS NULL AND t.created_at < $1
@@ -95,19 +94,6 @@ pub async fn back_up(db: &Db, oidc: &Oidc) -> Result<()> {
     }
     guard.rollback().await?;
     Ok(())
-}
-
-/// The last time that it was this hour there.
-fn last_due(now: DateTime<Utc>, zone: Tz, hour: i16) -> DateTime<Utc> {
-    let hour = u32::try_from(hour).unwrap_or_default();
-    let time = NaiveTime::from_hms_opt(hour, 0, 0).unwrap_or_default();
-    let today = now.with_timezone(&zone).date_naive();
-    let due = timezone::moment(zone, today.and_time(time));
-    if due <= now {
-        return due;
-    }
-    let yesterday = today.checked_sub_days(Days::new(1)).unwrap_or(today);
-    timezone::moment(zone, yesterday.and_time(time))
 }
 
 /// Returns `false` if it is not the moment: a version is being put there.
@@ -286,22 +272,4 @@ async fn forget(
             .map_err(crate::Error::from)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_night_is_that_of_the_place() {
-        let zone: Tz = "Europe/Paris".parse().unwrap();
-        let at = |text: &str| text.parse::<DateTime<Utc>>().unwrap();
-        // Two o'clock there is one o'clock here in winter, midnight in summer.
-        let due = |now: &str| last_due(at(now), zone, 2);
-        assert_eq!(due("2027-01-02T00:59:00Z"), at("2027-01-01T01:00:00Z"));
-        assert_eq!(due("2027-01-02T01:00:00Z"), at("2027-01-02T01:00:00Z"));
-        assert_eq!(due("2027-07-02T12:00:00Z"), at("2027-07-02T00:00:00Z"));
-        // That night, it is never two o'clock: three comes just after.
-        assert_eq!(due("2027-03-28T12:00:00Z"), at("2027-03-28T01:00:00Z"));
-    }
 }

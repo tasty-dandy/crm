@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub use crm_filling::copied;
 use crm_kernel::culture::{Labels, Language};
-use crm_kernel::{Error, Reason as Common, Result};
-use crm_presets::{Composed, Fill, Fills, Since};
+use crm_kernel::{Error, IN_CHARGE, Reason as Common, Result};
+use crm_presets::{Composed, Fill, Fills, Sharing, Since};
 use crm_schemas::{MAX_OBJECT_KEY as MAX_LENGTH, is_key};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -283,6 +283,36 @@ impl Action {
         whole.chain(fields)
     }
 
+    /// The fields that go to someone of a team, by key.
+    pub fn shared(&self) -> impl Iterator<Item = (&str, &Sharing)> {
+        self.values.iter().filter_map(|(key, fill)| match fill {
+            Fill::Team(sharing) => Some((key.as_str(), sharing)),
+            _ => None,
+        })
+    }
+
+    /// What someone has is counted there when this value goes to them: the type of the
+    /// records, and their field. `None` if it is written in no record.
+    pub fn counted<'a>(&'a self, key: &'a str) -> Option<(&'a str, &'a str)> {
+        let object = self.object()?;
+        if self.makes().is_some() {
+            return Some((object, key));
+        }
+        if self.service == ASSIGN {
+            return Some((object, IN_CHARGE.key));
+        }
+        let field = self.filled().first().copied()?;
+        Some((object, field))
+    }
+
+    /// The guards that say which records count, when someone of a team is chosen.
+    fn counts(&self) -> impl Iterator<Item = (String, &str)> {
+        self.shared().filter_map(|(key, sharing)| {
+            let guard = sharing.guard.as_deref()?;
+            Some((format!("values.{key}.guard"), guard))
+        })
+    }
+
     /// The guards that choose a text, each with where it is.
     fn guards(&self) -> impl Iterator<Item = (String, &str)> {
         self.values.iter().flat_map(|(key, fill)| {
@@ -322,6 +352,13 @@ impl Action {
             self.after = None;
         }
         for (key, fill) in &mut self.values {
+            if let Fill::Team(sharing) = fill {
+                sharing.guard.take_if(|guard| guard.is_empty());
+                if sharing.most == Some(0) {
+                    let at = format!("{path}.values.{key}.most");
+                    wrong.add(Error::invalid(Common::Required).on(at));
+                }
+            }
             if let Err(error) = composing::clean(fill) {
                 wrong.add(error.within(&format!("{path}.values.{key}")));
             }
@@ -745,21 +782,31 @@ impl Definition {
             way,
             key,
         });
-        own.chain(self.records().flat_map(|(path, records)| {
-            let filter = records.filter.as_deref().map(|key| ("filter", key));
-            let count = records.count.as_ref();
-            let count = count.map(|count| ("count.guard", count.guard.as_str()));
-            filter
-                .into_iter()
-                .chain(count)
-                .map(move |(place, key)| Relied {
-                    path: format!("{path}.{place}"),
-                    object: Some(&records.object),
-                    start: None,
-                    way: None,
-                    key,
-                })
-        }))
+        let counts = self.actions().flat_map(|(path, _, action)| {
+            action.counts().map(move |(place, key)| Relied {
+                path: format!("{path}.{place}"),
+                object: action.object(),
+                start: None,
+                way: None,
+                key,
+            })
+        });
+        own.chain(counts)
+            .chain(self.records().flat_map(|(path, records)| {
+                let filter = records.filter.as_deref().map(|key| ("filter", key));
+                let count = records.count.as_ref();
+                let count = count.map(|count| ("count.guard", count.guard.as_str()));
+                filter
+                    .into_iter()
+                    .chain(count)
+                    .map(move |(place, key)| Relied {
+                        path: format!("{path}.{place}"),
+                        object: Some(&records.object),
+                        start: None,
+                        way: None,
+                        key,
+                    })
+            }))
     }
 
     /// What is expected of the records of the workflow, each with where it is.
@@ -767,6 +814,12 @@ impl Definition {
         self.transitions().filter_map(|(path, transition)| {
             Some((format!("{path}.records"), transition.records.as_ref()?))
         })
+    }
+
+    /// How someone is chosen in a team, each time that it is.
+    pub fn shared(&self) -> impl Iterator<Item = &Sharing> {
+        self.actions()
+            .flat_map(|(.., action)| action.shared().map(|(_, sharing)| sharing))
     }
 
     /// Every action, with where it is.
