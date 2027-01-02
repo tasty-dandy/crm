@@ -48,6 +48,16 @@ export default {
 
   history: "Historique",
   seeAtThatTime: "Voir la fiche à ce moment",
+  /** The history of a record, with that of those that it comes from. */
+  sources: {
+    of: "Sur",
+    here: "Cette fiche",
+    all: "Tout",
+    only: "Cette fiche seulement",
+    which: "Quel historique montrer",
+    /** On a record that others come from: what they are follows. */
+    gave: "A donné",
+  },
   seeOlder: "Voir les changements plus anciens",
   created: "a créé la fiche",
   archived: "a archivé la fiche",

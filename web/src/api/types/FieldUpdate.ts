@@ -40,6 +40,10 @@ among_team?: string | null, opens_record?: boolean | null,
 /**
  * See [`Field`].
  */
+tells_history?: boolean | null, 
+/**
+ * See [`Field`].
+ */
 only_one?: boolean | null, always_one?: boolean | null, 
 /**
  * What becomes of the changes that wait, once none has to be accepted any more.

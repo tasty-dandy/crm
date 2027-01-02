@@ -47,6 +47,16 @@ const records: Texts["records"] = {
 
   history: "Historial",
   seeAtThatTime: "Ver la ficha en ese momento",
+  /** The history of a record, with that of those that it comes from. */
+  sources: {
+    of: "Sobre",
+    here: "Esta ficha",
+    all: "Todo",
+    only: "Solo esta ficha",
+    which: "Qué historial mostrar",
+    /** On a record that others come from: what they are follows. */
+    gave: "Ha dado",
+  },
   seeOlder: "Ver cambios más antiguos",
   created: "ha creado la ficha",
   archived: "ha archivado la ficha",

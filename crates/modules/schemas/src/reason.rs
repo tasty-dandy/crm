@@ -100,8 +100,6 @@ pub enum Reason {
     GroupStays,
     /// The event of a tenant has no group of fields.
     GroupNotHere,
-    /// It cannot lead to several records.
-    SingleLink,
     UnknownSchema,
     SchemaInItself,
     /// The schema of a table: its properties are archived instead.
@@ -391,6 +389,10 @@ pub enum Reason {
     /// It would need its own result. The names of the fields, from one of them to itself.
     FormulaLoop {
         path: Vec<Labels>,
+    },
+    /// Too many calculations, each one reading the one before.
+    FormulaChain {
+        max: usize,
     },
     /// What tells who someone is stays in their own record.
     FormulaPersonal {

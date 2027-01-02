@@ -71,10 +71,15 @@ fn only_for(one: &Parameter) -> Option<Labels> {
 
 /// What each line can have, whatever its type: the same setting can be there twice, with a
 /// kind of its own for each type.
-async fn columns(tx: &mut TenantTx, place: &Place, lines: &[Given]) -> Result<Vec<Parameter>> {
+async fn columns(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    place: &Place,
+    lines: &[Given],
+) -> Result<Vec<Parameter>> {
     let given: Vec<&Given> = lines.iter().collect();
     let has = place.others(None);
-    let all = field_building::parameters_with(tx, place, None, &given, &has).await?;
+    let all = field_building::parameters_with(tx, known, place, None, &given, &has).await?;
     let key = Parameter::new(KEY, KEY_NAMES, GENERAL, ParameterKind::Text).help(KEY_HELP);
     // Its place is that of the line.
     let rest = all
@@ -97,10 +102,11 @@ async fn columns(tx: &mut TenantTx, place: &Place, lines: &[Given]) -> Result<Ve
 /// What is asked for the fields of a table, and those that it has.
 pub async fn parameter(
     tx: &mut TenantTx,
+    known: &'static [Table],
     place: &Place,
     given: &Given,
 ) -> Result<(Parameter, Value)> {
-    let columns = columns(tx, place, &given_in(given)).await?;
+    let columns = columns(tx, known, place, &given_in(given)).await?;
     let told = place.others(None).into_iter().map(|field| {
         let known = Known::alone(field);
         let mut line = started(place, Some(&known), &Given::new(), &columns);
@@ -149,7 +155,7 @@ pub async fn merge(
 ) -> Result<(Parts, Vec<Wrong>)> {
     let languages = culture::languages(tx).await?;
     let mut place = Place::at(tx, known, target, None).await?;
-    let columns = columns(tx, &place, lines).await?;
+    let columns = columns(tx, known, &place, lines).await?;
     let supplied = supplied(tx, target).await?;
     let tables = own::tables(tx, known).await?;
     let (mut added, mut changed) = (HashSet::new(), HashSet::new());

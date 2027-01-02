@@ -113,7 +113,7 @@ pub struct Listing {
     pub head: Vec<Column>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Sort {
     /// A column, after a « - » for the last ones first.
     pub key: String,
@@ -138,6 +138,8 @@ pub struct Asked {
     pub archived: bool,
     /// Only those with a value that does not respect what this property asks.
     pub off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: its id, then that of its record.
+    pub counted_by: Option<String>,
     /// Key of a guard that they meet, for the person who asks.
     pub guard: Option<String>,
     /// This one alone, if the others keep it.

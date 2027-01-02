@@ -73,6 +73,15 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
+.found button > * {
+  display: block;
+}
+.found > small {
+  display: block;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
 .found button:hover {
   background: var(--page);
 }

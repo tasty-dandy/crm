@@ -8,13 +8,14 @@ import {
 import { useState } from "react";
 import { ApiError, isRefused } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
+import type { RecordSources } from "../../api/types/RecordSources.ts";
 import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import type { LinkNames } from "../schemas/linkNames.ts";
 import { APPROVALS, FILE, LINKS } from "../schemas/queries.ts";
 import { actionOf, useRecordActions } from "./actions.tsx";
-import { type AnyRecord, apiOf, type RecordKind } from "./kind.ts";
+import { type AnyRecord, apiOf, type RecordKind, targetOf } from "./kind.ts";
 
 type Kind = RecordKind<string>;
 
@@ -59,17 +60,28 @@ export function useRecord<Detail extends AnyRecord>(
 
 const HISTORY_PAGE = 20;
 
-export function useHistory(kind: Kind, id: string) {
+/** `sources`: with that of the records that it comes from. */
+export function useHistory(kind: Kind, id: string, sources = false) {
   const { tenant, api } = useTenant();
   return useInfiniteQuery({
-    queryKey: [tenant.id, kind.name, id, "history"],
+    queryKey: [tenant.id, kind.name, id, "history", sources],
     queryFn: ({ pageParam }) => {
       const query = new URLSearchParams({ limit: String(HISTORY_PAGE) });
+      if (sources) query.set("sources", "true");
       if (pageParam !== null) query.set("before", String(pageParam));
       return api<Event[]>("GET", `${apiOf(kind)}/${id}/history?${query}`);
     },
     initialPageParam: null as number | null,
     getNextPageParam: (page) => (page.length === HISTORY_PAGE ? page.at(-1)!.id : null),
+  });
+}
+
+/** The records that one comes from and tells the history of, and those that came from it. */
+export function useSources(kind: RecordKind<string>, id: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, kind.name, id, "sources"],
+    queryFn: () => api<RecordSources>("GET", `/schemas/sources/${targetOf(kind)}/${id}`),
   });
 }
 

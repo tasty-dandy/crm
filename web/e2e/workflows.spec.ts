@@ -63,7 +63,7 @@ test("a workflow is set in its module, then changed under the records that follo
   // Its module has none yet.
   await page.goto(`${recette}/objets/nos-modules/sales`);
   await opened(page, "Workflows");
-  await expect(its(page)).toContainText("Un workflow fait avancer une fiche", SLOW);
+  await expect(its(page).getByText("Rien pour l'instant")).toBeVisible(SLOW);
   await its(page).getByRole("link", { name: "Nouveau workflow" }).click();
   await shows(page, "Nouveau workflow");
 

@@ -127,6 +127,7 @@ pub struct Caller {
     /// For what takes time.
     patient: Option<Http>,
     translator: Option<Url>,
+    address_finder: Option<Url>,
     turns: Arc<Mutex<Turns>>,
 }
 
@@ -194,6 +195,7 @@ impl Caller {
             http: http.ok(),
             patient: oidc.patient().ok(),
             translator: oidc.translator().cloned(),
+            address_finder: oidc.address_finder().cloned(),
             turns: Arc::default(),
         }
     }
@@ -245,6 +247,11 @@ impl Caller {
     ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
         let http = self.patient.as_ref().ok_or(ServiceFailure::ServiceSilent)?;
         Ok(http.ask(request).await?)
+    }
+
+    /// Where addresses are found.
+    pub fn address_finder(&self) -> Option<&Url> {
+        self.address_finder.as_ref()
     }
 
     /// Where names are translated, if it is not at the usual place.

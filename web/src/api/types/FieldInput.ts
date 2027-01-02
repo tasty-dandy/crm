@@ -31,6 +31,10 @@ among_team?: string | null, opens_record?: boolean | null,
 /**
  * See [`Field`].
  */
+tells_history?: boolean | null, 
+/**
+ * See [`Field`].
+ */
 only_one?: boolean | null, always_one?: boolean | null, multiple: boolean, required: boolean, 
 /**
  * Key of an existing list, for a list.

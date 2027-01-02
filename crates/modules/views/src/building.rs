@@ -387,7 +387,7 @@ fn column_for<'a>(
 ) -> Option<&'a parameters::Parameter> {
     let said = |when: &&parameters::When| {
         let value = line.get(when.key).and_then(Value::as_str);
-        value.is_some_and(|value| when.values.contains(&value))
+        value.is_some_and(|value| when.values.contains(&value) != when.except)
     };
     let all = columns.iter().filter(|one| one.key == name);
     // The first one of those that suit as well.

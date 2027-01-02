@@ -183,6 +183,11 @@ pub const STRUCTURE: Structure = Structure {
                     Shown::text("city").required(),
                     Shown::new("country", FieldKind::Country).required(),
                     Shown::new("is_primary", FieldKind::Boolean).required(),
+                    Shown::new("is_verified", FieldKind::Boolean)
+                        .required()
+                        .found(),
+                    Shown::new("latitude", FieldKind::Number).found(),
+                    Shown::new("longitude", FieldKind::Number).found(),
                 ],
                 look: PartLook::Table(ADDRESSES.names),
             }],

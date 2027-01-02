@@ -272,6 +272,15 @@ impl Settings {
         state
     }
 
+    /// What the modules give to every tenant since a version was made. `made`: what
+    /// [`Self::requirements`] was then.
+    pub fn complete(&self, state: &mut SettingsState, made: &Value) {
+        for module in self.0.iter() {
+            let from = made["modules"][module.name()].as_i64().unwrap_or_default();
+            module.complete_settings(state, from);
+        }
+    }
+
     /// All of them in one query, so as they were at the same moment.
     pub async fn read(&self, tx: &mut TenantTx) -> Result<SettingsState> {
         let tables: Vec<String> = self
