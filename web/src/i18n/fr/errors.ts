@@ -147,6 +147,11 @@ export const reasons: ReasonTexts = {
   unknown_team: "Cette équipe n'existe pas.",
   team_named: "Des fiches ont cette équipe : dites laquelle la remplace, ou aucune.",
   not_in_team: "Cette personne n'est pas dans l'équipe de ce champ.",
+  several_ticked: ({ count }) =>
+    `${plural(count, "fiche a", "fiches ont")} plusieurs lignes cochées : confirmez que seule la plus récente le reste.`,
+  always_one: "Une ligne doit toujours l'avoir : cochez-en une autre.",
+  replacement_needed: "Dites quelle ligne la remplace.",
+  unknown_replacement: "Cette ligne ne peut pas la remplacer.",
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "fiche va s'ouvrir" : "fiches vont s'ouvrir"} aux personnes désignées : confirmez-le.`,
   unknown_member: "Cette personne n'est pas membre de l'entreprise.",

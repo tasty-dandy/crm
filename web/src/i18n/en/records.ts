@@ -67,6 +67,13 @@ const records: Texts["records"] = {
   mergeFirst: "First take the changes listed at the top of the page.",
 
   items: (count) => plural(count, "item", "items"),
+  /** What a single row of each record has: the billing address. */
+  useFor: (field) => `Use for: ${field}`,
+  useThisFor: (row, field) => `${row}: use for ${field}`,
+  goesTo: (field) => `“${field}” goes to`,
+  onlyOne: "Only one row per record: if another one has it, it loses it.",
+  alwaysOne: "To remove it, tick another row.",
+
   staysInHistory: "It will remain visible in the history.",
 
   toChange: "To change",

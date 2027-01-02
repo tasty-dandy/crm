@@ -136,6 +136,10 @@ const environments: Texts["environments"] = {
   eraseProfile: "Eliminare il profilo",
   eraseProfileHelp: (profile) => `Queste persone ricevono il profilo ${profile}.`,
   cannotKeep: "Una nuova impostazione ha preso il suo posto.",
+  severalTicked: (count) =>
+    `${plural(count, "scheda ha", "schede hanno")} più righe spuntate: resterà spuntata solo la più recente.`,
+  noneTicked: (count) =>
+    `${plural(count, "scheda non ha", "schede non hanno")} nessuna riga spuntata: sarà spuntata la più vecchia.`,
   keptVersion: "Ciò che conserva crea una versione in più, data anche alla copia.",
   putting: (number) => `Messa in produzione della versione ${number}`,
   puttingSteps: { waiting: "Inizia tra un istante.", backup: "È in corso il backup del database. L'inserimento continua.", apply: "Le modifiche sono in corso di applicazione. La consultazione resta possibile." },

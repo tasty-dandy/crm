@@ -131,6 +131,18 @@ pub enum Reason {
         #[ts(type = "number")]
         count: i64,
     },
+    /// So many records have several rows with what a single one is to have: whoever asks says
+    /// that they know that only the most recent one keeps it.
+    SeveralTicked {
+        #[ts(type = "number")]
+        count: i64,
+    },
+    /// One of the rows always has it: another one is ticked instead.
+    AlwaysOne,
+    /// The row that goes away has what one of them always has: another one takes over.
+    ReplacementNeeded,
+    /// Not one of the other rows of the record.
+    UnknownReplacement,
     /// What comes with a module only leads to what comes with one.
     NotReference,
     /// Another one that comes with a module leads to it.

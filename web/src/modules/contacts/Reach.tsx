@@ -17,6 +17,7 @@ import { ToChange } from "../schemas/Withdrawn.tsx";
 import { type RowActions, useRowActions } from "../records/actions.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
+import { Badges, UseFor, useReplacements } from "../records/OnlyOne.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -72,6 +73,7 @@ export function Reaches({
   frozen: boolean;
   schemas: ExtendedSchema[];
 }) {
+  const { perform } = useTenant();
   const [open, setOpen] = useState<Open | null>(null);
   const names = useNames();
   const withdrawn = {
@@ -102,7 +104,8 @@ export function Reaches({
                   <span className="lines">
                     <span className="muted">
                       {names[channel.name](reach.kind)}
-                      {withdrawn[channel.name](reach.kind) && <ToChange />}
+                      {withdrawn[channel.name](reach.kind) && <ToChange />}{" "}
+                      <Badges target={channel.table} schemas={schemas} row={reach} />
                     </span>
                     <strong>
                       <ReachLink channel={channel} value={reach.value} />
@@ -113,6 +116,18 @@ export function Reaches({
                 </span>
                 {!frozen && (
                   <span className="actions">
+                    <UseFor
+                      target={channel.table}
+                      schemas={schemas}
+                      row={reach}
+                      name={reach.value}
+                      kind={CONTACTS}
+                      edit={edit}
+                      save={(action, values) => {
+                        const body: ReachInput = { kind: reach.kind, value: reach.value, ...values };
+                        return perform(action, "PUT", `/contacts/${contact.id}/${channel.name}/${reach.id}`, body);
+                      }}
+                    />
                     {edit &&
                       !edit.off &&
                       (withdrawn[channel.name](reach.kind) ||
@@ -172,7 +187,14 @@ export function Reaches({
         </div>
       )}
       {!action ? null : open?.reach && open.removing ? (
-        <RemoveReach {...open} action={action} contactId={contact.id} reach={open.reach} onClose={close} />
+        <RemoveReach
+          {...open}
+          action={action}
+          contact={contact}
+          reach={open.reach}
+          schemas={schemas}
+          onClose={close}
+        />
       ) : (
         open && (
           <WithPresets target={open.channel.table} parent={contact.id}>
@@ -274,6 +296,7 @@ function ReachForm({
           onChange={start.setExtended}
           schemas={schemas}
           error={save.error}
+          saved={reach?.extended}
         />
         <RowSpecializationParts of={specialized} refused={save.error} />
         {!problems.kind && !problems.value && !isAboutAdded(save.error) && (
@@ -292,20 +315,31 @@ function ReachForm({
 
 function RemoveReach({
   action,
-  contactId,
+  contact,
   channel,
   reach,
+  schemas,
   onClose,
 }: Open & {
   action: ScreenAction;
-  contactId: string;
+  contact: ContactDetail;
   reach: ExtendedReach;
+  schemas: ExtendedSchema[];
   onClose: () => void;
 }) {
   const { perform } = useTenant();
+  const replacements = useReplacements({
+    target: channel.table,
+    schemas,
+    row: reach,
+    others: contact[channel.name]
+      .filter(({ id }) => id !== reach.id)
+      .map((one) => ({ ...one, name: one.value })),
+  });
+  const url = `/contacts/${contact.id}/${channel.name}/${reach.id}`;
   const remove = useRecordChange(
     CONTACTS,
-    () => perform(action, "DELETE", `/contacts/${contactId}/${channel.name}/${reach.id}`),
+    () => perform(action, "DELETE", url + replacements.query),
     onClose,
   );
   return (
@@ -313,7 +347,8 @@ function RemoveReach({
       <p>
         {reach.value}. {t.records.staysInHistory}
       </p>
-      <ErrorNote error={remove.error} />
+      {replacements.inputs(remove.error)}
+      {!replacements.tells(remove.error) && <ErrorNote error={remove.error} />}
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate(undefined)}>
           {t.common.remove}

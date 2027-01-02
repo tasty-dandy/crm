@@ -60,6 +60,15 @@ among_team: string | null,
  */
 opens_record: boolean, 
 /**
+ * For a yes or no of a linked table: a single row of each record has it at yes. See
+ * [`crate::one`].
+ */
+only_one: boolean, 
+/**
+ * And one of them always has it, as long as there is any row.
+ */
+always_one: boolean, 
+/**
  * The value is a list.
  */
 multiple: boolean, required: boolean, 

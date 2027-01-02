@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::{Table, forms};
+use crate::{Table, forms, one};
 
 /// Which row, among the values of a deed.
 pub const LINE: &str = "line";
@@ -102,21 +102,26 @@ impl Line {
 }
 
 impl Doing {
-    /// What it needs from someone who chose it. `one`: one of the rows. `start`: what a new
+    /// What it needs from someone who chose it. `name`: one of the rows. `start`: what a new
     /// one has until they say something else. `given`: what they said so far, which tells
     /// the row.
     pub async fn asks(
         self,
         tx: &mut TenantTx,
         table: &'static Table,
-        one: Names,
+        name: Names,
         lines: Vec<Line>,
         start: Values,
         given: &Values,
     ) -> Result<Asks> {
-        let fields = match self {
-            Self::Remove => Vec::new(),
-            Self::Add | Self::Edit => forms::row_fields(tx, table).await?,
+        let chosen = given.get(LINE).and_then(Value::as_str);
+        let chosen = lines
+            .iter()
+            .position(|line| Some(&*line.id.to_string()) == chosen);
+        let fields = match (self, chosen) {
+            (Self::Remove, Some(chosen)) => one::asks(tx, table, &lines[chosen], &lines).await?,
+            (Self::Remove, None) => Vec::new(),
+            (Self::Add | Self::Edit, _) => forms::row_fields(tx, table).await?,
         };
         if self == Self::Add {
             return Ok(Asks {
@@ -132,12 +137,9 @@ impl Doing {
         });
         let which = Field {
             choices: choices.collect(),
-            ..Field::new(LINE, one, Kind::Choice).required()
+            ..Field::new(LINE, name, Kind::Choice).required()
         };
-        let chosen = given.get(LINE).and_then(Value::as_str);
-        let chosen = lines
-            .into_iter()
-            .find(|line| Some(&*line.id.to_string()) == chosen);
+        let chosen = chosen.and_then(|rank| lines.into_iter().nth(rank));
         Ok(edited(which, fields, chosen.map(|line| line.values)))
     }
 }

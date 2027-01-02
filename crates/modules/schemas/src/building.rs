@@ -322,7 +322,8 @@ pub async fn build(
         match key {
             ARCHIVE | RESTORE if element.kind == Kind::Field => {
                 let (schema, _) = field_at(tx, element).await?;
-                store::set_field_archived(tx, schema, element.id, key == ARCHIVE).await?;
+                let tables = own::tables(tx, known).await?;
+                store::set_field_archived(tx, &tables, schema, element.id, key == ARCHIVE).await?;
             }
             DELETE if is_of_data(element.kind) => {
                 if let Lost::Whole(_) = delete(tx, known, element).await? {

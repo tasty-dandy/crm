@@ -8,6 +8,7 @@ import { Button, LoadFailure, Loading, Opener } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
 import { AddedLines } from "../records/Added.tsx";
+import { Badges } from "../records/OnlyOne.tsx";
 import { SpecializedLines } from "../records/specializations.tsx";
 import { useRowActions } from "../records/actions.tsx";
 import { useSchemas } from "../schemas/queries.ts";
@@ -16,7 +17,7 @@ import { useRecords } from "../records/queries.ts";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { LinkActions, LinkDialog, type OpenLink } from "./Accounts.tsx";
 import { CONTACTS, fullName, LINKS } from "./kind.ts";
-import { AddLink } from "./LinkDialogs.tsx";
+import { AddLink, otherLinks } from "./LinkDialogs.tsx";
 import { ReachLines } from "./Reach.tsx";
 import { t } from "../../i18n/index.ts";
 import { named, tableName } from "../../i18n/names.ts";
@@ -68,7 +69,10 @@ export function AccountContacts({ id, name, frozen }: SuppliedProps) {
                   <Avatar name={contactName} size="medium" />
                   <span className="lines">
                     <Opener to={path(`contacts/${contact.id}`)}>{contactName}</Opener>
-                    <span className="muted">{jobTitle ?? t.contacts.noJobTitle}</span>
+                    <span className="muted">
+                      {jobTitle ?? t.contacts.noJobTitle}{" "}
+                      <Badges target={LINKS} schemas={schemas} row={{ extended, specializations }} />
+                    </span>
                     <AddedLines target={LINKS} values={extended} schemas={schemas} />
                     <SpecializedLines all={specializations} schemas={schemas} />
                     <span className="lines reach">
@@ -92,6 +96,7 @@ export function AccountContacts({ id, name, frozen }: SuppliedProps) {
                             jobTitle,
                             extended,
                             specializations,
+                            others: otherLinks(contact.accounts, id),
                           },
                           removing,
                         })

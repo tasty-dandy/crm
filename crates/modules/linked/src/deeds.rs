@@ -6,7 +6,7 @@ use crm_kernel::culture::{Labels, Language, Names};
 use crm_kernel::deeds::{Asks, Deed, Done, Place as At};
 use crm_kernel::records::Values;
 use crm_kernel::{Result, TenantTx};
-use crm_schemas::{Doing, Line, LinkedKind, OwnTable, Rows, Table, line_of, row_input};
+use crm_schemas::{Doing, Heirs, Line, LinkedKind, OwnTable, Rows, Table, line_of, row_input};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -158,7 +158,10 @@ pub async fn act(
         Doing::Edit => {
             store::update(tx, &place, (id, line_of(values)?), row_input(values)?).await?;
         }
-        Doing::Remove => store::remove(tx, &place, (id, line_of(values)?)).await?,
+        Doing::Remove => {
+            let heirs = Heirs::given(values)?;
+            store::remove(tx, &place, (id, line_of(values)?), &heirs).await?;
+        }
     }
     Ok(Some(Done::new(at.object(), id)))
 }

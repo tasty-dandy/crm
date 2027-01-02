@@ -16,7 +16,7 @@ import { named } from "../../i18n/names.ts";
 import { ErrorNote } from "../../ui/controls.tsx";
 import { useSettled } from "../../ui/useSettled.ts";
 import { completed } from "../presets/start.ts";
-import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { ExtendedInput, SavedRow } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import { MaskedRow } from "../schemas/Masked.tsx";
 import { useLinkedTables } from "../schemas/queries.ts";
@@ -132,8 +132,9 @@ export function useSpecializations({
     if (isActive(tables[index]!)) {
       const asked = activeOnly(fields).filter((field) => isAsked(key, field));
       if (asked.length === 0) return [];
+      const there = saved.find((one) => one.key === key)?.extended ?? {};
       const part = (error: unknown) => (
-        <>
+        <SavedRow value={there}>
           <Heading>{named(labels)}</Heading>
           <ExtendedInput
             fields={asked}
@@ -143,7 +144,7 @@ export function useSpecializations({
             error={error}
             path={`${at}specializations.${key}`}
           />
-        </>
+        </SavedRow>
       );
       return [{ key, part }];
     }

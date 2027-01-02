@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
@@ -5,7 +7,7 @@ use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Permission, Result, TenantTx};
-use crm_schemas::Table;
+use crm_schemas::{Heirs, Table};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -94,9 +96,10 @@ async fn remove(
     Extension(tables): Tables,
     ctx: Context,
     Path((table, record, id)): Path<(String, Uuid, Uuid)>,
+    Query(query): Query<BTreeMap<String, String>>,
 ) -> Result<StatusCode> {
     let (mut tx, place) = change(&db, &ctx, tables, (&table, record)).await?;
-    store::remove(&mut tx, &place, (record, id)).await?;
+    store::remove(&mut tx, &place, (record, id), &Heirs::asked(&query)?).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

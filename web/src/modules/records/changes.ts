@@ -158,13 +158,64 @@ function columnDifferences(
   ];
 }
 
+export interface ChangedRow {
+  id: string;
+  before?: Values;
+  after?: Values;
+}
+
 /** The rows of a table that an event is about, each as it was and as it became. */
-export function rowsOf(event: Event, table: string): { id: string; before?: Values; after?: Values }[] {
+export function rowsOf(event: Event, table: string): ChangedRow[] {
   const changes = event.changes.filter((change) => change.table_name === table);
   return [...new Set(changes.map(({ row_id }) => row_id))].map((id) => ({
     id,
     ...rowOf<Values>({ ...event, changes: changes.filter(({ row_id }) => row_id === id) }, table),
   }));
+}
+
+/**
+ * The same event with only the row that it is about, then the rows that lost or gained what a
+ * single one has. `more`: columns of the program that a single row has too.
+ */
+export function aboutOne(
+  event: Event,
+  table: string,
+  { schemas }: Pick<Words<never>, "schemas">,
+  more: string[] = [],
+): { event: Event; about: ChangedRow | undefined; others: ChangedRow[] } {
+  // Whatever the field asks now: it may have asked for a single one then.
+  const fields = fieldsOf(table, schemas).filter(({ type }) => type === "boolean");
+  const ticks = new Set([...more, ...fields.map(({ column_name }) => column_name)]);
+  const moved = ({ before = {}, after = {} }: ChangedRow) =>
+    Object.keys({ ...before, ...after }).filter(
+      (column) => !same(before[column] ?? null, after[column] ?? null),
+    );
+  const follows = (row: ChangedRow) =>
+    Boolean(row.before && row.after) && moved(row).every((column) => ticks.has(column));
+  const gains = (row: ChangedRow) => moved(row).some((column) => row.after?.[column] === true);
+  const rows = rowsOf(event, table);
+  const about = rows.find((row) => !follows(row)) ?? rows.find(gains) ?? rows[0];
+  const changes = event.changes.filter(
+    ({ row_id, table_name }) => table_name !== table || row_id === about?.id,
+  );
+  return { event: { ...event, changes }, about, others: rows.filter((row) => row !== about) };
+}
+
+/** What those others lost or gained. `name`: what people know a row by. */
+export function otherChanges(
+  others: ChangedRow[],
+  table: string,
+  { schemas }: Pick<Words<never>, "schemas">,
+  name: (row: Values) => string,
+): string[] {
+  const fields = fieldsOf(table, schemas);
+  return others.flatMap(({ before, after }) =>
+    before && after
+      ? columnDifferences(before, after, { schemas, fields }).map(
+          ({ label, text }) => `${name(after)} · ${label}${t.common.colon}${text}`,
+        )
+      : [],
+  );
 }
 
 type RowChange = "added" | "changed" | "removed";

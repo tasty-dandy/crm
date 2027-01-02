@@ -146,6 +146,11 @@ export const reasons: ReasonTexts = {
   unknown_team: "Este equipo no existe.",
   team_named: "Hay fichas con este equipo: indique cuál lo sustituye, o ninguno.",
   not_in_team: "Esta persona no está en el equipo de este campo.",
+  several_ticked: ({ count }) =>
+    `${plural(count, "ficha tiene", "fichas tienen")} varias líneas marcadas: confirme que solo sigue marcada la más reciente.`,
+  always_one: "Una línea debe tenerlo siempre: marque otra.",
+  replacement_needed: "Indique qué línea la sustituye.",
+  unknown_replacement: "Esta línea no puede sustituirla.",
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "ficha se abre" : "fichas se abren"} a las personas designadas: confírmelo.`,
   unknown_member: "Esta persona no es miembro de la empresa.",

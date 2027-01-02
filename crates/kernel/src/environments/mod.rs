@@ -55,7 +55,9 @@ pub(crate) use objects::{
 pub use removed::{Correction, Emptied, Held, Kept, Removal, quoted};
 pub(crate) use settings::Settings;
 pub use settings::{SettingsState, SettingsTable};
-pub use updates::{finish_all as finish_updates, keep_finishing as keep_finishing_updates};
+pub use updates::{
+    Adjusted, finish_all as finish_updates, keep_finishing as keep_finishing_updates,
+};
 pub use wholes::{
     HeldRows, Whole, change_settings, check_held, check_settings, come_back, describe_settings,
     grant_permissions_again, module_with, revoke_permissions, settings_now, settings_without,

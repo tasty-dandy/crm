@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
@@ -12,11 +12,14 @@ import { isMask, MaskedInput } from "./MaskedInput.tsx";
 import { PeopleInput, peopleHelp } from "./People.tsx";
 import { leadsToPeople } from "./people.ts";
 import { usePendingIn } from "./Pending.tsx";
-import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, withdrawnIn } from "./values.ts";
+import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, type Values, withdrawnIn } from "./values.ts";
 import { keyOptions } from "./valueTree.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
+
+/** What the row being changed has now. What one row always has is not taken away from it. */
+export const SavedRow = createContext<Values>({});
 
 interface Common {
   schemas: ExtendedSchema[];
@@ -246,6 +249,7 @@ function Structure({ field, draft, onChange, path, schemas, error }: PropertyPro
 
 function Simple({ field, label, draft, onChange, path, help, schemas, error }: PropertyProps & { label: string }) {
   const value = typeof draft === "string" ? draft : "";
+  const saved = useContext(SavedRow);
   // Once it was a mask, what is typed in its place goes there too.
   const [mask, setMask] = useState(isMask(field, value) ? value : null);
   if (isMask(field, value) && value !== mask) setMask(value);
@@ -267,9 +271,14 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
     case "date":
       return <TextInput {...common} type="date" max="9999-12-31" />;
     case "boolean":
+      if (field.always_one && saved[field.key] === true) {
+        const yes = [{ value: "true", label: t.common.yes }];
+        return <Select {...common} help={t.records.alwaysOne} options={yes} />;
+      }
       return (
         <Select
           {...common}
+          {...(field.only_one && { help: [labeled.help, t.records.onlyOne].filter(Boolean).join(" ") })}
           options={[
             { value: "", label: t.common.notFilled },
             { value: "true", label: t.common.yes },

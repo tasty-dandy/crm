@@ -790,6 +790,19 @@ Un champ « Lien » peut mener à un membre de l'entreprise (`"target": "user"`)
 - **Départ** : on choisit qui la remplace dans chaque champ, ou personne. Rendre l'accès ne rend pas les fiches. Supprimer une équipe désignée demande laquelle la remplace.
 - **Dans une copie**, ces champs sont vides, comme le responsable. Une donnée livrée avec un module n'en a pas.
 
+### Un seul par fiche
+
+Un champ oui ou non d'une table liée (les adresses, les e-mails, les liens d'un contact…) ou d'une
+spécialisation de ses lignes peut n'être coché que sur une ligne de chaque fiche : l'adresse de
+facturation d'un compte, par exemple. Cela se règle dans la grille du champ, groupe « Règles », ou par
+l'API : `only_one`, et `always_one` pour « Toujours un ».
+
+- **Cocher une ligne décoche l'autre**, dans le même enregistrement. L'historique montre les deux. La base de données refuse une seconde ligne cochée, même si deux personnes cochent au même moment.
+- **« Toujours un »** : la première ligne est cochée d'office. On ne décoche pas, on coche une autre ligne (`always_one`). Retirer la ligne cochée demande laquelle la remplace : `DELETE …?replacement.<champ>=<id de la ligne>`, ou `replacement.<spécialisation>.<champ>`. Sans réponse, c'est refusé (`replacement_needed`). S'il n'en reste aucune, rien n'est demandé.
+- **Un message reçu** qui retire la ligne cochée la donne à la plus ancienne des autres.
+- **Sur un champ qui existe**, l'écran dit combien de fiches ont plusieurs lignes cochées (`several_ticked`) et attend une confirmation (`confirmed`) : la plus récente reste cochée. « Toujours un » coche la plus ancienne là où aucune ne l'est. La mise en production le redit, avec le nombre de la production (`adjusted`).
+- **Widgets** : « Facturation – Ville » donne la ville de cette seule adresse (`addresses.extended.billing.city`). **Guards** et workflows : « a une adresse dont Facturation est oui et … ».
+
 ### Changements à valider
 
 Un champ comme un IBAN peut ne changer qu'une fois accepté par une autre personne. Cela se règle dans la grille du champ, groupe « Changements » : `needs_approval` et `approvers`, les rôles qui peuvent valider. Un administrateur le peut toujours, sauf pour son propre changement.
