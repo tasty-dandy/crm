@@ -301,6 +301,9 @@ const workflows: Texts["workflows"] = {
   followedOne: (object) => `${object} del workflow`,
   actionNumber: (rank, what) => `Azione ${rank} · ${what}`,
   eventRecord: (object) => `La scheda dell'evento (${object})`,
+  person: "La persona che fa il passaggio",
+  nobody:
+    "Questa fase può essere raggiunta anche senza nessuno: un termine, un evento o un avvio. Il campo conserva allora il suo valore, e un testo prende ciò che è previsto per uno spazio vuoto.",
 
   texts: {
     text: "Testo",
@@ -372,6 +375,20 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "Questa fase non ha campi.",
   onlyNow: "Torni alla scheda di oggi per vedere a che punto sono i suoi workflow.",
   saveFirst: "Salvi prima ciò che ha appena digitato.",
+  asking: {
+    title: "Chiedere",
+    help: "Una finestra chiede questi campi della scheda prima che passi. Chi può fare clic può compilarli, anche senza il diritto di modificare la scheda.",
+    count: (fields) => (fields === 0 ? "Niente" : plural(fields, "campo", "campi")),
+    field: "Campo della scheda",
+    number: (rank) => `Campo ${rank}`,
+    required: "Obbligatorio",
+    always: "Questo campo è sempre obbligatorio nella scheda.",
+    filled: "Già compilato",
+    empty: "Vuoto",
+    itsValue: "Il suo valore",
+    add: "Aggiungere un campo",
+    about: (button, record) => `${button} «${record}»`,
+  },
   sureHelp: (button, workflow) => `«${button}» cambia fase nel workflow «${workflow}».`,
 
   /** Going on without the condition. */
@@ -488,6 +505,7 @@ const workflows: Texts["workflows"] = {
     passedOver: (action, workflow) => `ha saltato un'azione di «${workflow}»: ${action}`,
     notActed: (action, workflow) => `non ha potuto fare un'azione di «${workflow}»: ${action}`,
     dropped: (count) => plural(count, "azione programmata eliminata", "azioni programmate eliminate"),
+    kept: (field) => `Nessuno ha fatto questo passaggio: «${field}» conserva il suo valore`,
     guard: (guard) => `Guard soddisfatto: «${guard}»`,
     made: (workflow, step) => `ha creato questa scheda dal workflow «${workflow}», alla fase «${step}»`,
     stayed: (workflow) => `non ha fatto avanzare niente in «${workflow}»`,

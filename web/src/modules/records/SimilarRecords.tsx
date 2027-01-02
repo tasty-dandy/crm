@@ -44,39 +44,59 @@ export function WithSimilarWarning({ children }: { children: ReactNode }) {
   );
 }
 
-function Warning({ similar: { object, new: isNew, columns, records }, answer }: Asked) {
+function Warning({ similar, answer }: Asked) {
   const texts = t.duplicates.alike;
-  const title = texts.title(records.length > 1);
+  const title = texts.title(similar.records.length > 1);
   return (
     <Dialog title={title} onClose={() => answer(false)}>
       <p className="muted">{texts.help}</p>
-      <div className="scroll">
-        <table aria-label={title}>
-          <thead>
-            <tr>
-              <th scope="col">{ownName(object)}</th>
-              {columns.map((labels) => (
-                <th key={named(labels)} scope="col">
-                  {named(labels)}
-                </th>
-              ))}
-              <th scope="col">{texts.open}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {records.map((record) => (
-              <Near key={record.id} record={record} columns={columns.map(named)} />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <SimilarTable similar={similar} title={title} />
       <div className="row">
         <Button primary onClick={() => answer(false)}>
           {texts.back}
         </Button>
-        <Button onClick={() => answer(true)}>{isNew ? t.duplicates.anyway : texts.save}</Button>
+        <Button onClick={() => answer(true)}>{similar.new ? t.duplicates.anyway : texts.save}</Button>
       </div>
     </Dialog>
+  );
+}
+
+/** The records that one looks like, with what the rules compare. */
+export function SimilarTable({
+  similar: { object, columns, records },
+  title,
+  choose,
+}: {
+  similar: Similar;
+  title: string;
+  /** What can be done with one of them: nothing for some. */
+  choose?: { title: string; of: (record: SimilarRecord) => ReactNode };
+}) {
+  return (
+    // On a phone, nothing that can be done is out of sight.
+    <div className={choose ? "table-card" : "scroll"}>
+      <table aria-label={title}>
+        <thead>
+          <tr>
+            <th scope="col">{ownName(object)}</th>
+            {columns.map((labels) => (
+              <th key={named(labels)} scope="col">
+                {named(labels)}
+              </th>
+            ))}
+            <th scope="col">{t.duplicates.alike.open}</th>
+            {choose && <th scope="col">{choose.title}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {records.map((record) => (
+            <Near key={record.id} record={record} columns={columns.map(named)}>
+              {choose && <td data-label={choose.title}>{choose.of(record)}</td>}
+            </Near>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -89,7 +109,15 @@ const textOf = (value: SimilarValue | null | undefined) =>
         ? named(value)
         : "";
 
-function Near({ record, columns }: { record: SimilarRecord; columns: string[] }) {
+function Near({
+  record,
+  columns,
+  children,
+}: {
+  record: SimilarRecord;
+  columns: string[];
+  children?: ReactNode;
+}) {
   const { path } = useTenant();
   const { target, id, name, archived, values } = record;
   const to = useTarget(target).path;
@@ -116,6 +144,7 @@ function Near({ record, columns }: { record: SimilarRecord; columns: string[] })
           </Link>
         )}
       </td>
+      {children}
     </tr>
   );
 }

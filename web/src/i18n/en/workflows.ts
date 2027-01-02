@@ -301,6 +301,9 @@ const workflows: Texts["workflows"] = {
   followedOne: (object) => `${object} of the workflow`,
   actionNumber: (rank, what) => `Action ${rank} · ${what}`,
   eventRecord: (object) => `The record of the event (${object})`,
+  person: "The person who makes the passage",
+  nobody:
+    "This step can also be reached without anyone: a delay, an event or a start. The field then keeps its value, and a text takes what is set for an empty hole.",
 
   texts: {
     text: "Text",
@@ -372,6 +375,20 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "This step has no field.",
   onlyNow: "Go back to the record as it is today to see where its workflows are.",
   saveFirst: "First save what you have just typed.",
+  asking: {
+    title: "Ask for",
+    help: "A window asks for these fields of the record before it goes on. Whoever can click can fill them in, even without the right to change the record.",
+    count: (fields) => (fields === 0 ? "Nothing" : plural(fields, "field", "fields")),
+    field: "Field of the record",
+    number: (rank) => `Field ${rank}`,
+    required: "Required",
+    always: "The record always needs this field.",
+    filled: "Already filled in",
+    empty: "Empty",
+    itsValue: "Its value",
+    add: "Add a field",
+    about: (button, record) => `${button} “${record}”`,
+  },
   sureHelp: (button, workflow) => `“${button}” changes the step in the workflow “${workflow}”.`,
 
   /** Going on without the condition. */
@@ -488,6 +505,7 @@ const workflows: Texts["workflows"] = {
     passedOver: (action, workflow) => `skipped an action of “${workflow}”: ${action}`,
     notActed: (action, workflow) => `could not do an action of “${workflow}”: ${action}`,
     dropped: (count) => plural(count, "scheduled action removed", "scheduled actions removed"),
+    kept: (field) => `Nobody made this passage: “${field}” keeps its value`,
     guard: (guard) => `Guard met: “${guard}”`,
     made: (workflow, step) => `created this record from the workflow “${workflow}”, at the step “${step}”`,
     stayed: (workflow) => `moved nothing forward in “${workflow}”`,

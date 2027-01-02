@@ -302,6 +302,9 @@ const workflows: Texts["workflows"] = {
   followedOne: (object) => `${object} des Workflows`,
   actionNumber: (rank, what) => `Aktion ${rank} · ${what}`,
   eventRecord: (object) => `Der Eintrag des Ereignisses (${object})`,
+  person: "Die Person, die den Schritt ausführt",
+  nobody:
+    "Dieser Schritt kann auch ohne jemanden erreicht werden: durch eine Frist, ein Ereignis oder einen Start. Das Feld behält dann seinen Wert, und ein Text nimmt, was für eine leere Lücke vorgesehen ist.",
 
   texts: {
     text: "Text",
@@ -373,6 +376,20 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "Dieser Schritt hat kein Feld.",
   onlyNow: "Gehen Sie zum heutigen Stand des Eintrags zurück, um zu sehen, wo seine Workflows stehen.",
   saveFirst: "Speichern Sie zuerst, was Sie gerade eingegeben haben.",
+  asking: {
+    title: "Abfragen",
+    help: "Ein Fenster fragt diese Felder des Eintrags ab, bevor er weitergeht. Wer klicken darf, darf sie ausfüllen, auch ohne das Recht, den Eintrag zu ändern.",
+    count: (fields) => (fields === 0 ? "Nichts" : plural(fields, "Feld", "Felder")),
+    field: "Feld des Eintrags",
+    number: (rank) => `Feld ${rank}`,
+    required: "Pflichtfeld",
+    always: "Dieses Feld ist im Eintrag immer Pflicht.",
+    filled: "Bereits ausgefüllt",
+    empty: "Leer",
+    itsValue: "Sein Wert",
+    add: "Feld hinzufügen",
+    about: (button, record) => `${button} „${record}“`,
+  },
   sureHelp: (button, workflow) => `„${button}“ wechselt den Schritt im Workflow „${workflow}“.`,
 
   /** Going on without the condition. */
@@ -489,6 +506,7 @@ const workflows: Texts["workflows"] = {
     passedOver: (action, workflow) => `hat eine Aktion von „${workflow}“ übersprungen: ${action}`,
     notActed: (action, workflow) => `konnte eine Aktion von „${workflow}“ nicht ausführen: ${action}`,
     dropped: (count) => plural(count, "geplante Aktion gelöscht", "geplante Aktionen gelöscht"),
+    kept: (field) => `Niemand hat diesen Schritt ausgeführt: „${field}“ behält seinen Wert`,
     guard: (guard) => `Guard erfüllt: „${guard}“`,
     made: (workflow, step) => `hat diesen Eintrag aus dem Workflow „${workflow}“ erstellt, beim Schritt „${step}“`,
     stayed: (workflow) => `hat in „${workflow}“ nichts weitergebracht`,

@@ -23,6 +23,7 @@ import {
 } from "../ui/controls.tsx";
 import { moment, size } from "../ui/format.ts";
 import { IconTile } from "../ui/tiles.tsx";
+import { useStartAgain, useTyping } from "../ui/typing.ts";
 
 const PATH = "/auth/backups";
 const STORAGE = `${PATH}/storage`;
@@ -114,11 +115,15 @@ function Plan({ settings }: { settings: BackupSettings }) {
   const { hour, days } = { ...settings, ...typed };
   const changed = hour !== settings.hour || days !== settings.days;
   const { dialog } = useUnsavedChanges(changed, toSave);
+  const { sends, keeps } = useTyping(typed, setTyped);
   const save = useAction({
-    mutationFn: (body: BackupPlanInput) => request<BackupSettings>("PUT", PATH, { body }),
+    mutationFn: (body: BackupPlanInput) => {
+      sends(typed);
+      return request<BackupSettings>("PUT", PATH, { body });
+    },
     onSuccess: (saved) => {
       keep(saved);
-      setTyped({});
+      keeps({});
     },
   });
   // An hour is that of whoever chooses it.
@@ -180,7 +185,7 @@ function Second({ settings: { storage, last } }: { settings: BackupSettings }) {
       ) : (
         <output className="banner good">{last ? texts.secondGood : texts.tried}</output>
       )}
-      <StorageForm key={storage ? "linked" : "none"} known={storage} />
+      <StorageForm known={storage} />
     </section>
   );
 }
@@ -203,11 +208,16 @@ function StorageForm({ known }: { known: BackupStorage | null }) {
   const fields = Object.keys(saved) as (keyof typeof saved)[];
   const changed = fields.some((field) => typed[field].trim() !== saved[field]);
   const { dialog } = useUnsavedChanges(changed, toSave);
+  const { sends, keeps } = useTyping(typed, setTyped);
+  useStartAgain(known === null, () => setTyped(saved));
   const save = useAction({
-    mutationFn: (body: BackupStorageInput) => request<BackupSettings>("PUT", STORAGE, { body }),
+    mutationFn: (body: BackupStorageInput) => {
+      sends(typed);
+      return request<BackupSettings>("PUT", STORAGE, { body });
+    },
     onSuccess: (settings) => {
       keep(settings);
-      setTyped(typedOf(settings.storage));
+      keeps(typedOf(settings.storage));
     },
   });
   const input = (field: keyof typeof saved) => ({

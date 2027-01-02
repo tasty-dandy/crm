@@ -531,6 +531,10 @@ export const reasons: ReasonTexts = {
   not_imported_yet: "Importe primero este archivo.",
   row_settled: "Alguien acaba de resolver esta fila. Vuelva a la lista de rechazos.",
   row_emptied: "El contenido de esta fila ya no se conserva. Envíe de nuevo el archivo o abandone la fila.",
+  choice_refused: ({ why }) => `Esta elección no es posible. ${why ?? ""}`,
+  nothing_to_choose: "Ya no queda ninguna línea por decidir.",
+  none_looks_like_only_one: "Ninguna línea por decidir se parece a una sola ficha activa: elija línea por línea.",
+  choose_first: "Todas las fichas que se crearían o cambiarían están por decidir: elija primero para al menos una línea.",
   confirm_changed: ({ record }) => `La ficha${record ? ` «${record}»` : ""} ha cambiado desde este archivo.`,
   column_not_used: ({ name }) => `Esta importación no lee la columna «${name}».`,
   masked_column_moved: ({ columns }) => `Lo que contiene esta columna está oculto: ${list(columns)}. Ahora va a un campo que no lo está: solo la persona que envió el archivo puede resolver estas filas.`,
@@ -761,6 +765,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Solo una modificación de la propia ficha puede precisar un campo.",
   same_value: "Elija otro valor: no cambiaría nada.",
   unknown_event: "Este evento no existe para este objeto. Elija otro.",
+  asked_twice: "El botón ya pide este campo.",
   unknown_field: "Este objeto no tiene este campo. Quizá se haya eliminado.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -796,6 +801,8 @@ export const reasons: ReasonTexts = {
   not_single: ({ name }) => `Dos fichas pueden tener el mismo valor en «${named(name)}»: no se sabría cuál hacer avanzar.`,
   unlike_fields: "Estos dos campos no son del mismo tipo.",
   no_fixed_record: "Un ajuste nunca designa una ficha ni una persona concreta. Elija de dónde viene.",
+  nobody_there:
+    "Este campo recibe a la persona que hace el paso. Nadie lo ha hecho, y este campo es obligatorio.",
   too_many_days: ({ max }) => `${number(max)} días como máximo.`,
   action_failed: (details) =>
     actionFailed(details, {

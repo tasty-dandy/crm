@@ -782,6 +782,18 @@ export function eventPart(asked: EventOptions): Part<DraftEvent> {
       },
       ...aim.properties,
       ...(isButton ? textProperties(tenant, readOnly, names, texts.buttonName) : []),
+      // Set in the middle.
+      ...(isButton
+        ? [
+            {
+              key: "asks",
+              label: texts.asking.title,
+              group: "general",
+              type: "text" as const,
+              readOnly: true as const,
+            },
+          ]
+        : []),
       ...(tells
         ? textProperties(
             tenant,
@@ -801,6 +813,7 @@ export function eventPart(asked: EventOptions): Part<DraftEvent> {
       [`${at}.event`]: event.by === "event" ? event.event || null : event.by,
       ...aim.values,
       ...nameValues(event.button, names),
+      ...(isButton && { asks: texts.asking.count(event.asks.length) }),
       ...nameValues(event.otherwise, sentence),
       ...Object.assign({}, ...cases.map(({ part }) => part.values)),
     },

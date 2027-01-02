@@ -27,6 +27,7 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
+import { keepTyped } from "../../../ui/typing.ts";
 import { objectKeyFor } from "../../schemas/keys.ts";
 import { useArrivals } from "../../schemas/objects/FieldGrid.tsx";
 import {
@@ -47,7 +48,7 @@ import type { Arrival } from "../../schemas/objects/scope.ts";
 import { useOwnModules } from "../../schemas/queries.ts";
 import { pathToNewTitle, pathToPage } from "../address.ts";
 import { Arranging } from "../arrange/ArrangePage.tsx";
-import { actionOf, isPageChanged, pageDraftOf } from "../arrange/pageDraft.ts";
+import { actionOf, isPageChanged, type PageDraft, pageDraftOf } from "../arrange/pageDraft.ts";
 import { PageGrid } from "../arrange/PageGrid.tsx";
 import { useArrangement, useNewPageForm, useOwnPages, useWidgetChange } from "../arrange/queries.ts";
 import { Shown } from "./Shown.tsx";
@@ -67,7 +68,7 @@ export function ComposePage() {
   return page.kind === "widgets" ? (
     <Composing key={page.id} page={page} reread={refetch} />
   ) : (
-    <Title key={`${page.id} ${page.version}`} page={page} />
+    <Title key={page.id} page={page} />
   );
 }
 
@@ -114,14 +115,23 @@ function Title({ page }: { page: OwnPage }) {
   const modules = useOwnModules();
   const arrival = useLocation().state as Arrival | null;
   const [draft, setDraft] = useState(() => pageDraftOf(page));
+  const [known, setKnown] = useState(page.version);
+  const [sent, setSent] = useState<PageDraft | null>(null);
   const [failure, setFailure] = useState<Record<string, string>>({});
   const update = actionOf(page, "update");
   const save = useWidgetChange<OwnPageUpdate>(
-    (_, input, perform) =>
-      perform(update, "PUT", `/widgets/pages/${page.module}/${page.key}`, input),
-    // What is read again takes the place of the draft.
+    (_, input, perform) => {
+      setSent(draft);
+      return perform(update, "PUT", `/widgets/pages/${page.module}/${page.key}`, input);
+    },
     { onSaved: () => leaving.kept() },
   );
+  // What is read again takes the place of the draft, but for what was typed since it was sent.
+  if (known !== page.version) {
+    setKnown(page.version);
+    setSent(null);
+    setDraft(sent ? keepTyped(sent, pageDraftOf(page), draft) : pageDraftOf(page));
+  }
   const leaving = useUnsavedChanges(isPageChanged(draft, page), send);
   function send() {
     setFailure({});
@@ -129,6 +139,7 @@ function Title({ page }: { page: OwnPage }) {
       { ...draft, version: page.version, layout: null },
       {
         onError: (error) => {
+          setSent(null);
           if (!(error instanceof ApiError)) return;
           setFailure({ [error.field ?? ""]: messageOf(error) });
         },

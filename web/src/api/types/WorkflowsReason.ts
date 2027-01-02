@@ -8,7 +8,7 @@ import type { JsonValue } from "./serde_json/JsonValue";
  * Why this module refuses something, besides [`crm_kernel::Reason`],
  * [`crm_schemas::Reason`] and [`crm_guards::Reason`].
  */
-export type WorkflowsReason = { "reason": "workflow_key_taken", key: string, name: Labels, } | { "reason": "workflow_exists", name: string, } | { "reason": "workflow_changed", by: string | null, } | { "reason": "start_missing" } | { "reason": "step_missing" } | { "reason": "step_key_taken", key: string, } | { "reason": "first_step" } | { "reason": "unknown_line", key: string, } | { "reason": "trigger_missing" } | { "reason": "condition_missing" } | { "reason": "no_such_step" } | { "reason": "step_out_of_reach", name: Labels, } | { "reason": "unknown_event" } | { "reason": "not_single", name: Labels, } | { "reason": "unlike_fields" } | { "reason": "change_of_nothing" } | { "reason": "same_value" } | { "reason": "unknown_field" } | { "reason": "workflow_out_of_reach", module: string, } | { "reason": "step_changed", step: Labels | null, } | { "reason": "condition_unmet", otherwise: Labels | null, } | { "reason": "nothing_to_force" } | { "reason": "newer_version", version: number, } | { "reason": "latest_version" } | { "reason": "record_not_counted" } | { "reason": "followed_archived" } | { "reason": "action_key_taken", key: string, } | { "reason": "made_after", 
+export type WorkflowsReason = { "reason": "workflow_key_taken", key: string, name: Labels, } | { "reason": "workflow_exists", name: string, } | { "reason": "workflow_changed", by: string | null, } | { "reason": "start_missing" } | { "reason": "step_missing" } | { "reason": "step_key_taken", key: string, } | { "reason": "first_step" } | { "reason": "unknown_line", key: string, } | { "reason": "trigger_missing" } | { "reason": "condition_missing" } | { "reason": "no_such_step" } | { "reason": "step_out_of_reach", name: Labels, } | { "reason": "unknown_event" } | { "reason": "not_single", name: Labels, } | { "reason": "unlike_fields" } | { "reason": "change_of_nothing" } | { "reason": "same_value" } | { "reason": "unknown_field" } | { "reason": "asked_twice" } | { "reason": "workflow_out_of_reach", module: string, } | { "reason": "step_changed", step: Labels | null, } | { "reason": "condition_unmet", otherwise: Labels | null, } | { "reason": "nothing_to_force" } | { "reason": "newer_version", version: number, } | { "reason": "latest_version" } | { "reason": "record_not_counted" } | { "reason": "followed_archived" } | { "reason": "action_key_taken", key: string, } | { "reason": "made_after", 
 /**
  * The step of the action that makes it, and its rank there, from 1.
  */
@@ -16,7 +16,7 @@ step: Labels, moment: WorkflowMoment, rank: number, } | { "reason": "after_expir
 /**
  * Those that lead to a single one of the right type.
  */
-instead: Array<Labels>, } | { "reason": "follows_another" } | { "reason": "no_fixed_record" } | { "reason": "too_many_days", max: number, } | { "reason": "action_failed" } & FailedAction | { "reason": "workflow_loop", 
+instead: Array<Labels>, } | { "reason": "follows_another" } | { "reason": "no_fixed_record" } | { "reason": "too_many_days", max: number, } | { "reason": "action_failed" } & FailedAction | { "reason": "nobody_there" } | { "reason": "workflow_loop", 
 /**
  * The step that it goes to each time.
  */

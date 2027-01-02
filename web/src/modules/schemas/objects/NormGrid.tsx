@@ -17,6 +17,7 @@ import { named, ownName } from "../../../i18n/names.ts";
 import { languageName } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { useTyped } from "../../../ui/typing.ts";
 import { normKeyFor } from "../keys.ts";
 import { useNorms, useSchemaChange } from "../queries.ts";
 import { useArrivals } from "./FieldGrid.tsx";
@@ -120,21 +121,27 @@ export function NormGrid({ norm, actions }: { norm: Norm; actions: Action<NormDe
   const locked = Boolean(lock);
   const users = normUsers(scope, norm.key);
   const offRules = useOffRules(users, true);
-  const [typed, setTyped] = useState<Draft | null>(null);
+  const { labels, example, messages } = norm;
+  const { typed, draft, setTyped, sends, keeps } = useTyped<Draft>({
+    labels,
+    pattern: norm.pattern ?? "",
+    example,
+    messages,
+  });
   const [done, setDone] = useState(arrival.notice ?? null);
   const [deleting, setDeleting] = useState(false);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
-  const { labels, example, messages } = norm;
-  const draft = typed ?? { labels, pattern: norm.pattern ?? "", example, messages };
   const tried = useTry(locked ? null : { pattern: draft.pattern });
   const url = `/schemas/norms/${norm.key}`;
   const save = useSchemaChange(
-    (input: NormUpdate) => perform(changing, "PUT", url, input),
+    (input: NormUpdate) => {
+      sends(input);
+      return perform(changing, "PUT", url, input);
+    },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const remove = useSchemaChange(async () => {

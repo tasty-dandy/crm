@@ -50,6 +50,7 @@ export function ActionFields({
   step,
   example,
   readOnly,
+  warning,
   problem,
   onChange,
   onLeave,
@@ -66,6 +67,8 @@ export function ActionFields({
   /** To try the texts on. `null` if there is none to choose. */
   example: ExampleRecord | null;
   readOnly: boolean;
+  /** What may not go as foreseen, without keeping it from being saved. */
+  warning: string | null;
   /** Why the server refuses the value of a field, or a part of it: « name.text[1] ». */
   problem: (field: string) => string | null;
   onChange: (values: DraftAction["values"]) => void;
@@ -117,6 +120,7 @@ export function ActionFields({
       {missing.length > 0 && !readOnly && (
         <p className="error">{texts.missing(missing.map(({ labels }) => named(labels)))}</p>
       )}
+      {warning && <p className="warning">{warning}</p>}
       <fieldset disabled={readOnly} className="stack tight">
         {shown.map((field) => (
           <FieldFill
@@ -316,7 +320,7 @@ interface FixedProps {
 export function Fixed({ field, value, problem, onChange }: FixedProps) {
   if (!field.multiple) {
     return (
-      <One field={field} label={t.presets.value} value={value} problem={problem} onChange={onChange} />
+      <OneValue field={field} label={t.presets.value} value={value} problem={problem} onChange={onChange} />
     );
   }
   const items = Array.isArray(value) ? value : [];
@@ -327,7 +331,7 @@ export function Fixed({ field, value, problem, onChange }: FixedProps) {
         // Items have no identity of their own.
         // oxlint-disable-next-line react/no-array-index-key
         <div key={rank} className="row">
-          <One
+          <OneValue
             field={field}
             label={label(rank)}
             value={item}
@@ -355,7 +359,8 @@ export function Fixed({ field, value, problem, onChange }: FixedProps) {
   );
 }
 
-function One({ field, label, value, problem, onChange }: FixedProps & { label: string }) {
+/** A single value of a field, whatever holds it. */
+export function OneValue({ field, label, value, problem, onChange }: FixedProps & { label: string }) {
   const lists = useLists().data ?? [];
   const countries = useCountries().data ?? [];
   const text = value === null ? "" : String(value);

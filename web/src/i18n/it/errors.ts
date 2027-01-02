@@ -528,6 +528,10 @@ export const reasons: ReasonTexts = {
   not_imported_yet: "Importi prima questo file.",
   row_settled: "Qualcuno ha appena sistemato questa riga. Torni all'elenco dei rifiuti.",
   row_emptied: "Il contenuto di questa riga non è più conservato. Invii di nuovo il file, o abbandoni la riga.",
+  choice_refused: ({ why }) => `Questa scelta non è possibile. ${why ?? ""}`,
+  nothing_to_choose: "Nessuna riga è più da decidere.",
+  none_looks_like_only_one: "Nessuna riga da decidere somiglia a una sola scheda attiva: scelga riga per riga.",
+  choose_first: "Tutte le schede da creare o modificare sono da decidere: scelga prima per almeno una riga.",
   confirm_changed: ({ record }) => `La scheda${record ? ` «${record}»` : ""} è cambiata dopo questo file.`,
   column_not_used: ({ name }) => `Questa importazione non legge la colonna «${name}».`,
   masked_column_moved: ({ columns }) => `Il contenuto di questa colonna è mascherato: ${list(columns)}. Ora va in un campo che non lo è: solo la persona che ha inviato il file può sistemare queste righe.`,
@@ -758,6 +762,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Solo una modifica della scheda stessa può precisare un campo.",
   same_value: "Scelga un altro valore: non cambierebbe nulla.",
   unknown_event: "Questo evento non esiste per questo oggetto. Ne scelga un altro.",
+  asked_twice: "Il pulsante chiede già questo campo.",
   unknown_field: "Questo oggetto non ha questo campo. Forse è stato eliminato.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -793,6 +798,8 @@ export const reasons: ReasonTexts = {
   not_single: ({ name }) => `Due schede possono avere lo stesso valore in «${named(name)}»: non si saprebbe quale far avanzare.`,
   unlike_fields: "Questi due campi non sono dello stesso tipo.",
   no_fixed_record: "Un'impostazione non indica mai una scheda o una persona precisa. Scelga da dove viene.",
+  nobody_there:
+    "Questo campo riceve la persona che fa il passaggio. Nessuno l'ha fatto, e questo campo è obbligatorio.",
   too_many_days: ({ max }) => `Al massimo ${number(max)} giorni.`,
   action_failed: (details) =>
     actionFailed(details, {

@@ -534,6 +534,10 @@ export const reasons: ReasonTexts = {
   not_imported_yet: "Importieren Sie zuerst diese Datei.",
   row_settled: "Diese Zeile wurde gerade von jemandem erledigt. Kehren Sie zur Liste der Ablehnungen zurück.",
   row_emptied: "Der Inhalt dieser Zeile wird nicht mehr aufbewahrt. Senden Sie die Datei erneut, oder geben Sie die Zeile auf.",
+  choice_refused: ({ why }) => `Diese Wahl ist nicht möglich. ${why ?? ""}`,
+  nothing_to_choose: "Keine Zeile ist mehr zu entscheiden.",
+  none_looks_like_only_one: "Keine Zeile ähnelt genau einem aktiven Datensatz: Wählen Sie Zeile für Zeile.",
+  choose_first: "Alle anzulegenden oder zu ändernden Datensätze sind noch zu entscheiden: Wählen Sie zuerst für mindestens eine Zeile.",
   confirm_changed: ({ record }) => `Der Datensatz${record ? ` „${record}“` : ""} hat sich seit dieser Datei geändert.`,
   column_not_used: ({ name }) => `Dieser Import liest die Spalte „${name}“ nicht.`,
   masked_column_moved: ({ columns }) => `Der Inhalt dieser Spalte ist maskiert: ${list(columns)}. Sie geht jetzt in ein Feld, das nicht maskiert ist: Nur die Person, die die Datei gesendet hat, kann diese Zeilen erledigen.`,
@@ -764,6 +768,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Nur eine Änderung des Datensatzes selbst kann ein Feld angeben.",
   same_value: "Wählen Sie einen anderen Wert: Es würde sich nichts ändern.",
   unknown_event: "Dieses Ereignis gibt es für dieses Objekt nicht. Wählen Sie ein anderes.",
+  asked_twice: "Die Schaltfläche fragt dieses Feld bereits ab.",
   unknown_field: "Dieses Objekt hat dieses Feld nicht. Vielleicht wurde es gelöscht.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -799,6 +804,8 @@ export const reasons: ReasonTexts = {
   not_single: ({ name }) => `Zwei Einträge können denselben Wert in „${named(name)}“ haben: Es wäre unklar, welcher weitergehen soll.`,
   unlike_fields: "Diese beiden Felder sind nicht vom selben Typ.",
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
+  nobody_there:
+    "Dieses Feld erhält die Person, die den Schritt ausführt. Niemand hat es getan, und dieses Feld ist ein Pflichtfeld.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>
     actionFailed(details, {

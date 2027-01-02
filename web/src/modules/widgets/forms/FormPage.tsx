@@ -30,6 +30,7 @@ import {
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
+import { useTyping } from "../../../ui/typing.ts";
 import { fullName, useServices } from "../../services/queries.ts";
 import { objectKeyFor } from "../../schemas/keys.ts";
 import {
@@ -204,8 +205,10 @@ function Editing({
       places: settings.places.map((place) => (place.id === id ? { ...place, ...more } : place)),
     });
 
+  const { sends, keeps } = useTyping(settings, setSettings, setFirst);
   const save = useWidgetChange<boolean, FormDetail>(
     (_, confirmed, perform) => {
+      sends(settings);
       const { labels, rights, services } = settings;
       const input: FormInput = {
         module: module.key,
@@ -236,12 +239,9 @@ function Editing({
           const arrival: Arrival = { notice: t.forms.created };
           return unsaved.leave(path(formPath(saved.id)), { replace: true, state: arrival });
         }
-        const next = settingsOf(saved);
-        setFirst(next);
-        setSettings(next);
         setVersion(saved.version);
         setQuestion(null);
-        setDone(t.forms.saved);
+        setDone(keeps(settingsOf(saved)) ? t.forms.saved : null);
       },
     },
   );

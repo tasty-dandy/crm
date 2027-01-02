@@ -189,6 +189,10 @@ test("what a step did later is told, and what it will never do", () => {
   expect(passage("advanced", { ...left, by: button, dropped: 2 }).at(-1)).toBe(
     "2 actions programmées supprimées",
   );
+  const kept = [{ fr: "Responsable" }];
+  expect(passage("advanced", { ...left, by: button, kept }).at(-1)).toBe(
+    "Personne n'a fait ce passage : « Responsable » garde sa valeur",
+  );
 });
 
 test("the event that a workflow sends links it to the one that it starts", () => {
@@ -318,4 +322,21 @@ test("what changes in the specialization of a row is told with this row", () => 
   expect(both).toEqual(["C-1, Lyon", "Lieu : Brest → Lyon", "Chantier, Numéro : S-1 → S-2"]);
   // Nothing else changed in the row.
   expect(told(site)).toEqual(["Chantier, Numéro : S-1 → S-2"]);
+});
+
+test("what a button asked for is told with the passage", () => {
+  const last = { workflow: { fr: "Vente" }, from: { fr: "Ouvert" }, to: { fr: "Perdu" },
+    by: { kind: "button", labels: { fr: "Perdre" } } };
+  const changes = [
+    change("1", { name: "ACME" }, { name: "ACME 2" }, "accounts.accounts"),
+    change("2", null, { last }, "workflows.instances"),
+  ];
+  const event = { kind: "workflow_instance.advanced", changes } as unknown as Event;
+  const named = { name: "accounts", one: "account", fields: ["name"], labels: { name: "Nom" } };
+  const line = describeCommon(named as unknown as RecordKind<string>, event, {
+    ...words,
+    own: undefined,
+  } as never);
+  expect(line.verb).toContain("Perdu");
+  expect(line.details.some((one) => one.includes("Nom") && one.includes("ACME 2"))).toBe(true);
 });

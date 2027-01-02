@@ -96,6 +96,17 @@ pub enum Reason {
     NotImportedYet,
     /// Someone corrected this row, tried it again or gave it up meanwhile.
     RowSettled,
+    /// What someone chose for a row that looks like a record cannot be done.
+    ChoiceRefused {
+        /// In the language of whoever chose.
+        why: String,
+    },
+    /// No row waits for someone to say what it is.
+    NothingToChoose,
+    /// Each row that waits looks like several records, or like none that can be updated.
+    NoneLooksLikeOnlyOne,
+    /// Nothing else would be imported than rows that wait for someone to say what they are.
+    ChooseFirst,
     /// It no longer has what it had: only to give up.
     RowEmptied,
     /// The record of a row changed since its file: whoever settles it says so again.

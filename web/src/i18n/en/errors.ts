@@ -531,6 +531,10 @@ export const reasons: ReasonTexts = {
   not_imported_yet: "Import this file first.",
   row_settled: "Someone has just settled this row. Go back to the list of refusals.",
   row_emptied: "What this row held is no longer kept. Send the file again, or give up the row.",
+  choice_refused: ({ why }) => `This choice is not possible. ${why ?? ""}`,
+  nothing_to_choose: "No row is left to decide.",
+  none_looks_like_only_one: "No row to decide looks like a single active record: choose row by row.",
+  choose_first: "All the records to create or change have to be decided: choose for at least one row first.",
   confirm_changed: ({ record }) => `The record${record ? ` “${record}”` : ""} has changed since this file.`,
   column_not_used: ({ name }) => `This import does not read the column “${name}”.`,
   masked_column_moved: ({ columns }) => `What this column holds is masked: ${list(columns)}. It now goes to a field that is not: only the person who sent the file can settle these rows.`,
@@ -761,6 +765,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Only a change of the record itself can name a field.",
   same_value: "Choose another value: nothing would change.",
   unknown_event: "This event does not exist for this object. Choose another one.",
+  asked_twice: "The button already asks for this field.",
   unknown_field: "This object does not have this field. It may have been deleted.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -796,6 +801,8 @@ export const reasons: ReasonTexts = {
   not_single: ({ name }) => `Two records can have the same value in “${named(name)}”: nothing would tell which one to move forward.`,
   unlike_fields: "These two fields are not of the same type.",
   no_fixed_record: "A setting never names a given record or person. Choose where it comes from.",
+  nobody_there:
+    "This field receives the person who makes the passage. Nobody did, and this field is required.",
   too_many_days: ({ max }) => `${number(max)} days at most.`,
   action_failed: (details) =>
     actionFailed(details, {

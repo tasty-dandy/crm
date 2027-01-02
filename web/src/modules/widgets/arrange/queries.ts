@@ -112,6 +112,21 @@ export function useArrangement(screen: string) {
   };
 }
 
+/** What was just read again, before the page shows it. `page`: its id, when it is one of the tenant. */
+export function useSavedArrangement(screen: string, page: string | undefined) {
+  const { tenant } = useTenant();
+  const queryClient = useQueryClient();
+  const read = <T,>(name: string) =>
+    queryClient.getQueryData<T>([tenant.id, WIDGETS, "arrange", name]);
+  return () => ({
+    layout: read<ScreenLayout>(`layout ${screen}`),
+    widgets: read<WidgetDetail[]>("widgets") ?? [],
+    page: queryClient
+      .getQueryData<OwnPage[]>([tenant.id, "pages"])
+      ?.find(({ id }) => id === page),
+  });
+}
+
 export type Arrangement = NonNullable<ReturnType<typeof useArrangement>["data"]>;
 
 /** A record that a widget starts from, whatever the screens. */

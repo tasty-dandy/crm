@@ -1,4 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ImportAlikePage } from "../../api/types/ImportAlikePage.ts";
+import type { ImportAlikeRows } from "../../api/types/ImportAlikeRows.ts";
 import type { ImportDetail } from "../../api/types/ImportDetail.ts";
 import type { ImportFollowed } from "../../api/types/ImportFollowed.ts";
 import type { ImportObject } from "../../api/types/ImportObject.ts";
@@ -98,6 +100,37 @@ export function useRefusals(run: ImportRun, { group, search, abandoned, page }: 
     queryKey: [tenant.id, ...keyOf(run), "rows", query.toString()],
     queryFn: () => api<ImportRefusals>("GET", `${refusalsOf(run)}?${query}`),
     placeholderData: keepPreviousData,
+  });
+}
+
+export const alikeOf = ({ id }: Pick<ImportRun, "id">) => `${IMPORTS}/runs/${id}/alike`;
+const keyOfAlike = ({ id, trial, state, at, retried_at: retried }: ImportRun) => [
+  KEY, "run", id, "alike", trial, state, at, retried,
+];
+
+/** The rows that look like records: those that wait for someone, or the others. */
+export function useAlikeRows(
+  run: ImportRun,
+  { waiting, search, page }: { waiting: boolean; search: string; page: number },
+) {
+  const { tenant, api } = useTenant();
+  const query = new URLSearchParams({
+    waiting: String(waiting), limit: String(PAGE), offset: String(page * PAGE),
+  });
+  if (search) query.set("search", search);
+  return useQuery({
+    queryKey: [tenant.id, ...keyOfAlike(run), "rows", query.toString()],
+    queryFn: () => api<ImportAlikeRows>("GET", `${alikeOf(run)}?${query}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAlikeRow(run: ImportRun, number: number) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, ...keyOfAlike(run), "row", number],
+    queryFn: () => api<ImportAlikePage>("GET", `${alikeOf(run)}/rows/${number}`),
+    refetchInterval: ({ state }) => (state.data && waits(state.data.actions) ? SOON : false),
   });
 }
 

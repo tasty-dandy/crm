@@ -61,6 +61,8 @@ pub enum Reason {
     SameValue,
     /// Not a field of this type of record.
     UnknownField,
+    /// The button already asks for this field.
+    AskedTwice,
     /// Uses a module that its own does not say it needs.
     WorkflowOutOfReach {
         module: String,
@@ -122,6 +124,9 @@ pub enum Reason {
     },
     /// An action could not be done: nothing was, and the record is where it was.
     ActionFailed(Box<Failed>),
+    /// The field goes to the person who makes the passage. Nobody does, and the record needs
+    /// someone there.
+    NobodyThere,
     /// The workflow has itself start again without end.
     WorkflowLoop {
         /// The step that it goes to each time.

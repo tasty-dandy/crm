@@ -313,6 +313,9 @@ export default {
   followedOne: (object: string) => `${object} du workflow`,
   actionNumber: (rank: number, what: string) => `Action ${rank} · ${what}`,
   eventRecord: (object: string) => `La fiche de l'évènement (${object})`,
+  person: "La personne qui fait le passage",
+  nobody:
+    "Cette étape peut aussi être atteinte sans personne : un délai, un évènement ou un départ. Le champ garde alors sa valeur, et un texte prend ce qui est prévu pour un trou vide.",
 
   /** Texts with holes, whatever they are for. */
   texts: {
@@ -388,6 +391,21 @@ export default {
   noFieldThere: "Cette étape n'a pas de champ.",
   onlyNow: "Revenez à la fiche d'aujourd'hui pour voir où en sont ses workflows.",
   saveFirst: "Enregistrez d'abord ce que vous venez de saisir.",
+  /** What a button asks for before the record goes on. */
+  asking: {
+    title: "Demander",
+    help: "Une fenêtre demande ces champs de la fiche avant qu'elle passe. Qui peut cliquer peut les remplir, même sans le droit de modifier la fiche.",
+    count: (fields: number) => (fields === 0 ? "Rien" : plural(fields, "champ", "champs")),
+    field: "Champ de la fiche",
+    number: (rank: number) => `Champ ${rank}`,
+    required: "Obligatoire",
+    always: "Ce champ est toujours obligatoire sur la fiche.",
+    filled: "Déjà rempli",
+    empty: "Vide",
+    itsValue: "Sa valeur",
+    add: "Ajouter un champ",
+    about: (button: string, record: string) => `${button} « ${record} »`,
+  },
   sureHelp: (button: string, workflow: string) =>
     `« ${button} » fait changer d'étape dans le workflow « ${workflow} ».`,
 
@@ -507,6 +525,7 @@ export default {
     passedOver: (action: string, workflow: string) => `a passé une action de « ${workflow} » : ${action}`,
     notActed: (action: string, workflow: string) => `n'a pas pu faire une action de « ${workflow} » : ${action}`,
     dropped: (count: number) => plural(count, "action programmée supprimée", "actions programmées supprimées"),
+    kept: (field: string) => `Personne n'a fait ce passage : « ${field} » garde sa valeur`,
     guard: (guard: string) => `Guard rempli : « ${guard} »`,
     made: (workflow: string, step: string) => `a créé cette fiche depuis le workflow « ${workflow} », à l'étape « ${step} »`,
     stayed: (workflow: string) => `n'a rien fait avancer dans « ${workflow} »`,

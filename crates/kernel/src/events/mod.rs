@@ -48,8 +48,8 @@ pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
 pub use history::{
-    Brought, ByProgram, Change, Event, Origin, by_program, changed_after, changed_apart, changes,
-    happened_since, history, history_page, origins,
+    Brought, ByProgram, Change, Event, Origin, Together, by_program, changed_after, changed_apart,
+    changes, happened_since, history, history_page, origins,
 };
 pub use identifiers::{
     Identifier, MAX_FULL_IDENTIFIER, MAX_IDENTIFIER, NotNow, identify, last_received,
@@ -138,6 +138,18 @@ pub async fn recorded(tx: &mut TenantTx, object: Uuid) -> Result<Uuid> {
     )
     .bind(object)
     .fetch_one(tx.conn())
+    .await?)
+}
+
+/// The same, when this transaction may not have recorded any.
+pub async fn just_recorded(tx: &mut TenantTx, object: Uuid) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT uid FROM kernel.events
+         WHERE entity_id = $1 AND operation_id = kernel.current_operation()
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(object)
+    .fetch_optional(tx.conn())
     .await?)
 }
 
@@ -323,6 +335,39 @@ pub async fn chain(tx: &mut TenantTx, kinds: &[&str]) -> Result<Vec<Uuid>> {
          SELECT entity_id FROM chain WHERE kind = ANY ($1) ORDER BY far",
     )
     .bind(kinds)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+/// An event, as far as who is behind it goes.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Link {
+    pub kind: String,
+    /// Who did it. None if the system did, or a program that had a key: nobody was there.
+    pub person: Option<Uuid>,
+    /// The system did it, because of the one before.
+    pub reacts: bool,
+    /// What it is about.
+    pub object_id: Option<Uuid>,
+    /// Last change known then.
+    pub tracking_id: i64,
+}
+
+/// This event, then those that led to it one after another, the latest first.
+pub async fn lineage(tx: &mut TenantTx, event: Uuid) -> Result<Vec<Link>> {
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE chain AS (
+             SELECT e.*, 0 AS far FROM kernel.events e WHERE uid = $1
+             UNION ALL
+             SELECT e.*, c.far + 1 FROM chain c JOIN kernel.events e ON e.uid = c.cause_id
+         )
+         SELECT c.kind, c.entity_id AS object_id, c.tracking_id, c.actor LIKE 'system:%' AS reacts,
+                CASE WHEN c.actor LIKE 'user:%' AND k.kind IS DISTINCT FROM 'key'
+                     THEN substr(c.actor, 6)::uuid END AS person
+         FROM chain c LEFT JOIN kernel.connections k ON k.id = c.connection_id
+         ORDER BY c.far",
+    )
+    .bind(event)
     .fetch_all(tx.conn())
     .await?)
 }

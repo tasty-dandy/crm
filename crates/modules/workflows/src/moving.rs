@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
-use crm_kernel::{Error, Permission, Result, TenantTx, events, text};
+use crm_kernel::{Error, Permission, Result, TenantTx, auth, events, text};
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
@@ -155,6 +155,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
         entered_at: one.entered_at,
         left_at: at,
         version: None,
+        answers: None,
     });
     for step in &mut passed {
         step.version.get_or_insert(one.version_id);
@@ -173,13 +174,14 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
         at,
         made: None,
         sent_events: None,
+        kept: None,
         dropped: timing::leave(tx, one.id, one.record_id).await?,
     };
     let version = version_of(tx, &workflow).await?;
     sqlx::query(
         "UPDATE workflows.instances
          SET version_id = $2, step = $3, passed = $4, entered_at = $5, ended_at = $6, last = $7,
-             made = $8
+             made = $8, person_id = $9
          WHERE id = $1",
     )
     .bind(one.id)
@@ -190,6 +192,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
     .bind(to.is_end().then_some(at))
     .bind(Json(passage))
     .bind(Json(one.made_at(to)))
+    .bind(auth::someone(tx).await?)
     .execute(tx.conn())
     .await?;
     // What the former version could not do is not to be tried again.
@@ -300,6 +303,7 @@ mod tests {
             entered_at: at,
             left_at: at,
             version: version.map(Uuid::from_u128),
+            answers: None,
         }
     }
 

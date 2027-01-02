@@ -46,6 +46,15 @@ pub fn no_table(name: &str) -> Refused {
     }
 }
 
+/// The same whether it does not exist, or leads to a table that this key does not read.
+pub fn no_way(table: &str, name: &str) -> Refused {
+    Refused::Told {
+        status: StatusCode::NOT_FOUND,
+        code: "NotFound",
+        message: format!("There is no link '{name}' from '{table}' for this key."),
+    }
+}
+
 /// The same whether it does not exist or is not exposed.
 pub fn no_column(table: &str, name: &str) -> Refused {
     invalid(format!("There is no column '{name}' in '{table}'."))

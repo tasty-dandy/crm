@@ -534,6 +534,10 @@ export const reasons: ReasonTexts = {
   not_imported_yet: "Importez d'abord ce fichier.",
   row_settled: "Cette ligne vient d'être réglée par quelqu'un. Revenez à la liste des refus.",
   row_emptied: "Le contenu de cette ligne n'est plus gardé. Renvoyez le fichier, ou abandonnez la ligne.",
+  choice_refused: ({ why }) => `Ce choix n'est pas possible. ${why ?? ""}`,
+  nothing_to_choose: "Plus aucune ligne n'est à trancher.",
+  none_looks_like_only_one: "Aucune ligne à trancher ne ressemble à une seule fiche active : choisissez ligne par ligne.",
+  choose_first: "Toutes les fiches à créer ou à changer sont à trancher : choisissez d'abord pour au moins une ligne.",
   confirm_changed: ({ record }) => `La fiche${record ? ` « ${record} »` : ""} a changé depuis ce fichier.`,
   column_not_used: ({ name }) => `Cet import ne lit pas la colonne « ${name} ».`,
   masked_column_moved: ({ columns }) => `Ce que contient cette colonne est masqué : ${list(columns)}. Elle va maintenant dans un champ qui ne l'est pas : seule la personne qui a envoyé le fichier peut régler ces lignes.`,
@@ -764,6 +768,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Seule une modification de la fiche elle-même peut préciser un champ.",
   same_value: "Choisissez une autre valeur : rien ne changerait.",
   unknown_event: "Cet évènement n'existe pas pour cet objet. Choisissez-en un autre.",
+  asked_twice: "Le bouton demande déjà ce champ.",
   unknown_field: "Cet objet n'a pas ce champ. Il a peut-être été supprimé.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -799,6 +804,8 @@ export const reasons: ReasonTexts = {
   not_single: ({ name }) => `Deux fiches peuvent avoir la même valeur dans « ${named(name)} » : on ne saurait pas laquelle faire avancer.`,
   unlike_fields: "Ces deux champs ne sont pas du même type.",
   no_fixed_record: "Un réglage ne désigne jamais une fiche ni une personne précise. Choisissez d'où elle vient.",
+  nobody_there:
+    "Ce champ reçoit la personne qui fait le passage. Personne ne l'a fait, et ce champ est obligatoire.",
   too_many_days: ({ max }) => `Au plus ${number(max)} jours.`,
   action_failed: (details) =>
     actionFailed(details, {

@@ -249,6 +249,28 @@ pub const QUESTION: Names = Names::new(
     "Gestellte Frage",
     "Domanda posta",
 );
+pub const ASKS: Names = Names::new("Demander", "Ask for", "Pedir", "Abfragen", "Chiedere");
+pub const ASKS_HELP: Names = Names::new(
+    "Les champs de la fiche à remplir avant qu'elle passe, dans l'ordre. Pour un bouton seulement.",
+    "The fields of the record to fill in before it goes on, in order. Only for a button.",
+    "Los campos de la ficha que se rellenan antes de que pase, en orden. Solo para un botón.",
+    "Die Felder des Eintrags, die vor dem Wechsel auszufüllen sind, der Reihe nach. Nur für eine Schaltfläche.",
+    "I campi della scheda da compilare prima che passi, in ordine. Solo per un pulsante.",
+);
+pub const ASKS_REQUIRED: Names = Names::new(
+    "Demander : champs obligatoires",
+    "Ask for: required fields",
+    "Pedir: campos obligatorios",
+    "Abfragen: Pflichtfelder",
+    "Chiedere: campi obbligatori",
+);
+pub const ASKS_FILLED: Names = Names::new(
+    "Demander : déjà remplis avec leur valeur",
+    "Ask for: already filled in with their value",
+    "Pedir: ya rellenados con su valor",
+    "Abfragen: bereits mit ihrem Wert ausgefüllt",
+    "Chiedere: già compilati con il loro valore",
+);
 pub const ROLES: Names = Names::new(
     "Rôles qui voient le bouton",
     "Roles that see the button",
@@ -485,11 +507,11 @@ pub const TEXT: Names = Names::new(
 );
 /// After it, what can be read there.
 pub const HOLES: Names = Names::new(
-    "Entre accolades, ce qui se remplit : {record.fields.name}, {record.extended.due|long_date|bientôt} avec sa présentation (uppercase, short_date, long_date, amount) et ce qui s'écrit si c'est vide, {step.name}, {step.entered}, {step.left}. De la fiche suivie :",
-    "Between braces, what gets filled in: {record.fields.name}, {record.extended.due|long_date|soon} with its look (uppercase, short_date, long_date, amount) and what is written if it is empty, {step.name}, {step.entered}, {step.left}. Of the record followed:",
-    "Entre llaves, lo que se rellena: {record.fields.name}, {record.extended.due|long_date|pronto} con su presentación (uppercase, short_date, long_date, amount) y lo que se escribe si está vacío, {step.name}, {step.entered}, {step.left}. De la ficha seguida:",
-    "In geschweiften Klammern, was ausgefüllt wird: {record.fields.name}, {record.extended.due|long_date|bald} mit Darstellung (uppercase, short_date, long_date, amount) und dem Text, wenn es leer ist, {step.name}, {step.entered}, {step.left}. Vom verfolgten Eintrag:",
-    "Tra parentesi graffe, ciò che si compila: {record.fields.name}, {record.extended.due|long_date|presto} con la presentazione (uppercase, short_date, long_date, amount) e ciò che si scrive se è vuoto, {step.name}, {step.entered}, {step.left}. Della scheda seguita:",
+    "Entre accolades, ce qui se remplit : {record.fields.name}, {record.extended.due|long_date|bientôt} avec sa présentation (uppercase, short_date, long_date, amount) et ce qui s'écrit si c'est vide, {step.name}, {step.entered}, {step.left}. De la personne qui fait le passage, si quelqu'un le fait : {person.fields.name}, {person.fields.email}, {person.fields.team}. De la fiche suivie :",
+    "Between braces, what gets filled in: {record.fields.name}, {record.extended.due|long_date|soon} with its look (uppercase, short_date, long_date, amount) and what is written if it is empty, {step.name}, {step.entered}, {step.left}. Of the person who makes the passage, if someone does: {person.fields.name}, {person.fields.email}, {person.fields.team}. Of the record followed:",
+    "Entre llaves, lo que se rellena: {record.fields.name}, {record.extended.due|long_date|pronto} con su presentación (uppercase, short_date, long_date, amount) y lo que se escribe si está vacío, {step.name}, {step.entered}, {step.left}. De la persona que hace el paso, si alguien lo hace: {person.fields.name}, {person.fields.email}, {person.fields.team}. De la ficha seguida:",
+    "In geschweiften Klammern, was ausgefüllt wird: {record.fields.name}, {record.extended.due|long_date|bald} mit Darstellung (uppercase, short_date, long_date, amount) und dem Text, wenn es leer ist, {step.name}, {step.entered}, {step.left}. Von der Person, die den Schritt ausführt, falls es jemand tut: {person.fields.name}, {person.fields.email}, {person.fields.team}. Vom verfolgten Eintrag:",
+    "Tra parentesi graffe, ciò che si compila: {record.fields.name}, {record.extended.due|long_date|presto} con la presentazione (uppercase, short_date, long_date, amount) e ciò che si scrive se è vuoto, {step.name}, {step.entered}, {step.left}. Della persona che fa il passaggio, se qualcuno lo fa: {person.fields.name}, {person.fields.email}, {person.fields.team}. Della scheda seguita:",
 );
 pub const CASE_IF: Names = Names::new("Si", "If", "Si", "Wenn", "Se");
 

@@ -24,10 +24,12 @@ import {
   newRecords,
   newStep,
   rankOf,
+  savedDraft,
   subjectOf,
   withoutExit,
   withoutStep,
 } from "./draft.ts";
+import { keepTyped, withOwnIds } from "../../ui/typing.ts";
 import { caseText, happensText, type Known } from "./words.ts";
 
 const definition: WorkflowDefinition = {
@@ -92,6 +94,17 @@ describe("a workflow that is being set", () => {
     });
     actions[0]!.after = { amount: 1.5, unit: "day" };
     expect(definitionOf(draft).steps[0]!.timed_actions![0]!.after).toEqual({ amount: null, unit: "day" });
+  });
+
+  it("keeps the fields that a button has people fill in", () => {
+    const set = structuredClone(definition);
+    const asks = [{ field: "extended.size", required: true, filled: false }];
+    set.steps[0]!.transitions[0]!.button!.asks = asks;
+    expect(definitionOf(draftOf({ labels: {}, definition: set })).steps[0]!.transitions[0]!.button!.asks).toEqual(asks);
+    // Without any, it is as before.
+    const none = draftOf({ labels: {}, definition });
+    const without = definitionOf(none).steps[0]!.transitions[0]!.button!;
+    expect("asks" in without).toBe(false);
   });
 
   it("keeps what a button asks and who it is for, the question only while it asks", () => {
@@ -469,7 +482,7 @@ describe("a record added to a workflow", () => {
 });
 
 describe("an arrow that is deleted", () => {
-  const [draft] = [draftOf({ labels: {}, definition, places: {} } as never)];
+  const draft = draftOf({ labels: {}, definition });
   const step = draft.steps[0]!;
   const event = { ...step.events[0]!, cases: [newCase([], { to: 1 }), { ...newCase([]), id: 1, to: 0 }] };
   const two = changedStep(draft, step.id, { events: [event], expiration: { amount: 2, unit: "day", to: 1 } });
@@ -485,5 +498,31 @@ describe("an arrow that is deleted", () => {
     const next = withoutExit(two, step.id, "expiration").steps[0]!;
     expect(next.expiration.amount).toBeNull();
     expect(next.events).toEqual([event]);
+  });
+});
+
+describe("once it is saved", () => {
+  // The last step has another number than its place.
+  const before = draftOf({ labels: {}, definition });
+  const added = newStep([...before.steps, { ...before.steps[1]!, id: 5 }]);
+  const [ready, closed] = before.steps as [DraftStep, DraftStep];
+  const sent = {
+    ...before,
+    steps: [ready, { ...added, key: "late", labels: { fr: "Tard" } }, closed],
+  };
+  const answer = { labels: {}, definition: definitionOf(sent) };
+  const saved = withOwnIds(sent, savedDraft(sent, answer));
+
+  it("keeps the numbers of its steps, and where they lead", () => {
+    expect(saved.steps.map(({ id }) => id)).toEqual(sent.steps.map(({ id }) => id));
+    expect(definitionOf(saved)).toEqual(answer.definition);
+    expect(saved.steps[1]!.saved).toBe(true);
+  });
+
+  it("keeps what was typed since, and the key of each step that is there", () => {
+    const now = changedStep(sent, added.id, { labels: { fr: "Plus tard" }, key: "later" });
+    const kept = keepTyped(sent, saved, now);
+    expect(kept.steps[1]).toMatchObject({ key: "late", labels: { fr: "Plus tard" }, saved: true });
+    expect(definitionOf(kept).steps[0]!.transitions[0]!.to).toBe("closed");
   });
 });

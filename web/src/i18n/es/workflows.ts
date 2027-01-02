@@ -302,6 +302,9 @@ const workflows: Texts["workflows"] = {
   followedOne: (object) => `${object} del workflow`,
   actionNumber: (rank, what) => `Acción ${rank} · ${what}`,
   eventRecord: (object) => `La ficha del evento (${object})`,
+  person: "La persona que hace el paso",
+  nobody:
+    "También se puede llegar a esta etapa sin nadie: un plazo, un evento o un inicio. El campo conserva entonces su valor, y un texto toma lo previsto para un hueco vacío.",
 
   texts: {
     text: "Texto",
@@ -373,6 +376,20 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "Esta etapa no tiene ningún campo.",
   onlyNow: "Vuelva a la ficha de hoy para ver por dónde van sus workflows.",
   saveFirst: "Guarde primero lo que acaba de escribir.",
+  asking: {
+    title: "Pedir",
+    help: "Una ventana pide estos campos de la ficha antes de que pase. Quien puede hacer clic puede rellenarlos, aunque no tenga derecho a modificar la ficha.",
+    count: (fields) => (fields === 0 ? "Nada" : plural(fields, "campo", "campos")),
+    field: "Campo de la ficha",
+    number: (rank) => `Campo ${rank}`,
+    required: "Obligatorio",
+    always: "Este campo siempre es obligatorio en la ficha.",
+    filled: "Ya rellenado",
+    empty: "Vacío",
+    itsValue: "Su valor",
+    add: "Añadir un campo",
+    about: (button, record) => `${button} «${record}»`,
+  },
   sureHelp: (button, workflow) => `«${button}» cambia de etapa en el workflow «${workflow}».`,
 
   /** Going on without the condition. */
@@ -489,6 +506,7 @@ const workflows: Texts["workflows"] = {
     passedOver: (action, workflow) => `ha omitido una acción de «${workflow}»: ${action}`,
     notActed: (action, workflow) => `no ha podido hacer una acción de «${workflow}»: ${action}`,
     dropped: (count) => plural(count, "acción programada eliminada", "acciones programadas eliminadas"),
+    kept: (field) => `Nadie ha hecho este paso: «${field}» conserva su valor`,
     guard: (guard) => `Guard cumplido: «${guard}»`,
     made: (workflow, step) => `ha creado esta ficha desde el workflow «${workflow}», en la etapa «${step}»`,
     stayed: (workflow) => `no ha hecho avanzar nada en «${workflow}»`,

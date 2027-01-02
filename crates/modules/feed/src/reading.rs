@@ -12,7 +12,7 @@ use sqlx::types::Json;
 use sqlx::{AssertSqlSafe, Row};
 
 use crate::filter::{Values, condition};
-use crate::links::ways;
+use crate::links::{Way, ways};
 use crate::options::{After, Options, Wishes};
 use crate::refused::{Result, invalid, no_column};
 use crate::tables::{Column, Kind, Table, Type};
@@ -41,6 +41,13 @@ pub struct Reader<'a> {
     pub catalogue: &'a Catalogue,
     pub conditions: Conditions<'a>,
     pub wishes: Wishes,
+}
+
+/// The row that a program comes from, to read those linked to it: `account(…)/contact__emails`.
+pub struct Origin<'a> {
+    pub table: &'a Table,
+    pub key: Vec<String>,
+    pub way: Way<'a>,
 }
 
 /// What is being written for one query.
@@ -178,6 +185,39 @@ impl Reader<'_> {
         Ok(all)
     }
 
+    /// Only the row with this key, if it can be read.
+    fn keyed(
+        &self,
+        table: &Table,
+        key: &[String],
+        prefix: &str,
+        writing: &mut Writing,
+    ) -> Result<Vec<String>> {
+        let mut all = self.conditions(table, prefix)?;
+        for (column, value) in table.key().iter().zip(key) {
+            let sql = column.sql.replace('#', prefix);
+            let value = writing.values.add(value, column.kind);
+            all.push(format!("{sql} = {value}"));
+        }
+        Ok(all)
+    }
+
+    /// Only the rows linked to that one. None are for one that cannot be read.
+    fn linked(&self, origin: &Origin, prefix: &str, writing: &mut Writing) -> Result<String> {
+        let from = writing.prefix();
+        let mut conditions = self.keyed(origin.table, &origin.key, &from, writing)?;
+        conditions.push(format!(
+            "{} = {}",
+            origin.way.there.sql.replace('#', prefix),
+            origin.way.here.sql.replace('#', &from)
+        ));
+        Ok(format!(
+            "EXISTS (SELECT 1 FROM {} {})",
+            origin.table.from.replace('#', &from),
+            only(&conditions)
+        ))
+    }
+
     /// What follows SELECT for the JSON of a row.
     fn shown(
         &self,
@@ -257,10 +297,18 @@ impl Reader<'_> {
     }
 
     /// How many rows there are, whatever the pages.
-    pub fn count(&self, table: &Table, options: &Options) -> Result<Query> {
+    pub fn count(
+        &self,
+        table: &Table,
+        origin: Option<&Origin>,
+        options: &Options,
+    ) -> Result<Query> {
         let mut writing = Writing::new();
         let prefix = writing.prefix();
-        let conditions = self.filtered(table, options, &prefix, &mut writing)?;
+        let mut conditions = self.filtered(table, options, &prefix, &mut writing)?;
+        if let Some(origin) = origin {
+            conditions.push(self.linked(origin, &prefix, &mut writing)?);
+        }
         let sql = format!(
             "SELECT count(*) FROM {} {}",
             table.from.replace('#', &prefix),
@@ -279,8 +327,13 @@ impl Reader<'_> {
         }
     }
 
-    pub fn page(&self, table: &Table, options: &Options) -> Result<PageQuery> {
-        let count = options.count.then(|| self.count(table, options));
+    pub fn page(
+        &self,
+        table: &Table,
+        origin: Option<&Origin>,
+        options: &Options,
+    ) -> Result<PageQuery> {
+        let count = options.count.then(|| self.count(table, origin, options));
         let size = options
             .top
             .map_or(self.wishes.page, |top| top.min(self.wishes.page));
@@ -289,6 +342,9 @@ impl Reader<'_> {
         let order = Order::of(table, &options.order)?;
         let shown = self.shown(table, options, &prefix, 0, &mut writing)?;
         let mut conditions = self.filtered(table, options, &prefix, &mut writing)?;
+        if let Some(origin) = origin {
+            conditions.push(self.linked(origin, &prefix, &mut writing)?);
+        }
         if let Some(after) = &options.after {
             conditions.push(order.after(&prefix, after, &mut writing.values)?);
         }
@@ -320,18 +376,35 @@ impl Reader<'_> {
         let mut writing = Writing::new();
         let prefix = writing.prefix();
         let shown = self.shown(table, options, &prefix, 0, &mut writing)?;
+        let conditions = self.keyed(table, key, &prefix, &mut writing)?;
+        Ok(self.single(table, &prefix, &shown, &conditions, writing))
+    }
+
+    /// The only one that a row is linked to this way.
+    pub fn one_linked(&self, origin: &Origin, options: &Options) -> Result<Query> {
+        let table = origin.way.to;
+        let mut writing = Writing::new();
+        let prefix = writing.prefix();
+        let shown = self.shown(table, options, &prefix, 0, &mut writing)?;
         let mut conditions = self.conditions(table, &prefix)?;
-        for (column, value) in table.key().iter().zip(key) {
-            let sql = column.sql.replace('#', &prefix);
-            let value = writing.values.add(value, column.kind);
-            conditions.push(format!("{sql} = {value}"));
-        }
+        conditions.push(self.linked(origin, &prefix, &mut writing)?);
+        Ok(self.single(table, &prefix, &shown, &conditions, writing))
+    }
+
+    fn single(
+        &self,
+        table: &Table,
+        prefix: &str,
+        shown: &str,
+        conditions: &[String],
+        writing: Writing,
+    ) -> Query {
         let sql = format!(
-            "SELECT (SELECT row_to_json(x)::text FROM (SELECT {shown}) x) FROM {} {}",
-            table.from.replace('#', &prefix),
-            only(&conditions)
+            "SELECT (SELECT row_to_json(x)::text FROM (SELECT {shown}) x) FROM {} {} LIMIT 1",
+            table.from.replace('#', prefix),
+            only(conditions)
         );
-        Ok(self.query(sql, writing))
+        self.query(sql, writing)
     }
 }
 
