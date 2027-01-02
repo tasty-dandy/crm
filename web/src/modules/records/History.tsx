@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import type { Event } from "../../api/types/Event.ts";
 import { useBlockTitle } from "../../core/block.ts";
+import { SentValues } from "../../core/SentValues.tsx";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
@@ -49,6 +50,12 @@ export function History({ kind, id, at, describe }: Props) {
                   {line.records?.map((record) => (
                     <Made key={record.id} {...record} />
                   ))}
+                  {event.sent && (
+                    <details>
+                      <summary>{t.events.sentWith}</summary>
+                      <SentValues sent={event.sent} />
+                    </details>
+                  )}
                   {origin && !event.brought && <span>{t.records.following(origin)}</span>}
                   {event.brought?.name && <span>{t.records.broughtBy(event.brought.name)}</span>}
                   <small>

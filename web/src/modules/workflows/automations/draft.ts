@@ -30,6 +30,10 @@ export interface Spot {
 
 export const EMPTY: Draft = { labels: {}, starts: [newStart([])], boxes: [], places: {} };
 
+/** A new one, for whoever comes from what should start it. */
+export const startedBy = (event: string | null): Draft =>
+  event ? { ...EMPTY, starts: [{ ...newStart([]), event }] } : EMPTY;
+
 export const draftOf = ({
   labels,
   definition: { starts, boxes },

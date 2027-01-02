@@ -21,15 +21,16 @@ import { servicePage } from "../modules/webhooks/queries.ts";
 import { useSchemas } from "../modules/schemas/queries.ts";
 import { valueText } from "../modules/schemas/values.ts";
 import { BackLink, Button, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
-import { calendarDate, dayOf, moment, timeOf, wholeDayOf } from "../ui/format.ts";
+import { dayOf, moment, timeOf, wholeDayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { capital, number } from "../i18n/words.ts";
+import { capital } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
 import { BLOCKAGES, useBlockageSummary } from "./blockages.ts";
 import { whenOf } from "./outcomes.ts";
 import { IncomingProblem, IncomingWarnings } from "./IncomingProblem.tsx";
 import { eventName, lookOf, nameOr, told } from "./events.ts";
 import { Modules, useTellingModules } from "./module.ts";
+import { SentValues } from "./SentValues.tsx";
 import { useTenant } from "./tenant.ts";
 
 const PAGE = 50;
@@ -528,48 +529,21 @@ function Related({
   );
 }
 
-/** What an event that the company made held, in the words of the day when it was sent. */
+/** What an event that the company made held, and where it is from. */
 function Sent({ sent }: { sent: SentEvent }) {
-  const text = (kind: string, value: JsonValue): string => {
-    if (Array.isArray(value)) return value.map((one) => text(kind, one)).join(", ");
-    if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
-    if (typeof value === "number") return number(value);
-    return kind === "date" ? calendarDate(String(value)) : String(value);
-  };
   return (
     <section>
       <h3>{t.events.sentWith}</h3>
-      <div className="scroll">
-        <table className="inner-table">
-          <tbody>
-            {sent.fields.map(({ key, labels, type, chosen }) => {
-              const value = sent.values[key];
-              return (
-                <tr key={key}>
-                  <th scope="row">{named(labels)}</th>
-                  <td>
-                    {value === undefined || value === null ? (
-                      <span className="muted">{t.records.empty}</span>
-                    ) : chosen.length > 0 ? (
-                      chosen.map(named).join(", ")
-                    ) : (
-                      text(type, value)
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-            <tr>
-              <th scope="row">{t.events.from}</th>
-              <td>{t.events.module(named(sent.module.labels))}</td>
-            </tr>
-            <tr>
-              <th scope="row">{t.events.sentBy}</th>
-              <td>{t.events.module(named(sent.sent_by.labels))}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <SentValues sent={sent}>
+        <tr>
+          <th scope="row">{t.events.from}</th>
+          <td>{t.events.module(named(sent.module.labels))}</td>
+        </tr>
+        <tr>
+          <th scope="row">{t.events.sentBy}</th>
+          <td>{t.events.module(named(sent.sent_by.labels))}</td>
+        </tr>
+      </SentValues>
     </section>
   );
 }

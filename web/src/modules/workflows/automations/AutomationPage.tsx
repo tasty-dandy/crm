@@ -58,7 +58,7 @@ import { sendablesOf } from "../sending.ts";
 import { SentEvent } from "../SentEvent.tsx";
 import { Starts } from "../Starts.tsx";
 import type { Known } from "../words.ts";
-import { AUTOMATIONS_PATH, automationPath } from "./address.ts";
+import { AUTOMATIONS_PATH, automationPath, EVENT, OBJECT } from "./address.ts";
 import { BoxGrid, NewBox } from "./BoxGrid.tsx";
 import { BoxList, Remarks } from "./BoxList.tsx";
 import { Chart } from "./Chart.tsx";
@@ -66,9 +66,9 @@ import {
   definitionOf,
   type Draft,
   draftOf,
-  EMPTY,
   type GuardPlace,
   placeOf,
+  startedBy,
   type Subject,
   withGuard,
 } from "./draft.ts";
@@ -223,7 +223,7 @@ function Editing({
     params.has(RESUMED) ? kept<Kept>(tenant.id, stashOf(automation?.id ?? null)) : null,
   );
   const [first, setFirst] = useState(
-    () => resumed?.first ?? (automation ? draftOf(automation) : EMPTY),
+    () => resumed?.first ?? (automation ? draftOf(automation) : startedBy(params.get(EVENT))),
   );
   const [draft, setDraft] = useState(() => {
     if (!resumed) return first;
@@ -234,6 +234,7 @@ function Editing({
   const [object, setObject] = useState(
     resumed?.object ??
       automation?.object ??
+      possible.find((one) => one.object === params.get(OBJECT))?.object ??
       (possible.find(({ block }) => block === module.key) ?? possible[0])?.object ??
       "",
   );
