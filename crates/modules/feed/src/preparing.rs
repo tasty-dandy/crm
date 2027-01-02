@@ -222,9 +222,9 @@ async fn preview(
         };
         let options = Options::default();
         (
-            reader.page(&table, &options).map_err(told)?,
-            reader.count(&table, &options).map_err(told)?,
-            reader.count(&whole, &options).map_err(told)?,
+            reader.page(&table, None, &options).map_err(told)?,
+            reader.count(&table, None, &options).map_err(told)?,
+            reader.count(&whole, None, &options).map_err(told)?,
         )
     };
     let page = page.read(&mut tx).await.map_err(told)?;

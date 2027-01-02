@@ -169,7 +169,7 @@ const workflows: Texts["workflows"] = {
   schema: {
     of: (name) => `Diagram of the workflow “${name}”`,
     help: "Enter to set it. Alt and the arrow keys to move the box. Arrows of the diagram are added from the panel of the step.",
-    drag: "Drag a dot from the edge of a box to another box to add an arrow.",
+    drag: "Drag a dot from the edge of a box to another box to add an arrow. To delete one, click its name, then press Delete.",
     tidy: "Tidy the boxes",
     does: {
       enter: (count) => `${plural(count, "action", "actions")} on entering`,
@@ -187,7 +187,9 @@ const workflows: Texts["workflows"] = {
     choose: "Choose the event",
     submit: "Add the arrow",
     itself: (step) => `${step} (the same step)`,
-    towards: (step) => `Add something that can happen, to “${step}”`,
+    create: "Create an event",
+    remove: (arrow) => `Delete the arrow: ${arrow}`,
+    removeHelp: "Delete the arrow (Delete)",
   },
   deleteStepSure: (step) => `Delete “${step}”?`,
   deleteStepHelp: "Its settings are lost, and all its arrows go away: those that leave it and those that lead to it.",
@@ -373,6 +375,20 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "This step has no field.",
   onlyNow: "Go back to the record as it is today to see where its workflows are.",
   saveFirst: "First save what you have just typed.",
+  asking: {
+    title: "Ask for",
+    help: "A window asks for these fields of the record before it goes on. Whoever can click can fill them in, even without the right to change the record.",
+    count: (fields) => (fields === 0 ? "Nothing" : plural(fields, "field", "fields")),
+    field: "Field of the record",
+    number: (rank) => `Field ${rank}`,
+    required: "Required",
+    always: "The record always needs this field.",
+    filled: "Already filled in",
+    empty: "Empty",
+    itsValue: "Its value",
+    add: "Add a field",
+    about: (button, record) => `${button} “${record}”`,
+  },
   sureHelp: (button, workflow) => `“${button}” changes the step in the workflow “${workflow}”.`,
 
   /** Going on without the condition. */

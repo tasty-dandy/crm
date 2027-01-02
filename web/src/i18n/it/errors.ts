@@ -762,6 +762,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Solo una modifica della scheda stessa può precisare un campo.",
   same_value: "Scelga un altro valore: non cambierebbe nulla.",
   unknown_event: "Questo evento non esiste per questo oggetto. Ne scelga un altro.",
+  asked_twice: "Il pulsante chiede già questo campo.",
   unknown_field: "Questo oggetto non ha questo campo. Forse è stato eliminato.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"

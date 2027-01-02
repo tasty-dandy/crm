@@ -61,6 +61,8 @@ pub enum Reason {
     SameValue,
     /// Not a field of this type of record.
     UnknownField,
+    /// The button already asks for this field.
+    AskedTwice,
     /// Uses a module that its own does not say it needs.
     WorkflowOutOfReach {
         module: String,

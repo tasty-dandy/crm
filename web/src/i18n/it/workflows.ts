@@ -169,7 +169,7 @@ const workflows: Texts["workflows"] = {
   schema: {
     of: (name) => `Schema del workflow «${name}»`,
     help: "Invio per impostarla. Alt e le frecce per spostare la casella. Le frecce dello schema si aggiungono dal pannello della fase.",
-    drag: "Trascini un punto dal bordo di una casella su un'altra casella per aggiungere una freccia.",
+    drag: "Trascini un punto dal bordo di una casella su un'altra casella per aggiungere una freccia. Per eliminarne una, faccia clic sul suo nome, poi prema Canc.",
     tidy: "Riordina le caselle",
     does: {
       enter: (count) => `${plural(count, "azione", "azioni")} all'ingresso`,
@@ -187,7 +187,9 @@ const workflows: Texts["workflows"] = {
     choose: "Scegli l'evento",
     submit: "Aggiungi la freccia",
     itself: (step) => `${step} (la stessa fase)`,
-    towards: (step) => `Aggiungi ciò che può succedere, verso «${step}»`,
+    create: "Crea un evento",
+    remove: (arrow) => `Elimina la freccia: ${arrow}`,
+    removeHelp: "Elimina la freccia (Canc)",
   },
   deleteStepSure: (step) => `Eliminare «${step}»?`,
   deleteStepHelp: "Le sue impostazioni vanno perse e tutte le sue frecce spariscono: quelle che ne partono e quelle che vi portano.",
@@ -373,6 +375,20 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "Questa fase non ha campi.",
   onlyNow: "Torni alla scheda di oggi per vedere a che punto sono i suoi workflow.",
   saveFirst: "Salvi prima ciò che ha appena digitato.",
+  asking: {
+    title: "Chiedere",
+    help: "Una finestra chiede questi campi della scheda prima che passi. Chi può fare clic può compilarli, anche senza il diritto di modificare la scheda.",
+    count: (fields) => (fields === 0 ? "Niente" : plural(fields, "campo", "campi")),
+    field: "Campo della scheda",
+    number: (rank) => `Campo ${rank}`,
+    required: "Obbligatorio",
+    always: "Questo campo è sempre obbligatorio nella scheda.",
+    filled: "Già compilato",
+    empty: "Vuoto",
+    itsValue: "Il suo valore",
+    add: "Aggiungere un campo",
+    about: (button, record) => `${button} «${record}»`,
+  },
   sureHelp: (button, workflow) => `«${button}» cambia fase nel workflow «${workflow}».`,
 
   /** Going on without the condition. */

@@ -307,6 +307,8 @@ pub async fn asks(tx: &mut TenantTx, place: &Place, key: &str) -> Result<Option<
             };
             Asks {
                 confirmation: button.confirm.then(sure),
+                fields: button.asks,
+                start: button.start,
                 ..Asks::default()
             }
         }
@@ -394,6 +396,7 @@ pub async fn act(
                 step,
                 entered_at,
                 transition: rank,
+                values: values.clone(),
             };
             following::press(tx, id, press).await?;
         }

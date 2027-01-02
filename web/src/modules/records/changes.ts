@@ -329,6 +329,21 @@ export function addedChanges(
   return [...own.map(({ label, text }) => `${label}${t.common.colon}${text}`), ...theirs];
 }
 
+/** What changed in a record and in what only some have, one line each. */
+function changeTexts<Key extends string>(
+  kind: RecordKind<Key>,
+  event: Event,
+  words: Words<Key>,
+): string[] {
+  const own = onlySomeChanges(event, null, words as unknown as Words<never>);
+  return [
+    ...changedFields(kind, event, words).map(
+      ({ label, text }) => `${label}${t.common.colon}${text}`,
+    ),
+    ...own.flatMap(({ details }) => details),
+  ];
+}
+
 /** An event all types of record have, in plain words. */
 export function describeCommon<Key extends string>(
   kind: RecordKind<Key>,
@@ -343,11 +358,7 @@ export function describeCommon<Key extends string>(
     case `${kind.one}.restored`:
       return { icon: "undo", color: "green", verb: t.records.restored, details: [] };
     case `${kind.one}.updated`: {
-      const details = changedFields(kind, event, words).map(
-        ({ label, text }) => `${label}${t.common.colon}${text}`,
-      );
-      const own = onlySomeChanges(event, null, words as unknown as Words<never>);
-      details.push(...own.flatMap(({ details }) => details));
+      const details = changeTexts(kind, event, words);
       const rows = linkedChanges(event, words as unknown as Words<never>);
       const [only] = rows;
       if (only && rows.length === 1 && details.length === 0) {
@@ -362,6 +373,12 @@ export function describeCommon<Key extends string>(
         ...rows.map(({ what, table, row }) => t.linked.told[what](table) + t.common.colon + row),
       );
       return { icon: "pen", color: "purple", verb: t.records.updated, details };
+    }
+    case "workflow_instance.advanced": {
+      const line = passageLine(event);
+      // The button asked for them: this is a single thing for whoever pressed it.
+      if (line) return { ...line, details: [...changeTexts(kind, event, words), ...line.details] };
+      return { icon: "pen", color: "purple", verb: t.records.otherChange, details: [] };
     }
     default:
       // The company made it, and it was sent from this record.

@@ -401,6 +401,10 @@ async fn what_a_module_adds_is_there_at_once(pool: PgPool) {
             (&lines[0]["id"], &json!("b"))
         ]
     );
+    // A value is always that of a line: the programs are told so.
+    let always = "<NavigationProperty Name=\"parent_id__link\" \
+                  Type=\"CRM.m_sales__deal__lines\" Nullable=\"false\"";
+    assert!(metadata(&program).await.contains(always));
     let path = "m_sales__deal?$expand=m_sales__deal__lines($expand=\
                 m_sales__deal__lines__tags__values($select=value))";
     let found = rows(&program, path).await;
@@ -461,6 +465,88 @@ async fn what_a_module_adds_is_there_at_once(pool: PgPool) {
     let expected = "<Property Name=\"amount\" Type=\"Edm.Decimal\" Scale=\"variable\">\
                     <Annotation Term=\"Core.Description\" String=\"Valeur\"/>";
     assert!(told.contains(expected), "{told}");
+}
+
+/// Some programs read what is linked to a row at an address of its own, one row at a time.
+#[sqlx::test(migrations = false)]
+async fn what_is_linked_to_a_row_has_an_address(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, ada) = tenant(&db, &app(&db), "Tenant", "ada@example.com").await;
+    let role = json!({ "name": "Sales", "scopes": { "accounts.read": "own" },
+        "permissions": ["accounts.write", "api.create_key", READ] });
+    let role = ada.ok("POST", "/roles", role).await;
+    let bob = join_as(&ada, "bob", &role["id"]).await;
+    let me = bob.ok("GET", "/auth/me", Value::Null).await["user"]["id"].clone();
+    let group = ada.create("Groupe", None).await;
+    for name in ["Un", "Deux", "Trois"] {
+        ada.create(name, Some(&group)).await;
+    }
+    let his = json!({ "name": "De Bob", "status": "prospect", "assigned_user_id": me,
+                      "parent_id": group });
+    let his = ada.ok("POST", "/accounts", his).await;
+    expose(&ada, &[("account", &[])]).await;
+    let (program, _) = reader(&ada, "Excel", &["accounts.read"]).await;
+    let (of_bob, _) = reader(&bob, "Bob", &["accounts.read"]).await;
+
+    let below = format!("account({group})/account__parent_id");
+    let found = names(
+        &program,
+        &format!("{below}?$orderby=name&$filter=name ne 'Un'"),
+    )
+    .await;
+    assert_eq!(found, ["De Bob", "Deux", "Trois"]);
+    assert_eq!(
+        asked(&program, &format!("{below}/$count")).await.1,
+        json!(4)
+    );
+    // By pages, as a whole table.
+    let wanted = [("prefer", "odata.maxpagesize=3")];
+    let path = format!("{DATA}/{below}?$select=name&$count=true");
+    let (_, _, text) = raw(&program, "GET", &path, &wanted).await;
+    let page: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(page["@odata.count"], 4);
+    assert_eq!(
+        page["@odata.context"],
+        "http://crm.example.com/api/v1/data/$metadata#account"
+    );
+    let next = page["@odata.nextLink"].as_str().unwrap();
+    let next = next.strip_prefix("http://crm.example.com/api").unwrap();
+    assert!(next.starts_with(&format!("{DATA}/{below}?")), "{next}");
+    let (status, rest) = program.get(next).await;
+    assert_eq!(
+        (status.as_u16(), rest["value"].as_array().unwrap().len()),
+        (200, 1)
+    );
+
+    // The other way there is one, or nothing at all.
+    let above = format!("account({})/parent_id__link", id(&his));
+    let (_, found) = asked(&program, &format!("{above}?$select=name")).await;
+    assert_eq!(found["name"], "Groupe");
+    assert!(
+        found["@odata.context"]
+            .as_str()
+            .unwrap()
+            .ends_with("#account/$entity")
+    );
+    let none = format!("{DATA}/account({group})/parent_id__link");
+    let (status, _, text) = raw(&program, "GET", &none, &[]).await;
+    assert_eq!((status, text.as_str()), (204, ""));
+
+    // Bob only sees his own, from either side.
+    let hidden = format!("{DATA}/{above}");
+    assert_eq!(raw(&of_bob, "GET", &hidden, &[]).await.0, 204);
+    assert_eq!(asked(&of_bob, &below).await.0, 404);
+    // Nor what does not exist.
+    for path in [
+        format!("account({group})/nothing"),
+        format!("account({group})/name"),
+        format!("account({})/account__parent_id", uuid::Uuid::nil()),
+    ] {
+        assert_eq!(asked(&program, &path).await.0, 404, "{path}");
+    }
+    let count = format!("{above}/$count");
+    assert_eq!(asked(&program, &count).await.0, 400);
+    assert_eq!(asked(&program, &format!("{below}/x")).await.0, 501);
 }
 
 /// Puts accounts straight in the database.

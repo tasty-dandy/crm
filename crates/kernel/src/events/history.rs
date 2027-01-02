@@ -63,7 +63,17 @@ pub struct Brought {
     pub name: Option<String>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow, TS)]
+/// An event of a record that a follower tells with its own: see
+/// [`crate::Module::told_together`].
+#[derive(Debug, sqlx::FromRow)]
+pub struct Together {
+    pub event: i64,
+    pub operation_id: Uuid,
+    /// The follower. Its own event comes from the same operation.
+    pub teller: Uuid,
+}
+
+#[derive(Clone, Debug, Serialize, sqlx::FromRow, TS)]
 #[ts(export)]
 pub struct Change {
     #[serde(skip)]
@@ -111,7 +121,9 @@ pub async fn history_page(
 ) -> Result<(Vec<Event>, i64)> {
     let query = format!("SELECT count(*) FROM kernel.events e WHERE {ABOUT}");
     let hidden = hidden(tx, entity_id).await?;
-    let silent = silent(tx, entity_id).await?;
+    let together = together(tx, entity_id).await?;
+    let mut silent = silent(tx, entity_id).await?;
+    silent.extend(together.iter().map(|one| one.event));
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
         .bind(entity_id)
         .bind(super::about(entity_id))
@@ -130,6 +142,16 @@ async fn hidden(tx: &mut TenantTx, record: Uuid) -> Result<Vec<Uuid>> {
     let mut all = Vec::new();
     for module in settings.modules() {
         all.extend(module.hidden_followers(tx, record).await?);
+    }
+    Ok(all)
+}
+
+/// See [`crate::Module::told_together`].
+async fn together(tx: &mut TenantTx, record: Uuid) -> Result<Vec<Together>> {
+    let settings = tx.settings();
+    let mut all = Vec::new();
+    for module in settings.modules() {
+        all.extend(module.told_together(tx, record).await?);
     }
     Ok(all)
 }
@@ -225,7 +247,9 @@ async fn read(
          ORDER BY e.id DESC LIMIT $7 OFFSET $8"
     );
     let hidden = hidden(tx, entity_id).await?;
-    let silent = silent(tx, entity_id).await?;
+    let together = together(tx, entity_id).await?;
+    let mut silent = silent(tx, entity_id).await?;
+    silent.extend(together.iter().map(|one| one.event));
     let mut events: Vec<Event> = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(entity_id)
         .bind(super::about(entity_id))
@@ -256,6 +280,16 @@ async fn read(
     }
     // Each of those that follow it only tells its own.
     for event in events.iter_mut().filter(|one| one.entity_id != entity_id) {
+        // This one also tells what changed in the record.
+        let place = (event.operation_id, event.entity_id);
+        if together
+            .iter()
+            .any(|one| (one.operation_id, one.teller) == place)
+        {
+            let changes = by_operation.get(&event.operation_id).cloned();
+            event.changes = about(entity_id, changes.unwrap_or_default());
+            continue;
+        }
         if let Some(changes) = by_operation.get_mut(&event.operation_id) {
             let own = changes.extract_if(.., |change| change.row_id == event.entity_id);
             event.changes = own.collect();

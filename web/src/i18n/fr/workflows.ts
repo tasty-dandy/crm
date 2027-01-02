@@ -178,7 +178,7 @@ export default {
   schema: {
     of: (name: string) => `Schéma du workflow « ${name} »`,
     help: "Entrée pour régler. Alt et les flèches pour déplacer la case. Les flèches du schéma s'ajoutent depuis le panneau de l'étape.",
-    drag: "Tirez un rond du bord d'une case vers une autre case pour ajouter une flèche.",
+    drag: "Tirez un rond du bord d'une case vers une autre case pour ajouter une flèche. Pour en supprimer une, cliquez sur son nom, puis appuyez sur Suppr.",
     tidy: "Ranger les cases",
     does: {
       enter: (count: number) => `${plural(count, "action", "actions")} en entrant`,
@@ -196,7 +196,9 @@ export default {
     choose: "Choisir l'évènement",
     submit: "Ajouter la flèche",
     itself: (step: string) => `${step} (la même étape)`,
-    towards: (step: string) => `Ajouter ce qui peut arriver, vers « ${step} »`,
+    create: "Créer un évènement",
+    remove: (arrow: string) => `Supprimer la flèche : ${arrow}`,
+    removeHelp: "Supprimer la flèche (Suppr)",
   },
   deleteStepSure: (step: string) => `Supprimer « ${step} » ?`,
   deleteStepHelp: "Ses réglages sont perdus, et toutes ses flèches disparaissent : celles qui en partent et celles qui y mènent.",
@@ -389,6 +391,21 @@ export default {
   noFieldThere: "Cette étape n'a pas de champ.",
   onlyNow: "Revenez à la fiche d'aujourd'hui pour voir où en sont ses workflows.",
   saveFirst: "Enregistrez d'abord ce que vous venez de saisir.",
+  /** What a button asks for before the record goes on. */
+  asking: {
+    title: "Demander",
+    help: "Une fenêtre demande ces champs de la fiche avant qu'elle passe. Qui peut cliquer peut les remplir, même sans le droit de modifier la fiche.",
+    count: (fields: number) => (fields === 0 ? "Rien" : plural(fields, "champ", "champs")),
+    field: "Champ de la fiche",
+    number: (rank: number) => `Champ ${rank}`,
+    required: "Obligatoire",
+    always: "Ce champ est toujours obligatoire sur la fiche.",
+    filled: "Déjà rempli",
+    empty: "Vide",
+    itsValue: "Sa valeur",
+    add: "Ajouter un champ",
+    about: (button: string, record: string) => `${button} « ${record} »`,
+  },
   sureHelp: (button: string, workflow: string) =>
     `« ${button} » fait changer d'étape dans le workflow « ${workflow} ».`,
 

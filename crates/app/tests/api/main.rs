@@ -137,6 +137,7 @@ mod widgets;
 mod withdrawn_values;
 mod workflow_actions;
 mod workflow_arrivals;
+mod workflow_asks;
 mod workflow_cases;
 mod workflow_events;
 mod workflow_expiry;

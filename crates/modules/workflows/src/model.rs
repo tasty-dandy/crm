@@ -13,6 +13,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::Reason;
+use crate::asking::{self, Asked};
 use crate::composing::{self, Origin};
 use crate::delay::{Delay, Unit};
 use crate::wrongs::Wrongs;
@@ -451,6 +452,10 @@ pub struct Button {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<Uuid>>")]
     pub roles: Vec<Uuid>,
+    /// The fields of the record that it has people fill in first, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<Asked>>")]
+    pub asks: Vec<Asked>,
 }
 
 /// What is expected of the records that a workflow made for the one that follows it, or
@@ -858,11 +863,15 @@ impl Definition {
     }
 
     /// Every field that it relies on, of the record that follows it: those of its steps,
-    /// then those whose change it waits for.
+    /// those that its buttons ask for, then those whose change it waits for.
     pub fn information(&self) -> impl Iterator<Item = &str> {
         let steps = self.fields().map(|(_, field)| field);
         let changes = self.changes().filter(|(one, _)| one.source().is_none());
-        steps.chain(changes.map(|(_, change)| change.field.as_str()))
+        let buttons = self.buttons().flat_map(|(_, button)| &button.asks);
+        let asked = buttons.map(|one| one.field.as_str());
+        steps
+            .chain(asked)
+            .chain(changes.map(|(_, change)| change.field.as_str()))
     }
 
     /// Every field of a step, with where it is.
@@ -1172,6 +1181,7 @@ impl Button {
         }
         self.roles.sort();
         self.roles.dedup();
+        asking::clean(&self.asks, path, wrong);
     }
 }
 

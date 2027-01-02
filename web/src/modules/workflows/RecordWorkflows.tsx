@@ -25,6 +25,7 @@ import { moment } from "../../ui/format.ts";
 import { draftOf, inputOf, type RecordDraft } from "../records/form.ts";
 import { type AnyRecord, propertiesOf, type RecordKind } from "../records/kind.ts";
 import { usePause, useRecordLock } from "../records/lock.tsx";
+import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { PressDialog } from "../buttons/PressDialog.tsx";
 import { useRecord, useSave } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
@@ -33,6 +34,7 @@ import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { RecordRuns } from "./automations/RecordRuns.tsx";
 import { toldAction } from "./actions.ts";
+import { AskDialog } from "./AskDialog.tsx";
 import { Awaited } from "./Awaited.tsx";
 import { Calls } from "./Calls.tsx";
 import { ForceDialog, type Forced, forceName } from "./Forcing.tsx";
@@ -345,6 +347,8 @@ function Followed({
       {canPress && !workflow.ended_at && (
         <Buttons
           kind={kind}
+          schemas={schemas}
+          record={nameOf(record)}
           workflow={workflow}
           waiting={waiting}
           typing={form?.typing ?? false}
@@ -460,18 +464,29 @@ function Fields({
   );
 }
 
+/** How people call this record, whatever its type. */
+const nameOf = (record: AnyRecord) =>
+  ["name", "first_name", "last_name"]
+    .flatMap((key) => (record as unknown as Record<string, unknown>)[key] ?? [])
+    .join(" ");
+
 /** Nothing happened: no case of the button is met. */
 const isUnmet = (error: unknown) =>
   error instanceof ApiError && error.reason?.reason === "condition_unmet";
 
 function Buttons({
   kind,
+  schemas,
+  record,
   workflow,
   waiting,
   typing,
   onForce,
 }: {
   kind: RecordKind<string>;
+  schemas: ExtendedSchema[];
+  /** Its name. */
+  record: string;
   workflow: FollowedWorkflow;
   waiting: boolean;
   typing: boolean;
@@ -490,11 +505,19 @@ function Buttons({
   const { id, step, entered_at, buttons, forced } = workflow;
   if (buttons.length === 0 && forced.length === 0 && !press.error) return null;
   // Its guards are looked at now, not when the page was shown.
-  const go = ({ action, transition }: FollowedButton) =>
+  const go = (
+    { action, transition, asks }: FollowedButton,
+    values: { [key: string]: JsonValue } = {},
+  ) =>
     press.mutate(
-      { action, id, input: { step, entered_at, transition } },
-      { onError: (error) => isUnmet(error) && setSure(null) },
+      { action, id, input: { step, entered_at, transition, values } },
+      // What was typed stays there, to be corrected.
+      { onError: (error) => isUnmet(error) && asks.length === 0 && setSure(null) },
     );
+  const close = () => {
+    setSure(null);
+    press.reset();
+  };
   const leads = [...new Set(forced.map(({ lead }) => lead))];
   return (
     <div className="stack tight">
@@ -506,7 +529,9 @@ function Buttons({
             writes
             idle={typing || waiting}
             busy={press.isPending}
-            onClick={() => (button.confirm ? setSure(button) : go(button))}
+            onClick={() =>
+              button.confirm || button.asks.length > 0 ? setSure(button) : go(button)
+            }
           >
             {named(button.action.names)}
           </Button>
@@ -538,17 +563,27 @@ function Buttons({
         ) : (
           <ErrorNote error={press.error} />
         ))}
-      {sure && (
+      {sure && sure.asks.length > 0 && (
+        <AskDialog
+          kind={kind}
+          schemas={schemas}
+          button={sure}
+          name={record ? texts.asking.about(named(sure.labels), record) : named(sure.labels)}
+          question={sure.question}
+          error={press.error}
+          busy={press.isPending}
+          onGo={(values) => go(sure, values)}
+          onClose={close}
+        />
+      )}
+      {sure && sure.asks.length === 0 && (
         <PressDialog
           name={named(sure.labels)}
           question={sure.question ?? texts.sureHelp(named(sure.labels), named(workflow.labels))}
           error={press.error}
           busy={press.isPending}
           onGo={() => go(sure)}
-          onClose={() => {
-            setSure(null);
-            press.reset();
-          }}
+          onClose={close}
         />
       )}
     </div>
