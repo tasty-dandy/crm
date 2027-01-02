@@ -298,6 +298,16 @@ pub fn properties<'a>(
                     .into_iter()
                     .filter_map(|key| of(object, key)),
             );
+            let record = catalogue.record(object).ok();
+            used.extend(action.filled().into_iter().filter_map(|key| {
+                let (table, field) = crm_transactions::row_field(key)?;
+                let mut parts = record?.object.parts.iter();
+                let part = parts.find(|part| part.field == table)?;
+                Some((
+                    part.properties.as_ref()?.target,
+                    crm_schemas::property_key(field)?,
+                ))
+            }));
         }
         // The fields of the event that it sends.
         let given = action.values.keys().filter_map(|key| {
@@ -737,12 +747,18 @@ fn written<'a>(action: &'a Action, key: &'a str) -> &'a str {
     }
 }
 
+/// Whether this field of a record, or of a row that goes with it, is one of the company.
+fn is_property(key: &str) -> bool {
+    let key = crm_transactions::row_field(key).map_or(key, |(_, field)| field);
+    key.starts_with(EXTENDED)
+}
+
 /// How long a text can be in a field of the service.
 fn longest(action: &Action, key: &str) -> usize {
     if action.leaves_to().is_some() {
         return crm_services::MAX_INPUT;
     }
-    match written(action, key).starts_with(EXTENDED) {
+    match is_property(written(action, key)) {
         true => crm_schemas::MAX_TEXT,
         false => text::MAX_LENGTH,
     }
@@ -773,7 +789,7 @@ async fn limits(
     }
     for (key, value) in values {
         if let Value::String(typed) = value
-            && !written(action, key).starts_with(EXTENDED)
+            && !is_property(written(action, key))
         {
             text::optional(&format!("inputs.{key}"), Some(typed.clone()))?;
         }

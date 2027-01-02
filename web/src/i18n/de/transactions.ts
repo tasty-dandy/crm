@@ -32,7 +32,7 @@ const transactions: Texts["transactions"] = {
   onlyKey: "Nur die Felder des Schlüssels zählen.",
   key: "Schlüssel",
   keyHelp: "Was einen Datensatz von den anderen unterscheidet.",
-  keyRules: "Ohne Schlüssel finden die Dublettenregeln des Objekts den Datensatz, wie am Bildschirm.",
+  keyRules: "Ohne Schlüssel finden die Dublettenregeln des Objekts und seiner verknüpften Tabellen den Datensatz, wie am Bildschirm.",
   byRules: "Dublettenregeln",
   addKey: "Feld zum Schlüssel hinzufügen",
   chooseKey: "Wählen Sie ein Feld",

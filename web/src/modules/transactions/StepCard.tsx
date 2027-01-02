@@ -64,8 +64,8 @@ export function StepCard({
   const missing = (inRecord && !deletes && step.missing) || "keep";
   const fields = fieldsOf(schemas, step.table, target?.parent === null);
   const keys = fields.filter((field) => field.key);
-  /** Without a key, the duplicate rules of the object find the record. */
-  const byRules = writable(step.table)?.byRules === true;
+  /** Without a key, the duplicate rules of the object and of its tables find the record. */
+  const byRules = (target ?? writable(step.table))?.parent === null;
   const wrong = (what: string) =>
     error instanceof ApiError && error.field === `steps[${index}].${what}` ? messageOf(error) : null;
   const reason = error instanceof ApiError && wrong("script") ? error.reason : null;

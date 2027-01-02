@@ -32,7 +32,7 @@ export default {
   onlyKey: "Seuls les champs de la clé comptent.",
   key: "Clé",
   keyHelp: "Ce qui distingue une fiche des autres.",
-  keyRules: "Sans clé, les règles de doublons de l'objet retrouvent la fiche, comme à l'écran.",
+  keyRules: "Sans clé, les règles de doublons de l'objet et de ses tables liées retrouvent la fiche, comme à l'écran.",
   byRules: "Règles de doublons",
   addKey: "Ajouter un champ à la clé",
   chooseKey: "Choisissez un champ",

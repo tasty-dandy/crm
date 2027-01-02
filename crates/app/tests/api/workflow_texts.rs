@@ -412,6 +412,10 @@ async fn an_example_never_shows_what_the_person_cannot_read(pool: PgPool) {
         let fields = offered.as_array().unwrap().iter();
         for field in fields.filter(|field| !kinds.contains(&field["type"])) {
             let key = field["key"].as_str().unwrap();
+            // Several rows have those of a linked table: they are only given.
+            if key.contains('.') && !key.starts_with("extended.") {
+                continue;
+            }
             let source = match key.starts_with("extended.") {
                 true => format!("record.{key}"),
                 false => format!("record.fields.{key}"),

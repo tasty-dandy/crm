@@ -952,6 +952,7 @@ export const reasons: ReasonTexts = {
     ].join(" "),
   service_result_unknown: "Das CRM wurde angehalten oder erhielt während des Aufrufs keine Antwort: Ob der Dienst gehandelt hat, ist unbekannt. Prüfen Sie es beim Dienst.",
   run_ended: "Diese Automatisierung läuft nicht mehr.",
+  several_records: "Mehrere Einträge passen. Es wurde nichts geschrieben.",
   run_archived: "Der Eintrag ist archiviert: Die Automatisierung wurde gestoppt.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0

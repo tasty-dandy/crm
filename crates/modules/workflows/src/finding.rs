@@ -10,8 +10,12 @@
 //!   among those that they see. Without anyone, a new one is made, and it says which ones it
 //!   looks like.
 //!
-//! Only the empty fields of a record that is found are filled in. A link to several records has
-//! one more. What only some records have stays as it is.
+//! Two rules that find two records find none: the action fails, and nothing is written. The rules
+//! of the tables linked to the record count too: a contact is found by its e-mail.
+//!
+//! Only the empty fields of a record that is found are filled in, and its rows only get what
+//! they lack: see [`crm_transactions::add_rows`]. A link to several records has one more. What
+//! only some records have stays as it is.
 
 use std::collections::BTreeMap;
 
@@ -19,8 +23,9 @@ use crm_kernel::culture::Labels;
 use crm_kernel::fields::Kind;
 use crm_kernel::records::{self, RecordType};
 use crm_kernel::{Context, Error, Result, TenantTx};
-use crm_schemas::{Candidate, is_empty, record_values, specialization_key};
+use crm_schemas::{Candidate, is_empty, property_key, record_values, specialization_key};
 use crm_services::{Call, Field, Inputs};
+use crm_transactions::{apart, row_field};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -167,6 +172,12 @@ impl Going<'_> {
             Err(error) => {
                 let same = same_in(&error).filter(|_| action.find_first);
                 let (id, same) = same.ok_or(error)?;
+                // Two rules that are not about the same one: nobody knows which one it is.
+                let (own, rows) = apart(values);
+                let known = crm_transactions::known(tx, kind, &own, &rows).await?;
+                if known.iter().any(|one| *one != id) {
+                    return Err(Error::conflict(Reason::SeveralRecords));
+                }
                 point(tx, "RELEASE SAVEPOINT finding").await?;
                 let told = match self.settling.filter(|one| one.ask) {
                     Some(settling) => {
@@ -219,8 +230,10 @@ impl Going<'_> {
             let Some(value) = values.get(&field.key) else {
                 continue;
             };
-            // What some records only have cannot be told from here.
-            if is_empty(value) || specialization_key(&field.key).is_some() {
+            // What some records only have cannot be told from here, and its rows come after.
+            let is_own =
+                specialization_key(&field.key).is_none() && row_field(&field.key).is_none();
+            if is_empty(value) || !is_own {
                 continue;
             }
             let now = row.value(&field.key);
@@ -244,6 +257,14 @@ impl Going<'_> {
             let done = records::change(tx, object, id, &record_values(&changed)).await;
             done.map_err(|error| error.within("inputs"))?;
         }
+        let (_, rows) = apart(values);
+        let added = crm_transactions::add_rows(tx, kind, id, &rows).await;
+        let added = added.map_err(|error| error.within("inputs"))?;
+        filled.extend(fields.iter().filter_map(|field| {
+            let (table, key) = row_field(&field.key)?;
+            let key = format!("{table}.{}", property_key(key).unwrap_or(key));
+            added.contains(&key).then(|| field.labels.clone())
+        }));
         Ok(Made {
             found: true,
             filled,

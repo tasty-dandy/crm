@@ -949,6 +949,7 @@ export const reasons: ReasonTexts = {
     ].join(" "),
   service_result_unknown: "The CRM stopped or got no answer during the call: nobody knows whether the service acted. Check with the service.",
   run_ended: "This automation is no longer in progress.",
+  several_records: "Several records match. Nothing was written.",
   run_archived: "The record is archived: the automation stopped.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0

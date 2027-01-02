@@ -325,3 +325,106 @@ async fn a_box_finds_it_too(pool: PgPool) {
     let history = recette.ok("GET", &path, Value::Null).await.to_string();
     assert!(history.contains("automation_run.record_found"), "{history}");
 }
+
+/// A contact is made or found by the folder of the account, which is an e-mail here.
+async fn to_contacts(db: &Db) -> Client {
+    let (_, recette) = ready(db).await;
+    for (table, key, fields) in [
+        ("contacts.emails", "email", json!(["value"])),
+        ("contacts", "name", json!(["last_name"])),
+    ] {
+        let rule = json!({ "key": key, "labels": labels(key), "loose": true, "fields": fields });
+        let path = format!("/schemas/tables/{table}/duplicate_rules");
+        recette.ok("POST", &path, rule).await;
+    }
+    let mut workflow = workflow(button("Convertir", "won"));
+    let values = json!({ "last_name": copy("record.fields.name"),
+        "first_name": constant(json!("Ada")),
+        "emails.value": copy("record.extended.folder"),
+        "phones.value": constant(json!("06 01 02 03 04")) });
+    let contact = json!({ "key": "contact", "service": "crm:create_record", "find_first": true,
+        "context": { "object": "contact" }, "values": values });
+    workflow["definition"]["steps"][1]["actions"] = json!([contact]);
+    let saved = recette.ok("POST", SUPPORT, workflow.clone()).await;
+    // A field that is no field of its rows is told where it is.
+    workflow["key"] = json!("other");
+    workflow["labels"] = labels("Autre");
+    let values = &mut workflow["definition"]["steps"][1]["actions"][0]["values"];
+    values["emails.ghost"] = constant(json!("x"));
+    let (status, answer) = recette.send("POST", SUPPORT, workflow).await;
+    assert_eq!(status, 422, "{answer}");
+    assert_eq!(answer["error"]["reason"], "unknown_field", "{answer}");
+    assert!(saved["id"].is_string());
+    close(&recette).await;
+    recette
+}
+
+async fn contact(client: &Client, name: &str, email: &str) -> Value {
+    let contact = json!({ "contact": { "last_name": name },
+        "emails": [{ "value": email, "kind": "work" }] });
+    client.another("POST", "/contacts", contact).await
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_contact_is_found_by_its_e_mail(pool: PgPool) {
+    let db = db(&pool).await;
+    let recette = to_contacts(&db).await;
+    let there = contact(&recette, "Lovelace", "ada@example.com").await;
+    let acme = account(&recette, "Byron", Some("Ada@Example.com")).await;
+    settle(&db).await;
+    let (status, answer) = press(&recette, &acme, json!({})).await;
+    assert_eq!(status, 204, "{answer}");
+    let all = recette.ok("GET", "/contacts", Value::Null).await;
+    assert_eq!(all["total"], 1, "{all}");
+    let shown = detail(&recette, "/contacts", &there).await;
+    assert_eq!(
+        (&shown["last_name"], &shown["first_name"]),
+        (&json!("Lovelace"), &json!("Ada"))
+    );
+    assert_eq!(shown["emails"].as_array().unwrap().len(), 1);
+    assert_eq!(shown["phones"].as_array().unwrap().len(), 1);
+    // The history says what was filled in, even in its rows.
+    let all = passages(&recette, &format!("/accounts/{acme}")).await;
+    let record = &all[0].1["made"][0];
+    assert_eq!(
+        (&record["id"], &record["found"]),
+        (&there["id"], &json!(true))
+    );
+    let filled = record["filled"].as_array().unwrap().iter();
+    let filled: Vec<_> = filled.map(|one| one["fr"].as_str().unwrap()).collect();
+    assert_eq!(filled, ["Prénom", "Téléphone"]);
+
+    // Someone new is made with all that goes with them.
+    let other = account(&recette, "Riou", Some("paul@example.com")).await;
+    settle(&db).await;
+    let (status, answer) = press(&recette, &other, json!({})).await;
+    assert_eq!(status, 204, "{answer}");
+    let all = recette.ok("GET", "/contacts", Value::Null).await;
+    assert_eq!(all["total"], 2, "{all}");
+    let riou = all["items"].as_array().unwrap().iter();
+    let riou = riou.clone().find(|one| one["last_name"] == "Riou").unwrap();
+    let riou = detail(&recette, "/contacts", riou).await;
+    assert_eq!(riou["emails"][0]["value"], "paul@example.com");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_name_and_an_e_mail_of_two_people_stop_it(pool: PgPool) {
+    let db = db(&pool).await;
+    let recette = to_contacts(&db).await;
+    let one = contact(&recette, "Lovelace", "ada@example.com").await;
+    let two = contact(&recette, "Byron", "byron@example.com").await;
+    let acme = account(&recette, "Byron", Some("ada@example.com")).await;
+    settle(&db).await;
+    let (status, answer) = press(&recette, &acme, json!({})).await;
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(
+        answer["error"]["cause"]["reason"], "several_records",
+        "{answer}"
+    );
+    assert_eq!(at(&recette, &acme).await, "open");
+    for there in [&one, &two] {
+        let shown = detail(&recette, "/contacts", there).await;
+        assert_eq!(shown["version"], there["version"]);
+        assert_eq!(shown["first_name"], Value::Null);
+    }
+}

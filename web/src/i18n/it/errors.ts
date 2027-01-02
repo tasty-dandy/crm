@@ -946,6 +946,7 @@ export const reasons: ReasonTexts = {
     ].join(" "),
   service_result_unknown: "Il CRM si è fermato o non ha avuto risposta durante la chiamata: non si sa se il servizio abbia agito. Verifichi presso il servizio.",
   run_ended: "Questo automatismo non è più in corso.",
+  several_records: "Più schede corrispondono. Non è stato scritto nulla.",
   run_archived: "La scheda è archiviata: l'automatismo si è fermato.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0

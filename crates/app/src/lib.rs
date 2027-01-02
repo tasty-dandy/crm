@@ -8,17 +8,9 @@ use axum::Router;
 use axum::handler::Handler;
 use crm_kernel::auth::Oidc;
 use crm_kernel::{Db, Module, Registry, RegistryError};
-use crm_schemas::Table;
 
 /// What tenants can extend with their own properties, and fill with presets.
-pub const TABLES: &[Table] = &[
-    crm_accounts::TABLE,
-    crm_accounts::ADDRESSES,
-    crm_contacts::TABLE,
-    crm_contacts::EMAIL_TABLE,
-    crm_contacts::PHONE_TABLE,
-    crm_contacts::LINKS,
-];
+pub use crm_transactions::TABLES;
 
 pub fn registry() -> Result<Registry, RegistryError> {
     Registry::new(modules())

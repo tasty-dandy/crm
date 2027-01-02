@@ -529,6 +529,9 @@ pub struct Same {
     pub hash: Vec<u8>,
     /// The records that already have it, with whether each one is active.
     pub records: Vec<(Uuid, bool)>,
+    /// What has it in each of these records: itself, or one of its rows for a rule of a linked
+    /// table. Empty for those that stand for others.
+    pub rows: Vec<Uuid>,
     /// None has it: some that were merged did, and these stand for them. They keep their own
     /// values for the fields of the rule.
     pub merged: bool,
@@ -542,12 +545,12 @@ pub async fn same_as(
     rule: &DuplicateRule,
     values: &Map<String, Value>,
 ) -> Result<Option<Same>> {
-    type Found = (Option<Vec<u8>>, Option<Uuid>, Option<bool>);
+    type Found = (Option<Vec<u8>>, Option<Uuid>, Option<Uuid>, Option<bool>);
     let rows: Vec<Found> = sqlx::query_as(
-        "SELECT h.hash, c.owner, c.active
+        "SELECT h.hash, c.owner, c.record, c.active
          FROM (SELECT schemas.compared_hash($1, $2, $3) AS hash) h
               LEFT JOIN schemas.compared c ON c.rule = $4 AND c.hash = h.hash
-         ORDER BY c.owner",
+         ORDER BY c.owner, c.record",
     )
     .bind(Jsonb(values))
     .bind(rule.loose)
@@ -558,9 +561,9 @@ pub async fn same_as(
     let Some(hash) = rows.first().and_then(|(hash, ..)| hash.clone()) else {
         return Ok(None);
     };
-    let (mut records, mut stand) = (Vec::new(), Vec::new());
-    for (_, record, active) in rows {
-        let Some((record, active)) = record.zip(active) else {
+    let (mut records, mut theirs, mut stand) = (Vec::new(), Vec::new(), Vec::new());
+    for (_, record, row, active) in rows {
+        let (Some(record), Some(row), Some(active)) = (record, row, active) else {
             continue;
         };
         let standing = match active {
@@ -570,13 +573,17 @@ pub async fn same_as(
         match standing {
             Some(one) if !stand.contains(&one) => stand.push(one),
             Some(_) => {}
-            None => records.push((record, active)),
+            None => {
+                records.push((record, active));
+                theirs.push(row);
+            }
         }
     }
     let merged = !stand.is_empty() && !records.iter().any(|(_, active)| *active);
     Ok(Some(Same {
         hash,
         records: if merged { stand } else { records },
+        rows: if merged { Vec::new() } else { theirs },
         merged,
     }))
 }
