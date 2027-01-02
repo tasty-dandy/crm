@@ -490,16 +490,14 @@ async fn a_test_calls_like_anything_else_there(pool: PgPool) {
     assert_eq!(site.calls(), 1);
     assert_eq!(told(&recette, &acme).await[1].1["example"], false);
 
-    // What waits when the settings change goes on after.
+    // It goes on while the settings change.
     let quai = account(&recette, "Quai", Some("D-8")).await;
     settle(&db).await;
     press(&recette, &quai, 0).await;
     open(&recette).await;
     settle(&db).await;
-    assert_eq!((site.calls(), waiting(&recette, &quai).await.len()), (1, 1));
-    close(&recette).await;
-    settle(&db).await;
     assert_eq!((site.calls(), waiting(&recette, &quai).await.len()), (2, 0));
+    close(&recette).await;
 
     // In the production, an administrator accepted it and gave its key.
     let claire = &norelia.client;

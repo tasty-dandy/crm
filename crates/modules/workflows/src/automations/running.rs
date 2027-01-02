@@ -7,7 +7,7 @@
 //!   it, but keeps what the others did.
 //! - What waits for a service or for a date is only a row, in `workflows.pending`: nothing
 //!   stays open. See [`super::calls`] and [`crm_kernel::events::pause`].
-//! - Nothing goes on while the settings change.
+//! - Nothing goes on while a version of the settings is being applied.
 //! - An automation can start others, and itself again: one that comes back too many times
 //!   in the same chain is stopped, and says why. A wait ends the chain.
 

@@ -159,7 +159,7 @@ impl From<Error> for Halt {
         };
         match refusal.get("reason").and_then(Value::as_str) {
             Some("record_changed") => Self::Moved,
-            Some("records_locked" | "records_paused" | "settings_locked") => Self::Later,
+            Some("records_paused" | "settings_locked") => Self::Later,
             _ => {
                 let field = error.field().map(|field| {
                     let own = field.strip_prefix(EXTENDED);
@@ -1503,7 +1503,7 @@ mod tests {
                     "refusal": { "reason": "number_expected" } })
         );
         assert_eq!(failed(Error::conflict(Common::RecordChanged)), "moved");
-        assert_eq!(failed(Error::conflict(Common::RecordsLocked)), "later");
+        assert_eq!(failed(Error::conflict(Common::RecordsPaused)), "later");
         assert_eq!(failed(Error::Unavailable), "later");
     }
 

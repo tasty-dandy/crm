@@ -83,6 +83,7 @@ const records: Texts["records"] = {
   noLongerOffered: (names, count) =>
     count === 1 ? `${names} non è più proposto.` : `${names} non sono più proposti.`,
   quoted: (name) => `«${name}»`,
+  fieldRemoved: (name) => `Il campo «${name}» è appena stato rimosso. La Sua scheda non è salvata.`,
   chooseAnother: "Scegli un altro valore",
   chooseAnotherFor: (name) => `Scegli un altro valore: ${name}`,
   mayStillSave: (fields, count) =>

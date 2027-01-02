@@ -85,7 +85,7 @@ use crm_kernel::uses::{Following, Setting, Usage};
 use crm_kernel::views::{Page, Part, Shows};
 use crm_kernel::{
     Context, CopiedTable, Db, Error, Follower, Migration, Module, Permission, Result,
-    SettingsState, SettingsTable, TenantTx, Whole,
+    SettingsState, SettingsTable, TenantTx, Tried, Whole,
 };
 use uuid::Uuid;
 
@@ -103,6 +103,7 @@ const AUTOMATIONS: &str = "workflows.automations";
 const FAILURES: &str = "workflows.failures";
 const RECORDS: &str = "workflows.records";
 const RUNS: &str = "workflows.runs";
+const AUTOMATION_VERSIONS: &str = "workflows.automation_versions";
 const REFUSALS: &str = "workflows.refusals";
 const CALLS: &str = "workflows.calls";
 
@@ -402,6 +403,10 @@ impl Module for Workflows {
 
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
         following::restructure(before, after)
+    }
+
+    fn followed(&self, before: &SettingsState, after: &SettingsState) -> Vec<Tried> {
+        following::given_up(before, after)
     }
 
     /// The records of a copy stay where they are. No version says anything of them. The

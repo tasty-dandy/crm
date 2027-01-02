@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { Link } from "react-router";
 import { ApiError, isRefused } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
@@ -32,6 +32,21 @@ export function Refusal({
   specializations?: { key: string; labels: Labels; fields: Field[] }[];
 }) {
   const field = error instanceof ApiError ? error.field : null;
+  // Once it is refused because its field was removed, the form is drawn without it.
+  const [blamed, setBlamed] = useState<{ error: unknown; name: string | null }>({
+    error: null,
+    name: null,
+  });
+  if (blamed.error !== error) {
+    setBlamed({ error, name: field && propertyName(field, fields, specializations) });
+  }
+  if (isRefused(error, "unknown_property") && blamed.name) {
+    return (
+      <p role="alert" className="banner alert">
+        {t.records.fieldRemoved(blamed.name)}
+      </p>
+    );
+  }
   // Asked in a dialog: see `ArchivedTwins`.
   if (isRefused(error, "archived_twins") || isRefused(error, "similar_records")) return null;
   const same = error instanceof ApiError && error.reason?.reason === "duplicate" && error.reason.record;
@@ -65,6 +80,23 @@ export function Refusal({
       (kind.made ? undefined : columnName(kind.name, column)) ??
       (part && columnName(part.target, inside)));
   return <Told label={label ?? field} error={error} />;
+}
+
+/** Name of the property that a path leads to, such as `extended.priority`. */
+function propertyName(
+  path: string,
+  fields: Field[],
+  specializations: { key: string; fields: Field[] }[],
+): string | null {
+  const [place, ...rest] = path.split(".");
+  const its =
+    place === "extended"
+      ? fields
+      : specializations.find(({ key }) => place === "specializations" && key === rest.shift())
+          ?.fields;
+  const key = rest[0]?.replace(/\[.*/, "");
+  const property = its?.find((field) => field.key === key);
+  return property ? named(property.labels) : null;
 }
 
 const Told = ({ label, error }: { label: string; error: unknown }) => (

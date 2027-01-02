@@ -72,6 +72,9 @@ pub struct Correction {
     pub(super) id: String,
     /// Queries that give, each one, how many records are to be corrected.
     pub(super) counts: Vec<String>,
+    /// Statements that only leave the first value to these records. Nobody is asked to correct
+    /// them when a copy goes back to its version: they were only trying.
+    pub(super) erase: Vec<String>,
 }
 
 impl Correction {
@@ -80,6 +83,35 @@ impl Correction {
         Self {
             id: id.to_string(),
             counts,
+            erase: Vec::new(),
+        }
+    }
+
+    /// Statements that only leave the first value.
+    pub fn erase(mut self, statements: Vec<String>) -> Self {
+        self.erase = statements;
+        self
+    }
+}
+
+/// A setting that records follow as it was when they started. A version leaves them there. They
+/// stop when a copy gives up the changes that made it so.
+#[derive(Debug)]
+pub struct Tried {
+    /// The `id` of its row, in one of the tables of settings.
+    pub(super) id: String,
+    /// The query that gives how many records follow it.
+    pub(super) used: String,
+    /// The statement that has them stop.
+    pub(super) erase: String,
+}
+
+impl Tried {
+    pub fn new(id: impl ToString, used: String, erase: String) -> Self {
+        Self {
+            id: id.to_string(),
+            used,
+            erase,
         }
     }
 }
@@ -174,6 +206,14 @@ impl Settings {
         let modules = self.modules().iter();
         modules
             .flat_map(|module| module.corrections(before, after))
+            .collect()
+    }
+
+    /// What records follow of changes that are given up.
+    pub fn followed(&self, before: &SettingsState, after: &SettingsState) -> Vec<Tried> {
+        let modules = self.modules().iter();
+        modules
+            .flat_map(|module| module.followed(before, after))
             .collect()
     }
 

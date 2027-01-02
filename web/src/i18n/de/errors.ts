@@ -292,7 +292,6 @@ export const reasons: ReasonTexts = {
   only_in_copy: "Dies wird in einer Testumgebung geändert und dann in die Produktion übernommen.",
   only_people: "Das kann nur eine Person tun, am Bildschirm.",
   anonymised: "Diese Person ist anonymisiert: Ihr Eintrag lässt sich nicht mehr ändern.",
-  records_locked: "Die Einstellungen dieser Kopie werden gerade geändert. Die Einträge warten so lange.",
   records_paused: "Die Einstellungen werden gerade aktualisiert. Die Eingabe ist gleich wieder möglich: Was Sie eingegeben haben, bleibt hier.",
   no_open_batch: "Die Einstellungen dieser Kopie werden nicht mehr geändert.",
   copy_behind: ({ version }) => `Diese Kopie hat nicht die neuesten Einstellungen (Version ${version}). Übernehmen Sie sie zuerst auf der Seite der Kopie.`,

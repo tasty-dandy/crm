@@ -233,16 +233,13 @@ test.describe("messages in error", () => {
       const steps = [{ action: "upsert", script: CORRECTED, table: "m_sales.order", key: ["number"] }];
       await ask("PUT", `/transactions/sales/${id}`, { version: 1, steps });
     }
-    // Asked for while the settings change, it waits: nothing else can be asked for meanwhile.
+    // Done even while the settings change.
     await page.reload();
     await button(page, "Rejouer").click();
-    await expect(page.getByText(/Rejeu en cours… Les réglages sont en cours de modification/)).toBeVisible();
-    await expect(button(page, "Rejouer")).toHaveCount(0);
-    await shot(page, "08-replaying");
-    await ask("POST", "/environments/batch/close", { name: "Totaux à virgule" });
     await expect(
       page.getByText(/Le message .+ est traité\. Les 3 messages en attente ont suivi, dans l'ordre\./),
     ).toBeVisible();
+    await ask("POST", "/environments/batch/close", { name: "Totaux à virgule" });
     await expect(messages.filter({ hasText: "Traité" })).toHaveCount(5);
     expect(await totalOf("Commande C-1042")).toBe(127);
     await expect(views.getByRole("link", { name: "Blocages · 2" })).toBeVisible();

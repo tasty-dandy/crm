@@ -311,14 +311,10 @@ pub async fn check_chain(tx: &mut TenantTx) -> Result<()> {
     Ok(())
 }
 
-/// Whether the settings are locked or being replaced: nothing begins meanwhile, and what
-/// began goes on later.
+/// Whether the settings are being replaced: nothing begins meanwhile, and what began goes on
+/// later.
 pub async fn is_paused(tx: &mut TenantTx) -> Result<bool> {
-    Ok(sqlx::query_scalar(
-        "SELECT batch IS NOT NULL OR update_id IS NOT NULL FROM kernel.settings_lock",
-    )
-    .fetch_one(tx.conn())
-    .await?)
+    reminders::is_paused(tx).await
 }
 
 /// What the events that led one to another to this transaction are about, the latest

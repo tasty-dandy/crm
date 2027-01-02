@@ -14,7 +14,7 @@ const coming: Texts["coming"] = {
   tomorrow: "Morgen",
   near: (when, day) => `${when}, ${day}`,
   late: "Verspätet",
-  held: "Die Einstellungen werden gerade geändert. Bis dahin wird nichts ausgelöst.",
+  held: "Eine Version der Einstellungen wird gerade übernommen. Bis dahin wird nichts ausgelöst.",
   help: "Ändert sich das Datum im Datensatz, verschiebt sich die Auslösung von selbst. Danach verlässt sie diese Liste und steht im Protokoll.",
   empty: "Nichts ist geplant",
   emptyHelp: "Ein Ereignis kann an einem Datum von selbst ausgelöst werden. Das wird in einem Modul eingestellt, beim Ereignis, unter „Was es auslöst“.",

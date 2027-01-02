@@ -14,7 +14,7 @@ const coming: Texts["coming"] = {
   tomorrow: "Domani",
   near: (when, day) => `${when}, ${day}`,
   late: "In ritardo",
-  held: "Le impostazioni sono in corso di modifica. Nulla parte prima della fine.",
+  held: "Una versione delle impostazioni è in corso di applicazione. Nulla parte prima della fine.",
   help: "Se la data cambia nella scheda, la partenza si sposta da sola. Una volta partita, lascia questo elenco e si ritrova nel registro.",
   empty: "Nulla è previsto",
   emptyHelp: "Un evento può partire da solo a una data. Si imposta in un modulo, sull'evento, sotto «Che cosa lo attiva».",

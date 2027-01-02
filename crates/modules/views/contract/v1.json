@@ -1571,7 +1571,7 @@
         "description": "Why an action cannot be done for now. Some reasons have more fields.",
         "properties": {
           "reason": {
-            "description": "What a call would be refused with, such as `records_locked`.",
+            "description": "What a call would be refused with, such as `records_paused`.",
             "type": "string"
           },
           "text": {

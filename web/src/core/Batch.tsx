@@ -25,6 +25,7 @@ import { lookOf, placeOfSetting, titleIn, told } from "./events.ts";
 import { type ScreenModule, useTellingModules } from "./module.ts";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
+import { WayBack } from "./WayBack.tsx";
 
 const BATCH = "/environments/batch";
 
@@ -147,7 +148,7 @@ function Line({
 export function Batch() {
   const { tenant } = useTenant();
   const [made, setMade] = useState<NewVersion | null>(null);
-  return tenant.records_locked ? (
+  return tenant.changing_settings ? (
     <Opened onEnd={setMade} />
   ) : (
     <Closed made={made} onStart={() => setMade(null)} />
@@ -212,7 +213,7 @@ function Opened({ onEnd }: { onEnd: (made: NewVersion | null) => void }) {
       ) : (
         <SettingChanges changes={found} opens />
       )}
-      {!ending && <ErrorNote error={stop.error} />}
+      <ErrorNote error={stop.error} />
       <div className="row">
         {found?.length === 0 ? (
           <Button busy={stop.isPending} onClick={() => stop.mutate()}>
@@ -224,24 +225,21 @@ function Opened({ onEnd }: { onEnd: (made: NewVersion | null) => void }) {
               {texts.doneChanging}
             </Button>
             {/* They may be the changes of someone else. */}
-            {tenant.is_admin && (
-              <Button onClick={() => setEnding("abandon")}>{texts.abandon}</Button>
+            {tenant.is_admin && changes.data && (
+              <Button onClick={() => setEnding("abandon")}>
+                {texts.backTo(changes.data.since.number)}
+              </Button>
             )}
           </>
         )}
       </div>
       {ending === "close" && <Close onEnd={onEnd} onClose={() => setEnding(null)} />}
-      {ending === "abandon" && (
-        <Dialog title={texts.abandonTitle} onClose={() => setEnding(null)}>
-          <p>{texts.abandonHelp}</p>
-          <ErrorNote error={stop.error} />
-          <div className="row">
-            <Button onClick={() => setEnding(null)}>{t.common.cancel}</Button>
-            <Button primary busy={stop.isPending} onClick={() => stop.mutate()}>
-              {texts.abandonAll}
-            </Button>
-          </div>
-        </Dialog>
+      {ending === "abandon" && changes.data && (
+        <WayBack
+          number={changes.data.since.number}
+          onBack={() => onEnd(null)}
+          onClose={() => setEnding(null)}
+        />
       )}
     </section>
   );

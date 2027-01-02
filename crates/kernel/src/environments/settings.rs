@@ -314,6 +314,23 @@ impl Settings {
         steps.join("\n\n") + "\n"
     }
 
+    /// The SQL that gives up changes. `first` is what has the records fit in what was there
+    /// before these changes, while everything is still as they made it.
+    pub(super) fn way_back(
+        &self,
+        version: i32,
+        now: &SettingsState,
+        before: &SettingsState,
+        first: &[String],
+        erase: &[String],
+    ) -> String {
+        let mut steps = vec![format!("SELECT kernel.start_version('v{version}');")];
+        steps.extend(first.iter().cloned());
+        steps.extend(self.steps(Some(now), before, erase));
+        steps.push(format!("SELECT kernel.finish_version('v{version}');"));
+        steps.join("\n\n") + "\n"
+    }
+
     /// The same, without what makes it a version.
     pub(super) fn steps(
         &self,

@@ -84,7 +84,7 @@ pub struct ActionSummary {
 /// Why an action cannot be done for now. Some reasons have more fields.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct Unavailable {
-    /// What a call would be refused with, such as `records_locked`.
+    /// What a call would be refused with, such as `records_paused`.
     pub reason: String,
     /// What people read, when the screen has a text for it.
     pub text: Option<String>,

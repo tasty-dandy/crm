@@ -302,8 +302,6 @@ pub enum Reason {
     OnlyInCopy,
     /// No program does this, whatever the person that it works for can.
     OnlyPeople,
-    /// The settings are being changed in this copy: its records wait.
-    RecordsLocked,
     /// A version of the settings is being applied: the records wait a moment.
     RecordsPaused,
     /// This person was anonymised: nothing of their record changes any more.

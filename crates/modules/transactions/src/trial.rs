@@ -4,8 +4,7 @@
 //!
 //! - It writes as the service does, with every right: what the database already had is only
 //!   shown to those who see it on the screens.
-//! - The records are locked while the settings are being changed. Only a trial writes then,
-//!   in a transaction that cannot be saved: see [`Db::begin_trial`].
+//! - It writes in a transaction that cannot be saved: see [`Db::begin_trial`].
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
