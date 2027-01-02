@@ -8,6 +8,7 @@
 //! - The system database tells where everything is: it is saved after the others. With both,
 //!   the CRM can be [made again](rebuild) on a new machine.
 
+mod key;
 mod night;
 mod rebuild;
 mod report_tool;
@@ -28,10 +29,11 @@ use uuid::Uuid;
 
 use crate::auth::Services;
 use crate::environments::{tools, versions};
-use crate::{Context, Db, Error, Permission, Result};
+use crate::{Context, Db, Permission, Result};
 
+pub use key::Lost;
 pub use night::{back_up as back_up_all, keep_backing_up};
-pub use rebuild::{Outcome, Rebuilt, rebuild};
+pub use rebuild::{Choices, Done, Outcome, Rebuilt, Trouble, rebuild};
 pub use report_tool::{keep_report_tool_ready, make as make_report_tool_database};
 pub use storage::StorageLogin;
 pub(crate) use storage::{LIMITS, Problem, Storage};
@@ -249,8 +251,4 @@ fn moment_of(id: Uuid) -> Option<DateTime<Utc>> {
 /// What a backup is called in the second place.
 fn name(tenant: Option<Uuid>, id: Uuid) -> String {
     format!("{}/{id}", place(tenant))
-}
-
-fn unexpected(what: &str) -> Error {
-    Error::Internal(what.to_owned())
 }

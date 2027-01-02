@@ -142,6 +142,10 @@ enum Command {
         /// Autorise un stockage situé sur le réseau interne
         #[arg(long)]
         allow_private_network: bool,
+        /// Continue même si CRM_SECRET_KEY n'est pas la clé d'avant, parce qu'elle est perdue.
+        /// Dit ensuite ce qu'il faut saisir de nouveau
+        #[arg(long)]
+        secret_key_lost: bool,
         /// Dossier des sauvegardes des bases
         #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
         backups: PathBuf,
@@ -247,6 +251,7 @@ async fn start() -> anyhow::Result<()> {
         key_id,
         storage_secret,
         allow_private_network,
+        secret_key_lost,
         backups,
         files,
         reports: _,
@@ -260,9 +265,13 @@ async fn start() -> anyhow::Result<()> {
             secret: Secret::new("storage_secret", &storage_secret)?,
         };
         let registry = registry.with_backups(backups).with_files(files);
-        let private = allow_private_network;
-        let rebuilt = backups::rebuild(&registry, pool, secret_key, &login, private).await?;
-        let failed = show_rebuilt(&rebuilt);
+        let choices = backups::Choices {
+            private_network: allow_private_network,
+            key_lost: secret_key_lost,
+        };
+        let done = backups::rebuild(&registry, pool, secret_key, &login, choices).await?;
+        let failed = show_rebuilt(&done.tenants);
+        show_key(&done);
         anyhow::ensure!(
             failed == 0,
             "entreprises qui ne sont pas revenues : {failed}"
@@ -388,6 +397,20 @@ async fn start() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn show_key(done: &backups::Done) {
+    if done.unchecked_key {
+        println!(
+            "\nCRM_SECRET_KEY n'a pas pu être vérifiée : la sauvegarde ne contient aucun secret."
+        );
+    }
+    if !done.lost.is_empty() {
+        println!("\nÀ saisir de nouveau, car illisible avec cette CRM_SECRET_KEY :");
+        for lost in &done.lost {
+            println!("  - {lost}");
+        }
+    }
+}
+
 /// Returns how many did not come back.
 fn show_rebuilt(rebuilt: &[backups::Rebuilt]) -> usize {
     for tenant in rebuilt {
@@ -398,7 +421,7 @@ fn show_rebuilt(rebuilt: &[backups::Rebuilt]) -> usize {
             Outcome::StillThere => "déjà là, rien n'a changé".to_owned(),
             Outcome::CopyLost => "copie perdue : elles ne sont pas sauvegardées".to_owned(),
             Outcome::NoBackup => "ÉCHEC : aucune sauvegarde au second emplacement".to_owned(),
-            Outcome::Failed(error) => format!("ÉCHEC : {error:?}"),
+            Outcome::Failed(error) => format!("ÉCHEC : {error}"),
         };
         println!("{}\n    {outcome}", tenant.name);
     }
