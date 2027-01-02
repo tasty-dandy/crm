@@ -152,6 +152,8 @@ export const PEOPLE_ONLY: Calls = {
     "PUT `${serviceAddress(service!.id)}/key`",
   ],
   "modules/webhooks/Receiver.tsx": ["PUT `/webhooks/services/${id}/secret`"],
+  // What someone without an account sends from the page of a public form.
+  "publicForm/calls.ts": ["POST"],
 };
 
 /**

@@ -12,7 +12,7 @@ export function ItsCategories() {
   const { data, error } = useCategories(reads);
   if (!reads) return null;
   const items = data?.categories
-    .map(({ id, labels }) => ({ key: id, label: named(labels), to: categoryPath(id) }))
+    .map(({ id, labels }) => ({ key: id, label: named(labels), to: categoryPath(id), deletable: data.add.off === null }))
     .toSorted((a, b) => a.label.localeCompare(b.label, culture));
   return (
     <Family

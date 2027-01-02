@@ -83,6 +83,7 @@ import {
 } from "./queries.ts";
 import { type Returned, type RoundTrip, roundTripOf } from "./roundTrip.ts";
 import "./guards.css";
+import { useDeleting } from "../schemas/objects/scope.ts";
 
 const GUARDS = "objets/guards";
 
@@ -428,7 +429,8 @@ function Edit({
   const touched = changed || !same(labels, guard.labels);
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(touched, toSave);
-  const [asking, setAsking] = useState<"save" | "delete" | null>(null);
+  const [asking, setAsking] = useState<"save" | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [saved, setSaved] = useState(false);
   const inProgress = useWorkflowsWithGuard(guard.key);
   const names = useTyping(labels, setLabels);
@@ -504,7 +506,7 @@ function Edit({
         buttons={
           <>
             <SaveButton changed={touched} busy={save.isPending} />
-            <Button danger onClick={() => setAsking("delete")}>{t.common.delete}</Button>
+            <Button danger onClick={() => setAsksDelete(true)}>{t.common.delete}</Button>
           </>
         }
       />
@@ -520,11 +522,11 @@ function Edit({
           onClose={() => setAsking(null)}
         />
       )}
-      {asking === "delete" && (
+      {asksDelete && (
         <Delete
           guard={guard}
           action={deedOf(actions, "delete")}
-          onClose={() => setAsking(null)}
+          onClose={() => setAsksDelete(false)}
           onDeleted={unsaved.release}
           onDone={() => unsaved.leave(path(trip?.back ?? GUARDS), { replace: true })}
         />

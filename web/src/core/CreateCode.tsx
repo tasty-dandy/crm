@@ -1,5 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { encode } from "uqr";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { request } from "../api/client.ts";
 import { isRefused } from "../api/error.ts";
 import type { BackupCodes } from "../api/types/BackupCodes.ts";
@@ -11,6 +10,7 @@ import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 import { Button, ErrorNote, Loading, PasswordInput, TextInput } from "../ui/controls.tsx";
 import { saveFile } from "../ui/files.ts";
+import { Scanned } from "../ui/Scanned.tsx";
 
 /**
  * Gives a key to the phone, then shows the codes to keep for the day it is lost. `onDone` only
@@ -130,7 +130,7 @@ function Scan({
       <p>{texts.step1}</p>
       <p>{texts.step2}</p>
       <div className="row">
-        <Picture text={address} />
+        <Scanned text={address} label={t.entrance.picture} className="to-scan" />
         <div className="lines">
           <span className="muted">{texts.orType}</span>
           <strong className="to-copy">{key.match(/.{1,4}/g)!.join(" ")}</strong>
@@ -157,28 +157,6 @@ function Scan({
 }
 
 /** Dark on white whatever the colours around: phones read nothing else. */
-function Picture({ text }: { text: string }) {
-  const { size, path } = useMemo(() => {
-    const { data, size } = encode(text, { ecc: "M", border: 3 });
-    const path = data.flatMap((line, y) =>
-      line.flatMap((dark, x) => (dark ? [`M${x} ${y}h1v1h-1z`] : [])),
-    );
-    return { size, path: path.join("") };
-  }, [text]);
-  return (
-    <svg
-      className="to-scan"
-      role="img"
-      aria-label={t.entrance.picture}
-      viewBox={`0 0 ${size} ${size}`}
-      shapeRendering="crispEdges"
-    >
-      <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#000" />
-    </svg>
-  );
-}
-
 function ToKeep({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const texts = t.entrance;
   const [copied, setCopied] = useState(false);

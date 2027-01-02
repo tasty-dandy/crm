@@ -62,7 +62,7 @@ import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 import { englishName, keyOf, namesToSend } from "../schemas/objects/naming.ts";
 import { reachOf } from "../schemas/objects/needs.ts";
 import { pathToModule } from "../schemas/objects/place.ts";
-import type { Arrival } from "../schemas/objects/scope.ts";
+import { type Arrival, useDeleting } from "../schemas/objects/scope.ts";
 import { offersOf } from "../services/offers.ts";
 import { useOffers } from "../services/queries.ts";
 import { sorted } from "../widgets/arrange/editor.ts";
@@ -78,6 +78,7 @@ import {
   objectText,
   placesAt,
   readsPerson,
+  withGuardIn,
   SEND,
   START,
 } from "./actions.ts";
@@ -272,12 +273,9 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
   const { moment, action: id } = target;
   if (!("field" in target)) return changedAction(draft, step, moment, id, { guard });
   const values = step.actions[moment].find((action) => action.id === id)?.values;
-  const fill = values?.[target.field];
-  if (fill?.mode !== "cases") return draft;
-  const cases = fill.cases.map((one, rank) => (rank === target.rank ? { ...one, guard } : one));
-  return changedAction(draft, step, moment, id, {
-    values: { ...values, [target.field]: { ...fill, cases } },
-  });
+  const fill = withGuardIn(values?.[target.field], target.rank, guard);
+  if (!fill) return draft;
+  return changedAction(draft, step, moment, id, { values: { ...values, [target.field]: fill } });
 }
 
 /** The step with one more thing that can arrive, and which one it is. */
@@ -394,7 +392,8 @@ function Editing({
   const [view, setView] = useState<View>(() => resumed?.view ?? firstView());
   /** The steps between which someone just drew an arrow. */
   const [link, setLink] = useState<{ from: number; to: number } | null>(null);
-  const [question, setQuestion] = useState<"conflict" | "delete" | "delete step" | null>(null);
+  const [question, setQuestion] = useState<"conflict" | "delete step" | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const changed = !same(draft, first);
   /** Moving a step changes nothing for the records. */
@@ -1121,7 +1120,7 @@ function Editing({
         footer={footer(
           others,
           workflow ? (
-            <Button danger onClick={() => setQuestion("delete")}>{ownName(deleting.names)}</Button>
+            <Button danger onClick={() => setAsksDelete(true)}>{ownName(deleting.names)}</Button>
           ) : (
             <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),
@@ -1332,7 +1331,7 @@ function Editing({
           </div>
         </Dialog>
       )}
-      {question === "delete" && (
+      {asksDelete && (
         <Deletion
           name={name}
           what={ownName(deleting.names)}
@@ -1341,7 +1340,7 @@ function Editing({
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}
           onClose={() => {
-            setQuestion(null);
+            setAsksDelete(false);
             remove.reset();
           }}
         >

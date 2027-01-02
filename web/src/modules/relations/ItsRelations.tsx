@@ -16,11 +16,13 @@ export function ItsRelations({ module }: { module: string }) {
       title={t.relations.title}
       intro={t.relations.intro}
       error={error}
-      items={types?.map(({ id, labels }) => ({
+      items={types?.map(({ id, labels, used, actions }) => ({
         key: id,
         label: named(labels),
         to: itsTypesPath(module, id),
         current: false,
+        // One that is used is archived instead, from its window.
+        deletable: !used && actions.some(({ key, off }) => key === "delete" && off === null),
       }))}
       all={{ label: t.relations.seeAll, to: itsTypesPath(module) }}
       add={

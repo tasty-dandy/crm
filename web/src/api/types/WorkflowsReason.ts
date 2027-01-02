@@ -17,7 +17,7 @@ step: Labels, moment: WorkflowMoment, rank: number, } | { "reason": "after_expir
 /**
  * Those that lead to a single one of the right type.
  */
-instead: Array<Labels>, } | { "reason": "follows_another" } | { "reason": "no_fixed_record" } | { "reason": "too_many_days", max: number, } | { "reason": "action_failed" } & FailedAction | { "reason": "nobody_there" } | { "reason": "workflow_loop", 
+instead: Array<Labels>, } | { "reason": "follows_another" } | { "reason": "no_fixed_record" } | { "reason": "too_many_days", max: number, } | { "reason": "action_failed" } & FailedAction | { "reason": "nobody_there" } | { "reason": "nobody_free" } | { "reason": "workflow_loop", 
 /**
  * The step that it goes to each time.
  */

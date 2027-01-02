@@ -19,7 +19,7 @@ use crm_kernel::culture::Labels;
 use crm_kernel::fields::Kind;
 use crm_kernel::records::{self, RecordType};
 use crm_kernel::{Context, Error, Result, TenantTx};
-use crm_schemas::{Candidate, record_values, specialization_key};
+use crm_schemas::{Candidate, is_empty, record_values, specialization_key};
 use crm_services::{Call, Field, Inputs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -27,7 +27,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::Reason;
-use crate::acting::{Going, Made, is_empty};
+use crate::acting::{Going, Made};
 use crate::model::Action;
 
 /// What someone chose for a record that an action is about to make.

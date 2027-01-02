@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import type { FollowedButton } from "../../api/types/FollowedButton.ts";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
+import { nameToChoose } from "../../core/Absence.tsx";
 import { useMembers } from "../../core/queries.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -118,7 +119,7 @@ function Member({ label, value, problem, onChange }: OwnProps & { label: string 
       error={problem}
       options={[
         { value: "", label: t.records.noOwner },
-        ...offered.map(({ id, name }) => ({ value: id, label: name })),
+        ...offered.map((one) => ({ value: one.id, label: nameToChoose(one) })),
       ]}
       onChange={(id) => onChange(id || null)}
     />

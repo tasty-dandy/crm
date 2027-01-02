@@ -17,6 +17,9 @@ import {
   sourceKey,
   sourcesOf,
   suits,
+  countedBy,
+  firstFill,
+  withGuardIn,
 } from "./actions.ts";
 import { type DraftAction, type DraftStep, newCase, newEvent, newStep, type WorkflowDraft } from "./draft.ts";
 
@@ -291,5 +294,32 @@ describe("whoever makes the passage", () => {
     const timely = { ...only, steps: [{ ...first, events: [pressed], expiration: late }, second] };
     expect(maybeNobody(timely, second, "enter")).toBe(true);
     expect(maybeNobody(timely, timely.steps[0]!, "exit")).toBe(true);
+  });
+});
+
+describe("someone of a team", () => {
+  const person = field("assigned_user_id", { type: "member" });
+  it("is offered where a record names a person", () => {
+    expect(modesOf(person, [], [], "empty", true)).toEqual(["empty", "team"]);
+    expect(modesOf(person, [], [], "empty")).toEqual(["empty"]);
+    expect(modesOf(field("name"), [], [], "empty", true)).not.toContain("team");
+    const first = firstFill("team", [], [], "sales");
+    expect(first).toEqual({ mode: "team", team: "sales", way: "turn", guard: null, most: null, otherwise: null });
+  });
+  it("is counted on the field that it goes to", () => {
+    const context = { object: "account", field: "extended.seller" };
+    expect(countedBy({ service: "crm:create_record", context: { object: "account" } }, "extended.seller")).toEqual(context);
+    expect(countedBy({ service: "crm:fill_field", context }, "value")).toEqual(context);
+    expect(countedBy({ service: "crm:assign_owner", context: { object: "account" } }, "user")?.field).toBe(
+      "assigned_user_id",
+    );
+    expect(countedBy({ service: "m_support:call", context: {} }, "person")).toBeNull();
+  });
+  it("receives the guard that was made for what counts", () => {
+    const fill = firstFill("team", [], [], "sales")!;
+    expect(withGuardIn(fill, 0, "running")).toEqual({ ...fill, guard: "running" });
+    const cases = { mode: "cases" as const, cases: [{ guard: "", text: [] }], otherwise: [] };
+    expect(withGuardIn(cases, 0, "running")).toEqual({ ...cases, cases: [{ guard: "running", text: [] }] });
+    expect(withGuardIn(undefined, 0, "running")).toBeNull();
   });
 });

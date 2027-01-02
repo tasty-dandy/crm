@@ -1,4 +1,5 @@
 import type { Country } from "../api/types/Country.ts";
+import type { Currency } from "../api/types/Currency.ts";
 import type { Labels } from "../api/types/Labels.ts";
 import { culture } from "../i18n/index.ts";
 import { named } from "../i18n/names.ts";
@@ -65,4 +66,33 @@ export function searchCountries(
   };
   // The order stays within a rank.
   return found.sort((a, b) => rank(a) - rank(b));
+}
+
+/** By name, by code or by country that uses it. That of this very code comes first, then by name. */
+export function searchCurrencies(
+  currencies: Currency[],
+  countries: Country[],
+  search: string,
+): Currency[] {
+  const wanted = plain(search.trim());
+  const sorted = [...currencies].sort((a, b) => named(a.names).localeCompare(named(b.names), culture));
+  if (!wanted) return sorted;
+  const ranked = sorted.map((currency) => {
+    const code = plain(currency.code);
+    const used = countries.filter((country) => country.currencies.includes(currency.code));
+    const rank =
+      code === wanted
+        ? 0
+        : code.startsWith(wanted) || plain(named(currency.names)).includes(wanted)
+          ? 1
+          : used.some(({ names }) => plain(named(names)).includes(wanted))
+            ? 2
+            : null;
+    return { currency, rank };
+  });
+  // The order stays within a rank.
+  return ranked
+    .filter(({ rank }) => rank !== null)
+    .sort((a, b) => a.rank! - b.rank!)
+    .map(({ currency }) => currency);
 }

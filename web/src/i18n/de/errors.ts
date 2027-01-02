@@ -105,6 +105,7 @@ function thing(use: ModuleUse): string {
   if ("workflow" in use) return `den Workflow „${named(use.workflow)}“`;
   if ("automation" in use) return `die Automatisierung „${named(use.automation)}“`;
   if ("transaction" in use) return `die Transaktion „${named(use.transaction)}“`;
+  if ("public_form" in use) return `das öffentliche Formular „${named(use.public_form)}“`;
   if ("date_rule" in use) return `das Datum „${named(use.date_rule)}“ eines Ereignisses`;
   if ("duplicate_rule" in use) return `die Dublettenregel „${named(use.duplicate_rule)}“`;
   if ("service" in use) return `den Dienst „${named(use.service)}“`;
@@ -156,6 +157,7 @@ export const reasons: ReasonTexts = {
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "Datensatz wird" : "Datensätze werden"} für die genannten Personen sichtbar: Bitte bestätigen Sie.`,
   unknown_member: "Diese Person ist kein Mitglied des Unternehmens.",
+  absence_over: "Dieser Tag ist schon vorbei.",
   owner_out_of_sight:
     "Sie würden diesen Eintrag nicht mehr sehen. Wählen Sie sich selbst oder jemanden, dessen Einträge Sie sehen.",
   unknown_permission: ({ name }) => `Die Berechtigung „${name}“ gibt es nicht.`,
@@ -199,6 +201,9 @@ export const reasons: ReasonTexts = {
   culture_required: "Behalten Sie mindestens eine Sprache.",
   closed_culture: "Diese Sprache ist im Unternehmen nicht verfügbar.",
   unknown_country: "Unbekanntes Land.",
+  unknown_currency: "Unbekannte Währung.",
+  currency_not_accepted: "Das Unternehmen akzeptiert diese Währung nicht.",
+  reference_currency: "Das ist die Referenzwährung. Legen Sie zuerst eine andere als Referenz fest.",
   already_installed: "Das CRM ist bereits eingerichtet. Melden Sie sich an.",
   password_length: ({ min, max }) => `${number(min)} bis ${number(max)} Zeichen.`,
   wrong_credentials: "E-Mail oder Passwort falsch.",
@@ -842,6 +847,7 @@ export const reasons: ReasonTexts = {
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
   nobody_there:
     "Dieses Feld erhält die Person, die den Schritt ausführt. Niemand hat es getan, und dieses Feld ist ein Pflichtfeld.",
+  nobody_free: "Im Team ist niemand frei, und dieses Feld ist ein Pflichtfeld.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>
     actionFailed(details, {
@@ -953,4 +959,15 @@ export const reasons: ReasonTexts = {
   unknown_preset: "Dieses Preset gibt es nicht mehr. Laden Sie die Seite neu.",
   unsuited_preset_source: "Diese Quelle passt nicht zu diesem Feld.",
   several_default_presets: "Nur ein Standard-Preset pro Objekt.",
+
+  // The public forms.
+  public_form_changed: ({ by }) => `${by ?? "Jemand"} hat dieses Formular inzwischen geändert. Laden Sie die Seite neu.`,
+  public_form_key_taken: ({ key }) => `Ein anderes Formular hat bereits den Schlüssel „${key}“. Ändern Sie seinen englischen Namen.`,
+  records_out_of_reach: () => "Dieses Modul gibt nicht an, dass es das Modul dieser Datensätze benötigt.",
+  field_not_asked: "Dieses Feld gibt es nicht, oder es kann nicht bei Besuchern abgefragt werden.",
+  field_repeated: "Dieses Feld wird bereits abgefragt oder automatisch ausgefüllt.",
+  nothing_asked: "Ein Formular stellt mindestens eine Frage.",
+  unknown_duplicate_rule: "Diese Datensätze haben diese exakte Dublettenregel nicht.",
+  site_format: "Adresse einer Website ohne Seite erwartet: https://www.example.com",
+  page_format: "Adresse einer Seite erwartet: https://www.example.com/danke",
 };

@@ -36,6 +36,7 @@ use crate::model::{Action, CREATE, Definition, Maker, Moment, Spot, copied};
 use crate::person::{self, PERSON};
 use crate::sending;
 use crate::store::{changing, is_about};
+use crate::turns;
 use crate::wrongs::Wrongs;
 
 pub const RECORD: &str = "record";
@@ -474,6 +475,10 @@ impl<'a> Checks<'a> {
                             Fill::Text { .. } | Fill::Cases { .. } => {
                                 self.texts(spot, action, field, fill)
                             }
+                            Fill::Team(sharing) => {
+                                let counted = action.counted(&field.key);
+                                turns::check(tx, self.catalogue, (field, counted), sharing).await
+                            }
                             _ => self.suits(tx, spot, field, fill).await,
                         };
                         let at = format!("{values}.{}", field.key);
@@ -512,7 +517,9 @@ impl<'a> Checks<'a> {
         let unsuited = || Error::invalid(Reason::UnsuitedSource);
         let is = |yes: bool| yes.then_some(()).ok_or_else(unsuited);
         match fill {
-            Fill::Constant { .. } | Fill::Text { .. } | Fill::Cases { .. } => Ok(()),
+            Fill::Constant { .. } | Fill::Text { .. } | Fill::Cases { .. } | Fill::Team(_) => {
+                Ok(())
+            }
             Fill::Date { .. } => is(field.kind == Kind::Date),
             Fill::Link { source } => {
                 let there = self.place(spot, source)?;

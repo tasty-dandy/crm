@@ -8,6 +8,7 @@ use serde_json::Value;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::SentEvent;
 use crate::culture::Labels;
 use crate::masks::Masks;
 use crate::views::Page;
@@ -32,6 +33,9 @@ pub struct Event {
     /// Name of the event when the tenant made it, in the words of that day.
     #[sqlx(json(nullable))]
     pub labels: Option<Labels>,
+    /// What it held, if it is one that the history tells.
+    #[sqlx(json(nullable))]
+    pub sent: Option<SentEvent>,
     /// The other record, when two were merged.
     pub merged_with: Option<Uuid>,
     /// What brought the change, if it was not typed on the record.
@@ -84,6 +88,12 @@ pub struct Change {
 }
 
 impl Masks {
+    /// What someone gave for a field that is masked since is not told here.
+    fn hide_sent(&self, sent: &mut SentEvent) {
+        let hidden = |key: &str| self.is_masked(key) || self.is_masked(&format!("x_{key}"));
+        sent.values.retain(|key, _| !hidden(key));
+    }
+
     /// For whoever is told what changed.
     pub(super) fn hide_all(&self, changes: &mut Vec<Change>) {
         changes.retain(|change| !self.unseen().contains(&change.table_name));
@@ -226,6 +236,8 @@ async fn read(
                 c.name AS connection, e.kind,
                 e.entity_id,
                 CASE WHEN e.object_type = 'event' THEN e.payload -> 'labels' END AS labels,
+                CASE WHEN e.object_type = 'event' AND e.payload -> 'shown' = 'true'
+                     THEN e.payload END AS sent,
                 e.root_actor AS origin, o.name AS origin_name,
                 CASE WHEN e.kind LIKE '%.merged' THEN (e.related -> 0 ->> 'id')::uuid END
                     AS merged_with,
@@ -256,7 +268,13 @@ async fn read(
 
     let operations: Vec<Uuid> = events.iter().map(|event| event.operation_id).collect();
     let mut changes = changes_of(tx, &operations).await?;
-    Masks::of(tx).await?.hide_all(&mut changes);
+    let masks = Masks::of(tx).await?;
+    for event in &mut events {
+        if let Some(sent) = &mut event.sent {
+            masks.hide_sent(sent);
+        }
+    }
+    masks.hide_all(&mut changes);
     let mut by_operation: HashMap<Uuid, Vec<Change>> = HashMap::new();
     for change in changes {
         by_operation

@@ -36,7 +36,7 @@ import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { pathToModule } from "../schemas/objects/place.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
-import type { Arrival } from "../schemas/objects/scope.ts";
+import { type Arrival, useDeleting } from "../schemas/objects/scope.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useLinkedTables, useOwnModules, useOwnObjects, useSchemas } from "../schemas/queries.ts";
 import { PAGE as SERVICES_PAGE, useExposedMethods, versionPage } from "../webhooks/queries.ts";
@@ -173,7 +173,7 @@ function Editing({
   const [steps, setSteps] = useState<Draft[]>(first);
   const ids = useRef(first.length);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useDeleting();
   const changed = JSON.stringify(toSend(steps)) !== JSON.stringify(saved.steps);
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(changed || (!transaction && about !== ""), form);

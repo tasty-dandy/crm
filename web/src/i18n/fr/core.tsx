@@ -149,6 +149,21 @@ export default {
     </>
   ),
 
+  acceptedCurrencies: "Devises acceptées",
+  acceptedCurrenciesHelp: "Celles dans lesquelles votre entreprise travaille. Au départ : celle du pays de référence.",
+  currency: "Devise",
+  /** `currency` and `country`: their names. */
+  proposedCurrency: (currency: string, country: string) =>
+    `Pays de référence : ${country}. Sa devise, ${currency}, n'est pas acceptée.`,
+  acceptThis: (currency: string) => `Accepter : ${currency}`,
+  acceptOne: "Accepter",
+  searchCurrencies: "Nom, code ou pays",
+  noSuchCurrency: "Aucune devise ne correspond.",
+  alreadyAccepted: "Déjà acceptée",
+  currencyAccepted: (currency: string) => `Devise acceptée : ${currency}.`,
+  currencyReferred: (currency: string) => `Devise de référence : ${currency}.`,
+  currencyRemoved: (currency: string) => `Devise retirée : ${currency}.`,
+
   languages: "Langues",
   languagesHelp:
     "Chacun choisit la sienne parmi celles que vous cochez. Elle règle les textes, les dates et les nombres.",

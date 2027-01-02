@@ -33,6 +33,8 @@ pub enum ModuleUse {
     Workflow(Labels),
     Automation(Labels),
     DateRule(Labels),
+    /// On one of its objects.
+    PublicForm(Labels),
     /// Writes in one of its tables.
     Transaction(Labels),
     Screen(Labels),

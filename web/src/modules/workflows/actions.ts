@@ -350,6 +350,8 @@ export function modesOf(
   places: Place[],
   sources: Source[],
   current: Mode,
+  /** Someone of a team can be chosen: what they have already can be counted. */
+  shared = false,
 ): Mode[] {
   const possible: Record<Mode, boolean> = {
     empty: true,
@@ -359,15 +361,24 @@ export function modesOf(
     date: field.type === "date",
     text: field.type === "text" && !field.multiple,
     cases: field.type === "text" && !field.multiple,
+    team: field.type === "member" && shared,
   };
-  return (["empty", "constant", "text", "cases", "link", "copy", "date"] as const).filter(
+  return (["empty", "constant", "text", "cases", "link", "copy", "team", "date"] as const).filter(
     (mode) => possible[mode] || mode === current,
   );
 }
 
 /** What a field is given at first when its way is chosen. */
-export function firstFill(mode: Mode, links: Place[], sources: Source[]): PresetFill | null {
+export function firstFill(
+  mode: Mode,
+  links: Place[],
+  sources: Source[],
+  /** Id of a team, where someone can be chosen. */
+  team = "",
+): PresetFill | null {
   switch (mode) {
+    case "team":
+      return { mode, team, way: "turn", guard: null, most: null, otherwise: null };
     case "empty":
       return null;
     case "constant":
@@ -396,4 +407,28 @@ export function isMissing({ required }: ServiceField, fill: PresetFill | undefin
   const { value } = fill;
   if (typeof value === "string") return !value.trim();
   return value === null || (Array.isArray(value) && value.length === 0);
+}
+
+/** Where the records that someone has are counted, when a field goes to one of a team. */
+export interface Counted {
+  /** Type of the records. */
+  object: string;
+  /** Their field that names the person. */
+  field: string;
+}
+
+/** For a field of an action. `null` if it is written in no record. The server tells the same. */
+export function countedBy({ service, context }: Pick<DraftAction, "service" | "context">, field: string): Counted | null {
+  const { object } = context;
+  if (!object) return null;
+  if (service === CREATE) return { object, field };
+  if (service === ASSIGN) return { object, field: "assigned_user_id" };
+  return service === FILL && context.field ? { object, field: context.field } : null;
+}
+
+/** With the guard that was just made for it: that of a case of its text, or of what counts. */
+export function withGuardIn(fill: PresetFill | undefined, rank: number, guard: string): PresetFill | null {
+  if (fill?.mode === "team") return { ...fill, guard };
+  if (fill?.mode !== "cases") return null;
+  return { ...fill, cases: fill.cases.map((one, place) => (place === rank ? { ...one, guard } : one)) };
 }

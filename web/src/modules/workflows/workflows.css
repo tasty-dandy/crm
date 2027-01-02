@@ -235,7 +235,17 @@ button.workflow-pill[aria-pressed="true"] {
   grid-template-columns: minmax(70px, 1fr) 2fr;
   gap: 12px;
 }
-/* A text needs all the width. */
+.workflow-team {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.workflow-turns {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+/* A text, and the people of a team, need all the width. */
 .workflow-fill.wide {
   grid-template-columns: minmax(0, 1fr);
 }

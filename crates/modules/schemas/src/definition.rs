@@ -150,7 +150,7 @@ impl Definition {
             .any(|field| field.nested_schema_id == Some(schema_id))
     }
 
-    fn fields_of(&self, schema_id: Uuid) -> &[Field] {
+    pub(crate) fn fields_of(&self, schema_id: Uuid) -> &[Field] {
         self.fields.get(&schema_id).map_or(&[], Vec::as_slice)
     }
 

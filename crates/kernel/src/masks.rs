@@ -93,6 +93,10 @@ impl Masks {
         &self.unseen
     }
 
+    pub(crate) fn is_masked(&self, column: &str) -> bool {
+        self.columns.contains_key(column)
+    }
+
     /// How much is told of this column of a table, if it is masked.
     fn shown(&self, table: &str, column: &str) -> Option<usize> {
         // A table that has the values of a field that had several has its name.

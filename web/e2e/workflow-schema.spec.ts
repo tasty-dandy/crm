@@ -145,10 +145,12 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await expect(page.getByRole("button", { name: "Enregistré", exact: true })).toBeVisible();
 
   // A new button.
+  const looked = asked(page).getByRole("combobox", { name: "Choisir l'évènement" });
   await pull(page, "En cours", box(page, "Clos"));
   // Nothing is chosen: it says so. A button is enough, and bears the name of the step.
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
-  await expect(asked(page).getByRole("alert")).toContainText("Choisissez un évènement, ou cochez");
+  await expect(asked(page)).toContainText("Choisissez un évènement, ou cochez");
+  await expect(looked).toHaveAttribute("aria-invalid", "true");
   const byButton = asked(page).getByRole("checkbox", { name: "Accessible par un bouton" });
   await byButton.check();
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
@@ -161,7 +163,12 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await expect(asked(page)).toContainText("De « Résolu » à « Résolu »");
   await expect(asked(page).getByRole("radio", { name: "L'étape expire" })).toHaveCount(0);
   const event = (name: string) => asked(page).getByRole("treeitem", { name, exact: true });
+  // The tree only unfolds when it is asked for.
+  await expect(asked(page).getByRole("tree")).toHaveCount(0);
+  await looked.click();
   await event("Bouton « Rouvrir » Déjà là").click();
+  await expect(asked(page).getByRole("tree")).toHaveCount(0);
+  await expect(looked).toHaveValue(/^Bouton «\s?Rouvrir/);
   await expect(byButton).toBeDisabled();
   await expect(byButton).toBeChecked();
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
@@ -176,18 +183,27 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await expect(schema(page).locator(".schema-label.expires")).toHaveCount(2);
   // Something else, chosen there too.
   await pull(page, "Clos", box(page, "En cours"));
-  const looked = asked(page).getByRole("searchbox", { name: "Chercher un évènement" });
+  await shot(page, "schema-arbre-ferme");
+  await looked.click();
   // What is about the record is open. A folder opens and closes.
   await expect(event("Archivage")).toBeVisible();
   await event("Compte").click();
   await expect(event("Archivage")).toHaveCount(0);
   await shot(page, "schema-arbre");
+  // Escape and a click elsewhere only fold it.
+  await page.keyboard.press("Escape");
+  await expect(asked(page).getByRole("tree")).toHaveCount(0);
+  await expect(asked(page)).toBeVisible();
+  await looked.click();
+  await asked(page).getByRole("heading").click();
+  await expect(asked(page).getByRole("tree")).toHaveCount(0);
   await looked.fill("compte modif");
   await expect(event("Création")).toHaveCount(0);
   await looked.press("Enter");
   await expect(asked(page)).toBeVisible();
   await event("Modification").click();
-  await expect(asked(page)).toContainText("Choisi : Compte · Modification");
+  await expect(asked(page).getByRole("tree")).toHaveCount(0);
+  await expect(looked).toHaveValue("Compte · Modification");
   await byButton.check();
   await shot(page, "schema-autre-evenement");
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
@@ -199,9 +215,11 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   // An arrow goes with a key, or with the cross beside it.
   await pull(page, "Clos", box(page, "En attente"));
   // With the keyboard only.
-  await looked.fill("archiv");
+  await looked.focus();
+  await page.keyboard.type("archiv");
   for (const key of ["ArrowDown", "End", "Enter"]) await page.keyboard.press(key);
-  await expect(asked(page)).toContainText("Choisi : Compte · Archivage");
+  await expect(looked).toHaveValue("Compte · Archivage");
+  await expect(looked).toBeFocused();
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
   const archived = arrow(page, "Clos, Compte · Archivage, toujours, vers En attente");
   await archived.click();
@@ -225,6 +243,7 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   // An event that does not exist yet is made on the way: the arrow is there on the way back.
   const makingOne = async (name: string) => {
     await pull(page, "Clos", box(page, "En attente"));
+    await looked.click();
     await looked.fill(name);
     await shot(page, "schema-arbre-cherche");
     await asked(page).getByRole("button", { name: name ? `Créer « ${name} »` : "Créer un évènement" }).click();

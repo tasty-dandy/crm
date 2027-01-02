@@ -36,6 +36,7 @@ use crate::person;
 use crate::reason::Failed;
 use crate::sending::{self, EventSent, Sender};
 use crate::sources::{At, Place, RECORD, information, place};
+use crate::turns::{self, Chosen};
 
 /// A record, by its type and its id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,7 +167,7 @@ impl Going<'_> {
         // In the same order otherwise: outside services are given what the others did.
         actions.sort_by_key(|(.., action)| action.leaves_to().is_some());
         let (mut added, mut sent_events, mut calls) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut kept, mut told) = (Vec::new(), Vec::new());
+        let (mut kept, mut told, mut chosen) = (Vec::new(), Vec::new(), Vec::new());
         for (step, moment, rank, action) in actions {
             if !self.meets(tx, action.guard.as_deref()).await? {
                 // What it made another time is not from now.
@@ -180,8 +181,10 @@ impl Going<'_> {
                 action,
                 service: None,
                 fields: Vec::new(),
+                chosen: Vec::new(),
             };
             let done = self.one(tx, &mut context, made).await;
+            chosen.append(&mut context.chosen);
             match done {
                 Ok(Done::Here | Done::Launched(_)) => {}
                 Ok(Done::Made(one, seen)) => {
@@ -218,6 +221,16 @@ impl Going<'_> {
             )
             .bind(self.instance)
             .bind(Json(&kept))
+            .execute(tx.conn())
+            .await?;
+        }
+        if !chosen.is_empty() {
+            sqlx::query(
+                "UPDATE workflows.instances
+                 SET last = last || jsonb_build_object('chosen', $2::jsonb) WHERE id = $1",
+            )
+            .bind(self.instance)
+            .bind(Json(&chosen))
             .execute(tx.conn())
             .await?;
         }
@@ -285,14 +298,48 @@ impl Going<'_> {
         // What leaves the CRM has masked values in full, and the history says who got them.
         let out = action.leaves_to().map(|_| service.labels.clone());
         let mut values = Inputs::new();
+        // The turns that were taken, each with the field that it is for.
+        let mut turns = Vec::new();
         for field in &doing.fields {
             let Some(fill) = action.values.get(&field.key) else {
                 continue;
             };
+            if let Fill::Team(sharing) = fill {
+                let counted = action
+                    .counted(&field.key)
+                    .ok_or_else(|| Error::conflict(Reason::UnsuitedSource))?;
+                let about = (&field.labels, counted);
+                let (mut one, taken) = turns::choose(tx, self.catalogue, about, sharing).await?;
+                let person = one.person;
+                if person.is_none() && action.changes() {
+                    one.field = self.keep(tx, action, &values, Reason::NobodyFree).await?;
+                    doing.chosen.push(one);
+                    return Ok(Done::Here);
+                }
+                if person.is_none() && field.required {
+                    let nobody = Error::conflict(Reason::NobodyFree);
+                    return Err(nobody.on(format!("inputs.{}", field.key)));
+                }
+                if action.changes() {
+                    one.field = self.target(tx, action).await?.0;
+                }
+                doing.chosen.push(one);
+                turns.extend(taken.map(|taken| (field.labels.clone(), taken)));
+                if let Some(person) = person {
+                    let person = Value::from(person.to_string());
+                    let value = match field.multiple {
+                        true => Value::Array(vec![person]),
+                        false => person,
+                    };
+                    values.insert(field.key.clone(), value);
+                }
+                continue;
+            }
             let spot = (doing.step, doing.moment);
             let value = self.value(tx, spot, fill, (made, out.as_ref())).await?;
             if value.is_none() && action.changes() && person::is_read(fill) {
-                return self.keep(tx, action, &values).await.map(Done::Kept);
+                let kept = self.keep(tx, action, &values, Reason::NobodyThere).await;
+                return kept.map(Done::Kept);
             }
             if let Some(value) = value {
                 let several = field.multiple && !value.is_array();
@@ -335,6 +382,13 @@ impl Going<'_> {
             let kind = self.catalogue.record(object).map_err(Error::conflict)?;
             let values = (&*doing.fields, &values);
             let (made, told) = self.record(tx, action, kind, values, call).await?;
+            for (field, taken) in turns {
+                // It was there already, with someone: nobody received it.
+                if made.found && !made.filled.contains(&field) {
+                    doing.chosen.retain(|one| one.field != field);
+                    turns::give_back(tx, taken).await?;
+                }
+            }
             return Ok(Done::Made(Box::new(made), told));
         }
         let found = call.run(tx).await?;
@@ -345,31 +399,48 @@ impl Going<'_> {
         Ok(Done::Here)
     }
 
-    /// A field goes to the person who makes the passage, and nobody does: it stays as it is.
-    /// Refused if the record needs one and has none. Gives its name.
-    async fn keep(&self, tx: &mut TenantTx, action: &Action, values: &Inputs) -> Result<Labels> {
+    /// The field of a record that an action writes in: its name, and whether a record needs it.
+    async fn target(&self, tx: &mut TenantTx, action: &Action) -> Result<(Labels, bool)> {
+        let filled = action.filled();
+        let key = filled.first().copied().unwrap_or(IN_CHARGE.key);
+        let creation = crm_services::find(tx, CREATE).await?;
+        let object = action.object().unwrap_or_default();
+        let context = Given::from([("object".to_owned(), object.to_owned())]);
+        let fields = creation.fields(tx, &context).await?;
+        let field = fields.into_iter().find(|field| field.key == key);
+        Ok(match field {
+            Some(field) => (field.labels, field.required),
+            None => (IN_CHARGE.names.into(), false),
+        })
+    }
+
+    /// A field goes to the person who makes the passage, or to someone of a team, and there is
+    /// nobody: it stays as it is. Refused if the record needs one and has none. Gives its name.
+    async fn keep(
+        &self,
+        tx: &mut TenantTx,
+        action: &Action,
+        values: &Inputs,
+        nobody: Reason,
+    ) -> Result<Labels> {
         let (key, given) = match action.filled().first() {
             Some(field) => (*field, "value"),
             None => (IN_CHARGE.key, "user"),
         };
-        let creation = crm_services::find(tx, CREATE).await?;
         let object = action.object().unwrap_or_default();
-        let context = Given::from([("object".to_owned(), object.to_owned())]);
-        let fields = creation.fields(tx, &context).await?.into_iter();
-        let field = fields.into_iter().find(|field| field.key == key);
-        if field.as_ref().is_some_and(|field| field.required) {
+        let (labels, required) = self.target(tx, action).await?;
+        if required {
             let id = values.get(RECORD).and_then(Value::as_str);
             let id: Option<Uuid> = id.and_then(|id| id.parse().ok());
             let row = match id {
                 Some(id) => self.read(tx, object, id).await?,
                 None => None,
             };
-            if row.is_some_and(|row| row.value(key).is_none_or(is_empty)) {
-                let nobody = Error::conflict(Reason::NobodyThere);
-                return Err(nobody.on(format!("inputs.{given}")));
+            if row.is_some_and(|row| row.value(key).is_none_or(crm_schemas::is_empty)) {
+                return Err(Error::conflict(nobody).on(format!("inputs.{given}")));
             }
         }
-        Ok(field.map_or_else(|| IN_CHARGE.names.into(), |field| field.labels))
+        Ok(labels)
     }
 
     /// What a field is given now. A source that has nothing gives nothing.
@@ -419,6 +490,8 @@ impl Going<'_> {
                 }
                 self.text(tx, (step, moment), chosen, made).await?
             }
+            // Chosen before, with what it needs to know of the action.
+            Fill::Team(_) => None,
         })
     }
 
@@ -653,15 +726,8 @@ pub struct Doing<'a> {
     pub action: &'a Action,
     pub service: Option<Offer>,
     pub fields: Vec<Field>,
-}
-
-pub fn is_empty(value: &Value) -> bool {
-    match value {
-        Value::Null => true,
-        Value::Array(all) => all.is_empty(),
-        Value::String(text) => text.trim().is_empty(),
-        _ => false,
-    }
+    /// Who was chosen in a team, or why nobody was.
+    pub chosen: Vec<Chosen>,
 }
 
 /// Why something could not be done, for people.

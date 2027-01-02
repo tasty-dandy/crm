@@ -36,6 +36,8 @@ pub enum Kind {
     Page,
     Widget,
     Form,
+    /// What anyone can fill in, without an account.
+    PublicForm,
     Transaction,
     Contract,
     Service,
@@ -120,7 +122,7 @@ pub const REFUSAL_RULES: Names = Names::new(
 );
 
 /// The same order as [`Kind::ALL`], then those that are inside others.
-pub static KINDS: [Choice; 30] = [
+pub static KINDS: [Choice; 31] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -175,6 +177,16 @@ pub static KINDS: [Choice; 30] = [
             "Forma con código",
             "Form mit Code",
             "Forma con codice",
+        ),
+    },
+    Choice {
+        key: "public_form",
+        names: Names::new(
+            "Formulaire public",
+            "Public form",
+            "Formulario público",
+            "Öffentliches Formular",
+            "Modulo pubblico",
         ),
     },
     Choice {
@@ -326,7 +338,7 @@ impl Group {
 
 impl Kind {
     /// What a module lists.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Object,
         Self::LinkedTable,
         Self::RelationType,
@@ -335,6 +347,7 @@ impl Kind {
         Self::Page,
         Self::Widget,
         Self::Form,
+        Self::PublicForm,
         Self::Transaction,
         Self::Contract,
         Self::Service,
@@ -390,6 +403,13 @@ impl Kind {
                 "Formas con código",
                 "Formen mit Code",
                 "Forme con codice",
+            ),
+            Self::PublicForm => Names::new(
+                "Formulaires publics",
+                "Public forms",
+                "Formularios públicos",
+                "Öffentliche Formulare",
+                "Moduli pubblici",
             ),
             Self::Transaction => Names::new(
                 "Quand un évènement arrive",
@@ -480,7 +500,9 @@ impl Kind {
             | Self::Field
             | Self::Value
             | Self::Reference => Group::Data,
-            Self::Page | Self::Widget | Self::Form | Self::Part => Group::Screens,
+            Self::Page | Self::Widget | Self::Form | Self::PublicForm | Self::Part => {
+                Group::Screens
+            }
             Self::Transaction
             | Self::Contract
             | Self::Service

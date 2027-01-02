@@ -1331,6 +1331,12 @@ tbody tr:last-child > * {
   border-radius: 16px;
   overflow-x: auto;
 }
+/* A history is narrow: what is long goes on the next line. */
+.timeline .inner-table :is(th, td) {
+  padding: 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
 summary {
   color: var(--blue);
   cursor: pointer;
@@ -1585,6 +1591,31 @@ dialog[open] {
 }
 dialog::backdrop {
   background: rgb(21 27 46 / 45%);
+}
+
+/* The names have all the room that the buttons leave. */
+.currencies :is(th, td):last-child {
+  width: 1%;
+}
+@media (min-width: 561px) {
+  .currencies .row {
+    flex-wrap: nowrap;
+  }
+}
+/* All the currencies of the world: the list moves, the search and the buttons stay. */
+.currency-choice {
+  max-height: min(360px, 45vh);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.currency-choice li {
+  flex-wrap: nowrap;
+  min-height: 54px;
+  padding: 6px 14px;
+}
+.currency-choice li + li {
+  border-top: 1px solid var(--line);
 }
 
 .confetti {

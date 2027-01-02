@@ -58,6 +58,7 @@ function event(kind: string, changes: Partial<Event["changes"][number]>[]): Even
     brought: null,
     merged_with: null,
     labels: null,
+    sent: null,
     kind,
     changes: changes.map((change) => ({
       table_name: "accounts.accounts",

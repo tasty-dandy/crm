@@ -126,6 +126,7 @@ pub async fn act(
         made: None,
         sent_events: None,
         kept: None,
+        chosen: None,
         dropped: 0,
     };
     sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")

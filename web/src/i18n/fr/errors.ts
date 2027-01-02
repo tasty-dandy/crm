@@ -107,6 +107,7 @@ function thing(use: ModuleUse): string {
   if ("workflow" in use) return `le workflow « ${named(use.workflow)} »`;
   if ("automation" in use) return `l'automatisme « ${named(use.automation)} »`;
   if ("transaction" in use) return `la transaction « ${named(use.transaction)} »`;
+  if ("public_form" in use) return `le formulaire public « ${named(use.public_form)} »`;
   if ("date_rule" in use) return `la date « ${named(use.date_rule)} » d'un évènement`;
   if ("duplicate_rule" in use) return `la règle de dédoublonnage « ${named(use.duplicate_rule)} »`;
   if ("service" in use) return `le service « ${named(use.service)} »`;
@@ -158,6 +159,7 @@ export const reasons: ReasonTexts = {
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "fiche va s'ouvrir" : "fiches vont s'ouvrir"} aux personnes désignées : confirmez-le.`,
   unknown_member: "Cette personne n'est pas membre de l'entreprise.",
+  absence_over: "Ce jour est déjà passé.",
   owner_out_of_sight:
     "Vous ne verriez plus cette fiche. Choisissez-vous, ou quelqu'un dont vous voyez les fiches.",
   unknown_permission: ({ name }) => `Le droit « ${name} » n'existe pas.`,
@@ -201,6 +203,9 @@ export const reasons: ReasonTexts = {
   culture_required: "Gardez au moins une langue.",
   closed_culture: "Cette langue n'est pas ouverte dans l'entreprise.",
   unknown_country: "Pays inconnu.",
+  unknown_currency: "Devise inconnue.",
+  currency_not_accepted: "Cette devise n'est pas acceptée par l'entreprise.",
+  reference_currency: "C'est la devise de référence. Mettez-en d'abord une autre en référence.",
   already_installed: "Le CRM est déjà installé. Connectez-vous.",
   password_length: ({ min, max }) => `De ${number(min)} à ${number(max)} caractères.`,
   wrong_credentials: "E-mail ou mot de passe incorrect.",
@@ -842,6 +847,7 @@ export const reasons: ReasonTexts = {
   no_fixed_record: "Un réglage ne désigne jamais une fiche ni une personne précise. Choisissez d'où elle vient.",
   nobody_there:
     "Ce champ reçoit la personne qui fait le passage. Personne ne l'a fait, et ce champ est obligatoire.",
+  nobody_free: "Personne n'est libre dans l'équipe, et ce champ est obligatoire.",
   too_many_days: ({ max }) => `Au plus ${number(max)} jours.`,
   action_failed: (details) =>
     actionFailed(details, {
@@ -953,4 +959,15 @@ export const reasons: ReasonTexts = {
   unknown_preset: "Ce preset n'existe plus. Rechargez la page.",
   unsuited_preset_source: "Cette source ne convient pas à ce champ.",
   several_default_presets: "Un seul preset par défaut pour chaque objet.",
+
+  // The public forms.
+  public_form_changed: ({ by }) => `${by ?? "Quelqu'un"} a modifié ce formulaire entre-temps. Rechargez la page.`,
+  public_form_key_taken: ({ key }) => `Un autre formulaire a déjà la clé « ${key} ». Changez son nom en anglais.`,
+  records_out_of_reach: () => "Ce module ne dit pas qu'il a besoin de celui de ces fiches.",
+  field_not_asked: "Ce champ n'existe pas, ou ne peut pas être demandé à un visiteur.",
+  field_repeated: "Ce champ est déjà demandé, ou déjà rempli d'office.",
+  nothing_asked: "Un formulaire pose au moins une question.",
+  unknown_duplicate_rule: "Ces fiches n'ont pas cette règle de doublon exacte.",
+  site_format: "Adresse d'un site attendue, sans page : https://www.exemple.fr",
+  page_format: "Adresse d'une page attendue : https://www.exemple.fr/merci",
 };
