@@ -3,7 +3,7 @@ import type { GuardInformation } from "../../api/types/GuardInformation.ts";
 import type { WorkflowChange } from "../../api/types/WorkflowChange.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { type Known as Values, optionsOf, typeOf, valueText } from "../guards/definition.ts";
+import { isMeasured, type Known as Values, optionsOf, typeOf, valueText } from "../guards/definition.ts";
 
 /** While someone sets it. */
 export interface DraftChange {
@@ -65,7 +65,8 @@ export function changeParts(values: Values, object: string, change: DraftChange 
   const information = all.find(({ key }) => key === change?.field);
   const offered = all.filter(
     // Those linked to it have events of their own.
-    ({ key, kind, archived }) => key === change?.field || (kind !== "rows" && !archived),
+    (one) =>
+      one.key === change?.field || (one.kind !== "rows" && !one.archived && !isMeasured(one)),
   );
   const choices = offered.map(({ key, labels }) => ({ value: key, label: named(labels) }));
   const field: ChangePart = {

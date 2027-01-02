@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_guards::Narrowing;
 use crm_kernel::records::{self, Values};
 use crm_kernel::{
     Charged, Context, Error, Permission, Reason as Common, Result, TenantTx, acts, check_in_charge,
@@ -82,8 +83,8 @@ pub struct Filter {
     pub counted_by: Option<String>,
     /// A calculated field, when they are not in their usual order: see `crm_schemas::order_by`.
     pub by: Option<String>,
-    /// Key of a guard that they meet, for the person who asks.
-    pub guard: Option<String>,
+    /// A guard that they meet, and where they are in their workflows.
+    pub narrowing: Narrowing,
     /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
     pub people: Vec<(String, String)>,
     pub archived: bool,
@@ -129,12 +130,9 @@ pub async fn list(
         seen!(7)
     );
     let people = crm_schemas::naming_all(tx, &TABLE, "accounts", &filter.people).await?;
-    let guard = match &filter.guard {
-        Some(key) => crm_guards::filter(tx, ctx, key, "account", None, "accounts", 8)
-            .await
-            .map_err(|error| error.on("guard"))?,
-        None => crm_guards::Filter::none(8),
-    };
+    let (guard, first) = (filter.narrowing)
+        .sql(tx, ctx, "account", "accounts", 8)
+        .await?;
     let masked = crm_schemas::with_masked(tx, &TABLE, "id", filter.search.as_deref()).await?;
     let matches = format!(
         "{} AND {people} AND {}",
@@ -157,7 +155,7 @@ pub async fn list(
         None => "lower(name)".to_owned(),
     };
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY {order}, id LIMIT $9 OFFSET $10"
+        "SELECT {COLUMNS} {matches} ORDER BY {first}{order}, id LIMIT $9 OFFSET $10"
     )))
     .bind(&filter.search)
     .bind(filter.status)

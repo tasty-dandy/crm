@@ -352,7 +352,6 @@ export const reasons: ReasonTexts = {
   event_not_filled: () => "Alcuni punti attivano questo evento senza compilare questo campo.",
   type_in_use: "Alcune schede hanno già un valore in questo campo: con un altro tipo andrebbe perso. Archivi questo campo e ne crei un altro.",
   group_stays: "Un gruppo di campi non cambia tipo, e nessun altro campo diventa un gruppo.",
-  single_link: "Un collegamento porta a una sola scheda.",
   unknown_schema: "Questo gruppo di campi non esiste.",
   schema_in_itself: "Un gruppo non può contenere se stesso.",
   table_schema: "I campi di una tabella non possono fare da gruppo.",
@@ -829,6 +828,8 @@ export const reasons: ReasonTexts = {
     return `Questo valore viene dall'azione ${rank} ${where}, che si esegue dopo questa. La metta prima.`;
   },
   after_expiration: "La fase scade prima: indichi un tempo più breve o tolga questa azione.",
+  normal_after_expiration: "La fase scade prima: indichi una durata normale più breve.",
+  never_late: "Il workflow termina in questa fase: nessuna scheda vi è mai in ritardo.",
   nothing_later: "Questa fase termina il workflow: lì non si può fare nulla più tardi. Tolga questa azione o aggiunga qualcosa che possa accadere nella fase.",
   unknown_source: "Questo valore viene da qualcosa che non esiste qui. Ne scelga un altro.",
   unsuited_source: "Questa fonte non è adatta a questo campo.",

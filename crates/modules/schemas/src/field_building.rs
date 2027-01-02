@@ -33,7 +33,7 @@ use crate::rules::Norm;
 use crate::structure::FIELDS;
 use crate::{
     Reason, Table, approvals, business, elements as own_elements, event_building,
-    gathered_building, held, keys, masked, modules, named, one, own, reach, store,
+    gathered_building, held, keys, masked, modules, named, one, own, reach, sources, store,
 };
 
 const ADD_FIELD: &str = "add_field";
@@ -61,6 +61,7 @@ const AMONG_TEAM: &str = "among_team";
 const ACCEPTS: &str = "accepts";
 const MAX_SIZE: &str = "max_size";
 const OPENS_RECORD: &str = "opens_record";
+const TELLS_HISTORY: &str = "tells_history";
 /// Told by whoever opens records that already name people.
 const OPENS_KNOWN: &str = "opens_record.known";
 const ONLY_ONE: &str = "only_one";
@@ -640,6 +641,13 @@ const OPENS_HELP: Names = Names::new(
     "Sie sehen den Eintrag, auch wenn ihre Rolle sie auf ihre eigenen beschränkt. Ändern hängt weiter von ihrer Rolle ab.",
     "Vedono la scheda anche se il loro ruolo le limita alle proprie. Modificarla dipende sempre dal ruolo.",
 );
+const TELLS_HELP: Names = Names::new(
+    "La fiche montre aussi ce qui s'est passé sur celle d'où elle vient. Rien n'est recopié.",
+    "The record also shows what happened on the one that it comes from. Nothing is copied.",
+    "La ficha muestra también lo que pasó en aquella de la que viene. No se copia nada.",
+    "Der Eintrag zeigt auch, was auf dem Eintrag geschah, von dem er kommt. Nichts wird kopiert.",
+    "La scheda mostra anche ciò che è successo su quella da cui proviene. Nulla viene copiato.",
+);
 const OPENS_THESE: Names = Names::new(
     "Fiches qui s'ouvrent aux personnes désignées : {count}",
     "Records that open to the people named: {count}",
@@ -1000,19 +1008,17 @@ pub async fn parameters_with(
             let guard = Parameter::new(key, names, ENTRY, Choice).help(help);
             all.push(guard.choices(guards.clone()).when(TYPE, &["link"]));
         }
+        if sources::takes(place.table) {
+            let tells = Parameter::new(TELLS_HISTORY, sources::TELLS, ENTRY, YesNo).required();
+            let tells = tells.help(TELLS_HELP).when(TYPE, &["link"]);
+            all.push(tells.unless(TARGET, &[named::USER, named::TEAM]));
+        }
         all.extend(people(tx, place, known).await?);
     }
     let several = Parameter::new(MULTIPLE, ANSWERS, ENTRY, YesNo)
         .required()
         .help(SEVERAL);
-    all.push(several.when(TYPE, &["text", "number", "date", "boolean", "list"]));
-    if place.takes_links {
-        let several = Parameter::new(MULTIPLE, ANSWERS, ENTRY, YesNo)
-            .required()
-            .help(SEVERAL);
-        let several = several.when(TYPE, &["link"]);
-        all.push(several.when(TARGET, &[named::USER, named::TEAM]));
-    }
+    all.push(several.when(TYPE, &["text", "number", "date", "boolean", "list", "link"]));
     if place.takes_links {
         let of = |one: Parameter| one.required().when(TYPE, &["file"]);
         let accepts = Parameter::new(ACCEPTS, held::ACCEPTED, ENTRY, Choice);
@@ -1074,6 +1080,7 @@ pub async fn parameters_with(
             one.when.push(When {
                 key: FILLED_BY,
                 values: &[BY_HAND],
+                except: false,
             });
         }
     }
@@ -1404,6 +1411,8 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
     if field_type == FieldType::Link {
         let opens = same.is_some_and(|field| field.opens_record);
         all.insert(OPENS_RECORD.to_owned(), json!(opens));
+        let tells = same.is_some_and(|field| field.tells_history);
+        all.insert(TELLS_HISTORY.to_owned(), json!(tells));
     }
     if field_type == FieldType::Boolean {
         let (only, always) = same.map_or((false, false), |one| (one.only_one, one.always_one));
@@ -1637,6 +1646,8 @@ pub async fn write(
         Some(Err(_)) => return Err(Error::invalid(Common::UnknownTeam).on(AMONG_TEAM)),
     };
     let opens_record = Some(names.is_some() && is(OPENS_RECORD));
+    let leads_to_records = field_type == FieldType::Link && names.is_none();
+    let tells_history = Some(leads_to_records && is(TELLS_HISTORY));
     let only_one = Some(field_type == FieldType::Boolean && is(ONLY_ONE));
     let always_one = Some(only_one == Some(true) && is(ALWAYS_ONE));
     Ok(match of {
@@ -1674,6 +1685,7 @@ pub async fn write(
                 approvers,
                 among_team,
                 opens_record,
+                tells_history,
                 only_one,
                 always_one,
                 waiting_changes,
@@ -1722,6 +1734,7 @@ pub async fn write(
                 approvers,
                 among_team,
                 opens_record,
+                tells_history,
                 only_one,
                 always_one,
                 confirmed: is(CONFIRMED),

@@ -96,7 +96,15 @@ async fn a_program_makes_a_table_and_sets_its_columns(pool: PgPool) {
     assert_eq!(
         forms,
         [
-            "number", "details", "list", "table", "bars", "timeline", "rail", "button"
+            "number",
+            "details",
+            "list",
+            "table",
+            "bars",
+            "timeline",
+            "rail",
+            "step_times",
+            "button"
         ]
     );
     let objects = names(&parameter(&form, "object")["values"], "key");

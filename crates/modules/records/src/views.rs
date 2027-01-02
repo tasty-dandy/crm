@@ -1,5 +1,6 @@
 //! How the records of the objects of a tenant are listed: see [`crm_kernel::views`].
 
+use crm_guards::Narrowing;
 use crm_kernel::culture::Names;
 use crm_kernel::records::RecordType;
 use crm_kernel::views::{Asked, Column, Kind, Line, Lines, Listing, Sheet, Sort as Told};
@@ -126,7 +127,7 @@ pub async fn lines(tx: &mut TenantTx, own: &'static Own, asked: &Asked) -> Resul
         off_rule: asked.off_rule,
         counted_by: asked.counted_by.clone(),
         by: crm_schemas::by_field(sort, false),
-        guard: asked.guard.clone(),
+        narrowing: Narrowing::of(asked),
         people: crm_schemas::people_asked(&asked.filters),
         archived: asked.archived,
         sort: order,

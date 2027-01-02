@@ -1,6 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import type { Event } from "../../api/types/Event.ts";
+import type { ToldProps } from "../../core/module.ts";
 import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
@@ -15,6 +16,8 @@ import { recordQuery, useHistory } from "../records/queries.ts";
 import { RecordProperties } from "../records/RecordPage.tsx";
 import { drawn, type OwnProps, suppliedBy } from "../records/supplied.tsx";
 import { RecordRelations } from "../relations/RecordRelations.tsx";
+import { useSchemas } from "../schemas/queries.ts";
+import type { ExtendedSchema } from "../schemas/schema.ts";
 import { RecordWorkflows } from "../workflows/RecordWorkflows.tsx";
 import { Accounts } from "./Accounts.tsx";
 import { describe, ownWords } from "./changes.ts";
@@ -50,28 +53,36 @@ const Owner = ({ record }: Props) => (
   <OwnerCard label={CONTACTS.labels.assigned_user_id} id={record.assigned_user_id} />
 );
 
-function Changes({ record, at, schemas }: Props) {
-  const account = useAccountNames(record);
+/** How a line of the history of one of them is told. */
+function useTelling(schemas: ExtendedSchema[], account: (id: string) => string) {
   const member = useMemberNames();
   const own = ownWords({ member });
   const linked = useTablesOf(CONTACTS);
   const words = { schemas, fields: propertiesOf(CONTACTS, schemas), linked, own, member };
   const typeNames = useNames();
-  return (
-    <History
-      kind={CONTACTS}
-      id={record.id}
-      at={at}
-      describe={(event) => describe(event, words, { account, ...typeNames })}
-    />
-  );
+  return (event: Event) => describe(event, words, { account, ...typeNames });
 }
 
-/** Names of the accounts of a contact, and of those the history is about. */
-function useAccountNames(contact: ContactDetail): (id: string) => string {
+function Changes({ record, at, schemas }: Props) {
+  // Whatever it shows, what it has of this contact is here too.
+  const events = useHistory(CONTACTS, record.id, true).data?.pages.flat() ?? [];
+  const own = events.filter(({ of }) => !of);
+  const describe = useTelling(schemas, useAccountNames(own, record.accounts));
+  return <History kind={CONTACTS} id={record.id} at={at} describe={describe} />;
+}
+
+const NONE: ExtendedSchema[] = [];
+
+/** The same in the history of another record. */
+export function Told({ event, children }: ToldProps) {
+  const account = useAccountNames([event], []);
+  return children(useTelling(useSchemas().data ?? NONE, account)(event));
+}
+
+/** Names of the accounts that these events of a contact are about: some are already known. */
+function useAccountNames(events: Event[], known: ContactDetail["accounts"]): (id: string) => string {
   const { tenant, api } = useTenant();
-  const events: Event[] = useHistory(CONTACTS, contact.id).data?.pages.flat() ?? [];
-  const names = new Map(contact.accounts.map(({ account_id, name }) => [account_id, name]));
+  const names = new Map(known.map(({ account_id, name }) => [account_id, name]));
   const past = events.flatMap((event) => {
     const { before, after } = rowOf<{ account_id: string }>(event, LINKS);
     const id = (after ?? before)?.account_id;

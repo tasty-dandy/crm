@@ -6,6 +6,7 @@ pub use crm_filling::changing;
 use crm_guards::{Catalogue, GUARD, Kind, Place};
 use crm_kernel::auth::{self, ROLE, TEAM};
 use crm_kernel::culture::{self, Labels};
+use crm_kernel::events::{EventType, ObjectType};
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Error, Result, SettingsState, TenantTx, Whole, events};
@@ -21,8 +22,11 @@ use uuid::Uuid;
 use crate::asking::{self, Asked};
 use crate::drawing::{Places, drawn};
 use crate::model::{Action, Awaited, Change, Definition, Records, check_key};
-use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
+use crate::objects::{
+    INSTANCE, OBJECTS, OVERDUE, WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED,
+};
 use crate::sources::{self, Checks};
+use crate::stays;
 use crate::wrongs::Wrongs;
 use crate::{
     AUTOMATION, AUTOMATIONS, Reason, WORKFLOW, WORKFLOWS, automations, following, origin, sending,
@@ -194,6 +198,7 @@ pub async fn update(
     }
     if !same {
         check_links(tx, module, &before.object, &definition).await?;
+        stays::check_steps(tx, &before, &definition).await?;
     }
     let saved: Workflow = sqlx::query_as(AssertSqlSafe(format!(
         "UPDATE workflows.workflows
@@ -214,6 +219,7 @@ pub async fn update(
 /// The records in progress finish on the version that they follow.
 pub async fn delete(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
     let found = find(tx, module, key).await?;
+    stays::check_gone(tx, &found).await?;
     sqlx::query("DELETE FROM workflows.workflows WHERE id = $1")
         .bind(found.id)
         .execute(tx.conn())
@@ -422,6 +428,8 @@ pub fn summed<'a>(catalogue: &'a Catalogue, object: &str, key: &str) -> Option<&
 fn is_known(catalogue: &Catalogue, modules: &Modules<'_>, one: &Awaited<'_>, object: &str) -> bool {
     match crm_schemas::key_of(one.event) {
         Some(key) => modules.contains_key(key),
+        // It comes from no record: nothing leads from it to another one.
+        None if one.event == OVERDUE.name() => one.source().is_none(),
         None => is_about(catalogue, one.event, one.source().unwrap_or(object)),
     }
 }
@@ -429,11 +437,31 @@ fn is_known(catalogue: &Catalogue, modules: &Modules<'_>, one: &Awaited<'_>, obj
 /// Whether an event tells something of a record of this type: about it, or given with
 /// it.
 pub fn is_about(catalogue: &Catalogue, event: &str, object: &str) -> bool {
-    let mut objects = catalogue.records().iter().map(|record| record.object);
-    objects.any(|of| {
-        let mut events = of.events.iter().filter(|one| one.name() == event);
-        events.any(|one| of.name == object || one.related().contains(&object))
+    let mut all = heard(catalogue).filter(|(_, one)| one.name() == event);
+    all.any(|(of, one)| {
+        of.name == object
+            || one.related().contains(&object)
+            || (event == OVERDUE.name() && catalogue.record(object).is_ok())
     })
+}
+
+/// The events that can have a record start or advance, each with what it is about: all those
+/// of the records, and that of a record which stays at a step for too long. This last one is
+/// given with the record.
+pub fn heard(
+    catalogue: &Catalogue,
+) -> impl Iterator<Item = (&'static ObjectType, &'static EventType)> + '_ {
+    let records = catalogue.records().iter().map(|record| record.object);
+    let of_records = records.flat_map(|object| object.events.iter().map(move |one| (object, one)));
+    let instance = OBJECTS.iter().filter(|object| object.name == INSTANCE);
+    let late = instance.flat_map(|object| {
+        let events = object
+            .events
+            .iter()
+            .filter(|one| one.name() == OVERDUE.name());
+        events.map(move |event| (object, event))
+    });
+    of_records.chain(late)
 }
 
 /// A change of the record itself, between values that the field can have.

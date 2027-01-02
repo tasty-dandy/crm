@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crm_guards::{Catalogue, GUARD, Via};
 use crm_kernel::auth::{self, ROLE};
 use crm_kernel::culture::{self, Culture};
+use crm_kernel::measures::{self, OF_STEP, OF_WORKFLOW};
 use crm_kernel::records::RELATION;
 use crm_kernel::screens::ScreenType;
 use crm_kernel::structure::MODULE;
@@ -684,7 +685,7 @@ fn using(
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if !matches!(
         setting.kind,
-        WIDGET | GUARD | RELATION | PROPERTY | MODULE | PAGE | ROLE
+        WIDGET | GUARD | RELATION | PROPERTY | MODULE | PAGE | ROLE | OF_WORKFLOW | OF_STEP
     ) {
         return Ok(Vec::new());
     }
@@ -697,6 +698,16 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         WIDGET => with_widget(&layouts, &screens, setting.key),
         GUARD => using(&layouts, &screens, |_, sections| {
             guards(sections).iter().any(|(_, key)| *key == setting.key)
+        }),
+        OF_WORKFLOW | OF_STEP => using(&layouts, &screens, |_, sections| {
+            let mut told = false;
+            check::each(sections, &mut |element, _| {
+                if let Element::List(list) = element {
+                    let mut chosen = list.columns.iter().flatten();
+                    told |= chosen.any(|key| measures::relies_on(key, None, setting));
+                }
+            });
+            told
         }),
         ROLE => {
             let id: Option<Uuid> = setting.key.parse().ok();

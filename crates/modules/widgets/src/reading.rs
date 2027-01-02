@@ -396,7 +396,7 @@ fn steps_table(steps: Vec<crate::rail::StepView>) -> Table {
         object: None,
         columns: vec![
             views::Column::new("step", step, Kind::Named),
-            views::Column::new("state", state, Kind::Choice(crate::rail::STATES)),
+            views::Column::new("state", state, Kind::Choice(crate::rail::STATES.into())),
         ],
         lines: Lines {
             total: i64::try_from(lines.len()).unwrap_or(i64::MAX),
@@ -419,6 +419,7 @@ fn named(columns: Vec<data::Column>, rows: &[data::Row]) -> Vec<views::Column> {
         let kind = match column.kind {
             Read::Text => Kind::Text,
             Read::Number => Kind::Number,
+            Read::Duration => Kind::Duration,
             Read::Date => Kind::Date,
             Read::Boolean => Kind::Boolean,
             Read::Choice => Kind::Choice(column.of_choices),

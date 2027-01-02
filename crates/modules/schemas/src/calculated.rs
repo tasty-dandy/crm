@@ -18,6 +18,7 @@ use std::sync::Arc;
 use crm_kernel::conditions::{self, Asked, Condition};
 use crm_kernel::culture::Labels;
 use crm_kernel::events::{self, Column, EventType, Links};
+use crm_kernel::measures::{self, Measure};
 use crm_kernel::records::{RecordType, Way};
 use crm_kernel::structure::{FieldKind, PartLook, Shown};
 use crm_kernel::uses::{Setting, Usage};
@@ -48,10 +49,13 @@ pub struct Operand {
     pub key: String,
     pub labels: Labels,
     pub kind: Kind,
-    /// Of its table.
+    /// Of its table. Nothing for what is measured.
     pub column: String,
     /// The field, if the tenant added it.
     pub field: Option<Field>,
+    /// What gives it from the id of the record, for what the modules work out about it: see
+    /// [`measures`]. Only the record itself reads it, not those that lead to it.
+    pub measured: Option<Arc<str>>,
 }
 
 /// A table that has properties, and what a formula finds there.
@@ -129,6 +133,7 @@ impl Book {
     pub async fn read(tx: &mut TenantTx) -> Result<Self> {
         let records = tx.records().await?;
         let fields = store::fields_by_target(tx).await?;
+        let mut measured = measures::all(tx).await?;
         let mut places = Vec::new();
         for record in records.iter() {
             let object = record.object;
@@ -143,6 +148,9 @@ impl Book {
                 links: object.links,
                 fields: fields.get(properties.target).map_or(&[], Vec::as_slice),
             };
+            let mut operands = own.operands(record.table.fields);
+            let measured = measured.remove(object.name).into_iter().flatten();
+            operands.extend(measured.filter_map(of_measure));
             places.push(Place {
                 target: properties.target,
                 table: object.table,
@@ -150,7 +158,7 @@ impl Book {
                 single: false,
                 names: record.table.names.into(),
                 about: object.name,
-                operands: own.operands(record.table.fields),
+                operands,
                 ways: own.ways(),
                 columns: object.fields,
             });
@@ -236,7 +244,8 @@ impl Book {
     fn gathered_value(&self, place: &Place, related: &Related) -> Option<(&Place, &Operand)> {
         let (there, _) = self.gathered(place, related)?;
         let key = related.of.as_ref()?;
-        let operand = there.operands.iter().find(|one| one.key == *key)?;
+        let mut operands = there.operands.iter();
+        let operand = operands.find(|one| one.key == *key && one.measured.is_none())?;
         Some((there, operand))
     }
 
@@ -260,8 +269,10 @@ impl Book {
             None => self.place(place.target)?,
             Some(link) => self.there(place.ways.iter().find(|way| way.key == *link)?)?,
         };
-        let operand = place.operands.iter().find(|one| one.key == read.key)?;
-        Some((place, operand))
+        let mut operands = place.operands.iter();
+        let operand = operands.find(|one| one.key == read.key)?;
+        let is_there = read.link.is_none() || operand.measured.is_none();
+        is_there.then_some((place, operand))
     }
 
     /// Those worked out there.
@@ -324,6 +335,7 @@ impl Own<'_> {
                 kind,
                 column: shown.key.to_owned(),
                 field: None,
+                measured: None,
             })
         });
         own.chain(self.fields.iter().filter_map(operand)).collect()
@@ -370,6 +382,32 @@ fn operand(field: &Field) -> Option<Operand> {
         kind: kind_of(field.field_type)?,
         column: field.column_name.clone()?,
         field: Some(field.clone()),
+        measured: None,
+    })
+}
+
+/// A time, in days, or yes or no. A step is none of what a formula reads: a guard tells it.
+fn of_measure(one: Measure) -> Option<Operand> {
+    let kind = match one.kind {
+        measures::Kind::Duration => Kind::Number,
+        measures::Kind::Flag => Kind::YesNo,
+        measures::Kind::Step(_) => return None,
+    };
+    let named = |language| {
+        let any = || one.labels.iter().next().map(|(_, name)| name);
+        let name = one.labels.get(language).or_else(any).unwrap_or_default();
+        match kind {
+            Kind::Number => format!("{name} ({})", measures::DAYS.get(language)),
+            _ => name.to_owned(),
+        }
+    };
+    Some(Operand {
+        labels: Labels::in_each(named),
+        key: one.key,
+        kind,
+        column: String::new(),
+        field: None,
+        measured: Some(one.sql),
     })
 }
 
@@ -435,6 +473,10 @@ fn value_of(operand: &Operand, row: &str) -> String {
 impl Around for Sheet<'_> {
     fn field(&self, read: &Read) -> Option<(Kind, String)> {
         let (there, operand) = self.book.operand(self.place, read)?;
+        if let Some(sql) = &operand.measured {
+            let sql = measures::of(sql, &format!("{}.id", self.row));
+            return Some((operand.kind, format!("({sql})")));
+        }
         let value = |row: &str| value_of(operand, row);
         let sql = match &read.link {
             None => value(&self.row),
@@ -657,6 +699,15 @@ impl Plan {
         self.daily |= formula::is_daily(pieces);
         for read in formula::reads(pieces) {
             let Some(link) = &read.link else {
+                if Measure::is_one(&read.key) {
+                    self.daily = true;
+                    self.reads(Elsewhere {
+                        table: measures::TABLE.to_owned(),
+                        way: Route::Back(measures::RECORD.to_owned()),
+                        columns: None,
+                        through: None,
+                    });
+                }
                 continue;
             };
             let way = place.ways.iter().find(|way| way.key == *link);
@@ -1445,9 +1496,15 @@ fn usage(field: &Field) -> Usage {
     }
 }
 
-/// The fields that are worked out with a setting: another field, a guard.
+/// The fields that are worked out with a setting: another field, a guard, a step.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if ![links::FIELD, GUARD].contains(&setting.kind) {
+    let kinds = [
+        links::FIELD,
+        GUARD,
+        measures::OF_WORKFLOW,
+        measures::OF_STEP,
+    ];
+    if !kinds.contains(&setting.kind) {
         return Ok(Vec::new());
     }
     let book = Book::read(tx).await?;
@@ -1461,6 +1518,11 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
                 GUARD => {
                     let gathered = formula::related(pieces).and_then(|one| one.guard.as_deref());
                     formula::guards(pieces).contains(&setting.key) || gathered == Some(setting.key)
+                }
+                measures::OF_WORKFLOW | measures::OF_STEP => {
+                    let reads = formula::reads(pieces);
+                    let mut reads = reads.iter();
+                    reads.any(|read| measures::relies_on(&read.key, None, setting))
                 }
                 _ => {
                     let key = format!("{EXTENDED}{}", setting.key);

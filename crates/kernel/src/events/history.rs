@@ -1,6 +1,6 @@
 //! What happened to a record, as shown to people.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -48,6 +48,10 @@ pub struct Event {
     /// The record, or what follows it.
     #[serde(skip)]
     entity_id: Uuid,
+    /// The record that it is told of, when it is another one than the one that is read: see
+    /// [`history_of`].
+    #[sqlx(skip)]
+    pub of: Option<Source>,
     /// What the same operation changed in the record: its row and those of its
     /// parts, in order.
     #[sqlx(skip)]
@@ -63,6 +67,19 @@ pub struct Brought {
     /// What the event is about, and its name if it still has one.
     pub id: Uuid,
     pub name: Option<String>,
+}
+
+/// A record that another one comes from: its history can be told with that of the other.
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export, rename = "EventSource")]
+pub struct Source {
+    /// Its type, by its name.
+    pub object: String,
+    /// Name of its properties in the schemas.
+    pub target: String,
+    pub id: Uuid,
+    /// As whoever reads the history sees it.
+    pub name: String,
 }
 
 /// An event of a record that a follower tells with its own: see
@@ -112,30 +129,118 @@ pub async fn history(
     before: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Event>> {
-    read(tx, entity_id, before, limit, 0).await
+    history_of(tx, entity_id, &[], before, limit).await
+}
+
+/// The same with those of the records that it comes from, that whoever asks was checked to
+/// see: each event is told once, and says of which of them it is.
+pub async fn history_of(
+    tx: &mut TenantTx,
+    entity_id: Uuid,
+    sources: &[Source],
+    before: Option<i64>,
+    limit: i64,
+) -> Result<Vec<Event>> {
+    let about = About::all(tx, entity_id, sources).await?;
+    let mut ids = BTreeSet::new();
+    for one in &about {
+        // No more of each one than what is told in all.
+        ids.extend(one.ids(tx, before, Some(limit)).await?);
+    }
+    let ids = ids.into_iter().rev();
+    let ids: Vec<i64> = ids.take(usize::try_from(limit).unwrap_or(0)).collect();
+    read(tx, &about, &ids).await
 }
 
 /// The same by pages, with how many there are in all.
 pub async fn history_page(
     tx: &mut TenantTx,
     entity_id: Uuid,
+    sources: &[Source],
     page: Page,
 ) -> Result<(Vec<Event>, i64)> {
-    let query = format!("SELECT count(*) FROM kernel.events e WHERE {ABOUT}");
-    let hidden = hidden(tx, entity_id).await?;
-    let together = together(tx, entity_id).await?;
-    let mut silent = silent(tx, entity_id).await?;
-    silent.extend(together.iter().map(|one| one.event));
-    let total = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
-        .bind(entity_id)
-        .bind(super::about(entity_id))
-        .bind(followers(tx))
-        .bind(&hidden)
-        .bind(&silent)
-        .fetch_one(tx.conn())
-        .await?;
-    let events = read(tx, entity_id, None, page.limit, page.offset).await?;
-    Ok((events, total))
+    let about = About::all(tx, entity_id, sources).await?;
+    let mut ids = BTreeSet::new();
+    for one in &about {
+        ids.extend(one.ids(tx, None, None).await?);
+    }
+    let total = i64::try_from(ids.len()).unwrap_or(i64::MAX);
+    let [offset, limit] = [page.offset, page.limit].map(|n| usize::try_from(n).unwrap_or(0));
+    let ids: Vec<i64> = ids.into_iter().rev().skip(offset).take(limit).collect();
+    Ok((read(tx, &about, &ids).await?, total))
+}
+
+/// A record whose events are read, and what whoever reads them is not told of it.
+struct About<'a> {
+    record: Uuid,
+    /// None for the one that is read.
+    source: Option<&'a Source>,
+    hidden: Vec<Uuid>,
+    together: Vec<Together>,
+    silent: Vec<i64>,
+}
+
+impl<'a> About<'a> {
+    /// The record that is read, then those that it comes from.
+    async fn all(tx: &mut TenantTx, record: Uuid, sources: &'a [Source]) -> Result<Vec<Self>> {
+        let mut all = vec![Self::of(tx, record, None).await?];
+        for source in sources {
+            all.push(Self::of(tx, source.id, Some(source)).await?);
+        }
+        Ok(all)
+    }
+
+    async fn of(tx: &mut TenantTx, record: Uuid, source: Option<&'a Source>) -> Result<Self> {
+        let hidden = hidden(tx, record).await?;
+        let together = together(tx, record).await?;
+        let mut silent = silent(tx, record).await?;
+        silent.extend(together.iter().map(|one| one.event));
+        Ok(Self {
+            record,
+            source,
+            hidden,
+            together,
+            silent,
+        })
+    }
+
+    /// Its events and those of what follows it, the newest ones first.
+    async fn ids(
+        &self,
+        tx: &mut TenantTx,
+        before: Option<i64>,
+        limit: Option<i64>,
+    ) -> Result<Vec<i64>> {
+        let query = format!(
+            "SELECT e.id FROM kernel.events e
+             WHERE {ABOUT} AND ($6::bigint IS NULL OR e.id < $6)
+             ORDER BY e.id DESC LIMIT $7"
+        );
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+            .bind(self.record)
+            .bind(super::about(self.record))
+            .bind(followers(tx))
+            .bind(&self.hidden)
+            .bind(&self.silent)
+            .bind(before)
+            .bind(limit)
+            .fetch_all(tx.conn())
+            .await?)
+    }
+
+    /// Among these events, those that are of this record.
+    async fn among(&self, tx: &mut TenantTx, ids: &[i64]) -> Result<Vec<i64>> {
+        let query = format!("SELECT e.id FROM kernel.events e WHERE {ABOUT} AND e.id = ANY ($6)");
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+            .bind(self.record)
+            .bind(super::about(self.record))
+            .bind(followers(tx))
+            .bind(&self.hidden)
+            .bind(&self.silent)
+            .bind(ids)
+            .fetch_all(tx.conn())
+            .await?)
+    }
 }
 
 /// What follows the record and is also about another one, that whoever reads it does not see.
@@ -224,14 +329,33 @@ fn followers(tx: &TenantTx) -> Vec<&'static str> {
     followers.map(|follower| follower.object).collect()
 }
 
-async fn read(
-    tx: &mut TenantTx,
-    entity_id: Uuid,
-    before: Option<i64>,
-    limit: i64,
-    offset: i64,
-) -> Result<Vec<Event>> {
-    let query = format!(
+/// These events, the newest ones first. One that is of several of these records is told of the
+/// first of them.
+async fn read(tx: &mut TenantTx, about: &[About<'_>], ids: &[i64]) -> Result<Vec<Event>> {
+    let mut left = ids.to_vec();
+    let mut all = Vec::new();
+    for one in about {
+        if left.is_empty() {
+            break;
+        }
+        let own = match about.len() {
+            1 => std::mem::take(&mut left),
+            _ => one.among(tx, &left).await?,
+        };
+        left.retain(|id| !own.contains(id));
+        all.extend(tell(tx, one, &own).await?);
+    }
+    all.sort_by_key(|event| std::cmp::Reverse(event.id));
+    tell_brought(tx, &mut all).await?;
+    Ok(all)
+}
+
+/// These events of a record, with what they changed there.
+async fn tell(tx: &mut TenantTx, of: &About<'_>, ids: &[i64]) -> Result<Vec<Event>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut events: Vec<Event> = sqlx::query_as(
         "SELECT e.id, e.operation_id, e.occurred_at, e.actor, u.name AS actor_name,
                 c.name AS connection, e.kind,
                 e.entity_id,
@@ -247,34 +371,27 @@ async fn read(
              LEFT JOIN kernel.members u ON e.actor = 'user:' || u.user_id
              LEFT JOIN kernel.connections c ON c.id = e.connection_id
              LEFT JOIN kernel.members o ON e.root_actor = 'user:' || o.user_id
-         WHERE {ABOUT} AND ($6::bigint IS NULL OR e.id < $6)
-         ORDER BY e.id DESC LIMIT $7 OFFSET $8"
-    );
-    let hidden = hidden(tx, entity_id).await?;
-    let together = together(tx, entity_id).await?;
-    let mut silent = silent(tx, entity_id).await?;
-    silent.extend(together.iter().map(|one| one.event));
-    let mut events: Vec<Event> = sqlx::query_as(sqlx::AssertSqlSafe(query))
-        .bind(entity_id)
-        .bind(super::about(entity_id))
-        .bind(followers(tx))
-        .bind(hidden)
-        .bind(silent)
-        .bind(before)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(tx.conn())
-        .await?;
-
+         WHERE e.id = ANY ($1)
+         ORDER BY e.id DESC",
+    )
+    .bind(ids)
+    .fetch_all(tx.conn())
+    .await?;
+    let entity_id = of.record;
     let operations: Vec<Uuid> = events.iter().map(|event| event.operation_id).collect();
     let mut changes = changes_of(tx, &operations).await?;
     let masks = Masks::of(tx).await?;
     for event in &mut events {
+        event.of = of.source.cloned();
         if let Some(sent) = &mut event.sent {
             masks.hide_sent(sent);
         }
     }
     masks.hide_all(&mut changes);
+    let settings = tx.settings();
+    for module in settings.modules() {
+        module.hide_changes(tx, &mut changes).await?;
+    }
     let mut by_operation: HashMap<Uuid, Vec<Change>> = HashMap::new();
     for change in changes {
         by_operation
@@ -286,7 +403,8 @@ async fn read(
     for event in events.iter_mut().filter(|one| one.entity_id != entity_id) {
         // This one also tells what changed in the record.
         let place = (event.operation_id, event.entity_id);
-        if together
+        if of
+            .together
             .iter()
             .any(|one| (one.operation_id, one.teller) == place)
         {
@@ -303,7 +421,6 @@ async fn read(
         let changes = by_operation.remove(&event.operation_id).unwrap_or_default();
         event.changes = about(entity_id, changes);
     }
-    tell_brought(tx, &mut events).await?;
     Ok(events)
 }
 

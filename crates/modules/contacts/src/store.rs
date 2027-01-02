@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_guards::Narrowing;
+use crm_kernel::events::Change;
 use crm_kernel::records::{self, Values};
 use crm_kernel::text::optional;
 use crm_kernel::{
@@ -84,8 +86,8 @@ pub struct Filter {
     pub counted_by: Option<String>,
     /// A calculated field, when they are not in their usual order: see `crm_schemas::order_by`.
     pub by: Option<String>,
-    /// Key of a guard that they meet, for the person who asks.
-    pub guard: Option<String>,
+    /// A guard that they meet, and where they are in their workflows.
+    pub narrowing: Narrowing,
     /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
     pub people: Vec<(String, String)>,
     pub archived: bool,
@@ -135,12 +137,7 @@ pub async fn list(
         seen!(6)
     );
     let people = crm_schemas::naming_all(tx, &TABLE, "c", &filter.people).await?;
-    let guard = match &filter.guard {
-        Some(key) => crm_guards::filter(tx, ctx, key, "contact", None, "c", 7)
-            .await
-            .map_err(|error| error.on("guard"))?,
-        None => crm_guards::Filter::none(7),
-    };
+    let (guard, first) = (filter.narrowing).sql(tx, ctx, "contact", "c", 7).await?;
     let masked = crm_schemas::with_masked(tx, &TABLE, "c.id", filter.search.as_deref()).await?;
     let matches = format!(
         "{} AND {people} AND {}",
@@ -162,7 +159,7 @@ pub async fn list(
         None => "lower(last_name), lower(first_name)".to_owned(),
     };
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY {order}, id LIMIT $8 OFFSET $9"
+        "SELECT {COLUMNS} {matches} ORDER BY {first}{order}, id LIMIT $8 OFFSET $9"
     )))
     .bind(&filter.search)
     .bind(filter.account_id)
@@ -602,4 +599,26 @@ pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid, heirs: &Heirs
         .await?;
     leaving.gone(tx).await?;
     events::record_about(tx, objects::ACCOUNT_REMOVED, id, &[(ACCOUNT, account_id)]).await
+}
+
+/// Takes away the links to the accounts that whoever asks does not see.
+pub async fn hide_links(tx: &mut TenantTx, changes: &mut Vec<Change>) -> Result<()> {
+    let linked = |change: &Change| {
+        let row = change.after.as_ref().or(change.before.as_ref())?;
+        row["account_id"].as_str()?.parse::<Uuid>().ok()
+    };
+    let is_link = |change: &Change| change.table_name == LINKS.name;
+    let links = changes.iter().filter(|change| is_link(change));
+    let accounts: Vec<Uuid> = links.filter_map(linked).collect();
+    if accounts.is_empty() {
+        return Ok(());
+    }
+    let seen = match tx.allows(crm_accounts::READ) {
+        true => crm_accounts::names(tx, &accounts).await?,
+        false => HashMap::new(),
+    };
+    changes.retain(|change| {
+        !is_link(change) || linked(change).is_some_and(|id| seen.contains_key(&id))
+    });
+    Ok(())
 }

@@ -355,7 +355,6 @@ export const reasons: ReasonTexts = {
   event_not_filled: () => "Einige Stellen lösen dieses Ereignis aus, ohne dieses Feld auszufüllen.",
   type_in_use: "Einträge haben bereits einen Wert in diesem Feld: Mit einem anderen Typ ginge er verloren. Archivieren Sie dieses Feld und erstellen Sie ein neues.",
   group_stays: "Eine Feldgruppe behält ihren Typ, und kein anderes Feld wird zu einer Gruppe.",
-  single_link: "Eine Verknüpfung führt nur zu einem Eintrag.",
   unknown_schema: "Diese Feldgruppe gibt es nicht.",
   schema_in_itself: "Eine Gruppe kann sich nicht selbst enthalten.",
   table_schema: "Die Felder einer Tabelle können nicht als Gruppe dienen.",
@@ -835,6 +834,8 @@ export const reasons: ReasonTexts = {
     return `Dieser Wert kommt aus Aktion ${rank} ${where}, die nach dieser ausgeführt wird. Setzen Sie sie davor.`;
   },
   after_expiration: "Der Schritt läuft vorher ab: Geben Sie eine kürzere Frist an oder entfernen Sie diese Aktion.",
+  normal_after_expiration: "Der Schritt läuft vorher ab: Geben Sie eine kürzere normale Dauer an.",
+  never_late: "Der Workflow endet in diesem Schritt: Dort ist kein Eintrag je verspätet.",
   nothing_later: "Dieser Schritt beendet den Workflow: Später kann dort nichts mehr geschehen. Entfernen Sie diese Aktion oder fügen Sie etwas hinzu, das beim Schritt geschehen kann.",
   unknown_source: "Dieser Wert kommt von etwas, das es hier nicht gibt. Wählen Sie einen anderen.",
   unsuited_source: "Diese Quelle passt nicht zu diesem Feld.",

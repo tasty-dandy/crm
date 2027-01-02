@@ -42,6 +42,7 @@ import { ForceDialog, type Forced, forceName } from "./Forcing.tsx";
 import { MoveDialog } from "./Moving.tsx";
 import { SettleDialog } from "./SettleDialog.tsx";
 import { type Choices, toSettle } from "./settling.ts";
+import { StepTimes } from "./StepTimes.tsx";
 import { useFollowed, usePress, useRetry, useRuns } from "./queries.ts";
 import "./workflows.css";
 
@@ -308,8 +309,9 @@ function Followed({
       <p className="muted">
         {workflow.ended_at
           ? texts.endedAt(moment(workflow.ended_at))
-          : texts.since(moment(workflow.entered_at))}
+          : texts.since(moment(workflow.arrived_at))}
       </p>
+      {workflow.stays.length > 0 && <StepTimes key={workflow.entered_at} workflow={workflow} />}
       {workflow.planned.length > 0 ? (
         <Planned workflow={workflow} />
       ) : (

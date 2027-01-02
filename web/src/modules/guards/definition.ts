@@ -12,7 +12,7 @@ import { sortedByName } from "../../core/countryList.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
-import { calendarDate } from "../../ui/format.ts";
+import { calendarDate, inDays } from "../../ui/format.ts";
 import { readNumber, typedNumber } from "../schemas/numbers.ts";
 import { keyOptions, pathName } from "../schemas/valueTree.ts";
 
@@ -91,6 +91,13 @@ export const anyOf = ({ types }: Known): About => ({
   relations: types.flatMap(({ relations }) => relations),
 });
 
+const isCounted = (information: GuardInformation | undefined) =>
+  information?.kind === "number" || information?.kind === "duration";
+
+/** Where a record is in a workflow, and for how long. Not one of its fields: nothing can be
+ *  written there, and no event tells that it changed. */
+export const isMeasured = ({ key }: Pick<GuardInformation, "key">) => key.startsWith("workflow.");
+
 /** Those that take no value. */
 export const isAlone = (is: GuardComparison) => ["me", "empty", "filled"].includes(is);
 /** Those that can take the value of another record. */
@@ -101,6 +108,8 @@ export const canCompare = (is: GuardComparison) =>
 export const comparisonText = (information: GuardInformation | undefined, is: GuardComparison) =>
   is === "me" && information?.kind === "team"
     ? t.guards.isMyTeam
+    : information?.kind === "duration" && is in t.guards.durations
+    ? t.guards.durations[is as keyof typeof t.guards.durations]
     : is === "one_of" && information?.comparisons.includes("not_contains")
     ? t.guards.containsOneOf
     : t.guards.comparisons[is];
@@ -230,7 +239,7 @@ function valueOf(information: GuardInformation | undefined, { is, values }: Fiel
   const read = (text: string | undefined) => {
     if (!text?.trim()) return undefined;
     if (information?.kind === "boolean") return text === "true";
-    return information?.kind === "number" ? (readNumber(text) ?? undefined) : text;
+    return isCounted(information) ? (readNumber(text) ?? undefined) : text;
   };
   if (is === "between") {
     const ends = [read(values[0]), read(values[1])];
@@ -343,7 +352,9 @@ export function optionsOf(known: Known, information: GuardInformation, current?:
 
 export function valueText(known: Known, information: GuardInformation | undefined, value: unknown) {
   if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
-  if (typeof value === "number") return number(value);
+  if (typeof value === "number") {
+    return information?.kind === "duration" ? inDays(value) : number(value);
+  }
   const text = String(value);
   if (information?.kind === "date") return calendarDate(text);
   if (information?.kind === "text") return t.guards.quoted(text);

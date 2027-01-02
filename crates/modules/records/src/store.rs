@@ -1,5 +1,7 @@
 use chrono::{DateTime, Utc};
+use crm_guards::Narrowing;
 use crm_kernel::events::EventType;
+use crm_kernel::measures::Measure;
 use crm_kernel::records::{self, Values};
 use crm_kernel::{
     Charged, Context, Error, IN_CHARGE, Permission, Reason, Result, TenantTx, acts,
@@ -80,8 +82,8 @@ pub struct Filter {
     pub counted_by: Option<String>,
     /// A calculated field, when they are not in their usual order: see `crm_schemas::order_by`.
     pub by: Option<String>,
-    /// Key of a guard that they meet, for the person who asks.
-    pub guard: Option<String>,
+    /// A guard that they meet, and where they are in their workflows.
+    pub narrowing: Narrowing,
     /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
     pub people: Vec<(String, String)>,
     pub archived: bool,
@@ -105,6 +107,8 @@ impl Sort {
             None | Some("name") => Ok(Self::Name),
             Some("created_at") => Ok(Self::CreatedAt),
             Some("updated_at") => Ok(Self::UpdatedAt),
+            // After what is measured: see [`Narrowing`].
+            Some(measure) if Measure::is_one(measure) => Ok(Self::Name),
             Some(_) => Err(Error::NotFound),
         }
     }
@@ -136,13 +140,9 @@ pub async fn list(
     .await?;
     let owners = owners(tx, own);
     let people = crm_schemas::naming_all(tx, &own.table, "r", &filter.people).await?;
-    let guard = match &filter.guard {
-        Some(key) => {
-            let filter = crm_guards::filter(tx, ctx, key, own.object.object.name, None, "r", 6);
-            filter.await.map_err(|error| error.on("guard"))?
-        }
-        None => crm_guards::Filter::none(6),
-    };
+    let (guard, first) = (filter.narrowing)
+        .sql(tx, ctx, own.object.object.name, "r", 6)
+        .await?;
     let masked = crm_schemas::with_masked(tx, &own.table, "r.id", filter.search.as_deref()).await?;
     let matches = format!(
         "FROM {} r
@@ -173,7 +173,7 @@ pub async fn list(
         }
     };
     let records: Vec<Record> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY {order}, r.id LIMIT $7 OFFSET $8"
+        "SELECT {COLUMNS} {matches} ORDER BY {first}{order}, r.id LIMIT $7 OFFSET $8"
     )))
     .bind(&filter.search)
     .bind(filter.archived)

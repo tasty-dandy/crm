@@ -357,7 +357,6 @@ export const reasons: ReasonTexts = {
   event_not_filled: () => "Des endroits déclenchent cet évènement sans remplir ce champ.",
   type_in_use: "Des fiches ont déjà une valeur dans ce champ : elle serait perdue avec un autre type. Archivez ce champ et créez-en un autre.",
   group_stays: "Un groupe de champs ne change pas de type, et aucun autre champ ne devient un groupe.",
-  single_link: "Un lien ne mène qu'à une seule fiche.",
   unknown_schema: "Ce groupe de champs n'existe pas.",
   schema_in_itself: "Un groupe ne peut pas se contenir lui-même.",
   table_schema: "Les champs d'une table ne peuvent pas servir de groupe.",
@@ -835,6 +834,8 @@ export const reasons: ReasonTexts = {
     return `Cette valeur vient de l'action ${rank} ${where}, qui se fait après celle-ci. Placez-la avant.`;
   },
   after_expiration: "L'étape expire avant : donnez un délai plus court, ou retirez cette action.",
+  normal_after_expiration: "L'étape expire avant : donnez une durée normale plus courte.",
+  never_late: "Le workflow se termine à cette étape : une fiche n'y est jamais en retard.",
   nothing_later: "Cette étape termine le workflow : rien ne peut s'y faire plus tard. Retirez cette action, ou ajoutez ce qui peut arriver à l'étape.",
   unknown_source: "Cette valeur vient de quelque chose qui n'existe pas ici. Choisissez-en une autre.",
   unsuited_source: "Cette source ne convient pas à ce champ.",

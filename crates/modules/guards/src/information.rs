@@ -6,9 +6,10 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::events::{Column, Part, Properties};
+use crm_kernel::measures::Measure;
 use crm_kernel::records::{RecordType, Way};
-use crm_kernel::structure::{Choice, FieldKind, PartLook, PartTable, Shown};
-use crm_kernel::{Named, Permission, Result, TenantTx, countries};
+use crm_kernel::structure::{Choices, FieldKind, PartLook, PartTable, Shown};
+use crm_kernel::{Named, Permission, Result, TenantTx, countries, measures};
 use crm_schemas::{BusinessEvent, Field, FieldType};
 use serde::Serialize;
 use ts_rs::TS;
@@ -28,6 +29,8 @@ const LINK: &str = "link.";
 pub enum Kind {
     Text,
     Number,
+    /// A number of days, that may have a part of one.
+    Duration,
     Date,
     Boolean,
     /// Among those of the program.
@@ -51,7 +54,7 @@ impl Kind {
     pub fn sql(self) -> &'static str {
         match self {
             Self::Text | Self::Choice | Self::Country | Self::List | Self::Tree => "text",
-            Self::Number => "numeric",
+            Self::Number | Self::Duration => "numeric",
             Self::Date => "date",
             Self::Boolean => "boolean",
             Self::Person | Self::Team | Self::File => "uuid",
@@ -68,7 +71,7 @@ pub struct Information {
     pub kind: Kind,
     /// Key of the list of its values.
     pub list: Option<String>,
-    pub choices: &'static [Choice],
+    pub choices: Choices,
     /// A property put away: still there for the guards that have it.
     pub archived: bool,
     /// The property that it is, if the tenant added it.
@@ -110,9 +113,23 @@ pub enum Place {
         owner: &'static str,
         column: &'static str,
     },
+    /// Worked out from the id of the record: see [`measures`].
+    Measure(Arc<str>),
 }
 
 impl Information {
+    /// What gives it for the record with this id, if it is worked out.
+    pub fn measured(&self, id: &str) -> Option<String> {
+        match &self.place {
+            Place::Measure(sql) => Some(measures::of(sql, id)),
+            _ => None,
+        }
+    }
+
+    pub fn is_measure(&self) -> bool {
+        matches!(self.place, Place::Measure(_))
+    }
+
     /// The column that tells it when a row of the records is told. `None` for the rows
     /// of a linked table.
     pub fn told_in(&self) -> Option<&str> {
@@ -123,6 +140,7 @@ impl Information {
                 self.property.as_ref()?;
                 Some(table.split_once('.')?.1.trim_matches('"'))
             }
+            Place::Measure(_) => None,
         }
     }
 
@@ -142,6 +160,8 @@ impl Information {
             (Kind::Text, _) if self.masked().is_some() => &[Is, IsNot, OneOf, Empty, Filled],
             (Kind::Text, _) => &[Is, IsNot, Contains, OneOf, Empty, Filled],
             (Kind::Number | Kind::Date, _) => &[Is, IsNot, Above, Below, Between, Empty, Filled],
+            // Nobody knows one to the second.
+            (Kind::Duration, _) => &[Above, Below, Between, Empty, Filled],
             (Kind::Choice | Kind::Country | Kind::List, false) => {
                 &[Is, IsNot, OneOf, Empty, Filled]
             }
@@ -168,6 +188,27 @@ impl Information {
             _ => is,
         };
         self.comparisons().contains(&same).then_some(same)
+    }
+}
+
+impl From<Measure> for Information {
+    fn from(one: Measure) -> Self {
+        let (kind, choices) = match one.kind {
+            measures::Kind::Step(steps) => (Kind::Choice, Choices::Tenant(steps)),
+            measures::Kind::Duration => (Kind::Duration, Choices::NONE),
+            measures::Kind::Flag => (Kind::Boolean, Choices::NONE),
+        };
+        Self {
+            key: one.key,
+            labels: one.labels,
+            kind,
+            list: None,
+            choices,
+            archived: false,
+            property: None,
+            of_link: false,
+            place: Place::Measure(one.sql),
+        }
     }
 }
 
@@ -289,6 +330,7 @@ impl Catalogue {
             fields: &properties,
             trees: &trees,
         };
+        let mut measured = measures::all(tx).await?;
         let mut information = HashMap::new();
         for record in types.iter() {
             let object = record.object;
@@ -301,6 +343,14 @@ impl Catalogue {
             let mut found = of.all(record.table.fields, kind_of);
             found.extend(parts(record));
             found.extend(added.of(object.table, object.properties.as_ref()));
+            // Last: see `all_of`.
+            found.extend(
+                measured
+                    .remove(object.name)
+                    .into_iter()
+                    .flatten()
+                    .map(Information::from),
+            );
             information.insert(object.name, found);
         }
         let mut links: HashMap<_, _> = (types.iter())
@@ -364,7 +414,7 @@ impl Catalogue {
     /// Whether a key is among those that an information can have.
     pub fn has_value(&self, information: &Information, key: &str) -> bool {
         match information.kind {
-            Kind::Choice => information.choices.iter().any(|choice| choice.key == key),
+            Kind::Choice => information.choices.keys().any(|known| known == key),
             Kind::Country => self.countries.contains(key),
             _ => {
                 let list = information.list.as_ref();
@@ -461,7 +511,16 @@ impl Catalogue {
         })
     }
 
+    /// What its records say themselves: what can be read there, copied and followed.
     pub fn all_of(&self, object: &str) -> &[Information] {
+        let all = self.known_of(object);
+        let measured = all.iter().position(Information::is_measure);
+        &all[..measured.unwrap_or(all.len())]
+    }
+
+    /// The same, with what the modules work out about them: see [`measures`]. It is all
+    /// that conditions can be about, and that a widget can show.
+    pub fn known_of(&self, object: &str) -> &[Information] {
         self.information.get(object).map_or(&[], Vec::as_slice)
     }
 
@@ -671,7 +730,7 @@ impl Added<'_> {
             labels: field.labels.clone(),
             kind,
             list: field.list.clone(),
-            choices: &[],
+            choices: Choices::NONE,
             archived: field.archived_at.is_some(),
             property: Some(Property {
                 target,
@@ -726,7 +785,7 @@ impl Native<'_> {
             labels: column.names.into(),
             kind,
             list: list.map(str::to_owned),
-            choices: shown.choices,
+            choices: shown.choices.into(),
             archived: false,
             property: None,
             of_link: false,
@@ -762,7 +821,7 @@ fn parts(record: &RecordType) -> impl Iterator<Item = Information> {
             labels: names.into(),
             kind: Kind::Rows,
             list: None,
-            choices: &[],
+            choices: Choices::NONE,
             archived: false,
             property: None,
             of_link: false,
@@ -873,6 +932,24 @@ fn by_fields(
                 continue;
             };
             let column = lasting(column);
+            // Those that lead to several have their links in a table.
+            let values = field.values_table(record.object.table).map(lasting);
+            let (many, there, back) = match values {
+                Some(name) => (
+                    true,
+                    Way::Table {
+                        name,
+                        from: "parent_id",
+                        to: "value",
+                    },
+                    Way::Table {
+                        name,
+                        from: "value",
+                        to: "parent_id",
+                    },
+                ),
+                None => (false, Way::Column(column), Way::Back(column)),
+            };
             let link = |key: String, labels, to: &RecordType, many, way| Link {
                 key: lasting(key),
                 labels,
@@ -895,7 +972,7 @@ fn by_fields(
                 archived: field.archived_at.is_some(),
             };
             let key = format!("{EXTENDED}{}", field.key);
-            let one = link(key, field.labels.clone(), to, false, Way::Column(column));
+            let one = link(key, field.labels.clone(), to, many, there);
             ways.entry(record.object.name).or_default().push(one);
             let same = |other: &&(&Field, &RecordType)| other.1.object.name == to.object.name;
             let alone = fields.iter().filter(same).count() == 1;
@@ -906,7 +983,7 @@ fn by_fields(
                 (language, whole.unwrap_or_else(|| name.to_owned()))
             });
             let key = format!("{}.{}", record.object.name, field.key);
-            let back = link(key, labels.collect(), record, true, Way::Back(column));
+            let back = link(key, labels.collect(), record, true, back);
             ways.entry(to.object.name).or_default().push(back);
         }
     }
@@ -977,7 +1054,7 @@ struct InformationView {
 #[derive(Serialize, TS)]
 #[ts(export, rename = "GuardChoice")]
 struct ChoiceView {
-    key: &'static str,
+    key: String,
     labels: Labels,
 }
 
@@ -1014,7 +1091,7 @@ impl Catalogue {
             one: record.object.names.into(),
             many: record.table.names.into(),
             read: record.table.read.name(),
-            information: views(self.all_of(record.object.name)),
+            information: views(self.known_of(record.object.name)),
             relations: relations(record.object.name),
         };
         let rows = self.rows.iter().map(|rows| TypeView {
@@ -1024,7 +1101,7 @@ impl Catalogue {
             one: rows.one.clone(),
             many: rows.many.clone(),
             read: rows.read.name(),
-            information: views(self.all_of(rows.target)),
+            information: views(self.known_of(rows.target)),
             relations: relations(rows.target),
         });
         let events = self.events.iter().map(|event| TypeView {
@@ -1034,7 +1111,7 @@ impl Catalogue {
             one: event.labels.clone(),
             many: event.labels.clone(),
             read: Permission::Member.name(),
-            information: views(self.all_of(event.target)),
+            information: views(self.known_of(event.target)),
             relations: Vec::new(),
         });
         let types = self.types.iter().map(view);
@@ -1048,9 +1125,9 @@ fn views(information: &[Information]) -> Vec<InformationView> {
 
 impl From<&Information> for InformationView {
     fn from(information: &Information) -> Self {
-        let choices = information.choices.iter().map(|choice| ChoiceView {
-            key: choice.key,
-            labels: choice.names.into(),
+        let choices = information.choices.iter().map(|(key, labels)| ChoiceView {
+            key: key.to_owned(),
+            labels,
         });
         Self {
             key: information.key.clone(),

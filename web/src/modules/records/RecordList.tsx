@@ -17,6 +17,7 @@ import { actionOf, useListActions } from "./actions.tsx";
 import { propertiesOf, type RecordKind, titleOf } from "./kind.ts";
 import { Exporter } from "./Exporter.tsx";
 import { RecordLockNote } from "./lock.tsx";
+import { MeasuredCell, MeasuredFilter, useMeasures } from "./measured.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { PeopleFilter } from "../schemas/People.tsx";
 import { COUNTED_BY } from "../schemas/countedBy.ts";
@@ -100,14 +101,19 @@ export function RecordList<Item extends { id: string }>({
   const listing = useListing(kind, chosen);
   const schemas = useSchemas().data;
   const fields = schemas ? propertiesOf(kind, schemas) : [];
-  const offered = (listing.data?.filters ?? []).flatMap(({ key, labels, property }) => {
+  const offered = (listing.data?.filters ?? []).flatMap(({ key, labels, property, measured }) => {
     const target = property !== null && fields.find((field) => field.key === property)?.target;
     const filter =
       filters[key] ??
-      (target && {
-        name: key,
-        control: (tools: FilterTools) => <PeopleFilter target={target} {...tools} />,
-      });
+      (measured
+        ? {
+            name: key,
+            control: (tools: FilterTools) => <MeasuredFilter measured={measured} {...tools} />,
+          }
+        : target && {
+            name: key,
+            control: (tools: FilterTools) => <PeopleFilter target={target} {...tools} />,
+          });
     return filter ? { key, label: named(labels), ...filter } : [];
   });
   const sorts = listing.data?.sorts ?? [];
@@ -146,6 +152,8 @@ export function RecordList<Item extends { id: string }>({
   if (chosen) all.set("columns", chosen.join(","));
   const exported = `/views/${encodeURIComponent(kind.one)}/export?${all}`;
   const records = useRecords<{ items: Item[]; total: number }>(kind, query.toString());
+  const ids = records.data?.items.map(({ id }) => id) ?? [];
+  const measures = useMeasures(kind, ids, columns);
   const actions = useListActions(kind);
   const create = actionOf(actions.data, "create");
   const locked = Boolean(create?.off);
@@ -309,7 +317,13 @@ export function RecordList<Item extends { id: string }>({
               {records.data.items.map((item) => (
                 <tr key={item.id} className="opens">
                   {columns.map((column) => (
-                    <Fragment key={column.key}>{cell(column, item) ?? <td>–</td>}</Fragment>
+                    <Fragment key={column.key}>
+                      {column.measured ? (
+                        <MeasuredCell column={column} values={measures?.[item.id]} />
+                      ) : (
+                        (cell(column, item) ?? <td>–</td>)
+                      )}
+                    </Fragment>
                   ))}
                 </tr>
               ))}

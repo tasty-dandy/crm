@@ -195,6 +195,10 @@ pub fn step_line(step: &Step) -> Given {
         set(&mut line, "expires_unit", Some(told(one.after.unit)));
         set(&mut line, "expires_to", Some(json!(one.to)));
     }
+    if let Some(normal) = &step.normal {
+        set(&mut line, "normal", Some(json!(normal.amount)));
+        set(&mut line, "normal_unit", Some(told(normal.unit)));
+    }
     line
 }
 
@@ -767,6 +771,7 @@ impl Draft {
                     timed_actions: Vec::new(),
                     transitions: Vec::new(),
                     expiration: None,
+                    normal: None,
                 });
                 steps.len() - 1
             });
@@ -776,6 +781,10 @@ impl Draft {
                 step.fields = keys_in(line, "fields");
             }
             read_expiration(step, line);
+            if says(line, &["normal", "normal_unit"]) {
+                let normal = read_delay(step.normal, line, ("normal", "normal_unit"));
+                step.normal = normal.filter(|normal| normal.amount.is_some());
+            }
             order.push(step.key.clone());
             self.steps.insert(step.key.clone(), at);
         }
@@ -1336,6 +1345,7 @@ impl Draft {
             "" => KEY,
             "expiration.after.amount" => "expires_after",
             "expiration.to" => "expires_to",
+            "normal.amount" => "normal",
             other if other.starts_with("fields") => "fields",
             other => other,
         };

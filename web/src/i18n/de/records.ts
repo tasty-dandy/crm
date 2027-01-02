@@ -16,6 +16,12 @@ const records: Texts["records"] = {
   allOwners: "Alle Verantwortlichen",
   youByDefault: "Standardmäßig Sie.",
 
+  /** Filters about the workflow of the records. */
+  measured: {
+    any: (what) => `${what}: egal`,
+    not: (what) => `${what}: nein`,
+    tooLong: "Zu lange",
+  },
   sort: "Sortieren",
   clearFilters: "Filter löschen",
   export: {
@@ -41,6 +47,16 @@ const records: Texts["records"] = {
 
   history: "Verlauf",
   seeAtThatTime: "Eintrag zu diesem Zeitpunkt ansehen",
+  /** The history of a record, with that of those that it comes from. */
+  sources: {
+    of: "Zu",
+    here: "Dieser Eintrag",
+    all: "Alles",
+    only: "Nur dieser Eintrag",
+    which: "Welcher Verlauf gezeigt wird",
+    /** On a record that others come from: what they are follows. */
+    gave: "Daraus entstanden",
+  },
   seeOlder: "Ältere Änderungen ansehen",
   created: "hat den Eintrag angelegt",
   archived: "hat den Eintrag archiviert",

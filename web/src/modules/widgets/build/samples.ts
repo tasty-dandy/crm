@@ -88,6 +88,19 @@ export function sampleOf(component: WidgetComponent, today = new Date()): Widget
         [column("date", "date"), column("title", "text"), column("detail", "text")],
         events.map((event, index) => [day(-3 - 9 * index), event, COMPANIES[index]!]),
       );
+    case "step_times":
+      return rowsOf(
+        [
+          column("step", "text", labels.step),
+          column("average", "duration", labels.average),
+          column("longest", "duration", labels.longest),
+        ],
+        [
+          [steps[0]!, 2, 6],
+          [steps[1]!, 11, 34],
+          [steps[2]!, 5, 9],
+        ],
+      );
     case "rail":
       return {
         type: "steps",

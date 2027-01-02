@@ -68,6 +68,7 @@ mod routes;
 mod rows;
 mod rules;
 mod sorting;
+mod sources;
 mod specializations;
 mod store;
 mod stored;
@@ -173,6 +174,7 @@ pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input, writable};
 pub use rules::{Norm, date};
 pub use sorting::{by_field, calculated_sorts, order_by};
+pub use sources::{HistoryQuery, history, history_page};
 pub use specializations::{
     Specialization, Specializations, Whole as WholeSpecialization, active_in, edit_needs,
     given as specializations_given, read as specializations, read_all as specializations_of_rows,
@@ -385,7 +387,11 @@ impl Module for Schemas {
             },
             Migration {
                 version: 35,
-                sql: include_str!("../migrations/0035_gathered.sql"),
+                sql: include_str!("../migrations/0035_sources.sql"),
+            },
+            Migration {
+                version: 36,
+                sql: include_str!("../migrations/0036_gathered.sql"),
             },
         ]
     }
@@ -582,8 +588,12 @@ impl Module for Schemas {
                 Some(owner) => rows.part_of(owner.key, table.object),
                 None => rows,
             };
-            table.with_links(rows, settings, &objects)
+            (
+                table.with_links(rows, settings, &objects),
+                table.inner_links(settings, &objects),
+            )
         });
+        let tables = tables.flat_map(|(table, inner)| std::iter::once(table).chain(inner));
         tables.collect()
     }
 

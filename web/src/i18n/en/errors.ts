@@ -354,7 +354,6 @@ export const reasons: ReasonTexts = {
   event_not_filled: () => "Some places send this event without filling in this field.",
   type_in_use: "Some records already have a value for this field: another type would lose it. Archive this field and create another one.",
   group_stays: "A group of fields keeps its type, and no other field becomes a group.",
-  single_link: "A link leads to a single record.",
   unknown_schema: "This group of fields does not exist.",
   schema_in_itself: "A group cannot contain itself.",
   table_schema: "The fields of a table cannot be used as a group.",
@@ -832,6 +831,8 @@ export const reasons: ReasonTexts = {
     return `This value comes from action ${rank} ${where}, which is done after this one. Put it before.`;
   },
   after_expiration: "The step expires before that: give a shorter time, or remove this action.",
+  normal_after_expiration: "The step expires before that: give a shorter normal time.",
+  never_late: "The workflow ends at this step: no record is ever late there.",
   nothing_later: "This step ends the workflow: nothing can be done there later. Remove this action, or add something that can happen at the step.",
   unknown_source: "This value comes from something that does not exist here. Choose another one.",
   unsuited_source: "This source does not suit this field.",

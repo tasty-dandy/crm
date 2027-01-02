@@ -23,10 +23,11 @@ use crate::elements::{Detail, Element};
 use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
-    BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
-    Listener, MessagesTouched, ObjectType, Processing, Received, Sent, Together, Told,
+    BoxFuture, CalledOut, Catalogue, Change, Checked, Coming, Dispatcher, Due, Expected, Former,
+    Known, Listener, MessagesTouched, ObjectType, Processing, Received, Sent, Together, Told,
 };
 use crate::masks::MaskedColumn;
+use crate::measures::Measure;
 use crate::merging::{Holding, Merge, Moved, Question};
 use crate::{
     Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Emptied,
@@ -302,6 +303,17 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// Takes away, from what is told of some records, the changes that name another one that
+    /// whoever reads them does not see.
+    fn hide_changes<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        changes: &'a mut Vec<Change>,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, changes);
+        Box::pin(async { Ok(()) })
+    }
+
     /// The columns whose values it only tells in part: see [`crate::masks`]. Those that are
     /// gone too: the history still has their values.
     fn masked<'a>(
@@ -333,6 +345,16 @@ pub trait Module: Send + Sync {
     /// others are there when the tenant puts them on a page.
     fn in_menu(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    /// What it knows of the records of any type, by the name of this one: see
+    /// [`crate::measures`].
+    fn measures<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<HashMap<String, Vec<Measure>>>> {
+        let _ = tx;
+        Box::pin(async { Ok(HashMap::new()) })
     }
 
     /// How the records of this type are listed: see [`crate::views`]. `None` from the

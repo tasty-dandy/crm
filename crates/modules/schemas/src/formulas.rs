@@ -121,7 +121,8 @@ async fn choices(
         };
         for one in &there.operands {
             // What someone is does not leave their record.
-            if way.key == OWNER || !calculated::tells(&personal, there, one) {
+            let is_told = way.key == OWNER || !calculated::tells(&personal, there, one);
+            if is_told && one.measured.is_none() {
                 fields.push(told(Some(way.key.clone()), way.labels.clone(), one));
             }
         }
@@ -155,7 +156,9 @@ pub async fn sources(
         }
         let fields = there.operands.iter().filter(|one| {
             let itself = field.is_some() && one.field.as_ref().map(|one| one.id) == field;
-            !itself && (way.key == OWNER || !calculated::tells(&personal, there, one))
+            !itself
+                && one.measured.is_none()
+                && (way.key == OWNER || !calculated::tells(&personal, there, one))
         });
         all.push(FormulaSource {
             from: there.target.to_owned(),
