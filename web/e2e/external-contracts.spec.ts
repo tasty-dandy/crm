@@ -52,7 +52,7 @@ test("a module has the contract of a site, and only moves to another when someon
 
   await page.goto(`${HOME}/${all.copy.slug}/objets/nos-modules/postal`);
   const family = await opened(page, "Contrats externes");
-  await expect(family).toContainText("Un contrat externe décrit ce qu'un autre logiciel sait faire.");
+  await expect(family.getByText("Rien pour l'instant")).toBeVisible();
   await family.getByRole("link", { name: "Nouveau contrat externe" }).click(SLOW);
 
   // One that is of no use says why.
@@ -159,7 +159,7 @@ test("a module has the contract of a site, and only moves to another when someon
   await expect(family.getByRole("link", { name: "Messages" })).toBeVisible();
   await button(page, "Supprimer").click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer le contrat" }).click();
-  await expect(family).toContainText("Un contrat externe décrit", SLOW);
+  await expect(family.getByText("Rien pour l'instant")).toBeVisible(SLOW);
 
   // One is given as a file too, and read again in another one.
   await family.getByRole("link", { name: "Nouveau contrat externe" }).click();

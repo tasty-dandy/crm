@@ -71,3 +71,34 @@ test("the column of a module holds in families, that stay as they were left", as
   await claire.open(page, `objets/guards/${id}`);
   await expect(line("Guards")).toHaveAttribute("aria-expanded", "true");
 });
+
+test("what a family is for is told once the mouse stays still on it", async ({ page, company }) => {
+  const claire = await company.admin();
+  await claire.open(page, "objets/account");
+  const guards = await opened(page, "Guards");
+  const line = guards.locator("button[aria-expanded]");
+  const hint = guards.getByRole("tooltip");
+  // It no longer takes room under the name.
+  await expect(guards.getByText("Rien pour l'instant")).toBeVisible();
+  await expect(guards.getByRole("paragraph").filter({ hasText: "Un guard est" })).toBeHidden();
+
+  const { x, y } = (await line.boundingBox())!;
+  // As long as the mouse moves, nothing comes.
+  for (let step = 0; step < 6; step++) {
+    await page.mouse.move(x + 20 + step * 5, y + 10);
+    await page.waitForTimeout(500);
+    await expect(hint).toBeHidden();
+  }
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("Un guard est une condition");
+  await page.mouse.move(x + 600, y);
+  await expect(hint).toBeHidden();
+
+  // With the keyboard, and it can be put away.
+  await familyOf(page, "Widgets").locator("button[aria-expanded]").focus();
+  while (!(await line.evaluate((button) => button === document.activeElement)))
+    await page.keyboard.press("Tab");
+  await expect(hint).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hint).toBeHidden();
+});
