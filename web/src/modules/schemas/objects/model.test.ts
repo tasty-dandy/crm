@@ -93,7 +93,7 @@ const field = (id: string, schema_id: string, nested: string | null = null): Fie
   list: null,
   nested_schema_id: nested, target: null,
   format: null,
-  masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, searchable: false,
+  masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, numbering: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, searchable: false,
   norm: null,
   minimum: null,
   maximum: null, guard: null, search_guard: null,

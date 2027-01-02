@@ -613,6 +613,41 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "ein anderer Datensatz hat diesen Wert gerade übernommen",
             "un'altra scheda ha appena preso questo valore",
         ],
+        "number_taken" if has("record") => [
+            "la fiche « {record} » a déjà le numéro {taken}",
+            "the record “{record}” already has the number {taken}",
+            "la ficha «{record}» ya tiene el número {taken}",
+            "der Datensatz „{record}“ hat bereits die Nummer {taken}",
+            "la scheda «{record}» ha già il numero {taken}",
+        ],
+        "number_taken" => [
+            "une autre fiche a déjà le numéro {taken}",
+            "another record already has the number {taken}",
+            "otra ficha ya tiene el número {taken}",
+            "ein anderer Datensatz hat bereits die Nummer {taken}",
+            "un'altra scheda ha già il numero {taken}",
+        ],
+        "number_given" => [
+            "cette fiche a déjà un numéro, et il ne change pas",
+            "this record already has a number, and it does not change",
+            "esta ficha ya tiene un número, y no cambia",
+            "dieser Datensatz hat bereits eine Nummer, und sie ändert sich nicht",
+            "questa scheda ha già un numero, e non cambia",
+        ],
+        "numbers_taken" => [
+            "aucun numéro libre : il faut avancer le compteur",
+            "no free number: the counter has to go further",
+            "ningún número libre: hay que avanzar el contador",
+            "keine freie Nummer: Der Zähler muss vorgestellt werden",
+            "nessun numero libero: bisogna far avanzare il contatore",
+        ],
+        "number_rule_failed" => [
+            "la règle ne donne aucun numéro pour cette fiche",
+            "the rule gives no number for this record",
+            "la regla no da ningún número para esta ficha",
+            "die Regel ergibt für diesen Datensatz keine Nummer",
+            "la regola non dà alcun numero per questa scheda",
+        ],
         "linked_record_off_guard" => [
             "la fiche ne remplit pas « {guard} »",
             "the record does not meet “{guard}”",
@@ -718,6 +753,7 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
         ("messages", messages),
         ("example", said("example")),
         ("value", said("value")),
+        ("taken", said("number")),
     ];
     fill(&text, &filled)
 }

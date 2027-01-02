@@ -4,6 +4,7 @@ import type { FieldFormat } from "./FieldFormat";
 import type { FieldType } from "./FieldType";
 import type { FormulaPiece } from "./FormulaPiece";
 import type { Labels } from "./Labels";
+import type { NumberingInput } from "./NumberingInput";
 import type { SettledChanges } from "./SettledChanges";
 import type { ValueListInput } from "./ValueListInput";
 import type { JsonValue } from "./serde_json/JsonValue";
@@ -77,8 +78,13 @@ accepts?: AcceptedFiles | null, max_size?: number | null,
  * As it is by default. An empty one for a field that is typed by hand again: it keeps the
  * last values.
  */
-formula?: Array<FormulaPiece> | null, position: number, 
+formula?: Array<FormulaPiece> | null, 
 /**
- * As for a new field, or how many values a formula replaces.
+ * As it is by default, with what it is numbered with. The numbers stay when it is no longer.
+ */
+numbered?: boolean | null, numbering?: NumberingInput | null, position: number, 
+/**
+ * As for a new field, or how many values a formula replaces, or how many records get a
+ * number.
  */
 confirmed?: boolean, };

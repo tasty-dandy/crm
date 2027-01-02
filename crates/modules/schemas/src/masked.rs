@@ -24,7 +24,7 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Field, Table, store};
+use crate::{Field, Table, numbers, store};
 
 pub const MASKED: Names = Names::new("Masqué", "Masked", "Oculto", "Maskiert", "Mascherato");
 pub const VISIBLE: Names = Names::new(
@@ -281,10 +281,12 @@ fn told(field: &Field, part: Option<&Part>, mask: &str) -> Labels {
     })
 }
 
-/// A condition in SQL on the records of this table: one of their masked values is exactly
-/// this text, whatever its spaces. Part of one never finds anything, nor does a value that
-/// the person may not see whole. `id`: where the query has the id of the record.
-pub async fn with_masked(
+/// A condition in SQL on the records of this table that a list is searched for, besides their
+/// name: one of their numbers has this text, or one of their masked values is exactly it,
+/// whatever its spaces. Part of a masked one never finds anything, nor does a value that the
+/// person may not see whole. `id`: where the query has the id of the record. The text is its
+/// first input.
+pub async fn found_by_value(
     tx: &mut TenantTx,
     table: &Table,
     id: &str,
@@ -321,9 +323,16 @@ pub async fn with_masked(
         }
     }
     let ids: Vec<_> = ids.iter().map(|id| format!("'{id}'")).collect();
-    Ok(match ids.is_empty() {
+    let mut all = match text.is_empty() {
+        true => Vec::new(),
+        false => numbers::found(tx, table, id).await?,
+    };
+    if !ids.is_empty() {
+        all.push(format!("{id} = ANY (ARRAY[{}]::uuid[])", ids.join(", ")));
+    }
+    Ok(match all.is_empty() {
         true => "false".to_owned(),
-        false => format!("{id} = ANY (ARRAY[{}]::uuid[])", ids.join(", ")),
+        false => format!("({})", all.join(" OR ")),
     })
 }
 

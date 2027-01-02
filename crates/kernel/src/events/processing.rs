@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::queues::{AllExpected, expected, held, with_expected};
 use super::{CalledOut, IncomingError, SYSTEM, StepWarnings, identifiers, reminders};
-use crate::{Context, Db, Error, Permission, Result, TenantTx};
+use crate::{Context, Db, Error, Permission, Result, TenantTx, numbers};
 
 /// Whoever takes a message keeps it for this long, and says again and again that it still
 /// does. If it stops, someone else takes the message afterwards.
@@ -102,7 +102,8 @@ pub(super) async fn process_next(db: &Db, tenant: Uuid) -> Result<CalledOut> {
         return Ok(next.map_or(CalledOut::Nothing, CalledOut::Within));
     };
     tx.commit().await?;
-    let work = AssertUnwindSafe(hand(db, &message)).catch_unwind();
+    let work = numbers::again(db, tenant, || hand(db, &message));
+    let work = AssertUnwindSafe(work).catch_unwind();
     let done = tokio::select! {
         done = work => done.unwrap_or_else(|_| {
             Err(Error::Internal("what reads the messages panicked".to_owned()))

@@ -467,3 +467,27 @@ async fn only_who_sees_the_records_can_ask(pool: PgPool) {
     let nothing = json!({ "record": {} });
     assert_eq!(bob.status("POST", &path, nothing).await, 403);
 }
+
+#[sqlx::test(migrations = false)]
+async fn it_has_numbers_of_its_own(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    breakdown(&recette).await;
+    let mut code = field("code", "Code", "text");
+    code["numbered"] = json!(true);
+    let fields = schema_of(&recette, BREAKDOWN).await;
+    recette.ok("POST", &fields, code).await;
+    close(&recette).await;
+
+    let code = |deal: &Value| deal["specializations"][0]["extended"]["code"].clone();
+    let first = add(&recette, "Serveur", "hardware", Some("X1")).await;
+    let other = add(&recette, "Devis", "software", None).await;
+    let second = add(&recette, "Écran", "hardware", Some("X2")).await;
+    assert_eq!(code(&first), "P-00001");
+    assert_eq!(code(&other), Value::Null);
+    assert_eq!(code(&second), "P-00002");
+    // The record is found by it.
+    let found = get(&recette, &format!("{DEALS}?search=p-00002")).await;
+    assert_eq!(found["total"], 1, "{found}");
+    assert_eq!(found["items"][0]["name"], "Écran");
+}

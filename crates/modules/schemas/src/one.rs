@@ -201,7 +201,7 @@ pub fn changes(table: &Table, before: &[Field], after: &[Field]) -> (Vec<String>
 
 /// Checks now what this table points to, rather than at the end: it gets no index while some
 /// of its rows are still to be checked.
-fn checked(table: &str) -> String {
+pub fn checked(table: &str) -> String {
     format!(
         "DO 'DECLARE one text; BEGIN
              FOR one IN SELECT format(''%s.%I'', connamespace::regnamespace, conname)

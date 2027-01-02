@@ -58,7 +58,7 @@ test("a link is told by the name of its record, never by its id", () => {
     id: "f", schema_id: "s", key: "account", labels: { fr: "Compte" }, type: "link",
     multiple: false, required: false, list: null, nested_schema_id: null, target: "accounts",
     format: null,
-    masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, searchable: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null, position: 0, archived_at: null,
+    masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, numbering: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, searchable: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null, position: 0, archived_at: null,
     column_name: "x_account",
   } satisfies Field;
   const names = linkNames<LinkedRecord>(async () => []);

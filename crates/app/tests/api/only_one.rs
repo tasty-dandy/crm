@@ -360,7 +360,8 @@ async fn production_is_told_before(pool: PgPool) {
         .map(|one| (one["title"]["fr"].clone(), one["adjusted"].clone()))
         .collect();
     told.sort_by_key(|one| one.0.to_string());
-    let count = |several: i64, none: i64| json!({ "several": several, "none": none });
+    let count =
+        |several: i64, none: i64| json!({ "several": several, "none": none, "numbered": 0 });
     let others = told[0].1["none"].as_i64().unwrap() - 1;
     assert_eq!(told[0], (json!("Facturation"), count(1, 1 + others)));
     assert_eq!(told[1], (json!("Livraison"), count(0, 2 + others)));

@@ -14,7 +14,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::apart::{DONE, FAILED, WANTED, parts, request};
-use crate::records::{Count, Records, Wanted};
+use crate::records::{Count, Extra, Records, Wanted};
 use crate::{
     AT_ONCE, AT_ONCE_BY_TENANT, Ask, Big, COMMAND, Failure, MAX_DATA, MAX_JSON, MAX_SCRIPT,
 };
@@ -68,9 +68,33 @@ impl Runner {
 
     /// What a script reads that can read records too: see [`Records`].
     pub async fn reads_records(&self, tenant: Uuid, script: &str) -> Result<Reads, Failure> {
-        let request = request(Ask::Reads, true, script, "");
+        self.reads_with(tenant, script, Extra::Records).await
+    }
+
+    /// The same for the rule of a number: see [`Self::number`].
+    pub async fn reads_rule(&self, tenant: Uuid, rule: &str) -> Result<Reads, Failure> {
+        self.reads_with(tenant, rule, Extra::Numbers).await
+    }
+
+    async fn reads_with(&self, tenant: Uuid, script: &str, extra: Extra) -> Result<Reads, Failure> {
+        let request = request(Ask::Reads, extra, script, "");
         let told = self.ask(tenant, script, "", &request, None).await.0?;
         serde_json::from_str(&told).map_err(|_| Failure::Stopped)
+    }
+
+    /// Runs the rule of a number, with whoever gives the next one of each counter: see
+    /// [`AUTONUM`](crate::AUTONUM).
+    pub async fn number(
+        &self,
+        tenant: Uuid,
+        rule: &str,
+        data: &str,
+        counters: &dyn Records,
+    ) -> Result<String, Failure> {
+        let request = request(Ask::Value, Extra::Numbers, rule, data);
+        self.ask(tenant, rule, data, &request, Some(counters))
+            .await
+            .0
     }
 
     /// Runs one, with whoever reads the records that it wants.
@@ -81,7 +105,7 @@ impl Runner {
         data: &str,
         records: &dyn Records,
     ) -> Result<String, Failure> {
-        let request = request(Ask::Value, true, script, data);
+        let request = request(Ask::Value, Extra::Records, script, data);
         self.ask(tenant, script, data, &request, Some(records))
             .await
             .0
@@ -117,7 +141,7 @@ impl Runner {
         script: &str,
         data: &str,
     ) -> (Result<String, Failure>, Warnings) {
-        let request = request(ask, false, script, data);
+        let request = request(ask, Extra::Nothing, script, data);
         self.ask(tenant, script, data, &request, None).await
     }
 
