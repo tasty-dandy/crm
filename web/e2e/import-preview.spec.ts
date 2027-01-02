@@ -168,7 +168,7 @@ test.describe("the records are seen as they will be", () => {
     await open(page, 3);
     await expect(preview(page).getByRole("heading", { name: "Table ronde, ligne 3" })).toBeFocused();
     await expect(field(page, "Catégorie")).toContainText("Meubles");
-    await expect(field(page, "En vente depuis")).toContainText("15/01/2026");
+    await expect(field(page, "En vente depuis")).toContainText("15 janvier 2026");
     await expect(field(page, "IBAN")).toContainText("•••• 0189");
     await expect(field(page, "Responsable")).toContainText("pas dans le fichier");
     await expect(field(page, "Qualité")).toContainText(/B.*À valider par une autre personne/);

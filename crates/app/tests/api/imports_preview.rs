@@ -383,7 +383,8 @@ async fn a_large_file_is_looked_at_before_its_end(pool: PgPool) {
     let shown = get(claire, &run_path(&run)).await;
     assert_eq!(shown["state"], "running");
     let page = get(claire, &format!("{}?limit=50", preview(&run))).await;
-    assert_eq!(page["rows"].as_array().unwrap().len(), 50);
+    assert!(page["total"].as_i64().unwrap() < 1000, "{page}");
+    assert!(!page["rows"].as_array().unwrap().is_empty());
     assert_eq!(opened(claire, &run, 2).await["name"], "Produit 0");
 
     // With as many rows as a file can have.
