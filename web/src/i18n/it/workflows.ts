@@ -169,7 +169,7 @@ const workflows: Texts["workflows"] = {
   schema: {
     of: (name) => `Schema del workflow «${name}»`,
     help: "Invio per impostarla. Alt e le frecce per spostare la casella. Le frecce dello schema si aggiungono dal pannello della fase.",
-    drag: "Trascini un punto dal bordo di una casella su un'altra casella per aggiungere una freccia.",
+    drag: "Trascini un punto dal bordo di una casella su un'altra casella per aggiungere una freccia. Per eliminarne una, faccia clic sul suo nome, poi prema Canc.",
     tidy: "Riordina le caselle",
     does: {
       enter: (count) => `${plural(count, "azione", "azioni")} all'ingresso`,
@@ -187,7 +187,9 @@ const workflows: Texts["workflows"] = {
     choose: "Scegli l'evento",
     submit: "Aggiungi la freccia",
     itself: (step) => `${step} (la stessa fase)`,
-    towards: (step) => `Aggiungi ciò che può succedere, verso «${step}»`,
+    create: "Crea un evento",
+    remove: (arrow) => `Elimina la freccia: ${arrow}`,
+    removeHelp: "Elimina la freccia (Canc)",
   },
   deleteStepSure: (step) => `Eliminare «${step}»?`,
   deleteStepHelp: "Le sue impostazioni vanno perse e tutte le sue frecce spariscono: quelle che ne partono e quelle che vi portano.",

@@ -169,7 +169,7 @@ const workflows: Texts["workflows"] = {
   schema: {
     of: (name) => `Diagramm des Workflows „${name}“`,
     help: "Eingabetaste zum Einstellen. Alt und Pfeiltasten zum Verschieben des Kästchens. Pfeile des Diagramms werden im Bereich des Schritts hinzugefügt.",
-    drag: "Ziehen Sie einen Punkt vom Rand eines Kästchens auf ein anderes, um einen Pfeil hinzuzufügen.",
+    drag: "Ziehen Sie einen Punkt vom Rand eines Kästchens auf ein anderes, um einen Pfeil hinzuzufügen. Zum Löschen klicken Sie auf seinen Namen und drücken Entf.",
     tidy: "Kästchen anordnen",
     does: {
       enter: (count) => `${plural(count, "Aktion", "Aktionen")} beim Eintritt`,
@@ -187,7 +187,9 @@ const workflows: Texts["workflows"] = {
     choose: "Ereignis auswählen",
     submit: "Pfeil hinzufügen",
     itself: (step) => `${step} (derselbe Schritt)`,
-    towards: (step) => `Hinzufügen, was passieren kann, zu „${step}“`,
+    create: "Ereignis erstellen",
+    remove: (arrow) => `Pfeil löschen: ${arrow}`,
+    removeHelp: "Pfeil löschen (Entf)",
   },
   deleteStepSure: (step) => `„${step}“ löschen?`,
   deleteStepHelp: "Seine Einstellungen gehen verloren, und alle seine Pfeile verschwinden: die abgehenden und die, die zu ihm führen.",

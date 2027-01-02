@@ -169,7 +169,7 @@ const workflows: Texts["workflows"] = {
   schema: {
     of: (name) => `Esquema del workflow «${name}»`,
     help: "Intro para configurarla. Alt y las flechas para mover la casilla. Las flechas del esquema se añaden desde el panel de la etapa.",
-    drag: "Arrastre un punto del borde de una casilla hasta otra casilla para añadir una flecha.",
+    drag: "Arrastre un punto del borde de una casilla hasta otra casilla para añadir una flecha. Para eliminar una, haga clic en su nombre y pulse Supr.",
     tidy: "Ordenar las casillas",
     does: {
       enter: (count) => `${plural(count, "acción", "acciones")} al entrar`,
@@ -187,7 +187,9 @@ const workflows: Texts["workflows"] = {
     choose: "Elegir el evento",
     submit: "Añadir la flecha",
     itself: (step) => `${step} (la misma etapa)`,
-    towards: (step) => `Añadir lo que puede ocurrir, hacia «${step}»`,
+    create: "Crear un evento",
+    remove: (arrow) => `Eliminar la flecha: ${arrow}`,
+    removeHelp: "Eliminar la flecha (Supr)",
   },
   deleteStepSure: (step) => `¿Eliminar «${step}»?`,
   deleteStepHelp: "Se pierde su configuración y desaparecen todas sus flechas: las que salen de ella y las que llevan a ella.",

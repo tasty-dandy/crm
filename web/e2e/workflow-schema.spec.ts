@@ -169,12 +169,63 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await asked(page).getByRole("radio", { name: "L'étape expire" }).check();
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
   await expect(schema(page).locator(".schema-label.expires")).toHaveCount(2);
-  // Something else, chosen on the right.
+  // Something else, chosen there too.
   await pull(page, "Clos", box(page, "En cours"));
   await asked(page).getByRole("radio", { name: "Un autre évènement" }).check();
-  await asked(page).getByRole("button", { name: "Choisir l'évènement" }).click();
-  await gridOf(page).getByRole("button", { name: "Compte · Modification", exact: true }).click();
-  await expect(arrow(page, "Clos, Compte · Modification, toujours, vers En cours")).toBeVisible();
+  await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
+  const events = asked(page).getByLabel("Choisir l'évènement");
+  await expect(events).toHaveAttribute("aria-invalid", "true");
+  await events.selectOption("Compte · Modification");
+  await shot(page, "schema-autre-evenement");
+  await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
+  const updated = arrow(page, "Clos, Compte · Modification, toujours, vers En cours");
+  await expect(updated).toHaveAttribute("aria-pressed", "true");
+
+  // An arrow goes with a key, or with the cross beside it.
+  await pull(page, "Clos", box(page, "En attente"));
+  await asked(page).getByRole("radio", { name: "Un autre évènement" }).check();
+  await events.selectOption("Compte · Archivage");
+  await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
+  const archived = arrow(page, "Clos, Compte · Archivage, toujours, vers En attente");
+  await archived.click();
+  await shot(page, "schema-supprimer");
+  await page.keyboard.press("Delete");
+  await expect(archived).toHaveCount(0);
+  await expect(updated).toBeVisible();
+  await expect(box(page, "Clos")).toBeFocused();
+  // On the step itself, the key does nothing.
+  await page.keyboard.press("Delete");
+  await expect(updated).toBeVisible();
+  await pull(page, "Clos", box(page, "En attente"));
+  await asked(page).getByRole("radio", { name: "L'étape expire" }).check();
+  await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
+  const expiring = arrow(page, "Clos, expire après 1 jour, vers En attente");
+  await expect(expiring).toHaveAttribute("aria-pressed", "true");
+  await schema(page).getByRole("button", { name: /^Supprimer la flèche : Clos, expire/ }).click();
+  await expect(expiring).toHaveCount(0);
+  await expect(typed(page, "Cette étape expire après")).toHaveValue("");
+
+  // An event that does not exist yet is made on the way: the arrow is there on the way back.
+  const makingOne = async () => {
+    await pull(page, "Clos", box(page, "En attente"));
+    await asked(page).getByRole("radio", { name: "Un autre évènement" }).check();
+    await events.selectOption("+ Créer un évènement");
+    await asked(page).getByRole("button", { name: "Créer un évènement" }).click();
+    await expect(page.getByRole("heading", { name: "Nouvel évènement", level: 2 })).toBeVisible();
+  };
+  await makingOne();
+  await page.getByRole("link", { name: "Annuler" }).click();
+  await expect(updated).toBeVisible();
+  await makingOne();
+  await page.getByRole("textbox", { name: "Nom", exact: true }).fill("Pièce reçue");
+  await page.getByRole("textbox", { name: "Nom en anglais" }).fill("Part received");
+  await page.getByRole("button", { name: "Créer et revenir" }).click();
+  const received = arrow(page, "Clos, Ventes · Pièce reçue, toujours, vers En attente");
+  await expect(received).toHaveAttribute("aria-pressed", "true");
+  await received.focus();
+  await page.keyboard.press("Backspace");
+  await expect(received).toHaveCount(0);
+  await expect(updated).toBeVisible();
 
   // A step that nothing leads to says so, and loses nothing when it goes.
   const adding = async () => {
