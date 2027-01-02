@@ -4,6 +4,16 @@
   gap: 16px;
   align-items: start;
 }
+.import-preset {
+  display: grid;
+  gap: 8px;
+}
+.import-preset li {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 2px 16px;
+  overflow-wrap: anywhere;
+}
 .import-drop {
   display: flex;
   flex-wrap: wrap;

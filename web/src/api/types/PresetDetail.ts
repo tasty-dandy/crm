@@ -2,6 +2,7 @@
 import type { Labels } from "./Labels";
 import type { PresetFill } from "./PresetFill";
 import type { PresetProfile } from "./PresetProfile";
+import type { Usage } from "./Usage";
 
 /**
  * A preset for the screens of the settings.
@@ -10,7 +11,12 @@ export type PresetDetail = {
 /**
  * The profiles that have it.
  */
-profiles: Array<PresetProfile>, id: string, 
+profiles: Array<PresetProfile>, 
+/**
+ * The imports that complete their records with it, among those that the person may know
+ * of. They wait for another choice once it is deleted.
+ */
+used_by: Array<Usage>, id: string, 
 /**
  * What it fills, by its name in the schemas: `accounts.addresses`. Never
  * changes.

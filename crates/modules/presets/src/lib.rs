@@ -6,7 +6,8 @@
 //! target.
 //!
 //! They fill forms, and impose nothing: the modules know nothing of them, and check
-//! what they receive as usual. What can be filled comes from what each module
+//! what they receive as usual. An import can also have one, for the records that it makes:
+//! see [`Filling`]. What can be filled comes from what each module
 //! declares of its tables: see `fillable.rs`. How each field is filled is told by its
 //! [`model::Fill`]: a constant, or a copy of a
 //! source: the tenant, the person signed in, or the records that a new row belongs to (`source.rs`).
@@ -41,7 +42,7 @@ use crm_schemas::Table;
 pub use model::{AvailablePreset, Case, Composed, Fill, Fills, Hole, Look, Part, Since};
 pub use reason::Reason;
 pub use source::{Row, row};
-pub use store::available;
+pub use store::{Filled, Filling, available, chosen, offered};
 
 /// Kind of a preset among what uses a setting.
 pub const PRESET: &str = "preset";

@@ -3,6 +3,8 @@ import type { ImportColumn } from "../../api/types/ImportColumn.ts";
 import type { ImportField } from "../../api/types/ImportField.ts";
 import type { ImportForm } from "../../api/types/ImportForm.ts";
 import type { ImportObject } from "../../api/types/ImportObject.ts";
+import type { ImportPreset } from "../../api/types/ImportPreset.ts";
+import type { ImportPresetField } from "../../api/types/ImportPresetField.ts";
 import type { ImportReadColumn } from "../../api/types/ImportReadColumn.ts";
 import { named } from "../../i18n/names.ts";
 
@@ -48,9 +50,32 @@ export function withWord(column: ImportColumn, word: string, value: string): Imp
 /** What the import says once for all the records that it makes, by field. */
 export type Fixed = Record<string, string>;
 
-/** The rules that the columns are enough for, with what the import says for all. */
-export function rulesFor({ rules }: ImportObject, rows: Row[], fixed: Fixed) {
-  const filled = filledBy(rows, fixed);
+/** Those that the person can choose, and the one that the import has already. */
+export const presetsOf = ({ presets }: Pick<ImportObject, "presets">, current: ImportPreset | null) =>
+  current && !presets.some(({ id }) => id === current.id) ? [...presets, current] : presets;
+
+/** The fields that it has something for. */
+const givenBy = (preset: ImportPreset | null) =>
+  (preset?.fields ?? []).flatMap(({ field, value }) => (value === null ? [] : field));
+
+export const isGivenBy = (preset: ImportPreset | null, { field }: ImportField) =>
+  givenBy(preset).includes(field);
+
+/** What wins over a field of a preset: the title of a column, or what the import says for all. */
+export function winnerOver({ field }: ImportPresetField, rows: Row[], fixed: Fixed) {
+  const row = rows.find(({ column }) => column.field === field);
+  if (row) return { column: row.column.name };
+  return fixed[field] ? "fixed" : null;
+}
+
+/** The rules that the columns are enough for, with what the import and its preset say for all. */
+export function rulesFor(
+  { rules }: Pick<ImportObject, "rules">,
+  rows: Row[],
+  fixed: Fixed,
+  preset: ImportPreset | null = null,
+) {
+  const filled = new Set([...filledBy(rows, fixed), ...givenBy(preset)]);
   return rules.filter(({ fields }) => fields.every((field) => filled.has(field)));
 }
 
@@ -69,7 +94,7 @@ const IN_CHARGE = "assigned_user_id";
 const isOfAddress = (field: string) => field.startsWith("addresses.");
 
 /** What the import can say itself: no column does, and an address needs one that does. */
-export function fixableIn({ fields }: ImportObject, rows: Row[]): ImportField[] {
+export function fixableIn({ fields }: Pick<ImportObject, "fields">, rows: Row[]): ImportField[] {
   const filled = filledBy(rows, {});
   const address = [...filled].some(isOfAddress);
   return fields.filter(
@@ -84,7 +109,7 @@ export const isAsked = ({ field, required }: ImportField) =>
 export const isNeeded = (field: string) => field === "addresses.kind";
 
 /** What is sent: a column wins over what was said for all. */
-export const fixedToSend = (object: ImportObject, rows: Row[], fixed: Fixed): Fixed =>
+export const fixedToSend = (object: Pick<ImportObject, "fields">, rows: Row[], fixed: Fixed): Fixed =>
   Object.fromEntries(
     fixableIn(object, rows).flatMap(({ field }) => (fixed[field] ? [[field, fixed[field]]] : [])),
   );
