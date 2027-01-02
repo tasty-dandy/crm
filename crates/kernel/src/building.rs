@@ -10,6 +10,7 @@ use crate::deeds::Deed;
 use crate::elements::Element;
 use crate::fields::Field;
 use crate::parameters::{Parameter, ParameterGroup};
+use crate::views::Table;
 use crate::{Error, Result, TenantTx};
 
 /// What something is done to.
@@ -100,6 +101,14 @@ pub enum Built {
         /// What became of what is inside it, when lines were given.
         parts: Option<Parts>,
         /// What the person should know about it.
+        note: Option<Labels>,
+    },
+    /// Nothing is kept: whoever calls undoes the transaction.
+    Tried {
+        /// What it was asked on.
+        id: Uuid,
+        /// What would be shown with it.
+        shown: Option<Table>,
         note: Option<Labels>,
     },
     /// Everything that is refused. Whoever calls undoes the transaction.

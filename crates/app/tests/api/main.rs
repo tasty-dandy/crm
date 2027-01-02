@@ -64,6 +64,7 @@ mod modules_arranging;
 mod modules_batch;
 mod modules_building;
 mod modules_fields;
+mod modules_forms;
 mod modules_lists;
 mod modules_menus;
 mod modules_pages;
