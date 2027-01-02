@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crm_kernel::culture::Labels;
 use crm_kernel::masks::{self, is_mask, masked};
-use crm_kernel::{Error, IN_CHARGE, Named, Result, TenantTx};
+use crm_kernel::{Error, Named, Result, TenantTx};
 use crm_schemas::{AskedPeople, AskedRecords, Definition, Field, FieldType};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -18,12 +18,14 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::convert::plain;
-use crate::model::{NAME, Object, extended_name};
+use crate::beside::is_filled;
+use crate::model::{Object, extended_name};
 use crate::plan::Values;
+use crate::reading::Choice;
 use crate::reason::Reason;
 use crate::refusals::{CELLS, Sight};
 use crate::runs::Run;
+use crate::slots::{self, Slot};
 use crate::work::changed;
 
 /// Some of the rows that a trial went through.
@@ -112,7 +114,9 @@ pub struct Tested {
 #[schemars(rename = "TriedField")]
 #[ts(export, rename = "ImportTriedField")]
 pub struct Told {
-    /// `name`, `assigned_user_id`, or `extended.reference` for a field of the company.
+    /// `name`, `assigned_user_id`, `extended.reference` for a field of the company, or
+    /// `addresses.city`, `emails.work` and `accounts.account_id` for what goes with an account
+    /// or a contact.
     pub field: String,
     #[schemars(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -125,6 +129,12 @@ pub struct Told {
     pub before: Value,
     /// What it would have.
     pub after: Value,
+    /// What the values of a list of the CRM, and the countries, are called. Those of a field of
+    /// the company are with its schema.
+    #[schemars(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "BTreeMap<String, Labels>")]
+    pub words: Option<BTreeMap<String, Labels>>,
     pub changed: bool,
     /// The record keeps `before` until someone else accepts `after`.
     pub needs_approval: bool,
@@ -261,6 +271,13 @@ impl<'a> Preview<'a> {
         Ok(Self { run, object, sight })
     }
 
+    /// Those of the record, and of what goes with it when the import fills it.
+    fn slots(&self) -> impl Iterator<Item = &'a Slot> {
+        let slots = self.object.slots.iter();
+        slots.filter(|slot| is_filled(slot, &self.run.settings))
+    }
+
+    /// Those that the tenant made, even the ones that no column can fill.
     fn fields(&self) -> impl Iterator<Item = &'a Field> {
         let definition = self.object.definition.iter();
         definition.flat_map(Definition::active_fields)
@@ -274,22 +291,19 @@ impl<'a> Preview<'a> {
 
     /// What a word is for the lists: the values that it names, as the records have them.
     async fn named(&self, tx: &mut TenantTx, word: &str) -> Result<Vec<Json<Value>>> {
-        let word = plain(word);
         let mut all = Vec::new();
-        for field in self.fields().filter(|field| !field.masked) {
+        for slot in self.slots().filter(|slot| !slot.is_masked()) {
+            for value in slots::called(tx, slot, word).await? {
+                all.push(Json(json!({ &slot.key: value })));
+            }
+        }
+        for field in self
+            .fields()
+            .filter(|field| field.multiple && !field.masked)
+        {
             let Some(list) = &field.list else { continue };
-            for value in crm_schemas::listed(tx, list).await? {
-                if value
-                    .labels
-                    .iter()
-                    .any(|(_, name)| plain(name).contains(&word))
-                {
-                    let value = match field.multiple {
-                        true => json!([value.key]),
-                        false => json!(value.key),
-                    };
-                    all.push(Json(json!({ &field.key: value })));
-                }
+            for value in slots::in_list(tx, list, word).await? {
+                all.push(Json(json!({ &field.key: [value] })));
             }
         }
         Ok(all)
@@ -312,11 +326,11 @@ impl<'a> Preview<'a> {
         };
         // Neither what is only told in part, nor ids.
         let mut apart: Vec<String> = self.masks(tx).await?.into_keys().collect();
-        let links = self
+        apart.extend(self.links().into_iter().map(|(key, _)| key));
+        let files = self
             .fields()
-            .filter(|field| matches!(field.field_type, FieldType::Link | FieldType::File));
-        apart.extend(links.map(|field| field.key.clone()));
-        apart.push(IN_CHARGE.key.to_owned());
+            .filter(|one| one.field_type == FieldType::File);
+        apart.extend(files.map(|field| field.key.clone()));
         let from = ASKED.replace("{CELLS}", &CELLS.replace("{HIDDEN}", "$6"));
         // A search reads the whole file, so it goes through it only once.
         let query = format!(
@@ -385,22 +399,54 @@ impl<'a> Preview<'a> {
 
     /// All that a record has: its key, its name among the columns of an import, and for people.
     fn keys(&self) -> Vec<(String, String, Labels)> {
-        let own = [NAME, IN_CHARGE.key].into_iter().filter_map(|key| {
-            let mut columns = self.object.own.object.object.fields.iter();
-            let column = columns.find(|column| column.key == key)?;
-            Some((key.to_owned(), key.to_owned(), column.names.into()))
-        });
+        let told = |slot: &Slot| (slot.key.clone(), slot.name.clone(), slot.labels.clone());
+        // The fields of the tenant all come, in their order.
+        let own = self.slots().filter(|slot| slot.field.is_none());
+        let (beside, own): (Vec<_>, Vec<_>) = own.partition(|slot| slot.part.is_some());
         let fields = self.fields();
         let fields = fields.map(|one| {
             let name = extended_name(&one.key);
             (one.key.clone(), name, one.labels.clone())
         });
+        let own = own.into_iter().map(told).chain(fields);
+        own.chain(beside.into_iter().map(told)).collect()
+    }
+
+    /// The fields that lead to a record, to someone or to a team, by key, with the name in the
+    /// schemas of what they lead to.
+    fn links(&self) -> Vec<(String, String)> {
+        let own = self.slots().filter(|slot| slot.field.is_none());
+        let own = own.filter_map(|slot| Some((slot.key.clone(), slot.target.clone()?)));
+        let fields = self
+            .fields()
+            .filter(|field| field.field_type == FieldType::Link);
+        let fields = fields.filter_map(|one| Some((one.key.clone(), one.target.clone()?)));
         own.chain(fields).collect()
+    }
+
+    /// The values that these rows have in the fields of the program, with their names.
+    async fn words(
+        &self,
+        tx: &mut TenantTx,
+        rows: &[Found],
+    ) -> Result<HashMap<String, Vec<Choice>>> {
+        let mut words = HashMap::new();
+        for slot in self.slots().filter(|slot| slot.field.is_none()) {
+            let mut all = rows.iter().flat_map(|row| [&row.before, &row.after]);
+            let has = |values: &Option<Json<Values>>| {
+                let value = values.as_ref().and_then(|values| values.get(&slot.key));
+                value.is_some_and(Value::is_string)
+            };
+            if all.any(has) {
+                words.insert(slot.key.clone(), slots::named(tx, slot).await?);
+            }
+        }
+        Ok(words)
     }
 
     /// How much is told of what is masked now, or was. By key.
     async fn masks(&self, tx: &mut TenantTx) -> Result<HashMap<String, usize>> {
-        crm_schemas::masked_keys(tx, self.object.own.table.target).await
+        crm_schemas::masked_keys(tx, self.object.table().target).await
     }
 
     /// Takes away from these rows what the person does not see.
@@ -416,6 +462,7 @@ impl<'a> Preview<'a> {
         let masks = self.masks(tx).await?;
         let names = self.names(tx, &rows).await?;
         let keys = self.keys();
+        let words = self.words(tx, &rows).await?;
         let columns: HashMap<&str, &str> = self
             .run
             .settings
@@ -429,11 +476,11 @@ impl<'a> Preview<'a> {
             let before = row.before.map(|Json(before)| before).unwrap_or_default();
             let changes = before.len();
             let waits = row.waits.unwrap_or_default();
-            let name = after.as_ref().and_then(|after| after.get(NAME)?.as_str());
+            let name = after.as_ref().and_then(|after| self.object.title(after));
             let summary = Summary {
                 number: row.number,
                 state: row.state,
-                name: name.map(str::to_owned),
+                name,
                 record: row.record_id.filter(|_| shown),
                 changes: i32::try_from(changes).unwrap_or(i32::MAX),
                 changed_since: row.since,
@@ -454,7 +501,18 @@ impl<'a> Preview<'a> {
                     };
                     let (was, now) = (told(key, was), told(key, now));
                     let hidden = was.is_none() || now.is_none();
+                    let called = words.get(key).into_iter().flatten();
+                    let called = called.filter(|one| {
+                        [&was, &now]
+                            .iter()
+                            .any(|value| value.as_ref().and_then(Value::as_str) == Some(&one.key))
+                    });
                     Told {
+                        words: Some(
+                            called
+                                .map(|one| (one.key.clone(), one.labels.clone()))
+                                .collect(),
+                        ),
                         field: field.clone(),
                         labels: Some(labels.clone()),
                         column: columns.get(field.as_str()).map(|&title| title.to_owned()),
@@ -476,27 +534,21 @@ impl<'a> Preview<'a> {
 
     /// Those of the records that these rows lead to.
     async fn names(&self, tx: &mut TenantTx, rows: &[Found]) -> Result<LinkNames> {
-        let links = self
-            .fields()
-            .filter(|field| field.field_type == FieldType::Link);
-        let links: Vec<&Field> = links.collect();
+        let links = self.links();
         let values = |key: &str| {
             let rows = rows.iter().flat_map(|row| [&row.before, &row.after]);
             let values = rows.filter_map(|values| values.as_ref()?.get(key));
             values.flat_map(ids_in).collect::<HashSet<Uuid>>()
         };
         let mut asked: BTreeMap<&str, HashSet<Uuid>> = BTreeMap::new();
-        let mut members = values(IN_CHARGE.key);
+        let mut members = HashSet::new();
         let mut teams = HashSet::new();
-        for field in &links {
-            let ids = values(&field.key);
-            match field.names() {
+        for (key, target) in &links {
+            let ids = values(key);
+            match crm_schemas::names_people(target) {
                 Some(Named::Member) => members.extend(ids),
                 Some(Named::Team) => teams.extend(ids),
-                None => {
-                    let target = field.target.as_deref().unwrap_or_default();
-                    asked.entry(target).or_default().extend(ids);
-                }
+                None => asked.entry(target).or_default().extend(ids),
             }
         }
         let mut names = HashMap::new();
@@ -519,9 +571,8 @@ impl<'a> Preview<'a> {
             let found = crm_schemas::people(tx, who, AskedPeople::Ids(&ids)).await?;
             names.extend(found.into_iter().map(|one| (one.id, one.name)));
         }
-        let keys = links.iter().map(|field| field.key.clone());
         Ok(LinkNames {
-            keys: keys.chain([IN_CHARGE.key.to_owned()]).collect(),
+            keys: links.into_iter().map(|(key, _)| key).collect(),
             names,
         })
     }

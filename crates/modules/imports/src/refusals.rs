@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::cell::Cell;
 use crate::file::{MAX_CELL, same};
-use crate::model::{Column, Object, Target};
+use crate::model::{Column, Object};
 use crate::problem::Problem;
 
 /// Formats that each spreadsheet shows in the way of its country.
@@ -208,13 +208,12 @@ impl Sight {
                 let least = masked.entry(same(&column.name)).or_insert(*shown);
                 *least = (*least).min(*shown);
             }
-            let seen = match object.map(|object| (object, object.target(field))) {
-                Some((object, Some(Target::Field(field)))) => {
+            let seen = match object.map(|object| (object, object.slot(field))) {
+                Some((object, Some(slot))) => {
                     // Everyone sees who is in the company, and its teams.
-                    let linked = field.field_type == FieldType::Link && field.names().is_none();
-                    !linked || object.linked(tx, field).await?.is_some()
+                    let linked = slot.kind == FieldType::Link && slot.names().is_none();
+                    !linked || object.linked(tx, slot).await?.is_some()
                 }
-                Some((_, Some(Target::Name))) => true,
                 // Nobody knows any more where it led to.
                 Some((_, None)) => column.by.is_none(),
                 None => false,

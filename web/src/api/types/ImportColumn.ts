@@ -10,7 +10,8 @@ export type ImportColumn = {
  */
 name: string, 
 /**
- * `name`, or `extended.reference` for a field of the tenant. `None` if it is not imported.
+ * `name`, `extended.reference` for a field of the tenant, or `addresses.city` for what goes
+ * with the record. `None` if it is not imported.
  */
 field: string | null, 
 /**

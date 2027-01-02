@@ -10,6 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+crm-accounts.workspace = true
+crm-contacts.workspace = true
 crm-kernel.workspace = true
 crm-linked.workspace = true
 crm-records.workspace = true

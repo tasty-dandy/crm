@@ -37,7 +37,7 @@ pub enum Reason {
     ImportExists {
         name: String,
     },
-    /// Only the objects that the tenant made.
+    /// Only the accounts, the contacts and the objects that the tenant made.
     ObjectNotFilled,
     /// It was archived since, or its module was.
     ObjectGone,
@@ -52,6 +52,11 @@ pub enum Reason {
     /// The same column is told twice.
     ColumnTwice {
         name: String,
+    },
+    /// What the import says of all its new records is not there any more: someone who left, a
+    /// value taken out of its list.
+    FixedGone {
+        name: Labels,
     },
     NoColumnUsed,
     /// The person can write in no object of the tenant.

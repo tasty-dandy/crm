@@ -127,6 +127,10 @@ struct ImportRunPage {
     detail: Detail,
     import_name: String,
     import_key: String,
+    /// What has the properties of its records, or nothing once it is not there any more.
+    target: Option<&'static str>,
+    /// Its records are people: nobody recognises someone who was anonymised.
+    people: bool,
     /// Name of the type of record that it fills.
     object: String,
     /// When a more recent file came, if one did.
@@ -158,10 +162,9 @@ async fn seen(
     import: &Import,
 ) -> Result<Option<Option<Object>>> {
     let object = Object::find(tx, tables, &import.object).await?;
-    let hidden = object.as_ref().is_some_and(|object| {
-        let [_, write, _] = object.own.object.permissions;
-        !tx.allows(write)
-    });
+    let hidden = object
+        .as_ref()
+        .is_some_and(|object| !tx.allows(object.write()));
     Ok((!hidden).then_some(object))
 }
 
@@ -194,7 +197,7 @@ async fn summary(
         key: import.key,
         name: import.name,
         object: import.object,
-        plurals: object.map(|object| object.own.table.names),
+        plurals: object.map(|object| object.table().names),
         last,
         actions: vec![
             Action::new(
@@ -412,6 +415,8 @@ async fn page(
         detail,
         import_name: import.name,
         import_key: import.key,
+        target: object.as_ref().map(|object| object.table().target),
+        people: object.as_ref().is_some_and(Object::is_people),
         object: import.object,
         newer,
         kept_until,

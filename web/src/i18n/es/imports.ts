@@ -170,7 +170,7 @@ const imports: Texts["imports"] = {
   result: "Resultado",
   undone: "Anulada",
   stopped: "Detenida antes del final",
-  undoHelp: "Anular archiva las fichas creadas y restablece los valores anteriores. Una ficha que alguien ha modificado desde entonces no se toca, y se nombra.",
+  undoHelp: "Anular archiva las fichas creadas y restablece los valores anteriores, incluidas las direcciones, los correos y los teléfonos. Una ficha que alguien ha modificado desde entonces no se toca, y se nombra.",
   api: {
     title: "Enviar el archivo por la API",
     address: "Dirección",
@@ -216,6 +216,15 @@ const imports: Texts["imports"] = {
   onExisting: {
     update: "Actualizarla",
     keep: "No tocarla",
+  },
+  anonymised: "Una persona anonimizada nunca se reconoce: el CRM no ha conservado nada de ella. Si su archivo todavía la contiene, quítela antes de importar. De lo contrario, se creará una ficha nueva.",
+  forAll: {
+    title: "Lo que el archivo no dice",
+    help: "Estos valores van en cada ficha creada. Una ficha que ya existe conserva los suyos.",
+    nothing: "Dejar vacío",
+    gone: "Valor que ya no existe",
+    add: "Rellenar otro campo",
+    choose: "Elegir un campo",
   },
   duplicates: {
     title: "Duplicados.",

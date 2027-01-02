@@ -4,17 +4,21 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crm_kernel::culture::{Labels, Names};
-use crm_kernel::events::Column as Own;
+use crm_kernel::events::ObjectType;
 use crm_kernel::records::RecordType;
 use crm_kernel::structure::FieldKind;
-use crm_kernel::{Error, Named, Result, TenantTx};
-use crm_schemas::{Definition, Field, FieldType, Table};
+use crm_kernel::{Error, Named, Permission, Result, TenantTx};
+use crm_schemas::{AskedPeople, Definition, FieldType, Own, Table};
+use crm_transactions::Base;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use uuid::Uuid;
 
-use crate::convert::{Form, Words};
+use crate::convert::Form;
 use crate::file::same;
+use crate::plan::Values;
 use crate::reason::Reason;
+use crate::slots::{self, ACCOUNT, JOB_TITLE, Slot};
 
 pub const NAME: &str = "name";
 const EXTENDED: &str = "extended.";
@@ -52,7 +56,8 @@ pub enum OnExisting {
 pub struct Column {
     /// Its title, whatever its case.
     pub name: String,
-    /// `name`, or `extended.reference` for a field of the tenant. `None` if it is not imported.
+    /// `name`, `extended.reference` for a field of the tenant, or `addresses.city` for what goes
+    /// with the record. `None` if it is not imported.
     pub field: Option<String>,
     /// An empty cell empties the value, instead of leaving it.
     #[serde(default)]
@@ -77,20 +82,28 @@ pub struct Settings {
     pub sheet: Option<String>,
     pub on_existing: OnExisting,
     pub columns: Vec<Column>,
+    /// What the file does not say of the records that it makes, by field: the id of a member, or
+    /// the key of a value.
+    #[serde(default)]
+    pub fixed: BTreeMap<String, String>,
+}
+
+/// How its records are written.
+#[derive(Clone, Copy)]
+pub enum Written {
+    /// By the tenant that made the object.
+    Own(&'static Own),
+    Base(Base),
 }
 
 /// The object that an import fills, for whoever asks.
 pub struct Object {
-    pub own: &'static crm_schemas::Own,
+    pub written: Written,
     pub definition: Option<Definition>,
     pub records: Arc<[RecordType]>,
     tables: Vec<&'static Table>,
-}
-
-/// A field of it that a column can go to.
-pub enum Target<'a> {
-    Name,
-    Field(&'a Field),
+    /// The fields that a column can go to. A masked one is filled as any other.
+    pub slots: Vec<Slot>,
 }
 
 /// The object that a link leads to.
@@ -109,12 +122,52 @@ pub fn extended_name(key: &str) -> String {
     format!("{EXTENDED}{key}")
 }
 
+impl Written {
+    fn all(own: &[&'static Own]) -> Vec<Self> {
+        let base = [Self::Base(Base::Account), Self::Base(Base::Contact)];
+        let own = own.iter().map(|own| Self::Own(own));
+        base.into_iter().chain(own).collect()
+    }
+
+    pub fn object(self) -> &'static ObjectType {
+        match self {
+            Self::Own(own) => &own.object.object,
+            Self::Base(base) => base.object(),
+        }
+    }
+
+    pub fn table(self) -> &'static Table {
+        match self {
+            Self::Own(own) => &own.table,
+            Self::Base(base) => base.table(),
+        }
+    }
+
+    /// To read, to write, and to archive its records.
+    fn permissions(self) -> [Permission; 3] {
+        match self {
+            Self::Own(own) => own.object.permissions,
+            Self::Base(Base::Account) => [
+                crm_accounts::READ,
+                crm_accounts::WRITE,
+                crm_accounts::ARCHIVE,
+            ],
+            Self::Base(_) => [
+                crm_contacts::READ,
+                crm_contacts::WRITE,
+                crm_contacts::ARCHIVE,
+            ],
+        }
+    }
+}
+
 impl Object {
-    /// Those of the tenant that whoever asks can write in.
-    pub async fn all(tx: &mut TenantTx) -> Result<Vec<&'static crm_schemas::Own>> {
-        let all = crm_schemas::own_objects(tx).await?;
-        let written = |own: &&crm_schemas::Own| tx.allows(own.object.permissions[1]);
-        Ok(all.into_iter().filter(written).collect())
+    /// Names of those that whoever asks can write in.
+    pub async fn all(tx: &mut TenantTx) -> Result<Vec<&'static str>> {
+        let all = Written::all(&crm_schemas::own_objects(tx).await?);
+        let all = all.into_iter();
+        let written = all.filter(|one| tx.allows(one.permissions()[1]));
+        Ok(written.map(|one| one.object().name).collect())
     }
 
     pub async fn find(
@@ -122,18 +175,27 @@ impl Object {
         tables: &'static [Table],
         name: &str,
     ) -> Result<Option<Self>> {
-        let all = crm_schemas::own_objects(tx).await?;
-        let Some(own) = all.iter().find(|own| own.object.object.name == name) else {
+        let own = crm_schemas::own_objects(tx).await?;
+        let mut all = Written::all(&own).into_iter();
+        let Some(written) = all.find(|one| one.object().name == name) else {
             return Ok(None);
         };
+        let definition = written.table().definition(tx).await?;
+        let records = tx.records().await?;
+        let base = match written {
+            Written::Base(base) => Some(base),
+            Written::Own(_) => None,
+        };
+        let slots = slots::all(tx, &records, name, base, definition.as_ref()).await?;
         Ok(Some(Self {
-            own,
-            definition: own.table.definition(tx).await?,
-            records: tx.records().await?,
+            written,
+            definition,
+            records,
             tables: tables
                 .iter()
-                .chain(all.iter().map(|own| &own.table))
+                .chain(own.iter().map(|own| &own.table))
                 .collect(),
+            slots,
         }))
     }
 
@@ -144,7 +206,31 @@ impl Object {
     }
 
     pub fn name(&self) -> &'static str {
-        self.own.object.object.name
+        self.written.object().name
+    }
+
+    pub fn table(&self) -> &'static Table {
+        self.written.table()
+    }
+
+    pub fn write(&self) -> Permission {
+        self.written.permissions()[1]
+    }
+
+    pub fn archive(&self) -> Permission {
+        self.written.permissions()[2]
+    }
+
+    pub fn base(&self) -> Option<Base> {
+        match self.written {
+            Written::Base(base) => Some(base),
+            Written::Own(_) => None,
+        }
+    }
+
+    /// Whether its records are people, who can be anonymised.
+    pub fn is_people(&self) -> bool {
+        self.base() == Some(Base::Contact)
     }
 
     pub fn record(&self) -> Option<&RecordType> {
@@ -152,44 +238,37 @@ impl Object {
         all.find(|record| record.object.name == self.name())
     }
 
-    /// Those with a single value, that are still there. A masked one is filled as any other. A
-    /// spreadsheet has no file.
-    pub fn fields(&self) -> impl Iterator<Item = &Field> {
-        let fields = self.definition.iter().flat_map(Definition::active_fields);
-        fields.filter(|field| {
-            !field.multiple && !matches!(field.field_type, FieldType::File | FieldType::Object)
-        })
+    /// What people call a record that has these values.
+    pub fn title(&self, values: &Values) -> Option<String> {
+        let keys: &[&str] = match self.written {
+            Written::Base(Base::Contact) => &["first_name", "last_name"],
+            _ => &[NAME],
+        };
+        let parts = keys.iter().filter_map(|key| values.get(*key)?.as_str());
+        let title = parts.collect::<Vec<_>>().join(" ");
+        (!title.is_empty()).then_some(title)
     }
 
     /// How much is told of the fields whose values are only told in part, by name.
     pub async fn masked(&self, tx: &mut TenantTx) -> Result<HashMap<String, usize>> {
-        let all = crm_schemas::masked_keys(tx, self.own.table.target).await?;
+        let all = crm_schemas::masked_keys(tx, self.table().target).await?;
         let all = all.into_iter();
         Ok(all
             .map(|(key, shown)| (extended_name(&key), shown))
             .collect())
     }
 
-    pub fn target(&self, name: &str) -> Option<Target<'_>> {
-        if name == NAME {
-            return Some(Target::Name);
-        }
-        let key = extended(name)?;
-        self.fields()
-            .find(|field| field.key == key)
-            .map(Target::Field)
+    pub fn slot(&self, name: &str) -> Option<&Slot> {
+        self.slots.iter().find(|slot| slot.name == name)
     }
 
     pub fn label(&self, name: &str) -> Option<Labels> {
-        match self.target(name)? {
-            Target::Name => name_label(self.own.object.object.fields),
-            Target::Field(field) => Some(field.labels.clone()),
-        }
+        Some(self.slot(name)?.labels.clone())
     }
 
     /// `None` when the person does not see its records, or when it is not there any more.
-    pub async fn linked(&self, tx: &mut TenantTx, field: &Field) -> Result<Option<Linked<'_>>> {
-        let target = field.target.as_deref().unwrap_or_default();
+    pub async fn linked(&self, tx: &mut TenantTx, slot: &Slot) -> Result<Option<Linked<'_>>> {
+        let target = slot.target.as_deref().unwrap_or_default();
         let table = self.tables.iter().find(|table| table.target == target);
         let record = self.records.iter().find(|record| {
             let properties = record.object.properties;
@@ -210,43 +289,47 @@ impl Object {
 
     /// What a cell can have to say where a link leads. Nothing when the person does not see the
     /// other records.
-    pub async fn found_by(
-        &self,
-        tx: &mut TenantTx,
-        field: &Field,
-    ) -> Result<Vec<(String, Labels)>> {
-        Ok(match field.names() {
+    pub async fn found_by(&self, tx: &mut TenantTx, slot: &Slot) -> Result<Vec<(String, Labels)>> {
+        Ok(match slot.names() {
             Some(Named::Member) => vec![(EMAIL.to_owned(), EMAILS.into())],
             Some(Named::Team) => vec![(NAME.to_owned(), TEAM_NAMES.into())],
             None => {
-                let linked = self.linked(tx, field).await?;
+                let linked = self.linked(tx, slot).await?;
                 linked.map(|linked| linked.told_by()).unwrap_or_default()
             }
         })
     }
 
-    /// Names of the required fields that no column fills.
-    fn without_column(&self, columns: &[Column]) -> Vec<Labels> {
+    /// Names of the required fields that nothing fills.
+    fn unfilled(&self, settings: &Settings) -> Vec<Labels> {
+        let columns = settings.columns.iter();
         let filled: HashSet<&str> = columns
-            .iter()
             .filter_map(|one| one.field.as_deref())
+            .chain(settings.fixed.keys().map(String::as_str))
             .collect();
-        let fields = self.definition.iter().flat_map(Definition::active_fields);
+        let has = |name: &str| filled.contains(name);
+        let mut missing: Vec<Labels> = self
+            .slots
+            .iter()
+            .filter(|slot| slot.required && !has(&slot.name))
+            .map(|slot| slot.labels.clone())
+            .collect();
         // One that no column can fill has none either.
-        let required = fields.filter(|field| field.required);
-        let required = required.map(|field| extended_name(&field.key));
-        let missing = std::iter::once(NAME.to_owned())
-            .chain(required)
-            .filter(|name| !filled.contains(name.as_str()));
-        let label = |name: String| {
-            let all = self.definition.iter().flat_map(Definition::active_fields);
-            let mut all = all.filter(|field| extended(&name) == Some(&field.key));
-            match all.next() {
-                Some(field) => Some(field.labels.clone()),
-                None => self.label(&name),
-            }
-        };
-        missing.filter_map(label).collect()
+        let fields = self.definition.iter().flat_map(Definition::active_fields);
+        let others = fields
+            .filter(|field| field.required && self.slot(&extended_name(&field.key)).is_none());
+        missing.extend(others.map(|field| field.labels.clone()));
+        // An address is whole, or there is none. Its country can be that of its account.
+        let mut columns = settings.columns.iter();
+        if columns.any(|one| one.field.as_ref().is_some_and(|name| is_of_address(name))) {
+            let needed = ["addresses.kind", "addresses.line1", "addresses.city"];
+            let lacking = needed.into_iter().filter(|name| !has(name));
+            missing.extend(lacking.filter_map(|name| self.label(name)));
+        }
+        if has(JOB_TITLE) && !has(ACCOUNT) {
+            missing.extend(self.label(ACCOUNT));
+        }
+        missing
     }
 
     /// Refuses what was true when the import was saved, and is not any more.
@@ -254,7 +337,7 @@ impl Object {
         let used = settings.columns.iter();
         let gone = used.filter(|column| {
             let field = column.field.as_deref();
-            field.is_some_and(|field| self.target(field).is_none())
+            field.is_some_and(|field| self.slot(field).is_none())
         });
         let columns: Vec<_> = gone.map(|column| column.name.clone()).collect();
         if !columns.is_empty() {
@@ -264,17 +347,45 @@ impl Object {
     }
 
     fn check_required(&self, settings: &Settings) -> Result<()> {
-        let fields = self.without_column(&settings.columns);
+        let fields = self.unfilled(settings);
         match fields.is_empty() {
             true => Ok(()),
             false => Err(Error::conflict(Reason::RequiredWithoutColumn { fields })),
         }
     }
+
+    /// Refuses what the import says of its new records, once it is no longer there: someone who
+    /// left the company, a value that was taken out of its list.
+    pub async fn check_fixed(&self, tx: &mut TenantTx, settings: &Settings) -> Result<()> {
+        for (name, value) in &settings.fixed {
+            let slot = self.slot(name).filter(|slot| slot.is_fixable());
+            let known = match slot {
+                None => false,
+                Some(slot) if slot.names().is_some() => match Uuid::parse_str(value) {
+                    Ok(id) => {
+                        let asked = AskedPeople::Ids(&[id]);
+                        let found = crm_schemas::people(tx, Named::Member, asked).await?;
+                        found.iter().any(|one| !one.archived)
+                    }
+                    Err(_) => false,
+                },
+                Some(slot) => {
+                    let choices = slots::choices(tx, slot).await?;
+                    choices.iter().any(|one| one.key == *value)
+                }
+            };
+            if !known {
+                let name = self.label(name).unwrap_or_default();
+                return Err(Error::conflict(Reason::FixedGone { name }));
+            }
+        }
+        Ok(())
+    }
 }
 
-fn name_label(fields: &[Own]) -> Option<Labels> {
-    let name = fields.iter().find(|one| one.key == NAME)?;
-    Some(name.names.into())
+/// Whether a column for it gives an address. That it is the main one is not enough.
+pub fn is_of_address(name: &str) -> bool {
+    name.starts_with("addresses.") && name != "addresses.is_primary"
 }
 
 impl Linked<'_> {
@@ -295,23 +406,6 @@ impl Linked<'_> {
         let fields = fields.map(|field| (extended_name(&field.key), field.labels.clone()));
         own.chain(fields).collect()
     }
-}
-
-/// The words that go to the values of a list, or to yes and no.
-pub async fn words_of(
-    tx: &mut TenantTx,
-    field: &Field,
-    own: &BTreeMap<String, String>,
-) -> Result<Words> {
-    let Some(list) = &field.list else {
-        return Ok(Words::yes_or_no(own));
-    };
-    let values = crm_schemas::listed(tx, list).await?;
-    let values = values.iter().map(|value| {
-        let names = value.labels.iter().map(|(_, name)| name).collect();
-        (value.key.as_str(), names, value.archived)
-    });
-    Ok(Words::of_list(values, own))
 }
 
 impl Settings {
@@ -338,7 +432,7 @@ impl Settings {
                 };
                 continue;
             };
-            let target = object.target(name).ok_or_else(|| {
+            let slot = object.slot(name).ok_or_else(|| {
                 let columns = vec![column.name.clone()];
                 on(Error::invalid(Reason::FieldsGone { columns }))
             })?;
@@ -346,14 +440,10 @@ impl Settings {
                 let name = object.label(name).unwrap_or_default();
                 return Err(on(Error::invalid(Reason::FieldTwice { name })));
             }
-            let (field, required) = match target {
-                Target::Name => (None, true),
-                Target::Field(field) => (Some(field), field.required),
-            };
-            if column.clear && required {
+            if column.clear && !slot.clears {
                 return Err(on(Error::invalid(Reason::NeverEmptied)));
             }
-            let kind = field.map_or(FieldType::Text, |field| field.field_type);
+            let kind = slot.kind;
             let forms: &[Form] = match kind {
                 FieldType::Date => &Form::DATES,
                 FieldType::Number => &Form::NUMBERS,
@@ -361,9 +451,9 @@ impl Settings {
             };
             column.form = column.form.filter(|form| forms.contains(form));
             column.form = column.form.or(forms.first().copied());
-            match field.filter(|_| matches!(kind, FieldType::List | FieldType::Boolean)) {
-                Some(field) => {
-                    let known = words_of(tx, field, &BTreeMap::new()).await?;
+            match matches!(kind, FieldType::List | FieldType::Boolean) {
+                true => {
+                    let known = slots::words_of(tx, slot, &BTreeMap::new()).await?;
                     let unknown = column.words.iter().find(|(_, value)| match kind {
                         FieldType::Boolean => !["true", "false"].contains(&value.as_str()),
                         _ => known.find(value) != Some(value.as_str()),
@@ -373,22 +463,28 @@ impl Settings {
                         return Err(on(Error::invalid(Reason::WordWithoutValue { word })));
                     }
                 }
-                None => column.words.clear(),
+                false => column.words.clear(),
             }
-            match field.filter(|_| kind == FieldType::Link) {
-                Some(field) => {
-                    let by = object.found_by(tx, field).await?;
+            match kind == FieldType::Link {
+                true => {
+                    let by = object.found_by(tx, slot).await?;
                     let found = by.iter().any(|(name, _)| Some(name) == column.by.as_ref());
                     if !found {
                         return Err(on(Error::invalid(Reason::FoundByNothing)));
                     }
                 }
-                None => column.by = None,
+                false => column.by = None,
             }
         }
         if fields.is_empty() {
             return Err(Error::invalid(Reason::NoColumnUsed).on("columns"));
         }
+        // A column says more than what is the same for all.
+        self.fixed.retain(|name, _| !fields.contains(name));
+        object
+            .check_fixed(tx, &self)
+            .await
+            .map_err(|error| error.on("fixed"))?;
         object
             .check_required(&self)
             .map_err(|error| error.on("columns"))?;

@@ -321,7 +321,7 @@ impl Run {
         let Some(object) = object else {
             return refused(Reason::ObjectGone);
         };
-        let archive = object.own.object.permissions[2];
+        let archive = object.archive();
         match self.created {
             0 => None,
             _ => tx.context().require(archive).err(),
@@ -410,11 +410,16 @@ impl Run {
 
     /// What its records would start, once it is known how many they are.
     pub async fn starts(&self, tx: &mut TenantTx, object: &Object) -> Result<Vec<Start>> {
-        let [created, updated, ..] = object.own.object.object.events else {
+        let [created, updated, ..] = object.written.object().events else {
             return Ok(Vec::new());
         };
         let columns = self.settings.columns.iter();
         let fields: Vec<&str> = columns.filter_map(|one| one.field.as_deref()).collect();
+        // Only what goes with them may change: it is not a change of the record.
+        let beside = object.slots.iter().any(|slot| {
+            let filled = fields.contains(&slot.name.as_str());
+            filled && slot.part.is_some()
+        });
         let mut starts = Vec::new();
         for (event, count, changed) in [
             (created, self.created, None),
@@ -428,7 +433,7 @@ impl Run {
                 labels: one.labels,
                 automation: one.automation,
                 count,
-                at_most: one.sometimes,
+                at_most: one.sometimes || (beside && changed.is_some()),
             }));
         }
         Ok(starts)
