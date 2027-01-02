@@ -11,12 +11,14 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::RUN;
+use crate::cell::Cell;
 use crate::file::{self, MAX_BYTES, Row, Sheet, same};
 use crate::model::Settings;
 use crate::objects::{IMPORT_STARTED, IMPORT_UNDONE};
 use crate::plan::Plan;
 use crate::reason::Reason;
 use crate::refusals::is_reasons;
+use crate::runs::Run;
 use crate::store::{self, Import};
 
 /// Files that are read at the same time: each one can take a lot of memory.
@@ -72,8 +74,9 @@ struct Ready {
     ignored: Vec<String>,
 }
 
-fn prepare(settings: Settings, sheet: Sheet) -> Result<Ready> {
-    let there: Vec<String> = sheet.headers.iter().map(|name| same(name)).collect();
+/// The columns that an import does not know. Refuses a file without those that it expects.
+fn ignored(settings: &Settings, headers: &[String]) -> Result<Vec<String>> {
+    let there: Vec<String> = headers.iter().map(|name| same(name)).collect();
     let used = settings.columns.iter().filter(|one| one.field.is_some());
     let missing = used.filter(|column| !there.contains(&same(&column.name)));
     let columns: Vec<String> = missing.map(|column| column.name.clone()).collect();
@@ -81,12 +84,16 @@ fn prepare(settings: Settings, sheet: Sheet) -> Result<Ready> {
         return Err(Error::invalid(Reason::ColumnsMissing { columns }).on("file"));
     }
     let known: Vec<String> = settings.columns.iter().map(|one| same(&one.name)).collect();
-    let ignored = sheet.headers.iter().filter(|name| {
+    let ignored = headers.iter().filter(|name| {
         // The one that the file of the refused rows adds says nothing new.
         !known.contains(&same(name)) && !is_reasons(name)
     });
+    Ok(ignored.cloned().collect())
+}
+
+fn prepare(settings: Settings, sheet: Sheet) -> Result<Ready> {
     Ok(Ready {
-        ignored: ignored.cloned().collect(),
+        ignored: ignored(&settings, &sheet.headers)?,
         settings,
         sheet,
     })
@@ -281,14 +288,82 @@ pub async fn import_trial(
     if changed.rows_affected() == 0 {
         return Err(Error::conflict(Reason::ImportChanged));
     }
+    wait_again(tx, run).await?;
+    start(tx, &import, run).await
+}
+
+/// Tries the rows of a trial again with the import as it is now, without sending the file
+/// again. They are kept until the same day.
+pub async fn try_again(tx: &mut TenantTx, tables: &'static [Table], run: &Run) -> Result<()> {
+    let import = store::lock(tx, run.import_id).await?;
+    check_ready(tx, tables, &import).await?;
+    let settings = import.settings();
+    let changed = sqlx::query(
+        "UPDATE imports.runs SET state = 'running', created = 0, updated = 0, unchanged = 0,
+             refused = 0, stopped = NULL, ended_at = NULL, at = now(), worked_at = now(),
+             settings = $2, version = $3, ignored = $4
+         WHERE id = $1 AND trial",
+    )
+    .bind(run.id)
+    .bind(Json(&settings))
+    .bind(import.version)
+    .bind(ignored(&settings, &run.headers)?)
+    .execute(tx.conn())
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(Error::conflict(Reason::AlreadyImported));
+    }
+    wait_again(tx, run.id).await
+}
+
+/// All the rows of a trial are to be done again, but for those whose content was taken away
+/// with what the CRM had of someone: nothing is left of them to import.
+async fn wait_again(tx: &mut TenantTx, run: Uuid) -> Result<()> {
+    sqlx::query("DELETE FROM imports.keys WHERE run_id = $1")
+        .bind(run)
+        .execute(tx.conn())
+        .await?;
     sqlx::query(
-        "UPDATE imports.rows SET state = 'waiting', problems = NULL, record_id = NULL
+        "UPDATE imports.rows SET record_id = NULL, before = NULL, after = NULL, last_event = NULL,
+             waits = NULL,
+             state = CASE WHEN cells IS NULL THEN 'refused' ELSE 'waiting' END,
+             problems = CASE WHEN cells IS NULL THEN COALESCE(problems, '[]') END
          WHERE run_id = $1",
     )
     .bind(run)
     .execute(tx.conn())
     .await?;
-    start(tx, &import, run).await
+    sqlx::query(
+        "UPDATE imports.runs SET refused = (
+             SELECT count(*) FROM imports.rows WHERE run_id = $1 AND state = 'refused')
+         WHERE id = $1",
+    )
+    .bind(run)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// What the file of a trial had, without sending it again.
+pub async fn read_again(tx: &mut TenantTx, run: &Run) -> Result<Sheet> {
+    let _turn = READERS.acquire().await.map_err(|_| Error::Unavailable)?;
+    let rows: Vec<(i32, Json<Vec<Cell>>)> = sqlx::query_as(
+        "SELECT number, cells FROM imports.rows
+         WHERE run_id = $1 AND cells IS NOT NULL ORDER BY number",
+    )
+    .bind(run.id)
+    .fetch_all(tx.conn())
+    .await?;
+    let rows = rows
+        .into_iter()
+        .map(|(number, Json(cells))| Row { number, cells });
+    let name = run.settings.sheet.clone();
+    Ok(Sheet {
+        sheets: name.iter().cloned().collect(),
+        name,
+        headers: run.headers.clone(),
+        rows: rows.collect(),
+    })
 }
 
 /// Starts to undo the last run.

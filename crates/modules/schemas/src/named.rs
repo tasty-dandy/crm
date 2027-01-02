@@ -87,14 +87,17 @@ pub enum Asked<'a> {
     /// Ten at most, by name, whoever asks first. Among the people of this team if there is
     /// one.
     Search(&'a str, Option<Uuid>),
+    /// With this name, whatever its case and its accents: a file says it.
+    Called(&'a str),
 }
 
 /// The members, or the teams. Someone who no longer has access is told as archived.
 pub async fn find(tx: &mut TenantTx, names: Named, asked: Asked<'_>) -> Result<Vec<LinkedRecord>> {
     let me = tx.context().user_id();
-    let (ids, search, team) = match asked {
-        Asked::Ids(ids) => (Some(ids), "", None),
-        Asked::Search(text, team) => (None, text, team),
+    let (ids, search, team, whole) = match asked {
+        Asked::Ids(ids) => (Some(ids), "", None, false),
+        Asked::Search(text, team) => (None, text, team, false),
+        Asked::Called(name) => (None, name, None, true),
     };
     let from = match names {
         Named::Member => {
@@ -107,7 +110,9 @@ pub async fn find(tx: &mut TenantTx, names: Named, asked: Asked<'_>) -> Result<V
         "SELECT id, name, archived FROM ({from}) t
          WHERE CASE WHEN $1::uuid[] IS NOT NULL THEN id = ANY ($1)
                     ELSE NOT archived AND ($3::uuid IS NULL OR team = $3)
-                         AND strpos(schemas.plain_label(name), schemas.plain_label($2)) > 0 END
+                         AND CASE WHEN $5 THEN schemas.plain_label(name) = schemas.plain_label($2)
+                             ELSE strpos(schemas.plain_label(name), schemas.plain_label($2)) > 0
+                             END END
          ORDER BY (id IS NOT DISTINCT FROM $4::uuid) DESC, lower(name), id
          LIMIT CASE WHEN $1 IS NULL THEN 10 END"
     )))
@@ -115,6 +120,7 @@ pub async fn find(tx: &mut TenantTx, names: Named, asked: Asked<'_>) -> Result<V
     .bind(search)
     .bind(team)
     .bind(me)
+    .bind(whole)
     .fetch_all(tx.conn())
     .await?)
 }

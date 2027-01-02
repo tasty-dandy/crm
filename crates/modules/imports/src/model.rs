@@ -3,11 +3,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use crm_kernel::culture::Labels;
+use crm_kernel::culture::{Labels, Names};
 use crm_kernel::events::Column as Own;
 use crm_kernel::records::RecordType;
 use crm_kernel::structure::FieldKind;
-use crm_kernel::{Error, Result, TenantTx};
+use crm_kernel::{Error, Named, Result, TenantTx};
 use crm_schemas::{Definition, Field, FieldType, Table};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -18,6 +18,22 @@ use crate::reason::Reason;
 
 pub const NAME: &str = "name";
 const EXTENDED: &str = "extended.";
+/// What a file tells a member of the company by.
+const EMAIL: &str = "email";
+const EMAILS: Names = Names::new(
+    "Adresse e-mail",
+    "E-mail address",
+    "Correo electrónico",
+    "E-Mail-Adresse",
+    "Indirizzo e-mail",
+);
+const TEAM_NAMES: Names = Names::new(
+    "Nom de l'équipe",
+    "Name of the team",
+    "Nombre del equipo",
+    "Name des Teams",
+    "Nome del team",
+);
 
 /// What becomes of a record that is already there, for all the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, TS)]
@@ -145,9 +161,9 @@ impl Object {
         })
     }
 
-    /// How much is told of the fields whose values whoever asks only sees in part, by name.
+    /// How much is told of the fields whose values are only told in part, by name.
     pub async fn masked(&self, tx: &mut TenantTx) -> Result<HashMap<String, usize>> {
-        let all = crm_schemas::hidden_from(tx, self.own.table.target).await?;
+        let all = crm_schemas::masked_keys(tx, self.own.table.target).await?;
         let all = all.into_iter();
         Ok(all
             .map(|(key, shown)| (extended_name(&key), shown))
@@ -190,6 +206,23 @@ impl Object {
             table,
             definition: table.definition(tx).await?,
         }))
+    }
+
+    /// What a cell can have to say where a link leads. Nothing when the person does not see the
+    /// other records.
+    pub async fn found_by(
+        &self,
+        tx: &mut TenantTx,
+        field: &Field,
+    ) -> Result<Vec<(String, Labels)>> {
+        Ok(match field.names() {
+            Some(Named::Member) => vec![(EMAIL.to_owned(), EMAILS.into())],
+            Some(Named::Team) => vec![(NAME.to_owned(), TEAM_NAMES.into())],
+            None => {
+                let linked = self.linked(tx, field).await?;
+                linked.map(|linked| linked.told_by()).unwrap_or_default()
+            }
+        })
     }
 
     /// Names of the required fields that no column fills.
@@ -344,8 +377,7 @@ impl Settings {
             }
             match field.filter(|_| kind == FieldType::Link) {
                 Some(field) => {
-                    let linked = object.linked(tx, field).await?;
-                    let by = linked.map(|linked| linked.told_by()).unwrap_or_default();
+                    let by = object.found_by(tx, field).await?;
                     let found = by.iter().any(|(name, _)| Some(name) == column.by.as_ref());
                     if !found {
                         return Err(on(Error::invalid(Reason::FoundByNothing)));

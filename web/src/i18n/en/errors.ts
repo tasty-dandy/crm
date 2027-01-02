@@ -523,7 +523,7 @@ export const reasons: ReasonTexts = {
   row_emptied: "What this row held is no longer kept. Send the file again, or give up the row.",
   confirm_changed: ({ record }) => `The record${record ? ` “${record}”` : ""} has changed since this file.`,
   column_not_used: ({ name }) => `This import does not read the column “${name}”.`,
-  masked_column_moved: ({ columns }) => `You do not see the whole values of: ${list(columns)}. This column now goes elsewhere: only someone who sees them whole can settle these rows.`,
+  masked_column_moved: ({ columns }) => `What this column holds is masked: ${list(columns)}. It now goes to a field that is not: only the person who sent the file can settle these rows.`,
   not_last_run: "Only the last run of an import can be undone.",
   already_undone: "This import is already undone.",
   nothing_to_undo: "This import did not create or change any record.",
