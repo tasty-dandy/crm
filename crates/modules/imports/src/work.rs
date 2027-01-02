@@ -1019,15 +1019,21 @@ async fn read(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Whole> {
             (state.values, beside::read(tx, base, id).await?)
         }
     };
-    let mut fields = definition
-        .into_iter()
-        .flat_map(crm_schemas::Definition::active_fields);
+    let fields = || {
+        definition
+            .into_iter()
+            .flat_map(crm_schemas::Definition::active_fields)
+    };
     if let Some(kind) = object.record()
-        && fields.any(|field| field.masked)
+        && fields().any(|field| field.masked)
     {
         // Whole, to compare them and to give them back. Nobody reads them from here.
         let (_, whole) = crm_schemas::values_with_masked(tx, kind, id).await?;
         values.extend(whole.into_iter().map(|(key, (_, value))| (key, value)));
+    }
+    // What is worked out follows the rest: an import neither gives it, nor gives it back.
+    for field in fields().filter(|field| field.is_calculated()) {
+        values.remove(&field.key);
     }
     Ok(Whole { values, rows })
 }

@@ -207,9 +207,10 @@ pub async fn all(
         }
     }
     let fields = definition.into_iter().flat_map(Definition::active_fields);
-    // A spreadsheet has no file.
+    // A spreadsheet has no file, and nobody gives what is worked out.
     let fields = fields.filter(|field| {
-        !field.multiple && !matches!(field.field_type, FieldType::File | FieldType::Object)
+        let is_simple = !matches!(field.field_type, FieldType::File | FieldType::Object);
+        is_simple && !field.multiple && !field.is_calculated()
     });
     all.extend(fields.map(Slot::of_tenant));
     match base {

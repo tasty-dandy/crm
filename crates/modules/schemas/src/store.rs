@@ -410,7 +410,7 @@ pub async fn add_field(
     .bind(max_size)
     .bind(one.only)
     .bind(one.always)
-    .bind((!input.formula.is_empty()).then(|| Json(&input.formula)))
+    .bind((!input.formula.is_empty()).then_some(Json(&input.formula)))
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;

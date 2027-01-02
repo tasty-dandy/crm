@@ -317,6 +317,72 @@ async fn a_field_that_is_read_stays(pool: PgPool) {
     let answer = company.client.send("DELETE", &path, Value::Null).await;
     assert_eq!(answer.0, 409, "{}", answer.1);
     assert!(answer.1.to_string().contains("amount"), "{}", answer.1);
+    // Nor does it become something else.
+    let mut text = change(field("price", "price", "text"));
+    text["position"] = json!(1);
+    let answer = company.client.send("PUT", &path, text).await;
+    assert_eq!(answer.0, 409, "{}", answer.1);
+}
+
+/// Whether an import can fill it in.
+fn offers(all: &Value, name: &str) -> bool {
+    let field = format!("\"field\":\"extended.{name}\"");
+    all.to_string().contains(&field)
+}
+
+#[sqlx::test(migrations = false)]
+async fn it_tells_records_apart_but_is_never_offered_to_fill_in(pool: PgPool) {
+    let company = Company::ready(&pool).await;
+    company.add(calculated("amount", "number", amount())).await;
+    let client = &company.client;
+    for (name, quantity) in [("Durand", 3), ("Martin", 1), ("Petit", 2)] {
+        let some = json!({ "quantity": quantity, "price": 10 });
+        company.account(name, some).await;
+    }
+    let all = get(client, "/imports/objects").await;
+    assert!(offers(&all, "price"), "{all}");
+    assert!(!offers(&all, "amount"), "{all}");
+    for (key, status) in [("price", 201), ("amount", 422)] {
+        let mut preset = crate::presets::preset(ACCOUNTS, key, json!({}));
+        preset["extended"] = json!({ key: { "mode": "constant", "value": 5 } });
+        assert_eq!(client.status("POST", "/presets", preset).await, status);
+    }
+
+    // Two records of the same amount are the same one, for a rule that says so.
+    let rule = json!({ "key": "amount", "labels": { "fr": "Montant" },
+                       "fields": ["extended.amount"], "loose": false });
+    let rules = "/schemas/tables/accounts/duplicate_rules";
+    client.ok("POST", rules, rule).await;
+    let same = json!({ "name": "Autre", "status": "prospect",
+                       "extended": { "quantity": 6, "price": 5 } });
+    let answer = client.send("POST", "/accounts", same).await;
+    assert_eq!(why(&answer), refusal(409, "extended.amount", "duplicate"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn one_about_a_specialization_that_someone_may_not_see(pool: PgPool) {
+    let db = crate::common::db(&pool).await;
+    let (_, _, admin) = crate::objects::ready(&db).await;
+    crate::own_rights::conditions(&admin, true).await;
+    let fields = schema_of(&admin, crate::own_rights::TERMS).await;
+    let double = json!([own("discount"), sign("times"), number("2")]);
+    admin
+        .ok("POST", &fields, calculated("double", "number", double))
+        .await;
+    let role = json!({ "name": "Seller", "permissions": ["accounts.write"] });
+    let role = admin.ok("POST", "/roles", role).await;
+    let seller = crate::backups::join_as(&admin, "seller", &role["id"]).await;
+    crate::objects::close(&admin).await;
+    let account = json!({ "name": "Durand", "status": "prospect",
+                          "specializations": { "terms": { "discount": 4 } } });
+    let made = admin.ok("POST", "/accounts", account).await;
+    let seen = get(&admin, &format!("/accounts/{}", id(&made))).await;
+    assert_eq!(seen["specializations"][0]["extended"]["double"], 8.0);
+    let path = format!("/schemas/formulas/{}/results", crate::own_rights::TERMS);
+    let typed = json!({ "values": { "extended.discount": 5 } });
+    let answer = admin.ok("POST", &path, typed.clone()).await;
+    assert_eq!(answer["extended"], json!({ "double": 10 }));
+    assert_eq!(seller.status("POST", &path, typed).await, 404);
 }
 
 #[sqlx::test(migrations = false)]
