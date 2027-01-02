@@ -11,8 +11,9 @@ use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use crm_kernel::Db;
+use crm_kernel::SecretKey;
 use crm_kernel::auth::{Oidc, OidcConfig};
-use crm_kernel::backups::{self, Outcome, StorageLogin, back_up_all};
+use crm_kernel::backups::{self, Choices, Done, Outcome, StorageLogin, Trouble, back_up_all};
 use crm_kernel::services::{Secret, Url};
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgPool};
@@ -62,7 +63,9 @@ async fn answer(State(s3): State<S3>, request: Request) -> Response {
                 let rest = key.strip_prefix(start.as_str());
                 **key > after && rest.is_some_and(|rest| !rest.contains('/'))
             });
-            let first = found.next().unwrap();
+            let Some(first) = found.next() else {
+                return format!("<ListBucketResult {space}></ListBucketResult>").into_response();
+            };
             let next = found.next().map(|_| {
                 format!("<NextContinuationToken>{first}</NextContinuationToken>")
             });
@@ -253,6 +256,90 @@ impl Site {
         let account = json!({ "name": name, "status": "customer" });
         self.ada.ok("POST", "/accounts", account).await;
     }
+
+    async fn system_backups(&self) -> Vec<Uuid> {
+        let all = "SELECT id FROM system.backups WHERE tenant_id IS NULL AND expired_at IS NULL
+                   ORDER BY made_at";
+        sqlx::query_scalar(all).fetch_all(&self.pool).await.unwrap()
+    }
+
+    /// Nothing is left of it but what is in the second place.
+    async fn lose_the_machine(&self, company_name: &str) {
+        let company = inside(&self.pool, company_name).await;
+        let name: String = sqlx::query_scalar("SELECT current_database()::text")
+            .fetch_one(&company)
+            .await
+            .unwrap();
+        company.close().await;
+        let gone = format!("DROP DATABASE \"{name}\" WITH (FORCE)");
+        // PostgreSQL itself may be tidying it up, that only it can stop.
+        while let Err(error) = sqlx::raw_sql(AssertSqlSafe(gone.as_str()))
+            .execute(&self.pool)
+            .await
+        {
+            assert!(error.to_string().contains("terminate process"), "{error}");
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        for system in self.system_backups().await {
+            let folder = std::env::temp_dir().join("crm-backups/system");
+            let _ = std::fs::remove_dir_all(folder.join(system.to_string()));
+        }
+        std::fs::remove_dir_all(self.folder(self.norelia)).unwrap();
+        for folder in ["crm-files", "crm-backups/files"] {
+            let folder = std::env::temp_dir().join(folder);
+            let _ = std::fs::remove_dir_all(folder.join(self.norelia.to_string()));
+        }
+        let clear = "DROP SCHEMA system CASCADE";
+        sqlx::raw_sql(clear).execute(&self.pool).await.unwrap();
+    }
+
+    /// Makes the CRM again with this key.
+    async fn rebuild(&self, key: SecretKey, key_lost: bool) -> Result<Done, Trouble> {
+        let login = StorageLogin {
+            address: Url::parse(&self.address).unwrap(),
+            bucket: "backups".to_owned(),
+            region: "eu-west".to_owned(),
+            key_id: KEY_ID.to_owned(),
+            secret: Secret::new("secret", "the-secret").unwrap(),
+        };
+        let choices = Choices {
+            private_network: true,
+            key_lost,
+        };
+        let registry = crm_app::registry().unwrap();
+        backups::rebuild(&registry, self.pool.clone(), Some(key), &login, choices).await
+    }
+
+    /// The CRM once it is made again, for Ada.
+    async fn again(&self, key: SecretKey) -> Self {
+        let registry = crm_app::registry().unwrap();
+        let db = (registry.open(self.pool.clone(), Some(key)).await).unwrap();
+        Self {
+            pool: self.pool.clone(),
+            ada: Client {
+                app: app_with(&db, oidc()),
+                token: self.ada.token.clone(),
+                tenant: self.ada.tenant.clone(),
+            },
+            db,
+            oidc: oidc(),
+            s3: self.s3.clone(),
+            address: self.address.clone(),
+            norelia: self.norelia,
+        }
+    }
+}
+
+/// Not that of the CRM.
+fn another_key() -> SecretKey {
+    SecretKey::new(&"cd".repeat(32)).unwrap()
+}
+
+fn came_back(done: &Done) -> bool {
+    if let Outcome::Failed(why) = &done.tenants[0].outcome {
+        panic!("{why}");
+    }
+    matches!(done.tenants[0].outcome, Outcome::Restored(_))
 }
 
 #[sqlx::test(migrations = false)]
@@ -487,70 +574,22 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     assert_eq!(site.settings().await["last"]["companies"], 1);
     site.add_account("Too late").await;
 
-    // Nothing is left of the machine.
-    let company = inside(&pool, LOST).await;
-    let name: String = sqlx::query_scalar("SELECT current_database()::text")
-        .fetch_one(&company)
-        .await
-        .unwrap();
-    company.close().await;
-    let gone = format!("DROP DATABASE \"{name}\" WITH (FORCE)");
-    // PostgreSQL itself may be tidying it up, that only it can stop.
-    while let Err(error) = sqlx::raw_sql(AssertSqlSafe(gone.as_str()))
-        .execute(&pool)
-        .await
-    {
-        assert!(error.to_string().contains("terminate process"), "{error}");
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    let system = "SELECT id FROM system.backups WHERE tenant_id IS NULL";
-    let system: Uuid = sqlx::query_scalar(system).fetch_one(&pool).await.unwrap();
-    let folder = std::env::temp_dir().join("crm-backups/system");
-    std::fs::remove_dir_all(folder.join(system.to_string())).unwrap();
-    std::fs::remove_dir_all(site.folder(site.norelia)).unwrap();
-    for folder in ["crm-files", "crm-backups/files"] {
-        let folder = std::env::temp_dir().join(folder);
-        std::fs::remove_dir_all(folder.join(site.norelia.to_string())).unwrap();
-    }
-    let clear = "DROP SCHEMA system CASCADE";
-    sqlx::raw_sql(clear).execute(&pool).await.unwrap();
-
-    let login = StorageLogin {
-        address: Url::parse(&site.address).unwrap(),
-        bucket: "backups".to_owned(),
-        region: "eu-west".to_owned(),
-        key_id: KEY_ID.to_owned(),
-        secret: Secret::new("secret", "the-secret").unwrap(),
-    };
-    let registry = crm_app::registry().unwrap();
-    let rebuild = async || {
-        let key = Some(secret_key());
-        let done = backups::rebuild(&registry, pool.clone(), key, &login, true).await;
-        done.unwrap()
-    };
+    site.lose_the_machine(LOST).await;
+    let rebuild = async || site.rebuild(secret_key(), false).await.unwrap();
     let rebuilt = rebuild().await;
+    assert!(rebuilt.lost.is_empty() && !rebuilt.unchecked_key);
+    assert!(came_back(&rebuilt));
+    let rebuilt = rebuilt.tenants;
     assert_eq!(rebuilt.len(), 2);
     assert_eq!(rebuilt[0].name, LOST);
-    if let Outcome::Failed(why) = &rebuilt[0].outcome {
-        panic!("{why:?}");
-    }
-    assert!(matches!(rebuilt[0].outcome, Outcome::Restored(_)));
     assert!(matches!(rebuilt[1].outcome, Outcome::CopyLost));
     // Again, it changes nothing.
-    let again = rebuild().await;
+    let again = rebuild().await.tenants;
     assert_eq!(again.len(), 1);
     assert!(matches!(again[0].outcome, Outcome::StillThere));
 
     // Ada signs in as before, and finds everything as it was that night.
-    let db = registry
-        .open(pool.clone(), Some(secret_key()))
-        .await
-        .unwrap();
-    let ada = Client {
-        app: app_with(&db, oidc()),
-        token: site.ada.token.clone(),
-        tenant: site.ada.tenant.clone(),
-    };
+    let ada = site.again(secret_key()).await.ada;
     assert_eq!(site.accounts(&ada).await, ["Durand"]);
     assert_eq!(content(&ada, &file).await, (200, PDF.to_vec()));
     let trace = "SELECT count(*) FROM system.events";
@@ -601,4 +640,266 @@ async fn what_was_erased_does_not_come_back_with_a_backup(pool: PgPool) {
     site.all_tidied().await;
     assert_eq!(state(&site.ada, &file).await, "erased");
     assert_eq!(details(&site.ada, &file).await["name"], "plan.pdf");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_second_place_never_holds_up_the_backups_of_the_machine(pool: PgPool) {
+    let site = Site::start(&pool).await;
+    site.ada.ok("PUT", STORAGE, site.storage()).await;
+    let row: (Uuid, Vec<u8>) = sqlx::query_as("SELECT id, secret FROM system.backup_storage")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let put = async |secret: &[u8]| {
+        let query = sqlx::query("UPDATE system.backup_storage SET secret = $1").bind(secret);
+        query.execute(&pool).await.unwrap();
+    };
+
+    // The secret is that of another key.
+    put(&another_key().encrypt(row.0, "the-secret").unwrap()).await;
+    site.night().await;
+    assert_eq!(site.backups().await.len(), 1);
+    assert_eq!(site.system_backups().await.len(), 1);
+    let shown = site.settings().await;
+    assert_eq!(shown["failed"], json!([]));
+    assert_eq!(
+        shown["storage"]["failure"],
+        json!({ "reason": "storage_secret_unreadable" })
+    );
+    assert_eq!(shown["storage"]["waiting"], 2);
+    // What it was cannot be kept.
+    let mut kept = site.storage();
+    kept["secret"] = Value::Null;
+    let refused = site.ada.send("PUT", STORAGE, kept).await;
+    assert_eq!(reason(&refused), (422, "required"));
+
+    // The right key is back.
+    put(&row.1).await;
+    site.night().await;
+    let shown = site.settings().await["storage"].clone();
+    assert_eq!(shown["failure"], Value::Null);
+    assert_eq!(shown["waiting"], 0);
+    assert!(site.stored("system/") > 1);
+
+    // The machine cannot read what it has to send.
+    site.a_day_goes_by().await;
+    *site.s3.fails.lock().unwrap() = true;
+    site.night().await;
+    assert_eq!(site.system_backups().await.len(), 2);
+    sqlx::query("DELETE FROM system.backups WHERE id = $1")
+        .bind(site.system_backups().await[1])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = site.backups().await[0]["id"].as_str().unwrap().to_owned();
+    let broken = site.folder(site.norelia).join(id).join("broken");
+    std::os::unix::fs::symlink("nowhere", &broken).unwrap();
+    *site.s3.fails.lock().unwrap() = false;
+    site.night().await;
+    assert_eq!(site.system_backups().await.len(), 2);
+    assert_eq!(
+        site.settings().await["storage"]["failure"],
+        json!({ "reason": "storage_unexpected" })
+    );
+    std::fs::remove_file(broken).unwrap();
+    site.night().await;
+    let shown = site.settings().await["storage"].clone();
+    assert_eq!(shown["failure"], Value::Null);
+    assert_eq!(shown["waiting"], 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_key_is_noticed_before_any_company_comes_back(pool: PgPool) {
+    const LOST: &str = "Autre clé";
+    let site = Site::of(&pool, LOST).await;
+    site.ada.ok("PUT", STORAGE, site.storage()).await;
+    site.add_account("Durand").await;
+    site.night().await;
+    site.lose_the_machine(LOST).await;
+
+    let refused = site.rebuild(another_key(), false).await;
+    let Err(Trouble::WrongKey) = &refused else {
+        panic!("it should stop: {:?}", refused.err());
+    };
+    let there = "SELECT EXISTS (SELECT FROM pg_database d JOIN system.tenants t
+                                    ON t.database_name = d.datname)";
+    let there: bool = sqlx::query_scalar(there).fetch_one(&pool).await.unwrap();
+    assert!(!there);
+
+    // Started again with the right one, it goes to the end.
+    let done = site.rebuild(secret_key(), false).await.unwrap();
+    assert!(came_back(&done) && done.lost.is_empty());
+    let site = site.again(secret_key()).await;
+    assert_eq!(site.accounts(&site.ada).await, ["Durand"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn without_its_key_the_crm_comes_back_and_says_what_to_type_again(pool: PgPool) {
+    const LOST: &str = "Clé perdue";
+    let site = Site::of(&pool, LOST).await;
+    site.ada.ok("PUT", STORAGE, site.storage()).await;
+    site.add_account("Durand").await;
+    // Of the company: only the whole backup reads it.
+    let mut tx = as_tenant(&pool, site.norelia).await;
+    let link = Uuid::now_v7();
+    let event = "INSERT INTO system.events (kind, version, entity_id) VALUES ('test', 1, $1)";
+    let receiver = "INSERT INTO system.receivers (id, service_id, name, proof_kind, given_at)
+                    VALUES ($1, gen_random_uuid(), 'Boutique', 'api_key', now())";
+    for query in [event, receiver] {
+        let query = sqlx::query(query).bind(link);
+        query.execute(&mut *tx).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO system.receiver_keys (receiver_id, token, token_hash, secret)
+         VALUES ($1, 'token', $2, $3)",
+    )
+    .bind(link)
+    .bind(link.to_string())
+    .bind(secret_key().encrypt(link, "the-secret").unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    site.night().await;
+    site.lose_the_machine(LOST).await;
+
+    let done = site.rebuild(another_key(), true).await.unwrap();
+    assert!(came_back(&done) && !done.unchecked_key);
+    let lost: Vec<String> = done.lost.iter().map(ToString::to_string).collect();
+    assert_eq!(lost.len(), 2, "{lost:?}");
+    assert!(lost[0].contains("second emplacement"));
+    assert!(lost[1].contains(LOST) && lost[1].contains("« Boutique »"));
+
+    // The screen says it too, until the secret is typed again.
+    let site = site.again(another_key()).await;
+    assert_eq!(site.accounts(&site.ada).await, ["Durand"]);
+    site.night().await;
+    let failure = site.settings().await["storage"]["failure"].clone();
+    assert_eq!(failure["reason"], "storage_secret_unreadable");
+    site.ada.ok("PUT", STORAGE, site.storage()).await;
+    site.night().await;
+    let shown = site.settings().await["storage"].clone();
+    assert_eq!(shown["failure"], Value::Null);
+    assert_eq!(shown["waiting"], 0);
+    // From now on, this key is the right one, whatever it does not open.
+    let done = site.rebuild(another_key(), false).await.unwrap();
+    assert_eq!(done.lost.len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_backup_without_any_secret_says_nothing_of_the_key(pool: PgPool) {
+    const LOST: &str = "Sans secret";
+    let site = Site::of(&pool, LOST).await;
+    // It is made before there is a second place, and sent there afterwards.
+    site.night().await;
+    site.ada.ok("PUT", STORAGE, site.storage()).await;
+    site.night().await;
+    let used = site.system_backups().await[0];
+    site.lose_the_machine(LOST).await;
+    let done = site.rebuild(another_key(), false).await.unwrap();
+    assert!(came_back(&done));
+    assert!(done.unchecked_key && done.lost.is_empty());
+    // Known, even if nothing says where the second place is.
+    assert_eq!(site.system_backups().await, [used]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_backup_that_gave_the_system_database_goes_away_in_its_turn(pool: PgPool) {
+    const LOST: &str = "Sauvegarde oubliée";
+    let site = Site::of(&pool, LOST).await;
+    site.ada.ok("PUT", STORAGE, site.storage()).await;
+    let plan = json!({ "hour": 2, "timezone": "Europe/Paris", "days": 1 });
+    site.ada.ok("PUT", SETTINGS, plan).await;
+    site.night().await;
+    site.a_day_goes_by().await;
+    site.a_day_goes_by().await;
+    let old = site.system_backups().await[0];
+    // The last one holds it as if it were still there: it goes just after.
+    site.night().await;
+    let list = |id: Uuid| format!("system/{id}.json");
+    assert_eq!(site.stored(&list(old)), 0);
+    let used = site.system_backups().await;
+    assert_eq!(used.len(), 1);
+    let used = used[0];
+    site.lose_the_machine(LOST).await;
+
+    site.rebuild(secret_key(), false).await.unwrap();
+    let site = site.again(secret_key()).await;
+    assert_eq!(site.system_backups().await, [used]);
+    site.night().await;
+    let shown = site.settings().await["storage"].clone();
+    assert_eq!(shown["failure"], Value::Null);
+    assert_eq!(shown["waiting"], 0);
+    // It is the only one, and a recent one.
+    assert_eq!(site.stored(&list(used)), 1);
+
+    // Too old, but no other was made yet.
+    site.a_day_goes_by().await;
+    site.a_day_goes_by().await;
+    *site.s3.fails.lock().unwrap() = true;
+    assert_eq!(site.system_backups().await, [used]);
+    *site.s3.fails.lock().unwrap() = false;
+    site.night().await;
+    let now = site.system_backups().await;
+    assert_eq!(now.len(), 1);
+    assert_ne!(now[0], used);
+    assert_eq!(site.stored(&format!("system/{used}")), 0);
+    assert_eq!(site.stored(&list(now[0])), 1);
+}
+
+/// What the command says when it stops.
+#[sqlx::test(migrations = false)]
+async fn the_command_says_why_the_storage_gives_nothing(pool: PgPool) {
+    let site = Site::start(&pool).await;
+    let options = pool.connect_options();
+    let database = std::env::var("DATABASE_URL").unwrap();
+    let mut database = Url::parse(&database).unwrap();
+    database.set_path(options.get_database().unwrap());
+    sqlx::raw_sql("DROP SCHEMA system CASCADE")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let run = async |change: (&str, &str), private: bool| -> String {
+        let folder = std::env::temp_dir().join("crm-backups");
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_crm"));
+        command.arg("rebuild");
+        for (name, usual) in [
+            ("--storage", site.address.as_str()),
+            ("--bucket", "backups"),
+            ("--region", "eu-west"),
+            ("--key-id", KEY_ID),
+        ] {
+            let value = if change.0 == name { change.1 } else { usual };
+            command.args([name, value]);
+        }
+        if private {
+            command.arg("--allow-private-network");
+        }
+        command
+            .env("DATABASE_URL", database.as_str())
+            .env("CRM_SECRET_KEY", "ab".repeat(32))
+            .env("CRM_STORAGE_SECRET", "the-secret")
+            .env("CRM_BACKUPS", &folder)
+            .env("CRM_FILES", std::env::temp_dir().join("crm-files"))
+            .env("NO_COLOR", "1");
+        let ended = command.output().await.unwrap();
+        assert!(!ended.status.success());
+        let told = String::from_utf8(ended.stderr).unwrap();
+        assert!(!told.contains("the-secret") && !told.contains(&"ab".repeat(32)));
+        told
+    };
+    for (change, private, expected) in [
+        (("", ""), false, "--allow-private-network"),
+        (("", ""), true, "aucune sauvegarde de la base système"),
+        (("--key-id", "another"), true, "le stockage refuse la clé"),
+        (("--bucket", "elsewhere"), true, "ne connaît pas cet espace"),
+        (
+            ("--storage", "http://127.0.0.1:9"),
+            true,
+            "le stockage ne répond pas.",
+        ),
+    ] {
+        let told = run(change, private).await;
+        assert!(told.contains(expected), "{change:?}: {told}");
+    }
 }

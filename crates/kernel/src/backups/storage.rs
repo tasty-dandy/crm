@@ -15,6 +15,7 @@ use rusty_s3::actions::{
 };
 use rusty_s3::{Bucket, Credentials, UrlStyle};
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::environments::tools::file_error;
@@ -72,6 +73,19 @@ impl From<Problem> for Error {
 }
 
 type Answer<T> = std::result::Result<T, Problem>;
+
+/// Why backups do not go to the second place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[ts(export)]
+pub(super) enum StorageFailure {
+    /// The key of the CRM is not the one that encrypted the secret of the storage.
+    StorageSecretUnreadable,
+    /// The CRM itself could not do it. The details are in the logs only.
+    StorageUnexpected,
+    #[serde(untagged)]
+    Service(ServiceFailure),
+}
 
 /// Where it is, and how to enter it.
 pub struct StorageLogin {
@@ -374,9 +388,9 @@ impl Storage {
         self.delete(http, &format!("{name}.json")).await
     }
 
-    /// The last whole backup whose name starts with this, by the order of their ids.
-    pub async fn latest(&self, http: &Http, start: &str) -> Answer<Option<Uuid>> {
-        let (mut latest, mut next) = (None, None);
+    /// The whole backups whose name starts with this, by their ids.
+    pub async fn all(&self, http: &Http, start: &str) -> Answer<Vec<Uuid>> {
+        let (mut all, mut next) = (Vec::new(), None);
         loop {
             let mut action = self.bucket.list_objects_v2(Some(&self.credentials));
             action.with_prefix(start);
@@ -393,10 +407,10 @@ impl Storage {
                 let name = object.key.strip_prefix(start)?.strip_suffix(".json")?;
                 name.parse::<Uuid>().ok()
             });
-            latest = latest.max(ids.max());
+            all.extend(ids);
             next = found.next_continuation_token;
             if next.is_none() {
-                return Ok(latest);
+                return Ok(all);
             }
         }
     }
@@ -435,7 +449,7 @@ pub(super) struct Row {
     pub key_id: String,
     pub secret: Vec<u8>,
     #[sqlx(json(nullable))]
-    pub failure: Option<ServiceFailure>,
+    pub failure: Option<StorageFailure>,
 }
 
 pub(super) async fn row(db: &Db) -> Result<Option<Row>> {

@@ -8,7 +8,7 @@ use chrono::Utc;
 use sqlx::postgres::PgConnectOptions;
 use uuid::Uuid;
 
-use super::storage::{self, Problem, Storage};
+use super::storage::{self, Problem, Storage, StorageFailure};
 use crate::auth::{self, Failure, Oidc};
 use crate::environments::tools;
 use crate::outside::Http;
@@ -70,7 +70,7 @@ pub async fn back_up(db: &Db, oidc: &Oidc) -> Result<()> {
             }
         }
     }
-    exchange(db, oidc).await?;
+    exchange(db, oidc).await;
     // Last: it then knows where the others are.
     let system_waits: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM system.tenants WHERE state = 'open' AND created_at < $1)
@@ -90,7 +90,7 @@ pub async fn back_up(db: &Db, oidc: &Oidc) -> Result<()> {
         });
         note(db, None, failure).await?;
         super::tidy(db, None).await;
-        exchange(db, oidc).await?;
+        exchange(db, oidc).await;
     }
     guard.rollback().await?;
     Ok(())
@@ -165,15 +165,43 @@ struct Kept {
 }
 
 /// Forgets what is too old, and brings each place what it does not have. What cannot be done
-/// now is done the next time.
-async fn exchange(db: &Db, oidc: &Oidc) -> Result<()> {
-    let linked = storage::row(db).await?;
-    let Some(row) = linked else {
-        return Ok(forget(db, None).await?);
+/// now is done the next time. Whatever happens there, backups go on being made here.
+async fn exchange(db: &Db, oidc: &Oidc) {
+    if let Err(error) = try_exchange(db, oidc).await {
+        tracing::error!(?error, "nobody can be told how the second place does");
+    }
+}
+
+async fn try_exchange(db: &Db, oidc: &Oidc) -> Result<()> {
+    let Some(row) = storage::row(db).await? else {
+        if let Err(error) = forget(db, None).await {
+            tracing::error!(?error, "old backups remain");
+        }
+        return Ok(());
     };
-    let http = oidc.storage()?;
-    let storage = Storage::new(&row.login(db)?)?;
+    let failure = exchange_all(db, oidc, &row).await.err();
+    if failure != row.failure {
+        sqlx::query("UPDATE system.backup_storage SET failure = $1 WHERE id = $2")
+            .bind(failure.map(sqlx::types::Json))
+            .bind(row.id)
+            .execute(db.system())
+            .await?;
+    }
+    Ok(())
+}
+
+async fn exchange_all(
+    db: &Db,
+    oidc: &Oidc,
+    row: &storage::Row,
+) -> std::result::Result<(), StorageFailure> {
+    let login = row.login(db).map_err(|error| {
+        tracing::error!(?error, "the storage of the backups cannot be entered");
+        StorageFailure::StorageSecretUnreadable
+    })?;
     let done = async {
+        let http = oidc.storage()?;
+        let storage = Storage::new(&login)?;
         forget(db, Some((&storage, &http, row.place_id))).await?;
         let kept: Vec<Kept> = sqlx::query_as(
             "SELECT id, tenant_id, sent_to FROM system.backups
@@ -186,27 +214,20 @@ async fn exchange(db: &Db, oidc: &Oidc) -> Result<()> {
             exchange_one(db, &storage, &http, row.place_id, &backup).await?;
         }
         files::exchange(db, &storage, &http, row.place_id).await
-    }
-    .await;
-    let failure = match done {
-        Ok(()) => None,
-        Err(Problem::Here(error)) => return Err(error),
-        Err(Problem::Storage(failure)) => {
+    };
+    done.await.map_err(|problem| match problem {
+        Problem::Here(error) => {
+            tracing::error!(?error, "backups cannot be sent");
+            StorageFailure::StorageUnexpected
+        }
+        Problem::Storage(failure) => {
             tracing::warn!(
                 ?failure,
                 "the storage of the backups does not do what it should"
             );
-            Some(failure)
+            StorageFailure::Service(failure)
         }
-    };
-    if failure != row.failure {
-        sqlx::query("UPDATE system.backup_storage SET failure = $1 WHERE id = $2")
-            .bind(failure.map(sqlx::types::Json))
-            .bind(row.id)
-            .execute(db.system())
-            .await?;
-    }
-    Ok(())
+    })
 }
 
 async fn exchange_one(

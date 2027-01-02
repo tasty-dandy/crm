@@ -718,6 +718,8 @@ export const reasons: ReasonTexts = {
       : `Das Modul mit dem Schlüssel „${by}“ hat das mit dem Schlüssel „${module}“ unter „Benötigt“ nicht angehakt.`,
   unknown_fill_target: "Ein Dienst kann diese Tabelle nicht ausfüllen.",
   field_filled_twice: "Dieses Feld erhält schon etwas.",
+  storage_secret_unreadable: "Das CRM kann das Geheimnis dieses Speichers nicht mehr lesen: Sein Schlüssel CRM_SECRET_KEY hat sich geändert. Setzen Sie den früheren Schlüssel wieder ein, oder geben Sie das Geheimnis unten neu ein.",
+  storage_unexpected: "Auf der Maschine des CRM ist ein Fehler aufgetreten. Die Einzelheiten stehen im Serverprotokoll.",
   service_silent: "Der Dienst antwortet nicht oder zu langsam.",
   service_not_public: "Die Adresse des Dienstes führt nicht mehr zu einer öffentlichen Website.",
   service_key_missing: "Der Zugangsschlüssel fehlt in dieser Umgebung.",
