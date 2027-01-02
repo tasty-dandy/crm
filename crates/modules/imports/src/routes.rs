@@ -18,6 +18,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::alike::{self, Choosing, ChoosingAll};
 use crate::model::{Object, Settings};
 use crate::preview::{self, Change, Preview, Tested};
 use crate::published::{Page, Refusals, RefusedRow, Tables};
@@ -78,6 +79,11 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/runs/{run}/refusals/retry", post(retry))
         .route("/runs/{run}/refusals/rows/{number}", get(row).put(correct))
         .route("/runs/{run}/refusals/rows/{number}/abandon", post(abandon))
+        .route("/runs/{run}/alike", get(alike_rows).post(choose_all))
+        .route(
+            "/runs/{run}/alike/rows/{number}",
+            get(alike_row).put(choose),
+        )
         .route("/runs/{run}/import", post(import))
         .route("/runs/{run}/undo", get(undoing).post(undo))
         .layer(Extension(tables))
@@ -137,6 +143,8 @@ struct ImportRunPage {
     newer: Option<DateTime<Utc>>,
     /// Until when what its refused rows hold is kept.
     kept_until: Option<DateTime<Utc>>,
+    /// Its rows that look like records.
+    alike_rows: alike::Counts,
     /// Of a trial: how many of its records changed since.
     changed_since: i32,
     /// Of a trial: what its records would start.
@@ -395,14 +403,15 @@ async fn page(
     };
     let days = TimeDelta::days(crm_webhooks::usual_days(tx).await?.into());
     let kept_until = run.keep_until.map(|until| until.min(run.at + days));
+    let settling = Settling {
+        tables,
+        run: &run,
+        import: &import,
+        object: object.as_ref(),
+    };
+    let alike = settling.alike_counts(tx, busy).await?;
     let retry = match run.refused > 0 && !run.trial {
         true => {
-            let settling = Settling {
-                tables,
-                run: &run,
-                import: &import,
-                object: object.as_ref(),
-            };
             let trouble = settling.trouble(tx).await?;
             let off = run.off_retry(&import, busy, trouble);
             Some(run.retry(off.as_ref()))
@@ -420,6 +429,7 @@ async fn page(
         object: import.object,
         newer,
         kept_until,
+        alike_rows: alike,
         changed_since,
         starts,
         left,
@@ -559,13 +569,8 @@ async fn correct(
     Json(correction): Json<Correction>,
 ) -> Result<Json<Settled>> {
     let mut tx = db.begin(&ctx, RUN).await?;
-    let (run, import, object) = locked(&mut tx, tables, id).await?;
-    let settling = Settling {
-        tables,
-        run: &run,
-        import: &import,
-        object: object.as_ref(),
-    };
+    let found = locked(&mut tx, tables, id).await?;
+    let settling = Settling::of(tables, &found);
     let settled = settling.correct(&mut tx, number, correction).await?;
     tx.commit().await?;
     Ok(Json(settled))
@@ -578,13 +583,8 @@ async fn abandon(
     Path((id, number)): Path<(Uuid, i32)>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, RUN).await?;
-    let (run, import, object) = locked(&mut tx, tables, id).await?;
-    let settling = Settling {
-        tables,
-        run: &run,
-        import: &import,
-        object: object.as_ref(),
-    };
+    let found = locked(&mut tx, tables, id).await?;
+    let settling = Settling::of(tables, &found);
     settling.abandon(&mut tx, &ctx, number).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -600,13 +600,8 @@ async fn learn(
     Json(lesson): Json<Lesson>,
 ) -> Result<Json<ImportRunPage>> {
     let mut tx = db.begin(&ctx, RUN).await?;
-    let (run, import, object) = locked(&mut tx, tables, id).await?;
-    let settling = Settling {
-        tables,
-        run: &run,
-        import: &import,
-        object: object.as_ref(),
-    };
+    let found = locked(&mut tx, tables, id).await?;
+    let settling = Settling::of(tables, &found);
     settling.learn(&mut tx, &ctx, lesson).await?;
     let started = page(&mut tx, &ctx, &headers, tables, id).await?;
     tx.commit().await?;
@@ -622,14 +617,78 @@ async fn retry(
     Json(retry): Json<Retry>,
 ) -> Result<Json<ImportRunPage>> {
     let mut tx = db.begin(&ctx, RUN).await?;
-    let (run, import, object) = locked(&mut tx, tables, id).await?;
-    let settling = Settling {
-        tables,
-        run: &run,
-        import: &import,
-        object: object.as_ref(),
-    };
+    let found = locked(&mut tx, tables, id).await?;
+    let settling = Settling::of(tables, &found);
     settling.retry(&mut tx, &ctx, retry).await?;
+    let started = page(&mut tx, &ctx, &headers, tables, id).await?;
+    tx.commit().await?;
+    Ok(Json(started))
+}
+
+/// Rows that look like records, by pages.
+async fn alike_rows(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+    Query(page): Query<Page>,
+    Query(asked): Query<alike::Asked>,
+) -> Result<Json<alike::Page>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let found = found(&mut tx, tables, id).await?;
+    let settling = Settling::of(tables, &found);
+    Ok(Json(
+        settling.alike_page(&mut tx, &asked, page.part()).await?,
+    ))
+}
+
+async fn alike_row(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    headers: HeaderMap,
+    Path((id, number)): Path<(Uuid, i32)>,
+) -> Result<Json<alike::Opened>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let found = found(&mut tx, tables, id).await?;
+    let language = culture::asked(&mut tx, &ctx, &headers).await?;
+    let settling = Settling::of(tables, &found);
+    Ok(Json(settling.open_alike(&mut tx, number, language).await?))
+}
+
+/// What a row that looks like a record is.
+async fn choose(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    headers: HeaderMap,
+    Path((id, number)): Path<(Uuid, i32)>,
+    Json(choosing): Json<Choosing>,
+) -> Result<Json<Settled>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let found = locked(&mut tx, tables, id).await?;
+    let language = culture::asked(&mut tx, &ctx, &headers).await?;
+    let settling = Settling::of(tables, &found);
+    let settled = settling
+        .choose(&mut tx, &ctx, number, choosing, language)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(settled))
+}
+
+/// The same for all those that wait.
+async fn choose_all(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(choosing): Json<ChoosingAll>,
+) -> Result<Json<ImportRunPage>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let found = locked(&mut tx, tables, id).await?;
+    let settling = Settling::of(tables, &found);
+    settling.choose_all(&mut tx, &ctx, choosing).await?;
     let started = page(&mut tx, &ctx, &headers, tables, id).await?;
     tx.commit().await?;
     Ok(Json(started))

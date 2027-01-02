@@ -205,7 +205,8 @@ function Filters({
           })),
         ]
       : []),
-    ...(run.abandoned > 0
+    // What is left out of a trial is beside what it looks like.
+    ...(run.abandoned > 0 && !run.trial
       ? [
           {
             key: "abandoned",

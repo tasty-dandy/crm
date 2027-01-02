@@ -38,7 +38,18 @@ unchanged: number,
  */
 refused: number, 
 /**
- * Refused, then given up.
+ * Set aside because they look like records of the CRM, or like another row: a person has to
+ * say whether they are the same ones. Always 0 for a file that a program sends: its rows
+ * are written, and `similar` counts them.
+ */
+alike: number, 
+/**
+ * Written although they look like records, or like another row: see `similar`, beside this
+ * address. Only those that the owner of the key sees.
+ */
+similar: number, 
+/**
+ * Refused, then given up, or left out on purpose.
  */
 abandoned: number, 
 /**

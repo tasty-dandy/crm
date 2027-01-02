@@ -2,13 +2,17 @@
 import type { ImportedRecord } from "./ImportedRecord";
 
 /**
- * What became of a row that was corrected.
+ * What became of a row that someone settled.
  */
 export type ImportSettled = { 
 /**
  * It is not among the refused ones any more.
  */
 entered: boolean, 
+/**
+ * It looks like a record: someone has to say whether it is the same one.
+ */
+alike: boolean, 
 /**
  * The one that it made or changed, if the person sees it.
  */
