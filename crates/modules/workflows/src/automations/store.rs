@@ -64,13 +64,13 @@ impl Automation {
 #[ts(export)]
 pub struct AutomationInput {
     /// Made from its name in English. It never changes.
-    key: String,
-    labels: Labels,
+    pub key: String,
+    pub labels: Labels,
     /// Never changes.
-    object: String,
-    definition: Definition,
+    pub object: String,
+    pub definition: Definition,
     #[serde(default)]
-    places: Places,
+    pub places: Places,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -78,11 +78,12 @@ pub struct AutomationInput {
 #[ts(export)]
 pub struct AutomationUpdate {
     /// The one that was read.
-    version: i32,
-    labels: Labels,
-    definition: Definition,
+    pub version: i32,
+    pub labels: Labels,
+    pub definition: Definition,
+    /// Without them, the boxes stay where they are.
     #[serde(default)]
-    places: Places,
+    pub places: Option<Places>,
 }
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Automation>> {
@@ -146,6 +147,14 @@ pub async fn started_by(
     );
     let found = sqlx::query_as(AssertSqlSafe(sql)).bind(object).bind(event);
     Ok(found.fetch_all(tx.conn()).await?)
+}
+
+pub async fn current(tx: &mut TenantTx, id: Uuid) -> Result<Automation> {
+    let sql =
+        format!("SELECT {COLUMNS} FROM workflows.automations WHERE id = $1 AND {SHOWN} FOR SHARE");
+    let found = sqlx::query_as(AssertSqlSafe(sql)).bind(id);
+    let found = found.fetch_optional(tx.conn()).await?;
+    found.ok_or(Error::NotFound)
 }
 
 async fn find(tx: &mut TenantTx, module: &str, key: &str) -> Result<Automation> {
@@ -215,7 +224,8 @@ pub async fn update(
     let labels = input.labels.validated("labels", reference)?;
     check_names(tx, module, &labels, Some(before.id)).await?;
     let definition = validated(input.definition)?;
-    let places = drawn(input.places, |key| definition.find(key).is_some());
+    let places = input.places.unwrap_or_else(|| before.places.clone());
+    let places = drawn(places, |key| definition.find(key).is_some());
     let same = labels == before.labels && definition == before.definition;
     if same && places == before.places {
         return Ok(before);
@@ -244,21 +254,27 @@ pub async fn delete(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
     // Nor does anything start to rely on it meanwhile.
     uses::lock(tx).await?;
     let found = find(tx, module, key).await?;
-    let setting = Setting {
-        kind: AUTOMATION,
-        within: module,
-        key,
-    };
-    let mut used_by = uses::of(tx, setting).await?;
-    used_by.retain(|one| one.id != found.id);
-    if !used_by.is_empty() {
-        return Err(Error::conflict(Common::SettingUsed { used_by }));
-    }
+    check_unused(tx, &found).await?;
     sqlx::query("DELETE FROM workflows.automations WHERE id = $1")
         .bind(found.id)
         .execute(tx.conn())
         .await?;
     events::record(tx, AUTOMATION_DELETED, found.id).await
+}
+
+/// Nothing else starts it.
+pub async fn check_unused(tx: &mut TenantTx, automation: &Automation) -> Result<()> {
+    let setting = Setting {
+        kind: AUTOMATION,
+        within: &automation.module,
+        key: &automation.key,
+    };
+    let mut used_by = uses::of(tx, setting).await?;
+    used_by.retain(|one| one.id != automation.id);
+    match used_by.is_empty() {
+        true => Ok(()),
+        false => Err(Error::conflict(Common::SettingUsed { used_by })),
+    }
 }
 
 fn validated(definition: Definition) -> Result<Definition> {
@@ -284,7 +300,7 @@ async fn check_uses(
 }
 
 /// Two automations of a module never have the same name, in the same language.
-async fn check_names(
+pub async fn check_names(
     tx: &mut TenantTx,
     module: &str,
     labels: &Labels,

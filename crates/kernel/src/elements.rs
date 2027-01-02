@@ -63,6 +63,10 @@ pub enum Kind {
     Case,
     /// The same, at a step: what it does by itself.
     Action,
+    /// In an automation.
+    Box,
+    /// What leads from a box of an automation to another one.
+    Arrow,
 }
 
 /// In the order of the screen.
@@ -114,7 +118,7 @@ pub const REFUSAL_RULES: Names = Names::new(
 );
 
 /// The same order as [`Kind::ALL`], then those that are inside others.
-pub static KINDS: [Choice; 27] = [
+pub static KINDS: [Choice; 29] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -289,6 +293,14 @@ pub static KINDS: [Choice; 27] = [
         key: "action",
         names: Names::new("Action", "Action", "Acción", "Aktion", "Azione"),
     },
+    Choice {
+        key: "box",
+        names: Names::new("Case", "Box", "Casilla", "Kästchen", "Casella"),
+    },
+    Choice {
+        key: "arrow",
+        names: Names::new("Flèche", "Arrow", "Flecha", "Pfeil", "Freccia"),
+    },
 ];
 
 impl Group {
@@ -434,6 +446,8 @@ impl Kind {
             ),
             Self::Case => Names::new("Cas", "Cases", "Casos", "Fälle", "Casi"),
             Self::Action => Names::new("Actions", "Actions", "Acciones", "Aktionen", "Azioni"),
+            Self::Box => Names::new("Cases", "Boxes", "Casillas", "Kästchen", "Caselle"),
+            Self::Arrow => Names::new("Flèches", "Arrows", "Flechas", "Pfeile", "Frecce"),
         }
     }
 
@@ -458,7 +472,9 @@ impl Kind {
             | Self::Step
             | Self::StepEvent
             | Self::Case
-            | Self::Action => Group::Automation,
+            | Self::Action
+            | Self::Box
+            | Self::Arrow => Group::Automation,
             Self::Guard | Self::Preset | Self::Norm | Self::ServiceCategory => Group::Company,
         }
     }
