@@ -272,6 +272,16 @@ pub const ADDRESSES: Table = Table {
                 "Longitudine",
             ),
         },
+        Column {
+            key: "is_position_outdated",
+            names: Names::new(
+                "Position à revoir",
+                "Position to review",
+                "Posición por revisar",
+                "Position zu prüfen",
+                "Posizione da rivedere",
+            ),
+        },
     ],
     name: "accounts.addresses",
     object: "accounts.accounts",
@@ -356,6 +366,10 @@ impl Module for Accounts {
                 version: 10,
                 sql: include_str!("../migrations/0010_verified_addresses.sql"),
             },
+            Migration {
+                version: 11,
+                sql: include_str!("../migrations/0011_position_by_hand.sql"),
+            },
         ]
     }
 
@@ -384,6 +398,7 @@ impl Module for Accounts {
             country: "country",
             postal_code: "postal_code",
             is_main: "is_primary",
+            position: Some(("latitude", "longitude")),
         }]
     }
 

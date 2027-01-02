@@ -29,8 +29,10 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
+import { type History, NOTHING, recorded } from "../../../ui/history.ts";
 import { Icon } from "../../../ui/Icon.tsx";
 import { useTyping } from "../../../ui/typing.ts";
+import { useUndoing } from "../../../ui/useUndoing.ts";
 import type { Known as Values } from "../../guards/definition.ts";
 import { useKnown } from "../../guards/queries.ts";
 import type { Returned } from "../../guards/roundTrip.ts";
@@ -180,8 +182,17 @@ function WithOffers(props: Omit<EditingProps, "offers">) {
   return <Editing {...props} offers={offers.data} />;
 }
 
+/** What was there before a change, and what was chosen then. */
+interface Moment {
+  draft: Draft;
+  object: string;
+  subject: Subject;
+}
+
 /** What is kept while someone makes a guard. */
 interface Kept {
+  /** None when it was kept before there were any. */
+  changes?: History<Moment>;
   /** The one that someone was looking at. */
   view: View;
   first: Draft;
@@ -240,6 +251,7 @@ function Editing({
   );
   const [subject, setSubject] = useState<Subject>(resumed?.subject ?? { type: "automation" });
   const [view, setView] = useState<View>(() => resumed?.view ?? firstView());
+  const [announced, setAnnounced] = useState("");
   const [question, setQuestion] = useState<"conflict" | null>(null);
   const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
@@ -306,6 +318,7 @@ function Editing({
           return unsaved.leave(path(automationPath(saved.id)), { replace: true, state: arrival });
         }
         setVersion(saved.version);
+        undoing.forget();
         setDone(keeps(draftOf(saved)) ? texts.saved : null);
       },
     },
@@ -334,7 +347,33 @@ function Editing({
       },
     });
   };
+  const undoing = useUndoing<Moment>({
+    start: () => {
+      if (!resumed) return NOTHING;
+      const changes = resumed.changes ?? NOTHING;
+      const before = { draft: resumed.draft, object: resumed.object, subject: resumed.subject };
+      // What was made on the way is one more change.
+      return draft === resumed.draft ? changes : recorded(changes, before);
+    },
+    now: { draft, object, subject },
+    onStep: (moment, way) => {
+      touched.current = true;
+      setDraft(moment.draft);
+      setObject(moment.object);
+      // Where it changed.
+      setSubject(moment.subject.type === "new box" ? { type: "automation" } : moment.subject);
+      setDone(null);
+      if (save.error) save.reset();
+      setAnnounced(way === "undo" ? t.arrange.undone : t.arrange.redone);
+    },
+    onNothing: (way) =>
+      setAnnounced(way === "undo" ? t.arrange.nothingToUndo : t.arrange.nothingToRedo),
+    isBusy: save.isPending,
+    isOff: readOnly,
+    isApart: subject.type === "new box",
+  });
   const change = (more: Partial<Draft>) => {
+    undoing.remember();
     touched.current = true;
     setDraft({ ...draft, ...more });
     setDone(null);
@@ -354,7 +393,7 @@ function Editing({
     query,
   );
   const toGuard = (to: string, target: GuardPlace) => {
-    const stash: Kept = { first, draft, version, object, subject, target, view };
+    const stash: Kept = { first, draft, version, object, subject, target, view, changes: undoing.changes };
     keep(tenant.id, stashOf(automation?.id ?? null), stash);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", addressWith(location.pathname, query));
@@ -424,7 +463,7 @@ function Editing({
     return (
       <BoxGrid
         // What is typed belongs to these fields.
-        key={`${box.key} ${JSON.stringify(box.context)}`}
+        key={`${undoing.turns} ${box.key} ${JSON.stringify(box.context)}`}
         common={common}
         names={names}
         box={box}
@@ -625,6 +664,9 @@ function Editing({
           {drawn && <Remarks names={names} onOpen={setSubject} />}
         </div>
       </Layout>
+      <output className="visually-hidden" aria-live="assertive">
+        {announced}
+      </output>
       {question === "conflict" && (
         <Dialog title={messageOf(save.error)} onClose={() => setQuestion(null)}>
           <p>{t.arrange.changedHelp}</p>

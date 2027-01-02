@@ -3,6 +3,7 @@ import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
 import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { ModuleActions } from "../../../api/types/ModuleActions.ts";
 import type { PersonalFields } from "../../../api/types/PersonalFields.ts";
+import type { SearchableFields } from "../../../api/types/SearchableFields.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
@@ -43,6 +44,16 @@ export function usePersonalFields() {
   return useQuery({
     queryKey: [tenant.id, "schemas", "personal", tenant.settings_locked],
     queryFn: () => api<PersonalFields>("GET", "/schemas/personal"),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Which fields the search of the whole CRM looks in, told the same way. */
+export function useSearchableFields() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "searchable", tenant.settings_locked],
+    queryFn: () => api<SearchableFields>("GET", "/schemas/searchable"),
     placeholderData: keepPreviousData,
   });
 }

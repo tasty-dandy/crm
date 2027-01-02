@@ -33,7 +33,8 @@ use crate::rules::Norm;
 use crate::structure::FIELDS;
 use crate::{
     Reason, Table, approvals, business, elements as own_elements, event_building,
-    gathered_building, held, keys, masked, modules, named, one, own, reach, sources, store,
+    gathered_building, held, keys, masked, modules, named, one, own, reach, searchable, sources,
+    store,
 };
 
 const ADD_FIELD: &str = "add_field";
@@ -50,6 +51,7 @@ const GUARD: &str = "guard";
 const SEARCH_GUARD: &str = "search_guard";
 const REQUIRED: &str = "required";
 pub const PERSONAL: &str = "personal";
+pub const SEARCHABLE: &str = "searchable";
 const MASKED: &str = "masked";
 const VISIBLE: &str = "visible_characters";
 /// The id of a role follows.
@@ -697,6 +699,13 @@ const PERSONAL_GROUP: Names = Names::new(
     "Ja, wie die Gruppe, die dieses Feld enthält.",
     "Sì, come il gruppo che contiene questo campo.",
 );
+const SEARCHABLE_HELP: Names = Names::new(
+    "Ce qu'on tape avec Ctrl+K est aussi cherché dans ce champ.",
+    "What people type with Ctrl+K is also looked for in this field.",
+    "Lo que se escribe con Ctrl+K también se busca en este campo.",
+    "Was mit Strg+K eingegeben wird, wird auch in diesem Feld gesucht.",
+    "Ciò che si scrive con Ctrl+K viene cercato anche in questo campo.",
+);
 const MASKED_HELP: Names = Names::new(
     "Seuls les derniers caractères sont affichés, partout. Voir la valeur entière est noté dans l'historique.",
     "Only the last characters are shown, everywhere. Seeing the whole value is noted in the history.",
@@ -1040,6 +1049,9 @@ pub async fn parameters_with(
             true => personal.read_only().help(PERSONAL_GROUP),
             false => personal.help(PERSONAL_HELP),
         });
+        if !place.is_event {
+            all.push(searchable());
+        }
     }
     all.push(
         Parameter::new(NORM, NORM_NAMES, ENTRY, Choice)
@@ -1204,6 +1216,14 @@ async fn one_row(
     let always = Parameter::new(ALWAYS_ONE, one::ALWAYS, ROWS, YesNo).help(ALWAYS_HELP);
     all.push(of(always).when(ONLY_ONE, &["true"]));
     Ok(all)
+}
+
+/// Whether the search of the whole CRM looks in its values.
+pub fn searchable() -> Parameter {
+    Parameter::new(SEARCHABLE, searchable::NAMES, ENTRY, ParameterKind::YesNo)
+        .required()
+        .help(SEARCHABLE_HELP)
+        .when(TYPE, &searchable::TYPES)
 }
 
 /// What is told of a text, and to whom. Nothing else is masked.
@@ -1375,6 +1395,7 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
         all.insert(KEY.to_owned(), json!(known.field.key));
         let personal = known.field.personal || known.personal_group;
         all.insert(PERSONAL.to_owned(), json!(personal));
+        all.insert(SEARCHABLE.to_owned(), json!(known.field.searchable));
     }
     all.insert(TYPE.to_owned(), json!(was));
     let formula = now.and_then(|field| field.formula.as_ref());
@@ -1664,6 +1685,8 @@ pub async fn write(
                     Some(personal) if !personal_group => *personal == json!(true),
                     _ => field.personal,
                 }),
+                searchable: (values.get(SEARCHABLE))
+                    .map(|one| *one == json!(true) && searchable::can_be(field_type)),
                 list: said(LIST),
                 new_list: None,
                 target: said(TARGET),
@@ -1712,6 +1735,7 @@ pub async fn write(
                 field_type,
                 format,
                 personal: read(values.get(PERSONAL)),
+                searchable: read(values.get(SEARCHABLE)),
                 multiple: is(MULTIPLE),
                 required: is(REQUIRED),
                 list: said(LIST),

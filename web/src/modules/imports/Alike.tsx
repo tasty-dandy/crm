@@ -19,8 +19,8 @@ import { Button, Dialog, ErrorNote, LoadFailure, Loading } from "../../ui/contro
 import { SearchBox } from "../records/SearchBox.tsx";
 import { SimilarTable } from "../records/SimilarRecords.tsx";
 import { ALIKE } from "./address.ts";
-import { Pages } from "./Pages.tsx";
-import { alikeOf, useAlikeRow, useAlikeRows, useRefreshImports } from "./queries.ts";
+import { Pages } from "../../ui/Pages.tsx";
+import { alikeOf, PAGE, useAlikeRow, useAlikeRows, useRefreshImports } from "./queries.ts";
 import { CellsRead } from "./RefusedRow.tsx";
 
 /** In the address of the page, beside those of the refused rows and of the preview. */
@@ -112,6 +112,7 @@ export function Alike({ run, onTold }: Props) {
             <Loading />
           )}
           <Pages
+            size={PAGE}
             page={page}
             total={rows.data?.total ?? 0}
             onChange={(next) => show({ [PAGE_OF]: next ? String(next) : null })}

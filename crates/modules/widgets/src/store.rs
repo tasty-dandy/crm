@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crm_guards::{Catalogue, GUARD};
 use crm_kernel::culture;
-use crm_kernel::measures::{self, OF_STEP, OF_WORKFLOW};
+use crm_kernel::measures;
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, SettingsState, TenantTx, events};
@@ -377,10 +377,9 @@ pub const PROPERTY: &str = "schema.field";
 /// The widgets that rely on a property, on a guard, on a form, on an event, or on
 /// what a module needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(
-        setting.kind,
-        PROPERTY | GUARD | FORM | SENT | MODULE | OF_WORKFLOW | OF_STEP
-    ) {
+    if !matches!(setting.kind, PROPERTY | GUARD | FORM | SENT | MODULE)
+        && !measures::come_from(setting.kind)
+    {
         return Ok(Vec::new());
     }
     let widgets = all(tx).await?;
@@ -396,7 +395,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     }
     let relies = |widget: &&Widget| {
         let definition = &widget.definition.0;
-        if matches!(setting.kind, OF_WORKFLOW | OF_STEP) {
+        if measures::come_from(setting.kind) {
             return information(definition).any(|key| measures::relies_on(key, None, setting));
         }
         if setting.kind == FORM {

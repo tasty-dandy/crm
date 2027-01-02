@@ -1,6 +1,7 @@
 //! What a module knows of the records of any type without being one of their fields: at
-//! which step of a workflow they are, and for how long. It is worked out when it is read,
-//! in a single place: lists, conditions, widgets and reports all take it from here.
+//! which step of a workflow they are, and for how long, or what is said of the zone where
+//! their address is. It is worked out when it is read, in a single place: lists, conditions,
+//! widgets and reports all take it from here.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,9 +12,11 @@ use crate::culture::{Labels, Names};
 use crate::uses::Setting;
 use crate::{Result, TenantTx};
 
-/// Before the key of all of them: no field has it, since those of the tenant come after
-/// « extended. » and those of the program have no dot.
+/// Before the key of those of a workflow: no field has it, since those of the tenant come
+/// after « extended. » and those of the program have no dot.
 pub const PREFIX: &str = "workflow.";
+/// The same for those of a zone: then the keys of the set and of the property.
+pub const ZONE: &str = "zone.";
 
 /// What they end with, after the keys of the module and of the workflow.
 pub const STEP: &str = "step";
@@ -26,9 +29,17 @@ pub const TIME: &str = "time.";
 /// « module.workflow ».
 pub const OF_WORKFLOW: &str = "workflow";
 pub const OF_STEP: &str = "workflow.step";
+/// A set of zones, and a property of its zones, in the key of the set.
+pub const OF_ZONES: &str = "zone_set";
+pub const OF_ZONE: &str = "zone_set.property";
 
-/// The rows that they are worked out from, and the column there that has the id of the record:
-/// what is kept of a measure changes with them, and with the day.
+/// Whether a kind of setting gives some: [`relies_on`] tells which ones.
+pub fn come_from(kind: &str) -> bool {
+    matches!(kind, OF_WORKFLOW | OF_STEP | OF_ZONES | OF_ZONE)
+}
+
+/// The rows that those of a workflow are worked out from, and the column there that has the id
+/// of the record: see [`Measure::reads`].
 pub const TABLE: &str = "workflows.instances";
 pub const RECORD: &str = "record_id";
 
@@ -46,22 +57,27 @@ pub enum Kind {
     Duration,
     /// Yes or no, never missing.
     Flag,
+    Text,
+    Number,
 }
 
 #[derive(Clone, Debug)]
 pub struct Measure {
-    /// Starts with [`PREFIX`]. Among those of a type of record. Never changes: settings
+    /// Starts with [`PREFIX`] or with [`ZONE`]. Among those of a type of record. Never changes: settings
     /// have it.
     pub key: String,
     pub labels: Labels,
     pub kind: Kind,
     /// What gives it, where `#id` is the id of the record. NULL if there is none.
     pub sql: Arc<str>,
+    /// The rows that it is worked out from, and the column there that has the id of the record:
+    /// what is kept of a measure changes with them, and with the day.
+    pub reads: (&'static str, &'static str),
 }
 
 impl Measure {
     pub fn is_one(key: &str) -> bool {
-        key.starts_with(PREFIX)
+        key.starts_with(PREFIX) || key.starts_with(ZONE)
     }
 }
 
@@ -84,11 +100,13 @@ pub async fn all(tx: &mut TenantTx) -> Result<HashMap<String, Vec<Measure>>> {
 
 /// The measure of the same workflow that ends with this.
 pub fn beside(step: &str, end: &str) -> Option<String> {
-    let base = step.strip_suffix(STEP).filter(|_| Measure::is_one(step))?;
+    let base = step.strip_suffix(STEP)?;
+    let base = base.starts_with(PREFIX).then_some(base)?;
     Some(format!("{base}{end}"))
 }
 
-/// Whether a setting that has this measure relies on a workflow or on one of its steps.
+/// Whether a setting that has this measure relies on a workflow, on one of its steps, or on a
+/// set of zones.
 /// `value`: what it compares the measure with, if it does.
 pub fn relies_on(key: &str, value: Option<&Value>, setting: &Setting<'_>) -> bool {
     let (within, name) = (setting.within, setting.key);
@@ -106,6 +124,14 @@ pub fn relies_on(key: &str, value: Option<&Value>, setting: &Setting<'_>) -> boo
             });
             rest.strip_prefix(TIME) == Some(name) || (rest == STEP && compared)
         }),
+        OF_ZONES => key
+            .strip_prefix(ZONE)
+            .and_then(|rest| rest.split_once('.'))
+            .is_some_and(|(set, _)| set == name),
+        OF_ZONE => key
+            .strip_prefix(ZONE)
+            .and_then(|rest| rest.split_once('.'))
+            .is_some_and(|(set, property)| set == within && property == name),
         _ => false,
     }
 }
@@ -132,6 +158,17 @@ mod tests {
         assert!(relies_on(key, Some(&json!(["new", "open"])), &step));
         assert!(!relies_on(key, Some(&json!("new")), &step));
         assert!(!relies_on(key, None, &step));
+    }
+
+    #[test]
+    fn a_setting_relies_on_the_zones_that_it_names() {
+        let on = |kind, within, key| Setting { kind, within, key };
+        let key = "zone.postal.code";
+        assert!(relies_on(key, None, &on(OF_ZONES, "", "postal")));
+        assert!(!relies_on(key, None, &on(OF_ZONES, "", "post")));
+        assert!(relies_on(key, None, &on(OF_ZONE, "postal", "code")));
+        assert!(!relies_on(key, None, &on(OF_ZONE, "postal", "name")));
+        assert!(!relies_on(key, None, &on(OF_WORKFLOW, "postal", "code")));
     }
 
     #[test]

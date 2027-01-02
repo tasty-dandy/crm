@@ -22,6 +22,7 @@ import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
 import { useTenant } from "./tenant.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
+import { CellSizes } from "../modules/territories/CellSizes.tsx";
 import { CurrencySettings } from "./CurrencySettings.tsx";
 import { FailedReactions } from "./FailedReactions.tsx";
 import { LanguageSettings } from "./LanguageSettings.tsx";
@@ -34,13 +35,14 @@ export function TenantSettings() {
   usePageTitle(t.core.settings);
   const { tenant } = useTenant();
   const [nameChanged, setNameChanged] = useState(false);
+  const [sizesChanged, setSizesChanged] = useState(false);
   const [timezoneChanged, setTimezoneChanged] = useState(false);
   const [languagesChanged, setLanguagesChanged] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const { dialog, release } = useUnsavedChanges(
-    nameChanged || timezoneChanged || languagesChanged,
+    nameChanged || timezoneChanged || sizesChanged || languagesChanged,
     // Only one form can be saved on the way, and the languages may read the whole page again.
-    timezoneChanged || languagesChanged ? null : form,
+    timezoneChanged || sizesChanged || languagesChanged ? null : form,
   );
   return (
     <>
@@ -51,11 +53,12 @@ export function TenantSettings() {
       {tenant.is_admin && <SettingsLockNote />}
       <CurrencySettings />
       <TimezoneSettings onChanged={setTimezoneChanged} />
+      <CellSizes onChanged={setSizesChanged} />
       <LanguageSettings
         onChanged={setLanguagesChanged}
         reload={() => {
           // Otherwise the browser warns about the other forms.
-          if (!nameChanged && !timezoneChanged) release();
+          if (!nameChanged && !timezoneChanged && !sizesChanged) release();
           window.location.reload();
         }}
       />

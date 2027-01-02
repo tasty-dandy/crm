@@ -26,7 +26,7 @@ test("the company chooses the currencies that it works in", async ({ page, compa
   await expect(line("Euro EUR")).toHaveCount(0);
 
   // That of a new country is only proposed.
-  await page.getByLabel("Pays de référence").selectOption("Japon");
+  await page.getByLabel("Pays de référence", { exact: true }).selectOption("Japon");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).first().click();
   await expect(card.getByText("Pays de référence : Japon.")).toBeVisible();
   await expect(line("Yen")).toHaveCount(0);

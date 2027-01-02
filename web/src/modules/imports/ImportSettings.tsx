@@ -37,7 +37,7 @@ import { PresetChoice } from "../presets/useStart.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { pathTo } from "../schemas/objects/place.ts";
 import { importPath, IMPORTS_PATH, runPath, TRIAL } from "./address.ts";
-import { FileDrop } from "./FilePicker.tsx";
+import { FileDrop } from "./FileDrop.tsx";
 import "./imports.css";
 import { Value } from "./Preview.tsx";
 import {

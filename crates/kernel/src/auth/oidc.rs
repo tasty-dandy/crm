@@ -49,6 +49,7 @@ pub struct Oidc {
     translator: Option<Url>,
     /// The same for the addresses.
     address_finder: Option<Url>,
+    private_registries: bool,
 }
 
 pub(super) struct Service {
@@ -137,7 +138,14 @@ impl Oidc {
             caller: OnceLock::new(),
             translator: None,
             address_finder: None,
+            private_registries: false,
         }
+    }
+
+    /// Reads registries of services that are on the internal network too.
+    pub fn reading_private_registries(mut self, allowed: bool) -> Self {
+        self.private_registries = allowed;
+        self
     }
 
     /// Asks another site than DeepL for translations, such as one that stands in for it.
@@ -201,6 +209,17 @@ impl Oidc {
         let private =
             (self.service.as_ref()).is_some_and(|service| service.http.allow_private_network);
         Http::within(private, crate::backups::LIMITS)
+            .map_err(|error| Error::Internal(error.to_string()))
+    }
+
+    /// The same for the registries of services: whoever administers the CRM names them, and
+    /// only the setting of the server opens the internal network to them.
+    pub(crate) fn registries(&self) -> Result<Http> {
+        let limits = Limits {
+            time: Duration::from_secs(30),
+            size: 1024 * 1024,
+        };
+        Http::within(self.private_registries, limits)
             .map_err(|error| Error::Internal(error.to_string()))
     }
 

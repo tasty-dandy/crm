@@ -199,7 +199,11 @@ const SYSTEM: &[Migration] = &[
     },
     Migration {
         version: 47,
-        sql: include_str!("../migrations/system/0047_legal_texts.sql"),
+        sql: include_str!("../migrations/system/0047_registries.sql"),
+    },
+    Migration {
+        version: 48,
+        sql: include_str!("../migrations/system/0048_legal_texts.sql"),
     },
 ];
 

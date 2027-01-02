@@ -183,6 +183,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.dg-searched {
+  flex: none;
+  display: inline-flex;
+  color: var(--muted);
+}
 .dg-mark {
   flex: none;
   padding: 0 4px;

@@ -236,8 +236,7 @@ async fn check_labels(
 
 /// The guards that rely on a property.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    let kinds = [PROPERTY, measures::OF_WORKFLOW, measures::OF_STEP];
-    if !kinds.contains(&setting.kind) {
+    if setting.kind != PROPERTY && !measures::come_from(setting.kind) {
         return Ok(Vec::new());
     }
     let catalogue = Catalogue::load(tx).await?;
@@ -504,6 +503,8 @@ pub async fn filter(
 pub struct Narrowing {
     /// Key of a guard that they meet, for the person who asks.
     pub guard: Option<String>,
+    /// This record alone.
+    only: Option<Uuid>,
     /// Measures, each with the value that they have.
     by: Vec<(String, String)>,
     /// A measure, and whether the greatest come first.
@@ -528,7 +529,10 @@ impl Narrowing {
                 Some(sort) => (sort, true),
                 None => (sort, false),
             });
-        Self::new(asked.guard.clone(), &asked.filters, sort)
+        Self {
+            only: asked.only,
+            ..Self::new(asked.guard.clone(), &asked.filters, sort)
+        }
     }
 
     /// Keeps what is about measures.
@@ -541,6 +545,7 @@ impl Narrowing {
         let sort = sort.filter(|(key, _)| Measure::is_one(key));
         Self {
             guard,
+            only: None,
             by: by
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect(),
@@ -559,8 +564,13 @@ impl Narrowing {
         row: &str,
         parameter: usize,
     ) -> Result<(Filter, String)> {
+        // An id has nothing to escape.
+        let only = (self.only).map(|id| format!(" AND {row}.id = '{id}'"));
+        let only = only.unwrap_or_default();
         if self.guard.is_none() && self.by.is_empty() && self.sort.is_none() {
-            return Ok((Filter::none(parameter), String::new()));
+            let mut none = Filter::none(parameter);
+            none.sql.push_str(&only);
+            return Ok((none, String::new()));
         }
         let guard = match &self.guard {
             Some(key) => Some(
@@ -591,7 +601,7 @@ impl Narrowing {
             sql = format!("{sql} AND {met}");
         }
         // The parameter is always used.
-        sql = format!("{sql} AND ${parameter}::jsonb IS NOT NULL");
+        sql = format!("{sql} AND ${parameter}::jsonb IS NOT NULL{only}");
         let order = match &self.sort {
             Some((key, descending)) => {
                 let refused = |reason: Reason| Error::invalid(reason).on("sort");
@@ -725,10 +735,10 @@ impl Reads {
                                 way: Way::Back(owner),
                             });
                         }
-                        (None, Place::Measure(_)) => {
+                        (None, Place::Measure(_, (table, record))) => {
                             self.rows.push(Reading {
-                                table: measures::TABLE.to_owned(),
-                                way: Way::Back(measures::RECORD),
+                                table: (*table).to_owned(),
+                                way: Way::Back(record),
                             });
                         }
                         (None, Place::Column(_)) => {}

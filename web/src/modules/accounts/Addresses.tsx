@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { ExtendedAddress } from "../../api/types/ExtendedAddress.ts";
 import type { AddressInput } from "../../api/types/AddressInput.ts";
@@ -16,6 +17,7 @@ import { RemoveRow, RowsCard } from "../records/Rows.tsx";
 import { OfRecord, RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
+import { placeOf as typedPlace, PositionInput } from "../territories/Position.tsx";
 import { valuesOf } from "../schemas/values.ts";
 import { useAddressCheck, useAddressService } from "./AddressCheck.tsx";
 import { knows } from "./checking.ts";
@@ -67,6 +69,12 @@ export function Addresses({ account, frozen, schemas }: Props) {
               <>
                 {" "}
                 <span className="chip to-change">{t.accounts.checking.unverified}</span>
+              </>
+            )}
+            {address.is_position_outdated && (
+              <>
+                {" "}
+                <span className="chip to-change">{t.territories.position.toReview}</span>
               </>
             )}{" "}
             <Badges target={ADDRESSES} schemas={schemas} row={address} />
@@ -137,11 +145,12 @@ export function Addresses({ account, frozen, schemas }: Props) {
 /** A form holds texts, as the presets give them. */
 const TICKED = "true";
 
-/** What a service said of an address: of a new one, nothing. */
+/** What a service or someone said of an address: of a new one, nothing. */
 const placeOf = (address: ExtendedAddress | undefined) => ({
   is_verified: address?.is_verified ? TICKED : "",
   latitude: String(address?.latitude ?? ""),
   longitude: String(address?.longitude ?? ""),
+  is_position_outdated: address?.is_position_outdated ? TICKED : "",
 });
 
 function AddressForm({
@@ -189,7 +198,8 @@ function AddressForm({
   const types = typeOptions(useTypes(ADDRESS_TYPES).data ?? [], address?.kind);
   const kind = draft.kind || (types[0]?.value ?? "");
   const isVerified = draft.is_verified === TICKED;
-  const coordinate = (text: string) => (isVerified && text ? Number(text) : null);
+  const place = typedPlace(draft);
+  const [tried, setTried] = useState(false);
   const check = useAddressCheck({
     written: draft,
     country: draft.country,
@@ -198,11 +208,14 @@ function AddressForm({
     // What is not said of this one was said of another.
     onTake: (found) => start.take({ ...found, fields: { ...placeOf(undefined), ...found.fields } }),
   });
-  /** Written otherwise, it is not the one that was found any more. */
+  /** Written otherwise, it is not the one that was found any more. Where someone put it stays. */
   const rewrite = (change: Partial<Record<"line1" | "postal_code" | "city" | "country", string>>) => {
     check.typed();
-    set({ ...change, ...placeOf(undefined) });
+    const isPlaced = address !== undefined && !isVerified && draft.latitude !== "";
+    set({ ...change, ...(isVerified ? placeOf(undefined) : isPlaced && { is_position_outdated: TICKED }) });
   };
+  const isWritten = address !== undefined &&
+    (["line1", "postal_code", "city", "country"] as const).every((key) => draft[key] === (address[key] ?? ""));
   const input = {
     kind,
     line1: draft.line1,
@@ -212,8 +225,9 @@ function AddressForm({
     country: draft.country,
     is_primary: draft.is_primary === TICKED,
     is_verified: isVerified,
-    latitude: coordinate(draft.latitude),
-    longitude: coordinate(draft.longitude),
+    latitude: place?.latitude ?? null,
+    longitude: place?.longitude ?? null,
+    is_position_outdated: draft.is_position_outdated === TICKED && place?.latitude != null,
     extended: valuesOf(start.properties, start.extended, schemas),
   };
   const specialized = useRowSpecializations({
@@ -253,7 +267,8 @@ function AddressForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (save.isPending) return;
-          save.mutate(undefined);
+          setTried(true);
+          if (place) save.mutate(undefined);
         }}
       >
         <OfRecord kind={ACCOUNTS}>
@@ -279,6 +294,18 @@ function AddressForm({
           {text("postal_code", t.accounts.postalCode, true)}
           {text("city", t.accounts.city)}
           {check.result}
+          <PositionInput
+            typed={draft}
+            country={draft.country}
+            outdated={draft.is_position_outdated === TICKED}
+            checked={tried}
+            problems={{
+              latitude: problemOf(save.error, "latitude") ?? undefined,
+              longitude: problemOf(save.error, "longitude") ?? undefined,
+            }}
+            onChange={(typed) => set({ ...typed, is_position_outdated: "" })}
+            onConfirm={isWritten ? () => set({ is_position_outdated: "" }) : undefined}
+          />
           <Checkbox
             label={columnNames(ADDRESSES, ["is_primary"]).is_primary}
             checked={draft.is_primary === TICKED}

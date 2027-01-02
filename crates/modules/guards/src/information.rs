@@ -113,21 +113,21 @@ pub enum Place {
         owner: &'static str,
         column: &'static str,
     },
-    /// Worked out from the id of the record: see [`measures`].
-    Measure(Arc<str>),
+    /// Worked out from the id of the record, with the rows that it reads: see [`measures`].
+    Measure(Arc<str>, (&'static str, &'static str)),
 }
 
 impl Information {
     /// What gives it for the record with this id, if it is worked out.
     pub fn measured(&self, id: &str) -> Option<String> {
         match &self.place {
-            Place::Measure(sql) => Some(measures::of(sql, id)),
+            Place::Measure(sql, _) => Some(measures::of(sql, id)),
             _ => None,
         }
     }
 
     pub fn is_measure(&self) -> bool {
-        matches!(self.place, Place::Measure(_))
+        matches!(self.place, Place::Measure(..))
     }
 
     /// The column that tells it when a row of the records is told. `None` for the rows
@@ -140,7 +140,7 @@ impl Information {
                 self.property.as_ref()?;
                 Some(table.split_once('.')?.1.trim_matches('"'))
             }
-            Place::Measure(_) => None,
+            Place::Measure(..) => None,
         }
     }
 
@@ -197,6 +197,8 @@ impl From<Measure> for Information {
             measures::Kind::Step(steps) => (Kind::Choice, Choices::Tenant(steps)),
             measures::Kind::Duration => (Kind::Duration, Choices::NONE),
             measures::Kind::Flag => (Kind::Boolean, Choices::NONE),
+            measures::Kind::Text => (Kind::Text, Choices::NONE),
+            measures::Kind::Number => (Kind::Number, Choices::NONE),
         };
         Self {
             key: one.key,
@@ -207,7 +209,7 @@ impl From<Measure> for Information {
             archived: false,
             property: None,
             of_link: false,
-            place: Place::Measure(one.sql),
+            place: Place::Measure(one.sql, one.reads),
         }
     }
 }

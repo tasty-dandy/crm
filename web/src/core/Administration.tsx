@@ -35,6 +35,10 @@ import { LegalPublisherPage, LegalTexts, LegalVersions } from "./LegalTexts.tsx"
 import { LostCodes } from "./LostCodes.tsx";
 import { BackupCodeUsed, MySignInLink } from "./MySignIn.tsx";
 import { profileQuery } from "./queries.ts";
+import { Registries } from "./Registries.tsx";
+import { REGISTRIES_PAGE } from "./registries.ts";
+import { EditRegistry, NewRegistry } from "./RegistryForm.tsx";
+import { RegistryPage } from "./RegistryPage.tsx";
 import { ReservedNames, withTyped } from "./ReservedNames.tsx";
 import { Leave } from "./relay.tsx";
 import { AnySignIn } from "./SignIn.tsx";
@@ -65,6 +69,10 @@ const PAGES = {
   newServer: <NewServer />,
   server: <ServerPage />,
   editServer: <EditServer />,
+  registries: <Registries />,
+  newRegistry: <NewRegistry />,
+  registry: <RegistryPage />,
+  editRegistry: <EditRegistry />,
 };
 type Page = keyof typeof PAGES;
 
@@ -126,6 +134,13 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
           >
             <IconTile icon="database" color="orange" />
             {t.servers.title}
+          </Link>
+          <Link
+            to={REGISTRIES_PAGE}
+            aria-current={here("registries", "newRegistry", "registry", "editRegistry")}
+          >
+            <IconTile icon="code" color="teal" />
+            {t.registries.title}
           </Link>
           <Link to={CUSTOMERS_PAGE} aria-current={here("customers", "customer")}>
             <IconTile icon="building" color="purple" />

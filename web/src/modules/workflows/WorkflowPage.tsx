@@ -34,8 +34,10 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
+import { type History, NOTHING, recorded } from "../../ui/history.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { useTyping } from "../../ui/typing.ts";
+import { useUndoing } from "../../ui/useUndoing.ts";
 import { ButtonRules } from "../buttons/ButtonRules.tsx";
 import { insertablesOn } from "../buttons/sources.ts";
 import type { Known as Values } from "../guards/definition.ts";
@@ -104,7 +106,6 @@ import {
   inTime,
   linked,
   LISTS,
-  losesWith,
   movedAction,
   neighbourOf,
   newAction,
@@ -113,8 +114,10 @@ import {
   newRecords,
   newStart,
   newStep,
+  placedAt,
   rankOf,
   savedDraft,
+  settledIn,
   type Subject,
   subjectOf,
   withoutExit,
@@ -239,8 +242,17 @@ type GuardPlace =
   /** A case of the text of a field. */
   | { step: number; moment: WorkflowMoment; action: number; field: string; rank: number };
 
+/** What was there before a change, and what was chosen then. */
+interface Moment {
+  draft: WorkflowDraft;
+  object: string;
+  subject: Subject;
+}
+
 /** What is kept while someone makes a guard, or an event. */
 interface Kept {
+  /** None when it was kept before there were any. */
+  changes?: History<Moment>;
   /** The one that someone was looking at. */
   view: View;
   first: WorkflowDraft;
@@ -383,6 +395,7 @@ function Editing({
   const [view, setView] = useState<View>(() => resumed?.view ?? firstView());
   /** The steps between which someone just drew an arrow. */
   const [link, setLink] = useState<{ from: number; to: number } | null>(null);
+  const [announced, setAnnounced] = useState("");
   const [question, setQuestion] = useState<"conflict" | "delete step" | null>(null);
   const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
@@ -467,6 +480,7 @@ function Editing({
           return unsaved.leave(path(workflowPath(saved.id)), { replace: true, state: arrival });
         }
         setVersion(saved.version);
+        undoing.forget();
         setDone(keeps((sent) => savedDraft(sent, saved)) ? texts.saved : null);
       },
     },
@@ -494,13 +508,43 @@ function Editing({
       },
     });
   };
+  const undoing = useUndoing<Moment>({
+    start: () => {
+      if (!resumed) return NOTHING;
+      const changes = resumed.changes ?? NOTHING;
+      const before = { draft: resumed.draft, object: resumed.object, subject: resumed.subject };
+      // What was made on the way is one more change.
+      return draft === resumed.draft ? changes : recorded(changes, before);
+    },
+    now: { draft, object, subject },
+    onStep: (moment, way) => {
+      touched.current = true;
+      setDraft(moment.draft);
+      setObject(moment.object);
+      // Where it changed.
+      setSubject(settledIn(moment.draft, moment.subject));
+      setDone(null);
+      if (save.error) save.reset();
+      setAnnounced(way === "undo" ? t.arrange.undone : t.arrange.redone);
+    },
+    onNothing: (way) =>
+      setAnnounced(way === "undo" ? t.arrange.nothingToUndo : t.arrange.nothingToRedo),
+    isBusy: save.isPending,
+    isOff: readOnly,
+    isApart: subject.type === "new step",
+  });
   const change = (next: WorkflowDraft) => {
+    undoing.remember();
     touched.current = true;
     setDraft(next);
     setDone(null);
     if (save.error) save.reset();
   };
 
+  const askRemoving = (id: number) => {
+    setSubject({ type: "step", step: id });
+    setQuestion("delete step");
+  };
   const removeStep = (gone: DraftStep) => {
     change(withoutStep(draft, gone.id));
     setSubject({ type: "step", step: draft.steps[0]!.id });
@@ -515,7 +559,7 @@ function Editing({
   query.set(RESUMED, "1");
   const back = addressWith(workflow ? workflowPath(workflow.id) : `${WORKFLOWS_PATH}/nouveau`, query);
   const toMake = (to: string, target: GuardPlace) => {
-    const stash: Kept = { first, draft, version, object, subject, target, view };
+    const stash: Kept = { first, draft, version, object, subject, target, view, changes: undoing.changes };
     keep(tenant.id, stashOf(workflow?.id ?? null), stash);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", addressWith(location.pathname, query));
@@ -702,7 +746,8 @@ function Editing({
         <NewStep
           draft={draft}
           onAdd={(next, added) => {
-            change(next);
+            const { at } = subject;
+            change(at ? placedAt(next, added, at.place, at.places) : next);
             setSubject({ type: "step", step: added });
           }}
           onClose={() => setSubject({ type: "step", step: draft.steps[0]!.id })}
@@ -972,10 +1017,7 @@ function Editing({
                 </Button>
                 {!isFirst && (
                   <Button
-                    onClick={() => {
-                      if (losesWith(draft, step)) setQuestion("delete step");
-                      else removeStep(step);
-                    }}
+                    onClick={() => setQuestion("delete step")}
                   >
                     {texts.deleteStep}
                   </Button>
@@ -1121,7 +1163,7 @@ function Editing({
       {step && action && isReady && reads && relations.data && (
         <ActionFields
           // What is typed belongs to these fields.
-          key={`${step.id} ${moment} ${action.key} ${JSON.stringify(action.context)}`}
+          key={`${undoing.turns} ${step.id} ${moment} ${action.key} ${JSON.stringify(action.context)}`}
           action={action}
           moment={moment}
           places={placesAt(
@@ -1216,6 +1258,8 @@ function Editing({
                   onOpen={setSubject}
                   onMove={(places) => change({ ...draft, places })}
                   onLink={(from, to) => setLink({ from, to })}
+                  onAdd={(place, places) => setSubject({ type: "new step", at: { place, places } })}
+                  onRemoveStep={askRemoving}
                   onRemove={(from, exit) => {
                     change(withoutExit(draft, from, exit));
                     setSubject({ type: "step", step: from });
@@ -1259,6 +1303,9 @@ function Editing({
           )}
         </div>
       </Layout>
+      <output className="visually-hidden" aria-live="assertive">
+        {announced}
+      </output>
       {linking && link && (
         <LinkDialog
           from={linking}
