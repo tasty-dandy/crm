@@ -80,6 +80,12 @@ pub enum Wrong {
     ChangedSinceFile {
         record: Option<Record>,
     },
+    /// The record that someone chose for a row that looks like it.
+    ChangedSinceChoice {
+        record: Option<Record>,
+    },
+    /// The row looks like a record, and someone said not to import it.
+    LeftOut,
     /// When an import is undone.
     ChangedSince,
 }
@@ -495,6 +501,27 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "dieser Datensatz wurde seit dieser Datei geändert",
             "questa scheda è cambiata dopo questo file",
         ],
+        "changed_since_choice" if has("record") => [
+            "la fiche « {record} », que vous aviez choisie, a changé depuis",
+            "the record “{record}” that you had chosen has changed since",
+            "la ficha «{record}», que usted había elegido, ha cambiado desde entonces",
+            "der von Ihnen gewählte Datensatz „{record}“ wurde seitdem geändert",
+            "la scheda «{record}», che aveva scelto, è cambiata da allora",
+        ],
+        "changed_since_choice" => [
+            "la fiche que vous aviez choisie a changé depuis",
+            "the record that you had chosen has changed since",
+            "la ficha que usted había elegido ha cambiado desde entonces",
+            "der von Ihnen gewählte Datensatz wurde seitdem geändert",
+            "la scheda che aveva scelto è cambiata da allora",
+        ],
+        "left_out" => [
+            "ressemble à une autre fiche, et n'a pas été importée",
+            "looks like another record, and was not imported",
+            "se parece a otra ficha y no se ha importado",
+            "ähnelt einem anderen Datensatz und wurde nicht importiert",
+            "somiglia a un'altra scheda e non è stata importata",
+        ],
         "changed_since" => [
             "modifiée depuis",
             "changed since",
@@ -800,6 +827,8 @@ mod tests {
             "duplicate",
             "linked_record_off_guard",
             "changed_since_file",
+            "changed_since_choice",
+            "left_out",
             "refused_by_rules",
         ];
         for reason in guarded {

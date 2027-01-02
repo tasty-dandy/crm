@@ -15,7 +15,11 @@ export function doneBy(run: ImportRun): string[] {
 /** Those that wait for someone, or that were given up. */
 export function refusedBy(run: ImportRun): string | null {
   const { counts } = t.imports;
-  if (run.refused > 0) return counts.refused(run.refused);
+  const waiting = [
+    run.alike > 0 && counts.alike(run.alike),
+    run.refused > 0 && counts.refused(run.refused),
+  ].filter((part) => part !== false);
+  if (waiting.length > 0) return waiting.join(", ");
   return run.abandoned > 0 ? counts.abandoned(run.abandoned) : null;
 }
 
@@ -31,9 +35,9 @@ export function senderOf({ by, connection }: Pick<ImportRun, "by" | "connection"
 
 /** How many rows are done. */
 export function doneOf(run: ImportRun): number {
-  if (run.retrying) return run.retried_entered + run.retried_refused;
+  if (run.retrying) return run.retried_entered + run.retried_refused + run.retried_alike;
   if (run.state === "undoing") return run.archived + run.restored + run.kept;
-  return run.created + run.updated + run.unchanged + run.refused;
+  return run.created + run.updated + run.unchanged + run.refused + run.alike + run.abandoned;
 }
 
 /** How many there are to do. */

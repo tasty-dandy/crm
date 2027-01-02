@@ -55,6 +55,8 @@ pub enum State {
     Unchanged,
     /// Nothing enters: the refused rows say why.
     Refused,
+    /// It looks like a record: nothing enters until someone says whether it is the same one.
+    Alike,
 }
 
 /// Which rows are looked at.
@@ -74,7 +76,8 @@ impl Asked {
             Some(State::Updated) => vec!["updated"],
             Some(State::Unchanged) => vec!["unchanged"],
             Some(State::Refused) => vec!["refused"],
-            None if refused => vec!["created", "updated", "unchanged", "refused"],
+            Some(State::Alike) => vec!["alike"],
+            None if refused => vec!["created", "updated", "unchanged", "refused", "alike"],
             None => vec!["created", "updated", "unchanged"],
         }
     }
@@ -496,7 +499,7 @@ impl<'a> Preview<'a> {
                     let now = after.get(key).unwrap_or(&Value::Null);
                     let changed = before.contains_key(key);
                     let was = match row.state {
-                        State::Created => &Value::Null,
+                        State::Created | State::Alike => &Value::Null,
                         _ => before.get(key).unwrap_or(now),
                     };
                     let (was, now) = (told(key, was), told(key, now));

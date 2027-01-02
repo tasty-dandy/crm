@@ -17,6 +17,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::alike::ToDo;
 use crate::cell::Cell;
 use crate::convert::{Form, Words, plain};
 use crate::file::{MAX_CELL, same};
@@ -187,12 +188,14 @@ pub struct Retry {
     pub confirmed: bool,
 }
 
-/// What became of a row that was corrected.
-#[derive(Debug, Serialize, TS)]
+/// What became of a row that someone settled.
+#[derive(Debug, Default, Serialize, TS)]
 #[ts(export, rename = "ImportSettled")]
 pub struct Settled {
     /// It is not among the refused ones any more.
     pub entered: bool,
+    /// It looks like a record: someone has to say whether it is the same one.
+    pub alike: bool,
     /// The one that it made or changed, if the person sees it.
     pub record: Option<Named>,
 }
@@ -214,6 +217,20 @@ pub struct Settling<'a> {
     pub object: Option<&'a Object>,
 }
 
+impl<'a> Settling<'a> {
+    pub fn of(
+        tables: &'static [Table],
+        (run, import, object): &'a (Run, Import, Option<Object>),
+    ) -> Self {
+        Self {
+            tables,
+            run,
+            import,
+            object: object.as_ref(),
+        }
+    }
+}
+
 impl Settling<'_> {
     /// What the import refuses as it is now, whatever the row.
     pub async fn trouble(&self, tx: &mut TenantTx) -> Result<Option<Error>> {
@@ -224,7 +241,7 @@ impl Settling<'_> {
         }
     }
 
-    async fn plan(&self, tx: &mut TenantTx) -> Result<Plan> {
+    pub async fn plan(&self, tx: &mut TenantTx) -> Result<Plan> {
         let settings = self.import.settings();
         let object = &self.import.object;
         let plan = Plan::of(tx, self.tables, object, &settings, &self.run.headers).await?;
@@ -346,6 +363,30 @@ impl Settling<'_> {
             },
             columns,
         })
+    }
+
+    /// The cells of a row, when nothing in them is to correct.
+    pub fn columns_told(
+        &self,
+        sight: &Sight,
+        cells: &[Cell],
+        language: Language,
+    ) -> Vec<OpenedColumn> {
+        let headers = self.run.headers.iter().enumerate();
+        let columns = headers.map(|(at, name)| {
+            let mut used = self.run.settings.columns.iter();
+            let column = used.find(|one| same(&one.name) == same(name));
+            let cell = cells.get(at).unwrap_or(&Cell::Empty);
+            OpenedColumn {
+                name: name.clone(),
+                text: written(cell, column.and_then(|column| column.form), language),
+                hidden: sight.hides(at),
+                masked: sight.masks(at),
+                problems: Vec::new(),
+                input: None,
+            }
+        });
+        columns.collect()
     }
 
     fn explained(
@@ -486,12 +527,14 @@ impl Settling<'_> {
         let pass = Pass {
             run: self.run.id,
             trial: false,
+            asks: true,
             again: Some(Again {
                 cause: self.run.cause.unwrap_or_default(),
                 anyway: correction.confirmed,
             }),
         };
-        let outcome = work::settle(tx, &mut plan, &pass, number, &cells).await?;
+        let outcome =
+            work::settle(tx, &mut plan, &pass, &ToDo::new(number, cells), "refused").await?;
         if let Outcome::Refused(problems) = &outcome
             && let [problem] = &problems[..]
             && problem.reason() == "changed_since_file"
@@ -502,6 +545,15 @@ impl Settling<'_> {
                 record: name.map(str::to_owned),
             }));
         }
+        self.settled(tx, &plan, &outcome).await
+    }
+
+    pub async fn settled(
+        &self,
+        tx: &mut TenantTx,
+        plan: &Plan,
+        outcome: &Outcome,
+    ) -> Result<Settled> {
         let record = match (outcome.record(), plan.object.record()) {
             (Some(id), Some(record)) => {
                 let mut names = crm_schemas::record_names(tx, record, &[id]).await?;
@@ -510,7 +562,9 @@ impl Settling<'_> {
             _ => None,
         };
         Ok(Settled {
-            entered: outcome.record().is_some(),
+            // A trial only says what it would do.
+            entered: outcome.record().is_some() && !self.run.trial,
+            alike: matches!(outcome, Outcome::Alike),
             record,
         })
     }
@@ -631,7 +685,7 @@ impl Settling<'_> {
         .bind(WORDS)
         .execute(tx.conn())
         .await?;
-        let asked = i32::try_from(asked.rows_affected()).unwrap_or(i32::MAX);
+        let asked = usize::try_from(asked.rows_affected()).unwrap_or(usize::MAX);
         if asked == 0 {
             let reason = match self.run.refused {
                 0 => Reason::NothingRefused,
@@ -640,15 +694,26 @@ impl Settling<'_> {
             };
             return Err(Error::conflict(reason));
         }
+        self.launch(tx, ctx, asked, anyway).await
+    }
+
+    /// The rows that are marked go on by themselves, as whoever asks.
+    pub async fn launch(
+        &self,
+        tx: &mut TenantTx,
+        ctx: &Context,
+        asked: usize,
+        anyway: bool,
+    ) -> Result<()> {
         sqlx::query(
             "UPDATE imports.runs SET retrying = true, retried = $2, retried_entered = 0,
-                 retried_refused = 0, retried_anyway = $3, retried_at = now(), retried_by = $4,
-                 retried_with = $5, retry_stopped = NULL, settings = $6, version = $7,
-                 worked_at = now()
+                 retried_refused = 0, retried_alike = 0, retried_anyway = $3,
+                 retried_at = now(), retried_by = $4, retried_with = $5, retry_stopped = NULL,
+                 settings = $6, version = $7, worked_at = now()
              WHERE id = $1",
         )
         .bind(self.run.id)
-        .bind(asked)
+        .bind(i32::try_from(asked).unwrap_or(i32::MAX))
         .bind(anyway)
         .bind(ctx.actor())
         .bind(ctx.connection())
