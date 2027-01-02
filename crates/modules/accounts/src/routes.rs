@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use chrono::{DateTime, Utc};
 use crm_guards::Narrowing;
-use crm_kernel::events::{self, Event};
+use crm_kernel::events::Event;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result};
 use crm_schemas::{Creating, Heirs, Specialization};
@@ -188,27 +188,16 @@ async fn set_archived(
     Ok(Json(account))
 }
 
-#[derive(Deserialize)]
-struct HistoryQuery {
-    /// Id of the last event already read.
-    before: Option<i64>,
-    limit: Option<i64>,
-}
-
 async fn history(
     State(db): State<Db>,
     ctx: Context,
     Path(id): Path<Uuid>,
-    Query(query): Query<HistoryQuery>,
+    Query(query): Query<crm_schemas::HistoryQuery>,
 ) -> Result<Json<Vec<Event>>> {
-    let limit = query.limit.unwrap_or(100);
-    if !(1..=100).contains(&limit) {
-        return Err(Error::invalid(Reason::OutOfRange { min: 1, max: 100 }).on("limit"));
-    }
     let mut tx = db.begin(&ctx, READ).await?;
     store::get(&mut tx, id).await?;
     Ok(Json(
-        events::history(&mut tx, id, query.before, limit).await?,
+        crm_schemas::history(&mut tx, "account", id, &query).await?,
     ))
 }
 

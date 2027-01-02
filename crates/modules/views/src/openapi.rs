@@ -14,7 +14,7 @@ use crate::listing::MAX_LINES;
 
 /// Of the contract. The first number is the one of the address: it changes the day when
 /// something has to go away, and the old address stays.
-const VERSION: &str = "1.20.0";
+const VERSION: &str = "1.21.0";
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/openapi.json", get(async || Json(contract())))
@@ -141,6 +141,12 @@ fn contract() -> Value {
                 ),
                 &limit,
                 &offset,
+                &option(
+                    "sources",
+                    "With the history of the records that this one comes from. The `record` of a \
+                        line tells which one it is about.",
+                    json!({ "type": "boolean", "default": false }),
+                ),
             ],
         ) },
     });

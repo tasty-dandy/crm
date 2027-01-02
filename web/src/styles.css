@@ -1474,6 +1474,16 @@ dd.plain {
 .timeline .link:hover {
   text-decoration: underline;
 }
+.history-choice {
+  flex-flow: row wrap;
+}
+.gave {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 /* What happened */
 .events-filters select {
   flex: 1 1 210px;

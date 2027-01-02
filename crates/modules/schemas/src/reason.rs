@@ -100,8 +100,6 @@ pub enum Reason {
     GroupStays,
     /// The event of a tenant has no group of fields.
     GroupNotHere,
-    /// It cannot lead to several records.
-    SingleLink,
     UnknownSchema,
     SchemaInItself,
     /// The schema of a table: its properties are archived instead.

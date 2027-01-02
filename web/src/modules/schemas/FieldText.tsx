@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { Fragment, useContext } from "react";
 import { Link } from "react-router";
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
@@ -42,6 +42,14 @@ export function FieldText({ field, value, schemas }: Props) {
   if (field.type === "file") return <FileNames {...{ field, value, schemas }} />;
   const text = valueText(field, value, schemas);
   if (field.masked) return <Masked key={text} field={field} text={text} />;
+  if (Array.isArray(value) && field.type === "link") {
+    return value.map((one, index) => (
+      <Fragment key={String(one)}>
+        {index > 0 && ", "}
+        <FieldText {...{ field, schemas }} value={one} />
+      </Fragment>
+    ));
+  }
   const record = field.type === "link" && linkedRecord(field, value, schemas);
   return record ? (
     <ToRecord target={field.target!} id={record.id}>

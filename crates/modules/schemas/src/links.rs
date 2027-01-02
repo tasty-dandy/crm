@@ -80,7 +80,8 @@ async fn find(tx: &mut TenantTx, target: &str) -> Result<Option<RecordType>> {
 }
 
 /// Where the records are told that links lead to this object from: a table, whose history
-/// has them, and the column. Archived fields too.
+/// has them, and the column, which has a list of them when there can be several. Archived
+/// fields too.
 pub async fn leading_to(tx: &mut TenantTx, target: &str) -> Result<Vec<(&'static str, String)>> {
     let fields: Vec<(String, String)> = sqlx::query_as(
         "SELECT s.target, f.column_name FROM schemas.fields f
@@ -280,6 +281,14 @@ async fn check_met(tx: &mut TenantTx, field: &Field, target: &str, id: Uuid) -> 
     })))
 }
 
+/// Those of a value, one or several.
+pub fn items(value: &Value) -> &[Value] {
+    match value {
+        Value::Array(items) => items,
+        value => std::slice::from_ref(value),
+    }
+}
+
 /// Refuses a new link to a record that is not there, that whoever asks does not
 /// see, or that is archived. Those that were there already are kept as they are,
 /// as long as they meet the guard of their field.
@@ -294,11 +303,7 @@ pub async fn check_values(
             continue;
         };
         if let Some(names) = field.names() {
-            let items = |value: &Value| match value {
-                Value::Array(items) => items.clone(),
-                value => vec![value.clone()],
-            };
-            let had = current.get(&field.key).map(items).unwrap_or_default();
+            let had = current.get(&field.key).map_or(&[][..], items);
             for value in items(value).iter().filter(|value| !had.contains(value)) {
                 let id = value.as_str().and_then(|id| Uuid::parse_str(id).ok());
                 let refused = |error: Error| error.on(format!("extended.{}", field.key));
@@ -308,30 +313,33 @@ pub async fn check_values(
             }
             continue;
         }
-        let id = value.as_str().and_then(|id| Uuid::parse_str(id).ok());
-        if current.get(&field.key) == Some(value) {
-            if let Some(id) = id {
-                check_met(tx, field, target, id).await?;
+        let had = current.get(&field.key).map_or(&[][..], items);
+        for value in items(value) {
+            let id = value.as_str().and_then(|id| Uuid::parse_str(id).ok());
+            if had.contains(value) {
+                if let Some(id) = id {
+                    check_met(tx, field, target, id).await?;
+                }
+                continue;
             }
-            continue;
-        }
-        let refused = |reason| Error::invalid(reason).on(format!("extended.{}", field.key));
-        let found = match id {
-            Some(id) => seen(tx, target, Asked::Ids(&[id])).await?.pop(),
-            None => None,
-        };
-        match found {
-            None => return Err(refused(Reason::UnknownRecord)),
-            Some(record) if record.archived => {
-                return Err(refused(Reason::LinkedRecordArchived));
+            let refused = |reason| Error::invalid(reason).on(format!("extended.{}", field.key));
+            let found = match id {
+                Some(id) => seen(tx, target, Asked::Ids(&[id])).await?.pop(),
+                None => None,
+            };
+            match found {
+                None => return Err(refused(Reason::UnknownRecord)),
+                Some(record) if record.archived => {
+                    return Err(refused(Reason::LinkedRecordArchived));
+                }
+                Some(record) => check_met(tx, field, target, record.id).await?,
             }
-            Some(record) => check_met(tx, field, target, record.id).await?,
         }
     }
     Ok(())
 }
 
-/// The links of these values, each with the key of its field and its target.
+/// The links of these values, each one by itself, with the key of its field and its target.
 pub fn of<'a>(
     definition: Option<&'a Definition>,
     extended: &'a Map<String, Value>,
@@ -340,9 +348,11 @@ pub fn of<'a>(
     fields
         .filter(|field| field.field_type == FieldType::Link)
         .filter_map(|field| {
-            let value = extended.get(&field.key)?;
-            Some((field.key.as_str(), field.target.as_deref()?, value))
+            let (key, target) = (field.key.as_str(), field.target.as_deref()?);
+            let values = items(extended.get(&field.key)?).iter();
+            Some(values.map(move |value| (key, target, value)))
         })
+        .flatten()
 }
 
 /// A record that a link leads to.

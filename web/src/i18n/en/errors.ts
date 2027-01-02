@@ -354,7 +354,6 @@ export const reasons: ReasonTexts = {
   event_not_filled: () => "Some places send this event without filling in this field.",
   type_in_use: "Some records already have a value for this field: another type would lose it. Archive this field and create another one.",
   group_stays: "A group of fields keeps its type, and no other field becomes a group.",
-  single_link: "A link leads to a single record.",
   unknown_schema: "This group of fields does not exist.",
   schema_in_itself: "A group cannot contain itself.",
   table_schema: "The fields of a table cannot be used as a group.",

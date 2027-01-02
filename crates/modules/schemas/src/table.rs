@@ -43,8 +43,11 @@ pub struct Inner {
     pub name: String,
     /// Anything can be written there, or in the groups around it, or it names people.
     pub free: bool,
-    /// It names members or teams: never in a copy.
+    /// It names members or teams, or has what the rows of a linked table lead to: never in a
+    /// copy.
     pub people: bool,
+    /// Name in the schemas of what its values lead to, if they do.
+    pub target: Option<String>,
 }
 
 impl Table {
@@ -82,6 +85,23 @@ impl Table {
                 None => copied,
             }
         })
+    }
+
+    /// The same for its records that lead to several in a single field.
+    pub(crate) fn inner_links(
+        &self,
+        settings: &SettingsState,
+        objects: &[&Table],
+    ) -> Vec<CopiedTable> {
+        let inner = self.inner_tables(settings).into_iter();
+        let links = inner.filter(|inner| !inner.people).filter_map(|inner| {
+            let target = inner.target?;
+            let mut objects = objects.iter();
+            let object = objects.find(|object| object.target == target)?;
+            let values = CopiedTable::new(inner.name).part_of("parent_id", self.name);
+            Some(values.leads("value", object.name))
+        });
+        links.collect()
     }
 
     /// The tables of the properties that are not columns, each one after the

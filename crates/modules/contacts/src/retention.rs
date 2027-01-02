@@ -379,7 +379,10 @@ async fn catch_up(tx: &mut TenantTx) -> Result<()> {
              SELECT c.id, max(k.occurred_at)
              FROM kernel.tracking k
              JOIN {table}_history h ON h.tracking_id = k.id
-             JOIN contacts.contacts c ON c.id::text = h.data ->> $2
+             CROSS JOIN LATERAL jsonb_array_elements_text(
+                 CASE jsonb_typeof(h.data -> $2) WHEN 'array' THEN h.data -> $2
+                      ELSE jsonb_build_array(h.data -> $2) END) told (id)
+             JOIN contacts.contacts c ON c.id::text = told.id
              WHERE k.occurred_at >= $1 AND k.table_name = $3 AND k.action <> 'delete'
              GROUP BY c.id
              ON CONFLICT (contact_id) DO UPDATE

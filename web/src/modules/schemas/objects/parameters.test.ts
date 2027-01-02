@@ -73,12 +73,17 @@ test("a box that cannot be ticked tells why", () => {
 test("a setting is asked when the others say so", () => {
   const day = parameter({
     when: [
-      { key: "type", values: ["date"] },
-      { key: "minimum.kind", values: ["fixed"] },
+      { key: "type", values: ["date"], except: false },
+      { key: "minimum.kind", values: ["fixed"], except: false },
     ],
   });
   expect(isAsked(day, { type: "date", "minimum.kind": "fixed" })).toBe(true);
   expect(isAsked(day, { type: "date", "minimum.kind": "none" })).toBe(false);
   expect(isAsked(day, {})).toBe(false);
   expect(isAsked(parameter({}), {})).toBe(true);
+  // Any other answer, once there is one.
+  const record = parameter({ when: [{ key: "target", values: ["user", "team"], except: true }] });
+  expect(isAsked(record, { target: "accounts" })).toBe(true);
+  expect(isAsked(record, { target: "user" })).toBe(false);
+  expect(isAsked(record, { target: null })).toBe(false);
 });
