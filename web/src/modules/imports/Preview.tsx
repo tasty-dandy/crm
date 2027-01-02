@@ -16,8 +16,8 @@ import { FieldText, ToRecord } from "../schemas/FieldText.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { isObject } from "../schemas/values.ts";
-import { Pages } from "./Pages.tsx";
-import { isUnderway, useTriedChanges, useTriedRow, useTriedRows } from "./queries.ts";
+import { Pages } from "../../ui/Pages.tsx";
+import { isUnderway, PAGE, useTriedChanges, useTriedRow, useTriedRows } from "./queries.ts";
 import { isPreviewed, type Previewed } from "./told.ts";
 
 /** In the address of the page, beside those of the refused rows. */
@@ -102,6 +102,7 @@ export function Preview({ run, shown }: { run: ImportRunPage; shown: Previewed }
             <Loading />
           )}
           <Pages
+            size={PAGE}
             page={page}
             total={rows.data?.total ?? 0}
             onChange={(next) => show({ [PAGE_OF]: next ? String(next) : null })}

@@ -268,6 +268,8 @@ impl Listing {
                 measures::Kind::Step(steps) => (Kind::Choice(Choices::Tenant(steps.clone())), true),
                 measures::Kind::Duration => (Kind::Duration, one.key.ends_with(measures::SINCE)),
                 measures::Kind::Flag => (Kind::Boolean, false),
+                measures::Kind::Text => (Kind::Text, false),
+                measures::Kind::Number => (Kind::Number, false),
             };
             let column = Column {
                 measured: true,
@@ -284,14 +286,15 @@ impl Listing {
                     self.sorts
                         .push(Sort::new(format!("{way}{}", one.key), labels));
                 }
-            } else {
+            } else if !matches!(one.kind, measures::Kind::Number) {
                 self.filters.push(column.clone());
             }
             self.columns.push(column);
         }
-        for step in measures {
-            if matches!(step.kind, measures::Kind::Step(_)) {
-                self.sorts.push(Sort::new(&step.key, step.labels.clone()));
+        for one in measures {
+            use measures::Kind::{Number, Step, Text};
+            if matches!(one.kind, Step(_) | Text | Number) {
+                self.sorts.push(Sort::new(&one.key, one.labels.clone()));
             }
         }
     }
