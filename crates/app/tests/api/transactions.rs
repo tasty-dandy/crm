@@ -1258,3 +1258,40 @@ async fn a_trial_does_not_wait_for_long(pool: PgPool) {
         assert_eq!(effects(&answer.1), [("order", "added")]);
     }
 }
+
+/// What only some lines have is given with the others, under the key of each.
+#[sqlx::test(migrations = false)]
+async fn a_message_fills_what_only_some_lines_have(pool: PgPool) {
+    let sales = Sales::ready(&pool).await;
+    let tables = format!("{MODULES}/sales/linked_tables");
+    let glass = json!({ "object": ORDER, "host": LINES, "key": "glass", "kind": "specialization",
+        "labels": { "fr": "Verre" }, "guard": "lamp" });
+    let lamp = crate::specializations::when("extended.article", "Lampe");
+    crate::specializations::guard(&sales.recette, "lamp", "Lampe", LINES, lamp).await;
+    sales.recette.ok("POST", &tables, glass).await;
+    let fields = schema_of(&sales.recette, &format!("{ORDER}__glass")).await;
+    let color = field("color", "Couleur", "text");
+    sales.recette.ok("POST", &fields, color).await;
+    let second = r#"[ { "$source": $.event.lignes, "article": $.article,
+        "quantity": $.quantite,
+        "specializations": { "glass": { "color": $.couleur } } } ]"#;
+    let steps = json!([
+        step(ORDER, "upsert", &["number"], FIRST),
+        step(LINES, "upsert", &["article"], second)
+    ]);
+    sales.saved(&steps).await;
+    ended_batch(&sales.recette).await;
+    let mut body = order("C-1", &[("Lampe", 1.0)]);
+    for color in ["Bleu", "Vert"] {
+        body["lignes"][0]["couleur"] = json!(color);
+        sales.done(&body).await;
+        let made = sales.orders().await.remove(0);
+        let lines = sales.lines(&made).await;
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["specializations"][0]["extended"]["color"], color);
+    }
+    let mut vase = order("C-2", &[("Vase", 1.0)]);
+    vase["lignes"][0]["couleur"] = json!("Bleu");
+    sales.stuck(&vase).await;
+    assert_eq!(sales.orders().await.len(), 1);
+}

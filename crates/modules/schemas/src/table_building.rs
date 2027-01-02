@@ -45,6 +45,8 @@ const OBJECT_HELP: Names = Names::new(
 struct Linking {
     /// Name of the object in the schemas, once it is known.
     object: Option<String>,
+    /// Name in the schemas of the table linked to it, for a specialization of its rows.
+    host: Option<String>,
     /// The objects to choose from, when it is not done on one of them.
     objects: Option<Vec<ParameterChoice>>,
     /// The modules to choose from, when the object does not tell which one.
@@ -62,6 +64,7 @@ async fn linking(
     key: &str,
     given: &Given,
 ) -> Result<Option<Linking>> {
+    let mut host = None;
     let (kind, here, object, objects) = match (key, site) {
         (ADD_LINKED_TABLE, Site::Module { key, .. }) => {
             let objects = objects_for(tx, known, key).await?;
@@ -78,11 +81,25 @@ async fn linking(
             let object = field_building::target_of(tx, known, element).await?;
             (kind, None, Some(object), None)
         }
+        (ADD_SPECIALIZATION, Site::Element(element)) if element.kind == Of::LinkedTable => {
+            let target = field_building::target_of(tx, known, element).await?;
+            if linked::is_specialization(tx, &target).await? {
+                return Ok(None);
+            }
+            let tables = own::tables(tx, known).await?;
+            let of = tables.iter().find(|table| table.target == target);
+            let of = of.ok_or(Error::NotFound)?.object;
+            let object = tables.iter().find(|table| table.name == of);
+            host = Some(target);
+            let object = object.ok_or(Error::NotFound)?.target.to_owned();
+            (Kind::Specialization, None, Some(object), None)
+        }
         _ => return Ok(None),
     };
     // In a module of the tenant, it is in that one.
     let own = here.filter(|key| !tx.blocks().iter().any(|block| block.key == key));
-    let of_object = object.as_deref().and_then(own::module_of);
+    let on = host.as_deref().or(object.as_deref());
+    let of_object = on.and_then(own::module_of);
     let only = own.or_else(|| of_object.map(str::to_owned));
     let homes = match (&only, &object) {
         (None, Some(object)) => asked::homes(tx, object).await?,
@@ -94,6 +111,7 @@ async fn linking(
     });
     Ok(Some(Linking {
         object,
+        host,
         objects,
         homes,
         module,
@@ -156,7 +174,8 @@ pub async fn form(
         let place = Place::within(key);
         (asked::for_object(&languages, true), place, None)
     } else if let Some(linking) = linking(tx, known, site, key, given).await? {
-        let guards = match (linking.kind, &linking.object) {
+        let about = linking.host.as_ref().or(linking.object.as_ref());
+        let guards = match (linking.kind, about) {
             (Kind::Specialization, Some(object)) => Some(asked::guards(tx, object).await?),
             _ => None,
         };
@@ -186,7 +205,9 @@ pub async fn form(
             Made::Linked(one, target) => {
                 let guards = match one.kind {
                     Kind::Lines => None,
-                    Kind::Specialization => Some(asked::guards(tx, &one.object).await?),
+                    Kind::Specialization => {
+                        Some(asked::guards(tx, one.host.as_ref().unwrap_or(&one.object)).await?)
+                    }
                 };
                 start.insert(KEY.to_owned(), json!(one.key));
                 start.insert(GUARD.to_owned(), json!(one.guard));
@@ -258,6 +279,7 @@ pub async fn build(
             kind: linking.kind,
             guard: text(values, GUARD).map(str::to_owned),
             object: linking.object.ok_or_else(|| missing(OBJECT))?,
+            host: linking.host,
             key: new_key(),
             labels: texts(values, LABELS, &languages),
         };

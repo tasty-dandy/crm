@@ -92,6 +92,8 @@ export default {
   seeThem: "Les voir",
   incomplete: "Complétez les conditions pour voir qui les remplit.",
   noTrialWithOther: "Ces conditions dépendent d'une autre fiche : elles ne peuvent pas être comptées ici.",
+  noTrialOfRow:
+    "Cette condition porte sur une ligne d'une table liée : elle s'essaie dans la fiche, en remplissant une ligne.",
   noTrialOfEvent: "Un évènement ne s'essaie pas ici : ces conditions portent sur ce que les gens ont saisi au moment du clic.",
   whatCounts: "Seules comptent les fiches que chaque personne a le droit de voir. Les fiches archivées ne comptent pas.",
   tryOn: (one: string) => `Sur : ${one}`,

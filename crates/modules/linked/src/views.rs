@@ -19,7 +19,7 @@ pub async fn part(
     };
     let place = store::find(tx, known, name).await?;
     let definition = place.table.definition(tx).await?;
-    let columns = columns(tx, definition.as_ref(), &[]).await?;
+    let mut columns = columns(tx, definition.as_ref(), &[]).await?;
     let object = crm_schemas::linked_tables(tx, known).await?;
     let own = object.into_iter().find(|own| own.table.target == name);
     if own.is_some_and(|own| own.kind == LinkedKind::Specialization) {
@@ -29,11 +29,16 @@ pub async fn part(
         let values = crm_schemas::named_values(&[], values.unwrap_or_default());
         return Ok(Some(Part::Fields(columns, values)));
     }
+    columns.extend(crm_schemas::specialized_columns(tx, place.table).await?);
     let rows = store::all(tx, &place, id, None).await?;
     let total = i64::try_from(rows.len()).unwrap_or(i64::MAX);
-    let lines = page.of(rows).into_iter().map(|row| Line {
-        id: Some(row.id),
-        values: crm_schemas::named_values(&[], row.extended),
+    let lines = page.of(rows).into_iter().map(|row| {
+        let mut values = crm_schemas::named_values(&[], row.extended);
+        values.extend(crm_schemas::specialized_values(row.specializations));
+        Line {
+            id: Some(row.id),
+            values,
+        }
     });
     Ok(Some(Part::Lines(Shown {
         object: None,

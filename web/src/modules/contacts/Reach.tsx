@@ -18,6 +18,7 @@ import { type RowActions, useRowActions } from "../records/actions.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { useRecordChange } from "../records/queries.ts";
+import { RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
 import { typeOptions, useTypeNames, useTypes, useWithdrawnTypes } from "../schemas/typeLists.ts";
@@ -107,6 +108,7 @@ export function Reaches({
                       <ReachLink channel={channel} value={reach.value} />
                     </strong>
                     <AddedLines target={channel.table} values={reach.extended} schemas={schemas} row={reach.id} />
+                    <SpecializedLines all={reach.specializations} schemas={schemas} />
                   </span>
                 </span>
                 {!frozen && (
@@ -218,12 +220,21 @@ function ReachForm({
   const types = typeOptions(useTypes(channel.types).data ?? [], reach?.kind);
   const kind = draft.kind || (types[0]?.value ?? "");
   const url = `/contacts/${contactId}/${channel.name}`;
+  const input = { kind, value: draft.value, extended: valuesOf(start.properties, start.extended, schemas) };
+  const specialized = useRowSpecializations({
+    target: channel.table,
+    schemas,
+    record: { ...input, id: reach?.id, contact_id: contactId },
+    saved: reach?.specializations,
+  });
   const save = useRecordChange(
     CONTACTS,
-    (input: ReachInput) =>
-      reach
-        ? perform(action, "PUT", `${url}/${reach.id}`, input)
-        : perform(action, "POST", url, input),
+    async () => {
+      const body: ReachInput = await specialized.sent(input);
+      return reach
+        ? perform(action, "PUT", `${url}/${reach.id}`, body)
+        : perform(action, "POST", url, body);
+    },
     onClose,
   );
   const problems = {
@@ -238,7 +249,7 @@ function ReachForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (save.isPending) return;
-          save.mutate({ kind, value: draft.value, extended: valuesOf(start.properties, start.extended, schemas) });
+          save.mutate(undefined);
         }}
       >
         {start.choice}
@@ -264,6 +275,7 @@ function ReachForm({
           schemas={schemas}
           error={save.error}
         />
+        <RowSpecializationParts of={specialized} refused={save.error} />
         {!problems.kind && !problems.value && !isAboutAdded(save.error) && (
           <ErrorNote error={save.error} />
         )}

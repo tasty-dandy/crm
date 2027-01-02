@@ -165,6 +165,7 @@ async fn of_account(tx: &mut TenantTx, account: Uuid, page: Page) -> Result<Part
     let definition = LINKS.definition(tx).await?;
     let mut shown = vec![Column::new("name", CONTACT, Kind::Text), job_title()];
     shown.extend(columns(tx, definition.as_ref(), &OWN).await?);
+    shown.extend(crm_schemas::specialized_columns(tx, &LINKS).await?);
     for key in ["emails", "phones"] {
         shown.push(Column::new(key, names_of(&TABLE, key), Kind::Text).many());
     }
@@ -182,6 +183,7 @@ async fn of_account(tx: &mut TenantTx, account: Uuid, page: Page) -> Result<Part
         if let Some(link) = link {
             values.insert(JOB_TITLE.to_owned(), json!(link.job_title));
             values.extend(named_values(&OWN, link.extended));
+            values.extend(crm_schemas::specialized_values(link.specializations));
         }
         values.insert("name".to_owned(), json!(name_of(contact)));
         Line {
@@ -206,11 +208,13 @@ async fn accounts(tx: &mut TenantTx, contact: Uuid, page: Page) -> Result<Part> 
     let name = names_of(&LINKS, ACCOUNT_ID);
     let mut shown = vec![Column::new("name", name, Kind::Text), job_title()];
     shown.extend(columns(tx, definition.as_ref(), &OWN).await?);
+    shown.extend(crm_schemas::specialized_columns(tx, &LINKS).await?);
     let mut links = store::accounts(tx, &[contact]).await?;
     let links = links.remove(&contact).unwrap_or_default();
     let total = i64::try_from(links.len()).unwrap_or(i64::MAX);
     let lines = page.of(links).into_iter().map(|link| {
         let mut values = named_values(&OWN, link.extended);
+        values.extend(crm_schemas::specialized_values(link.specializations));
         values.insert("name".to_owned(), json!(link.name));
         values.insert(JOB_TITLE.to_owned(), json!(link.job_title));
         Line {
@@ -241,13 +245,14 @@ async fn how_to_reach(tx: &mut TenantTx, contact: Uuid) -> Result<Part> {
         let mut of_each = record.part_columns(table.name);
         let definition = table.definition(tx).await?;
         of_each.extend(columns(tx, definition.as_ref(), &REACH).await?);
+        of_each.extend(crm_schemas::specialized_columns(tx, table).await?);
         shown.push(Column::new(key, names_of(&TABLE, key), Kind::Group(of_each)).many());
         let reaches = channel.of_one(tx, contact).await?.into_iter();
         let reaches = reaches.map(|one| {
-            let (reach, extended) = one.into_parts();
-            let mut values = named_values(&REACH, extended);
-            values.insert("kind".to_owned(), json!(reach.kind));
-            values.insert("value".to_owned(), json!(reach.value));
+            let mut values = named_values(&REACH, one.extended);
+            values.extend(crm_schemas::specialized_values(one.specializations));
+            values.insert("kind".to_owned(), json!(one.reach.kind));
+            values.insert("value".to_owned(), json!(one.reach.value));
             Value::Object(values)
         });
         values.insert(key.to_owned(), reaches.collect());

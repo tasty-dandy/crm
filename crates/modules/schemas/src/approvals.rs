@@ -896,8 +896,16 @@ async fn apply(
     let mut rows = values::whole_rows(tx, table.name, &[row], Some(&definition)).await?;
     let current = rows.remove(&row).ok_or_else(over_by_now)?;
     let after = over(current.clone(), &asked);
+    // What only some rows of a linked table have goes with them.
+    let hosts = record.table.parts.iter().filter_map(|shown| {
+        let mut parts = record.object.parts.iter();
+        let part = parts.find(|part| part.field == shown.field)?;
+        Some((part.table, shown.look.host()?))
+    });
+    let mut hosts = hosts.filter(|(of, _)| *of == table.name);
+    let place = hosts.next().map_or(table.name, |(_, host)| host);
     let mut parts = record.object.parts.iter();
-    let part = parts.find(|part| part.table == table.name);
+    let part = parts.find(|part| part.table == place);
     let fields = match (&table.owner, part) {
         (Some(_), Some(part)) => vec![acts::part(part.field)],
         _ => asked
@@ -905,9 +913,7 @@ async fn apply(
             .map(|key| format!("{EXTENDED}.{key}"))
             .collect(),
     };
-    if let Some(object) = find(&|one| one.owner.is_none() && one.name == table.object) {
-        specializations::check_active(tx, object, table, id).await?;
-    }
+    specializations::check_active(tx, tables, table, row).await?;
     let act = Act {
         object: &request.object,
         record: id,

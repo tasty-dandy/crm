@@ -5,4 +5,9 @@ export type LinkInput = { account_id: string, job_title: string | null,
 /**
  * Values of the custom properties, by property key.
  */
-extended: { [key in string]: JsonValue }, };
+extended: { [key in string]: JsonValue }, 
+/**
+ * Values of the specializations of its rows, by key then by property. Those that are not
+ * there stay as they are.
+ */
+specializations: { [key in string]: JsonValue }, };

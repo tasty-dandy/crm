@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crm_schemas::Specializations;
+use crm_schemas::{Specialization, Specializations};
 
 use crate::anonymising::CONTACT;
 use crate::model::{
@@ -192,22 +192,24 @@ pub async fn accounts(
     .await?;
     let ids: Vec<Uuid> = links.iter().map(|link| link.id).collect();
     let mut values = LINKS.read_all(tx, &ids, definition.as_ref()).await?;
+    let mut theirs = crm_schemas::specializations_of_rows(tx, &LINKS, &ids).await?;
     let links = links.into_iter().map(|link| {
         let extended = values.remove(&link.id).unwrap_or_default();
-        (link, extended)
+        let specializations = theirs.remove(&link.id).unwrap_or_default();
+        (link, extended, specializations)
     });
     named(tx, links.collect()).await
 }
 
-/// `links` come with the values of their custom properties.
+/// `links` come with the values of their custom properties, and with what only some have.
 async fn named(
     tx: &mut TenantTx,
-    links: Vec<(Link, Map<String, Value>)>,
+    links: Vec<(Link, Map<String, Value>, Vec<Specialization>)>,
 ) -> Result<HashMap<Uuid, Vec<ContactAccount>>> {
-    let ids: Vec<Uuid> = links.iter().map(|(link, _)| link.account_id).collect();
+    let ids: Vec<Uuid> = links.iter().map(|(link, ..)| link.account_id).collect();
     let names = crm_accounts::names(tx, &ids).await?;
     let mut result: HashMap<Uuid, Vec<ContactAccount>> = HashMap::new();
-    for (link, extended) in links {
+    for (link, extended, specializations) in links {
         let Some(name) = names.get(&link.account_id) else {
             continue;
         };
@@ -220,6 +222,7 @@ async fn named(
                 name: name.clone(),
                 job_title: link.job_title,
                 extended,
+                specializations,
             });
     }
     for accounts in result.values_mut() {
@@ -417,8 +420,16 @@ pub async fn get_at(tx: &mut TenantTx, id: Uuid, at: DateTime<Utc>) -> Result<De
         .await?
         .ok_or(Error::NotFound)?;
     let extended = TABLE.read_at(tx, id, at).await?;
-    let links = LINKS.rows_at(tx, id, at).await?;
-    let accounts = named(tx, links).await?.remove(&id).unwrap_or_default();
+    let links: Vec<(Link, _)> = LINKS.rows_at(tx, id, at).await?;
+    let mut theirs = crm_schemas::specializations_of_rows_at(tx, &LINKS, id, at).await?;
+    let links = links.into_iter().map(|(link, extended)| {
+        let specializations = theirs.remove(&link.id).unwrap_or_default();
+        (link, extended, specializations)
+    });
+    let accounts = named(tx, links.collect())
+        .await?
+        .remove(&id)
+        .unwrap_or_default();
     Ok(Detail {
         contact: ExtendedContact { contact, extended },
         emails: EMAILS.at(tx, id, at).await?,
@@ -473,6 +484,7 @@ async fn insert_link(
     let given = LINKS
         .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
         .await?;
+    let specializations = Specializations::of(tx, &LINKS, None, &input.specializations).await?;
     if crm_accounts::find(tx, input.account_id).await?.is_none() {
         return Err(Error::invalid(crm_accounts::Reason::UnknownAccount).on("account_id"));
     }
@@ -492,7 +504,8 @@ async fn insert_link(
     }
     LINKS
         .save(tx, link_id, definition.as_ref(), &given, &Map::new())
-        .await
+        .await?;
+    specializations.save(tx, link_id).await
 }
 
 /// A link is seen by those who see both ends.
@@ -530,11 +543,13 @@ pub async fn update_link(
             &current,
         )
         .await?;
-    if before == job_title && *given.now() == current && !given.waits() {
+    let specializations = &input.specializations;
+    let specializations = Specializations::of(tx, &LINKS, Some(link_id), specializations).await?;
+    let same = before == job_title && *given.now() == current && !specializations.change();
+    if same && !given.waits() && !specializations.waits() {
         return Ok(());
     }
     acts::check_rows(tx, CONTACT, id, LINKS_FIELD).await?;
-    let same = before == job_title && *given.now() == current;
     sqlx::query("UPDATE contacts.links SET job_title = $2 WHERE id = $1")
         .bind(link_id)
         .bind(job_title)
@@ -543,6 +558,7 @@ pub async fn update_link(
     LINKS
         .save(tx, link_id, definition.as_ref(), &given, &current)
         .await?;
+    specializations.save(tx, link_id).await?;
     if same {
         // All that changes waits.
         return Ok(());
@@ -553,16 +569,21 @@ pub async fn update_link(
 pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()> {
     check_link(tx, id, account_id).await?;
     acts::check_rows(tx, CONTACT, id, LINKS_FIELD).await?;
-    let removed: Vec<Uuid> = sqlx::query_scalar(
-        "DELETE FROM contacts.links WHERE contact_id = $1 AND account_id = $2 RETURNING id",
+    let links: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM contacts.links WHERE contact_id = $1 AND account_id = $2 FOR UPDATE",
     )
     .bind(id)
     .bind(account_id)
     .fetch_all(tx.conn())
     .await?;
-    if removed.is_empty() {
+    if links.is_empty() {
         return Err(Error::NotFound);
     }
+    let removed = crm_schemas::with_specializations(tx, &LINKS, &links).await?;
+    sqlx::query("DELETE FROM contacts.links WHERE id = ANY ($1)")
+        .bind(&links)
+        .execute(tx.conn())
+        .await?;
     crm_schemas::rows_removed(tx, &removed).await?;
     events::record_about(tx, objects::ACCOUNT_REMOVED, id, &[(ACCOUNT, account_id)]).await
 }

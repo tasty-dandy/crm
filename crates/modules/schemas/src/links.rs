@@ -210,10 +210,24 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
         }
     }
     for one in linked::find_all(tx).await? {
-        let (Some(key), Some(record)) = (&one.guard, find(tx, &one.object).await?) else {
+        let Some(key) = &one.guard else {
             continue;
         };
-        match guard(tx, key, &record, 1).await {
+        let about = match &one.host {
+            Some(host) => host.clone(),
+            None => match find(tx, &one.object).await? {
+                Some(record) => record.object.name.to_owned(),
+                None => continue,
+            },
+        };
+        let asked = conditions::Asked {
+            key,
+            object: &about,
+            row: "t",
+            parameter: 1,
+            draft: None,
+        };
+        match conditions::find(tx, asked).await {
             Ok(_) => {}
             Err(error @ (Error::Database(_) | Error::Internal(_))) => return Err(error),
             Err(_) => unsound.push(Usage {

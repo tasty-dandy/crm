@@ -63,6 +63,7 @@ const linked: typeof fr = {
   onlyIf: (guard) => `se «${guard}»`,
   dashed: "Linea tratteggiata: la specializzazione esiste solo per alcune schede.",
   everyRecord: "Tutte le schede",
+  everyRow: "Tutte le righe",
   /** « 42 tickets sur 310. » */
   activeFor: (records, total) => `${records} su ${total}.`,
   changingGuard: (guard) => `Cambiare il guard «${guard}»?`,

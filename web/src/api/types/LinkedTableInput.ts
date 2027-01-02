@@ -16,6 +16,11 @@ guard: string | null,
  */
 object: string, 
 /**
+ * Name in the schemas of a table linked to it, for a specialization of its rows. The
+ * guard is then about them.
+ */
+host: string | null, 
+/**
  * Made from its name in English. It never changes.
  */
 key: string, labels: Labels, };

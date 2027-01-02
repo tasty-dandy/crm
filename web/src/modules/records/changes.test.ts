@@ -293,9 +293,29 @@ test("why an event had nothing start is told, without naming another record", ()
 });
 
 test("what changes in a specialization is told with the record, not as a line", () => {
-  const specialized = { ...words, linked: words.linked.map((one) => ({ ...one, kind: "specialization" })) };
+  const specialized = { ...words, linked: words.linked.map((one) => ({ ...one, kind: "specialization", host: null })) };
   const changes = [change("1", { x_number: null, x_place: "Brest" }, { x_number: "C-1", x_place: "Lyon" })];
   const event = { kind: "account.updated", changes } as unknown as Event;
   const { details } = describeCommon(kind, event, specialized as never);
   expect(details).toEqual(["Contrats, Numéro : vide → C-1", "Contrats, Lieu : Brest → Lyon"]);
+});
+
+test("what changes in the specialization of a row is told with this row", () => {
+  const [lines] = words.linked;
+  const own = { ...lines!, table: "m_sales.contract__site", labels: { fr: "Chantier" }, kind: "specialization", host: lines!.table };
+  const specialized = {
+    ...words,
+    linked: [...words.linked, own],
+    schemas: [...words.schemas, { target: own.table, archived_at: null, fields }],
+  };
+  const row = { x_number: "C-1", x_place: "Brest" };
+  const site = change("9", { row_id: "1", x_number: "S-1" }, { row_id: "1", x_number: "S-2" }, own.table);
+  const told = (...changes: object[]) => {
+    const event = { kind: "account.updated", changes } as unknown as Event;
+    return describeCommon(kind, event, specialized as never).details;
+  };
+  const both = told(change("1", row, { ...row, x_place: "Lyon" }), site);
+  expect(both).toEqual(["C-1, Lyon", "Lieu : Brest → Lyon", "Chantier, Numéro : S-1 → S-2"]);
+  // Nothing else changed in the row.
+  expect(told(site)).toEqual(["Chantier, Numéro : S-1 → S-2"]);
 });

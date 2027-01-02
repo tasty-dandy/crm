@@ -2,7 +2,9 @@ import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ReachInput } from "../../api/types/ReachInput.ts";
 import { t } from "../../i18n/index.ts";
 import type { Field } from "../../api/types/Field.ts";
+import type { Specialization } from "../../api/types/Specialization.ts";
 import { filledBy, propertyKey, restarted, startWith, typedIn } from "../presets/start.ts";
+import { draftsIn, type SpecializationDrafts } from "../records/form.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { type DraftObject, draftsOf, type Values, valuesOf } from "../schemas/values.ts";
 import type { TypeListKind } from "../schemas/typeLists.ts";
@@ -60,8 +62,10 @@ export const PHONES: Channel = {
 export const CHANNELS = [EMAILS, PHONES];
 
 /** An e-mail or a phone being typed. */
-export interface ReachRow extends Omit<ReachInput, "extended"> {
+export interface ReachRow extends Omit<ReachInput, "extended" | "specializations"> {
   extended: DraftObject;
+  /** What only some of them have. */
+  specializations: SpecializationDrafts;
   /** Tells the rows apart, on this page only. */
   id: number;
   /** What it started with. */
@@ -88,7 +92,7 @@ let lastId = 0;
 export function newRow(rows: RowKind): ReachRow {
   const preset = rows.presets.find(({ is_default }) => is_default) ?? null;
   const { fields, extended } = startOf(rows, preset);
-  return { ...fields, extended, id: ++lastId, preset, filled: filledBy(preset) };
+  return { ...fields, extended, specializations: {}, id: ++lastId, preset, filled: filledBy(preset) };
 }
 
 /** Another preset for a row: what was typed there stays. */
@@ -115,14 +119,14 @@ export const askedIn = ({ properties }: RowKind, { filled }: ReachRow) =>
 export function completedRows(
   rows: RowKind,
   typed: ReachRow[],
-  others: { kind: string; value: string; extended: Values }[],
+  others: { kind: string; value: string; extended: Values; specializations: Specialization[] }[],
   offered: string[],
 ): ReachRow[] {
   const there = filledRows(typed);
   const known = new Set(there.map(({ value }) => value.trim().toLowerCase()));
   const added = others
     .filter(({ value }) => !known.has(value.toLowerCase()))
-    .map(({ kind, value, extended }): ReachRow => {
+    .map(({ kind, value, extended, specializations }): ReachRow => {
       const row = newRow(rows);
       const has = rows.properties.filter(({ key }) => extended[key] !== undefined);
       return {
@@ -131,6 +135,7 @@ export function completedRows(
         kind: offered.includes(kind) ? kind : row.kind,
         value,
         extended: { ...row.extended, ...draftsOf(has, extended, rows.schemas) },
+        specializations: draftsIn(specializations.filter(({ active }) => active), rows.schemas),
         filled: [...row.filled, ...has.map(({ key }) => propertyKey(key))],
       };
     });
@@ -141,9 +146,9 @@ export function completedRows(
 /** Without the rows left empty. */
 export const filledRows = (rows: ReachRow[]) => rows.filter(({ value }) => value.trim());
 
-export const reachesOf = (rows: ReachRow[], of: RowKind): ReachInput[] =>
-  filledRows(rows).map((row) => ({
-    kind: row.kind,
-    value: row.value,
-    extended: valuesOf(askedIn(of, row), row.extended, of.schemas),
-  }));
+/** What to send of a row, but for what only some of them have. */
+export const reachOf = (row: ReachRow, of: RowKind): Omit<ReachInput, "specializations"> => ({
+  kind: row.kind,
+  value: row.value,
+  extended: valuesOf(askedIn(of, row), row.extended, of.schemas),
+});

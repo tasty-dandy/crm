@@ -29,4 +29,9 @@ table: string, kind: LinkedTableKind,
 /**
  * Key of the one that the records have to meet, for a specialization.
  */
-guard: string | null, };
+guard: string | null, 
+/**
+ * Name in the schemas of the linked table whose rows have it, for a specialization that
+ * is not about the records themselves. Its guard is then about these rows.
+ */
+host: string | null, };

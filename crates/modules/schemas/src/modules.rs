@@ -625,6 +625,16 @@ fn check_all(tables: &'static [Table], settings: &SettingsState, blocks: &[Block
             return missing(block);
         }
     }
+    for linked in linked::rows(settings) {
+        let Some(host) = &linked.host else { continue };
+        let mut supplied = tables.iter().filter(|table| table.owner.is_some());
+        if !names.contains(host) && !supplied.any(|table| table.target == host) {
+            return Err(Error::conflict(Reason::NeededModuleMissing {
+                name: linked.labels,
+                needed: block_of(host).to_owned(),
+            }));
+        }
+    }
     let (properties, lists) = (Properties::of(settings), reach::lists_in(settings));
     links::check(&properties, &known)?;
     reach::check(&properties, &lists, &needs(&own))

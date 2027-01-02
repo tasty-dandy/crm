@@ -4,4 +4,9 @@ import type { JsonValue } from "./serde_json/JsonValue";
 /**
  * What can be changed in the link with an account.
  */
-export type LinkUpdate = { job_title: string | null, extended: { [key in string]: JsonValue }, };
+export type LinkUpdate = { job_title: string | null, extended: { [key in string]: JsonValue }, 
+/**
+ * Values of the specializations of its rows, by key then by property. Those that are not
+ * there stay as they are.
+ */
+specializations: { [key in string]: JsonValue }, };

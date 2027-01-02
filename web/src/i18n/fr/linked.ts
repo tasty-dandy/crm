@@ -62,6 +62,7 @@ export default {
   onlyIf: (guard: string) => `si « ${guard} »`,
   dashed: "Trait pointillé : la spécialisation existe seulement pour certaines fiches.",
   everyRecord: "Toutes les fiches",
+  everyRow: "Toutes les lignes",
   /** « 42 tickets sur 310. » */
   activeFor: (records: string, total: string) => `${records} sur ${total}.`,
   changingGuard: (guard: string) => `Changer le guard « ${guard} » ?`,

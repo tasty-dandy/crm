@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 use crm_kernel::events::{
     BoxFuture, IncomingError, Processing, Received, StepFailure, StepSimilar, StepWarnings,
 };
-use crm_kernel::records::{EXTENDED, Values};
+use crm_kernel::records::{EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Db, Error, Reason as Common, Result, TenantTx};
 use crm_linked::Place;
 use crm_schemas::{Definition, Own, Reason as Schemas, Table};
@@ -1277,9 +1277,10 @@ async fn check_now(tx: &mut TenantTx) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// The name and the member in charge are beside the properties, as the screens send them.
+/// The name, the member in charge and the specializations are beside the properties, as the
+/// screens send them.
 fn own_values(values: &Map<String, Value>) -> Values {
-    let is_own = |key: &str| key == NAME || key == IN_CHARGE;
+    let is_own = |key: &str| [NAME, IN_CHARGE, SPECIALIZATIONS].contains(&key);
     let of = |own: bool| {
         let values = values.iter().filter(move |(key, _)| is_own(key) == own);
         values.map(|(key, value)| (key.clone(), value.clone()))

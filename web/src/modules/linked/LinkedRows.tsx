@@ -18,6 +18,7 @@ import { rowText } from "../records/changes.ts";
 import { fieldsOf, type RecordKind } from "../records/kind.ts";
 import { useRecordChange } from "../records/queries.ts";
 import { RemoveRow, RowsCard } from "../records/Rows.tsx";
+import { RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import { ownObjectOf } from "../schemas/keys.ts";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -33,7 +34,8 @@ interface Props extends SuppliedProps {
 
 /** All those of a record, for a page that places nothing by itself. */
 export function LinkedTables({ kind, ...props }: SuppliedProps & { kind: RecordKind<string> }) {
-  return useTablesOf(kind).map((table) => (
+  const rows = useTablesOf(kind).filter((table) => table.kind === "lines");
+  return rows.map((table) => (
     <LinkedRows key={table.table} table={table} {...props} />
   ));
 }
@@ -92,7 +94,7 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
       }}
       actions={actions}
       frozen={frozen}
-      look={({ id, extended }) => {
+      look={({ id, extended, specializations }) => {
         // It is known by its first value, that is not told twice.
         const first = told.find(
           ({ key, type, archived_at }) => !archived_at && type !== "object" && (extended[key] ?? null) !== null,
@@ -107,13 +109,18 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
         return {
           name: rowText(first ? [first] : [], extended, known),
           toChange: hasWithdrawn(table.table, extended, known),
-          below: <AddedLines target={table.table} values={others} schemas={known} fields={told} row={id} />,
+          below: (
+            <>
+              <AddedLines target={table.table} values={others} schemas={known} fields={told} row={id} />
+              <SpecializedLines all={specializations} schemas={known} />
+            </>
+          ),
         };
       }}
       form={(action, line, close) => (
         <WithPresets target={table.table} parent={id}>
           {(presets) => (
-            <RowForm {...row} action={action} line={line} presets={line ? [] : presets} onClose={close} />
+            <RowForm {...row} record={id} action={action} line={line} presets={line ? [] : presets} onClose={close} />
           )}
         </WithPresets>
       )}
@@ -144,13 +151,30 @@ function RowForm({
   line,
   presets,
   onClose,
-}: RowProps & { line: LinkedRow | undefined; presets: AvailablePreset[] }) {
+  record,
+}: RowProps & {
+  line: LinkedRow | undefined;
+  presets: AvailablePreset[];
+  /** Id of the one that has the rows. */
+  record: string;
+}) {
   const { perform } = useTenant();
   const start = useStart({ target: table, schemas, presets, usual: {}, saved: line?.extended });
-  const save = useRecordChange(
+  const input = { extended: valuesOf(start.properties, start.extended, schemas) };
+  const specialized = useRowSpecializations({
+    target: table,
+    schemas,
+    record: { ...input, id: line?.id, record_id: record },
+    saved: line?.specializations,
+  });
+  const save = useRecordChange<void, unknown>(
     kind,
-    (input: LinkedRowInput) =>
-      line ? perform(action, "PUT", `${address}/${line.id}`, input) : perform(action, "POST", address, input),
+    async () => {
+      const body: LinkedRowInput = await specialized.sent(input);
+      return line
+        ? perform(action, "PUT", `${address}/${line.id}`, body)
+        : perform(action, "POST", address, body);
+    },
     onClose,
   );
   const texts = t.linked;
@@ -162,7 +186,7 @@ function RowForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (save.isPending) return;
-          save.mutate({ extended: valuesOf(start.properties, start.extended, schemas) });
+          save.mutate();
         }}
       >
         {start.choice}
@@ -174,6 +198,7 @@ function RowForm({
           schemas={schemas}
           error={save.error}
         />
+        <RowSpecializationParts of={specialized} refused={save.error} />
         {!isAboutAdded(save.error) && <ErrorNote error={save.error} />}
         <div className="row">
           <Button type="submit" primary busy={save.isPending}>

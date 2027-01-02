@@ -203,7 +203,7 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
                 way: Way::Table { name, from, .. },
                 ..
             } => (name, from, true),
-            Via::Records { .. } => continue,
+            Via::Records { .. } | Via::Owner { .. } => continue,
         };
         let within = Within {
             key: link.key,

@@ -1,6 +1,8 @@
 //! Making a record from another one: its values and the rows of its linked tables. Neither
 //! its history nor what it is linked to.
 
+use std::collections::HashMap;
+
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Extension, Router};
@@ -56,8 +58,15 @@ struct Rows {
     table: Table,
     names: Labels,
     definition: Option<Definition>,
-    /// The id of each one, and its properties.
-    rows: Vec<(Uuid, Map<String, Value>)>,
+    rows: Vec<Row>,
+}
+
+struct Row {
+    /// Of the one to copy.
+    id: Uuid,
+    extended: Map<String, Value>,
+    /// What only some rows have, by key.
+    specializations: HashMap<String, Map<String, Value>>,
 }
 
 /// Whether a value of a list can still be chosen: neither it nor one above is withdrawn.
@@ -178,6 +187,8 @@ async fn rows(
         .fetch_all(tx.conn())
         .await?;
         let definition = table.definition(tx).await?;
+        let ids: Vec<Uuid> = data.iter().map(|(id, _)| *id).collect();
+        let mut theirs = specializations::read_all(tx, &table, &ids).await?;
         let mut rows = Vec::new();
         'rows: for (id, data) in data {
             for (column, list) in lists(record, table.name, table.columns) {
@@ -189,7 +200,20 @@ async fn rows(
                 }
             }
             let values = table.read(tx, id, definition.as_ref()).await?;
-            rows.push((id, fitting(tx, definition.as_ref(), &values, left).await?));
+            let extended = fitting(tx, definition.as_ref(), &values, left).await?;
+            let mut specializations = HashMap::new();
+            for one in theirs.remove(&id).into_iter().flatten() {
+                let definition = store::for_target(tx, &one.table).await?;
+                let values = fitting(tx, definition.as_ref(), &one.extended, left).await?;
+                if one.active && !values.is_empty() {
+                    specializations.insert(one.key, values);
+                }
+            }
+            rows.push(Row {
+                id,
+                extended,
+                specializations,
+            });
         }
         if !rows.is_empty() {
             all.push(Rows {
@@ -327,7 +351,7 @@ pub async fn copy_rows(
         .fetch_all(tx.conn())
         .await?;
         let columns: String = columns.iter().map(|name| format!(", {name}")).collect();
-        for (source, extended) in rows {
+        for row in rows {
             let id = Uuid::now_v7();
             sqlx::query(AssertSqlSafe(format!(
                 "INSERT INTO {name} (id, {owner}{columns})
@@ -336,12 +360,14 @@ pub async fn copy_rows(
             )))
             .bind(id)
             .bind(to)
-            .bind(source)
+            .bind(row.id)
             .execute(tx.conn())
             .await?;
             let (definition, none) = (definition.as_ref(), Map::new());
-            let given = table.sorted(tx, None, definition, extended, &none).await?;
+            let given = table.sorted(tx, None, definition, row.extended, &none);
+            let given = given.await?;
             table.save(tx, id, definition, &given, &none).await?;
+            specializations::copied(tx, &table, id, row.specializations).await?;
         }
     }
     Ok(())

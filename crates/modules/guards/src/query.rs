@@ -273,6 +273,19 @@ impl<'a> Query<'a> {
                     (from, Source::Row("r"))
                 }
             },
+            Via::Owner { table, column } => match source {
+                // Both are being typed.
+                Source::Draft(draft) if draft[link.key].is_object() => {
+                    let record = format!("{} #> '{{draft,{}}}'", self.input, link.key);
+                    let from = format!("FROM (SELECT {record}) r (v) WHERE true");
+                    (from, Source::Item("r.v"))
+                }
+                _ => {
+                    let id = self.column(source, column);
+                    let from = format!("FROM {table} r WHERE r.id = {id}");
+                    (from, Source::Row("r"))
+                }
+            },
         };
         let inside = About {
             object: about.object,
@@ -317,7 +330,7 @@ impl<'a> Query<'a> {
     fn sees(&self, link: &Link) -> bool {
         match link.via {
             Via::Records { read, .. } => self.ctx.allows(read),
-            Via::Rows { .. } => true,
+            Via::Rows { .. } | Via::Owner { .. } => true,
         }
     }
 

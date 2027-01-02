@@ -15,7 +15,7 @@ use crm_kernel::text::{normalized_email, required};
 use crm_kernel::{
     Context, Db, Error, Held, Removal, Result, SettingsState, TenantTx, acts, events,
 };
-use crm_schemas::{Table, ValueList, value_events};
+use crm_schemas::{Specialization, Specializations, Table, ValueList, value_events};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
@@ -140,8 +140,10 @@ pub struct Reach {
 #[ts(export)]
 pub struct ExtendedReach {
     #[serde(flatten)]
-    reach: Reach,
-    extended: Map<String, Value>,
+    pub reach: Reach,
+    pub extended: Map<String, Value>,
+    /// What only some of them have.
+    pub specializations: Vec<Specialization>,
 }
 
 impl ExtendedReach {
@@ -151,10 +153,6 @@ impl ExtendedReach {
 
     pub fn value(&self) -> &str {
         &self.reach.value
-    }
-
-    pub fn into_parts(self) -> (Reach, Map<String, Value>) {
-        (self.reach, self.extended)
     }
 }
 
@@ -167,6 +165,10 @@ pub struct ReachInput {
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations of its rows, by key then by property. Those that are not
+    /// there stay as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -227,7 +229,9 @@ impl Channel {
         let reaches = found.remove(&contact_id).unwrap_or_default();
         let ids: Vec<Uuid> = reaches.iter().map(|reach| reach.id).collect();
         let mut values = self.table.read_all(tx, &ids, definition.as_ref()).await?;
+        let mut theirs = crm_schemas::specializations_of_rows(tx, &self.table, &ids).await?;
         let reaches = reaches.into_iter().map(|reach| ExtendedReach {
+            specializations: theirs.remove(&reach.id).unwrap_or_default(),
             extended: values.remove(&reach.id).unwrap_or_default(),
             reach,
         });
@@ -241,10 +245,16 @@ impl Channel {
         contact_id: Uuid,
         at: DateTime<Utc>,
     ) -> Result<Vec<ExtendedReach>> {
-        let rows = self.table.rows_at(tx, contact_id, at).await?;
+        let rows: Vec<(Reach, _)> = self.table.rows_at(tx, contact_id, at).await?;
+        let theirs = crm_schemas::specializations_of_rows_at(tx, &self.table, contact_id, at);
+        let mut theirs = theirs.await?;
         let mut reaches: Vec<_> = rows
             .into_iter()
-            .map(|(reach, extended)| ExtendedReach { reach, extended })
+            .map(|(reach, extended)| ExtendedReach {
+                specializations: theirs.remove(&reach.id).unwrap_or_default(),
+                reach,
+                extended,
+            })
             // Emptied since: the contact was anonymised.
             .filter(|one| !one.reach.value.is_empty())
             .collect();
@@ -283,6 +293,8 @@ impl Channel {
             .table
             .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
             .await?;
+        let specializations = &input.specializations;
+        let specializations = Specializations::of(tx, &self.table, None, specializations).await?;
         let reach: Reach = sqlx::query_as(AssertSqlSafe(format!(
             "INSERT INTO {} (id, contact_id, kind, value) VALUES ($1, $2, $3, $4)
              RETURNING id, kind, value",
@@ -297,8 +309,22 @@ impl Channel {
         self.table
             .save(tx, reach.id, definition.as_ref(), &given, &Map::new())
             .await?;
+        specializations.save(tx, reach.id).await?;
         let extended = crm_schemas::told(definition.as_ref(), given.into_now());
-        Ok(ExtendedReach { reach, extended })
+        self.told(tx, reach, extended).await
+    }
+
+    async fn told(
+        &self,
+        tx: &mut TenantTx,
+        reach: Reach,
+        extended: Map<String, Value>,
+    ) -> Result<ExtendedReach> {
+        Ok(ExtendedReach {
+            specializations: crm_schemas::specializations(tx, &self.table, reach.id).await?,
+            reach,
+            extended,
+        })
     }
 
     /// One more for a contact.
@@ -351,16 +377,19 @@ impl Channel {
         let given = table
             .given(tx, Some(id), definition.as_ref(), &input.extended, &known)
             .await?;
-        if current.kind == input.kind && current.value == value && *given.now() == known {
-            if given.waits() {
+        let specializations = &input.specializations;
+        let specializations = Specializations::of(tx, table, Some(id), specializations).await?;
+        let same = current.kind == input.kind && current.value == value && *given.now() == known;
+        if same && !specializations.change() {
+            if given.waits() || specializations.waits() {
                 // All that changes waits.
                 acts::check_rows(tx, CONTACT, contact_id, self.field).await?;
                 table
                     .save(tx, id, definition.as_ref(), &given, &known)
                     .await?;
+                specializations.save(tx, id).await?;
             }
-            let (reach, extended) = (current, known);
-            return Ok(ExtendedReach { reach, extended });
+            return self.told(tx, current, known).await;
         }
         self.check_new(tx, contact_id, &value, Some(id)).await?;
         acts::check_rows(tx, CONTACT, contact_id, self.field).await?;
@@ -376,14 +405,16 @@ impl Channel {
         table
             .save(tx, id, definition.as_ref(), &given, &known)
             .await?;
+        specializations.save(tx, id).await?;
         events::record(tx, self.updated, contact_id).await?;
         let extended = crm_schemas::told(definition.as_ref(), given.into_now());
-        Ok(ExtendedReach { reach, extended })
+        self.told(tx, reach, extended).await
     }
 
     pub async fn remove(&self, tx: &mut TenantTx, (contact_id, id): (Uuid, Uuid)) -> Result<()> {
         store::lock(tx, contact_id).await?;
         acts::check_rows(tx, CONTACT, contact_id, self.field).await?;
+        let rows = crm_schemas::with_specializations(tx, &self.table, &[id]).await?;
         let removed = sqlx::query(AssertSqlSafe(format!(
             "DELETE FROM {} WHERE id = $1 AND contact_id = $2",
             self.table.name
@@ -396,7 +427,7 @@ impl Channel {
         if removed == 0 {
             return Err(Error::NotFound);
         }
-        crm_schemas::rows_removed(tx, &[id]).await?;
+        crm_schemas::rows_removed(tx, &rows).await?;
         events::record(tx, self.removed, contact_id).await
     }
 
