@@ -25,6 +25,7 @@ use uuid::Uuid;
 use crate::duplicates;
 use crate::linked::{self, LINKED, Linked};
 use crate::links;
+use crate::menus::{self, Told};
 use crate::modules::{self, MODULES};
 use crate::own::{self, OBJECTS, Object};
 use crate::reason::ModuleUse;
@@ -271,30 +272,32 @@ pub async fn delete(
     Ok(removal.changes)
 }
 
-/// What comes back, before doing it.
+/// What comes back.
 #[derive(Serialize, TS)]
 #[ts(export, rename = "ModuleRestoration")]
-struct Restoration {
+pub struct Restoration {
     /// What it needs and that is archived too: all of it comes back at once.
-    with: Vec<Labels>,
+    pub with: Vec<Labels>,
     /// Names of the tables of all that, or of what has none.
-    names: Vec<Labels>,
+    pub names: Vec<Labels>,
     /// What the production has of all that.
-    held: Vec<HeldRows>,
+    pub held: Vec<HeldRows>,
 }
 
-fn coming_back(state: &SettingsState, asked: &Asked) -> Result<Vec<Root>> {
-    let root = asked.find(state)?;
+/// Whether it is in a module that is put aside too: it only comes back once that one has.
+pub fn is_within_archived(state: &SettingsState, row: &Value) -> bool {
+    let mut modules = rows(state, MODULES).iter();
+    let module = modules.find(|module| module["key"] == row["module"]);
+    module.is_some_and(wholes::is_archived)
+}
+
+fn coming_back(state: &SettingsState, root: Root) -> Result<Vec<Root>> {
     let row = wholes::row(state, &root).ok_or(Error::NotFound)?;
     if !wholes::is_archived(row) {
         return Err(Error::NotFound);
     }
-    if let Some(module) = &asked.module {
-        let mut modules = rows(state, MODULES).iter();
-        let module = modules.find(|row| row["key"] == module.as_str());
-        if module.is_some_and(wholes::is_archived) {
-            return Err(Error::conflict(Reason::ModuleArchived));
-        }
+    if root.table != MODULES && is_within_archived(state, row) {
+        return Err(Error::conflict(Reason::ModuleArchived));
     }
     Ok(wholes::with_needed(state, root))
 }
@@ -306,24 +309,32 @@ async fn restoration(
 ) -> Result<Json<Restoration>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     let state = settings_now(&mut tx).await?;
-    let roots = coming_back(&state, &asked)?;
-    let rows = roots.iter().filter_map(|root| wholes::row(&state, root));
+    let root = asked.find(&state)?;
+    Ok(Json(restoration_of(&state, root)?))
+}
+
+/// What comes back with something that is archived.
+pub fn restoration_of(state: &SettingsState, root: Root) -> Result<Restoration> {
+    let roots = coming_back(state, root)?;
+    Ok(all_of(state, &roots))
+}
+
+fn all_of(state: &SettingsState, roots: &[Root]) -> Restoration {
+    let rows = roots.iter().filter_map(|root| wholes::row(state, root));
     let rows: Vec<_> = rows.collect();
     let names = roots.iter().zip(&rows).flat_map(|(root, row)| {
-        let whole = wholes::whole(&state, root.table, row);
-        let tables = whole
-            .map(|whole| tables(&state, &whole))
-            .unwrap_or_default();
+        let whole = wholes::whole(state, root.table, row);
+        let tables = whole.map(|whole| tables(state, &whole)).unwrap_or_default();
         match tables.is_empty() {
             true => vec![labels(row)],
             false => tables.into_iter().map(|table| table.labels).collect(),
         }
     });
-    Ok(Json(Restoration {
+    Restoration {
         with: rows.iter().skip(1).map(|row| labels(row)).collect(),
         names: names.collect(),
         held: rows.iter().flat_map(|row| wholes::held(row)).collect(),
-    }))
+    }
 }
 
 async fn restore(
@@ -332,33 +343,42 @@ async fn restore(
     Path(asked): Path<Asked>,
 ) -> Result<StatusCode> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    uses::lock(&mut tx).await?;
-    let before = settings_now(&mut tx).await?;
-    let roots = coming_back(&before, &asked)?;
+    bring_back(&mut tx, |state| asked.find(state)).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// After [`modules::enter`]. Returns what came back.
+pub async fn bring_back(
+    tx: &mut TenantTx,
+    find: impl FnOnce(&SettingsState) -> Result<Root>,
+) -> Result<Restoration> {
+    uses::lock(tx).await?;
+    let before = settings_now(tx).await?;
+    let root = find(&before)?;
+    let roots = coming_back(&before, root)?;
+    let blocks = tx.blocks();
     for root in roots.iter().filter(|root| root.table == MODULES) {
         if let Some(row) = wholes::row(&before, root) {
             // Another one may have taken its name meanwhile.
             let key = row["key"].as_str();
-            modules::check_labels(&mut tx, &labels(row), &db.blocks(), key).await?;
+            modules::check_labels(tx, &labels(row), &blocks, key).await?;
         }
     }
     let mut after = before.clone();
     wholes::bring_back(&mut after, &roots);
-    check_settings(&tx, &after)?;
-    change_settings(&mut tx, &before, &after)
-        .await
-        .map_err(busy)?;
+    check_settings(tx, &after)?;
+    change_settings(tx, &before, &after).await.map_err(busy)?;
     for root in &roots {
         let event = match root.table {
             MODULES => objects::MODULE_RESTORED,
             OBJECTS => objects::OBJECT_RESTORED,
             _ => objects::LINKED_RESTORED,
         };
-        events::record(&mut tx, event, id_of(root)?).await?;
+        events::record(tx, event, id_of(root)?).await?;
     }
-    come_back(&mut tx).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    come_back(tx).await?;
+    Ok(all_of(&before, &roots))
 }
 
 /// Something that is archived, with what is in it.
@@ -385,6 +405,8 @@ struct Archive {
     tables: Vec<ArchivedTable>,
     /// Keys of the modules that it needs, if it is one.
     needs: Vec<String>,
+    /// What can be done with it: to have it back, then to erase it.
+    actions: Vec<Told>,
 }
 
 #[derive(Clone, Copy, Serialize, TS)]
@@ -413,6 +435,7 @@ struct ArchivedTable {
 /// For those who make the modules, in a copy as in production.
 async fn archives(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Archive>>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    let lock = modules::lock(&mut tx).await?;
     let state = settings_now(&mut tx).await?;
     let mut archives = Vec::new();
     for (table, kind) in [
@@ -443,6 +466,10 @@ async fn archives(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Archive
                 held: wholes::held(row),
                 tables: tables(&state, &whole),
                 needs: Vec::deserialize(&row["needs"]).unwrap_or_default(),
+                actions: menus::of_archive(
+                    table != MODULES && is_within_archived(&state, row),
+                    lock.as_ref(),
+                ),
             });
         }
     }

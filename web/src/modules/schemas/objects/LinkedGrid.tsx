@@ -39,6 +39,7 @@ import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy } from "./needs.ts";
 import { groupsIn, propertyOf } from "./parameters.ts";
 import { newModulePath, pathTo, pathToModule, type Place } from "./place.ts";
+import { useTableDeletion } from "./queries.ts";
 import { AskedRemoval } from "./Removal.tsx";
 import { type Arrival, useObject } from "./scope.ts";
 import { useSpecializationGuard } from "./specializationGuard.ts";
@@ -68,6 +69,7 @@ export const LinkedGrid = (props: LinkedProps) => (
 function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm }) {
   const { path, perform, api } = useTenant();
   const { scope, open } = useObject();
+  const deletion = useTableDeletion(scope.main.block, table.key);
   const navigate = useNavigate();
   const { state } = useLocation();
   const lock = useModuleLock();
@@ -249,6 +251,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
       )}
       {!lock && (
         <AskedRemoval
+          action={deletion}
           what={{
             kind: "table",
             module: module.key,

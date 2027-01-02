@@ -33,6 +33,7 @@ import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy } from "./needs.ts";
 import { groupOf, groupsIn, propertyOf } from "./parameters.ts";
 import { pathTo, pathToModule } from "./place.ts";
+import { useModuleActions } from "./queries.ts";
 import { RemoveButton } from "./Removal.tsx";
 import { SeeArchived } from "./SeeArchived.tsx";
 import type { Arrival } from "./scope.ts";
@@ -264,6 +265,7 @@ function Known({
   const navigate = useNavigate();
   const { state } = useLocation();
   const lock = useModuleLock();
+  const deletion = useModuleActions(module.key).data?.whole.find(({ key }) => key === "delete");
   const locked = lock !== null;
   const rows = useRows();
   const [typed, setTyped] = useState<Draft | null>(null);
@@ -324,6 +326,7 @@ function Known({
               <OtherError error={save.error} properties={properties} />
               <SaveButton changed={typed !== null} busy={save.isPending} />
               <RemoveButton
+                action={deletion}
                 what={{ kind: "module", module: module.key, object: null, key: module.key }}
                 name={named(module.labels)}
                 to="objets"

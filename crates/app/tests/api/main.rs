@@ -83,6 +83,7 @@ mod modules_reference;
 mod modules_services;
 mod modules_tables;
 mod modules_view;
+mod modules_whole;
 mod modules_widgets;
 mod modules_workflows;
 mod named_people;
