@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
@@ -6,7 +6,9 @@ import { Icon } from "../../ui/Icon.tsx";
 import { DiagramPreview } from "./diagrams/Diagram.tsx";
 import { expected } from "./expected.ts";
 import { LinkInput } from "./LinkInput.tsx";
+import { MaskedRow } from "./Masked.tsx";
 import { isMask, MaskedInput } from "./MaskedInput.tsx";
+import { usePendingIn } from "./Pending.tsx";
 import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, withdrawnIn } from "./values.ts";
 import { keyOptions } from "./valueTree.ts";
 import { t } from "../../i18n/index.ts";
@@ -52,13 +54,17 @@ interface PropertyProps extends Common {
   help?: string;
 }
 
-function Property({ field, draft, onChange, path, ...common }: PropertyProps) {
+function Property({ field: whole, draft, onChange, path, ...common }: PropertyProps) {
+  const pending = usePendingIn(useContext(MaskedRow))(whole);
+  // Its value is on its way: it can stay empty until then.
+  const field = pending ? { ...whole, required: false } : whole;
   const problem = problemOf(common.error, path);
   if (!field.multiple) {
     if (field.type !== "object") {
       return (
         <Simple
           {...common}
+          {...(pending && { help: t.schemas.approvals.alreadyAsked })}
           field={field}
           label={named(field.labels)}
           draft={draft}

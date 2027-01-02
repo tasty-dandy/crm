@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore } from "react";
 import { useTenant } from "../../core/tenant.ts";
+import type { ChangesToApprove } from "../../api/types/ChangesToApprove.ts";
 import type { DuplicateRule } from "../../api/types/DuplicateRule.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { ModuleArchive } from "../../api/types/ModuleArchive.ts";
@@ -16,6 +17,19 @@ import { type ExtendedSchema, extendedSchema } from "./schema.ts";
 
 /** What links lead to, in the names of what is read. */
 export const LINKS = "links";
+
+/** The changes that the person can accept, in the names of what is read. */
+export const APPROVALS = "approvals";
+
+/** Read again from time to time: others ask at any moment, and the menu counts them. */
+export function useApprovals() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, APPROVALS],
+    queryFn: () => api<ChangesToApprove>("GET", "/schemas/approvals"),
+    refetchInterval: 60_000,
+  });
+}
 
 /** They go with everything else that was read when someone else signs in. */
 function useLinkNames(): LinkNames {
@@ -163,8 +177,8 @@ export function useSchemaChange<Input, Output>(
     mutationFn: change,
     onSuccess: () =>
       Promise.all(
-        // The guards tell what uses them. What a module needs says which services it can call.
-        [["schemas"], ["guards"], ["services", "offers"]].map((name) =>
+        // Changes of a field may wait no more. The guards tell what uses them. What a module needs says which services it can call.
+        [["schemas"], [APPROVALS], ["guards"], ["services", "offers"]].map((name) =>
           queryClient.invalidateQueries({ queryKey: [tenant.id, ...name] }),
         ),
       ),

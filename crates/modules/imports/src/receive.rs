@@ -325,6 +325,7 @@ async fn wait_again(tx: &mut TenantTx, run: Uuid) -> Result<()> {
         .await?;
     sqlx::query(
         "UPDATE imports.rows SET record_id = NULL, before = NULL, after = NULL, last_event = NULL,
+             waits = NULL,
              state = CASE WHEN cells IS NULL THEN 'refused' ELSE 'waiting' END,
              problems = CASE WHEN cells IS NULL THEN COALESCE(problems, '[]') END
          WHERE run_id = $1",

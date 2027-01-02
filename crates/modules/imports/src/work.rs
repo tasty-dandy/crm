@@ -617,8 +617,10 @@ async fn row(
         if let (Some(id), OnExisting::Keep) = (existing, plan.on_existing) {
             if pass.trial && problems.is_empty() {
                 let now = seen(read(tx, &plan.object, id).await)?;
-                *tried =
-                    now.map(|now| Tried::of(&plan.object, Some(&now), now.clone(), last_event));
+                *tried = now.map(|now| {
+                    let one = Tried::of(&plan.object, Some(&now), now.clone(), Values::new());
+                    one.since(last_event)
+                });
             }
             return Ok(match problems.is_empty() {
                 true => Outcome::Unchanged(id),
@@ -673,7 +675,8 @@ async fn row(
                 None => {
                     if pass.trial {
                         let after = seen(read(tx, &plan.object, id).await)?;
-                        *tried = after.map(|after| Tried::of(&plan.object, None, after, None));
+                        let waits = proposed(tx, &plan.object, id).await?;
+                        *tried = after.map(|after| Tried::of(&plan.object, None, after, waits));
                     }
                     Outcome::Created(id)
                 }
@@ -681,9 +684,12 @@ async fn row(
                     let after = read(tx, &plan.object, id).await?;
                     let changed = changed(&before, &after);
                     if pass.trial {
-                        *tried = Some(Tried::of(&plan.object, Some(&before), after, last_event));
+                        let waits = proposed(tx, &plan.object, id).await?;
+                        let one = Tried::of(&plan.object, Some(&before), after, waits);
+                        *tried = Some(one.since(last_event));
                     }
-                    match changed.is_empty() {
+                    // What someone else has to accept is not in the record yet.
+                    match changed.is_empty() && !crm_schemas::just_asked(tx, id).await? {
                         true => Outcome::Unchanged(id),
                         false => Outcome::Updated(id, changed),
                     }
@@ -706,6 +712,19 @@ async fn row(
         return Ok(outcome);
     }
     Err(Halt::Later)
+}
+
+/// What was just asked for a record, and that someone else has to accept. By key, null to
+/// empty the field.
+async fn proposed(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Values> {
+    let mut fields = object
+        .definition
+        .iter()
+        .flat_map(crm_schemas::Definition::active_fields);
+    match fields.any(|field| field.needs_approval) {
+        true => crm_schemas::just_proposed(tx, id).await,
+        false => Ok(Values::new()),
+    }
 }
 
 /// `None` for a record that the person does not see.
@@ -792,6 +811,7 @@ async fn undo(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<()
                 told(done.map(|_| ()).map_err(Unwritten::from))?
             }
             Some(Json(before)) => {
+                crm_schemas::cancel_asked_by(tx, *id, root).await?;
                 let put = crm_transactions::put(tx, object.own, Some(*id), before.clone());
                 told(put.await.map(|_| ()))?
             }

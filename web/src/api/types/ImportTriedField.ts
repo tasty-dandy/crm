@@ -21,6 +21,10 @@ before: JsonValue,
  */
 after: JsonValue, changed: boolean, 
 /**
+ * The record keeps `before` until someone else accepts `after`.
+ */
+needs_approval: boolean, 
+/**
  * It leads to a record that the person does not see.
  */
 hidden: boolean, };

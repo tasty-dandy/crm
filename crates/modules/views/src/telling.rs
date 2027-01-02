@@ -114,6 +114,13 @@ fn text_of(reason: &str) -> Option<Names> {
             "Das kann vorerst nur eine Person am Bildschirm tun.",
             "Per ora può farlo solo una persona, sullo schermo.",
         ),
+        "object_kept" => Names::new(
+            "Il est placé sur une fiche : il garde son objet.",
+            "It is placed on a page, so it keeps its object.",
+            "Está colocado en una ficha: conserva su objeto.",
+            "Es steht auf einer Seite und behält deshalb sein Objekt.",
+            "È su una scheda: mantiene il suo oggetto.",
+        ),
         _ => return None,
     })
 }

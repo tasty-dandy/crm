@@ -54,6 +54,15 @@ pub enum Reason {
         min: usize,
         max: usize,
     },
+    /// It is on a page: another type of record would mean nothing there.
+    ObjectKept,
+    /// It is on pages, that have to give it up first.
+    WidgetPlaced {
+        /// Says which ones.
+        otherwise: Labels,
+    },
+    /// A program has to say that the person agrees with what this does besides.
+    ConfirmationNeeded,
 
     /// Everything here is related to the record of the screen.
     PathNotFromCentral,

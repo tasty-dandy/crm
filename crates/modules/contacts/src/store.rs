@@ -225,7 +225,9 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
     let id = Uuid::now_v7();
     check_in_charge(tx, READ, input.assigned_user_id, None).await?;
     let definition = TABLE.definition(tx).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let given = TABLE
+        .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
+        .await?;
     let specializations = Specializations::of(tx, &TABLE, None, &input.specializations).await?;
     let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO contacts.contacts (id, first_name, last_name, assigned_user_id)
@@ -238,7 +240,7 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
     .fetch_one(tx.conn())
     .await?;
     TABLE
-        .save(tx, id, definition.as_ref(), &extended, &Map::new())
+        .save(tx, id, definition.as_ref(), &given, &Map::new())
         .await?;
     specializations.save(tx, id).await?;
     EMAILS.add_all(tx, id, new.emails).await?;
@@ -255,7 +257,7 @@ pub async fn create(tx: &mut TenantTx, new: NewContact) -> Result<ExtendedContac
     }
     acts::check_new(tx, CONTACT, id).await?;
     events::record_about(tx, objects::CONTACT_CREATED, id, &related).await?;
-    let extended = crm_schemas::told(definition.as_ref(), extended);
+    let extended = crm_schemas::told(definition.as_ref(), given.into_now());
     Ok(ExtendedContact { contact, extended })
 }
 
@@ -276,17 +278,32 @@ pub async fn update(
     check_in_charge(tx, READ, input.assigned_user_id, before.assigned_user_id).await?;
     let definition = TABLE.definition(tx).await?;
     let current = TABLE.read(tx, id, definition.as_ref()).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    let given = TABLE
+        .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
+        .await?;
     let specializations = Specializations::of(tx, &TABLE, Some(id), &input.specializations).await?;
-    if input.matches(&before) && extended == current && !specializations.change() {
+    let same = input.matches(&before) && *given.now() == current && !specializations.change();
+    if same && !given.waits() && !specializations.waits() {
         return Ok(ExtendedContact {
             contact: before,
-            extended,
+            extended: current,
         });
     }
-    let (had, has) = ((&before, &current), (&input, &extended));
+    let wanted = given.all();
+    let (had, has) = ((&before, &current), (&input, &wanted));
     let parts = specializations.changed();
     acts::check_fields(tx, CONTACT, id, had, has, &parts).await?;
+    if same {
+        // All that changes waits: the record stays as it is.
+        TABLE
+            .save(tx, id, definition.as_ref(), &given, &current)
+            .await?;
+        specializations.save(tx, id).await?;
+        return Ok(ExtendedContact {
+            contact: before,
+            extended: current,
+        });
+    }
     // The version is checked again: someone else may have saved meanwhile.
     let contact: Contact = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE contacts.contacts
@@ -303,11 +320,11 @@ pub async fn update(
     .await?
     .ok_or_else(conflict)?;
     TABLE
-        .save(tx, id, definition.as_ref(), &extended, &current)
+        .save(tx, id, definition.as_ref(), &given, &current)
         .await?;
     specializations.save(tx, id).await?;
     events::record(tx, objects::CONTACT_UPDATED, id).await?;
-    let extended = crm_schemas::told(definition.as_ref(), extended);
+    let extended = crm_schemas::told(definition.as_ref(), given.into_now());
     Ok(ExtendedContact { contact, extended })
 }
 
@@ -423,7 +440,9 @@ pub async fn link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
 async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()> {
     let job_title = optional("job_title", input.job_title)?;
     let definition = LINKS.definition(tx).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let given = LINKS
+        .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
+        .await?;
     if crm_accounts::find(tx, input.account_id).await?.is_none() {
         return Err(Error::invalid(crm_accounts::Reason::UnknownAccount).on("account_id"));
     }
@@ -443,7 +462,7 @@ async fn insert_link(tx: &mut TenantTx, id: Uuid, input: LinkInput) -> Result<()
         return Err(Error::conflict(Reason::AlreadyLinked).on("account_id"));
     }
     LINKS
-        .save(tx, link_id, definition.as_ref(), &extended, &Map::new())
+        .save(tx, link_id, definition.as_ref(), &given, &Map::new())
         .await
 }
 
@@ -473,34 +492,48 @@ pub async fn update_link(
     .ok_or(Error::NotFound)?;
     let definition = LINKS.definition(tx).await?;
     let current = LINKS.read(tx, link_id, definition.as_ref()).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
-    if before == job_title && extended == current {
+    let given = LINKS
+        .given(
+            tx,
+            Some(link_id),
+            definition.as_ref(),
+            &input.extended,
+            &current,
+        )
+        .await?;
+    if before == job_title && *given.now() == current && !given.waits() {
         return Ok(());
     }
     acts::check_rows(tx, CONTACT, id, LINKS_FIELD).await?;
+    let same = before == job_title && *given.now() == current;
     sqlx::query("UPDATE contacts.links SET job_title = $2 WHERE id = $1")
         .bind(link_id)
         .bind(job_title)
         .execute(tx.conn())
         .await?;
     LINKS
-        .save(tx, link_id, definition.as_ref(), &extended, &current)
+        .save(tx, link_id, definition.as_ref(), &given, &current)
         .await?;
+    if same {
+        // All that changes waits.
+        return Ok(());
+    }
     events::record_about(tx, objects::ACCOUNT_UPDATED, id, &[(ACCOUNT, account_id)]).await
 }
 
 pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()> {
     check_link(tx, id, account_id).await?;
     acts::check_rows(tx, CONTACT, id, LINKS_FIELD).await?;
-    let removed =
-        sqlx::query("DELETE FROM contacts.links WHERE contact_id = $1 AND account_id = $2")
-            .bind(id)
-            .bind(account_id)
-            .execute(tx.conn())
-            .await?
-            .rows_affected();
-    if removed == 0 {
+    let removed: Vec<Uuid> = sqlx::query_scalar(
+        "DELETE FROM contacts.links WHERE contact_id = $1 AND account_id = $2 RETURNING id",
+    )
+    .bind(id)
+    .bind(account_id)
+    .fetch_all(tx.conn())
+    .await?;
+    if removed.is_empty() {
         return Err(Error::NotFound);
     }
+    crm_schemas::rows_removed(tx, &removed).await?;
     events::record_about(tx, objects::ACCOUNT_REMOVED, id, &[(ACCOUNT, account_id)]).await
 }

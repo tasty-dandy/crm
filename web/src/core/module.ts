@@ -124,6 +124,8 @@ export interface MenuItem {
   follows?: string;
   /** It only groups others: it leads nowhere. */
   title?: boolean;
+  /** How many things wait there. */
+  count?: number;
   /** Not in the menu, though roles can allow it: nothing that a tenant makes goes there by itself. */
   hidden?: boolean;
 }

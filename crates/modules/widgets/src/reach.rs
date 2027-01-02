@@ -46,6 +46,20 @@ pub async fn check(
     check_one(object, component, event, &needs)
 }
 
+/// Whether a widget about this type of record can have this form, and send this event.
+pub async fn allows(
+    tx: &mut TenantTx,
+    object: &str,
+    component: &str,
+    event: Option<&str>,
+) -> Result<bool> {
+    match check(tx, object, component, event).await {
+        Ok(()) => Ok(true),
+        Err(error) if error.reason().is_some() => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// The event that the widget with this row sends.
 pub fn event_of(widget: &Value) -> Option<&str> {
     widget["definition"]["button"]["event"].as_str()

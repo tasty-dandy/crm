@@ -51,7 +51,7 @@ pub const REVEAL: &str = "reveal";
 /// What tells which one.
 const VALUE: &str = "value";
 
-const REVEALS: Names = Names::new("Afficher", "Show", "Mostrar", "Anzeigen", "Mostra");
+pub const REVEALS: Names = Names::new("Afficher", "Show", "Mostrar", "Anzeigen", "Mostra");
 
 crm_kernel::declare_events! { EVENTS:
     SHOWN_TO = "shown_value.created", Names::new(
@@ -104,11 +104,11 @@ pub const OBJECT: ObjectType = ObjectType {
 };
 
 /// The history of a record tells who saw what it has.
-pub const FOLLOWERS: &[Follower] = &[Follower {
+pub const FOLLOWER: Follower = Follower {
     object: SHOWN,
     table: TABLE,
     to: &[("object", "record_id")],
-}];
+};
 
 /// The columns of the masked fields, the former ones and those of deleted fields included:
 /// the history still has their values.
@@ -136,7 +136,7 @@ pub fn columns(tx: &mut TenantTx) -> BoxFuture<'_, Result<Vec<MaskedColumn>>> {
 
 /// Whether whoever asks can have the whole value of this field. A token of the company has
 /// no role.
-async fn can_see(tx: &mut TenantTx, field: &Field) -> Result<bool> {
+pub(crate) async fn can_see(tx: &mut TenantTx, field: &Field) -> Result<bool> {
     if tx.allows(Permission::Admin) {
         return Ok(true);
     }
@@ -437,8 +437,8 @@ struct ValueToShow {
 
 #[derive(Serialize, TS)]
 #[ts(export)]
-struct WholeValue {
-    value: String,
+pub(crate) struct WholeValue {
+    pub(crate) value: String,
 }
 
 /// Gives a whole value, and has the history tell it.

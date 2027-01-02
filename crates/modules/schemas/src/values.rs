@@ -238,7 +238,7 @@ impl Table {
     /// Writes the values that differ from the current ones, and only those.
     /// Values of archived properties are left untouched, so that restoring a
     /// property brings them back.
-    pub async fn save(
+    pub(crate) async fn put(
         &self,
         tx: &mut TenantTx,
         id: Uuid,

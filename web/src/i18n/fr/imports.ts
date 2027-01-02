@@ -141,6 +141,7 @@ export default {
     after: "Après",
     isChanged: "(change)",
     notInFile: "pas dans le fichier",
+    needsApproval: "À valider par une autre personne",
     openNow: "Ouvrir la fiche telle qu'elle est aujourd'hui",
     changedSince: "Modifiée depuis",
     changedHelp: "Cette fiche a été modifiée depuis l'essai. L'import partira de ce qu'elle contient au moment où vous importez.",

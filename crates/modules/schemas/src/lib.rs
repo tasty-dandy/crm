@@ -15,6 +15,7 @@
 //! tenants make are in `modules`, and their objects in `own`: these have
 //! properties like the others.
 
+mod approvals;
 mod asked;
 mod building;
 mod business;
@@ -64,6 +65,7 @@ mod wholes;
 mod wholes_routes;
 
 use axum::Router;
+use crm_kernel::acts::{ARCHIVE, Act};
 use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::Labels;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
@@ -81,6 +83,7 @@ use crm_kernel::{
 };
 use uuid::Uuid;
 
+pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed, rows_removed};
 pub use asked::{
     ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
     texts as asked_texts,
@@ -108,9 +111,10 @@ pub use links::{
     Asked as AskedRecords, CONDITION as RECORD_CONDITION, LinkedRecord, leading_to,
     names as record_names, seen_of as records_seen,
 };
+pub use list_building::sorted as in_given_order;
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use masked::{REVEAL, masked_keys, note as note_shown, with_masked};
-pub use menus::{ModuleAction, Told as ToldAction};
+pub use menus::{ModuleAction, Told as ToldAction, lock_of};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
     MODULES, Module as OwnModule, begin as begin_module, check_exists as check_module,
@@ -298,6 +302,10 @@ impl Module for Schemas {
                 version: 25,
                 sql: include_str!("../migrations/0025_masked_fields.sql"),
             },
+            Migration {
+                version: 26,
+                sql: include_str!("../migrations/0026_approved_changes.sql"),
+            },
         ]
     }
 
@@ -334,7 +342,7 @@ impl Module for Schemas {
     }
 
     fn followers(&self) -> &'static [Follower] {
-        masked::FOLLOWERS
+        &[masked::FOLLOWER, approvals::FOLLOWER]
     }
 
     fn masked<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<MaskedColumn>>> {
@@ -346,7 +354,11 @@ impl Module for Schemas {
         tx: &'a mut TenantTx,
         place: &'a Place,
     ) -> BoxFuture<'a, Result<Vec<Deed>>> {
-        Box::pin(masked::deeds(tx, place))
+        Box::pin(async {
+            let mut all = masked::deeds(tx, place).await?;
+            all.extend(approvals::deeds(tx, place).await?);
+            Ok(all)
+        })
     }
 
     fn deed_asks<'a>(
@@ -356,7 +368,12 @@ impl Module for Schemas {
         key: &'a str,
         _: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Asks>>> {
-        Box::pin(masked::asks(tx, place, key))
+        Box::pin(async move {
+            match masked::asks(tx, place, key).await? {
+                None => approvals::asks(tx, place, key).await,
+                asks => Ok(asks),
+            }
+        })
     }
 
     fn act<'a>(
@@ -366,7 +383,30 @@ impl Module for Schemas {
         key: &'a str,
         values: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Done>>> {
-        Box::pin(masked::act(tx, place, key, values))
+        Box::pin(async move {
+            match masked::act(tx, place, key, values).await? {
+                None => approvals::act(tx, self.tables, place, key, values).await,
+                done => Ok(done),
+            }
+        })
+    }
+
+    /// What waits for a record goes when it is archived.
+    fn check_act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        act: &'a Act<'a>,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            match act.key {
+                ARCHIVE => approvals::cancel_record(tx, act.object, act.record).await,
+                _ => Ok(()),
+            }
+        })
+    }
+
+    fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(approvals::tidy(tx))
     }
 
     fn settings(&self) -> &'static [SettingsTable] {
@@ -432,8 +472,9 @@ impl Module for Schemas {
     }
 
     fn derived(&self) -> &'static [&'static str] {
-        // Made again from the records: see `Watch`.
-        &["schemas.compared"]
+        // The first one is made again from the records: see `Watch`. The other has what waits
+        // for someone to accept it, that no history and no copy tells.
+        &["schemas.compared", "schemas.proposed_values"]
     }
 
     fn duplicates<'a>(
@@ -480,7 +521,10 @@ impl Module for Schemas {
     }
 
     fn forget<'a>(&'a self, tx: &'a mut TenantTx, person: &'a Person) -> BoxFuture<'a, Result<()>> {
-        Box::pin(people::empty_events(tx, person))
+        Box::pin(async move {
+            approvals::forget(tx, person).await?;
+            people::empty_events(tx, person).await
+        })
     }
 
     fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {

@@ -42,6 +42,7 @@ pub enum ModuleAction {
     AddValues,
     AddReference,
     AddPage,
+    AddWidget,
     Withdraw,
     PutBack,
     Archive,
@@ -137,6 +138,13 @@ impl ModuleAction {
                 "Seite hinzufügen",
                 "Aggiungi una pagina",
             ),
+            Self::AddWidget => Names::new(
+                "Ajouter un widget",
+                "Add a widget",
+                "Añadir un widget",
+                "Widget hinzufügen",
+                "Aggiungi un widget",
+            ),
             Self::Withdraw => {
                 Names::new("Retirer", "Withdraw", "Retirar", "Zurückziehen", "Ritira")
             }
@@ -207,6 +215,16 @@ impl Locks {
             supplied_lists: without(Permission::Admin).or_else(any),
         })
     }
+}
+
+/// What would refuse a change of something about the records of this module.
+pub async fn lock_of(tx: &mut TenantTx, module: &str) -> Result<Option<Error>> {
+    let locks = Locks::of(tx).await?;
+    Ok(if module == BASE {
+        locks.fields
+    } else {
+        locks.modules
+    })
 }
 
 /// The same refusal.

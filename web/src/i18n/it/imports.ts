@@ -138,6 +138,7 @@ const imports: Texts["imports"] = {
     after: "Dopo",
     isChanged: "(cambia)",
     notInFile: "non nel file",
+    needsApproval: "Da approvare da un'altra persona",
     openNow: "Aprire la scheda com'è oggi",
     changedSince: "Modificata dopo",
     changedHelp: "Questa scheda è stata modificata dopo la prova. L'importazione partirà da ciò che contiene al momento dell'importazione.",

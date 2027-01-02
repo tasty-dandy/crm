@@ -339,9 +339,9 @@ pub async fn copy_rows(
             .bind(source)
             .execute(tx.conn())
             .await?;
-            table
-                .save(tx, id, definition.as_ref(), &extended, &Map::new())
-                .await?;
+            let (definition, none) = (definition.as_ref(), Map::new());
+            let given = table.sorted(tx, None, definition, extended, &none).await?;
+            table.save(tx, id, definition, &given, &none).await?;
         }
     }
     Ok(())

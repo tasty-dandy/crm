@@ -49,6 +49,8 @@ async fn tenant(db: &Db, name: &str) -> String {
 #[sqlx::test(migrations = false)]
 async fn sixty_tenants_share_twenty_connections(pool: PgPool) {
     let registry = crm_app::registry().unwrap().with_connections(LIMIT);
+    // All of them are served in turn: how fast depends on the machine.
+    let registry = registry.with_patience(Duration::from_secs(60));
     let db = db_of(&pool, &registry).await;
     let mut clients = Vec::new();
     for part in 0..20 {

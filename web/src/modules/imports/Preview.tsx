@@ -259,6 +259,9 @@ function Fields({
                   {!isNew && <td data-label={texts.today}>{shown(told.before)}</td>}
                   <td data-label={isNew ? undefined : texts.after}>
                     {shown(told.after)}{" "}
+                    {told.needs_approval && (
+                      <span className="chip to-change">{texts.needsApproval}</span>
+                    )}{" "}
                     {told.column === null && <small className="muted">{texts.notInFile}</small>}
                   </td>
                 </tr>

@@ -138,6 +138,7 @@ const imports: Texts["imports"] = {
     after: "Danach",
     isChanged: "(ändert sich)",
     notInFile: "nicht in der Datei",
+    needsApproval: "Von einer anderen Person freizugeben",
     openNow: "Datensatz öffnen, wie er heute ist",
     changedSince: "Seitdem geändert",
     changedHelp: "Dieser Datensatz wurde nach dem Probelauf geändert. Der Import geht von dem aus, was er beim Importieren enthält.",

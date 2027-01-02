@@ -6,7 +6,7 @@ use crm_kernel::culture;
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, events};
-use crm_schemas::SENT;
+use crm_schemas::{SENT, block_of};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -17,7 +17,7 @@ use crate::model::{
     Definition, LastChange, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput,
 };
 use crate::offer::{self, Offer};
-use crate::{Reason, WIDGET, button, check, layout, objects, pages, reach};
+use crate::{Reason, WIDGET, button, check, layout, objects, pages, reach, widget_building};
 
 const COLUMNS: &str = "id, key, labels, component, object, definition,
      md5(concat_ws(' ', labels, component, object, definition)) AS version";
@@ -73,11 +73,25 @@ pub async fn details(
     let layouts = layout::all(tx).await?;
     let mut screens = tx.screens().await?.to_vec();
     screens.retain(|screen| screen.page.is_none_or(|page| pages::is_known(ctx, page)));
-    let detail = |widget: Widget| WidgetDetail {
-        used_by: layout::with_widget(&layouts, &screens, &widget.key),
-        widget,
-    };
-    Ok(widgets.into_iter().map(detail).collect())
+    // One for each module, whatever the number of its widgets.
+    let mut locks = HashMap::new();
+    let mut all = Vec::with_capacity(widgets.len());
+    for widget in widgets {
+        let module = block_of(&widget.object);
+        if !locks.contains_key(module) {
+            let lock = crm_schemas::lock_of(tx, module).await?;
+            locks.insert(module.to_owned(), lock);
+        }
+        let used_by = layout::with_widget(&layouts, &screens, &widget.key);
+        let shown: Vec<_> = used_by.iter().map(|page| page.labels.clone()).collect();
+        let actions = widget_building::told(locks[module].as_ref(), &shown);
+        all.push(WidgetDetail {
+            widget,
+            used_by,
+            actions,
+        });
+    }
+    Ok(all)
 }
 
 fn setting(key: &str) -> Setting<'_> {

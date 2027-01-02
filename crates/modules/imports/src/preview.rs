@@ -126,6 +126,8 @@ pub struct Told {
     /// What it would have.
     pub after: Value,
     pub changed: bool,
+    /// The record keeps `before` until someone else accepts `after`.
+    pub needs_approval: bool,
     /// It leads to a record that the person does not see.
     pub hidden: bool,
 }
@@ -151,18 +153,23 @@ pub struct Change {
 pub struct Tried {
     after: Values,
     before: Option<Values>,
+    /// Keys of the fields that keep what they have until someone else accepts it.
+    waits: Vec<String>,
     last_event: Option<i64>,
 }
 
 impl Tried {
-    /// `before`: what its record had. Nothing for a new one. Both have the whole values.
-    pub fn of(
-        object: &Object,
-        before: Option<&Values>,
-        mut after: Values,
-        last_event: Option<i64>,
-    ) -> Self {
+    /// `before`: what its record had. Nothing for a new one. All have the whole values.
+    /// `waits`: what someone else has to accept. It is told as what the record will have.
+    pub fn of(object: &Object, before: Option<&Values>, mut after: Values, waits: Values) -> Self {
         let mut before = before.map(|before| changed(before, &after));
+        let keys = waits.keys().cloned().collect();
+        for (key, asked) in waits {
+            let now = after.insert(key.clone(), asked).unwrap_or_default();
+            if let Some(before) = &mut before {
+                before.insert(key, now);
+            }
+        }
         let fields = object.definition.iter().flat_map(Definition::active_fields);
         for (key, shown) in fields.filter_map(|field| Some((&field.key, field.shown()?))) {
             let whole = after.get(key).cloned().unwrap_or_default();
@@ -178,14 +185,20 @@ impl Tried {
         Self {
             after,
             before,
-            last_event,
+            waits: keys,
+            last_event: None,
         }
+    }
+
+    /// Of a record that is there: its last event then.
+    pub fn since(self, last_event: Option<i64>) -> Self {
+        Self { last_event, ..self }
     }
 }
 
 pub async fn save(tx: &mut TenantTx, run: Uuid, number: i32, tried: Tried) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE imports.rows SET after = $3, before = $4, last_event = $5
+        "UPDATE imports.rows SET after = $3, before = $4, last_event = $5, waits = $6
          WHERE run_id = $1 AND number = $2",
     )
     .bind(run)
@@ -193,6 +206,7 @@ pub async fn save(tx: &mut TenantTx, run: Uuid, number: i32, tried: Tried) -> sq
     .bind(Json(tried.after))
     .bind(tried.before.map(Json))
     .bind(tried.last_event)
+    .bind(tried.waits)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -226,6 +240,7 @@ struct Found {
     record_id: Option<Uuid>,
     before: Option<Json<Values>>,
     after: Option<Json<Values>>,
+    waits: Option<Vec<String>>,
     since: bool,
 }
 
@@ -316,7 +331,7 @@ impl<'a> Preview<'a> {
             .fetch_one(tx.conn())
             .await?;
         let query = format!(
-            "SELECT r.number, r.state, r.record_id, r.before, r.after, {SINCE} AS since {from}
+            "SELECT r.number, r.state, r.record_id, r.before, r.after, r.waits, {SINCE} AS since {from}
              ORDER BY r.number LIMIT $9 OFFSET $10"
         );
         let rows = sqlx::query_as(sqlx::AssertSqlSafe(query))
@@ -338,7 +353,7 @@ impl<'a> Preview<'a> {
 
     pub async fn row(&self, tx: &mut TenantTx, number: i32) -> Result<Tested> {
         let query = format!(
-            "SELECT r.number, r.state, r.record_id, r.before, r.after, {SINCE} AS since
+            "SELECT r.number, r.state, r.record_id, r.before, r.after, r.waits, {SINCE} AS since
              FROM imports.rows r WHERE r.run_id = $1 AND r.number = $2 AND r.after IS NOT NULL"
         );
         let found: Option<Found> = sqlx::query_as(sqlx::AssertSqlSafe(query))
@@ -414,6 +429,7 @@ impl<'a> Preview<'a> {
             let after = row.after.filter(|_| shown).map(|Json(after)| after);
             let before = row.before.map(|Json(before)| before).unwrap_or_default();
             let changes = before.len();
+            let waits = row.waits.unwrap_or_default();
             let name = after.as_ref().and_then(|after| after.get(NAME)?.as_str());
             let summary = Summary {
                 number: row.number,
@@ -446,6 +462,7 @@ impl<'a> Preview<'a> {
                         before: was.filter(|_| !hidden).unwrap_or_default(),
                         after: now.filter(|_| !hidden).unwrap_or_default(),
                         changed,
+                        needs_approval: waits.contains(key),
                         hidden,
                     }
                 })

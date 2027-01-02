@@ -131,6 +131,86 @@ pub fn suits(kind: Kind, look: Look) -> bool {
     }
 }
 
+/// A text as a program writes it: « Livrer chez {record.fields.name} ». After the source,
+/// how it is written and what is there instead when it is empty, if they are not the usual
+/// ones: `{record.extended.due|long_date|bientôt}`. A `\\` goes before a brace that is no
+/// hole.
+pub fn spelled(text: &Composed) -> String {
+    let typed = |text: &str| {
+        let plain = text.replace('\\', "\\\\");
+        plain.replace('{', "\\{").replace('}', "\\}")
+    };
+    let parts = text.iter().map(|part| match part {
+        Part::Text(text) => typed(text),
+        Part::Hole(hole) => {
+            let look = match hole.look {
+                Look::AsIs => String::new(),
+                look => name_of(look),
+            };
+            let otherwise = hole.otherwise.as_deref().map(typed);
+            match (look.as_str(), otherwise) {
+                ("", None) => format!("{{{}}}", hole.source),
+                (look, None) => format!("{{{}|{look}}}", hole.source),
+                (look, Some(otherwise)) => format!("{{{}|{look}|{otherwise}}}", hole.source),
+            }
+        }
+    });
+    parts.collect()
+}
+
+fn name_of(look: Look) -> String {
+    let name = serde_json::to_value(look).unwrap_or_default();
+    name.as_str().unwrap_or_default().to_owned()
+}
+
+/// What [`spelled`] says, back. A brace that nothing closes is only a brace.
+pub fn read(text: &str) -> Result<Composed> {
+    let mut parts = Composed::new();
+    let mut typed = String::new();
+    let mut hole: Option<String> = None;
+    let mut all = text.chars().peekable();
+    while let Some(one) = all.next() {
+        let escaped = match one {
+            '\\' => all.next_if(|next| matches!(next, '\\' | '{' | '}')),
+            _ => None,
+        };
+        match (escaped, one, &mut hole) {
+            (Some(next), _, Some(hole)) => hole.push(next),
+            (Some(next), _, None) => typed.push(next),
+            (None, '{', None) => hole = Some(String::new()),
+            (None, '}', Some(inside)) => {
+                parts.push(Part::Text(std::mem::take(&mut typed)));
+                parts.push(Part::Hole(hole_of(inside)?));
+                hole = None;
+            }
+            (None, one, Some(hole)) => hole.push(one),
+            (None, one, None) => typed.push(one),
+        }
+    }
+    if let Some(inside) = hole {
+        typed.push('{');
+        typed.push_str(&inside);
+    }
+    parts.push(Part::Text(typed));
+    Ok(cleaned(parts))
+}
+
+fn hole_of(inside: &str) -> Result<Hole> {
+    let mut told = inside.splitn(3, '|');
+    let source = told.next().unwrap_or_default().trim().to_owned();
+    let look = match told.next().map(str::trim) {
+        None | Some("") => Look::AsIs,
+        Some(look) => serde_json::from_value(Value::from(look))
+            .map_err(|_| Error::invalid(crate::Reason::UnsuitedLook))?,
+    };
+    let otherwise = told.next().map(str::to_owned);
+    Ok(Hole {
+        source,
+        look,
+        otherwise,
+    })
+}
+
 /// A part of a text, once its value is read.
 #[derive(Debug)]
 pub enum Piece<'a> {
@@ -363,6 +443,22 @@ mod tests {
 
     fn value(text: &str) -> Piece<'_> {
         Piece::Value((!text.is_empty()).then(|| text.to_owned()))
+    }
+
+    #[test]
+    fn a_program_writes_a_text_as_it_reads_it() {
+        for text in [
+            "Livrer chez {record.fields.name}, vite",
+            "{record.fields.name}{record.extended.due|long_date}",
+            "{record.extended.due|long_date|bientôt} {record.fields.name||inconnu}",
+            r"Un \{faux trou\} et \\ une barre",
+            "Rien",
+        ] {
+            assert_eq!(spelled(&read(text).unwrap()), text);
+        }
+        assert_eq!(read("{a").unwrap(), vec![Part::Text("{a".to_owned())]);
+        assert!(read("").unwrap().is_empty());
+        assert!(read("{record.fields.name|huge}").is_err());
     }
 
     #[test]

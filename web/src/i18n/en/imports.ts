@@ -138,6 +138,7 @@ const imports: Texts["imports"] = {
     after: "After",
     isChanged: "(changes)",
     notInFile: "not in the file",
+    needsApproval: "To be approved by someone else",
     openNow: "Open the record as it is today",
     changedSince: "Changed since",
     changedHelp: "This record was changed after the trial. The import will start from what it holds when you import.",

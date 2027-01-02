@@ -388,6 +388,7 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
   - **Un objet ou une table liée avec ses champs** (`table_building.rs`, `field_lines.rs`) : même principe, les lignes sont les champs (`fields`), dans l'ordre voulu. Ceux que le CRM fournit n'y sont pas. Chaque réglage d'une ligne dit pour quels types il est (`detail`).
   - **Les données de référence d'un objet** (`reference_building.rs`) : section `reference` de l'objet. Plusieurs s'ajoutent en un appel (`records`), en tout ou rien. Leurs paramètres sont ceux d'une fiche (`name`, `extended.…`, `linked.…`), sans responsable. Retirer une donnée ne retire pas sa fiche en production : la réponse le dit dans `note`.
   - **Les pages d'un module** (`crates/modules/widgets/src/page_building.rs`) : « Ajouter une page » est une action du module. Une page ouverte donne son contenu dans l'ordre (sections, onglets, widgets) et ses réglages : menu, place, rôles (`roles.<id>`). Une nouvelle page n'est vue que par l'administrateur, et `note` le dit. La page d'une fiche ne se supprime pas : elle revient à son départ avec `reset_layout`.
+  - **Les widgets d'un module** (`crates/modules/widgets/src/widget_building.rs`) : « Ajouter un widget » est une action du module. Ses réglages viennent de sa forme (`widget_settings.rs`) : une forme ajoutée est proposée avec les siens, sans rien écrire dans l'API ni dans l'écran, qui lit la même liste (`GET /api/widgets/form`). Les colonnes sont la seule exception à « ce qui est absent est gardé » : elles se donnent en entier, et `parts.removed` dit ce qui part. Un changement qui touche plusieurs fiches, ou qui perd des réglages, n'est enregistré qu'avec `confirmed`.
   - **Un champ** (`field_building.rs`) : ses réglages dépendent de son type. Le serveur les dit tous, avec quand chacun est demandé (`when`) : la grille de l'écran les montre ou les cache, un programme ne reçoit que ceux du type donné. Une liaison vers un objet qui existe est un champ de type `link` ; des lignes propres à l'objet sont une table liée.
   - **Construire** (`crates/modules/views/src/building.rs`) : créer et modifier un module (`add_module`, `update_module`). Les paramètres sont les lignes de la grille de l'écran : les deux lisent `asked.rs`, dans `schemas`. Un programme n'envoie que ce qui change. Chaque module du programme donne ses actions dans `build_deeds()`, `build_form()` et `build()` (modèle : `crates/modules/schemas/src/building.rs`).
   - **Ajouter un type d'élément** : un `Kind` dans `crates/kernel/src/elements.rs`, puis `elements()` dans le module qui l'a, et `element()` pour ce qu'il contient.
@@ -736,6 +737,29 @@ Un champ comme un IBAN peut ne montrer que ses derniers caractères : « ••�
 - **Ne plus masquer** demande une confirmation (`unmasking`, puis `confirmed`).
 - **Seulement** un champ texte à une valeur, ajouté à un objet, une table liée ou une spécialisation : ni les champs du CRM, ni ceux d'un groupe, d'un évènement ou des données de référence. La valeur n'est pas chiffrée dans la base.
 
+### Changements à valider
+
+Un champ comme un IBAN peut ne changer qu'une fois accepté par une autre personne. Cela se règle dans la grille du champ, groupe « Changements » : `needs_approval` et `approvers`, les rôles qui peuvent valider. Un administrateur le peut toujours, sauf pour son propre changement.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/approvals` | Ce que la personne peut valider, sur les fiches qu'elle voit : page « À valider » et son compteur dans le menu |
+| `GET /api/schemas/approvals/records/{object}/{id}` | Ce qui attend sur une fiche, et les refus reçus par la personne avec leur motif |
+| `POST /api/schemas/approvals/{id}/accept`, `/refuse`, `/withdraw` | Accepter, refuser avec un motif (`reason`), retirer sa demande |
+| `POST /api/schemas/approvals/{id}/reveal` | La valeur entière proposée pour un champ masqué |
+| Actions `accept_change`, `refuse_change`, `withdraw_change` de l'API des programmes | La même chose |
+
+- **En attendant, la fiche garde l'ancienne valeur** pour tout le monde : listes, guards, exports, API, évènements. Le reste de la fiche est enregistré tout de suite. Une fiche créée l'est sans la valeur.
+- **Tout ce qui écrit une fiche passe par `Table::given`, puis `Table::save`** (`crates/modules/schemas/src/approvals.rs`) : écran, API, import, workflow et copie. Un nouveau module qui écrit des champs ajoutés fait pareil, et appelle `rows_removed` quand il supprime une ligne.
+- **Un refus est immédiat.** Norme, liste et doublon sont vérifiés à la demande, puis de nouveau à la validation. L'évènement « modifiée » part à la validation.
+- **Une seule demande par champ.** Changer de nouveau sa valeur remplace sa demande. Si quelqu'un d'autre la change, il en devient l'auteur et ne peut plus la valider. Une clé d'API compte pour la personne qui l'a créée.
+- **Plusieurs champs d'une même demande** vont ensemble : il faut pouvoir valider chacun.
+- **Seul dans l'entreprise**, l'auteur valide après confirmation, et l'historique le dit. L'exception cesse dès qu'une deuxième personne est active.
+- **Ne plus faire valider** un champ demande quoi faire de ce qui attend (`changes_wait`, puis `waiting_changes` : `accept` ou `cancel`). Archiver la fiche ou le champ, supprimer la ligne ou anonymiser la personne annule les demandes.
+- **Un import** compte une telle ligne comme mise à jour. L'annuler annule aussi ses demandes encore en attente.
+- **Les valeurs proposées** sont dans `schemas.proposed_values`, hors historique et hors copies, et disparaissent une fois la réponse donnée.
+- **Ne sont pas concernés** : les champs du CRM, les groupes de champs, les évènements, et les fiches livrées avec un module.
+
 ### Presets
 
 Un preset donne des valeurs de départ à ce qu'on crée : un compte, un contact, une adresse, un e-mail, un téléphone ou le lien entre un contact et un compte. C'est un réglage de l'entreprise, versionné et verrouillé comme les autres. Un profil dit lesquels ses membres peuvent choisir, et lequel s'applique d'office, un au plus par objet.
@@ -797,6 +821,7 @@ Le bouton « Exporter », à droite du titre d'une liste ou d'un widget « Liste
 - **L'aperçu d'un essai** (`preview.rs`) montre chaque fiche telle qu'elle sera : tous ses champs, avant et après, et ceux que le fichier ne remplit pas. C'est ce que l'essai a lu dans la base avant de reprendre la ligne (`rows.after`, `rows.before`), pas un second calcul. Les valeurs de départ y sont. Les préréglages n'y sont pas : un import n'en applique aucun.
   - Il s'ouvre dès les premières lignes essayées, sans attendre la fin du fichier, et ne consulte que l'essai : une fois importé, il répond `already_imported`.
   - La fiche du moment compte : `changed_since` dit combien ont changé depuis l'essai (`rows.last_event`).
+  - Un champ à valider par une autre personne montre la valeur actuelle et la valeur proposée, avec cette mention (`needs_approval`) : la fiche garde la première en attendant, ou rien si elle est nouvelle.
   - Un champ masqué dit s'il change, d'après les valeurs entières, qui ne sont pas gardées. Un lien vers une fiche que la personne ne voit pas est caché, comme tout le contenu d'une fiche qu'elle ne voit pas.
 - **Revenir au réglage** garde le fichier, pour la personne qui l'a envoyé : ses lignes sont déjà dans la base. L'essai recommence alors sur place (`again`), avec le réglage actuel, et s'efface à la même date. Seule la feuille lue est gardée : pour en changer, il faut déposer le fichier de nouveau.
 

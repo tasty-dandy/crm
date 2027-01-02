@@ -35,7 +35,6 @@ export default {
     "Vous ne choisissez pas encore la fiche : le même widget pourra servir sur plusieurs.",
   reachable: (page: string) => `Seuls les objets reliés sont là, pour : ${page}.`,
   addedBy: (tenant: string) => `Widget ajouté par ${tenant}`,
-  keepsObject: "Il est placé sur une fiche : il garde son objet.",
   previewWith: "Aperçu avec",
   noPreview: "L'aperçu demande le droit de construire des widgets.",
   placed: "Où il est placé",

@@ -10,7 +10,6 @@ import type { WidgetInput } from "../../api/types/WidgetInput.ts";
 import type { WidgetPlace } from "../../api/types/WidgetPlace.ts";
 import type { WidgetPlug } from "../../api/types/WidgetPlug.ts";
 import { t } from "../../i18n/index.ts";
-import { isOwnTarget } from "../schemas/keys.ts";
 import type { Node } from "./tree/paths.ts";
 
 export type Settings = Omit<WidgetInput, "key">;
@@ -21,6 +20,30 @@ export const settingsOf = ({ labels, component, object, definition }: Settings):
   object,
   definition,
 });
+
+/** What tells which settings it has: not the words that it bears, nor what its button gives. */
+export function shapeOf({ component, object, definition }: Settings): Settings {
+  const { limit: _, places, adds, steps, button, ...rest } = definition;
+  const silent = (plug: WidgetPlug): WidgetPlug =>
+    plug.type === "text" ? { ...plug, labels: {} } : plug;
+  const shape: WidgetDefinition = {
+    ...rest,
+    places: Object.fromEntries(
+      Object.entries(places ?? {}).map(([key, plugs]) => [key, (plugs ?? []).map(silent)]),
+    ),
+    ...(adds && { adds: { labels: {} } }),
+    ...(steps && {
+      steps:
+        steps.type === "guards"
+          ? { ...steps, steps: steps.steps.map((step) => ({ ...step, labels: {} })) }
+          : steps,
+    }),
+    ...(button && {
+      button: { event: button.event, ...(button.guard && { guard: button.guard, otherwise: {} }) },
+    }),
+  };
+  return { labels: {}, component, object, definition: shape };
+}
 
 const isLeftOut = (key: string, value: unknown) =>
   value === undefined || value === null || (value === false && key !== "in_order");
@@ -43,18 +66,12 @@ function ordered(value: unknown): unknown {
 export const same = (a: unknown, b: unknown) =>
   JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
 
-const NUMBERS = ["sum", "average"] as const;
-
 /** Whether an information goes in a place. */
 export const suits = (place: WidgetPlace, { kind }: WidgetInformation) =>
   place.accepts.some((one) => one.type === "information" && one.kind === kind);
 
 export const accepts = (place: WidgetPlace, type: "calculation" | "text") =>
   place.accepts.some((one) => one.type === type);
-
-/** Whether a button can make one more of its records. The same on the server. */
-export const canAdd = ({ reading }: WidgetComponent, object: string) =>
-  reading === "many" && isOwnTarget(object);
 
 /** Whether it only means something for a single record. */
 export const needsOne = ({ reading, places }: WidgetComponent) =>
@@ -82,27 +99,6 @@ export function waysFor(
   return one ? ways : ways.toSorted((a, b) => Number(b.many) - Number(a.many));
 }
 
-/** What can go in a place, written as a choice of a list. `many`: there are several records. */
-export function plugsFor(
-  place: WidgetPlace,
-  information: WidgetInformation[],
-  { reading }: WidgetComponent,
-  many: boolean,
-) {
-  const ofRecord = information.filter(
-    (one) => suits(place, one) && !(reading === "one" && many),
-  );
-  const numbers = accepts(place, "calculation")
-    ? information.filter(({ kind, several }) => kind === "number" && !several)
-    : [];
-  return {
-    information: ofRecord,
-    counts: accepts(place, "calculation"),
-    totals: numbers.flatMap((of) => NUMBERS.map((calculation) => ({ calculation, of }))),
-    text: accepts(place, "text"),
-  };
-}
-
 export const codeOf = (plug: WidgetPlug): string =>
   plug.type === "information"
     ? `information ${plug.key}`
@@ -117,10 +113,6 @@ export function plugOf(code: string): WidgetPlug {
   const calculation = kind as "count" | "sum" | "average";
   return { type: "calculation", calculation, ...(key && { of: key }) };
 }
-
-/** What has a single value has an order. The same on the server. */
-export const sortable = ({ kind, several, archived }: WidgetInformation) =>
-  !several && !archived && kind !== "rows";
 
 /** Both directions, in words, for a kind of information. */
 export function ordersOf(kind: InformationKind | undefined): readonly string[] {

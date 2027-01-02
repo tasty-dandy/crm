@@ -41,6 +41,9 @@ mod reason;
 mod reports;
 mod routes;
 mod store;
+mod widget_building;
+mod widget_settings;
+mod widget_words;
 
 use axum::Router;
 use crm_kernel::building::{Built, Form, Site};
@@ -254,7 +257,13 @@ impl Module for Widgets {
         tx: &'a mut TenantTx,
         element: &'a Element,
     ) -> BoxFuture<'a, Result<Option<Detail>>> {
-        Box::pin(page_building::detail(tx, element))
+        Box::pin(async move {
+            if let Some(detail) = page_building::detail(tx, element).await? {
+                return Ok(Some(detail));
+            }
+            let components = forms::with_standard(tx, self.components).await?;
+            widget_building::detail(tx, &components, element).await
+        })
     }
 
     fn build_deeds<'a>(
@@ -262,7 +271,11 @@ impl Module for Widgets {
         tx: &'a mut TenantTx,
         site: &'a Site,
     ) -> BoxFuture<'a, Result<Vec<Deed>>> {
-        Box::pin(page_building::deeds(tx, site))
+        Box::pin(async move {
+            let mut all = page_building::deeds(tx, site).await?;
+            all.extend(widget_building::deeds(tx, site).await?);
+            Ok(all)
+        })
     }
 
     fn build_form<'a>(
@@ -272,7 +285,13 @@ impl Module for Widgets {
         key: &'a str,
         given: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Form>>> {
-        Box::pin(page_building::form(tx, site, key, given))
+        Box::pin(async move {
+            if let Some(form) = page_building::form(tx, site, key, given).await? {
+                return Ok(Some(form));
+            }
+            let components = forms::with_standard(tx, self.components).await?;
+            widget_building::form(tx, &components, site, (key, given)).await
+        })
     }
 
     fn build_confirmation<'a>(
@@ -281,7 +300,12 @@ impl Module for Widgets {
         site: &'a Site,
         key: &'a str,
     ) -> BoxFuture<'a, Result<Option<Labels>>> {
-        Box::pin(page_building::confirmation(tx, site, key))
+        Box::pin(async move {
+            if let Some(asked) = page_building::confirmation(tx, site, key).await? {
+                return Ok(Some(asked));
+            }
+            widget_building::confirmation(tx, site, key).await
+        })
     }
 
     fn build<'a>(
@@ -291,7 +315,13 @@ impl Module for Widgets {
         key: &'a str,
         values: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Built>>> {
-        Box::pin(page_building::build(tx, site, key, values))
+        Box::pin(async move {
+            if let Some(built) = page_building::build(tx, site, key, values).await? {
+                return Ok(Some(built));
+            }
+            let components = forms::with_standard(tx, self.components).await?;
+            widget_building::build(tx, &components, site, (key, values)).await
+        })
     }
 
     fn routes(&self) -> Router<Db> {

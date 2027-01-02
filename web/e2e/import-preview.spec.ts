@@ -7,13 +7,13 @@ import { startEmpty } from "./server.ts";
 const ADDRESS = "127.0.0.1:3206";
 const HOME = `http://${ADDRESS}`;
 const expect = base.configure({ timeout: 15_000 });
-const TITLES = "Code article;Désignation;Famille;Prix HT;En vente depuis;Fournisseur;IBAN";
+const TITLES = "Code article;Désignation;Famille;Prix HT;En vente depuis;Fournisseur;IBAN;Qualité";
 const ROWS = [
-  "CH-118;Chaise pliante;Mobilier;149,00;12/01/2026;Atelier Nord;FR7630006000011234567890189",
-  "TO-310;Table ronde;Meubles;320,00;15/01/2026;Lumen;FR7630006000011234567890189",
-  "LP-031;Lampe Orme;Luminaires;89,50;20/01/2026;Lumen;",
-  "BA-207;Banc Orme;Jardin;210,00;15/01/2026;Atelier Nord;",
-  "PA-113;Parasol Vela;Luminaires;95,00;20/01/2026;Lumen;",
+  "CH-118;Chaise pliante;Mobilier;149,00;12/01/2026;Atelier Nord;FR7630006000011234567890189;A",
+  "TO-310;Table ronde;Meubles;320,00;15/01/2026;Lumen;FR7630006000011234567890189;B",
+  "LP-031;Lampe Orme;Luminaires;89,50;20/01/2026;Lumen;;",
+  "BA-207;Banc Orme;Jardin;210,00;15/01/2026;Atelier Nord;;",
+  "PA-113;Parasol Vela;Luminaires;95,00;20/01/2026;Lumen;;",
 ];
 
 const csv = (rows: string[], titles = TITLES, name = "catalogue-janvier.csv") => ({
@@ -78,6 +78,7 @@ test.describe("the records are seen as they will be", () => {
       ["since", "En vente depuis", "date"],
       ["supplier", "Fournisseur", "link", { target: "m_shop.supplier" }],
       ["iban", "IBAN", "text", { masked: true }],
+      ["grade", "Qualité", "text", { needs_approval: true }],
     ];
     for (const [key, name, type, more] of fields) {
       await ask("POST", `/schemas/${id}/fields`, { key, labels: { fr: name }, type, multiple: false, ...more });
@@ -114,6 +115,7 @@ test.describe("the records are seen as they will be", () => {
         column("En vente depuis", "extended.since", { form: "day_month_year" }),
         column("Fournisseur", "extended.supplier", { by: "name" }),
         column("IBAN", "extended.iban"),
+        column("Qualité", "extended.grade"),
       ],
     });
     return ask;
@@ -169,11 +171,12 @@ test.describe("the records are seen as they will be", () => {
     await expect(field(page, "En vente depuis")).toContainText("15/01/2026");
     await expect(field(page, "IBAN")).toContainText("•••• 0189");
     await expect(field(page, "Responsable")).toContainText("pas dans le fichier");
+    await expect(field(page, "Qualité")).toContainText(/B.*À valider par une autre personne/);
     await shot(page, "02-nouvelle");
 
     await look(page, /^1 à mettre à jour/);
     await expect(rows(page)).toHaveCount(1);
-    await expect(rows(page)).toContainText("3 changements");
+    await expect(rows(page)).toContainText("4 changements");
     await open(page, 2);
     await expect(field(page, "Prix HT")).toHaveClass("changed");
     await expect(field(page, "Prix HT")).toContainText("120");
@@ -182,6 +185,7 @@ test.describe("the records are seen as they will be", () => {
     await expect(field(page, "IBAN")).toHaveClass("changed");
     await expect(preview(page)).not.toContainText("DE89");
     await expect(field(page, "Catégorie")).not.toHaveClass("changed");
+    await expect(field(page, "Qualité")).toHaveText(/Non renseigné.*A.*À valider par une autre personne/);
     await shot(page, "03-changements");
 
     // By what changes, and by a word that the record has.
@@ -202,7 +206,7 @@ test.describe("the records are seen as they will be", () => {
     await page.getByRole("table").getByRole("combobox", { name: /Prix HT/ }).first().selectOption({ label: "Ne pas importer" });
     await button(page, "Enregistrer et essayer").click();
     await look(page, /^1 à mettre à jour/);
-    await expect(rows(page)).toContainText("2 changements");
+    await expect(rows(page)).toContainText("3 changements");
     await page.close();
   });
 

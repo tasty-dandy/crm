@@ -24,7 +24,7 @@ use crate::norms::NORMS;
 use crate::own::{self, OBJECTS, Object};
 use crate::personal::{self, Personal};
 use crate::structure::{FIELDS, SCHEMAS};
-use crate::{Table, masked, reference_building, store};
+use crate::{Table, approvals, masked, reference_building, store};
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
     let mut all = of_program(tx).await?;
@@ -829,6 +829,8 @@ impl Added {
                 "masked": field.masked,
                 "visible_characters": field.masked.then_some(field.visible_characters),
                 "seen_by": Some(&field.seen_by).filter(|roles| !roles.is_empty()),
+                "needs_approval": field.needs_approval,
+                "approvers": Some(&field.approvers).filter(|roles| !roles.is_empty()),
             });
             let lines = if is_archived {
                 &mut self.archived
@@ -943,6 +945,8 @@ fn field_columns() -> Vec<Column> {
         yes("masked", masked::MASKED),
         raw("visible_characters", masked::VISIBLE),
         raw("seen_by", masked::SEEN_BY),
+        yes("needs_approval", approvals::NEEDED),
+        raw("approvers", approvals::APPROVERS),
         raw("names", TRANSLATIONS),
     ]
 }

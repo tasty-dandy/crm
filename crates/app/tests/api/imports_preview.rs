@@ -9,9 +9,12 @@ use crate::api_keys::{key, profile as access};
 use crate::backups::join_as;
 use crate::batches::open;
 use crate::common::{Client, inside};
-use crate::imports::{IMPORTS, SUPPLIERS, Shop, address, catalogue, counts, csv, run_path, sent};
+use crate::imports::{
+    IMPORTS, PRODUCT, PRODUCTS, SUPPLIERS, Shop, address, catalogue, column, counts, csv, run_path,
+    sent,
+};
 use crate::modules::{refusal, why};
-use crate::objects::id;
+use crate::objects::{field, id, schema_of};
 use crate::removal::{ended_batch, get};
 
 const ROWS: [&str; 4] = [
@@ -372,9 +375,10 @@ async fn a_large_file_is_looked_at_before_its_end(pool: PgPool) {
     let rows: Vec<&str> = there.iter().map(String::as_str).collect();
     let run = sent(claire, &import, true, csv(&rows)).await;
     // One part, then another: nothing waits for the end.
+    let mut cut = Duration::from_millis(300);
     while get(claire, &run_path(&run)).await["created"] == 0 {
-        let pending = shop.work.run_pending();
-        let _ = tokio::time::timeout(Duration::from_millis(300), pending).await;
+        let _ = tokio::time::timeout(cut, shop.work.run_pending()).await;
+        cut += Duration::from_millis(300);
     }
     let shown = get(claire, &run_path(&run)).await;
     assert_eq!(shown["state"], "running");
@@ -414,4 +418,74 @@ async fn a_large_file_is_looked_at_before_its_end(pool: PgPool) {
         }
     }
     assert!(slowest < Duration::from_secs(5), "{slowest:?}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_someone_has_to_accept_is_told_as_such(pool: PgPool) {
+    let shop = Shop::open(&pool).await;
+    let claire = &shop.claire;
+    let fields = schema_of(claire, "m_shop.product").await;
+    let mut iban = field("iban", "IBAN", "text");
+    iban["masked"] = json!(true);
+    for mut one in [field("grade", "Qualité", "text"), iban] {
+        one["needs_approval"] = json!(true);
+        claire.ok("POST", &fields, one).await;
+    }
+    ended_batch(claire).await;
+    let import = json!({
+        "name": "Qualités", "object": PRODUCT, "sheet": null, "on_existing": "update",
+        "version": null, "columns": [
+            column("Nom", "name", json!({})),
+            column("Référence", "extended.reference", json!({})),
+            column("Couleur", "extended.color", json!({})),
+            column("Qualité", "extended.grade", json!({})),
+            column("IBAN", "extended.iban", json!({})),
+        ],
+    });
+    let import = claire.ok("POST", IMPORTS, import).await;
+    let chair = json!({ "name": "Chaise", "extended": { "reference": "CH-1" } });
+    claire.ok("POST", PRODUCTS, chair).await;
+    let file = "Nom;Référence;Couleur;Qualité;IBAN\n\
+                Chaise;CH-1;Rouge;A;FR7630006000011234567890189\n\
+                Table;TA-1;Bleu;B;\n";
+    let run = shop.send(&import, true, file.into()).await;
+    assert_eq!(counts(&run), [1, 1, 0, 0]);
+
+    let chair = opened(claire, &run, 2).await;
+    assert_eq!(chair["changes"], 3);
+    let table = opened(claire, &run, 3).await;
+    for (row, name, after, changed, waits) in [
+        (&chair, "color", "Rouge", true, false),
+        (&chair, "grade", "A", true, true),
+        (&chair, "iban", "•••• 0189", true, true),
+        (&table, "color", "Bleu", false, false),
+        (&table, "grade", "B", false, true),
+    ] {
+        let told = of(row, &format!("extended.{name}"));
+        assert_eq!(
+            (&told["before"], &told["after"]),
+            (&Value::Null, &json!(after)),
+            "{told}"
+        );
+        assert_eq!(
+            (&told["changed"], &told["needs_approval"]),
+            (&json!(changed), &json!(waits)),
+            "{told}"
+        );
+    }
+    assert!(!chair.to_string().contains("FR76"), "{chair}");
+    assert_eq!(numbers(claire, &run, "field=grade").await, [2]);
+
+    // Nothing was asked of anyone, until it is imported.
+    let waiting = async || {
+        let all = get(claire, "/schemas/approvals").await;
+        all["changes"].as_array().map_or(0, Vec::len)
+    };
+    assert_eq!(waiting().await, 0);
+    let path = format!("{}/import", run_path(&run));
+    let run = claire.ok("POST", &path, Value::Null).await;
+    shop.followed(&run).await;
+    let chair = shop.product("Chaise").await;
+    assert_eq!(chair["extended"]["color"], "Rouge");
+    assert_eq!(chair["extended"]["grade"], Value::Null);
 }

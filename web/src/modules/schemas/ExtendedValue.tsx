@@ -2,6 +2,7 @@ import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { FieldText } from "./FieldText.tsx";
+import { Pending } from "./Pending.tsx";
 import { isWide } from "./types.ts";
 import { isObject, nestedFields, type Values, valueText, withdrawnIn } from "./values.ts";
 import { MarkedText, ToChoose, WithMark } from "./Withdrawn.tsx";
@@ -32,6 +33,7 @@ export function ExtendedValues({ fields, values, schemas, onChoose }: Props) {
                 label={named(field.labels)}
                 onChoose={onChoose && (() => onChoose(field))}
               />
+              <Pending field={field} schemas={schemas} />
             </dd>
           </div>
         ))}

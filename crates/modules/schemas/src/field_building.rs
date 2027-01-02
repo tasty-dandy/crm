@@ -18,7 +18,7 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::asked::{self, ActionForm, ENTRY, GENERAL, PRIVACY};
+use crate::asked::{self, ActionForm, CHANGES, ENTRY, GENERAL, PRIVACY};
 use crate::building::{LABELS, labels_told, texts};
 use crate::menus::{AddedField, Locks, ModuleAction, Told};
 use crate::model::{Field, FieldFormat, FieldInput, FieldType, FieldUpdate, visible_characters};
@@ -28,7 +28,8 @@ use crate::routes::Tables;
 use crate::rules::Norm;
 use crate::structure::FIELDS;
 use crate::{
-    Reason, Table, business, elements as own_elements, keys, masked, modules, own, reach, store,
+    Reason, Table, approvals, business, elements as own_elements, keys, masked, modules, own,
+    reach, store,
 };
 
 const ADD_FIELD: &str = "add_field";
@@ -49,6 +50,9 @@ const MASKED: &str = "masked";
 const VISIBLE: &str = "visible_characters";
 /// The id of a role follows.
 const SEEN_BY: &str = "seen_by.";
+const NEEDS_APPROVAL: &str = "needs_approval";
+/// The same.
+const APPROVERS: &str = "approvers.";
 pub const AFTER: &str = "after";
 /// Before all the others. Not the key of a field.
 const FIRST: &str = "-first";
@@ -509,6 +513,55 @@ const SEEN_BY_ROLE: Names = Names::new(
     "{role} kann den ganzen Wert sehen",
     "{role} può vederlo per intero",
 );
+const APPROVED_BY_ROLE: Names = Names::new(
+    "{role} peut valider",
+    "{role} can approve",
+    "{role} puede aprobar",
+    "{role} kann freigeben",
+    "{role} può approvare",
+);
+const APPROVAL_HELP: Names = Names::new(
+    "L'ancienne valeur reste utilisée jusqu'à la validation. Sans rôle choisi, seuls les administrateurs peuvent valider.",
+    "The old value stays in use until it is approved. Without any role, only administrators can approve.",
+    "El valor anterior se sigue usando hasta la aprobación. Sin ningún rol elegido, solo los administradores pueden aprobar.",
+    "Bis zur Freigabe gilt der alte Wert. Ohne gewählte Rolle können nur Administratoren freigeben.",
+    "Il vecchio valore resta in uso fino all'approvazione. Senza ruoli scelti, solo gli amministratori possono approvare.",
+);
+const NEVER_THEIR_OWN: Names = Names::new(
+    "Un administrateur le peut toujours, sauf pour son propre changement.",
+    "An administrator always can, except for their own change.",
+    "Un administrador siempre puede, salvo para su propio cambio.",
+    "Ein Administrator kann es immer, außer bei der eigenen Änderung.",
+    "Un amministratore può sempre farlo, tranne per la propria modifica.",
+);
+const WAITING: Names = Names::new(
+    "Changements en attente ({count})",
+    "Waiting changes ({count})",
+    "Cambios pendientes ({count})",
+    "Offene Änderungen ({count})",
+    "Modifiche in attesa ({count})",
+);
+const WAITING_HELP: Names = Names::new(
+    "Ce champ ne sera plus à valider. Dites ce que deviennent les changements déjà demandés.",
+    "This field will no longer need approval. Say what becomes of the changes already requested.",
+    "Este campo ya no necesitará aprobación. Indique qué pasa con los cambios ya solicitados.",
+    "Dieses Feld braucht keine Freigabe mehr. Geben Sie an, was mit den bereits angefragten Änderungen geschieht.",
+    "Questo campo non dovrà più essere approvato. Indichi che cosa succede alle modifiche già richieste.",
+);
+const ACCEPT_THEM: Names = Names::new(
+    "Les accepter",
+    "Accept them",
+    "Aceptarlos",
+    "Annehmen",
+    "Accettarle",
+);
+const CANCEL_THEM: Names = Names::new(
+    "Les annuler",
+    "Cancel them",
+    "Anularlos",
+    "Aufheben",
+    "Annullarle",
+);
 const NORM_NAMES: Names = Names::new("Norme", "Format", "Norma", "Norm", "Norma");
 const OF_COMPANY: Names = Names::new(
     "De l'entreprise",
@@ -778,13 +831,23 @@ pub async fn parameters_with(
         all.push(day.when(TYPE, &["date"]).when(kind, &[FIXED]));
     }
     if place.table.is_some() && !place.is_event {
-        all.extend(privacy(tx).await?);
+        let roles: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, name FROM kernel.roles WHERE NOT is_admin ORDER BY lower(name), id",
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        all.extend(privacy(&roles));
+        let waiting = match now.filter(|field| field.needs_approval) {
+            Some(field) => approvals::count(tx, field.id).await?,
+            None => 0,
+        };
+        all.extend(approval(&roles, waiting));
     }
     Ok(all)
 }
 
 /// What is told of a text, and to whom. Nothing else is masked.
-async fn privacy(tx: &mut TenantTx) -> Result<Vec<Parameter>> {
+fn privacy(roles: &[(Uuid, String)]) -> Vec<Parameter> {
     use ParameterKind::{Check, Number, YesNo};
     let text = |one: Parameter| {
         one.when(TYPE, &["text"])
@@ -796,20 +859,42 @@ async fn privacy(tx: &mut TenantTx) -> Result<Vec<Parameter>> {
         text(masked.required().help(MASKED_HELP)),
         text(visible.required()).when(MASKED, &["true"]),
     ];
-    let roles: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, name FROM kernel.roles WHERE NOT is_admin ORDER BY lower(name), id",
-    )
-    .fetch_all(tx.conn())
-    .await?;
-    all.extend(roles.into_iter().map(|(id, role)| {
-        let names = Labels::in_each(|language| {
-            let name = SEEN_BY_ROLE.get(language);
-            name.replace("{role}", &role)
-        });
+    all.extend(roles.iter().map(|(id, role)| {
+        let names = filled(SEEN_BY_ROLE, "{role}", role);
         let one = Parameter::new(format!("{SEEN_BY}{id}"), names, PRIVACY, Check);
         text(one.help(ADMINISTRATORS)).when(MASKED, &["true"])
     }));
-    Ok(all)
+    all
+}
+
+fn filled(names: Names, what: &str, with: &str) -> Labels {
+    Labels::in_each(|language| names.get(language).replace(what, with))
+}
+
+/// Whether someone else accepts what changes, and who. `waiting`: how many changes wait. A
+/// group has none of its own.
+fn approval(roles: &[(Uuid, String)], waiting: i64) -> Vec<Parameter> {
+    use ParameterKind::{Check, Choice, YesNo};
+    let of =
+        |one: Parameter| one.when(TYPE, &["text", "number", "date", "boolean", "list", "link"]);
+    let needed = Parameter::new(NEEDS_APPROVAL, approvals::NEEDED, CHANGES, YesNo);
+    let mut all = vec![of(needed.required().help(APPROVAL_HELP))];
+    all.extend(roles.iter().map(|(id, role)| {
+        let names = filled(APPROVED_BY_ROLE, "{role}", role);
+        let one = Parameter::new(format!("{APPROVERS}{id}"), names, CHANGES, Check);
+        of(one.help(NEVER_THEIR_OWN)).when(NEEDS_APPROVAL, &["true"])
+    }));
+    if waiting > 0 {
+        let names = filled(WAITING, "{count}", &waiting.to_string());
+        let settled = Parameter::new(approvals::SETTLED, names, CHANGES, Choice);
+        let choices = vec![
+            ParameterChoice::new("accept", ACCEPT_THEM),
+            ParameterChoice::new("cancel", CANCEL_THEM),
+        ];
+        let settled = settled.required().help(WAITING_HELP).choices(choices);
+        all.push(of(settled).when(NEEDS_APPROVAL, &["false"]));
+    }
+    all
 }
 
 /// The lists and the objects to choose from.
@@ -938,6 +1023,13 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
     if field_type == FieldType::Text && same.is_none() {
         all.insert(MASKED.to_owned(), json!(false));
         all.insert(VISIBLE.to_owned(), json!(visible_characters()));
+    }
+    let approved = now.is_some_and(|field| field.needs_approval);
+    if field_type != FieldType::Object {
+        all.insert(NEEDS_APPROVAL.to_owned(), json!(approved));
+    }
+    for role in now.iter().flat_map(|field| &field.approvers) {
+        all.insert(format!("{APPROVERS}{role}"), json!(true));
     }
     if let Some(field) = same {
         for role in &field.seen_by {
@@ -1094,9 +1186,14 @@ pub async fn write(
     let visible = values.get(VISIBLE).filter(|value| !value.is_null());
     let visible = visible.map(|value| value.as_i64().and_then(|n| i32::try_from(n).ok()));
     let visible = visible.map(|n| n.unwrap_or(-1));
-    let seen_by = values.iter().filter(|(_, is)| **is == json!(true));
-    let seen_by = seen_by.filter_map(|(key, _)| key.strip_prefix(SEEN_BY)?.parse().ok());
-    let seen_by: Option<Vec<Uuid>> = Some(seen_by.collect());
+    let roles = |of: &str| -> Option<Vec<Uuid>> {
+        let ticked = values.iter().filter(|(_, is)| **is == json!(true));
+        let ticked = ticked.filter_map(|(key, _)| key.strip_prefix(of)?.parse().ok());
+        Some(ticked.collect())
+    };
+    let seen_by = roles(SEEN_BY);
+    let needs_approval = Some(field_type != FieldType::Object && is(NEEDS_APPROVAL));
+    let approvers = roles(APPROVERS);
     Ok(match of {
         Some(Known {
             field,
@@ -1125,6 +1222,9 @@ pub async fn write(
                 masked,
                 visible_characters: visible,
                 seen_by,
+                needs_approval,
+                approvers,
+                waiting_changes: read(values.get(approvals::SETTLED)),
                 confirmed: false,
             };
             store::update_field(tx, tables, field.schema_id, field.id, input).await?;
@@ -1160,6 +1260,8 @@ pub async fn write(
                 masked,
                 visible_characters: visible,
                 seen_by,
+                needs_approval,
+                approvers,
                 confirmed: false,
             };
             let field = store::add_field(tx, tables, schema, input).await?;
