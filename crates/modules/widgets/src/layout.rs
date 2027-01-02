@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crm_guards::{Catalogue, GUARD, Via};
 use crm_kernel::auth::{self, ROLE};
 use crm_kernel::culture::{self, Culture};
-use crm_kernel::measures::{self, OF_STEP, OF_WORKFLOW};
+use crm_kernel::measures;
 use crm_kernel::records::RELATION;
 use crm_kernel::screens::ScreenType;
 use crm_kernel::structure::MODULE;
@@ -685,8 +685,9 @@ fn using(
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if !matches!(
         setting.kind,
-        WIDGET | GUARD | RELATION | PROPERTY | MODULE | PAGE | ROLE | OF_WORKFLOW | OF_STEP
-    ) {
+        WIDGET | GUARD | RELATION | PROPERTY | MODULE | PAGE | ROLE
+    ) && !measures::come_from(setting.kind)
+    {
         return Ok(Vec::new());
     }
     let layouts = all(tx).await?;
@@ -699,7 +700,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         GUARD => using(&layouts, &screens, |_, sections| {
             guards(sections).iter().any(|(_, key)| *key == setting.key)
         }),
-        OF_WORKFLOW | OF_STEP => using(&layouts, &screens, |_, sections| {
+        kind if measures::come_from(kind) => using(&layouts, &screens, |_, sections| {
             let mut told = false;
             check::each(sections, &mut |element, _| {
                 if let Element::List(list) = element {

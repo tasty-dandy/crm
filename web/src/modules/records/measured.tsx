@@ -1,10 +1,13 @@
-/** What a list tells of the workflow of its records: their step, and how long they stay there. */
+/** What a list tells of the workflow of its records: their step, and how long they stay there. Or of
+ * the zone where they are. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ListingColumn } from "../../api/types/ListingColumn.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
+import { useState } from "react";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
+import { number } from "../../i18n/words.ts";
 import { lasting } from "../../ui/format.ts";
 import type { RecordKind } from "./kind.ts";
 
@@ -44,7 +47,10 @@ export function MeasuredCell({
       const step = measured.steps.find((one) => one.key === value);
       return step ? named(step.labels) : String(value);
     }
-    if (typeof value === "number") return lasting(value);
+    if (measured?.kind === "text") return String(value);
+    if (typeof value === "number") {
+      return measured?.kind === "number" ? number(value) : lasting(value);
+    }
     return value ? t.common.yes : t.common.no;
   };
   return (
@@ -73,6 +79,11 @@ export function MeasuredFilter({
   onChange: (value: string) => void;
 }) {
   const texts = t.records.measured;
+  if (measured.kind === "text" || measured.kind === "number") {
+    return (
+      <Typed key={value} kind={measured.kind} label={label} value={value} onChange={onChange} />
+    );
+  }
   const choices =
     measured.kind === "step"
       ? measured.steps.map(({ key, labels }) => ({ key, name: named(labels) }))
@@ -89,5 +100,38 @@ export function MeasuredFilter({
         </option>
       ))}
     </select>
+  );
+}
+
+/** Looked for once it is written, not at each letter. */
+function Typed({
+  kind,
+  label,
+  value,
+  onChange,
+}: {
+  kind: "text" | "number";
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [typed, setTyped] = useState(value);
+  const look = () => typed.trim() !== value && onChange(typed.trim());
+  return (
+    <input
+      type="search"
+      inputMode={kind === "number" ? "decimal" : undefined}
+      aria-label={label}
+      placeholder={label}
+      value={typed}
+      onChange={({ target }) => setTyped(target.value)}
+      onBlur={look}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          look();
+        }
+      }}
+    />
   );
 }

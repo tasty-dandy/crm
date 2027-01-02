@@ -132,6 +132,7 @@ mod space;
 mod specializations;
 mod standards;
 mod structure;
+mod territories;
 mod transactions;
 mod transactions_accounts;
 mod translation;

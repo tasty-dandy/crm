@@ -119,6 +119,7 @@ fn measures_of(
         labels: named(names, among),
         kind,
         sql: sql.into(),
+        reads: (measures::TABLE, measures::RECORD),
     };
     let steps = &workflow.definition.steps;
     let choices = steps
