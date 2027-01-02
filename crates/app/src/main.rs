@@ -247,6 +247,10 @@ async fn start() -> anyhow::Result<()> {
                 oidc.clone(),
             ));
             let nights = tokio::spawn(backups::keep_backing_up(db.clone(), oidc.clone()));
+            let snowflake = tokio::spawn(crm_feed::keep_sending_to_snowflake(
+                db.clone(),
+                oidc.caller(),
+            ));
             let retention = tokio::spawn(crm_kernel::retention::keep_retiring(db.clone()));
             let files = tokio::spawn(crm_kernel::files::keep_sweeping(db.clone()));
             let router = crm_app::router(&registry, db, oidc);
@@ -264,6 +268,7 @@ async fn start() -> anyhow::Result<()> {
             measures.abort();
             emails.abort();
             nights.abort();
+            snowflake.abort();
             retention.abort();
             files.abort();
             events.stop().await;

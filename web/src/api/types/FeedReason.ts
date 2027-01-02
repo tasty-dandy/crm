@@ -4,4 +4,4 @@ import type { Labels } from "./Labels";
 /**
  * Why this module refuses something, besides [`crm_kernel::Reason`].
  */
-export type FeedReason = { "reason": "unknown_exposed_object" } | { "reason": "unknown_exposed_column", name: string, } | { "reason": "view_key_format" } | { "reason": "view_key_taken", key: string, } | { "reason": "report_view_exists", name: string, } | { "reason": "view_guard_about_me" } | { "reason": "view_guard_missing", name: Labels, };
+export type FeedReason = { "reason": "unknown_exposed_object" } | { "reason": "unknown_exposed_column", name: string, } | { "reason": "view_key_format" } | { "reason": "view_key_taken", key: string, } | { "reason": "report_view_exists", name: string, } | { "reason": "snowflake_account_format" } | { "reason": "snowflake_name_format" } | { "reason": "snowflake_not_linked" } | { "reason": "snowflake_not_tried" } | { "reason": "view_guard_about_me" } | { "reason": "view_guard_missing", name: Labels, };

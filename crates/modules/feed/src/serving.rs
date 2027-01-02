@@ -30,7 +30,7 @@ use crate::views;
 /// Under that of the API for programs.
 const PATH: &str = "/data";
 /// A reading that takes longer is given up: people are working.
-const LONGEST: Duration = Duration::from_secs(20);
+pub const LONGEST: Duration = Duration::from_secs(20);
 /// How many at the same time for a company. The others wait, for so long at most.
 const AT_ONCE: usize = 3;
 const WAIT: Duration = Duration::from_secs(20);
@@ -43,7 +43,7 @@ pub fn routes() -> Router<Db> {
 }
 
 /// The tables that the key of this request reads.
-async fn tables(tx: &mut TenantTx, catalogue: &Catalogue) -> crm_kernel::Result<Vec<Table>> {
+pub async fn tables(tx: &mut TenantTx, catalogue: &Catalogue) -> crm_kernel::Result<Vec<Table>> {
     let exposed = Exposed::read(tx).await?;
     let tables = tables::all(tx).await?;
     let views = views::tables(tx, &tables, catalogue).await?;

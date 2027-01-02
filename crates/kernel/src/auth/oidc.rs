@@ -157,7 +157,7 @@ impl Oidc {
 
     /// What the modules call other sites with. Always the same one: whoever calls, the
     /// limits are those of the tenant.
-    pub(crate) fn caller(&self) -> Caller {
+    pub fn caller(&self) -> Caller {
         self.caller.get_or_init(|| Caller::new(self)).clone()
     }
 
@@ -166,6 +166,17 @@ impl Oidc {
         let limits = Limits {
             time: Duration::from_secs(5),
             size: 512 * 1024,
+        };
+        let private =
+            (self.service.as_ref()).is_some_and(|service| service.http.allow_private_network);
+        Http::within(private, limits).map_err(|error| Error::Internal(error.to_string()))
+    }
+
+    /// The same for what works for a while before it answers.
+    pub(crate) fn patient(&self) -> Result<Http> {
+        let limits = Limits {
+            time: Duration::from_secs(90),
+            size: 1024 * 1024,
         };
         let private =
             (self.service.as_ref()).is_some_and(|service| service.http.allow_private_network);

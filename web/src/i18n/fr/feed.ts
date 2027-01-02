@@ -77,6 +77,38 @@ export default {
       ? `Cette connexion lit les contacts pour des rapports : ${names}. Demandez que ses données y soient mises à jour.`
       : `Ces connexions lisent les contacts pour des rapports : ${names}. Demandez que leurs données y soient mises à jour.`,
 
+  /** The same data, sent each night. */
+  snowflake: {
+    title: "Envoi vers Snowflake",
+    intro: "Chaque nuit, le CRM peut envoyer ces mêmes données dans le compte Snowflake de votre entreprise. Chaque envoi remplace le précédent.",
+    seenByAll: "Toutes les fiches partent, sans tenir compte des droits de chacun. C'est Snowflake qui décide ensuite qui les lit, et qui facture le calcul.",
+    account: "Compte Snowflake",
+    accountHelp: "Par exemple « monorg-moncompte », ou l'adresse de votre compte.",
+    hour: "Chaque nuit à",
+    hourHelp: (timezone: string) => `Heure de ${timezone}.`,
+    names: "Noms utilisés dans Snowflake",
+    username: "Utilisateur",
+    role: "Rôle",
+    warehouse: "Entrepôt de calcul",
+    database: "Base",
+    schema: "Schéma",
+    toDo: "Il reste à ouvrir l'accès dans Snowflake",
+    toDoHelp: "Un administrateur de Snowflake exécute ce script une seule fois, puis vous testez la connexion. Rien n'est envoyé avant.",
+    script: "Script à exécuter dans Snowflake",
+    scriptHelp: (role: string) =>
+      `Le CRM prouve son identité avec une clé : il n'y a pas de mot de passe. Donnez le rôle ${role}_READER à qui doit lire les données. La dernière ligne vaut pour tout le compte : elle évite que les données envoyées se lisent dans l'historique des requêtes.`,
+    ready: "L'envoi est en place.",
+    waiting: (hour: string) => `Le premier envoi partira à ${hour}.`,
+    sent: (moment: string, tables: number, rows: number) =>
+      `Dernier envoi : ${moment}, ${plural(tables, "table", "tables")}, ${plural(rows, "ligne", "lignes")}.`,
+    sending: "Envoi en cours…",
+    failed: (moment: string) => `L'envoi du ${moment} n'a pas abouti.`,
+    retry: "Les données du dernier envoi réussi restent en place. Le CRM réessaie chaque heure.",
+    tried: "La connexion marche.",
+    stopping: "Arrêter l'envoi vers Snowflake ?",
+    stoppingHelp: "Le CRM oublie sa clé et n'envoie plus rien. Les tables déjà dans Snowflake y restent : supprimez-les là-bas si besoin.",
+  },
+
   /** What an administrator prepares: some records of an object, and some columns. */
   prepared: {
     views: "Vues préparées",

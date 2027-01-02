@@ -1,6 +1,6 @@
 //! Timezones, always by their IANA name: that of the tenant, and that of an address.
 
-use chrono::{DateTime, Duration, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Days, Duration, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 
 use crate::{Error, Reason, Result, TenantTx};
@@ -47,6 +47,19 @@ pub fn moment(zone: Tz, local: NaiveDateTime) -> DateTime<Utc> {
     found
         .next()
         .map_or_else(|| local.and_utc(), |found| found.with_timezone(&Utc))
+}
+
+/// The last time that it was this hour there.
+pub fn last_due(now: DateTime<Utc>, zone: Tz, hour: i16) -> DateTime<Utc> {
+    let hour = u32::try_from(hour).unwrap_or_default();
+    let time = NaiveTime::from_hms_opt(hour, 0, 0).unwrap_or_default();
+    let today = now.with_timezone(&zone).date_naive();
+    let due = moment(zone, today.and_time(time));
+    if due <= now {
+        return due;
+    }
+    let yesterday = today.checked_sub_days(Days::new(1)).unwrap_or(today);
+    moment(zone, yesterday.and_time(time))
 }
 
 /// Where an address in France is, overseas included. `None` in any other country: only
@@ -192,5 +205,18 @@ mod tests {
         for elsewhere in ["BE", "MC", "US", ""] {
             assert_eq!(of(elsewhere, Some("97400")), None, "{elsewhere}");
         }
+    }
+
+    #[test]
+    fn the_night_is_that_of_the_place() {
+        let zone: Tz = "Europe/Paris".parse().unwrap();
+        let at = |text: &str| text.parse::<DateTime<Utc>>().unwrap();
+        // Two o'clock there is one o'clock here in winter, midnight in summer.
+        let due = |now: &str| last_due(at(now), zone, 2);
+        assert_eq!(due("2027-01-02T00:59:00Z"), at("2027-01-01T01:00:00Z"));
+        assert_eq!(due("2027-01-02T01:00:00Z"), at("2027-01-02T01:00:00Z"));
+        assert_eq!(due("2027-07-02T12:00:00Z"), at("2027-07-02T00:00:00Z"));
+        // That night, it is never two o'clock: three comes just after.
+        assert_eq!(due("2027-03-28T12:00:00Z"), at("2027-03-28T01:00:00Z"));
     }
 }

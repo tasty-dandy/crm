@@ -34,6 +34,10 @@ pub enum FeedAction {
     AddView,
     UpdateView,
     DeleteView,
+    LinkSnowflake,
+    TrySnowflake,
+    SendToSnowflake,
+    UnlinkSnowflake,
 }
 
 #[derive(Debug, Serialize, TS)]
