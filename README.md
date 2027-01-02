@@ -1130,6 +1130,7 @@ Un service du CRM ne contrôle pas les droits de la personne : `call.needs()` di
 
 Le CRM propose un service qui redresse une adresse, vérifie qu'elle existe et donne sa position : `crm:find_address`, rangé dans « Validation d'adresse (RNVP) » (`crates/modules/services/src/addresses.rs`). Il interroge la Base Adresse Nationale, par le service public de la Géoplateforme (IGN), sans clé et pour la France seulement.
 
+- **Il fait partie du module de base**, où « Services » le montre avec ceux du CRM. Un clic mène à son réglage.
 - **Il remplit les adresses dès le départ.** Dans « Modules », sur la table « Adresses », le groupe « Remplir avec un service » permet de le garder, de n'en prendre aucun ou d'en choisir un autre, réglé d'après un contrat externe. C'est un réglage comme un autre : il se copie et se met en production.
 - **À la saisie**, l'écran propose des adresses sous la rue. Un clic remplit la rue, le code postal et la ville. « Valider l'adresse » contrôle une adresse tapée à la main. Rien ne change sans un clic, et rien n'empêche d'enregistrer.
 - **« Non vérifiée »** s'affiche sur une adresse que le service n'a pas reconnue, dans un pays qu'il connaît. « Vérifier » ouvre l'adresse pour la contrôler. Les adresses d'avant, celles des imports et celles reçues par l'API commencent ainsi. Un autre service, qui ne dit pas les pays qu'il connaît, vaut pour tous.

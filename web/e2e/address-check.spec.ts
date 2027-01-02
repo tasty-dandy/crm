@@ -2,6 +2,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "./company.ts";
+import { opened } from "./families.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -141,10 +142,17 @@ test("an address is found while typing, checked by hand, or kept as it is", asyn
   expect(site.calls.join(" ")).not.toContain("Durand");
 
   // A company that does without it says so in its modules.
-  await page.goto(`${HOME}/${copy.slug}/objets/account/tables/accounts.addresses`);
+  await page.goto(`${HOME}/${copy.slug}/objets/account`);
+  const services = await opened(page, "Services");
+  await expect(services.getByRole("listitem").filter({ hasText: "RNVP" })).toHaveText(
+    "Base Adresse Nationale Validation d'adresse (RNVP) · Proposé par le CRM",
+  );
+  await expect(services.getByRole("link", { name: "Nouveau service" })).toHaveCount(0);
+  await shot("6-base-module");
+  await services.getByRole("link", { name: /^Base Adresse Nationale/ }).click();
   const choice = page.getByLabel("Service", { exact: true });
   await expect(choice).toHaveValue("crm:find_address", SLOW);
-  await expect(page.getByText("Validation d'adresse (RNVP)")).toBeVisible();
+  await expect(page.locator(".pg").getByText("Validation d'adresse (RNVP)")).toBeVisible();
   await choice.scrollIntoViewIfNeeded();
   await shot("5-settings");
   await claire(copy.id, "POST", "/environments/batch");

@@ -20,12 +20,13 @@ export const fillAddress = (target: string) => `${SERVICES}/fills/${encodeURICom
 export const fullName = ({ module, key }: Pick<Service, "module" | "key">) => `m_${module}:${key}`;
 
 /** Every service that something of this module can call, and who proposes it. */
-export function useOffers(module: string, enabled: boolean) {
+/** What a module can call. `module`: `null` for what is ready in every one. */
+export function useOffers(module: string | null, enabled: boolean) {
   const { tenant, api } = useTenant();
   return useQuery({
     queryKey: [tenant.id, KEY, "offers", module],
     queryFn: () =>
-      api<ServiceOffer[]>("GET", `${SERVICES}/offers?${new URLSearchParams({ module })}`),
+      api<ServiceOffer[]>("GET", `${SERVICES}/offers${module === null ? "" : `?${new URLSearchParams({ module })}`}`),
     enabled,
   });
 }
