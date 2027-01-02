@@ -11,7 +11,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
 import type { Insertable } from "./Composer.tsx";
-import { type DraftAction, type DraftStep, inTime, MOMENTS, nextOf, type WorkflowDraft } from "./draft.ts";
+import { type DraftAction, type DraftStep, expires, inTime, MOMENTS, nextOf, type WorkflowDraft } from "./draft.ts";
 import { originPlaces } from "./origins.ts";
 import { isBlank, outline } from "./texts.ts";
 
@@ -135,6 +135,38 @@ export interface Place {
   fields?: ServiceField[];
 }
 
+/** Who makes the passage: no record, and nobody when time or a program does. */
+export const PERSON = "person";
+
+export const personPlace = (fields: ServiceField[]): Place => ({
+  key: PERSON,
+  object: PERSON,
+  label: t.workflows.person,
+  fields,
+});
+
+/** Whether a value comes from whoever makes the passage, in whole or in part. */
+export const readsPerson = (values: Record<string, PresetFill>) =>
+  // Every source is written the same, however deep it is.
+  JSON.stringify(values).includes(`"source":"${PERSON}.`);
+
+/** Whether a record can enter a step without anyone: by itself, in time, or as it starts. */
+export const reachedAlone = ({ steps, starts }: WorkflowDraft, step: DraftStep): boolean =>
+  (steps[0]?.id === step.id && starts.length > 0) ||
+  steps.some(
+    (one) =>
+      (expires(one) && one.expiration.to === step.id) ||
+      one.events.some(({ by, cases }) => by !== "button" && cases.some(({ to }) => to === step.id)),
+  );
+
+/** Whether one can leave it so. */
+const leftAlone = (step: DraftStep): boolean =>
+  expires(step) || step.events.some(({ by }) => by !== "button");
+
+/** Whether nobody may be there when these are done. */
+export const maybeNobody = (draft: WorkflowDraft, step: DraftStep, moment: WorkflowMoment) =>
+  moment === "exit" ? leftAlone(step) : reachedAlone(draft, step);
+
 /** Whether something leads from the end of a step to another one, maybe itself. */
 function leads(steps: DraftStep[], from: DraftStep, to: DraftStep): boolean {
   const seen = new Set<number>();
@@ -158,6 +190,8 @@ export function placesAt(
   relations: WorkflowRelation[],
   events: WorkflowEvent[],
   objects: Objects,
+  /** What is known of whoever makes the passage. */
+  person: ServiceField[] = [],
 ): Place[] {
   const texts = t.workflows;
   const name = objectText(objects, object);
@@ -217,6 +251,7 @@ export function placesAt(
     places.push({ key: `event.${other}`, object: other, label });
   }
   places.push(...originPlaces(draft.starts, events, objects));
+  if (person.length > 0) places.push(personPlace(person));
   return places;
 }
 

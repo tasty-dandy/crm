@@ -34,6 +34,10 @@ field: Labels | null,
  */
 made: WorkflowRecord | null, sent: WorkflowSentEvent | null, launched: LaunchedAutomation | null, 
 /**
+ * The field that stays as it was: it goes to whoever had this start, and nobody did.
+ */
+kept: Labels | null, 
+/**
  * Nothing really left.
  */
 example: boolean, };

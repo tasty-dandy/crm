@@ -12,9 +12,9 @@ use crm_guards::Catalogue;
 use crm_kernel::culture::Labels;
 use crm_kernel::events::{self, Sent};
 use crm_kernel::records::{EXTENDED, RecordType};
-use crm_kernel::{Error, Reason as Common, Result, TenantTx};
+use crm_kernel::{Error, IN_CHARGE, Reason as Common, Result, TenantTx};
 use crm_presets::{Composed, Fill, Part, Row, Since};
-use crm_services::{Asks, Field, Inputs, Offer};
+use crm_services::{Asks, Field, Given, Inputs, Offer};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::types::Json;
@@ -28,12 +28,13 @@ use crate::composing::{self, Origin, Piece, StepFact, Writer};
 use crate::counting;
 use crate::engine::Move;
 use crate::following::{ADVANCING, By, is_archived};
-use crate::model::{Action, Definition, Moment, Step, copied};
+use crate::model::{Action, CREATE, Definition, Moment, Step, copied};
 use crate::objects::RECORDS_MADE;
 use crate::origin::Known;
+use crate::person;
 use crate::reason::Failed;
 use crate::sending::{self, EventSent, Sender};
-use crate::sources::{At, Place, information, place};
+use crate::sources::{At, Place, RECORD, information, place};
 
 /// A record, by its type and its id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +117,8 @@ pub struct Going<'a> {
     pub about: &'a [Named],
     /// The event of the tenant that the record started with.
     pub sent: Option<&'a Sent>,
+    /// Who makes the passage: see [`person`].
+    pub person: Option<Uuid>,
 }
 
 /// Does all that the engine asks, in order. The record is at its new step already, and
@@ -150,6 +153,7 @@ impl Going<'_> {
         // In the same order otherwise: outside services are given what the others did.
         actions.sort_by_key(|(.., action)| action.leaves_to().is_some());
         let (mut added, mut sent_events, mut calls) = (Vec::new(), Vec::new(), Vec::new());
+        let mut kept = Vec::new();
         for (step, moment, rank, action) in actions {
             if !self.meets(tx, action.guard.as_deref()).await? {
                 // What it made another time is not from now.
@@ -168,6 +172,10 @@ impl Going<'_> {
             let id = match done {
                 Ok(Done::Here(id)) => id,
                 Ok(Done::Launched(_)) => continue,
+                Ok(Done::Kept(field)) => {
+                    kept.push(field);
+                    continue;
+                }
                 Ok(Done::Wait(_)) => {
                     return Err(Error::Internal("a step does not wait".to_owned()));
                 }
@@ -195,6 +203,16 @@ impl Going<'_> {
             }
         }
         calling::ask(tx, self, calls).await?;
+        if !kept.is_empty() {
+            sqlx::query(
+                "UPDATE workflows.instances
+                 SET last = last || jsonb_build_object('kept', $2::jsonb) WHERE id = $1",
+            )
+            .bind(self.instance)
+            .bind(Json(&kept))
+            .execute(tx.conn())
+            .await?;
+        }
         if !sent_events.is_empty() {
             sqlx::query(
                 "UPDATE workflows.instances
@@ -257,6 +275,9 @@ impl Going<'_> {
             };
             let spot = (doing.step, doing.moment);
             let value = self.value(tx, spot, fill, (made, out.as_ref())).await?;
+            if value.is_none() && action.changes() && person::is_read(fill) {
+                return self.keep(tx, action, &values).await.map(Done::Kept);
+            }
             if let Some(value) = value {
                 let several = field.multiple && !value.is_array();
                 let value = if several {
@@ -285,7 +306,8 @@ impl Going<'_> {
             Some(Asks::Start { automation, record }) => {
                 let by = By::Launch(self.sender.clone());
                 let started =
-                    automations::launch(tx, self.catalogue, automation, *record, by).await?;
+                    automations::launch(tx, self.catalogue, automation, *record, (by, self.person))
+                        .await?;
                 return Ok(Done::Launched(started));
             }
             None => {}
@@ -300,6 +322,33 @@ impl Going<'_> {
         }
         let id = found.get("record");
         Ok(Done::Here(id.and_then(|id| id.parse().ok())))
+    }
+
+    /// A field goes to the person who makes the passage, and nobody does: it stays as it is.
+    /// Refused if the record needs one and has none. Gives its name.
+    async fn keep(&self, tx: &mut TenantTx, action: &Action, values: &Inputs) -> Result<Labels> {
+        let (key, given) = match action.filled().first() {
+            Some(field) => (*field, "value"),
+            None => (IN_CHARGE.key, "user"),
+        };
+        let creation = crm_services::find(tx, CREATE).await?;
+        let object = action.object().unwrap_or_default();
+        let context = Given::from([("object".to_owned(), object.to_owned())]);
+        let fields = creation.fields(tx, &context).await?.into_iter();
+        let field = fields.into_iter().find(|field| field.key == key);
+        if field.as_ref().is_some_and(|field| field.required) {
+            let id = values.get(RECORD).and_then(Value::as_str);
+            let id: Option<Uuid> = id.and_then(|id| id.parse().ok());
+            let row = match id {
+                Some(id) => self.read(tx, object, id).await?,
+                None => None,
+            };
+            if row.is_some_and(|row| row.value(key).is_none_or(is_empty)) {
+                let nobody = Error::conflict(Reason::NobodyThere);
+                return Err(nobody.on(format!("inputs.{given}")));
+            }
+        }
+        Ok(field.map_or_else(|| IN_CHARGE.names.into(), |field| field.labels))
     }
 
     /// What a field is given now. A source that has nothing gives nothing.
@@ -388,6 +437,13 @@ impl Going<'_> {
                 let key = key.strip_prefix('.')?;
                 sent?.values.get(key).cloned()
             });
+            return Ok(value.map(|value| (value, found, false)));
+        }
+        if let At::Person = found.at {
+            let value = match self.person {
+                Some(person) => person::told(tx, person, key).await?,
+                None => None,
+            };
             return Ok(value.map(|value| (value, found, false)));
         }
         let Some((object, id)) = self.there(tx, place, made).await? else {
@@ -487,7 +543,7 @@ impl Going<'_> {
                 let from = self.sent.and_then(|sent| sent.record.as_ref());
                 from.filter(|(from, _)| from == object).map(|(_, id)| *id)
             }
-            At::Started(_) => None,
+            At::Started(_) | At::Person => None,
         };
         Ok(id.map(|id| (found.object.to_owned(), id)))
     }
@@ -558,6 +614,8 @@ pub enum Done {
     Here(Option<Uuid>),
     Sent(EventSent),
     Launched(Launched),
+    /// Nobody makes the passage: the field with this name stays as it was.
+    Kept(Labels),
     /// Nothing more until this time is over.
     Wait(Duration),
     /// It calls an outside service with these values, once the passage is saved.
@@ -572,6 +630,15 @@ pub struct Doing<'a> {
     pub action: &'a Action,
     pub service: Option<Offer>,
     pub fields: Vec<Field>,
+}
+
+fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(all) => all.is_empty(),
+        Value::String(text) => text.trim().is_empty(),
+        _ => false,
+    }
 }
 
 /// Why something could not be done, for people.

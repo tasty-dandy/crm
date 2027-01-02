@@ -70,7 +70,17 @@ import { Others } from "../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../widgets/arrange/queries.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { workflowPath, WORKFLOWS_PATH } from "./address.ts";
-import { actionText, called, CREATE, objectText, placesAt, SEND, START } from "./actions.ts";
+import {
+  actionText,
+  called,
+  CREATE,
+  maybeNobody,
+  objectText,
+  placesAt,
+  readsPerson,
+  SEND,
+  START,
+} from "./actions.ts";
 import { useAutomations } from "./automations/queries.ts";
 import { startablesOf } from "./automations/starting.ts";
 import { ActionFields } from "./ActionFields.tsx";
@@ -114,6 +124,7 @@ import { LinkDialog } from "./LinkDialog.tsx";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import {
   addressOf,
+  usePersonFields,
   useRelations,
   useSingles,
   useWorkflowActions,
@@ -532,6 +543,7 @@ function Editing({
   const reads = can("schemas.write");
   const offers = useOffers(module.key, reads && workflow !== null);
   const relations = useRelations(object, action !== undefined);
+  const person = usePersonFields();
   const services = Object.fromEntries((offers.data ?? []).map((one) => [one.name, one.labels]));
   // Even those out of reach: an action keeps the name of its event.
   const sent = Object.fromEntries(sendablesOf(allEvents).map((one) => [one.target, one.labels]));
@@ -1097,7 +1109,11 @@ function Editing({
             relations.data,
             allEvents,
             data.objects,
+            person.data,
           )}
+          warning={
+            readsPerson(action.values) && maybeNobody(draft, step, moment) ? texts.nobody : null
+          }
           objects={data.objects}
           guards={{ guards: data.guards, trip: { object, back, from: name }, also }}
           step={step.labels}

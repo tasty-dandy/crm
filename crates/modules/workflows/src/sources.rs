@@ -9,10 +9,13 @@
 //!   sent from, if it is of this type.
 //! - `started.<event>`: this event itself, which has fields as a record does.
 //!
+//! - `person`: no record, but whoever makes the passage: see [`person`].
+//!
 //! A link takes the record itself, and a copy one of its fields: see [`copied`]. A hole in
 //! a text reads one too, or something of the step: `step.name`.
 //!
 //! [`copied`]: crate::model::copied
+//! [`person`]: crate::person
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -30,6 +33,7 @@ use ts_rs::TS;
 use crate::Reason;
 use crate::composing::{self, Origin, StepFact};
 use crate::model::{Action, CREATE, Definition, Maker, Moment, Spot, copied};
+use crate::person::{self, PERSON};
 use crate::sending;
 use crate::store::{changing, is_about};
 use crate::wrongs::Wrongs;
@@ -56,6 +60,15 @@ pub enum At<'a> {
     Origin(&'a str),
     /// Key of the event. No record is there: only its fields can be read.
     Started(&'a str),
+    /// Whoever makes the passage. No record either.
+    Person,
+}
+
+impl At<'_> {
+    /// Whether a record is there, that a link can lead to.
+    pub fn is_record(&self) -> bool {
+        !matches!(self, Self::Started(_) | Self::Person)
+    }
 }
 
 /// What a place is, whatever the spot that asks for it. `None` if it is not there.
@@ -68,6 +81,10 @@ pub fn place<'a>(
     if key == RECORD {
         let at = At::Record;
         return Some(Place { object, at });
+    }
+    if key == PERSON {
+        let at = At::Person;
+        return Some(Place { object: PERSON, at });
     }
     let (kind, rest) = key.split_once('.')?;
     match kind {
@@ -204,6 +221,7 @@ pub fn information<'a>(
     match place.at {
         // Nothing changes there: every field can be read.
         At::Started(_) => crm_guards::find(catalogue.all_of(place.object), key).ok(),
+        At::Person => person::information(key),
         _ => changing(catalogue, place.object, key),
     }
 }
@@ -382,6 +400,7 @@ impl<'a> Checks<'a> {
             .filter_map(|one| crm_schemas::key_of(&one.event))
             .collect();
         all.extend(sent.into_iter().map(|one| format!("started.{one}")));
+        all.push(PERSON.to_owned());
         all
     }
 
@@ -399,7 +418,7 @@ impl<'a> Checks<'a> {
             let Some(there) = place(catalogue, object, self.definition, &key) else {
                 continue;
             };
-            let is_record = !matches!(there.at, At::Started(_));
+            let is_record = there.at.is_record();
             let is_it = field.object.as_deref() == Some(there.object);
             if field.kind == Kind::Record && is_record && is_it {
                 all.push(key.clone());
@@ -497,8 +516,7 @@ impl<'a> Checks<'a> {
             Fill::Date { .. } => is(field.kind == Kind::Date),
             Fill::Link { source } => {
                 let there = self.place(spot, source)?;
-                let is_record = !matches!(there.at, At::Started(_));
-                let there = is_record.then_some(there.object);
+                let there = there.at.is_record().then_some(there.object);
                 is(field.kind == Kind::Record
                     && there.is_some()
                     && field.object.as_deref() == there)
@@ -601,6 +619,7 @@ impl<'a> Checks<'a> {
         if !self.fields.contains_key(object) {
             let fields = match place.at {
                 At::Started(event) => event_fields(tx, event).await?,
+                At::Person => person::fields(),
                 _ => {
                     let given = Given::from([("object".to_owned(), object.to_owned())]);
                     self.creation.fields(tx, &given).await?
