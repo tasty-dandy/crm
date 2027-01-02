@@ -59,6 +59,7 @@ export default {
     url: "Lien",
     country: "Pays",
     value: "Liste",
+    file: "Fichier",
     group: "Groupe",
   },
 

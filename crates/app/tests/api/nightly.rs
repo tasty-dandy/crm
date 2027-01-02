@@ -21,6 +21,8 @@ use uuid::Uuid;
 use crate::backups::{BACKUPS, go_back};
 use crate::common::{Client, app_with, as_tenant, db, inside, secret_key};
 use crate::copies::{company as norelia, reason};
+use crate::files::{PDF, content, details, sent, state};
+use crate::objects::{field, id, schema_of};
 
 const SETTINGS: &str = "/auth/backups";
 const STORAGE: &str = "/auth/backups/storage";
@@ -80,7 +82,7 @@ async fn answer(State(s3): State<S3>, request: Request) -> Response {
             let range = range.to_str().unwrap().strip_prefix("bytes=").unwrap();
             let (first, last) = range.split_once('-').unwrap();
             let (first, last): (usize, usize) = (first.parse().unwrap(), last.parse().unwrap());
-            (StatusCode::PARTIAL_CONTENT, content[first..=last].to_vec()).into_response()
+            (StatusCode::PARTIAL_CONTENT, content[first..=last.min(content.len() - 1)].to_vec()).into_response()
         }
         Method::POST if asked.contains_key("uploads") => format!(
             "<InitiateMultipartUploadResult {space}><UploadId>one</UploadId></InitiateMultipartUploadResult>"
@@ -234,6 +236,17 @@ impl Site {
             .collect();
         names.sort();
         names
+    }
+
+    /// An account with a file. Returns the account and the file.
+    async fn add_file(&self, name: &str) -> (Value, Value) {
+        let fields = schema_of(&self.ada, "accounts").await;
+        let plan = field("plan", "Plan", "file");
+        let plan = self.ada.ok("POST", &fields, plan).await;
+        let file = sent(&self.ada, &plan, "plan.pdf", PDF).await;
+        let account = json!({ "name": name, "status": "customer", "extended": { "plan": file } });
+        let account = self.ada.ok("POST", "/accounts", account).await;
+        (account, file)
     }
 
     async fn add_account(&self, name: &str) {
@@ -460,7 +473,7 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     const LOST: &str = "Nouvelle machine";
     let site = Site::of(&pool, LOST).await;
     site.ada.ok("PUT", STORAGE, site.storage()).await;
-    site.add_account("Durand").await;
+    let (_, file) = site.add_file("Durand").await;
     // Copies are not saved.
     let copy = "ALTER TABLE system.tenants DISABLE TRIGGER USER;
         INSERT INTO system.tenants
@@ -495,6 +508,10 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     let folder = std::env::temp_dir().join("crm-backups/system");
     std::fs::remove_dir_all(folder.join(system.to_string())).unwrap();
     std::fs::remove_dir_all(site.folder(site.norelia)).unwrap();
+    for folder in ["crm-files", "crm-backups/files"] {
+        let folder = std::env::temp_dir().join(folder);
+        std::fs::remove_dir_all(folder.join(site.norelia.to_string())).unwrap();
+    }
     let clear = "DROP SCHEMA system CASCADE";
     sqlx::raw_sql(clear).execute(&pool).await.unwrap();
 
@@ -535,6 +552,7 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
         tenant: site.ada.tenant.clone(),
     };
     assert_eq!(site.accounts(&ada).await, ["Durand"]);
+    assert_eq!(content(&ada, &file).await, (200, PDF.to_vec()));
     let trace = "SELECT count(*) FROM system.events";
     let mut tx = as_tenant(&pool, site.norelia).await;
     let events: i64 = sqlx::query_scalar(trace).fetch_one(&mut *tx).await.unwrap();
@@ -542,4 +560,45 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     drop(tx);
     let shown = ada.ok("GET", SETTINGS, Value::Null).await;
     assert_eq!(shown["storage"]["bucket"], "backups");
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_was_erased_does_not_come_back_with_a_backup(pool: PgPool) {
+    let site = Site::start(&pool).await;
+    let (durand, file) = site.add_file("Durand").await;
+    site.night().await;
+    let saved = std::env::temp_dir().join("crm-backups/files");
+    let saved = saved.join(site.norelia.to_string());
+    let saved = saved.join(file.as_str().unwrap());
+    assert!(saved.is_file());
+
+    // The disk lost it: the backup of the night has it.
+    let whole = std::env::temp_dir().join("crm-files");
+    let whole = whole.join(site.norelia.to_string());
+    let whole = whole.join(file.as_str().unwrap());
+    std::fs::remove_file(&whole).unwrap();
+    assert_eq!(content(&site.ada, &file).await.0, 200);
+
+    // Taken off, then erased for good.
+    let path = format!("/accounts/{}", id(&durand));
+    let now = site.ada.ok("GET", &path, Value::Null).await;
+    let account = json!({ "name": "Durand", "status": "customer", "extended": {} });
+    let body = json!({ "version": now["version"], "account": account });
+    site.ada.ok("PUT", &path, body).await;
+    let own = inside(&pool, "Norélia").await;
+    sqlx::raw_sql("UPDATE kernel.files SET removed_at = now() - interval '31 days'")
+        .execute(&own)
+        .await
+        .unwrap();
+    own.close().await;
+    crm_kernel::files::sweep(&site.db).await.unwrap();
+    assert!(!whole.exists() && !saved.exists());
+
+    let backup = site.backups().await.remove(0);
+    go_back(&site.ada, &backup).await;
+    let back = site.ada.ok("GET", &path, Value::Null).await;
+    assert_eq!(back["extended"]["plan"], file);
+    site.all_tidied().await;
+    assert_eq!(state(&site.ada, &file).await, "erased");
+    assert_eq!(details(&site.ada, &file).await["name"], "plan.pdf");
 }

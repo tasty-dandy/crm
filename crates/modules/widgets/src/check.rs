@@ -126,7 +126,7 @@ pub fn definition(
 
 /// What has a single value has an order: see `order` in `data`.
 pub fn sortable(offer: &Offer) -> bool {
-    !offer.several() && offer.kind != Kind::Rows
+    !offer.several() && !matches!(offer.kind, Kind::Rows | Kind::File)
 }
 
 /// Whether something goes in a place that accepts these.

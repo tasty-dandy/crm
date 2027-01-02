@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::routes::Tables;
 use crate::structure::Properties;
-use crate::{Definition, Field, FieldType, Reason, Table, linked, named, own, reach};
+use crate::{Definition, Field, FieldType, Reason, Table, held, linked, named, own, reach};
 
 /// Of the records whose names are asked for at once.
 const MAX_IDS: usize = 100;
@@ -48,6 +48,7 @@ pub fn check_field(tables: &[&Table], table: Option<&Table>, target: &str) -> Re
 
 /// The same for the fields of some settings, that have these objects.
 pub fn check(properties: &Properties, objects: &[&Table]) -> Result<()> {
+    held::check(properties)?;
     for field in &properties.fields {
         let Some(target) = &field.target else {
             continue;

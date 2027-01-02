@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::{Labels, Language};
+use crm_kernel::files::{self, Accepts, Wanted};
 use crm_kernel::{Error, Reason as Common, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,6 +42,8 @@ pub enum FieldType {
     List,
     /// The id of a record of its `target`.
     Link,
+    /// The id of a file: see [`crm_kernel::files`].
+    File,
     /// A structure described by another schema.
     Object,
 }
@@ -122,6 +125,11 @@ pub struct Field {
     /// The same for the records that the search of a link offers, and only for
     /// them: nothing is refused.
     pub search_guard: Option<String>,
+    /// What a file can be, and how large, in megabytes. None for anything else.
+    #[serde(default)]
+    pub accepts: Option<Accepts>,
+    #[serde(default)]
+    pub max_size: Option<i32>,
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
@@ -156,6 +164,7 @@ impl FieldType {
             Self::Date => "date",
             Self::List => "list",
             Self::Link => "link",
+            Self::File => "file",
             Self::Object => "object",
         }
     }
@@ -166,6 +175,15 @@ impl Field {
     pub fn shown(&self) -> Option<usize> {
         self.masked
             .then(|| usize::try_from(self.visible_characters).unwrap_or(0))
+    }
+
+    /// The files that it can have. None for a field of another type.
+    pub fn wanted(&self) -> Option<Wanted> {
+        (self.field_type == FieldType::File).then(|| Wanted {
+            field: self.id,
+            accepts: self.accepts.unwrap_or(Accepts::Any),
+            max_size: self.max_size.unwrap_or(files::USUAL_SIZE),
+        })
     }
 
     /// Whether the values of this field, as it was, are still those of the
@@ -241,6 +259,11 @@ pub struct FieldInput {
     pub guard: Option<String>,
     #[ts(optional = nullable)]
     pub search_guard: Option<String>,
+    /// For a file: anything, up to ten megabytes, by default. See [`Field`].
+    #[ts(optional = nullable)]
+    pub accepts: Option<Accepts>,
+    #[ts(optional = nullable)]
+    pub max_size: Option<i32>,
     /// For an object. A new empty structure by default.
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
@@ -300,6 +323,7 @@ impl FieldInput {
         check_link_guards(self.field_type, &self.guard, &self.search_guard)?;
         let masked = self.masked.unwrap_or_default();
         check_masked(masked, self.field_type, self.format, self.multiple)?;
+        check_file(self.field_type, self.accepts, self.max_size)?;
         rules::clean_limits(self.field_type, &mut self.minimum, &mut self.maximum)?;
         rules::check_order(&self.minimum, &self.maximum)?;
         Ok(self)
@@ -374,6 +398,42 @@ pub fn check_visible(characters: i32) -> Result<()> {
         return Err(Error::invalid(Common::OutOfRange { min, max }).on("visible_characters"));
     }
     Ok(())
+}
+
+/// Only a file is of some kind, and not too large.
+pub fn check_file(
+    field_type: FieldType,
+    accepts: Option<Accepts>,
+    max_size: Option<i32>,
+) -> Result<()> {
+    if field_type != FieldType::File {
+        for (given, name) in [
+            (accepts.is_some(), "accepts"),
+            (max_size.is_some(), "max_size"),
+        ] {
+            if given {
+                return Err(Error::invalid(Reason::RuleMismatch).on(name));
+            }
+        }
+    }
+    if max_size.is_some_and(|size| !(1..=files::MAX_SIZE).contains(&size)) {
+        let (min, max) = (1, i64::from(files::MAX_SIZE));
+        return Err(Error::invalid(Common::OutOfRange { min, max }).on("max_size"));
+    }
+    Ok(())
+}
+
+/// What a field of this type has: what was said, or what is usual.
+pub fn file_rules(
+    field_type: FieldType,
+    accepts: Option<Accepts>,
+    max_size: Option<i32>,
+) -> (Option<Accepts>, Option<i32>) {
+    let is_file = field_type == FieldType::File;
+    (
+        is_file.then(|| accepts.unwrap_or(Accepts::Any)),
+        is_file.then(|| max_size.unwrap_or(files::USUAL_SIZE)),
+    )
 }
 
 /// A link only leads to one record, but can name several people.
@@ -453,6 +513,11 @@ pub struct FieldUpdate {
     pub guard: Option<String>,
     #[ts(optional = nullable)]
     pub search_guard: Option<String>,
+    /// For a file, as they are by default. What is there already stays.
+    #[ts(optional = nullable)]
+    pub accepts: Option<Accepts>,
+    #[ts(optional = nullable)]
+    pub max_size: Option<i32>,
     pub position: i32,
     /// As for a new field.
     #[serde(default)]

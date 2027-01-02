@@ -40,6 +40,8 @@ pub enum Kind {
     /// A member.
     Person,
     Team,
+    /// A file, or several.
+    File,
     /// Rows of a linked table, such as addresses.
     Rows,
 }
@@ -52,7 +54,7 @@ impl Kind {
             Self::Number => "numeric",
             Self::Date => "date",
             Self::Boolean => "boolean",
-            Self::Person | Self::Team => "uuid",
+            Self::Person | Self::Team | Self::File => "uuid",
             Self::Rows => "jsonb",
         }
     }
@@ -148,7 +150,7 @@ impl Information {
             }
             (Kind::Boolean, _) => &[Is],
             (Kind::Person | Kind::Team, _) => &[Me, Empty, Filled],
-            (Kind::Rows, _) => &[Empty, Filled],
+            (Kind::Rows | Kind::File, _) => &[Empty, Filled],
         }
     }
 
@@ -481,6 +483,7 @@ impl Added<'_> {
                 Named::Member => Kind::Person,
                 Named::Team => Kind::Team,
             },
+            FieldType::File => Kind::File,
             FieldType::Object => return None,
         };
         Some(Information {

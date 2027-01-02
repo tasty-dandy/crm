@@ -20,9 +20,10 @@ use sha2::{Digest, Sha256};
 struct Files;
 
 /// The session is kept in the browser: only our own scripts may run, and only
-/// our own server may be called.
+/// our own server may be called. `blob:` is for the files of the records, read with the
+/// session and then shown.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
-     img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; \
+     img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; base-uri 'none'; \
      form-action 'self'; frame-ancestors 'none'";
 
 /// Where the code of the forms that tenants write runs: see `web/public/form.html`.

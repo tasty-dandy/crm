@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -203,7 +203,16 @@ export const reasons: ReasonTexts = {
   storage_taken: "Another CRM already keeps its backups here. Choose a bucket for this one only.",
   invalid_color: "A color is expected, such as #1b7a43.",
   not_a_picture: "A PNG or JPEG picture is expected.",
-  file_too_large: ({ max }) => `This picture is too heavy: ${max / 1000} KB at most.`,
+  file_too_large: ({ max }) => `File too heavy: ${fileSize(max)} at most.`,
+  file_kind_refused: "This type of file is not accepted. A program, a script or a web page is always refused.",
+  not_that_kind: ({ extension }) => `This file is not a ${extension.toUpperCase()}.`,
+  file_with_macros: "This document has macros, which are small programs. Save it without them.",
+  empty_file: "This file is empty.",
+  images_only: "This field only accepts images.",
+  documents_only: "This field only accepts documents, not images.",
+  file_gone: "This file is no longer there.",
+  files_unavailable: "Files cannot be reached for now. Tell your administrator.",
+  disk_full: "There is no room left. Tell your administrator.",
   already_joined: "You already have access to this company. Sign in.",
   account_exists: "Someone already signs in with this email. Enter its password.",
   no_password: "This email signs in without a password. Ask the CRM support for one, then open this link again.",
@@ -336,6 +345,8 @@ export const reasons: ReasonTexts = {
   number_expected: "A number is expected.",
   boolean_expected: "Yes or no is expected.",
   date_expected: "A date is expected.",
+  file_expected: "A file is expected.",
+  file_not_here: "A file goes neither in a group of fields nor in an event.",
   group_expected: "A group of fields is expected.",
   unknown_record: "This record does not exist, or you cannot see it.",
   linked_record_archived: "This record is archived: choose another one.",

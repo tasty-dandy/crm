@@ -213,7 +213,7 @@ impl Within {
                 if let Some(definition) = &self.definition
                     && !matches!(
                         kind,
-                        Some(Kind::Group | Kind::Record | Kind::Member | Kind::Team)
+                        Some(Kind::Group | Kind::Record | Kind::Member | Kind::Team | Kind::File)
                     )
                 {
                     let checked = definition.validate_some(&values, &Map::new());

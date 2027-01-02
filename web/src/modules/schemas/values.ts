@@ -1,6 +1,7 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { LinkedRecord } from "../../api/types/LinkedRecord.ts";
 import type { Norm } from "../../api/types/Norm.ts";
+import type { StoredFile } from "../../api/types/StoredFile.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { calendarDate } from "../../ui/format.ts";
@@ -86,6 +87,18 @@ function linkText(field: Field, value: JsonValue, schemas: ExtendedSchema[]): st
 export function nameText(record: LinkedRecord | null | undefined): string {
   if (!record) return record === null ? t.links.hidden : t.links.reading;
   return record.archived ? t.links.archived(record.name) : record.name;
+}
+
+/** What is known of a file: see `LinkNames.get`. */
+export const fileOf = (field: Field, id: JsonValue, schemas: ExtendedSchema[]) =>
+  schemas.find((schema) => schema.id === field.schema_id)?.files?.get("file", String(id));
+
+/** The name of a file, and what became of it. */
+export function fileText(file: StoredFile | null | undefined): string {
+  if (!file) return t.links.reading;
+  if (file.state === "not_copied") return t.schemas.files.notCopied;
+  if (file.state !== "erased") return file.name;
+  return file.name ? t.schemas.files.erasedNamed(file.name) : t.schemas.files.erased;
 }
 
 /** Name of a value of the list, even if it was withdrawn since. */
@@ -186,6 +199,7 @@ export function valueText(field: Field, value: JsonValue, schemas: ExtendedSchem
   if (typeof value === "number") return number(value);
   if (field.type === "date" && typeof value === "string") return calendarDate(value);
   if (field.type === "link") return linkText(field, value, schemas);
+  if (field.type === "file") return fileText(fileOf(field, value, schemas));
   if (field.type === "list") return listText(field, String(value), schemas);
   return String(value);
 }

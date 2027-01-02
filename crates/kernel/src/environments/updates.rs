@@ -39,6 +39,7 @@ use crate::backups;
 use crate::db::SystemTx;
 use crate::duplicates::Duplicates;
 use crate::events::MessagesTouched;
+use crate::files;
 use crate::http::{Json, Path};
 use crate::view_reads::{self, ReadView};
 use crate::{
@@ -1126,6 +1127,10 @@ impl Running {
             tracing::error!(?error, "a former database remains");
         }
         drop(people);
+        // Some of those of that day were erased since.
+        if let Err(error) = files::settle(db, self.tenant_id).await {
+            tracing::error!(?error, "the files of a tenant are not those of its records");
+        }
         Ok(())
     }
 

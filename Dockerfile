@@ -44,10 +44,10 @@ RUN pg_restore --version | grep --fixed-strings ' 16.' \
     && /usr/lib/postgresql/17/bin/pg_restore --version | grep --fixed-strings ' 17.'
 COPY --from=tools /usr/local/bin/supabase /usr/local/bin/greenmask /usr/local/bin/
 COPY --from=server /usr/local/bin/crm /usr/local/bin/crm
-# Un volume neuf monté ici garde ce propriétaire.
-RUN install -d -o nobody -g nogroup -m 700 /var/lib/crm/backups
+# Un volume neuf monté sur un de ces dossiers garde ce propriétaire.
+RUN install -d -o nobody -g nogroup -m 700 /var/lib/crm/backups /var/lib/crm/files
 USER nobody
-ENV CRM_LISTEN=0.0.0.0:3000 CRM_BACKUPS=/var/lib/crm/backups
+ENV CRM_LISTEN=0.0.0.0:3000 CRM_BACKUPS=/var/lib/crm/backups CRM_FILES=/var/lib/crm/files
 EXPOSE 3000
 # Reçoit directement l'ordre d'arrêt, et termine les requêtes en cours.
 ENTRYPOINT ["crm"]

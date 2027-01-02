@@ -24,7 +24,7 @@ use crate::norms::NORMS;
 use crate::own::{self, OBJECTS, Object};
 use crate::personal::{self, Personal};
 use crate::structure::{FIELDS, SCHEMAS};
-use crate::{Table, approvals, masked, named, reference_building, store};
+use crate::{Table, approvals, field_building, held, masked, named, reference_building, store};
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
     let mut all = of_program(tx).await?;
@@ -179,7 +179,7 @@ const ORIGINS: [Choice; 2] = [
 ];
 
 /// Those of the fields that are added, then those that only the program has.
-const TYPES: [Choice; 11] = [
+const TYPES: [Choice; 12] = [
     Choice {
         key: "text",
         names: Names::new("Texte", "Text", "Texto", "Text", "Testo"),
@@ -221,6 +221,10 @@ const TYPES: [Choice; 11] = [
             "Verweis",
             "Riferimento",
         ),
+    },
+    Choice {
+        key: "file",
+        names: field_building::FILE,
     },
     Choice {
         key: "object",
@@ -832,6 +836,7 @@ impl Added {
                 "needs_approval": field.needs_approval,
                 "approvers": Some(&field.approvers).filter(|roles| !roles.is_empty()),
                 "among_team": field.among_team, "opens_record": field.opens_record,
+                "accepts": field.accepts, "max_size": field.max_size,
             });
             let lines = if is_archived {
                 &mut self.archived
@@ -950,6 +955,8 @@ fn field_columns() -> Vec<Column> {
         raw("approvers", approvals::APPROVERS),
         raw("among_team", named::AMONG),
         yes("opens_record", named::OPENS),
+        raw("accepts", held::ACCEPTED),
+        raw("max_size", held::LARGEST),
         raw("names", TRANSLATIONS),
     ]
 }

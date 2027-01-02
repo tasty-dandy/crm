@@ -6,6 +6,7 @@ import { Modules } from "../../core/module.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { named } from "../../i18n/names.ts";
 import { Diagram } from "./diagrams/Diagram.tsx";
+import { FileNames } from "./files/Files.tsx";
 import { ownObjectOf } from "./keys.ts";
 import { Masked } from "./Masked.tsx";
 import type { ExtendedSchema } from "./schema.ts";
@@ -26,7 +27,8 @@ interface Props {
   schemas: ExtendedSchema[];
 }
 
-/** A value of a field. That of a link opens its record, a diagram is drawn, and a masked one is
+/** A value of a field. That of a link opens its record, a diagram is drawn, a file
+ * opens, and a masked one is
  * shown on demand. */
 export function FieldText({ field, value, schemas }: Props) {
   if (field.format === "mermaid") {
@@ -37,6 +39,7 @@ export function FieldText({ field, value, schemas }: Props) {
       <Diagram key={index} text={text} name={named(field.labels)} />
     ));
   }
+  if (field.type === "file") return <FileNames {...{ field, value, schemas }} />;
   const text = valueText(field, value, schemas);
   if (field.masked) return <Masked key={text} field={field} text={text} />;
   const record = field.type === "link" && linkedRecord(field, value, schemas);

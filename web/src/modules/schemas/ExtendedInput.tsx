@@ -5,6 +5,7 @@ import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { DiagramPreview } from "./diagrams/Diagram.tsx";
 import { expected } from "./expected.ts";
+import { FilesInput } from "./files/FilesInput.tsx";
 import { LinkInput } from "./LinkInput.tsx";
 import { MaskedRow } from "./Masked.tsx";
 import { isMask, MaskedInput } from "./MaskedInput.tsx";
@@ -61,6 +62,16 @@ function Property({ field: whole, draft, onChange, path, ...common }: PropertyPr
   // Its value is on its way: it can stay empty until then.
   const field = pending ? { ...whole, required: false } : whole;
   const problem = problemOf(common.error, path);
+  if (field.type === "file") {
+    const { schemas } = common;
+    return (
+      <FilesInput
+        {...{ field, draft, onChange, schemas }}
+        problem={chosenIn({ draft, path, error: common.error }).problem ?? null}
+        help={pending && t.schemas.approvals.alreadyAsked}
+      />
+    );
+  }
   if (!field.multiple) {
     if (field.type !== "object") {
       return (

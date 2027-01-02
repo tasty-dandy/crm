@@ -54,6 +54,8 @@ pub enum Kind {
     Team,
     /// The id of a record, with the name of its type.
     Record(String),
+    /// The id of a file.
+    File,
     /// Several values together.
     Group(Vec<Column>),
     /// A name in several languages.

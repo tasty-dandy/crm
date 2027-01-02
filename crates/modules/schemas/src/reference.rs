@@ -253,7 +253,9 @@ fn fit(
 
 fn fit_one(definition: &Definition, field: &Field, value: &Value) -> Option<Value> {
     let fits = match field.field_type {
-        FieldType::Text | FieldType::List | FieldType::Date | FieldType::Link => value.is_string(),
+        FieldType::Text | FieldType::List | FieldType::Date | FieldType::Link | FieldType::File => {
+            value.is_string()
+        }
         FieldType::Number => value.is_number(),
         FieldType::Boolean => value.is_boolean(),
         FieldType::Object => {
@@ -594,7 +596,7 @@ fn differences(
             };
             let short = match field.field_type {
                 // It would take too much room, like several values.
-                FieldType::Object => false,
+                FieldType::Object | FieldType::File => false,
                 FieldType::Link => !nameless(old) && !nameless(new),
                 _ => !field.multiple,
             };

@@ -21,7 +21,9 @@ use crate::own::Object;
 use crate::reference::{
     Content, REFERENCE_CREATED, REFERENCE_DELETED, REFERENCE_UPDATED, Reference, Row, Rows, deliver,
 };
-use crate::{Definition, Reason, WRITE, linked, links, modules, own, reference, store, values};
+use crate::{
+    Definition, Reason, WRITE, held, linked, links, modules, own, reference, store, values,
+};
 
 /// More than anyone types for a single record.
 const MAX_ROWS: usize = 200;
@@ -139,7 +141,8 @@ async fn checked(
         None => return Err(Error::NotFound),
     };
     let definition = definition.map(|all| all.without_required_links().without_masked());
-    let extended = values::validate(definition.as_ref(), &input.extended, &current.extended)?;
+    let mut extended = values::validate(definition.as_ref(), &input.extended, &current.extended)?;
+    held::share(tx, definition.as_ref(), &mut extended, &current.extended).await?;
     check_links(content, definition.as_ref(), &extended)?;
     let tables = linked::only_lines(linked::find_all(tx).await?);
     let mut linked = Rows::new();
@@ -169,6 +172,10 @@ async fn checked(
                     check_links(content, definition.as_ref(), &extended)?;
                     Ok(extended)
                 })
+                .map_err(|error| error.within(&format!("{within}[{at}]")));
+            let mut extended = extended?;
+            held::share(tx, definition.as_ref(), &mut extended, was)
+                .await
                 .map_err(|error| error.within(&format!("{within}[{at}]")))?;
             let id = old.map_or_else(Uuid::now_v7, |old| old.id);
             kept.push(Row { id, extended });
