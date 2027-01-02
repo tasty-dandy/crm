@@ -810,6 +810,26 @@ l'API : `only_one`, et `always_one` pour « Toujours un ».
 - **Sur un champ qui existe**, l'écran dit combien de fiches ont plusieurs lignes cochées (`several_ticked`) et attend une confirmation (`confirmed`) : la plus récente reste cochée. « Toujours un » coche la plus ancienne là où aucune ne l'est. La mise en production le redit, avec le nombre de la production (`adjusted`).
 - **Widgets** : « Facturation – Ville » donne la ville de cette seule adresse (`addresses.extended.billing.city`). **Guards** et workflows : « a une adresse dont Facturation est oui et … ».
 
+### Fusionner deux fiches
+
+Deux fiches du même objet n'en font plus qu'une : « Fusionner avec… », dans le menu « ⋯ » d'une fiche, ou « Fusionner » dans la liste de doublons d'une règle. Il faut le droit `<objet>.merge`, et ceux de modifier et d'archiver. Le rôle « Membre » ne l'a pas.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/views/{object}/records/{id}/merge?given=` | Ce qui diffère, ce qui rejoint la fiche gardée, les questions sans réponse et ce qui empêche la fusion |
+| `POST /api/views/{object}/records/{id}/merge` | Fusionner : `given` et `version`, celle de l'aperçu |
+| `GET /api/views/{object}/records/{id}/merged` | La fiche gardée, quand, et par qui. `null` si la fiche n'a pas été fusionnée |
+| Action `merge` de l'API des programmes | La même chose |
+
+`given` contient `with` (l'autre fiche), `kept` (celle qui reste), `fields.<champ>` (`kept`, `other`, ou les valeurs à garder) et `answers.<question>`.
+
+- **Personne n'envoie de valeur**, seulement de quelle fiche elle vient. Une valeur masquée passe donc d'une fiche à l'autre sans être montrée.
+- **Tout ou rien.** L'aperçu fait la fusion puis l'annule : ce qu'il montre est ce qui arrivera. Si une des fiches a changé depuis, c'est refusé et l'écran montre de nouveau les différences.
+- **L'autre fiche est archivée**, en lecture seule, et mène à la fiche gardée (`kernel.merged`). Elle ne se restaure pas et ne ressemble plus à rien.
+- **Qui cherche l'ancienne fiche trouve la nouvelle** : recherche par numéro, API, message reçu, import.
+- **Une règle peut refuser** une fusion : action `merge` de « Refuser une action ». Son guard regarde les deux fiches, dans les deux sens.
+- **Dans un module** : `holdings()` dit, pour chaque colonne qui contient l'identifiant d'une fiche, si elle suit la fiche gardée ou reste, et `merge()` déplace ses lignes. Une colonne oubliée empêche le CRM de démarrer.
+
 ### Changements à valider
 
 Un champ comme un IBAN peut ne changer qu'une fois accepté par une autre personne. Cela se règle dans la grille du champ, groupe « Changements » : `needs_approval` et `approvers`, les rôles qui peuvent valider. Un administrateur le peut toujours, sauf pour son propre changement.
@@ -1180,7 +1200,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
   - L'API et les agents reçoivent ces champs comme paramètres de l'action.
 - **Un évènement venu d'ailleurs** fait avancer la fiche à laquelle il mène. Par un lien : `follows`, par type de fiche d'où il vient, comme pour un départ (`{"contact": "record.extended.main_account"}`). Par une valeur, pour un évènement de la société : `matches`, un champ de l'évènement (`field`) égal à un champ de la fiche (`to`), qui ne peut pas être le même sur deux fiches (`not_single` sinon). Aujourd'hui, seul un index unique de la base le garantit. Un évènement qui nomme directement la fiche n'a rien à régler. Le guard d'un cas peut porter sur la fiche suivie, sur celle d'où vient l'évènement, ou sur ce qu'il dit : on ne sait alors qu'à son arrivée s'il est rempli.
 - **S'il ne mène à aucune fiche** (lien vide, aucune fiche avec cette valeur, fiche archivée), rien n'avance, et l'historique de la fiche d'où il vient dit pourquoi, ou celui du workflow s'il ne vient d'aucune. Une fiche qui est à une étape sans passage pour cet évènement y reste, sans rien dire.
-- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
+- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Tirer une flèche demande un évènement (arbre de `eventTree.ts`, tracé par `ui/Tree.tsx`) ou l'expiration ; « Accessible par un bouton » ajoute un bouton vers la même étape, à son nom. Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
 - **Un passage peut ramener à la même étape**, pour refaire ce qu'elle fait en entrant. Pas s'il se fait tout seul : ni l'expiration, ni l'attente de fiches.
 - **Une étape peut expirer** : `expiration` donne la durée (`after` : `amount` et `unit`, `minute`, `hour` ou `day`) et l'étape où aller (`to`). Le temps compte depuis l'entrée dans l'étape. Des jours sont ceux du calendrier de l'entreprise : ils tombent à la même heure, même si l'heure change entre-temps. À l'échéance, la fiche avance comme après un évènement, avec ses actions, et un échec se réessaie depuis la fiche. Si elle quitte l'étape avant, rien ne se passe. Archivée, elle ne bouge pas ; restaurée après l'échéance, elle avance aussitôt. Ce qui attend (`workflows.timers`) ne se copie pas dans un autre environnement.
 - **Une étape peut faire des actions pendant que la fiche y est** : `timed_actions`, chacune avec son délai (`after`, comme pour l'expiration), compté depuis l'entrée. Elles se font dans l'ordre du temps, puis dans celui de la liste, et toujours avant l'expiration. La condition est regardée à ce moment-là. Une action qui échoue n'arrête ni les suivantes ni l'expiration : elle se réessaie depuis la fiche tant que celle-ci est à l'étape. Sortir de l'étape supprime celles qui restent, et l'historique dit combien ; y revenir les reprogramme toutes. Rien ne se fait sur une fiche archivée : une fois restaurée, ce qui est tombé entre-temps ne se fait pas.

@@ -7,6 +7,8 @@ import { named } from "../../i18n/names.ts";
 import { plural } from "../../i18n/words.ts";
 import { LoadFailure, Loading } from "../../ui/controls.tsx";
 import { menuItemOf } from "../records/kind.ts";
+import { MERGE } from "../records/merging/address.ts";
+import { MergePage } from "../records/merging/MergePage.tsx";
 import { ownObjectName } from "../schemas/keys.ts";
 import { useOwnObjects } from "../schemas/queries.ts";
 import { EditOwn } from "./EditOwn.tsx";
@@ -62,5 +64,6 @@ export const own: ScreenModule = {
     { path: "fiches/:module/:object/nouveau", element: <Of Page={NewOwn} /> },
     { path: "fiches/:module/:object/:id", element: <Of Page={OwnPage} /> },
     { path: "fiches/:module/:object/:id/modifier", element: <Of Page={EditOwn} /> },
+    { path: `fiches/:module/:object/:id/${MERGE}`, element: <Of Page={MergePage} /> },
   ],
 };

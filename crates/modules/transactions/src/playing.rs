@@ -22,10 +22,11 @@ use std::collections::BTreeSet;
 use crm_kernel::events::{
     BoxFuture, IncomingError, Processing, Received, StepFailure, StepSimilar, StepWarnings,
 };
+use crm_kernel::merging;
 use crm_kernel::records::{EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Db, Error, Reason as Common, Result, TenantTx};
 use crm_linked::Place;
-use crm_schemas::{Definition, Heirs, Own, Reason as Schemas, Table};
+use crm_schemas::{Definition, Heirs, Own, Reason as Schemas, Table, property_key};
 use crm_scripts::Failure;
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -99,6 +100,18 @@ pub struct Row {
     /// What the script gave, by the key of the field.
     pub values: Map<String, Value>,
     key: Key,
+    /// Those of its fields that the record keeps as they are: they are what told the message
+    /// which record it is about, and only one that was merged into it had them.
+    stays: Vec<String>,
+}
+
+impl Row {
+    /// What its record gets.
+    fn written(&self) -> Map<String, Value> {
+        let mut values = self.values.clone();
+        values.retain(|key, _| !self.stays.contains(key));
+        values
+    }
 }
 
 /// What a row does to its record.
@@ -383,6 +396,8 @@ struct Touched {
     values: Map<String, Value>,
     /// By the duplicate rules, when they are what finds it.
     same: Vec<Same>,
+    /// As in its [`Row`]s.
+    stays: Vec<String>,
     is: Is,
 }
 
@@ -562,6 +577,7 @@ impl Finder<'_> {
             Action::Add => Key::new(),
             _ => self.key(&values)?,
         };
+        let mut stays = Vec::new();
         let id = match self.step.action {
             Action::Add => None,
             action => {
@@ -569,6 +585,9 @@ impl Finder<'_> {
                     Some(base) => self.same(base, &values, touched).await?,
                     None => self.found(&key, touched).await?,
                 };
+                if let Some(id) = found {
+                    stays = self.kept_out(id, &key, &values, touched).await?;
+                }
                 if found.is_none() && action == Action::Modify {
                     return Err(StepFailure::Missing.into());
                 }
@@ -596,12 +615,13 @@ impl Finder<'_> {
             Does::Add
         };
         let id = id.unwrap_or_else(Uuid::now_v7);
-        self.touch(touched, id, whole, Is::There).await?;
+        self.touch(touched, id, whole, Is::There, &stays).await?;
         Ok(Row {
             id: Some(id),
             does,
             values,
             key,
+            stays,
         })
     }
 
@@ -612,11 +632,12 @@ impl Finder<'_> {
         id: Uuid,
         values: Map<String, Value>,
         is: Is,
+        stays: &[String],
     ) -> std::result::Result<(), Halt> {
         let same = match self.target {
             Target::Base(base) if base.parent().is_none() => {
                 match same_as(&mut self.tx, base, self.definition.as_ref(), &values).await {
-                    Ok(found) => found.into_iter().map(|(same, _)| same).collect(),
+                    Ok(found) => found.into_iter().map(|one| one.same).collect(),
                     // A former value that is no longer as it has to be.
                     Err(error) if error.reason().is_some() => Vec::new(),
                     Err(error) => return Err(error.into()),
@@ -632,9 +653,39 @@ impl Finder<'_> {
             step: self.rank,
             values,
             same,
+            stays: stays.to_vec(),
             is,
         });
         Ok(())
+    }
+
+    /// The fields that told which record this is, if it does not have them itself: one that was
+    /// merged into it did. It keeps its own.
+    async fn kept_out(
+        &mut self,
+        id: Uuid,
+        key: &Key,
+        values: &Map<String, Value>,
+        touched: &[Touched],
+    ) -> std::result::Result<Vec<String>, Halt> {
+        if let Some(one) = touched.iter().find(|one| one.id == id) {
+            return Ok(one.stays.clone());
+        }
+        if let Some(base) = self.target.by_rules(self.step) {
+            let found = same_as(&mut self.tx, base, self.definition.as_ref(), values).await?;
+            return Ok(stays_of(&found));
+        }
+        // Nothing else leads to a record that does not have the key.
+        if merging::merged_into(&mut self.tx, id).await?.is_empty() {
+            return Ok(Vec::new());
+        }
+        let now = self.current(id, touched).await?;
+        for (field, wanted) in key {
+            if self.key_value(field, &now)?.as_ref() != Some(wanted) {
+                return Ok(key.iter().map(|(field, _)| field.clone()).collect());
+            }
+        }
+        Ok(Vec::new())
     }
 
     /// What is not there, or archived already, is no error: it is as the message says.
@@ -651,6 +702,17 @@ impl Finder<'_> {
             },
             None => self.found(&key, touched).await?,
         };
+        // The one that was merged is archived already, and the one that stands for it stays.
+        let stays = match id {
+            Some(id) if !touched.iter().any(|one| one.id == id) => {
+                match self.kept_out(id, &key, &values, touched).await {
+                    Err(Halt::Failed(StepFailure::Archived { .. })) => Vec::new(),
+                    stays => stays?,
+                }
+            }
+            _ => Vec::new(),
+        };
+        let id = id.filter(|_| stays.is_empty());
         let mut does = Does::Nothing;
         if let Some(id) = id {
             let is = match self.target.rows_of() {
@@ -659,7 +721,7 @@ impl Finder<'_> {
             };
             match self.current(id, touched).await {
                 Ok(whole) => {
-                    self.touch(touched, id, whole, is).await?;
+                    self.touch(touched, id, whole, is, &[]).await?;
                     does = Does::Delete;
                 }
                 Err(Halt::Failed(StepFailure::Archived { .. })) => {}
@@ -671,6 +733,7 @@ impl Finder<'_> {
             does,
             values,
             key,
+            stays,
         })
     }
 
@@ -687,7 +750,7 @@ impl Finder<'_> {
         let mut missing = self.target.rows(&mut self.tx, parent).await?;
         missing.retain(|id| !touched.iter().any(|one| one.id == *id));
         for id in &missing {
-            self.touch(touched, *id, Map::new(), Is::Gone).await?;
+            self.touch(touched, *id, Map::new(), Is::Gone, &[]).await?;
         }
         Ok(missing)
     }
@@ -733,8 +796,12 @@ impl Finder<'_> {
         let others = others.filter(|one| one.table == base.table().target);
         let others: Vec<_> = others.collect();
         let (mut found, mut archived) = (BTreeSet::new(), BTreeSet::new());
-        for (same, records) in of_rules {
-            for (id, active) in records {
+        // One that has these values is the right one, whatever those that were merged had.
+        let has = of_rules.iter().any(ByRule::is_direct);
+        for one in of_rules {
+            let passed = has && one.merged.is_some();
+            let (same, records) = (one.same, one.records);
+            for (id, active) in records.into_iter().filter(|_| !passed) {
                 if !others.iter().any(|one| one.id == id) {
                     match active {
                         true => found.insert(id),
@@ -847,7 +914,7 @@ async fn same_as(
     base: Base,
     definition: Option<&Definition>,
     values: &Map<String, Value>,
-) -> Result<Vec<(Same, Vec<(Uuid, bool)>)>> {
+) -> Result<Vec<ByRule>> {
     let rules = crm_schemas::duplicate_rules_of(tx, base.table().target).await?;
     if rules.is_empty() {
         return Ok(Vec::new());
@@ -864,10 +931,46 @@ async fn same_as(
     let mut all = Vec::new();
     for rule in rules {
         if let Some(found) = crm_schemas::same_as(tx, &rule, &kept).await? {
-            all.push(((rule.id, found.hash), found.records));
+            let fields = rule.fields.into_iter();
+            let fields = fields.map(|field| match property_key(&field) {
+                Some(key) => key.to_owned(),
+                None => field,
+            });
+            all.push(ByRule {
+                same: (rule.id, found.hash),
+                records: found.records,
+                merged: found.merged.then(|| fields.collect()),
+            });
         }
     }
     Ok(all)
+}
+
+/// What a duplicate rule finds.
+struct ByRule {
+    same: Same,
+    /// With whether each one is active.
+    records: Vec<(Uuid, bool)>,
+    /// The fields of the rule, when they are those of records that were merged into these.
+    merged: Option<Vec<String>>,
+}
+
+impl ByRule {
+    /// It finds a record by what it has itself.
+    fn is_direct(&self) -> bool {
+        self.merged.is_none() && !self.records.is_empty()
+    }
+}
+
+/// The fields that only records that were merged have. None as soon as a rule finds a record
+/// by what it has itself.
+fn stays_of(found: &[ByRule]) -> Vec<String> {
+    let mut found = found.iter().filter(|one| !one.records.is_empty());
+    let all: Option<Vec<_>> = found.clone().map(|one| one.merged.as_ref()).collect();
+    match all.filter(|_| found.next().is_some()) {
+        Some(all) => all.into_iter().flatten().cloned().collect(),
+        None => Vec::new(),
+    }
 }
 
 fn archived(own: &'static Own, id: Uuid) -> StepFailure {
@@ -1046,8 +1149,14 @@ async fn check_same(
     definition: Option<&Definition>,
     row: &Row,
 ) -> std::result::Result<(), Halt> {
+    if row.does == Does::Nothing && !row.stays.is_empty() {
+        return Ok(());
+    }
     let found = same_as(tx, base, definition, &row.values).await?;
-    let found = found.into_iter().flat_map(|(_, records)| records);
+    let has = found.iter().any(ByRule::is_direct);
+    let found = found.into_iter();
+    let found = found.filter(|one| !has || one.merged.is_none());
+    let found = found.flat_map(|one| one.records);
     let found: BTreeSet<Uuid> = found
         .filter_map(|(id, active)| active.then_some(id))
         .collect();
@@ -1066,6 +1175,10 @@ async fn write_row(
     parent: Option<Uuid>,
     row: &Row,
 ) -> std::result::Result<bool, Halt> {
+    // Nothing is done with one that was merged.
+    if row.does == Does::Nothing && !row.stays.is_empty() {
+        return Ok(false);
+    }
     if !row.key.is_empty() {
         let found = target
             .table()
@@ -1090,7 +1203,7 @@ async fn write_row(
                 }
                 Does::Change if is_archived => return Err(archived(own, id).into()),
                 Does::Change => {
-                    crm_records::change_values(tx, own, id, &own_values(&row.values)).await?;
+                    crm_records::change_values(tx, own, id, &own_values(&row.written())).await?;
                 }
                 // Someone restored it meanwhile.
                 Does::Nothing if !is_archived => return Err(Halt::Moved),
@@ -1154,7 +1267,7 @@ async fn write_base(
     match row.does {
         Does::Add => base.create(tx, id, &row.values, Vec::new()).await?,
         Does::Change if is_archived => return Err(base.archived(id).into()),
-        Does::Change => base.update(tx, id, &row.values).await?,
+        Does::Change => base.update(tx, id, &row.written()).await?,
         // Someone restored it meanwhile.
         Does::Nothing if !is_archived => return Err(Halt::Moved),
         Does::Nothing => return Ok(()),
@@ -1223,6 +1336,7 @@ pub async fn put(
         does,
         values,
         key: Key::new(),
+        stays: Vec::new(),
     };
     write_row(tx, &Target::Own(own), None, None, &row).await?;
     // Told better than what the database would say.
@@ -1308,6 +1422,7 @@ mod tests {
             does: Does::Add,
             values: object(values.clone()),
             key: Key::new(),
+            stays: Vec::new(),
         };
         Planned {
             step: Step {
@@ -1363,6 +1478,7 @@ mod tests {
             step: 1,
             values: Map::new(),
             same: Vec::new(),
+            stays: Vec::new(),
             is: Is::Archived,
         };
         let lost = parent_of(&with, "m_sales.order", &[touched]);

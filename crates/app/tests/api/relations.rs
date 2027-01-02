@@ -12,9 +12,9 @@ use crate::objects::{DEAL, DEALS, add, field, id, object, ready, schema_of};
 use crate::removal::{SALES, apply, delete, ended_batch, get, record};
 use crate::updates::{ended, update_of, used};
 
-const TYPES: &str = "/relations/types";
+pub const TYPES: &str = "/relations/types";
 
-fn kind(name: &str, inverse: &str, objects: [&str; 2], sides: [&str; 2]) -> Value {
+pub fn kind(name: &str, inverse: &str, objects: [&str; 2], sides: [&str; 2]) -> Value {
     json!({ "module": "sales", "labels": { "fr": name, "en": name },
             "inverse": { "fr": inverse, "en": inverse },
             "source": objects[0], "target": objects[1],
@@ -37,16 +37,16 @@ fn partner() -> Value {
     )
 }
 
-fn of(object: &str, one: &str) -> String {
+pub fn of(object: &str, one: &str) -> String {
     format!("/relations/records/{object}/{one}")
 }
 
-fn relation(kind: &Value, side: &str, record: &str) -> Value {
+pub fn relation(kind: &Value, side: &str, record: &str) -> Value {
     json!({ "type": id(kind), "side": side, "record": record })
 }
 
 /// Norelia, whose module is in production, with an object for what is in the middle.
-async fn in_production(db: &crm_kernel::Db) -> (Company, Value, Client) {
+pub async fn in_production(db: &crm_kernel::Db) -> (Company, Value, Client) {
     let (norelia, copy, recette) = ready(db).await;
     recette.ok("PUT", SALES, change("Ventes", &["base"])).await;
     let share = object("share", "Apport", "Apports");
@@ -68,7 +68,7 @@ async fn in_production(db: &crm_kernel::Db) -> (Company, Value, Client) {
 }
 
 /// What each relation of a record says: its name, the other record, and its conditions.
-async fn told(client: &Client, path: &str) -> Vec<(String, String, bool)> {
+pub async fn told(client: &Client, path: &str) -> Vec<(String, String, bool)> {
     let all = get(client, path).await;
     let all = all.as_array().unwrap().iter();
     let text = |value: &Value| value.as_str().unwrap().to_owned();

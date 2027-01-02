@@ -10,11 +10,11 @@ use crate::modules::{refusal, why};
 use crate::objects::{field, id, schema_of};
 use crate::removal::{ended_batch, get};
 
-const ACCOUNTS: &str = "Nom;Pays;SIREN;Rue;Complément;Code postal;Ville";
+pub const ACCOUNTS: &str = "Nom;Pays;SIREN;Rue;Complément;Code postal;Ville";
 const CONTACTS: &str = "Prénom;Nom;Email;Email privé;Mobile;Société;Fonction";
 
 /// The rules are those of the company: nothing is settled in the import.
-async fn shop(pool: &PgPool) -> Shop {
+pub async fn shop(pool: &PgPool) -> Shop {
     let shop = Shop::open(pool).await;
     let claire = &shop.claire;
     let kind = field("relation", "Relation", "list");
@@ -54,7 +54,7 @@ async fn shop(pool: &PgPool) -> Shop {
     shop
 }
 
-fn customers(name: &str, relation: &str) -> Value {
+pub fn customers(name: &str, relation: &str) -> Value {
     json!({
         "name": name, "object": "account", "sheet": null, "on_existing": "update",
         "version": null,
@@ -88,7 +88,7 @@ fn people() -> Value {
     })
 }
 
-fn file(titles: &str, rows: &[&str]) -> Vec<u8> {
+pub fn file(titles: &str, rows: &[&str]) -> Vec<u8> {
     format!("{titles}\n{}\n", rows.join("\n")).into_bytes()
 }
 

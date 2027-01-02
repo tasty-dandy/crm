@@ -3,4 +3,4 @@
 /**
  * Why this module refuses something, besides [`crm_kernel::Reason`].
  */
-export type AccountsReason = { "reason": "unknown_account" } | { "reason": "group_in_itself" };
+export type AccountsReason = { "reason": "unknown_account" } | { "reason": "group_in_itself" } | { "reason": "merged_with_its_group" };

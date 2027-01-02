@@ -342,7 +342,11 @@ const TENANT: &[Migration] = &[
     },
     Migration {
         version: 37,
-        sql: include_str!("../migrations/company/0037_first_change.sql"),
+        sql: include_str!("../migrations/company/0037_merged.sql"),
+    },
+    Migration {
+        version: 38,
+        sql: include_str!("../migrations/company/0038_first_change.sql"),
     },
 ];
 
@@ -393,6 +397,7 @@ pub(crate) async fn tenant(
         let unlocked = [module.unlocked(), module.derived()].concat();
         check_guards(&mut tx, name, &unlocked).await?;
         standard::check_tables(&mut tx, module.as_ref()).await?;
+        standard::check_holdings(&mut tx, module.as_ref(), modules).await?;
     }
     Ok(tx.commit().await?)
 }

@@ -21,6 +21,7 @@ use axum::Router;
 use crm_kernel::acts::Act;
 use crm_kernel::elements::{self, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::merging::Holding;
 use crm_kernel::people::Person;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
@@ -44,6 +45,16 @@ impl Module for Refusals {
 
     fn dependencies(&self) -> &'static [&'static str] {
         &["schemas", "guards"]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        const {
+            &[Holding::stays(
+                "refusals.overrides",
+                "record_id",
+                "it tells who went on in spite of a rule",
+            )]
+        }
     }
 
     fn migrations(&self) -> &'static [Migration] {

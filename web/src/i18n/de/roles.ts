@@ -13,6 +13,7 @@ const roles: Texts["roles"] = {
   read: "ansehen",
   write: "anlegen und bearbeiten",
   archive: "archivieren",
+  merge: "zusammenführen",
   /** Where a part of a record cannot be archived on its own. */
   asRecord: "mit dem Eintrag",
   /** Which records a role lets see: after the name of a type, its choices, and in one line. */

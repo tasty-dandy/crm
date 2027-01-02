@@ -146,7 +146,10 @@ impl Written {
     /// To read, to write, and to archive its records.
     fn permissions(self) -> [Permission; 3] {
         match self {
-            Self::Own(own) => own.object.permissions,
+            Self::Own(own) => {
+                let [read, write, archive, _] = own.object.permissions;
+                [read, write, archive]
+            }
             Self::Base(Base::Account) => [
                 crm_accounts::READ,
                 crm_accounts::WRITE,
