@@ -12,7 +12,7 @@ import { moment } from "../../ui/format.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { importPath, NEW_IMPORT_PATH, runPath } from "./address.ts";
-import { FilePicker } from "./FilePicker.tsx";
+import { FilePicker } from "../../ui/FilePicker.tsx";
 import "./imports.css";
 import { isUnderway, useImports, useTrial } from "./queries.ts";
 import { senderOf } from "./told.ts";

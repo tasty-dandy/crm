@@ -2,6 +2,6 @@
 import type { MeasuredStep } from "./MeasuredStep";
 
 /**
- * What a column tells of the workflow of a record.
+ * What a column tells of the workflow of a record, or of its zone.
  */
-export type ListingMeasure = { "kind": "step", steps: Array<MeasuredStep>, } | { "kind": "duration" } | { "kind": "flag" };
+export type ListingMeasure = { "kind": "step", steps: Array<MeasuredStep>, } | { "kind": "duration" } | { "kind": "flag" } | { "kind": "text" } | { "kind": "number" };

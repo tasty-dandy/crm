@@ -236,8 +236,7 @@ async fn check_labels(
 
 /// The guards that rely on a property.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    let kinds = [PROPERTY, measures::OF_WORKFLOW, measures::OF_STEP];
-    if !kinds.contains(&setting.kind) {
+    if setting.kind != PROPERTY && !measures::come_from(setting.kind) {
         return Ok(Vec::new());
     }
     let catalogue = Catalogue::load(tx).await?;
@@ -736,10 +735,10 @@ impl Reads {
                                 way: Way::Back(owner),
                             });
                         }
-                        (None, Place::Measure(_)) => {
+                        (None, Place::Measure(_, (table, record))) => {
                             self.rows.push(Reading {
-                                table: measures::TABLE.to_owned(),
-                                way: Way::Back(measures::RECORD),
+                                table: (*table).to_owned(),
+                                way: Way::Back(record),
                             });
                         }
                         (None, Place::Column(_)) => {}

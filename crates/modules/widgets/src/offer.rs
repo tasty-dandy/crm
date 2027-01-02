@@ -332,9 +332,9 @@ fn offered(
         return None;
     }
     let source = match (&information.place, within) {
-        (Place::Measure(sql), None) => Source::Measure(Arc::clone(sql)),
+        (Place::Measure(sql, _), None) => Source::Measure(Arc::clone(sql)),
         // Nothing is worked out about the rows of a table.
-        (Place::Measure(_), Some(_)) => return None,
+        (Place::Measure(..), Some(_)) => return None,
         (Place::Column(column), None) => Source::Column(column.clone()),
         (Place::Column(column), Some(within)) => Source::Rows {
             table: within.table.to_owned(),

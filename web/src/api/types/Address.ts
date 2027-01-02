@@ -14,6 +14,10 @@ is_primary: boolean,
  */
 is_verified: boolean, 
 /**
- * Where it is, if the service said it.
+ * Where it is, if a service or someone said it.
  */
-latitude: number | null, longitude: number | null, };
+latitude: number | null, longitude: number | null, 
+/**
+ * It was written otherwise since someone said where it is.
+ */
+is_position_outdated: boolean, };

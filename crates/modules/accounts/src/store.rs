@@ -471,7 +471,7 @@ pub async fn with_those_above(tx: &mut TenantTx, id: Uuid) -> Result<Vec<Uuid>> 
 }
 
 const ADDRESS_COLUMNS: &str = "id, kind, line1, line2, postal_code, city, country, is_primary,
-    is_verified, latitude, longitude";
+    is_verified, latitude, longitude, is_position_outdated";
 
 pub async fn addresses(tx: &mut TenantTx, account_id: Uuid) -> Result<Vec<ExtendedAddress>> {
     let definition = ADDRESSES.definition(tx).await?;
@@ -550,8 +550,8 @@ pub async fn add_address_as(
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.addresses
              (id, account_id, kind, line1, line2, postal_code, city, country, is_primary,
-              is_verified, latitude, longitude)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING {ADDRESS_COLUMNS}"
+              is_verified, latitude, longitude, is_position_outdated)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING {ADDRESS_COLUMNS}"
     )))
     .bind(id)
     .bind(account_id)
@@ -565,6 +565,7 @@ pub async fn add_address_as(
     .bind(checked.is_verified)
     .bind(checked.place.map(|(latitude, _)| latitude))
     .bind(checked.place.map(|(_, longitude)| longitude))
+    .bind(checked.is_outdated)
     .fetch_one(tx.conn())
     .await?;
     ADDRESSES
@@ -625,7 +626,8 @@ pub async fn update_address(
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.addresses
          SET kind = $3, line1 = $4, line2 = $5, postal_code = $6, city = $7, country = $8,
-             is_primary = $9, is_verified = $10, latitude = $11, longitude = $12
+             is_primary = $9, is_verified = $10, latitude = $11, longitude = $12,
+             is_position_outdated = $13
          WHERE id = $1 AND account_id = $2 RETURNING {ADDRESS_COLUMNS}"
     )))
     .bind(id)
@@ -640,6 +642,7 @@ pub async fn update_address(
     .bind(checked.is_verified)
     .bind(checked.place.map(|(latitude, _)| latitude))
     .bind(checked.place.map(|(_, longitude)| longitude))
+    .bind(checked.is_outdated)
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;

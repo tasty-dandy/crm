@@ -240,7 +240,8 @@ fn dates(object: &str, row: &str) -> [Column; 3] {
     })
 }
 
-/// Where a record is in a workflow, and for how long. A time is in days.
+/// What the modules work out about a record: where it is in a workflow, and for how long, in
+/// days, or what its zone says.
 fn measured(table: &str, measure: &Measure) -> Column {
     let steps: Vec<_> = measure.key.split('.').collect();
     let name = joined(&steps);
@@ -249,8 +250,8 @@ fn measured(table: &str, measure: &Measure) -> Column {
         name,
         sql: measures::of(&measure.sql, "#r.\"id\""),
         kind: match measure.kind {
-            measures::Kind::Step(_) => Type::Text,
-            measures::Kind::Duration => Type::Number,
+            measures::Kind::Step(_) | measures::Kind::Text => Type::Text,
+            measures::Kind::Duration | measures::Kind::Number => Type::Number,
             measures::Kind::Flag => Type::Boolean,
         },
         labels: measure.labels.clone(),

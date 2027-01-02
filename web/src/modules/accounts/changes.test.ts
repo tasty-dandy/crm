@@ -228,7 +228,7 @@ test("another main address tells which one it replaces", () => {
 test("the city is the one of the main address, if there is one", () => {
   const address = (city: string, kind: string, is_primary = false) => ({
     id: city, kind, line1: "", line2: null, postal_code: null, city, country: "FR", is_primary,
-    is_verified: false, latitude: null, longitude: null,
+    is_verified: false, latitude: null, longitude: null, is_position_outdated: false,
   });
   const [lyon, nantes] = [address("Lyon", "other"), address("Nantes", "billing")];
   expect(cityOf([])).toBeUndefined();

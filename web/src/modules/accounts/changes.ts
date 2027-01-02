@@ -41,12 +41,20 @@ function primaryChange({ before, after }: { before?: Values; after?: Values }): 
 const verifiedChange = ({ before, after }: { before?: Values; after?: Values }): string[] =>
   before && !before.is_verified && after?.is_verified ? [t.accounts.checking.verified] : [];
 
+/** Whether an address is somewhere else on the map. */
+function placeChange({ before, after }: { before?: Values; after?: Values }): string[] {
+  const at = (values?: Values) => `${values?.latitude ?? ""},${values?.longitude ?? ""}`;
+  if (!before || !after || at(before) === at(after)) return [];
+  const { given, removed } = t.territories.position;
+  return [after.latitude == null ? removed : given];
+}
+
 /** An event of the history of an account, in plain words. */
 export function describe(event: Event, words: Words<AccountField>, names: Names): Line {
   const address = (verb: string): Line => {
     const { about, others, event: own } = aboutOne(event, ADDRESSES, words, ["is_primary"]);
     const told = ({ kind, city }: Values) => `${names.addressType(String(kind))}, ${String(city)}`;
-    const details = about ? [told((about.after ?? about.before)!), ...primaryChange(about), ...verifiedChange(about)] : [];
+    const details = about ? [told((about.after ?? about.before)!), ...primaryChange(about), ...verifiedChange(about), ...placeChange(about)] : [];
     details.push(...addedChanges(own, ADDRESSES, words));
     // The main address so far, when another one takes its place.
     const replaced = others.find(({ before, after }) => before?.is_primary && after && !after.is_primary);

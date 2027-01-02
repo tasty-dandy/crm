@@ -284,7 +284,7 @@ test("a preset copies from the company and from the person signed in", async ({ 
 
   // It follows the settings of the company.
   await page.getByRole("link", { name: "Réglages" }).click();
-  await page.getByLabel("Pays de référence").selectOption("Belgique");
+  await page.getByLabel("Pays de référence", { exact: true }).selectOption("Belgique");
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
   await claire.open(page, `comptes/${account}`);

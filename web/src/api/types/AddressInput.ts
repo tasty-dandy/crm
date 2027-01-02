@@ -20,9 +20,15 @@ is_primary: boolean,
  */
 is_verified?: boolean, 
 /**
- * Where it is then. Only kept with `is_verified`, and with `longitude`.
+ * Where it is, with `longitude`. Without them, it stays where it was. To take its place
+ * back, send `is_verified` or `is_position_outdated` too. Once it is written otherwise, it
+ * loses the place that a service found, and that someone gave is outdated.
  */
 latitude?: number | null, longitude?: number | null, 
+/**
+ * Whether the place is still to be looked at. `false`: someone did.
+ */
+is_position_outdated?: boolean, 
 /**
  * Values of the custom properties, by property key.
  */

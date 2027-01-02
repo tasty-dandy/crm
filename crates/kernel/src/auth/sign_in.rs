@@ -79,6 +79,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .merge(customer_admins::routes())
         .merge(sign_up::routes())
         .merge(translation::routes())
+        .merge(crate::registries::routes())
         .merge(forgotten::routes())
         .merge(codes::routes())
         .merge(emails::routes())

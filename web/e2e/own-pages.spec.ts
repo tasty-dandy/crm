@@ -182,6 +182,7 @@ test("a page is made in a module, composed, then seen by the roles that are tick
     "Rapports",
     "Imports",
     "Modules",
+    "Territoire",
     "Réglages",
   ]);
 
