@@ -1,0 +1,41 @@
+.public-form-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 16px;
+}
+.public-form-preset {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+}
+.public-form-question {
+  min-width: 0;
+  padding: 4px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.public-form-question legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.public-form-question summary {
+  cursor: pointer;
+}
+.public-form-preview {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+.public-form-code {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: end;
+}
+.public-form-code svg {
+  width: 132px;
+  height: 132px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

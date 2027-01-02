@@ -27,6 +27,5 @@ const modules: Texts["modules"] = {
 
   toEdit: "Per creare o modificare un modulo",
   elsewhere: "Un modulo si crea e si modifica in un ambiente di prova, poi si applica in produzione.",
-  notOpen: "Per creare o modificare un modulo, inizi a modificare le impostazioni di questo ambiente.",
 };
 export default modules;

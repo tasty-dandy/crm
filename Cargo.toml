@@ -17,6 +17,7 @@ crm-contacts = { path = "crates/modules/contacts" }
 crm-filling = { path = "crates/modules/filling" }
 crm-guards = { path = "crates/modules/guards" }
 crm-presets = { path = "crates/modules/presets" }
+crm-public-forms = { path = "crates/modules/public_forms" }
 crm-feed = { path = "crates/modules/feed" }
 crm-imports = { path = "crates/modules/imports" }
 crm-linked = { path = "crates/modules/linked" }

@@ -22,6 +22,18 @@ export interface TenantContext {
   base: string;
 }
 
+/** Refusals that concern more than what was asked. */
+const TOLD_EVERYWHERE = [
+  "entry_blocked",
+  "settings_locked",
+  "other_batch_open",
+  "copy_behind",
+  "copy_in_progress",
+  "update_in_progress",
+  "records_paused",
+  "no_access",
+];
+
 export const CurrentTenant = createContext<TenantContext | null>(null);
 
 /** Asks whether to go on with what takes something from the views that connections read. */
@@ -83,15 +95,17 @@ export function useTenant() {
           throw error;
         },
       );
+    const lookAgain = () =>
+      void queryClient.invalidateQueries({ queryKey: ["access", tenant.id] });
     try {
-      return await send({});
+      const answer = await send({});
+      // The band of a copy counts what changed in its settings.
+      if (production && method !== "GET") lookAgain();
+      return answer;
     } catch (error) {
       // Blocked or gone meanwhile: every screen must tell it.
-      if (
-        error instanceof ApiError &&
-        ["entry_blocked", "settings_locked", "records_paused", "no_access"].includes(error.reason?.reason ?? "")
-      ) {
-        void queryClient.invalidateQueries({ queryKey: ["access", tenant.id] });
+      if (error instanceof ApiError && TOLD_EVERYWHERE.includes(error.reason?.reason ?? "")) {
+        lookAgain();
       }
       throw error;
     }

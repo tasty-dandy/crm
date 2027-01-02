@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, fileSize, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -59,7 +59,7 @@ export const permissions: PermissionTexts = {
 /** What else comes with some of them. */
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
-    "Può anche aprire e chiudere un lotto in un ambiente di prova. Applicare in produzione resta compito dell'amministratore.",
+    "Può anche salvare una versione in un ambiente di prova. Applicare in produzione resta compito dell'amministratore.",
   "feed.read":
     "Può dare a un programma come Excel una chiave che legge ciò che un amministratore ha scelto di esporre, tra le schede che vede lui stesso.",
   "views.export":
@@ -104,6 +104,7 @@ function thing(use: ModuleUse): string {
   if ("workflow" in use) return `il workflow «${named(use.workflow)}»`;
   if ("automation" in use) return `l'automatismo «${named(use.automation)}»`;
   if ("transaction" in use) return `la transazione «${named(use.transaction)}»`;
+  if ("public_form" in use) return `il modulo pubblico «${named(use.public_form)}»`;
   if ("date_rule" in use) return `la data «${named(use.date_rule)}» di un evento`;
   if ("duplicate_rule" in use) return `la regola sui duplicati «${named(use.duplicate_rule)}»`;
   if ("service" in use) return `il servizio «${named(use.service)}»`;
@@ -198,6 +199,9 @@ export const reasons: ReasonTexts = {
   culture_required: "Mantenga almeno una lingua.",
   closed_culture: "Questa lingua non è disponibile nella società.",
   unknown_country: "Paese sconosciuto.",
+  unknown_currency: "Valuta sconosciuta.",
+  currency_not_accepted: "La società non accetta questa valuta.",
+  reference_currency: "È la valuta di riferimento. Ne imposti prima un'altra come riferimento.",
   already_installed: "Il CRM è già installato. Acceda.",
   password_length: ({ min, max }) => `Da ${number(min)} a ${number(max)} caratteri.`,
   wrong_credentials: "E-mail o password errata.",
@@ -301,7 +305,7 @@ export const reasons: ReasonTexts = {
   records_paused: "Le impostazioni sono in corso di aggiornamento. L'inserimento torna tra un istante: ciò che ha scritto resta qui.",
   no_open_batch: "Le impostazioni di questa copia non sono più in corso di modifica.",
   copy_behind: ({ version }) => `Questa copia non ha le ultime impostazioni (versione ${version}). Le prenda prima dalla pagina della copia.`,
-  other_batch_open: ({ environment }) => `Le impostazioni sono già in corso di modifica in «${environment}». Finisca prima lì.`,
+  other_batch_open: ({ environment, since }) => `Le impostazioni sono in corso di modifica nella copia «${environment}»: la modifica è iniziata ${sinceDay(since, (day) => `il ${day}`)}. Solo una copia alla volta può cambiarle.`,
   batch_open: "Le impostazioni di questo ambiente sono in corso di modifica. Finisca, poi lo copi.",
   copy_in_progress: "Una copia di questo ambiente non è terminata. Attenda che sia pronta oppure la abbandoni.",
   nothing_to_apply: "Questo ambiente ha già questa versione.",
@@ -934,4 +938,15 @@ export const reasons: ReasonTexts = {
   unknown_preset: "Questo preset non esiste più. Ricarichi la pagina.",
   unsuited_preset_source: "Questa fonte non è adatta a questo campo.",
   several_default_presets: "Un solo preset predefinito per ogni oggetto.",
+
+  // The public forms.
+  public_form_changed: ({ by }) => `${by ?? "Qualcuno"} ha modificato questo modulo nel frattempo. Ricarichi la pagina.`,
+  public_form_key_taken: ({ key }) => `Un altro modulo ha già la chiave «${key}». Cambi il suo nome in inglese.`,
+  records_out_of_reach: () => "Questo modulo non indica di aver bisogno di quello di queste schede.",
+  field_not_asked: "Questo campo non esiste o non si può chiedere a un visitatore.",
+  field_repeated: "Questo campo è già chiesto o già compilato automaticamente.",
+  nothing_asked: "Un modulo pubblico pone almeno una domanda.",
+  unknown_duplicate_rule: "Queste schede non hanno questa regola di duplicato esatta.",
+  site_format: "È atteso l'indirizzo di un sito, senza pagina: https://www.example.com",
+  page_format: "È atteso l'indirizzo di una pagina: https://www.example.com/grazie",
 };

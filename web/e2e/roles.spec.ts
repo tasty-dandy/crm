@@ -111,7 +111,7 @@ test("the right to make modules tells all that it gives", async ({ page, company
   const right = page.getByRole("checkbox", { name: "Créer des modules", exact: true });
   await expect(right).not.toBeChecked();
   await expect(right).toHaveAccessibleDescription(
-    /ouvrir et fermer un lot dans un environnement de test/,
+    /enregistrer une version dans un environnement de test/,
   );
   await page.getByLabel("Nom", { exact: true }).fill("Référent métier");
   await right.check();

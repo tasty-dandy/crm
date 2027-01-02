@@ -499,9 +499,9 @@ test.describe("a module saves what another program sends", () => {
     await expect(two.getByRole("row", { name: /^v2/ })).toContainText("1 prête, 1 à revoir");
 
     // The changes do not end before it is corrected.
-    await button(page, "J'ai fini de modifier").click();
+    await button(page, "Enregistrer une version…").click();
     await page.getByLabel(/^Qu'avez-vous changé/).fill("La v2");
-    await button(page, "Enregistrer la version").click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Enregistrer la v/ }).click();
     await expect(page.getByRole("dialog")).toContainText(
       /Transactions à revoir avant de terminer\s: «\scommande\.creee · Boutique en ligne v2\s»\./,
     );
@@ -703,11 +703,6 @@ test.describe("a module saves what another program sends", () => {
     await page.reload();
     await expect(second.getByLabel("Si une ligne manque")).toHaveValue("keep");
 
-    // Who cannot change it has nothing to try, and nor does anyone once it is finished.
-    await claire(copy.id, "POST", "/environments/batch/close", { name: "Rien" });
-    await page.reload();
-    await expect(second).toBeVisible();
-    await expect(button(page, "Essayer avec un message")).toHaveCount(0);
     await page.context().close();
   });
 });

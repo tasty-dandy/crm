@@ -138,11 +138,10 @@ pub fn only_in_copy() -> Error {
     Error::conflict(Reason::OnlyInCopy { message })
 }
 
-/// For the same, in a copy where nobody started.
+/// For the same, in a production that has copies, or while a version is being applied.
 pub fn settings_locked() -> Error {
-    let message = "Nothing was done: the settings are locked. Call the action `change_settings` \
-                   of the view `modules` first. If a person ended the changes meanwhile, ask \
-                   them before you start again."
+    let message = "Nothing was done: the settings are locked here. They are changed in a test \
+                   copy. If this is one, a version is being applied there: try again in a moment."
         .to_owned();
     Error::conflict(Reason::SettingsLocked { message })
 }

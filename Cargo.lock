@@ -735,6 +735,7 @@ dependencies = [
  "crm-kernel",
  "crm-linked",
  "crm-presets",
+ "crm-public-forms",
  "crm-records",
  "crm-refusals",
  "crm-relations",
@@ -945,6 +946,27 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "crm-public-forms"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "crm-kernel",
+ "crm-schemas",
+ "crm-transactions",
+ "crm-webhooks",
+ "futures-util",
+ "hex",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
  "ts-rs",
  "uuid",
 ]

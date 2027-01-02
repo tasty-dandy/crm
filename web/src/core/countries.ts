@@ -38,6 +38,15 @@ export const useHolidays = (iso2: string, year: number) =>
   });
 
 /** The code itself until the names are there. */
+export function useCurrencyName(): (code: string) => string {
+  const { data } = useCurrencies();
+  return (code) => {
+    const currency = data?.find((one) => one.code === code);
+    return currency ? named(currency.names) : code;
+  };
+}
+
+/** The code itself until the names are there. */
 export function useCountryName(): (iso2: string) => string {
   const { data } = useCountries();
   return (iso2) => {

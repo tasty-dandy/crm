@@ -43,7 +43,7 @@ import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
 import { reachOf } from "../../schemas/objects/needs.ts";
 import { pathToModule } from "../../schemas/objects/place.ts";
-import type { Arrival } from "../../schemas/objects/scope.ts";
+import { type Arrival, useDeleting } from "../../schemas/objects/scope.ts";
 import { sorted } from "../../widgets/arrange/editor.ts";
 import { Others } from "../../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../../widgets/arrange/queries.ts";
@@ -58,7 +58,7 @@ import { sendablesOf } from "../sending.ts";
 import { SentEvent } from "../SentEvent.tsx";
 import { Starts } from "../Starts.tsx";
 import type { Known } from "../words.ts";
-import { AUTOMATIONS_PATH, automationPath } from "./address.ts";
+import { AUTOMATIONS_PATH, automationPath, EVENT, OBJECT } from "./address.ts";
 import { BoxGrid, NewBox } from "./BoxGrid.tsx";
 import { BoxList, Remarks } from "./BoxList.tsx";
 import { Chart } from "./Chart.tsx";
@@ -66,9 +66,9 @@ import {
   definitionOf,
   type Draft,
   draftOf,
-  EMPTY,
   type GuardPlace,
   placeOf,
+  startedBy,
   type Subject,
   withGuard,
 } from "./draft.ts";
@@ -223,7 +223,7 @@ function Editing({
     params.has(RESUMED) ? kept<Kept>(tenant.id, stashOf(automation?.id ?? null)) : null,
   );
   const [first, setFirst] = useState(
-    () => resumed?.first ?? (automation ? draftOf(automation) : EMPTY),
+    () => resumed?.first ?? (automation ? draftOf(automation) : startedBy(params.get(EVENT))),
   );
   const [draft, setDraft] = useState(() => {
     if (!resumed) return first;
@@ -234,12 +234,14 @@ function Editing({
   const [object, setObject] = useState(
     resumed?.object ??
       automation?.object ??
+      possible.find((one) => one.object === params.get(OBJECT))?.object ??
       (possible.find(({ block }) => block === module.key) ?? possible[0])?.object ??
       "",
   );
   const [subject, setSubject] = useState<Subject>(resumed?.subject ?? { type: "automation" });
   const [view, setView] = useState<View>(() => resumed?.view ?? firstView());
-  const [question, setQuestion] = useState<"conflict" | "delete" | null>(null);
+  const [question, setQuestion] = useState<"conflict" | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const changed = !same(draft, first);
   const toSave = useRef<HTMLFormElement>(null);
@@ -527,7 +529,7 @@ function Editing({
         footer={footer(
           others,
           automation ? (
-            <Button danger onClick={() => setQuestion("delete")}>{ownName(deleting.names)}</Button>
+            <Button danger onClick={() => setAsksDelete(true)}>{ownName(deleting.names)}</Button>
           ) : (
             <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),
@@ -634,7 +636,7 @@ function Editing({
           </div>
         </Dialog>
       )}
-      {question === "delete" && (
+      {asksDelete && (
         <Deletion
           name={name}
           what={ownName(deleting.names)}
@@ -643,7 +645,7 @@ function Editing({
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}
           onClose={() => {
-            setQuestion(null);
+            setAsksDelete(false);
             remove.reset();
           }}
         >

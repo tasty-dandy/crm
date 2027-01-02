@@ -29,6 +29,7 @@ export default {
   editThis: (name: string) => `Modifier ${name}`,
   removeThis: (name: string) => `Retirer ${name}`,
   editing: (name: string) => `Modifier « ${name} »`,
+  deleteNamed: (name: string) => `Supprimer « ${name} »`,
   deleting: (name: string) => `Supprimer « ${name} » ?`,
   noWayBack: "On ne pourra pas revenir en arrière.",
 

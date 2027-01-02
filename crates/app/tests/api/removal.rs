@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join_as};
-use crate::batches::{lines, open};
+use crate::batches::{hold, lines, open, release};
 use crate::common::{Client, db, db_of, inside};
 use crate::copies::{Company, count};
 use crate::modules::{MODULES, change, module, refusal, why};
@@ -247,12 +247,14 @@ async fn a_module_goes_with_all_that_is_in_it(pool: PgPool) {
     close(&recette).await;
     assert_eq!(get(&recette, DEALS).await["items"], json!([]));
 
-    // Only in a copy, in a batch, and never the base module.
+    // Only where the settings change, and never the base module.
+    hold(&pool, "Recette").await;
     let answer = recette.send("DELETE", SALES, Value::Null).await;
     assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));
     let claire = &norelia.client;
     let answer = claire.send("DELETE", SALES, Value::Null).await;
     assert_eq!(answer.0, 409, "{}", answer.1);
+    release(&pool, "Recette").await;
     open(&recette).await;
     let base = format!("{MODULES}/base");
     assert_eq!(recette.status("DELETE", &base, Value::Null).await, 404);
@@ -552,10 +554,6 @@ async fn an_archived_module_keeps_its_key_until_it_is_erased(pool: PgPool) {
         .send("POST", &format!("{SALES}/restore"), Value::Null)
         .await;
     assert_eq!(answer.0, 409, "{}", answer.1);
-    let answer = recette
-        .send("POST", &format!("{SALES}/restore"), Value::Null)
-        .await;
-    assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));
     open(&recette).await;
     let answer = recette
         .send("POST", MODULES, module("sales", "Autre", &[]))

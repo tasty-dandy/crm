@@ -49,6 +49,8 @@ export function LanguageSettings({
         accessQuery(tenant.id).queryKey,
         (access) => access && { ...access, ...kept },
       );
+      // The country of reference may follow the language, and its currency is then proposed.
+      void queryClient.invalidateQueries({ queryKey: [tenant.id, "currencies"] });
       const shown = cultureIn({ ...tenant, ...kept }, navigator.languages);
       if (shown !== i18n.culture || kept.culture !== i18n.reference) reload();
     },

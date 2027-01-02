@@ -199,7 +199,6 @@ export default {
     submit: "Ajouter la flèche",
     itself: (step: string) => `${step} (la même étape)`,
     create: "Créer un évènement",
-    chosen: (event: string) => `Choisi : ${event}`,
     remove: (arrow: string) => `Supprimer la flèche : ${arrow}`,
     removeHelp: "Supprimer la flèche (Suppr)",
   },

@@ -29,6 +29,7 @@ const common: Texts["common"] = {
   editThis: (name) => `Edit ${name}`,
   removeThis: (name) => `Remove ${name}`,
   editing: (name) => `Edit “${name}”`,
+  deleteNamed: (name) => `Delete “${name}”`,
   deleting: (name) => `Delete “${name}”?`,
   noWayBack: "This cannot be undone.",
 

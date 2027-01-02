@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -116,6 +116,11 @@ pub enum Reason {
     CultureRequired,
     ClosedCulture,
     UnknownCountry,
+    UnknownCurrency,
+    /// The tenant does not work in it.
+    CurrencyNotAccepted,
+    /// There is always one of reference: another has to take its place first.
+    ReferenceCurrency,
     /// Not a name of the IANA database, such as `Europe/Paris`.
     UnknownTimezone,
 
@@ -318,6 +323,7 @@ pub enum Reason {
     /// The settings are being changed in another copy of the same tenant.
     OtherBatchOpen {
         environment: String,
+        since: DateTime<Utc>,
     },
     /// The settings of this copy are being changed: it is not a version.
     BatchOpen,

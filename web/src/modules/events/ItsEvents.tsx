@@ -4,6 +4,7 @@ import { named } from "../../i18n/names.ts";
 import { Family } from "../schemas/objects/Family.tsx";
 import { eventPath, eventsPath, newEventPath } from "./address.ts";
 import { useApplicationEvents } from "./queries.ts";
+import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 
 /** In « Modules »: the events that one of them brings to the whole application. */
 export function ItsEvents({
@@ -16,6 +17,7 @@ export function ItsEvents({
 }) {
   const { tenant, can } = useTenant();
   const { data, error } = useApplicationEvents();
+  const deletable = useModuleLock() === null;
   const events = (data?.own ?? [])
     .filter((event) => event.module === module)
     .toSorted((a, b) => named(a.labels).localeCompare(named(b.labels), culture));
@@ -25,7 +27,7 @@ export function ItsEvents({
       title={t.events.title}
       intro={t.events.intro}
       error={error}
-      items={data && events.map(({ id, labels }) => ({ key: id, label: named(labels), to: eventPath(id) }))}
+      items={data && events.map(({ id, labels }) => ({ key: id, label: named(labels), to: eventPath(id), deletable }))}
       // Even without any: the page also has those that the CRM raises.
       all={{ label: t.events.seeAll, to: eventsPath, always: true }}
       add={

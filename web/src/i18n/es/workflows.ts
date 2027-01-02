@@ -190,7 +190,6 @@ const workflows: Texts["workflows"] = {
     submit: "Añadir la flecha",
     itself: (step) => `${step} (la misma etapa)`,
     create: "Crear un evento",
-    chosen: (event) => `Elegido: ${event}`,
     remove: (arrow) => `Eliminar la flecha: ${arrow}`,
     removeHelp: "Eliminar la flecha (Supr)",
   },

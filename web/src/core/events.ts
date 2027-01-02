@@ -8,7 +8,7 @@ import type { Title } from "../api/types/Title.ts";
 import type { ExtendedSchema } from "../modules/schemas/schema.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
-import { countryName, cultureName, number, type PermissionTexts } from "../i18n/words.ts";
+import { countryName, cultureName, currencyName, number, type PermissionTexts } from "../i18n/words.ts";
 import { calendarDate, moment } from "../ui/format.ts";
 import type { SettingChange } from "../api/types/SettingChange.ts";
 import { COMPANY_CONNECTIONS_PAGE } from "./apiAccess.ts";
@@ -105,6 +105,9 @@ export function eventName(
   return `${object}${t.common.colon}${nameOr(event.event_names, event.event)}`;
 }
 
+/** A list of these is told as each one is. */
+const ONE_OF: Record<string, string> = { cultures: "culture", currencies: "currency" };
+
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:/;
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -122,13 +125,14 @@ function text(
   if (typeof value === "string") {
     if (field === "culture") return cultureName(value);
     if (field === "country") return countryName(value);
+    if (field === "currency") return currencyName(value);
     if (field === "away_until") return calendarDate(value);
     if (INSTANT.test(value)) return moment(value);
     // Means nothing to people.
     return ID.test(value) ? t.journal.hidden : value;
   }
   if (Array.isArray(value)) {
-    const one = field === "cultures" ? "culture" : field;
+    const one = ONE_OF[field] ?? field;
     return value.map((item) => text(one, item, look, whole)).join(", ") || null;
   }
   // The other objects are names in several languages, alone or in what bears them.

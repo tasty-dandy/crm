@@ -14,7 +14,6 @@ export default {
   on: "Le",
   by: "Par",
   kept: "Données gardées",
-  openFirst: "Pour le rétablir, commencez à modifier les réglages de cet environnement.",
   elsewhere: "Un module se rétablit dans un environnement de test, puis s'applique en production.",
   withModule: "Le module est archivé : rétablissez-le d'abord.",
   restoring: (name: string) => `Rétablir « ${name} » ?`,

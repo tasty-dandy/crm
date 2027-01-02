@@ -23,6 +23,7 @@ const event = (kind: string, action: string): Event => ({
   merged_with: null,
   kind,
   labels: null,
+  sent: null,
   changes: [
     {
       table_name: "relations.relations",

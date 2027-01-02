@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join, join_as, put};
-use crate::batches::{BATCH, lines, open};
+use crate::batches::{BATCH, hold, lines, open};
 use crate::common::{Client, app, client, db, inside};
 use crate::modules::{MODULES, change, files, hugo, module, refusal, why};
 use crate::objects::{DEAL, DEALS, add, close, field, id, object, ready, schema_of};
@@ -206,6 +206,7 @@ async fn a_page_is_made_and_composed(pool: PgPool) {
     assert_eq!(answer.0, 409, "{}", answer.1);
     let input = changed(&hugo, json!({})).await;
     close(&recette).await;
+    hold(&pool, "Recette").await;
     for (method, path, body) in [
         ("POST", SALES, new("b", "B")),
         ("PUT", FOLLOW_UP, input),
@@ -328,6 +329,7 @@ async fn a_page_goes_to_production_with_its_module(pool: PgPool) {
     let more = json!({ "sections": sections, "roles": [sellers], "follows": "contact" });
     save(&recette, more).await;
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let stored = files(&pool, &norelia).await;
     for table in ["pages", "layouts", "widgets"] {
         let path = format!("modules/sales/widgets.{table}.json");
@@ -363,6 +365,7 @@ async fn a_page_goes_to_production_with_its_module(pool: PgPool) {
     // Another copy has it, and going back to a backup takes it away, and forth.
     let second = norelia.copy(norelia.input("Essais")).await;
     let essais = norelia.within(&second);
+    hold(&pool, "Essais").await;
     assert_eq!(read(&essais).await, there);
     assert_eq!(seen(&essais).await.0, ["deals"]);
     for expected in [Value::Null, there] {

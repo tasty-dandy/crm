@@ -3,10 +3,12 @@ import { t } from "../../../i18n/index.ts";
 import { Family } from "../../schemas/objects/Family.tsx";
 import { contractPath, newContractPath } from "../address.ts";
 import { useExternalContracts } from "./queries.ts";
+import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 
 /** In « Modules »: what the services of one of them can ask other programs. */
 export function ItsContracts({ module }: { module: string }) {
   const { can } = useTenant();
+  const deletable = useModuleLock() === null;
   const reads = can("schemas.write");
   const { data, error } = useExternalContracts(reads);
   if (!reads) return null;
@@ -21,6 +23,7 @@ export function ItsContracts({ module }: { module: string }) {
         key: id,
         label: name,
         to: contractPath(id),
+        deletable,
         ...(to_approve && { waits: t.contracts.approval.waits }),
       }))}
       add={

@@ -42,6 +42,7 @@ mod lists;
 mod masked;
 mod menus;
 mod merging;
+mod mirrored;
 mod model;
 mod modules;
 mod named;
@@ -108,13 +109,14 @@ pub use building::{
     deed_of as module_deed, is_open as is_open_module, labels_told, texts as given_texts,
 };
 pub use business::{
-    BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, depart, event_in,
-    event_with_fields, events_in, key_of, listening_to, send, send_as,
+    BusinessEvent, BusinessEventInput, HEARD, RECORDS, SENT, Sending, all as business_events,
+    depart, event_in, event_with_fields, events_in, key_of, listening_to, send, send_as,
 };
 pub use definition::{Definition, MAX_TEXT};
 pub use duplicates::{
-    Creating, DuplicateRule, Same, Twin, compared_targets, created, refuse as refuse_duplicates,
-    rules_of as all_duplicate_rules_of, same_as, sure_rules_of as duplicate_rules_of, twins_of,
+    Creating, DuplicateRule, RULE as DUPLICATE_RULE, Same, Twin, compared_targets, created,
+    refuse as refuse_duplicates, rules_of as all_duplicate_rules_of, same_as,
+    sure_rules_of as duplicate_rules_of, twins_of,
 };
 pub use event_building::{NOBODY as NOBODY_LISTENS, USED_BY, fully_named, users as users_told};
 pub use forms::{
@@ -139,7 +141,8 @@ pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, tr
 pub use masked::{REVEAL, masked_keys, note as note_shown, with_masked};
 pub use menus::{ModuleAction, Told as ToldAction, lock_of};
 pub use merging::{Same as SameRows, hand_over as hand_ticks_over, move_rows};
-pub use model::{Field, FieldType, Schema, is_key};
+pub use mirrored::{MirroredField, keep_mirrored, make_mirrored, remove_mirrored};
+pub use model::{Field, FieldFormat, FieldType, Schema, is_key};
 pub use modules::{
     MODULES, Module as OwnModule, begin as begin_module, check_exists as check_module,
     enter as enter_module, every as every_module, lock as module_lock, names as module_names,
@@ -170,7 +173,7 @@ pub use specializations::{
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use stored::{Stored, StoredFields, StoredIn};
 pub use table::{Inner, Table};
-pub use values::{definition_of, told, validate, values_of, values_with_masked};
+pub use values::{definition_of, is_empty, told, validate, values_of, values_with_masked};
 pub use views::{
     columns, named_values, property_name, specialized_columns, specialized_values, tracked,
 };

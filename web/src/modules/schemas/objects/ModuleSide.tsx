@@ -10,6 +10,7 @@ import { useGuards } from "../../guards/queries.ts";
 import { usePresets } from "../../presets/queries.ts";
 import { ItsCategories } from "../../services/categories/ItsCategories.tsx";
 import { ItsContracts } from "../../services/contracts/ItsContracts.tsx";
+import { ItsPublicForms } from "../../publicForms/ItsPublicForms.tsx";
 import { ItsRelations } from "../../relations/ItsRelations.tsx";
 import { ItsServices } from "../../services/ItsServices.tsx";
 import { ItsTransactions } from "../../transactions/ItsTransactions.tsx";
@@ -79,6 +80,7 @@ export function ModuleSide({ structure, modules, module, archived, object, curre
             <ItsPages structure={structure} module={module} />
             <ItsWidgets structure={structure} module={module} />
             {own !== null && <ItsForms module={own} />}
+            {own !== null && <ItsPublicForms module={own} />}
           </Group>
           <Group title={t.objects.groups.automation}>
             {own !== null && (
@@ -133,6 +135,8 @@ function ItsLists({
   module: string | null;
   current: string | null;
 }) {
+  const { tenant, can } = useTenant();
+  const writes = can("schemas.write") && !tenant.settings_locked;
   const lists = scope.ownLists.filter((list) => list.module === module);
   if (lists.length === 0) return null;
   return (
@@ -145,6 +149,8 @@ function ItsLists({
           key,
           label: named(labels),
           detail: listUsers(scope, key).length > 0 ? undefined : t.objects.noUser,
+          // One that is used stays: its grid names what uses it.
+          deletable: writes && listUsers(scope, key).length === 0,
           to: pathTo(objectOf(scope, key), { kind: "table", table: key }),
           state: OPENING,
           current: key === current,
@@ -157,6 +163,7 @@ function ItsLists({
 function Guards() {
   const { tenant, can } = useTenant();
   const { data, error } = useGuards();
+  const deletable = can("guards.write") && !tenant.settings_locked;
   const texts = t.guards;
   return (
     <Family
@@ -166,12 +173,11 @@ function Guards() {
       error={error}
       items={
         data &&
-        byName(data.map(({ id, labels }) => ({ key: id, label: named(labels), to: `objets/guards/${id}` })))
+        byName(data.map(({ id, labels }) => ({ key: id, label: named(labels), to: `objets/guards/${id}`, deletable })))
       }
       all={{ label: t.objects.seeAll, to: "objets/guards" }}
       add={
-        can("guards.write") &&
-        !tenant.settings_locked && { label: texts.create, to: "objets/guards/nouveau" }
+        deletable && { label: texts.create, to: "objets/guards/nouveau" }
       }
     />
   );
@@ -180,6 +186,7 @@ function Guards() {
 function Presets() {
   const { tenant, can } = useTenant();
   const { data, error } = usePresets();
+  const deletable = can("presets.write") && !tenant.settings_locked;
   const texts = t.presets;
   return (
     <Family
@@ -189,12 +196,11 @@ function Presets() {
       error={error}
       items={
         data &&
-        byName(data.map(({ id, labels }) => ({ key: id, label: named(labels), to: `objets/presets/${id}` })))
+        byName(data.map(({ id, labels }) => ({ key: id, label: named(labels), to: `objets/presets/${id}`, deletable })))
       }
       all={{ label: t.objects.seeAll, to: "objets/presets" }}
       add={
-        can("presets.write") &&
-        !tenant.settings_locked && { label: texts.create, to: "objets/presets/nouveau" }
+        deletable && { label: texts.create, to: "objets/presets/nouveau" }
       }
     />
   );
@@ -215,6 +221,7 @@ function Norms({
 }) {
   const { tenant, can } = useTenant();
   const { data, error } = useNorms();
+  const writes = can("schemas.write") && !tenant.settings_locked;
   return (
     <Family
       id="norms"
@@ -230,6 +237,8 @@ function Norms({
               key,
               label: named(labels),
               detail: normUsers(scope, key).length > 0 ? undefined : t.objects.noUser,
+              // One that is used stays: its grid names what uses it.
+              deletable: writes && normUsers(scope, key).length === 0,
               to: pathTo(object, { kind: "norm", norm: key }),
               state: OPENING,
               current: key === current,
@@ -237,8 +246,7 @@ function Norms({
         )
       }
       add={
-        can("schemas.write") &&
-        !tenant.settings_locked && {
+        writes && {
           label: t.norms.add,
           to: pathTo(object, { kind: "newNorm" }),
           state: OPENING,

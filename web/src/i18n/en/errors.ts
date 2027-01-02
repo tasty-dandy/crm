@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, fileSize, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -59,7 +59,7 @@ export const permissions: PermissionTexts = {
 /** What else comes with some of them. */
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
-    "This role can also open and close a batch in a test environment. Applying in production is still up to the administrator.",
+    "This role can also save a version in a test environment. Applying in production is still up to the administrator.",
   "feed.read":
     "They can give a program such as Excel a key that reads what an administrator chose to expose, among the records that they see themselves.",
   "views.export":
@@ -104,6 +104,7 @@ function thing(use: ModuleUse): string {
   if ("workflow" in use) return `the workflow “${named(use.workflow)}”`;
   if ("automation" in use) return `the automation “${named(use.automation)}”`;
   if ("transaction" in use) return `the transaction “${named(use.transaction)}”`;
+  if ("public_form" in use) return `the public form “${named(use.public_form)}”`;
   if ("date_rule" in use) return `the date “${named(use.date_rule)}” of an event`;
   if ("duplicate_rule" in use) return `the duplicate rule “${named(use.duplicate_rule)}”`;
   if ("service" in use) return `the service “${named(use.service)}”`;
@@ -198,6 +199,9 @@ export const reasons: ReasonTexts = {
   culture_required: "Keep at least one language.",
   closed_culture: "This language is not available in the company.",
   unknown_country: "Unknown country.",
+  unknown_currency: "Unknown currency.",
+  currency_not_accepted: "The company does not accept this currency.",
+  reference_currency: "This is the reference currency. Make another one the reference first.",
   already_installed: "The CRM is already installed. Sign in.",
   password_length: ({ min, max }) => `${number(min)} to ${number(max)} characters.`,
   wrong_credentials: "Wrong email or password.",
@@ -303,7 +307,7 @@ export const reasons: ReasonTexts = {
   records_paused: "The settings are being updated. Entry will be back in a moment: what you typed stays here.",
   no_open_batch: "The settings of this copy are no longer being changed.",
   copy_behind: ({ version }) => `This copy does not have the latest settings (version ${version}). Take them first, from the page of the copy.`,
-  other_batch_open: ({ environment }) => `The settings are already being changed in “${environment}”. Finish there first.`,
+  other_batch_open: ({ environment, since }) => `The settings are being changed in the copy “${environment}”, since ${sinceDay(since, (day) => day)}. Only one copy at a time can change them.`,
   batch_open: "The settings of this environment are being changed. Finish, then copy it.",
   copy_in_progress: "A copy of this environment is not finished. Wait until it is ready, or give it up.",
   nothing_to_apply: "This environment already has this version.",
@@ -937,4 +941,15 @@ export const reasons: ReasonTexts = {
   unknown_preset: "This preset no longer exists. Reload the page.",
   unsuited_preset_source: "This source does not suit this field.",
   several_default_presets: "Only one default preset for each object.",
+
+  // The public forms.
+  public_form_changed: ({ by }) => `${by ?? "Someone"} changed this form in the meantime. Reload the page.`,
+  public_form_key_taken: ({ key }) => `Another form already has the key “${key}”. Change its name in English.`,
+  records_out_of_reach: () => "This module does not say that it needs that of these records.",
+  field_not_asked: "This field does not exist, or a visitor cannot be asked for it.",
+  field_repeated: "This field is already asked, or already filled in automatically.",
+  nothing_asked: "A form asks at least one question.",
+  unknown_duplicate_rule: "These records do not have this exact duplicate rule.",
+  site_format: "Address of a site expected, without a page: https://www.example.com",
+  page_format: "Address of a page expected: https://www.example.com/thanks",
 };

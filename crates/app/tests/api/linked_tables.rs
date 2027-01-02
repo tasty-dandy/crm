@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join_as, put};
-use crate::batches::{BATCH, CLOSE, lines, open};
+use crate::batches::{BATCH, CLOSE, hold, lines, open};
 use crate::common::{Client, db, inside};
 use crate::copies::count;
 use crate::modules::{MODULES, change, files, module, refusal, why};
@@ -314,6 +314,7 @@ async fn a_table_is_linked_to_any_object_within_reach(pool: PgPool) {
         assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
     }
     close(&recette).await;
+    hold(&pool, "Recette").await;
     for (method, path, body) in [
         ("POST", &path, table("accounts", "notes", "Notes")),
         ("PUT", &one, renamed),

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::actions::{actions, errors, parameters};
-use crate::batches::open;
+use crate::batches::{hold, open, release};
 use crate::common::{Client, db};
 use crate::objects::close;
 use crate::views::program;
@@ -147,6 +147,7 @@ async fn an_agent_arranges_the_page(pool: PgPool) {
     let agent = program(&recette, &["accounts.read", "schemas.write"]).await;
     let reader = program_named(&recette).await;
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let acme = crate::workflow_actions::account(&recette, "ACME", None).await;
     let layout = "/widgets/screens/account/layout";
 
@@ -168,6 +169,7 @@ async fn an_agent_arranges_the_page(pool: PgPool) {
         (409, &json!("settings_locked"))
     );
 
+    release(&pool, "Recette").await;
     open(&recette).await;
     assert_eq!(actions(&shown(&agent, &acme).await), ["customize"]);
     let told = agent.ok("GET", &customize, Value::Null).await;

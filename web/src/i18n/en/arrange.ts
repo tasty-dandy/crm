@@ -46,7 +46,6 @@ const arrange: Texts["arrange"] = {
   changedAt: "Changed on",
   arranged: "modified",
   elsewhere: "A record page is arranged in a test environment, then applied in production.",
-  notOpen: "To arrange a record page, first start changing the settings of this environment.",
   createFirst: "Create a first record to see the page with real data.",
   /** `names`: « Opportunités ». */
   seenByRoles: (names) => `The roles that may see: ${names}.`,

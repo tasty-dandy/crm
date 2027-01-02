@@ -436,7 +436,7 @@ impl Going<'_> {
                 Some(id) => self.read(tx, object, id).await?,
                 None => None,
             };
-            if row.is_some_and(|row| row.value(key).is_none_or(is_empty)) {
+            if row.is_some_and(|row| row.value(key).is_none_or(crm_schemas::is_empty)) {
                 return Err(Error::conflict(nobody).on(format!("inputs.{given}")));
             }
         }
@@ -728,15 +728,6 @@ pub struct Doing<'a> {
     pub fields: Vec<Field>,
     /// Who was chosen in a team, or why nobody was.
     pub chosen: Vec<Chosen>,
-}
-
-pub fn is_empty(value: &Value) -> bool {
-    match value {
-        Value::Null => true,
-        Value::Array(all) => all.is_empty(),
-        Value::String(text) => text.trim().is_empty(),
-        _ => false,
-    }
 }
 
 /// Why something could not be done, for people.

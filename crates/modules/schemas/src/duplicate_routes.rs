@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::alike::{self, AlikeFields, AlikeToday};
 use crate::asked::{self, GENERAL};
-use crate::duplicates::{DuplicateRule, FIELDS_TOGETHER, LOOSE, Watch};
+use crate::duplicates::{DuplicateRule, FIELDS_TOGETHER, LOOSE, RULE, Watch};
 use crate::menus::{Locks, ModuleAction, Told};
 use crate::model::is_key;
 use crate::own::MAX_LENGTH;
@@ -463,8 +463,16 @@ async fn update(
 /// Duplicates are possible again. No record changes.
 async fn remove(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
+    uses::lock(&mut tx).await?;
     store::start_change(&mut tx).await?;
-    rule(&mut tx, id).await?;
+    let gone = rule(&mut tx, id).await?;
+    // A form may find its records with it.
+    let gone = uses::Setting {
+        kind: RULE,
+        within: &gone.target,
+        key: &gone.key,
+    };
+    uses::check_none(&mut tx, gone).await?;
     sqlx::query("DELETE FROM schemas.duplicate_rules WHERE id = $1")
         .bind(id)
         .execute(tx.conn())

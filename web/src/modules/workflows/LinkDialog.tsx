@@ -4,7 +4,7 @@ import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import { t } from "../../i18n/index.ts";
 import { Button, Checkbox, Dialog, Radios, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { Tree } from "../../ui/Tree.tsx";
+import { TreeSelect } from "../../ui/TreeSelect.tsx";
 import { canExpire, type DraftDelay, type DraftStep } from "./draft.ts";
 import { type ArrivalChoice, arrivalsLike, arrivalTree, openAtFirst } from "./eventTree.ts";
 
@@ -83,41 +83,34 @@ export function LinkDialog({
           />
         )}
         {by === "event" && (
-          <div className="stack tight">
-            <Tree
-              label={texts.choose}
-              searchLabel={t.workflows.arriving.search}
-              search={search}
-              onSearch={setSearch}
-              roots={roots}
-              keyOf={({ key }) => key}
-              labelOf={({ label }) => label}
-              detailOf={({ choice }) => choice?.detail ?? ""}
-              childrenOf={({ inside }) => inside}
-              aboveOf={({ above }) => above}
-              find={(search) => arrivalsLike(roots, search)}
-              toldOf={(count) => (count > 0 ? "" : t.workflows.arriving.missing)}
-              startsOpen={openAtFirst(roots)}
-              chosen={event?.key ?? null}
-              // Chosen again, it is not any more: a button may be enough.
-              onChoose={({ choice }) => setEvent(choice?.key === event?.key ? null : choice)}
-              canChoose={({ choice }) => choice !== null}
-              isFolder={({ choice }) => choice === null}
-            />
-            {/* The search may hide it. */}
-            <output>{event && texts.chosen(event.label)}</output>
-            {asked && isMissing && (
-              <span role="alert" className="error">
-                {texts.nothing}
-              </span>
-            )}
-            <div>
-              <Button onClick={() => onCreate(search.trim(), button)}>
+          <TreeSelect
+            label={texts.choose}
+            searchLabel={t.workflows.arriving.search}
+            shown={event?.label ?? ""}
+            error={asked && isMissing ? texts.nothing : null}
+            search={search}
+            onSearch={setSearch}
+            roots={roots}
+            keyOf={({ key }) => key}
+            labelOf={({ label }) => label}
+            detailOf={({ choice }) => choice?.detail ?? ""}
+            childrenOf={({ inside }) => inside}
+            aboveOf={({ above }) => above}
+            find={(search) => arrivalsLike(roots, search)}
+            toldOf={(count) => (count > 0 ? "" : t.workflows.arriving.missing)}
+            startsOpen={openAtFirst(roots)}
+            chosen={event?.key ?? null}
+            // Chosen again, it is not any more: a button may be enough.
+            onChoose={({ choice }) => setEvent(choice?.key === event?.key ? null : choice)}
+            canChoose={({ choice }) => choice !== null}
+            isFolder={({ choice }) => choice === null}
+            foot={
+              <button type="button" className="link" onClick={() => onCreate(search.trim(), button)}>
                 <Icon name="plus" size={16} />{" "}
                 {search.trim() ? t.workflows.arriving.create(search.trim()) : texts.create}
-              </Button>
-            </div>
-          </div>
+              </button>
+            }
+          />
         )}
         {by === "expiration" && (
           <div className="row">

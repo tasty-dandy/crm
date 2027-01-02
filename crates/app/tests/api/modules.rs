@@ -88,10 +88,8 @@ async fn a_role_makes_modules_and_nothing_more(pool: PgPool) {
     );
     assert_eq!(shown["changes_settings"], true);
 
-    // Without a batch, nothing is made.
+    // Nobody has to start before, and they can say it.
     let opportunities = module("opportunities", "Opportunités", &[]);
-    let answer = hugo.send("POST", MODULES, opportunities.clone()).await;
-    assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));
     assert_eq!(hugo.ok("GET", BATCH, Value::Null).await, Value::Null);
     open(&hugo).await;
     assert_eq!(locks(&hugo).await, (json!(false), json!(true)));
@@ -135,13 +133,13 @@ async fn a_role_makes_modules_and_nothing_more(pool: PgPool) {
     forbidden(&hugo).await;
     let made = hugo.ok("POST", CLOSE, json!({ "name": "Modules" })).await;
     assert!(made["number"].is_number());
-    assert_eq!(locks(&hugo).await, (json!(true), json!(false)));
+    assert_eq!(locks(&hugo).await, (json!(false), json!(false)));
     forbidden(&hugo).await;
 
     // One where nothing changed is given up without any harm.
     open(&hugo).await;
     hugo.ok("DELETE", BATCH, Value::Null).await;
-    assert_eq!(locks(&hugo).await, (json!(true), json!(false)));
+    assert_eq!(locks(&hugo).await, (json!(false), json!(false)));
 
     // The right is of no use in the production, even with the same role.
     let profile = profile_of_hugo(claire).await;

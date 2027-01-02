@@ -24,6 +24,7 @@ import { CATEGORIES_PATH, categoryPath, NEW_CATEGORY, newCategoryPath } from "..
 import { DeleteCategory, NewCategory, RenameCategory } from "./CategoryDialogs.tsx";
 import { useCategories } from "./queries.ts";
 import "../../widgets/build/build.css";
+import { useDeleting } from "../../schemas/objects/scope.ts";
 
 /**
  * What the contracts are for, one list for the whole company. The address tells what is open
@@ -49,11 +50,19 @@ function List({ data, all }: { data: Building; all: ServiceCategories }) {
   const navigate = useNavigate();
   const lock = useFieldLock();
   const [asked, setAsked] = useState<string | null>(null);
+  /** From the list on the left: the one of the address. */
+  const [asksDelete, setAsksDelete] = useDeleting();
   const { categories, add } = all;
   const open = categories.find((one) => one.id === id);
   // As the list says now: what kept it may be gone since someone asked.
-  const deleting = categories.find((one) => one.id === asked);
+  const deleting = categories.find((one) => one.id === (asksDelete ? id : asked));
   const close = () => void navigate(path(CATEGORIES_PATH));
+  const answered = () => {
+    setAsked(null);
+    if (!asksDelete) return;
+    setAsksDelete(false);
+    close();
+  };
   const create = (
     <Button
       primary
@@ -123,14 +132,14 @@ function List({ data, all }: { data: Building; all: ServiceCategories }) {
         )}
       </div>
       {id === NEW_CATEGORY && !add.off && <NewCategory action={add} onClose={close} onDone={close} />}
-      {open && !open.rename.off && (
+      {open && !asksDelete && !open.rename.off && (
         <RenameCategory key={open.id} category={open} onClose={close} onDone={close} />
       )}
       {deleting && (
         <DeleteCategory
           category={deleting}
-          onClose={() => setAsked(null)}
-          onDone={() => setAsked(null)}
+          onClose={answered}
+          onDone={answered}
         />
       )}
     </Layout>

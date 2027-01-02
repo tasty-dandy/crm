@@ -40,7 +40,7 @@ async fn preview(client: &Client, object: &str, one: &str, given: &Value) -> Val
 }
 
 /// Merges them as someone does who read what would happen first.
-async fn merge(
+pub async fn merge(
     client: &Client,
     object: &str,
     one: &str,

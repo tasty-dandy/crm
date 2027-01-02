@@ -18,6 +18,7 @@ import { namesToSend } from "../schemas/objects/naming.ts";
 import { groupOf, propertyOf } from "../schemas/objects/parameters.ts";
 import { choicesIn, type Draft, draftOf, offeredIn, textsIn } from "./draft.ts";
 import { TYPES, useObjects, useTypeChange, useTypeForm } from "./queries.ts";
+import { useDeleting } from "../schemas/objects/scope.ts";
 
 /** What the grid starts with when it is asked for from somewhere. */
 interface From {
@@ -91,7 +92,7 @@ export function EditType({ type, onClose }: { type: RelationTypeDetail; onClose:
   const { perform } = useTenant();
   const [draft, setDraft] = useState<Draft>(() => draftOf(type));
   const [typed, setTyped] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useDeleting();
   const form = useTypeForm(type.id, {
     source: textIn(draft, "source"),
     target: textIn(draft, "target"),
@@ -166,7 +167,7 @@ export function EditType({ type, onClose }: { type: RelationTypeDetail; onClose:
           }
         />
       </Dialog>
-      {deleting && remove && (
+      {deleting && remove && !type.used && (
         <Deletion
           name={name}
           what={texts.deleteType}
