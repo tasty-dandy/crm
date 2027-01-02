@@ -153,7 +153,7 @@ function Passage({ passage }: { passage: AutomationPassage }) {
       <strong>{passageName(passage)}</strong>
       <span className={`run-state ${state}`}>{texts.results[state]}</span>
       <span className="stack tight">
-        {made?.target && <Made target={made.target} id={made.id} object={capital(named(made.labels))} />}
+        {made?.target && <Made target={made.target} id={made.id} object={t.workflows.told.madeOne(capital(named(made.labels)), made.found ?? false)} />}
         {made?.target && made.archived_duplicate && (
           <Made target={made.target} id={made.archived_duplicate} object={t.duplicates.twin} />
         )}

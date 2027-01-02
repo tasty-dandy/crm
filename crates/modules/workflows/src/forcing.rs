@@ -285,6 +285,7 @@ pub async fn force(tx: &mut TenantTx, id: Uuid, force: Force) -> Result<()> {
         event: None,
         person: auth::someone(tx).await?,
         answers: None,
+        settling: None,
     };
     let has = Has::Forced(force.transition);
     advance(tx, &ctx, &catalogue, one, has, &cause).await?;

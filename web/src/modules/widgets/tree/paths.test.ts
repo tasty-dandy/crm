@@ -18,6 +18,7 @@ const object = (name: string, one: string, relations: WidgetObject["relations"])
   names: { fr: `${one}s` },
   information: [],
   relations,
+  told_apart: false,
 });
 const objects: WidgetObject[] = [
   object("account", "Compte", [

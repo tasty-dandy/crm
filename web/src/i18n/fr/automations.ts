@@ -103,6 +103,7 @@ export default {
     failed: (name: string) => `a arrêté l'automatisme « ${name} » après une erreur`,
     stopped: (name: string) => `a arrêté l'automatisme « ${name} »`,
     made: (name: string) => `a créé cette fiche depuis l'automatisme « ${name} »`,
+    found: (name: string) => `a utilisé cette fiche, qui existait déjà, depuis l'automatisme « ${name} »`,
     notStarted: (name: string) => `n'a pas pu démarrer l'automatisme « ${name} »`,
     sentBy: (name: string) => `Déclenché par l'automatisme « ${name} »`,
   },

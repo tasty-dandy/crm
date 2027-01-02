@@ -138,6 +138,11 @@ pub struct Action {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub after: Option<Delay>,
+    /// Only for one that adds a record: uses the one that is the same for a duplicate rule, if
+    /// there is one. See [`crate::finding`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub find_first: bool,
     /// By key of the field of the service. The others stay empty.
     #[serde(default)]
     pub values: Fills,
@@ -304,6 +309,7 @@ impl Action {
         if self.guard.as_deref() == Some("") {
             self.guard = None;
         }
+        self.find_first &= self.service == CREATE;
         if moment == Moment::During {
             let after = self.after.unwrap_or(Delay {
                 amount: None,

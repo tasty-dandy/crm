@@ -782,6 +782,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Aucun cas n'est rempli : la fiche reste à son étape.",
   record_not_counted: "Ce workflow n'attend aucune fiche de cet objet.",
+  records_to_settle: () => "Regardez d'abord ce que deviennent les fiches, et choisissez.",
   nothing_to_force: "La condition est remplie : il n'y a rien à forcer.",
   newer_version: ({ version }) => `Ce workflow est passé à la version ${version} entre-temps. Vérifiez la nouvelle étape, puis recommencez.`,
   latest_version: "Cette fiche suit déjà la dernière version.",

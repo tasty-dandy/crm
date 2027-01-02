@@ -95,8 +95,8 @@ use uuid::Uuid;
 
 pub use agreeing::{check_confirmed, confirmed, naming, together};
 pub use alike::{
-    Likeness, Look, Similar, SimilarRecord, likenesses, likenesses_of, looks_of, similar_of,
-    written_alike,
+    Candidate, Likeness, Look, Similar, SimilarRecord, candidates_of, likenesses, likenesses_of,
+    looks_of, similar_of, written_alike,
 };
 pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed};
 pub use asked::{
@@ -112,7 +112,7 @@ pub use business::{
 };
 pub use definition::{Definition, MAX_TEXT};
 pub use duplicates::{
-    Creating, DuplicateRule, RULE as DUPLICATE_RULE, Same, Twin, created,
+    Creating, DuplicateRule, RULE as DUPLICATE_RULE, Same, Twin, compared_targets, created,
     refuse as refuse_duplicates, rules_of as all_duplicate_rules_of, same_as,
     sure_rules_of as duplicate_rules_of, twins_of,
 };
@@ -169,7 +169,7 @@ pub use specializations::{
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use stored::{Stored, StoredFields, StoredIn};
 pub use table::{Inner, Table};
-pub use values::{definition_of, told, validate, values_of, values_with_masked};
+pub use values::{definition_of, is_empty, told, validate, values_of, values_with_masked};
 pub use views::{
     columns, named_values, property_name, specialized_columns, specialized_values, tracked,
 };

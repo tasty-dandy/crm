@@ -211,7 +211,7 @@ async fn take_back(
 async fn objects(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ObjectView>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let catalogue = Catalogue::load(&mut tx).await?;
-    Ok(Json(offer::views(&catalogue, &ctx)))
+    Ok(Json(offer::views(&mut tx, &catalogue).await?))
 }
 
 #[derive(Deserialize)]

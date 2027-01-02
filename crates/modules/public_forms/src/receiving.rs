@@ -397,9 +397,9 @@ async fn keep(tx: &mut TenantTx, form: &Form, page: Uuid, sent: PublicAnswers) -
         Ok(answers) => (answers, Faults::new()),
         Err(faults) => (Map::new(), faults),
     };
+    let reference = culture::reference(tx).await?.language();
     let consent = match &form.consent {
         Some(consent) if sent.consent => {
-            let reference = culture::reference(tx).await?.language();
             let text = consent.text.get(sent.language);
             // As it was read.
             text.or_else(|| consent.text.get(reference))
@@ -442,7 +442,7 @@ async fn keep(tx: &mut TenantTx, form: &Form, page: Uuid, sent: PublicAnswers) -
     let keeping = keeping(tx).await?;
     let message = Message {
         service: form.id,
-        sender: &sender(&form.key),
+        sender: &sender(&form.labels, reference),
         contract: CONTRACT,
         known: Some(known()),
         version_from: None,
@@ -469,9 +469,16 @@ pub fn known() -> Known {
     }
 }
 
-/// How the journal names a form.
-fn sender(key: &str) -> String {
-    format!("form-{}", key.replace('_', "-"))
+/// How the journal names a form, in the language of the company.
+fn sender(labels: &Labels, language: Language) -> String {
+    let name = labels.get(language).unwrap_or_default();
+    match language {
+        Language::Fr => format!("Formulaire « {name} »"),
+        Language::En => format!("Form “{name}”"),
+        Language::Es => format!("Formulario «{name}»"),
+        Language::De => format!("Formular „{name}“"),
+        Language::It => format!("Modulo «{name}»"),
+    }
 }
 
 /// How long the answers are kept as they came: as the messages that come from elsewhere.
@@ -548,6 +555,7 @@ mod tests {
         assert_eq!(plain(word, 10).as_deref(), Some("ab"));
         assert_eq!(plain(Some("abcdef".to_owned()), 3).as_deref(), Some("abc"));
         assert_eq!(plain(Some(" ".to_owned()), 3), None);
-        assert_eq!(sender("ask_a_quote"), "form-ask-a-quote");
+        let labels: Labels = serde_json::from_value(serde_json::json!({ "fr": "Devis" })).unwrap();
+        assert_eq!(sender(&labels, Language::Fr), "Formulaire « Devis »");
     }
 }

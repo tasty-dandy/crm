@@ -260,6 +260,7 @@ const workflows: Texts["workflows"] = {
   recordNamed: (object, name) => `${object} “${name}”`,
   does: {
     create: (what) => `Create a record: ${what}`,
+    findOrCreate: (what) => `Find or create a record: ${what}`,
     fill: (field) => `Fill in “${field}”`,
     assign: "Set an owner",
     send: (event) => `Send “${event}”`,
@@ -389,6 +390,35 @@ const workflows: Texts["workflows"] = {
     add: "Add a field",
     about: (button, record) => `${button} “${record}”`,
   },
+  /** What becomes of the records that a passage finds or makes, before it is done. */
+  settling: {
+    help: "Here is what the CRM found. Nothing is saved yet.",
+    record: "Record",
+    found: "What the CRM found",
+    next: "What will happen",
+    exists: "Already exists",
+    looks: "Looks alike",
+    nothing: "Nothing",
+    alwaysNew: "always new",
+    hidden: "a record that you do not see",
+    same: (fields) => `same value: ${fields}`,
+    filled: "Only its empty fields will be filled in.",
+    use: (name) => `Use “${name}”`,
+    useHidden: "Use this record",
+    restore: (name) => `Restore and use “${name}”`,
+    create: (name) => (name ? `Create “${name}”` : "Create a record"),
+    anyway: (name) => `${name ? `Create “${name}”` : "Create a record"} anyway`,
+    choose: "Choose…",
+    choice: (record) => `What will happen for ${record}`,
+  },
+  /** Of an action that makes a record. */
+  finding: {
+    label: "If it already exists",
+    create: "Always create",
+    find: "Find or create",
+    help: "When an exact duplicate rule says that it is the same one, it is used, and only its empty fields are filled in. If a record only looks alike, the person who clicks chooses.",
+    noRule: "This type of record has no exact duplicate rule: a record will always be created, unless the person chooses one that looks alike.",
+  },
   sureHelp: (button, workflow) => `“${button}” changes the step in the workflow “${workflow}”.`,
 
   /** Going on without the condition. */
@@ -508,6 +538,9 @@ const workflows: Texts["workflows"] = {
     kept: (field) => `Nobody made this passage: “${field}” keeps its value`,
     guard: (guard) => `Guard met: “${guard}”`,
     made: (workflow, step) => `created this record from the workflow “${workflow}”, at the step “${step}”`,
+    found: (workflow, step) => `used this record, which already existed, from the workflow “${workflow}”, at the step “${step}”`,
+    madeOne: (object, found) => `${object}, record ${found ? "found" : "created"}`,
+    filled: (object, fields) => `Empty fields filled in (${object}): ${fields}`,
     stayed: (workflow) => `moved nothing forward in “${workflow}”`,
     notAdvanced: (workflow) => `could not move “${workflow}” forward`,
     notStarted: (workflow) => `could not start the workflow “${workflow}”`,

@@ -24,6 +24,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/imports` | Les imports : un fichier Excel ou CSV remplit un objet, sans script |
 | `crates/modules/transactions` | Les transactions : ce que les modules font des messages reçus, rangés dans leurs tables en tout ou rien |
 | `crates/modules/agenda` | Les dates des fiches qui déclenchent un évènement, réglées par chaque entreprise, et leurs prochains départs |
+| `crates/modules/public_forms` | Les formulaires publics : ce que n'importe qui remplit sans compte, qui crée une fiche ou la complète |
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
@@ -1161,6 +1162,12 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 - **Les actions ne dépendent pas des droits de la personne.** L'historique d'une fiche créée dit de quel workflow elle vient.
 - **Une étape se règle par ce qui peut y arriver** : un évènement, ses guards, puis l'étape d'arrivée. Dans `transitions`, les passages d'une étape sur le même `event` sont les cas de cet évènement ; ceux d'un bouton partagent la même `button.key`. Ils sont essayés dans l'ordre, et le premier rempli donne l'étape. Un cas sans condition vaut « sinon » : il doit être le dernier (`condition_missing` sinon). Aucun cas rempli : la fiche reste à son étape (`condition_unmet` pour un bouton). Le guard est regardé au moment du clic.
 - **Un bouton peut demander des champs de la fiche** (`button.asks`) : `field`, `required`, et `filled` (ouvrir avec la valeur de la fiche, sinon vide). Une fenêtre les demande, puis la réponse et le passage sont enregistrés ensemble, en une seule ligne d'historique. Les guards du bouton regardent la fiche avec les réponses ; s'ils refusent, rien n'est gardé et la fenêtre reste ouverte.
+- **« Retrouver ou créer »** (`find_first` d'une action « Créer une fiche », aussi dans un automatisme) : les règles de doublon de l'objet disent si la fiche existe déjà (`workflows/src/finding.rs`).
+  - Même fiche, pour une règle exacte : elle est utilisée sans question, et la suite du workflow travaille sur elle. Seuls ses champs vides sont remplis ; un lien à plusieurs réponses en reçoit une de plus.
+  - Fiche qui ressemble seulement, ou fiche archivée : la personne qui clique choisit. L'écran envoie `ask: true` ; le serveur répond `records_to_settle` sans rien enregistrer, puis reçoit `settled` (par clé d'action : `create` ou `use`). Sans personne (évènement, échéance, API), une nouvelle fiche est créée et signale celles qui lui ressemblent.
+  - Une fiche que la personne ne voit pas est annoncée sans son nom si elle est la même, et n'est pas annoncée si elle ressemble seulement.
+  - La fiche est toujours créée d'abord, puis annulée si elle existait : les règles comparent ainsi ce qui est vraiment enregistré, même quand deux passages arrivent en même temps.
+  - L'historique dit « trouvée » ou « créée », et les champs remplis.
   - Qui peut cliquer peut répondre, même sans le droit de modifier la fiche. Un champ toujours obligatoire sur la fiche l'est aussi ici.
   - Un champ ouvert vide et laissé vide ne change rien ; un champ ouvert avec sa valeur puis vidé est effacé.
   - On peut demander tous les champs d'une fiche, sauf ce que seules certaines fiches ont, et les liens du CRM vers une autre fiche (le compte principal d'un contact).
@@ -1279,6 +1286,28 @@ Un évènement d'une société peut partir à une date de ses fiches : « 30 jou
 - **Une date déjà passée** ne déclenche rien. Avec `when_past: "send"`, l'évènement part tout de suite, mais seulement pour une date que quelqu'un vient de saisir : ni une nouvelle règle, ni une copie, ni une fiche restaurée n'envoie rien pour les dates du passé.
 - **Le fuseau** est celui de l'entreprise, ou celui d'un compte : la fiche elle-même, ou celui où mène un de ses liens. Il vient du pays et du code postal de son adresse principale, pour la France et ses territoires seulement (`crm_kernel::timezone`). Sinon, celui de l'entreprise. L'heure est celle des horloges : une heure qui n'existe pas devient la première qui existe, une heure qui revient deux fois est la première.
 - **Pendant un lot ou une mise à jour des réglages**, ces départs attendent. Une copie ne reçoit pas ceux de sa production : elle calcule ceux de ses propres fiches.
+
+### Formulaires publics
+
+Un formulaire que n'importe qui remplit, sans compte, par un lien, un QR code ou dans une page du site de la société. Il se règle dans « Modules », sous « Formulaires publics ». Il crée une fiche ou complète celle qui existe, puis déclenche son évènement, « Formulaire « Contact » déposé ». **Il ne fait rien d'autre** : changer un statut ou créer une autre fiche est le travail des automatismes et des workflows qui écoutent cet évènement.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/public_forms/forms` | Tous les formulaires, avec ce qui écoute leur évènement (`heard_by`), ce qui manque à une nouvelle fiche (`lacks`) et leurs `actions` |
+| `GET /api/public_forms/modules/{module}/objects` | Les objets à portée du module, avec les champs qu'on peut demander et leurs règles de doublon exactes |
+| `POST /api/public_forms/forms` | En créer un : `module`, `key`, `form`. Demande le droit `schemas.create_modules` et un lot ouvert, comme les deux suivants. Il est créé fermé |
+| `PUT /api/public_forms/forms/{id}` | Le modifier : `version`, `form`. Refusé (`public_form_changed`) si quelqu'un l'a changé depuis |
+| `DELETE /api/public_forms/forms/{id}` | Le supprimer, avec son évènement. Refusé (`setting_used`) si quelque chose l'écoute |
+| `PUT /api/public_forms/forms/{id}/opening` et `/sites` | L'ouvrir ou le fermer, et choisir les sites qui l'affichent. Propre à chaque environnement, réservé aux administrateurs, sans lot |
+| `GET /api/public_forms/forms/{id}/address`, `/preview`, `/deposits` | Son adresse ici, son aperçu, et ce qui est arrivé |
+| `GET` et `POST /api/incoming/public_forms/{adresse}` | Ce que la page d'un visiteur lit et envoie. Sans connexion |
+
+- **Retrouver** : par une règle de doublon exacte. Sans règle, chaque envoi crée une fiche. Une fiche retrouvée n'a que ses champs vides remplis (`crm_transactions::complete`) : rien n'est jamais remplacé, ni par une réponse, ni par une valeur remplie d'office. Une fiche archivée n'est pas touchée : une nouvelle est créée, et c'est signalé. Si plusieurs fiches répondent à la règle, l'envoi attend dans « Ce qui est arrivé ».
+- **Un envoi est un message reçu**, comme ceux des services webhook : il est gardé, rangé ensuite, mis en attente s'il ne peut pas l'être, puis corrigé et rejoué. Pendant un lot, les envois attendent.
+- **Le visiteur n'apprend rien** : la réponse part avant qu'une fiche soit cherchée. Elle est la même, aussi vite, que la fiche existe ou non. Les liens, les champs masqués, calculés et automatiques ne se demandent pas.
+- **Les robots** : une case invisible, un sceau qui dit quand la page a été ouverte, et des limites par adresse et par formulaire. Un robot reçoit le même merci, et rien n'est gardé, sauf un compte.
+- **La page** (`web/public-form.html`, servie à `/f/{adresse}`) ne charge pas le CRM et n'envoie aucune session. Elle a ses propres en-têtes : `frame-ancestors` ne cite que les sites choisis, et seulement pour elle. Une copie a sa propre adresse.
+- **L'accord** est gardé avec son texte, sa date et la version du formulaire. Après la durée de conservation des messages, les réponses sont effacées, et cette preuve reste. Anonymiser une personne vide ses envois.
 
 ### Services webhook
 

@@ -541,6 +541,7 @@ impl Board {
             asked("field", FIELD_TO_FILL, ParameterKind::Text).help(FIELD_HELP),
             choice("event", SENDS, &self.sent).help(WITHIN_REACH),
             choice("automation", AUTOMATION, &self.automations).help(WITHIN_REACH),
+            asked("find_first", FIND_FIRST, ParameterKind::YesNo).help(FIND_FIRST_HELP),
             choice("guard", GUARD, &self.guards).help(GUARD_HELP),
             asked("after", AFTER, ParameterKind::Number).help(AFTER_HELP),
             listed("unit", UNIT, &UNITS),

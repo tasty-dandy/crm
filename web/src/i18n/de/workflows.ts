@@ -261,6 +261,7 @@ const workflows: Texts["workflows"] = {
   recordNamed: (object, name) => `${object} „${name}“`,
   does: {
     create: (what) => `Eintrag erstellen: ${what}`,
+    findOrCreate: (what) => `Eintrag finden oder erstellen: ${what}`,
     fill: (field) => `Ausfüllen „${field}“`,
     assign: "Verantwortlichen festlegen",
     send: (event) => `„${event}“ auslösen`,
@@ -390,6 +391,35 @@ const workflows: Texts["workflows"] = {
     add: "Feld hinzufügen",
     about: (button, record) => `${button} „${record}“`,
   },
+  /** What becomes of the records that a passage finds or makes, before it is done. */
+  settling: {
+    help: "Das hat das CRM gefunden. Noch ist nichts gespeichert.",
+    record: "Eintrag",
+    found: "Was das CRM gefunden hat",
+    next: "Was passieren wird",
+    exists: "Gibt es schon",
+    looks: "Ähnlich",
+    nothing: "Nichts",
+    alwaysNew: "immer neu",
+    hidden: "ein Eintrag, den Sie nicht sehen",
+    same: (fields) => `gleicher Wert: ${fields}`,
+    filled: "Nur seine leeren Felder werden ausgefüllt.",
+    use: (name) => `„${name}“ verwenden`,
+    useHidden: "Diesen Eintrag verwenden",
+    restore: (name) => `„${name}“ wiederherstellen und verwenden`,
+    create: (name) => (name ? `„${name}“ erstellen` : "Einen Eintrag erstellen"),
+    anyway: (name) => (name ? `„${name}“ trotzdem erstellen` : "Trotzdem einen Eintrag erstellen"),
+    choose: "Auswählen…",
+    choice: (record) => `Was passieren wird mit ${record}`,
+  },
+  /** Of an action that makes a record. */
+  finding: {
+    label: "Wenn es ihn schon gibt",
+    create: "Immer erstellen",
+    find: "Finden oder erstellen",
+    help: "Sagt eine genaue Dublettenregel, dass es derselbe ist, wird er verwendet, und nur seine leeren Felder werden ausgefüllt. Ist ein Eintrag nur ähnlich, wählt die Person, die klickt.",
+    noRule: "Diese Art von Eintrag hat keine genaue Dublettenregel: Es wird immer ein Eintrag erstellt, außer die Person wählt einen ähnlichen.",
+  },
   sureHelp: (button, workflow) => `„${button}“ wechselt den Schritt im Workflow „${workflow}“.`,
 
   /** Going on without the condition. */
@@ -509,6 +539,9 @@ const workflows: Texts["workflows"] = {
     kept: (field) => `Niemand hat diesen Schritt ausgeführt: „${field}“ behält seinen Wert`,
     guard: (guard) => `Guard erfüllt: „${guard}“`,
     made: (workflow, step) => `hat diesen Eintrag aus dem Workflow „${workflow}“ erstellt, beim Schritt „${step}“`,
+    found: (workflow, step) => `hat diesen bereits vorhandenen Eintrag aus dem Workflow „${workflow}“ verwendet, beim Schritt „${step}“`,
+    madeOne: (object, found) => `${object}, Eintrag ${found ? "gefunden" : "erstellt"}`,
+    filled: (object, fields) => `Leere Felder ausgefüllt (${object}): ${fields}`,
     stayed: (workflow) => `hat in „${workflow}“ nichts weitergebracht`,
     notAdvanced: (workflow) => `konnte „${workflow}“ nicht voranbringen`,
     notStarted: (workflow) => `konnte den Workflow „${workflow}“ nicht starten`,

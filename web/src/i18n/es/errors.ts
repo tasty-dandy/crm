@@ -779,6 +779,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No se cumple ningún caso: la ficha se queda en su etapa.",
   record_not_counted: "Este workflow no espera ninguna ficha de este objeto.",
+  records_to_settle: () => "Mire primero qué pasa con las fichas, y elija.",
   nothing_to_force: "La condición se cumple: no hay nada que forzar.",
   newer_version: ({ version }) => `Este workflow ha pasado a la versión ${version} mientras tanto. Compruebe la nueva etapa y vuelva a intentarlo.`,
   latest_version: "Esta ficha ya sigue la última versión.",

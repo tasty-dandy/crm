@@ -113,7 +113,7 @@ export function limited(
 export const changedBox = (
   boxes: AutomationBox[],
   key: string,
-  more: Partial<Pick<AutomationBox, "context" | "values">>,
+  more: Partial<Pick<AutomationBox, "context" | "values" | "find_first">>,
 ) => changed(boxes, key, more);
 
 /** Without a box, nor what led to it. */

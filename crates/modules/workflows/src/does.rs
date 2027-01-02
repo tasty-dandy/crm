@@ -397,6 +397,9 @@ pub async fn act(
                 entered_at,
                 transition: rank,
                 values: values.clone(),
+                // Nobody looks at a window: what looks like a record is told afterwards.
+                ask: false,
+                settled: None,
             };
             following::press(tx, id, press).await?;
         }

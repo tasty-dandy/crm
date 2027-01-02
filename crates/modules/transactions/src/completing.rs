@@ -5,7 +5,7 @@
 use crm_kernel::events::StepFailure;
 use crm_kernel::records::EXTENDED;
 use crm_kernel::{Error, Result, TenantTx};
-use crm_schemas::{Definition, DuplicateRule, Own, Reason};
+use crm_schemas::{Definition, DuplicateRule, Own, Reason, is_empty};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -117,15 +117,6 @@ impl Target {
             Self::Own(own) => put(tx, own, id, values).await,
             Self::Base(base) => put_base(tx, *base, id, &values, Vec::new()).await,
         }
-    }
-}
-
-fn is_empty(value: &Value) -> bool {
-    match value {
-        Value::Null => true,
-        Value::String(text) => text.trim().is_empty(),
-        Value::Array(all) => all.is_empty(),
-        _ => false,
     }
 }
 

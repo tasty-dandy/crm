@@ -779,6 +779,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No case is met: the record stays at its step.",
   record_not_counted: "This workflow waits for no record of this object.",
+  records_to_settle: () => "First look at what becomes of the records, and choose.",
   nothing_to_force: "The condition is met: there is nothing to force.",
   newer_version: ({ version }) => `This workflow has moved to version ${version} in the meantime. Check the new step, then try again.`,
   latest_version: "This record already follows the latest version.",
