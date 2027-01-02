@@ -74,7 +74,11 @@ there and what each step does. `arrange` of a workflow changes several things in
 save: each save makes a new version, and the records in progress finish on theirs. What is \
 inside is opened by the key of its line, and has its own actions. Describe these with a \
 service in `given` to have its fields, and where the value of each can come from. `try` of \
-an action shows what a text gives on a record. When \
+an action shows what a text gives on a record. `add_automation` makes what goes on by \
+itself, in the same way: boxes that call services, and arrows that say what comes next, at \
+once, when it is done or when it failed. One that goes back says how many times at most. \
+The `note` tells what to check, such as an error that nobody would see: say it to the \
+person. When \
 `confirmed` is asked, its help tells what else changes: ask the person, unless they said so \
 already. A module only uses the lists and the objects of the modules that it needs: \
 `update_module` adds one. Only a person ends these changes or \

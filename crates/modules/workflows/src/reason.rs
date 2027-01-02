@@ -175,10 +175,14 @@ pub enum Reason {
     BoxKeyTaken {
         key: String,
     },
+    /// A box already leads somewhere at this moment.
+    ArrowTwice,
     /// Leads to a box that is not there.
     NoSuchBox,
     /// Nothing leads to this box.
-    BoxOutOfReach,
+    BoxOutOfReach {
+        key: String,
+    },
     /// Goes back to a box already done, without a number of times and what comes next.
     ReturnWithoutLimit,
     /// What comes after the last return goes back too, without end.

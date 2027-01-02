@@ -9,11 +9,9 @@ const automations: Texts["automations"] = {
   none: "No automation.",
   intro: "An automation chains services: create a record, send a message, fill in a field. Each box calls one, and its arrows tell what comes next.",
   create: "New automation",
-  submit: "Create the automation",
   kind: (module) => `Automation of the module “${module}”`,
   created: "The automation is created.",
   saved: "Changes saved.",
-  delete: "Delete the automation",
   deleteHelp: "It disappears from this module, with all its boxes.",
 
   about: "Is about",

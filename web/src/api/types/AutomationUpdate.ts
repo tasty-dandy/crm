@@ -7,4 +7,8 @@ export type AutomationUpdate = {
 /**
  * The one that was read.
  */
-version: number, labels: Labels, definition: AutomationDefinition, places: { [key in string]: DrawnPlace }, };
+version: number, labels: Labels, definition: AutomationDefinition, 
+/**
+ * Without them, the boxes stay where they are.
+ */
+places: { [key in string]: DrawnPlace } | null, };

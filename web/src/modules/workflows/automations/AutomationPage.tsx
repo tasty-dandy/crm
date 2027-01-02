@@ -1,7 +1,9 @@
 /** Drawing an automation in « Modules »: what starts it, its boxes, and what leads from one to another. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import type { Action } from "../../../api/types/Action.ts";
 import type { Automation } from "../../../api/types/Automation.ts";
+import type { AutomationDeed } from "../../../api/types/AutomationDeed.ts";
 import type { AutomationInput } from "../../../api/types/AutomationInput.ts";
 import type { AutomationUpdate } from "../../../api/types/AutomationUpdate.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
@@ -71,7 +73,7 @@ import {
 } from "./draft.ts";
 import { linked, newBox, type Outcome, startingAt, withoutBox } from "./graph.ts";
 import { placesOf } from "./layout.ts";
-import { addressOf, AUTOMATIONS, useAutomations, useItsOffers } from "./queries.ts";
+import { addressOf, AUTOMATIONS, useAutomationActions, useAutomations, useItsOffers } from "./queries.ts";
 import { startablesOf } from "./starting.ts";
 import { type Names, placeText, startTexts } from "./words.ts";
 import "../../widgets/build/build.css";
@@ -125,16 +127,26 @@ interface Loaded {
   automations: Automation[];
   events: WorkflowEvent[];
   values: Values;
+  actions: Act[];
   again: () => Promise<unknown>;
 }
 
+type Act = Action<AutomationDeed>;
+
 function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
   const [building, automations, events] = [useBuilding(), useAutomations(), useWorkflowEvents()];
-  const values = useKnown();
+  const [values, actions] = [useKnown(), useAutomationActions()];
   const again = () =>
-    Promise.all([building.refetch(), automations.refetch(), events.refetch(), values.refetch()]);
-  if (!building.data || !automations.data || !events.data || !values.data) {
-    const error = building.error ?? automations.error ?? events.error ?? values.error;
+    Promise.all([
+      building.refetch(),
+      automations.refetch(),
+      events.refetch(),
+      values.refetch(),
+      actions.refetch(),
+    ]);
+  if (!building.data || !automations.data || !events.data || !values.data || !actions.data) {
+    const error =
+      building.error ?? automations.error ?? events.error ?? values.error ?? actions.error;
     return error ? <LoadFailure error={error} retry={() => void again()} /> : <Loading />;
   }
   return children({
@@ -142,6 +154,7 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
     automations: automations.data,
     events: events.data,
     values: values.data,
+    actions: actions.data,
     again,
   });
 }
@@ -181,7 +194,16 @@ interface Kept {
 const stashOf = (id: string | null) => `automation.${id ?? "new"}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-function Editing({ data, events: allEvents, values, module, automation, offers, again }: EditingProps) {
+function Editing({
+  data,
+  events: allEvents,
+  values,
+  actions: deeds,
+  module,
+  automation,
+  offers,
+  again,
+}: EditingProps) {
   const texts = t.automations;
   const { tenant, path, can } = useTenant();
   // As for a workflow.
@@ -249,13 +271,16 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
           reach.includes(objects.find((one) => one.object === of)?.block ?? ""),
   );
 
+  const [adding, changing, deleting] = (["add", "change", "delete"] as const).map(
+    (key) => deeds.find((one) => one.key === key)!,
+  ) as [Act, Act, Act];
   const save = useWorkflowChange<void, Automation>(
-    ({ api }) => {
+    ({ perform }) => {
       const { labels, places } = draft;
       const definition = definitionOf(draft);
       if (automation) {
         const update: AutomationUpdate = { version, labels, definition, places };
-        return api("PUT", addressOf(automation), update);
+        return perform(changing, "PUT", addressOf(automation), update);
       }
       const input: AutomationInput = {
         key,
@@ -264,7 +289,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         definition,
         places,
       };
-      return api("POST", `${AUTOMATIONS}/${module.key}`, input);
+      return perform(adding, "POST", `${AUTOMATIONS}/${module.key}`, input);
     },
     {
       onSaved: () => {
@@ -283,10 +308,13 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
       },
     },
   );
-  const remove = useWorkflowChange<void>(({ api }) => api("DELETE", addressOf(automation!)), {
-    onSaved: unsaved.release,
-    onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
-  });
+  const remove = useWorkflowChange<void>(
+    ({ perform }) => perform(deleting, "DELETE", addressOf(automation!)),
+    {
+      onSaved: unsaved.release,
+      onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
+    },
+  );
   const send = () => {
     if (save.isPending) return;
     save.mutate(undefined, {
@@ -344,7 +372,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
           <SaveButton changed={changed} busy={save.isPending} />
         ) : (
           <Button type="submit" primary busy={save.isPending}>
-            {texts.submit}
+            {ownName(adding.names)}
           </Button>
         )}
         {more}
@@ -493,7 +521,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
         footer={footer(
           others,
           automation ? (
-            <Button danger onClick={() => setQuestion("delete")}>{texts.delete}</Button>
+            <Button danger onClick={() => setQuestion("delete")}>{ownName(deleting.names)}</Button>
           ) : (
             <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),
@@ -603,7 +631,8 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
       {question === "delete" && (
         <Deletion
           name={name}
-          what={texts.delete}
+          what={ownName(deleting.names)}
+          off={deleting.off}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}

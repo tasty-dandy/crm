@@ -424,9 +424,9 @@ pub const SENDS: Names = Names::new(
 pub const AUTOMATION: Names = Names::new(
     "Automatisme à lancer",
     "Automation to start",
-    "Automatización que iniciar",
+    "Automatismo que iniciar",
     "Zu startende Automatisierung",
-    "Automazione da avviare",
+    "Automatismo da avviare",
 );
 pub const AFTER: Names = Names::new("Après", "After", "Después de", "Nach", "Dopo");
 pub const AFTER_HELP: Names = Names::new(

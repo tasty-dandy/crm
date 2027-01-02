@@ -124,7 +124,7 @@ struct Spot {
 }
 
 /// What something inside is called by, as long as its key is the same.
-fn id_of(kind: Of, workflow: Uuid, key: &str) -> Uuid {
+pub fn id_of(kind: Of, workflow: Uuid, key: &str) -> Uuid {
     fixed_id(kind.told().key, &format!("{workflow}:{key}"))
 }
 
@@ -217,39 +217,59 @@ async fn spot_of(tx: &mut TenantTx, element: &Element) -> Result<Option<Spot>> {
 // ---- What can be chosen
 
 /// What the workflows of a module can use.
-struct Board {
+pub struct Board {
     catalogue: Catalogue,
     /// Type of the records that follow it. Empty until it is chosen.
-    object: String,
-    languages: Vec<Language>,
-    events: Vec<ParameterChoice>,
-    objects: Vec<ParameterChoice>,
+    pub object: String,
+    pub languages: Vec<Language>,
+    pub events: Vec<ParameterChoice>,
+    pub objects: Vec<ParameterChoice>,
     guards: Vec<ParameterChoice>,
     services: Vec<ParameterChoice>,
     sent: Vec<ParameterChoice>,
     automations: Vec<ParameterChoice>,
     roles: Vec<ParameterChoice>,
+    /// What a text can read, before the list of it.
+    holes: Names,
 }
 
 /// Any of its names rather than none.
-fn said(labels: &Labels, language: Language) -> String {
+pub fn said(labels: &Labels, language: Language) -> String {
     let own = labels.get(language).filter(|name| !name.is_empty());
     let any = || labels.iter().next().map(|(_, name)| name);
     own.or_else(any).unwrap_or_default().to_owned()
 }
 
 /// « Compte · Modification ».
-fn of(from: &Labels, what: &Labels) -> Labels {
+pub fn of(from: &Labels, what: &Labels) -> Labels {
     Labels::in_each(|language| format!("{} · {}", said(from, language), said(what, language)))
 }
 
-fn name_among(all: &[ParameterChoice], key: &str) -> Labels {
+pub fn name_among(all: &[ParameterChoice], key: &str) -> Labels {
     let found = all.iter().find(|one| one.value == key);
     found.map_or_else(|| Labels::in_every_language(key), |one| one.names.clone())
 }
 
 impl Board {
     async fn load(tx: &mut TenantTx, module: &str, object: &str) -> Result<Self> {
+        Self::with(tx, (module, object), (false, HOLES)).await
+    }
+
+    /// For the boxes of an automation: they also call the services that take time.
+    pub async fn for_boxes(
+        tx: &mut TenantTx,
+        module: &str,
+        object: &str,
+        holes: Names,
+    ) -> Result<Self> {
+        Self::with(tx, (module, object), (true, holes)).await
+    }
+
+    async fn with(
+        tx: &mut TenantTx,
+        (module, object): (&str, &str),
+        (can_last, holes): (bool, Names),
+    ) -> Result<Self> {
         let catalogue = Catalogue::load_with_values(tx).await?;
         let needs = crm_schemas::needs_of(tx, module).await?;
         let modules = crm_schemas::module_names(tx).await?;
@@ -290,7 +310,7 @@ impl Board {
         });
         let guards = guards.collect();
         let services = crm_services::offers(tx, None).await?.into_iter();
-        let services = services.filter(|one| !one.lasts).map(|one| {
+        let services = services.filter(|one| can_last || !one.lasts).map(|one| {
             let from = one.module.clone().unwrap_or_else(|| module.to_owned());
             choice(one.name, one.labels, &from)
         });
@@ -313,11 +333,12 @@ impl Board {
             sent,
             automations,
             roles: roles.collect(),
+            holes,
             catalogue,
         })
     }
 
-    fn about(&self) -> About<'_> {
+    pub fn about(&self) -> About<'_> {
         About {
             catalogue: &self.catalogue,
             object: &self.object,
@@ -336,7 +357,7 @@ impl Board {
         }
     }
 
-    fn action(&self, action: &Made) -> Labels {
+    pub fn action(&self, action: &Made) -> Labels {
         let service = name_among(&self.services, &action.service);
         match action.makes() {
             Some(object) => of(&service, &name_among(&self.objects, object)),
@@ -373,15 +394,15 @@ impl Board {
 
 // ---- What is asked
 
-fn asked(key: impl Into<String>, names: impl Into<Labels>, kind: ParameterKind) -> Parameter {
+pub fn asked(key: impl Into<String>, names: impl Into<Labels>, kind: ParameterKind) -> Parameter {
     Parameter::new(key, names, GENERAL, kind)
 }
 
-fn choice(key: &str, names: Names, all: &[ParameterChoice]) -> Parameter {
+pub fn choice(key: &str, names: Names, all: &[ParameterChoice]) -> Parameter {
     asked(key, names, ParameterKind::Choice).choices(all.to_vec())
 }
 
-fn listed(key: &str, names: Names, all: &[(&str, Names)]) -> Parameter {
+pub fn listed(key: &str, names: Names, all: &[(&str, Names)]) -> Parameter {
     let all = all
         .iter()
         .map(|(key, names)| ParameterChoice::new(*key, *names));
@@ -437,7 +458,7 @@ impl Board {
         choice("event", EVENT, &self.events).help(WITHIN_REACH)
     }
 
-    fn start(&self) -> Vec<Parameter> {
+    pub fn start(&self) -> Vec<Parameter> {
         let mut all = vec![
             self.event_choice(),
             choice("guard", GUARD, &self.guards).help(GUARD_HELP),
@@ -496,7 +517,7 @@ impl Board {
         all
     }
 
-    fn of_action(&self) -> Vec<Parameter> {
+    pub fn of_action(&self) -> Vec<Parameter> {
         vec![
             listed("moment", MOMENT, &MOMENTS),
             choice("service", SERVICE, &self.services).help(WITHIN_REACH),
@@ -511,11 +532,12 @@ impl Board {
     }
 
     /// `told`: the fields of each action, once they are known.
-    fn values(&self, told: Option<Labels>, among_several: bool) -> Parameter {
+    /// `of`: the column that says whose value each one is, when there are several.
+    pub fn values(&self, told: Option<Labels>, of: Option<(&str, Names)>) -> Parameter {
         let text = |key: &str, names: Names| asked(key, names, ParameterKind::Text);
         let mut columns = Vec::new();
-        if among_several {
-            columns.push(text("action", ACTION));
+        if let Some((key, names)) = of {
+            columns.push(text(key, names));
         }
         columns.extend([
             text("field", FIELD),
@@ -542,7 +564,7 @@ impl Board {
                 .iter()
                 .map(|one| format!("{} ({})", one.key, said(&one.labels, language)));
             let told: Vec<_> = told.collect();
-            format!("{} {}", HOLES.get(language), told.join(", "))
+            format!("{} {}", self.holes.get(language), told.join(", "))
         })
     }
 
@@ -581,13 +603,13 @@ impl Board {
                 ACTIONS_HELP,
                 with(vec![key(NEW_KEY_HELP), step()], self.of_action()),
             ),
-            self.values(told, true),
+            self.values(told, Some(("action", ACTION))),
         ]
     }
 }
 
 /// How the lines of each are told once they are there, by the columns that they have.
-fn columns_of(parameters: &[Parameter]) -> Vec<Column> {
+pub fn columns_of(parameters: &[Parameter]) -> Vec<Column> {
     let all = parameters.iter().filter(|one| {
         let is_name = one.key.starts_with("labels.") || one.key.starts_with("otherwise.");
         !is_name
@@ -610,7 +632,7 @@ fn columns_of(parameters: &[Parameter]) -> Vec<Column> {
 }
 
 /// The names in all their languages, under a single column.
-fn told_line(line: &Given) -> Given {
+pub fn told_line(line: &Given) -> Given {
     let mut told = Given::new();
     for (name, value) in line {
         match name.split_once('.') {
@@ -633,7 +655,7 @@ fn told_line(line: &Given) -> Given {
 
 // ---- Opening one
 
-fn section(key: &str, names: Names, columns: Vec<Column>, lines: Vec<Line>) -> Section {
+pub fn section(key: &str, names: Names, columns: Vec<Column>, lines: Vec<Line>) -> Section {
     let total = i64::try_from(lines.len()).unwrap_or(i64::MAX);
     Section {
         key: key.to_owned(),
@@ -934,7 +956,7 @@ pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
     })
 }
 
-fn form_of(parameters: Vec<Parameter>, start: Given, version: Option<i32>) -> Form {
+pub fn form_of(parameters: Vec<Parameter>, start: Given, version: Option<i32>) -> Form {
     Form {
         groups: crm_schemas::asked_groups(&parameters),
         parameters,
@@ -945,10 +967,10 @@ fn form_of(parameters: Vec<Parameter>, start: Given, version: Option<i32>) -> Fo
 }
 
 /// A help told before the first thing that is asked.
-fn advised(mut parameters: Vec<Parameter>) -> Vec<Parameter> {
+pub fn advised(mut parameters: Vec<Parameter>, advice: Names) -> Vec<Parameter> {
     if let Some(first) = parameters.first_mut() {
         let help = first.help.take();
-        let mut all = vec![Labels::from(ONE_VERSION)];
+        let mut all = vec![Labels::from(advice)];
         all.extend(help);
         first.help = Some(together(&all));
     }
@@ -1032,9 +1054,9 @@ pub async fn form(
         if table == lines::ACTIONS {
             let whole = as_lines(definition, (action, &at), given);
             let told = told_fields(tx, &board, Draft::of(definition), &whole, None).await?;
-            all.push(board.values(told, false));
+            all.push(board.values(told, None));
         }
-        return Ok(Some(form_of(advised(all), Given::new(), None)));
+        return Ok(Some(form_of(advised(all, ONE_VERSION), Given::new(), None)));
     }
     Ok(Some(match (action, &at) {
         (ARRANGE_KEY, At::Workflow) => {
@@ -1057,7 +1079,7 @@ pub async fn form(
                 let whole = as_lines(definition, (action, &at), given);
                 let draft = Draft::of(definition);
                 let told = told_fields(tx, &board, draft, &whole, Some(&one.key)).await?;
-                all.push(board.values(told, false));
+                all.push(board.values(told, None));
                 let values = lines::value_lines(one).into_iter().map(|mut line| {
                     line.remove("action");
                     Value::Object(line)
@@ -1066,13 +1088,13 @@ pub async fn form(
             }
             debug_assert!(!table.is_empty());
             start.retain(|key, _| all.iter().any(|one| one.key == *key));
-            form_of(advised(all), start, version)
+            form_of(advised(all, ONE_VERSION), start, version)
         }
         (MOVE_KEY, At::Case(_, _, _, rank) | At::Action(_, _, rank)) => {
             let position = asked(POSITION_KEY, POSITION, ParameterKind::Number);
             let start = Given::from_iter([(POSITION_KEY.to_owned(), json!(rank + 1))]);
             let all = vec![position.required().help(POSITION_HELP)];
-            form_of(advised(all), start, version)
+            form_of(advised(all, ONE_VERSION), start, version)
         }
         (TRY_KEY, At::Action(place, moment, rank)) => {
             let one = &definition.steps[*place].list(*moment)[*rank];
@@ -1223,10 +1245,18 @@ async fn told_fields(
     let values = lines_of(given, lines::VALUES);
     let of_values = values.iter().filter_map(|line| text(line, "action"));
     keys.extend(of_values.chain(always).map(str::to_owned));
-    keys.sort();
-    keys.dedup();
-    let definition = draft.definition;
-    let mut checks = Checks::new(tx, &board.catalogue, &board.object, &definition).await?;
+    told_of(tx, board, &draft.definition, &keys).await
+}
+
+/// The same for the actions with these keys.
+pub async fn told_of(
+    tx: &mut TenantTx,
+    board: &Board,
+    definition: &Definition,
+    keys: &[String],
+) -> Result<Option<Labels>> {
+    let about = board.about();
+    let mut checks = Checks::new(tx, &board.catalogue, &board.object, definition).await?;
     let mut all = Vec::new();
     for (_, spot, action) in definition.actions() {
         if !keys.contains(&action.key) {
