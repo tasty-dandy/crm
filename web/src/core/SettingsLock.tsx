@@ -102,7 +102,7 @@ export function CopyBand() {
   const [ended, setEnded] = useState<{ made: NewVersion | null; on: string } | null>(null);
   const texts = t.environments;
   if (!production) return null;
-  const changing = tenant.records_locked;
+  const changing = tenant.changing_settings;
   // The page of the changes has all of this.
   const acts = changes !== null && pathname !== path(changes);
   const told = !changing && acts && ended?.on === pathname ? ended : null;

@@ -25,7 +25,6 @@ const blockages: Texts["blockages"] = {
   selectAll: "Seleziona tutto",
   replaying: "Rielaborazione in corso…",
   replayed: (done, failed) => `${plural(done, "messaggio rielaborato con successo", "messaggi rielaborati con successo")}. ${failed === 0 ? "Nessun errore." : `${plural(failed, "è ancora in errore", "sono ancora in errore")}.`}`,
-  locked: "Le impostazioni sono in corso di modifica: i messaggi saranno elaborati al termine.",
   all: "Tutti i blocchi",
   unknown: "Questo messaggio non esiste",
   received: "Ricevuto",

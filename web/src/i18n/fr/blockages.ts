@@ -25,7 +25,6 @@ export default {
   selectAll: "Tout choisir",
   replaying: "Rejeu en cours…",
   replayed: (done: number, failed: number) => `${plural(done, "message rejoué est traité", "messages rejoués sont traités")}. ${failed === 0 ? "Aucun échec." : `${plural(failed, "est encore en erreur", "sont encore en erreur")}.`}`,
-  locked: "Les réglages sont en cours de modification : les messages seront traités quand ce sera terminé.",
   all: "Tous les blocages",
   unknown: "Ce message n'existe pas",
   received: "Reçu",

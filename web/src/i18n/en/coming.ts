@@ -14,7 +14,7 @@ const coming: Texts["coming"] = {
   tomorrow: "Tomorrow",
   near: (when, day) => `${when}, ${day}`,
   late: "Late",
-  held: "The settings are being changed. Nothing leaves until this is over.",
+  held: "A version of the settings is being applied. Nothing leaves until this is over.",
   help: "If the date changes on the record, the departure moves by itself. Once gone, it leaves this list and is found in the journal.",
   empty: "Nothing is planned",
   emptyHelp: "An event can leave by itself at a date. This is set in a module, on the event, under “What triggers it”.",

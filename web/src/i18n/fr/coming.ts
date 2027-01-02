@@ -16,7 +16,7 @@ export default {
   /** « Demain, vendredi 1er janvier 2027 ». */
   near: (when: string, day: string) => `${when}, ${day}`,
   late: "En retard",
-  held: "Les réglages sont en cours de modification. Rien ne part avant la fin.",
+  held: "Une version des réglages est en cours d'application. Rien ne part avant la fin.",
   help: "Si la date change sur la fiche, le départ se déplace tout seul. Une fois parti, il quitte cette liste et se retrouve dans le journal.",
   empty: "Rien n'est prévu",
   emptyHelp: "Un évènement peut partir seul à une date. Cela se règle dans un module, sur l'évènement, sous « Ce qui le déclenche ».",

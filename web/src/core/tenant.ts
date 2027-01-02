@@ -89,7 +89,7 @@ export function useTenant() {
       // Blocked or gone meanwhile: every screen must tell it.
       if (
         error instanceof ApiError &&
-        ["entry_blocked", "settings_locked", "records_locked", "records_paused", "no_access"].includes(error.reason?.reason ?? "")
+        ["entry_blocked", "settings_locked", "records_paused", "no_access"].includes(error.reason?.reason ?? "")
       ) {
         void queryClient.invalidateQueries({ queryKey: ["access", tenant.id] });
       }

@@ -578,8 +578,7 @@ async fn restructure(tx: &mut TenantTx, tables: &[&Table], before: &Properties) 
 /// Changes the tables themselves.
 pub async fn run(tx: &mut TenantTx, changes: &[String]) -> Result<()> {
     wait_shortly(tx).await?;
-    // The records cannot be changed while the settings are. Here, their values
-    // only go from one place to another.
+    // Nobody changes a record here: their values only go from one place to another.
     let moving = async |tx: &mut TenantTx, what: &str| {
         sqlx::query("SELECT set_config('app.settings_version', $1, true)")
             .bind(what)

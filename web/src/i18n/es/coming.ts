@@ -14,7 +14,7 @@ const coming: Texts["coming"] = {
   tomorrow: "Mañana",
   near: (when, day) => `${when}, ${day}`,
   late: "Con retraso",
-  held: "Se están modificando los ajustes. Nada sale hasta que terminen.",
+  held: "Se está aplicando una versión de los ajustes. Nada sale hasta que termine.",
   help: "Si la fecha cambia en la ficha, la salida se desplaza sola. Una vez que ha salido, deja esta lista y se encuentra en el registro.",
   empty: "No hay nada previsto",
   emptyHelp: "Un evento puede salir solo en una fecha. Se ajusta en un módulo, en el evento, en «Lo que lo activa».",

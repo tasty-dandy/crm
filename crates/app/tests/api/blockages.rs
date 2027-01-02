@@ -348,16 +348,12 @@ async fn once_corrected_all_is_done_in_order(pool: PgPool) {
     let path = format!("{SALES}/{}", two.saved[0]["id"].as_str().unwrap());
     let input = json!({ "version": 2, "steps": steps(CORRECTED) });
     recette.ok("PUT", &path, input).await;
-    // Asked for while the settings change: it waits for the end of it.
+    // Even while the settings change.
     two.replay(&[&first]).await;
-    assert_eq!(two.states(&first).await[0], "processing");
-    // It was compared again and is not in error any more: nothing else can be asked for.
-    let queue = two.queue(&first).await;
-    assert_eq!(queue["messages"][0]["actions"], json!([]));
-    let progress = two.progress(&[&first]).await;
-    assert_eq!(progress, json!({ "left": 1, "done": 0, "failed": 0 }));
-    ended_batch(recette).await;
     two.run().await;
+    let progress = two.progress(&[&first]).await;
+    assert_eq!(progress, json!({ "left": 0, "done": 1, "failed": 0 }));
+    ended_batch(recette).await;
     assert_eq!(two.states(&first).await, ["processed"; 3]);
     assert_eq!(two.order("C-1").await.unwrap(), (3.0, CANCELLED.to_owned()));
     assert_eq!(two.count().await, 0);

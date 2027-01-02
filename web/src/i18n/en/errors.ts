@@ -289,7 +289,6 @@ export const reasons: ReasonTexts = {
   only_in_copy: "This is changed in a test environment, then applied in production.",
   only_people: "Only a person can do this, from the screen.",
   anonymised: "This person has been anonymised: their record can no longer be changed.",
-  records_locked: "The settings of this copy are being changed. The records are on hold.",
   records_paused: "The settings are being updated. Entry will be back in a moment: what you typed stays here.",
   no_open_batch: "The settings of this copy are no longer being changed.",
   copy_behind: ({ version }) => `This copy does not have the latest settings (version ${version}). Take them first, from the page of the copy.`,

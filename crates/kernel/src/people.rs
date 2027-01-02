@@ -202,11 +202,6 @@ pub(crate) async fn redo(db: &Db, tx: &mut TenantTx) -> Result<()> {
     .fetch_all(system.conn())
     .await?;
     drop(system);
-    // The settings of a copy may have been changing when it was saved: the records are
-    // locked then, but not for this.
-    sqlx::query("SELECT set_config('app.trial', 'on', true)")
-        .execute(tx.conn())
-        .await?;
     let settings = tx.settings();
     for module in settings.modules() {
         module.brought_back(tx).await?;
