@@ -1,0 +1,38 @@
+# Publie le fichier de services quand on pose une version : git tag v1.4.0 && git push --tags
+name: publish
+on:
+  push:
+    tags: ["v*.*.*"]
+  pull_request:
+  workflow_dispatch: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      # La version et la cible sont dans rust-toolchain.toml.
+      - run: rustup toolchain install
+      - run: cargo test
+      - run: cargo install --locked --git https://github.com/tasty-dandy/crm crm-service-cli
+      # Le même contrôle que celui du CRM : un fichier qu'il refuserait n'est pas publié.
+      - run: crm-service check --out service.wasm
+      - if: github.ref_type == 'tag'
+        uses: oras-project/setup-oras@v1
+      - if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          package="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # Une version publiée ne change plus : un CRM s'y fie.
+          if oras manifest fetch --descriptor "$package:${GITHUB_REF_NAME#v}" 2>/dev/null; then
+            echo "::error::la version ${GITHUB_REF_NAME#v} est déjà publiée"; exit 1
+          fi
+          oras push "$package:${GITHUB_REF_NAME#v}" \
+            --artifact-type application/vnd.crm.service.v1 \
+            --annotation "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            service.wasm:application/wasm

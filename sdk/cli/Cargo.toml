@@ -1,0 +1,22 @@
+[package]
+name = "crm-service-cli"
+description = "Builds, checks and tries a file of CRM services, without the CRM"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "crm-service"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+# The very box in which the CRM runs the services.
+crm-sandbox = { path = "../../crates/sandbox" }
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "forbid"

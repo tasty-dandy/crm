@@ -9,7 +9,9 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | Dossier | Rôle |
 |---|---|
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
+| `crates/sandbox` | L'exécution des services écrits en Rust (WebAssembly), dans une boîte fermée : ni réseau, ni fichiers, ni heure. Pas un module. Moteur : `wasmi` |
 | `crates/scripts` | L'exécution des scripts JSLT écrits par une entreprise, chacun dans un processus à part. Pas un module. Moteur : `urban-json` |
+| `sdk` | De quoi écrire un service en Rust : la bibliothèque, l'outil d'essai, un exemple à copier et [le guide](sdk/GUIDE.md). Compilé à part du CRM ; `sdk/test.sh` essaie le tout |
 | `crates/openapi` | La lecture des contrats OpenAPI : ce qu'un logiciel envoie, et ce qu'on peut lui demander. Pas un module |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
