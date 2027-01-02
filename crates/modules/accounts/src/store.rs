@@ -79,6 +79,10 @@ pub struct Filter {
     pub industry: Option<String>,
     /// Only those with a value that does not respect what this property asks.
     pub off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: see `crm_schemas::narrowed`.
+    pub counted_by: Option<String>,
+    /// A calculated field, when they are not in their usual order: see `crm_schemas::order_by`.
+    pub by: Option<String>,
     /// A guard that they meet, and where they are in their workflows.
     pub narrowing: Narrowing,
     /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
@@ -94,15 +98,15 @@ pub async fn list(
     ctx: &Context,
     filter: &Filter,
 ) -> Result<(Vec<Account>, i64)> {
-    let only: Option<Vec<Uuid>> = match filter.off_rule {
-        Some(field) => {
-            let mut tables = vec![&TABLE, &ADDRESSES];
-            tables.extend(crm_schemas::linked_to(tx, &TABLE).await?);
-            let (found, _) = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
-            Some(found.into_iter().collect())
-        }
-        None => None,
-    };
+    let only = crm_schemas::narrowed(
+        tx,
+        &TABLE,
+        &[&ADDRESSES],
+        filter.off_rule,
+        filter.counted_by.as_deref(),
+        filter.archived,
+    )
+    .await?;
     let owners = tx.owners_seen(READ);
     const MATCHES: &str = concat!(
         "FROM accounts.accounts
@@ -146,8 +150,12 @@ pub async fn list(
         .bind(&guard.input)
         .fetch_one(tx.conn())
         .await?;
+    let order = match &filter.by {
+        Some(by) => crm_schemas::order_by(tx, &TABLE, "accounts", by).await?,
+        None => "lower(name)".to_owned(),
+    };
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY {first}lower(name), id LIMIT $9 OFFSET $10"
+        "SELECT {COLUMNS} {matches} ORDER BY {first}{order}, id LIMIT $9 OFFSET $10"
     )))
     .bind(&filter.search)
     .bind(filter.status)

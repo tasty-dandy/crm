@@ -800,7 +800,7 @@ Un champ peut contenir des photos ou des documents. Dans sa grille : `accepts` (
 
 ### Champs calculés
 
-Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce n'est pas un type à part : il reste un nombre, une date, un texte ou oui/non. Dans sa grille, « Se remplit » le rend calculé, et une fenêtre sert à composer le calcul avec des boutons.
+Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce n'est pas un type à part : il reste un nombre, une date, un texte ou oui/non. Dans sa grille, « Se remplit » le rend calculé, et une fenêtre sert à composer le calcul avec des boutons. « Avec les fiches reliées » se règle dans la grille : voir plus bas.
 
 `formula` est la liste des morceaux du calcul, dans l'ordre où on les lit (`crates/modules/schemas/src/formula.rs`). Sans ce champ dans une modification, le calcul reste ; `[]` rend le champ à la saisie, avec ses dernières valeurs.
 
@@ -818,6 +818,21 @@ Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce
 - **Refusés** : un calcul qui dépend de lui-même (le refus montre le chemin), un guard qui dépend de la personne connectée, et supprimer un champ dont un calcul se sert.
 - **Donnée personnelle** : un tel champ ne sert que dans les calculs de sa propre fiche. Un champ masqué peut servir, et l'écran prévient que le résultat peut le laisser deviner.
 - **Limites** : une fiche ne lit pas les champs de ses spécialisations, mais l'inverse est possible. Pas dans un groupe de champs, ni dans un évènement.
+
+#### Avec les fiches reliées
+
+Un nombre ou une date peut venir des fiches dont un champ « Lien » mène à celle-ci (les commandes d'un compte) ou de ses propres lignes (les lignes d'une commande). Le calcul est alors un seul morceau, `related` : `from` (la table), `link` (le lien, ou `record` pour ses propres lignes), `guard` (« Seulement celles où »), `gathering` (`count`, `sum`, `average`, `smallest`, `largest`, `first`, `last`) et `of` (le champ lu).
+
+- **Sans aucune fiche**, compter et additionner donnent zéro, le reste est vide. Une fiche archivée ne compte pas.
+- **Toujours en arrière-plan** : créer, modifier, déplacer, archiver, restaurer, supprimer ou fusionner une fiche reliée fait refaire le calcul des deux côtés. En attendant, la fiche montre « Calcul en cours ».
+- **À la chaîne** : la ligne change le total de la commande, qui change celui du compte. Cinq calculs au plus se suivent (`formula_chain`).
+- **Le total est le même pour tout le monde**, même pour qui ne voit pas toutes ces fiches. « Les voir » ouvre leur liste, `?counted_by=<champ>:<fiche>`, limitée à celles que la personne voit.
+- **Un résultat qui change** fait démarrer un workflow ou une automatisation comme une modification de la fiche (acteur `system:worked_out`). L'historique de la fiche ne le montre pas, et sa version ne change pas. Changer le réglage ne prévient personne.
+- **Trier** : chaque champ calculé d'un objet, nombre, date ou texte non masqué, trie sa liste (`?sort=extended.<champ>`).
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/formulas/records/{objet}/{fiche}` | Pour chaque champ calculé de la fiche : s'il attend un nouveau résultat, et combien de fiches il compte |
 
 ### Champs qui désignent des personnes
 

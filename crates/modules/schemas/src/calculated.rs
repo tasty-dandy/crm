@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 use crm_kernel::conditions::{self, Asked, Condition};
 use crm_kernel::culture::Labels;
-use crm_kernel::events::{Column, Links};
+use crm_kernel::events::{self, Column, EventType, Links};
 use crm_kernel::measures::{self, Measure};
 use crm_kernel::records::{RecordType, Way};
-use crm_kernel::structure::{FieldKind, Shown};
+use crm_kernel::structure::{FieldKind, PartLook, Shown};
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Error, Result, TenantTx};
 use serde_json::Value;
@@ -30,11 +30,15 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::duplicates::EXTENDED;
-use crate::formula::{self, Around, Kind, Piece, Read, TODAY};
+use crate::formula::{self, Around, Kind, Piece, Read, Related, Rows, TODAY};
 use crate::{Field, FieldType, Personal, Reason, links, store};
 
 /// Rows worked out at once in the background.
 const CHUNK: i64 = 500;
+/// Calculations that can follow one another.
+const MAX_CHAIN: usize = 5;
+/// Who tells that a result changed after something else did.
+const ACTOR: &str = events::WORKED_OUT;
 /// The link from a row of a linked table to its record.
 pub const OWNER: &str = "record";
 
@@ -62,6 +66,10 @@ pub struct Place {
     pub table: &'static str,
     /// For a linked table: its column that leads to its record, and the table of this one.
     pub owner: Option<(&'static str, &'static str)>,
+    /// One row at most for each record: what leads to the record leads to it too.
+    pub single: bool,
+    /// Several of its rows, as shown to people.
+    pub names: Labels,
     /// Type of its records, or the name of the linked table: what guards are about.
     pub about: &'static str,
     pub operands: Vec<Operand>,
@@ -70,6 +78,19 @@ pub struct Place {
 }
 
 impl Place {
+    /// The table of the records, whether these are its rows or belong to them.
+    pub fn home(&self) -> &'static str {
+        self.owner.map_or(self.table, |(_, table)| table)
+    }
+
+    /// The column that has the record which others lead to. None when nothing leads to its rows.
+    pub fn arrival(&self) -> Option<&'static str> {
+        match self.owner {
+            None => Some("id"),
+            Some((column, _)) => self.single.then_some(column),
+        }
+    }
+
     /// The column of a field of a form. `fields`: those that the tenant added.
     pub fn column<'a>(&'a self, key: &str, fields: &'a [Field]) -> Option<&'a str> {
         match key.strip_prefix(EXTENDED) {
@@ -134,6 +155,8 @@ impl Book {
                 target: properties.target,
                 table: object.table,
                 owner: None,
+                single: false,
+                names: record.table.names.into(),
                 about: object.name,
                 operands,
                 ways: own.ways(),
@@ -166,6 +189,9 @@ impl Book {
                     target: properties.target,
                     table: part.table,
                     owner: Some((part.owner, object.table)),
+                    single: shown
+                        .is_some_and(|shown| matches!(shown.look, PartLook::Specialization(_))),
+                    names: shown.map_or(part.names, |shown| shown.look.names()).into(),
                     about: properties.target,
                     operands: own.operands(shown.map_or(&[], |shown| shown.fields)),
                     ways,
@@ -192,6 +218,49 @@ impl Book {
     /// Where a link of this place leads.
     pub fn there(&self, way: &Lead) -> Option<&Place> {
         self.places.iter().find(|place| place.table == way.to)
+    }
+
+    /// The rows that lead to those of a place, and their link that does.
+    pub fn leading(&self, place: &Place) -> Vec<(&Place, &Lead)> {
+        if place.arrival().is_none() {
+            return Vec::new();
+        }
+        let home = place.home();
+        let all = self.places.iter().flat_map(|there| {
+            let ways = there.ways.iter().filter(move |way| way.to == home);
+            ways.filter(|way| way.key != OWNER || !there.single)
+                .map(move |way| (there, way))
+        });
+        all.collect()
+    }
+
+    /// Those that a formula gathers.
+    pub fn gathered(&self, place: &Place, related: &Related) -> Option<(&Place, &Lead)> {
+        let mut all = self.leading(place).into_iter();
+        all.find(|(there, way)| there.target == related.from && way.key == related.link)
+    }
+
+    /// What it reads of each of them.
+    fn gathered_value(&self, place: &Place, related: &Related) -> Option<(&Place, &Operand)> {
+        let (there, _) = self.gathered(place, related)?;
+        let key = related.of.as_ref()?;
+        let mut operands = there.operands.iter();
+        let operand = operands.find(|one| one.key == *key && one.measured.is_none())?;
+        Some((there, operand))
+    }
+
+    /// All that a formula reads, with the place that has it, and whether it is another record's.
+    fn all_read(&self, place: &Place, pieces: &[Piece]) -> Vec<(bool, &Place, &Operand)> {
+        let beyond = |link: Option<&str>| link.is_some_and(|link| link != OWNER);
+        let reads = formula::reads(pieces).into_iter().filter_map(|read| {
+            let (there, operand) = self.operand(place, &read)?;
+            Some((beyond(read.link.as_deref()), there, operand))
+        });
+        let related = formula::related(pieces).and_then(|related| {
+            let (there, operand) = self.gathered_value(place, related)?;
+            Some((beyond(Some(&related.link)), there, operand))
+        });
+        reads.chain(related).collect()
     }
 
     /// What a formula reads, with the place that has it.
@@ -360,6 +429,45 @@ struct Sheet<'a> {
     /// How the query calls the row.
     row: String,
     guards: HashMap<&'a str, String>,
+    /// That of the records that lead here, which the query calls `g`.
+    gathered: Option<String>,
+}
+
+/// The rows that a formula gathers, called `g`, for one of its own. `guard` is in SQL.
+pub fn rows_of(
+    book: &Book,
+    place: &Place,
+    related: &Related,
+    guard: Option<&str>,
+    row: &str,
+) -> Option<String> {
+    let (there, way) = book.gathered(place, related)?;
+    let arrival = place.arrival()?;
+    // What is archived counts no more, nor what belongs to it.
+    let open = match there.owner {
+        None => " AND g.archived_at IS NULL".to_owned(),
+        Some(_) if way.key == OWNER => String::new(),
+        Some((column, table)) => format!(
+            " AND EXISTS (SELECT FROM {table} o WHERE o.id = g.\"{column}\"
+                          AND o.archived_at IS NULL)"
+        ),
+    };
+    let guard = guard.map_or(String::new(), |sql| format!(" AND COALESCE({sql}, false)"));
+    Some(format!(
+        "{} g WHERE g.\"{}\" = {row}.\"{arrival}\"{open}{guard}",
+        there.table, way.column
+    ))
+}
+
+/// The value of a field, in SQL.
+fn value_of(operand: &Operand, row: &str) -> String {
+    let sql = format!("{row}.\"{}\"", operand.column);
+    match (operand.field.is_some(), operand.kind) {
+        (false, Kind::Number) => format!("{sql}::numeric"),
+        (false, Kind::Date) => format!("{sql}::date"),
+        (false, Kind::Text) => format!("{sql}::text"),
+        _ => sql,
+    }
 }
 
 impl Around for Sheet<'_> {
@@ -369,15 +477,7 @@ impl Around for Sheet<'_> {
             let sql = measures::of(sql, &format!("{}.id", self.row));
             return Some((operand.kind, format!("({sql})")));
         }
-        let value = |row: &str| {
-            let sql = format!("{row}.\"{}\"", operand.column);
-            match (operand.field.is_some(), operand.kind) {
-                (false, Kind::Number) => format!("{sql}::numeric"),
-                (false, Kind::Date) => format!("{sql}::date"),
-                (false, Kind::Text) => format!("{sql}::text"),
-                _ => sql,
-            }
-        };
+        let value = |row: &str| value_of(operand, row);
         let sql = match &read.link {
             None => value(&self.row),
             Some(link) => {
@@ -399,6 +499,15 @@ impl Around for Sheet<'_> {
             .get(key)
             .map(|sql| format!("COALESCE({sql}, false)"))
     }
+
+    fn related(&self, related: &Related) -> Option<Rows> {
+        let guard = self.gathered.as_deref();
+        let value = self.book.gathered_value(self.place, related);
+        Some(Rows {
+            from: rows_of(self.book, self.place, related, guard, &self.row)?,
+            value: value.map(|(_, operand)| (operand.kind, value_of(operand, "g"))),
+        })
+    }
 }
 
 /// What the rows of a place read somewhere else.
@@ -409,6 +518,17 @@ struct Elsewhere {
     way: Route,
     /// The columns that count. None for any of them.
     columns: Option<Vec<String>>,
+    /// When it is not the rows of the place that read it, but those that they gather.
+    through: Option<Through>,
+}
+
+/// Rows that lead to those of a place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Through {
+    /// Full name of their table.
+    table: String,
+    /// Their column that leads there.
+    column: String,
 }
 
 /// As [`Way`], through the columns of the tenant too.
@@ -416,6 +536,8 @@ struct Elsewhere {
 enum Route {
     Column(String),
     Back(String),
+    /// This column of the others has the record which they lead to: see [`Place::arrival`].
+    Lead(String),
     Table {
         name: String,
         from: String,
@@ -438,6 +560,8 @@ pub struct Plan {
     /// Values of lists can be inside others, for the guards.
     with_lists: bool,
     elsewhere: Vec<Elsewhere>,
+    /// The column that has the record which others lead to: see [`Place::arrival`].
+    arrival: Option<&'static str>,
 }
 
 /// What it takes to try a formula on rows called `r0`. All of it is SQL, and the values of the
@@ -456,7 +580,7 @@ pub struct Trial {
 const FIRST_INPUT: usize = 2;
 
 /// A guard as a formula uses it: the same for everyone.
-async fn guard(
+pub async fn guard(
     tx: &mut TenantTx,
     place: &Place,
     key: &str,
@@ -495,7 +619,7 @@ impl Plan {
         // What each one needs in the same row comes before.
         let mut needs: Vec<HashSet<String>> = Vec::new();
         for (_, pieces) in &fields {
-            needs.push(own_needs(tx, place, pieces).await?);
+            needs.push(own_needs(tx, book, place, pieces).await?);
         }
         let mut left: Vec<usize> = (0..fields.len()).collect();
         let mut order = Vec::new();
@@ -536,6 +660,7 @@ impl Plan {
             daily: false,
             with_lists: false,
             elsewhere: Vec::new(),
+            arrival: place.arrival().filter(|column| *column != "id"),
         }
     }
 
@@ -562,10 +687,15 @@ impl Plan {
                     table: read.table,
                     way: read.way.into(),
                     columns: None,
+                    through: None,
                 });
             }
             found.insert(key, guard.sql);
         }
+        let gathered = match formula::related(pieces) {
+            Some(related) => self.gathers(tx, book, place, related, path).await?,
+            None => None,
+        };
         self.daily |= formula::is_daily(pieces);
         for read in formula::reads(pieces) {
             let Some(link) = &read.link else {
@@ -575,6 +705,7 @@ impl Plan {
                         table: measures::TABLE.to_owned(),
                         way: Route::Back(measures::RECORD.to_owned()),
                         columns: None,
+                        through: None,
                     });
                 }
                 continue;
@@ -585,6 +716,7 @@ impl Plan {
                     table: way.to.to_owned(),
                     way: Route::Column(way.column.clone()),
                     columns: Some(vec![operand.column.clone()]),
+                    through: None,
                 });
             }
         }
@@ -593,13 +725,67 @@ impl Plan {
             place,
             row,
             guards: found,
+            gathered,
         };
         formula::compile(pieces, path, &sheet)
     }
 
+    /// What it takes to follow the records that lead here. Returns the SQL of their guard.
+    async fn gathers(
+        &mut self,
+        tx: &mut TenantTx,
+        book: &Book,
+        place: &Place,
+        related: &Related,
+        path: &str,
+    ) -> Result<Option<String>> {
+        // It is told with the rest of what does not hold.
+        let Some((there, way)) = book.gathered(place, related) else {
+            return Ok(None);
+        };
+        self.reads(Elsewhere {
+            table: there.table.to_owned(),
+            way: Route::Lead(way.column.clone()),
+            columns: None,
+            through: None,
+        });
+        let through = Through {
+            table: there.table.to_owned(),
+            column: way.column.clone(),
+        };
+        if let Some((column, table)) = there.owner.filter(|_| way.key != OWNER) {
+            self.reads(Elsewhere {
+                table: table.to_owned(),
+                way: Route::Column(column.to_owned()),
+                columns: Some(vec!["archived_at".to_owned()]),
+                through: Some(through.clone()),
+            });
+        }
+        let Some(key) = &related.guard else {
+            return Ok(None);
+        };
+        let parameter = FIRST_INPUT + self.inputs.len();
+        let found = guard(tx, there, key, "g", parameter).await;
+        let found = found.map_err(|error| in_guard(error, &format!("{path}[0]")))?;
+        self.inputs.push(found.input);
+        self.daily = true;
+        self.with_lists = true;
+        for read in found.reads {
+            self.reads(Elsewhere {
+                table: read.table,
+                way: read.way.into(),
+                columns: None,
+                through: Some(through.clone()),
+            });
+        }
+        Ok(Some(found.sql))
+    }
+
     fn reads(&mut self, one: Elsewhere) {
-        let mut known = self.elsewhere.iter_mut();
-        let same = known.find(|known| (&known.table, &known.way) == (&one.table, &one.way));
+        let same = |known: &&mut Elsewhere| {
+            (&known.table, &known.way, &known.through) == (&one.table, &one.way, &one.through)
+        };
+        let same = self.elsewhere.iter_mut().find(same);
         let Some(same) = same else {
             self.elsewhere.push(one);
             return;
@@ -639,6 +825,7 @@ impl Plan {
             place,
             row: "r0".to_owned(),
             guards: HashMap::new(),
+            gathered: None,
         };
         let reads = formula::reads(pieces);
         let values = reads.iter().filter_map(|read| Some(sheet.field(read)?.1));
@@ -723,8 +910,8 @@ impl Plan {
     }
 
     /// Works out these rows. Only what is different is written, in the columns alone: the
-    /// version of a record stays, since nobody changed it.
-    pub async fn settle(&self, tx: &mut TenantTx, ids: &[Uuid]) -> Result<u64> {
+    /// version of a record stays, since nobody changed it. Returns those that were different.
+    pub async fn settle(&self, tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Uuid>> {
         // Someone who is changing what it reads ends first.
         sqlx::query(AssertSqlSafe(format!(
             "SELECT FROM (SELECT id FROM {} WHERE id = ANY ($1) ORDER BY id FOR NO KEY UPDATE) t",
@@ -750,7 +937,8 @@ impl Plan {
             "UPDATE {} t SET {} FROM (
                  SELECT r0.id, {} FROM {from}
                  WHERE r0.id = ANY ($1) AND {}{}
-             ) c WHERE t.id = c.id AND ROW({}) IS DISTINCT FROM ROW({})",
+             ) c WHERE t.id = c.id AND ROW({}) IS DISTINCT FROM ROW({})
+             RETURNING t.id",
             self.table,
             set.join(", "),
             each(&format!("{last}."), ", "),
@@ -759,11 +947,11 @@ impl Plan {
             each("t.", ", "),
             each("c.", ", "),
         );
-        let mut query = sqlx::query(AssertSqlSafe(query)).bind(ids);
+        let mut query = sqlx::query_scalar(AssertSqlSafe(query)).bind(ids);
         for input in &self.inputs {
             query = query.bind(input);
         }
-        Ok(query.execute(tx.conn()).await?.rows_affected())
+        Ok(query.fetch_all(tx.conn()).await?)
     }
 
     /// How many values that are there would be replaced by another one, or emptied.
@@ -808,8 +996,13 @@ pub fn check_kind(field_type: FieldType, found: Kind) -> Result<()> {
 }
 
 /// Keys of the properties of its own row that a formula looks at.
-async fn own_needs(tx: &mut TenantTx, place: &Place, pieces: &[Piece]) -> Result<HashSet<String>> {
-    let needs = needs(tx, place, pieces).await?.into_iter();
+async fn own_needs(
+    tx: &mut TenantTx,
+    book: &Book,
+    place: &Place,
+    pieces: &[Piece],
+) -> Result<HashSet<String>> {
+    let needs = needs(tx, book, place, pieces).await?.into_iter();
     let own = needs.filter(|(table, _)| *table == place.table);
     Ok(own.map(|(_, key)| key).collect())
 }
@@ -818,6 +1011,7 @@ async fn own_needs(tx: &mut TenantTx, place: &Place, pieces: &[Piece]) -> Result
 /// full name of their table, and their key. Those of its guards too.
 async fn needs(
     tx: &mut TenantTx,
+    book: &Book,
     place: &Place,
     pieces: &[Piece],
 ) -> Result<Vec<(&'static str, String)>> {
@@ -835,8 +1029,21 @@ async fn needs(
             all.push((table, key.to_owned()));
         }
     }
-    for key in formula::guards(pieces) {
-        let guard = guard(tx, place, key, "r0", FIRST_INPUT).await;
+    let guards = formula::guards(pieces).into_iter();
+    let mut guards: Vec<_> = guards.map(|key| (place, key)).collect();
+    let related = formula::related(pieces);
+    if let Some((related, (there, _))) =
+        related.and_then(|related| Some((related, book.gathered(place, related)?)))
+    {
+        let of = related
+            .of
+            .as_deref()
+            .and_then(|of| of.strip_prefix(EXTENDED));
+        all.extend(of.map(|key| (there.table, key.to_owned())));
+        guards.extend(related.guard.as_deref().map(|key| (there, key)));
+    }
+    for (about, key) in guards {
+        let guard = guard(tx, about, key, "r0", FIRST_INPUT).await;
         let guard = guard.map_err(|error| in_guard(error, "formula"))?;
         let records = tx.records().await?;
         for (target, key) in guard.properties {
@@ -857,7 +1064,7 @@ pub async fn check_loops(tx: &mut TenantTx, book: &Book) -> Result<()> {
             continue;
         };
         for (field, pieces) in book.calculated(target) {
-            let needs = needs(tx, place, pieces).await?;
+            let needs = needs(tx, book, place, pieces).await?;
             graph.insert(
                 (place.table, field.key.clone()),
                 (field.labels.clone(), needs),
@@ -865,6 +1072,7 @@ pub async fn check_loops(tx: &mut TenantTx, book: &Book) -> Result<()> {
         }
     }
     // Those that need nothing else go, until only loops and what leads to them are left.
+    let mut chain = 0;
     loop {
         let free =
             |(_, needs): &(Labels, Vec<Node>)| !needs.iter().any(|one| graph.contains_key(one));
@@ -875,10 +1083,14 @@ pub async fn check_loops(tx: &mut TenantTx, book: &Book) -> Result<()> {
         if free.is_empty() {
             break;
         }
+        chain += 1;
         graph.retain(|node, _| !free.contains(node));
     }
     let Some(first) = graph.keys().next().cloned() else {
-        return Ok(());
+        return match chain > MAX_CHAIN {
+            true => Err(Error::invalid(Reason::FormulaChain { max: MAX_CHAIN }).on("formula")),
+            false => Ok(()),
+        };
     };
     // From one to what it needs, a loop is always met.
     let mut way = vec![first];
@@ -901,9 +1113,8 @@ pub fn is_personal(book: &Book, personal: &Personal, target: &str, pieces: &[Pie
     let Some(place) = book.place(target) else {
         return false;
     };
-    let reads = formula::reads(pieces);
-    let mut found = reads.iter().filter_map(|read| book.operand(place, read));
-    found.any(|(there, operand)| tells(personal, there, operand))
+    let mut found = book.all_read(place, pieces).into_iter();
+    found.any(|(_, there, operand)| tells(personal, there, operand))
 }
 
 /// Whether a value tells who someone is.
@@ -924,11 +1135,8 @@ pub fn check_personal(
     let Some(place) = book.place(target) else {
         return Ok(());
     };
-    for read in formula::reads(pieces) {
-        let beyond = read.link.as_deref().is_some_and(|link| link != OWNER);
-        if let Some((there, operand)) = book.operand(place, &read).filter(|_| beyond)
-            && tells(personal, there, operand)
-        {
+    for (beyond, there, operand) in book.all_read(place, pieces) {
+        if beyond && tells(personal, there, operand) {
             let field = operand.labels.clone();
             return Err(Error::invalid(Reason::FormulaPersonal { field }).on("formula"));
         }
@@ -1029,6 +1237,9 @@ pub async fn after(tx: &mut TenantTx) -> Result<()> {
 }
 
 /// Has these rows worked out soon. `found` gives the ids, maybe from the third parameter.
+///
+/// What comes of the last event of this transaction follows it, and is told in its turn. Nothing
+/// is told of what the settings alone change.
 async fn wait_for(
     tx: &mut TenantTx,
     target: &str,
@@ -1037,8 +1248,11 @@ async fn wait_for(
     ids: &[Uuid],
 ) -> Result<()> {
     sqlx::query(AssertSqlSafe(format!(
-        "INSERT INTO schemas.to_compute (target, column_name, record_id)
-         SELECT $1, $2, f.id FROM ({found}) f (id) WHERE $3::uuid[] IS NOT NULL"
+        "INSERT INTO schemas.to_compute (target, column_name, record_id, cause_id)
+         SELECT $1, $2, f.id, COALESCE(
+             (SELECT uid FROM kernel.events WHERE operation_id = kernel.current_operation()
+              ORDER BY id DESC LIMIT 1), kernel.current_cause())
+         FROM ({found}) f (id) WHERE $3::uuid[] IS NOT NULL"
     )))
     .bind(target)
     .bind(column)
@@ -1056,40 +1270,137 @@ impl Plan {
         changed: &HashSet<String>,
         read: &Elsewhere,
     ) -> Result<()> {
+        for (column, found) in read.found(changed) {
+            let Some(through) = &read.through else {
+                // What leads to a record leads to what it has alone.
+                let column = match read.way {
+                    Route::Lead(_) => self.arrival,
+                    _ => column,
+                };
+                wait_for(tx, self.target, column, &found, &[]).await?;
+                continue;
+            };
+            let Through {
+                table,
+                column: lead,
+            } = through;
+            let column = column.unwrap_or("id");
+            let found = format!(
+                "SELECT DISTINCT \"{lead}\" FROM {table}
+                 WHERE \"{column}\" IN ({found}) AND \"{lead}\" IS NOT NULL"
+            );
+            wait_for(tx, self.target, self.arrival, &found, &[]).await?;
+        }
+        Ok(())
+    }
+}
+
+impl Plan {
+    /// Tells that these rows have another result, each one with the event that it follows: a
+    /// workflow can start, and other programs know. Their history does not have it.
+    async fn tell(
+        &self,
+        tx: &mut TenantTx,
+        book: &Book,
+        changed: Vec<(Uuid, Option<Uuid>)>,
+    ) -> Result<()> {
+        let home = self.owner.map_or(self.table, |(_, table)| table);
+        let mut records = book.records.iter();
+        let record = records.find(|record| record.object.table == home);
+        let event = record.and_then(|record| {
+            let name = format!("{}.updated", record.object.name);
+            let mut events = record.object.events.iter();
+            events.find(|event| event.name() == name).copied()
+        });
+        let (Some(event), false) = (event, changed.is_empty()) else {
+            return Ok(());
+        };
+        let mut told: BTreeMap<Uuid, Option<Uuid>> = BTreeMap::new();
+        match self.owner {
+            None => told.extend(changed),
+            Some((column, _)) => {
+                let causes: HashMap<Uuid, Option<Uuid>> = changed.into_iter().collect();
+                let ids: Vec<Uuid> = causes.keys().copied().collect();
+                let owners: Vec<(Uuid, Uuid)> = sqlx::query_as(AssertSqlSafe(format!(
+                    "SELECT \"{column}\", id FROM {} WHERE id = ANY ($1)",
+                    self.table
+                )))
+                .bind(ids)
+                .fetch_all(tx.conn())
+                .await?;
+                let owners = owners.into_iter();
+                told.extend(owners.map(|(owner, id)| (owner, causes.get(&id).copied().flatten())));
+            }
+        }
+        tell_all(tx, event, &told).await
+    }
+}
+
+async fn tell_all(
+    tx: &mut TenantTx,
+    event: EventType,
+    told: &BTreeMap<Uuid, Option<Uuid>>,
+) -> Result<()> {
+    act_as(tx, ACTOR).await?;
+    for (id, cause) in told {
+        match cause {
+            Some(cause) => events::follow(tx, *cause).await?,
+            None => events::follow_nothing(tx).await?,
+        }
+        events::record(tx, event, *id).await?;
+    }
+    events::follow_nothing(tx).await?;
+    act_as(tx, NOBODY).await
+}
+
+/// Nobody did it: it is neither told in the journal, nor kept from what is anonymised.
+const NOBODY: &str = "migration";
+
+async fn act_as(tx: &mut TenantTx, actor: &str) -> Result<()> {
+    sqlx::query("SELECT set_config('app.actor', $1, true)")
+        .bind(actor)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+impl Elsewhere {
+    /// The queries that give which rows read what just changed there: the values of a column of
+    /// theirs, or their ids without any.
+    fn found(&self, changed: &HashSet<String>) -> Vec<(Option<&str>, String)> {
         // Names of tables and of columns only come from the code, or are in [a-z0-9_].
-        let table = read.table.replace('"', "");
-        let rows = |table: &str, columns: Option<&Vec<String>>| {
-            let columns = columns.map_or("NULL".to_owned(), |columns| {
+        let table = self.table.replace('"', "");
+        let rows = || {
+            let columns = self.columns.as_ref().map_or("NULL".to_owned(), |columns| {
                 format!("ARRAY['{}']", columns.join("', '"))
             });
             format!("SELECT * FROM schemas.changed_rows('{table}', {columns})")
         };
-        match &read.way {
-            Route::Column(column) if changed.contains(&table) => {
-                let rows = rows(&table, read.columns.as_ref());
-                wait_for(tx, self.target, Some(column), &rows, &[]).await
-            }
-            Route::Back(column) if changed.contains(&table) => {
-                let owners = format!("SELECT * FROM schemas.changed_owners('{table}', '{column}')");
-                wait_for(tx, self.target, None, &owners, &[]).await
+        let owners = |table: &str, owner: &str| {
+            format!("SELECT * FROM schemas.changed_owners('{table}', '{owner}')")
+        };
+        let has_changed = changed.contains(&table);
+        let mut all = Vec::new();
+        match &self.way {
+            Route::Column(column) if has_changed => all.push((Some(column.as_str()), rows())),
+            Route::Back(column) | Route::Lead(column) if has_changed => {
+                all.push((None, owners(&table, column)))
             }
             Route::Table { name, from, to } => {
                 if changed.contains(name) {
-                    let owners =
-                        format!("SELECT * FROM schemas.changed_owners('{name}', '{from}')");
-                    wait_for(tx, self.target, None, &owners, &[]).await?;
+                    all.push((None, owners(name, from)));
                 }
-                if changed.contains(&table) {
-                    let rows = rows(&table, read.columns.as_ref());
+                if has_changed {
+                    let rows = rows();
                     let others = format!(
                         "SELECT DISTINCT \"{from}\" FROM {name} WHERE \"{to}\" IN ({rows})"
                     );
-                    wait_for(tx, self.target, None, &others, &[]).await?;
+                    all.push((None, others));
                 }
-                Ok(())
             }
-            _ => Ok(()),
+            _ => {}
         }
+        all
     }
 }
 
@@ -1204,7 +1515,10 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         };
         for (field, pieces) in book.calculated(target) {
             let uses = match setting.kind {
-                GUARD => formula::guards(pieces).contains(&setting.key),
+                GUARD => {
+                    let gathered = formula::related(pieces).and_then(|one| one.guard.as_deref());
+                    formula::guards(pieces).contains(&setting.key) || gathered == Some(setting.key)
+                }
                 measures::OF_WORKFLOW | measures::OF_STEP => {
                     let reads = formula::reads(pieces);
                     let mut reads = reads.iter();
@@ -1214,13 +1528,18 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
                     let key = format!("{EXTENDED}{}", setting.key);
                     let of = |target: &str| target == setting.within;
                     let itself = of(target) && field.key == setting.key;
-                    !itself
-                        && formula::reads(pieces).iter().any(|read| {
-                            let by = read.link.as_ref().is_some_and(|link| *link == key);
-                            let there = book.operand(place, read);
-                            let there = there.is_some_and(|(there, _)| of(there.target));
-                            (by && of(target)) || (there && read.key == key)
-                        })
+                    let gathered = formula::related(pieces).is_some_and(|related| {
+                        let keys = [Some(&related.link), related.of.as_ref()];
+                        of(&related.from) && keys.contains(&Some(&key))
+                    });
+                    gathered
+                        || !itself
+                            && formula::reads(pieces).iter().any(|read| {
+                                let by = read.link.as_ref().is_some_and(|link| *link == key);
+                                let there = book.operand(place, read);
+                                let there = there.is_some_and(|(there, _)| of(there.target));
+                                (by && of(target)) || (there && read.key == key)
+                            })
                 }
             };
             if uses {
@@ -1249,10 +1568,7 @@ pub async fn work(tx: &mut TenantTx) -> Result<bool> {
     if !waits && !goes_on && !unchecked {
         return Ok(false);
     }
-    // Nobody did it: it is neither told in the journal, nor kept from what is anonymised.
-    sqlx::query("SELECT set_config('app.actor', 'migration', true)")
-        .execute(tx.conn())
-        .await?;
+    act_as(tx, NOBODY).await?;
     allow_twins(tx, true).await?;
     if unchecked {
         look(tx).await?;
@@ -1273,7 +1589,7 @@ const APPLIED: &str =
 async fn look(tx: &mut TenantTx) -> Result<()> {
     // What comes with a module was maybe written: nothing says for which tables.
     sqlx::query(AssertSqlSafe(format!(
-        "UPDATE schemas.computed SET cursor = NULL, done = false
+        "UPDATE schemas.computed SET cursor = NULL, done = false, tells = false
          WHERE {APPLIED} > (SELECT applied FROM schemas.calculation)"
     )))
     .execute(tx.conn())
@@ -1313,7 +1629,9 @@ async fn look(tx: &mut TenantTx) -> Result<()> {
         sqlx::query(
             "INSERT INTO schemas.computed AS c (target, signature) VALUES ($1, $2)
              ON CONFLICT (target) DO UPDATE
-                 SET signature = excluded.signature, cursor = NULL, done = false
+                 SET signature = excluded.signature, cursor = NULL, done = false,
+                     tells = (c.done OR c.tells)
+                         AND split_part(c.signature, ' ', 1) = split_part(excluded.signature, ' ', 1)
                  WHERE c.signature <> excluded.signature",
         )
         .bind(target)
@@ -1339,20 +1657,24 @@ async fn plan_of(tx: &mut TenantTx, book: &Book, target: &str) -> Result<Option<
 
 /// Goes on with a table that has to be worked out again.
 async fn go_on(tx: &mut TenantTx, book: &Book) -> Result<bool> {
-    let next: Option<(String, Option<Uuid>)> = sqlx::query_as(
-        "SELECT target, cursor FROM schemas.computed WHERE NOT done
+    let next: Option<(String, Option<Uuid>, bool)> = sqlx::query_as(
+        "SELECT target, cursor, tells FROM schemas.computed WHERE NOT done
          ORDER BY target LIMIT 1 FOR UPDATE SKIP LOCKED",
     )
     .fetch_optional(tx.conn())
     .await?;
-    let Some((target, cursor)) = next else {
+    let Some((target, cursor, tells)) = next else {
         return Ok(false);
     };
     let ids = match plan_of(tx, book, &target).await? {
         None => Vec::new(),
         Some(plan) => {
             let ids = next_rows(tx, plan.table, None, cursor).await?;
-            plan.settle(tx, &ids).await?;
+            let changed = plan.settle(tx, &ids).await?;
+            if tells {
+                let changed = changed.into_iter().map(|id| (id, None));
+                plan.tell(tx, book, changed.collect()).await?;
+            }
             ids
         }
     };
@@ -1405,26 +1727,32 @@ async fn catch_up(tx: &mut TenantTx, book: &Book) -> Result<bool> {
     let plan = plan_of(tx, book, &target).await?;
     // They go first: whatever is added after that is done again.
     let Some(column) = column else {
-        let ids: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
+        let waited: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(AssertSqlSafe(format!(
             "WITH gone AS (DELETE FROM schemas.to_compute WHERE id IN (
                  SELECT id FROM schemas.to_compute WHERE target = $1 AND column_name IS NULL
-                 ORDER BY id LIMIT {CHUNK} FOR UPDATE SKIP LOCKED) RETURNING record_id)
-             SELECT DISTINCT record_id FROM gone"
+                 ORDER BY id LIMIT {CHUNK} FOR UPDATE SKIP LOCKED)
+                 RETURNING id, record_id, cause_id)
+             SELECT DISTINCT ON (record_id) record_id, cause_id FROM gone
+             ORDER BY record_id, (cause_id IS NULL), id DESC"
         )))
         .bind(&target)
         .fetch_all(tx.conn())
         .await?;
         if let Some(plan) = plan {
-            plan.settle(tx, &ids).await?;
+            let causes: HashMap<Uuid, Option<Uuid>> = waited.into_iter().collect();
+            let ids: Vec<Uuid> = causes.keys().copied().collect();
+            let changed = plan.settle(tx, &ids).await?.into_iter();
+            let changed = changed.filter_map(|id| Some((id, Some(causes.get(&id).copied()??))));
+            plan.tell(tx, book, changed.collect()).await?;
         }
         return Ok(true);
     };
-    let cursors: Vec<Option<Uuid>> = sqlx::query_scalar(
+    let waited: Vec<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
         "WITH gone AS (DELETE FROM schemas.to_compute WHERE id IN (
              SELECT id FROM schemas.to_compute
              WHERE target = $1 AND column_name = $2 AND record_id = $3 FOR UPDATE SKIP LOCKED)
-             RETURNING cursor)
-         SELECT cursor FROM gone",
+             RETURNING id, cursor, cause_id)
+         SELECT cursor, cause_id FROM gone ORDER BY id DESC",
     )
     .bind(&target)
     .bind(&column)
@@ -1432,23 +1760,33 @@ async fn catch_up(tx: &mut TenantTx, book: &Book) -> Result<bool> {
     .fetch_all(tx.conn())
     .await?;
     // The one that was least advanced. None is smaller than any.
-    let cursor = cursors.into_iter().min().flatten();
+    let cursor = waited.iter().map(|(cursor, _)| *cursor).min().flatten();
+    let cause = waited.iter().find_map(|(_, cause)| *cause);
     let read = Route::Column(column.clone());
-    let still = |plan: &Plan| plan.elsewhere.iter().any(|one| one.way == read);
+    let still = |plan: &Plan| {
+        let mut elsewhere = plan.elsewhere.iter();
+        plan.arrival == Some(&column)
+            || elsewhere.any(|one| one.way == read && one.through.is_none())
+    };
     let Some(plan) = plan.filter(still) else {
         return Ok(true);
     };
     let ids = next_rows(tx, plan.table, Some((&column, record)), cursor).await?;
-    plan.settle(tx, &ids).await?;
+    let changed = plan.settle(tx, &ids).await?;
+    if cause.is_some() {
+        let changed = changed.into_iter().map(|id| (id, cause)).collect();
+        plan.tell(tx, book, changed).await?;
+    }
     if !is_last(&ids) {
         sqlx::query(
-            "INSERT INTO schemas.to_compute (target, column_name, record_id, cursor)
-             VALUES ($1, $2, $3, $4)",
+            "INSERT INTO schemas.to_compute (target, column_name, record_id, cursor, cause_id)
+             VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(&target)
         .bind(&column)
         .bind(record)
         .bind(ids.last())
+        .bind(cause)
         .execute(tx.conn())
         .await?;
     }

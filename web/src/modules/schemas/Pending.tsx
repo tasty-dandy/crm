@@ -19,6 +19,7 @@ import { list, moment } from "../../ui/format.ts";
 import { actorName } from "../records/changes.ts";
 import { RecordIn } from "./files/content.ts";
 import { FieldText } from "./FieldText.tsx";
+import { WithStates } from "./formula/States.tsx";
 import { MaskedRow, OnDemand } from "./Masked.tsx";
 import { LINKS } from "./queries.ts";
 import type { ExtendedSchema } from "./schema.ts";
@@ -37,7 +38,7 @@ interface Known {
 
 const ChangesIn = createContext<Known | null>(null);
 
-/** What waits for this record, for all that is drawn inside. */
+/** What waits for this record and where its results come from, for all that is drawn inside. */
 export function WithChanges({
   kind,
   id,
@@ -61,7 +62,9 @@ export function WithChanges({
   const known = now && data ? { history: [kind.name, id, "history"], changes: data } : null;
   return (
     <RecordIn value={id}>
-      <ChangesIn value={known}>{children}</ChangesIn>
+      <WithStates kind={kind} id={id} now={now}>
+        <ChangesIn value={known}>{children}</ChangesIn>
+      </WithStates>
     </RecordIn>
   );
 }

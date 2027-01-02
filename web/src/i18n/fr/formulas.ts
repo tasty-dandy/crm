@@ -5,6 +5,13 @@ import { enumeration, plural } from "../words.ts";
 export default {
   calculated: "Calculé",
   notByHand: "On ne peut pas l'écrire à la main.",
+  /** A result is on its way. */
+  pending: "Calcul en cours…",
+  /** The records that a result comes from, and what they meet. */
+  counted: (records: string, count: number, guard: string | null) => `${records} : ${count}${guard ? ` (${guard})` : ""}.`,
+  seeThem: "Les voir",
+  /** Above the list of these records. */
+  countedIn: (field: string) => `Compte dans « ${field} »`,
   /** Opens the window where it is made. */
   compose: "Composer le calcul",
   change: "Changer le calcul",

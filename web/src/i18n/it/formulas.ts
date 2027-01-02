@@ -4,6 +4,10 @@ import { enumeration, plural } from "../words.ts";
 const formulas: Texts["formulas"] = {
   calculated: "Calcolato",
   notByHand: "Non si può scrivere a mano.",
+  pending: "Calcolo in corso…",
+  counted: (records, count, guard) => `${records}: ${count}${guard ? ` (${guard})` : ""}.`,
+  seeThem: "Vederle",
+  countedIn: (field) => `Conta in «${field}»`,
   compose: "Comporre il calcolo",
   change: "Cambiare il calcolo",
   title: (name: string) => `Il calcolo di «${name}»`,

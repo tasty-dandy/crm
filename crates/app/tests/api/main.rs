@@ -46,6 +46,7 @@ mod files;
 mod first_changes;
 mod formats;
 mod forms;
+mod gathered_fields;
 mod git;
 mod going_back;
 mod guards;

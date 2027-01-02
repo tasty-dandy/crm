@@ -8,11 +8,9 @@ use chrono::{DateTime, Utc};
 use crm_guards::Narrowing;
 use crm_kernel::events::Event;
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::measures::Measure;
 use crm_kernel::{Context, Db, Error, Permission, Reason, Result, TenantTx};
 use crm_schemas::{Creating, Own};
-use serde::de::IntoDeserializer;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -64,27 +62,21 @@ struct ListQuery {
     assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: the field, then its record.
+    counted_by: Option<String>,
     /// Key of a guard that they meet.
     guard: Option<String>,
     /// `true` lists archived records instead of active ones.
     #[serde(default)]
     archived: bool,
-    #[serde(default, deserialize_with = "sort")]
-    sort: Sort,
+    /// `name`, `created_at`, `updated_at`, a calculated field: `extended.revenue`, or a measure:
+    /// see [`Narrowing`].
+    sort: Option<String>,
     #[serde(default)]
     descending: bool,
     limit: Option<i64>,
     #[serde(default)]
     offset: i64,
-}
-
-/// The usual one after something measured: see [`Narrowing`].
-fn sort<'de, D: Deserializer<'de>>(given: D) -> std::result::Result<Sort, D::Error> {
-    let given = String::deserialize(given)?;
-    match Measure::is_one(&given) {
-        true => Ok(Sort::default()),
-        false => Sort::deserialize(given.into_deserializer()),
-    }
 }
 
 #[derive(Serialize, TS)]
@@ -109,14 +101,20 @@ async fn list(
     if search.as_ref().is_some_and(|s| s.contains('\0')) {
         return Err(Error::invalid(Reason::ForbiddenCharacter).on("search"));
     }
+    let by = crm_schemas::by_field(query.sort.as_deref(), query.descending);
     let filter = store::Filter {
         search: search.filter(|s| !s.is_empty()),
         assigned_user_id: query.assigned_user_id,
         off_rule: query.off_rule,
+        counted_by: query.counted_by,
+        sort: match &by {
+            Some(_) => Sort::Name,
+            None => Sort::read(query.sort.as_deref())?,
+        },
+        by,
         narrowing: Narrowing::read(query.guard, &all),
         people: crm_schemas::people_asked(&all),
         archived: query.archived,
-        sort: query.sort,
         descending: query.descending,
         limit,
         offset: query.offset,
