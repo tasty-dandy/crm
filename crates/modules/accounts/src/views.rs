@@ -146,11 +146,13 @@ pub async fn part(tx: &mut TenantTx, key: &str, id: Uuid, page: Page) -> Result<
     let own: Vec<&str> = own.iter().map(String::as_str).collect();
     let definition = ADDRESSES.definition(tx).await?;
     shown.extend(columns(tx, definition.as_ref(), &own).await?);
+    shown.extend(crm_schemas::specialized_columns(tx, &ADDRESSES).await?);
     let addresses = store::addresses(tx, id).await?;
     let total = i64::try_from(addresses.len()).unwrap_or(i64::MAX);
     let lines = page.of(addresses).into_iter().map(|one| {
         let mut values = values(&one.address)?;
         values.extend(named_values(&own, one.extended));
+        values.extend(crm_schemas::specialized_values(one.specializations));
         Ok(Line {
             id: Some(one.address.id),
             values,

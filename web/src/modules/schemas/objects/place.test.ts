@@ -21,6 +21,7 @@ test("every place has its address", () => {
     { kind: "newRefusal" },
     { kind: "newTable" },
     { kind: "newSpecialization" },
+    { kind: "newRowSpecialization", table: "accounts.addresses" },
     { kind: "newList" },
     { kind: "references" },
     { kind: "reference", reference: "3" },

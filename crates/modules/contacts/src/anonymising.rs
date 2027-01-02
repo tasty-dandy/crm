@@ -276,7 +276,7 @@ pub async fn empty(tx: &mut TenantTx, done: &Anonymised) -> Result<()> {
         table.empty_past(tx, id, kept, instead).await?;
     }
     for table in &linked {
-        let kept = ["id", crm_schemas::LINKED_OWNER];
+        let kept = ["id", crm_schemas::LINKED_OWNER, crm_schemas::LINKED_ROW];
         table.empty_past(tx, id, &kept, &none).await?;
     }
     people::forget(tx, &person).await

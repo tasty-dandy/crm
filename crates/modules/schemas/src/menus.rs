@@ -244,6 +244,8 @@ enum TableKind {
     Object,
     /// Linked to an object, or a relation.
     Part,
+    /// What only some records, or some rows of a linked table, have.
+    Specialization,
     /// How many fields have it.
     List(usize),
 }
@@ -299,6 +301,8 @@ impl Table {
             all.push(AddField.told(locks.fields.as_ref()));
             if matches!(self.kind, TableKind::Object) {
                 all.push(AddLinkedTable.told(locks.modules.as_ref()));
+            }
+            if !matches!(self.kind, TableKind::Specialization) {
                 all.push(AddSpecialization.told(locks.modules.as_ref()));
             }
             all.push(AddDuplicateRule.told(locks.fields.as_ref()));
@@ -427,8 +431,8 @@ pub async fn all(
     let own_objects: HashSet<String> = (own::find_all(tx).await?.iter())
         .filter_map(own::Object::table)
         .collect();
-    let own_parts: HashSet<String> = (linked::find_all(tx).await?.iter())
-        .filter_map(linked::Linked::table)
+    let own_parts: HashMap<String, linked::Kind> = (linked::find_all(tx).await?.iter())
+        .filter_map(|one| Some((one.table()?, one.kind)))
         .collect();
 
     let mut tables = BTreeMap::new();
@@ -454,7 +458,12 @@ pub async fn all(
         let mut targets = vec![target];
         for part in object.parts {
             let target = part.properties.as_ref().map(|p| p.target);
-            let table = of(TableKind::Part, own_parts.contains(part.table), target);
+            let own = own_parts.get(part.table);
+            let kind = match own {
+                Some(linked::Kind::Specialization) => TableKind::Specialization,
+                _ => TableKind::Part,
+            };
+            let table = of(kind, own.is_some(), target);
             tables.insert(part.table.to_owned(), table.actions(&locks));
             targets.push(target);
         }
@@ -581,6 +590,21 @@ mod tests {
             "delete: settings_locked",
         ];
         assert_eq!(told(&object.actions(&locked())), off);
+    }
+
+    #[test]
+    fn the_rows_of_a_linked_table_can_be_specialized_too() {
+        let all = [
+            "update",
+            "add_field",
+            "add_specialization",
+            "add_duplicate_rule",
+            "delete",
+        ];
+        assert_eq!(told(&table(TableKind::Part, true).actions(&OPEN)), all);
+        let specialization = table(TableKind::Specialization, true);
+        let mut told = told(&specialization.actions(&OPEN)).into_iter();
+        assert!(!told.any(|action| action == "add_specialization"));
     }
 
     #[test]

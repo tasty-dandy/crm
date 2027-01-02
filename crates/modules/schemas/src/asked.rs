@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use axum::extract::State;
 use axum::{Extension, Router, routing::get};
 use crm_kernel::culture::{self, Labels, Language, Names};
+use crm_kernel::events::Properties;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterGroup, ParameterKind};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, conditions};
@@ -185,21 +186,34 @@ async fn linked_table(
     let one = all.iter().find(|one| is(one)).ok_or(Error::NotFound)?;
     let guards = match one.kind {
         Kind::Lines => None,
-        Kind::Specialization => Some(guards(&mut tx, &object).await?),
+        Kind::Specialization => {
+            Some(guards(&mut tx, one.host.as_deref().unwrap_or(&object)).await?)
+        }
     };
     of_linked(&mut tx, ModuleAction::Update, None, guards).await
 }
 
-/// Those that a specialization of this object can have.
-pub async fn guards(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {
+/// The guards that a specialization can have: their keys and names.
+pub struct Guards {
+    pub all: Vec<(String, Labels)>,
+    /// They are about the rows of a linked table, not about records.
+    rows: bool,
+}
+
+/// Those for a specialization of this object, or of the rows of this linked table.
+pub async fn guards(tx: &mut TenantTx, target: &str) -> Result<Guards> {
     let records = tx.records().await?;
-    let mut records = records.iter();
-    let record = records.find(|record| {
-        let properties = record.object.properties.as_ref();
-        properties.is_some_and(|one| one.target == object)
-    });
-    let name = record.ok_or(Error::NotFound)?.object.name;
-    conditions::about(tx, name).await
+    let is = |properties: Option<&Properties>| properties.is_some_and(|one| one.target == target);
+    let mut all = records.iter();
+    let record = all.find(|record| is(record.object.properties.as_ref()));
+    let mut parts = records.iter().flat_map(|record| record.object.parts);
+    let (about, rows) = match record {
+        Some(record) => (record.object.name, false),
+        None if parts.any(|part| is(part.properties.as_ref())) => (target, true),
+        None => return Err(Error::NotFound),
+    };
+    let all = conditions::about(tx, about).await?;
+    Ok(Guards { all, rows })
 }
 
 async fn new_linked_table(
@@ -220,7 +234,8 @@ async fn new_specialization(
     new_linked(db, known, ctx, object, Kind::Specialization).await
 }
 
-/// `object`: its name in the schemas.
+/// `object`: its name in the schemas, or that of the linked table whose rows a specialization
+/// is about.
 async fn new_linked(
     State(db): State<Db>,
     Extension(known): Tables,
@@ -230,9 +245,10 @@ async fn new_linked(
 ) -> Result<Json<ActionForm>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let all = own::tables(&mut tx, known).await?;
-    if !all
-        .iter()
-        .any(|one| one.owner.is_none() && one.target == object)
+    let found = all.iter().find(|one| one.target == object);
+    let found = found.ok_or(Error::NotFound)?;
+    if found.owner.is_some()
+        && (kind == Kind::Lines || linked::is_specialization(&mut tx, &object).await?)
     {
         return Err(Error::NotFound);
     }
@@ -262,7 +278,7 @@ pub fn for_linked(
     languages: &[Language],
     new: bool,
     homes: Option<Vec<(String, Labels)>>,
-    guards: Option<Vec<(String, Labels)>>,
+    guards: Option<Guards>,
 ) -> Vec<Parameter> {
     let mut parameters = names(languages, new);
     parameters.push(key(new));
@@ -275,7 +291,7 @@ async fn of_linked(
     tx: &mut TenantTx,
     action: ModuleAction,
     homes: Option<Vec<(String, Labels)>>,
-    guards: Option<Vec<(String, Labels)>>,
+    guards: Option<Guards>,
 ) -> Result<Json<ActionForm>> {
     let locks = Locks::of(tx).await?;
     let languages = culture::languages(tx).await?;
@@ -599,20 +615,29 @@ fn home(homes: Vec<(String, Labels)>) -> Parameter {
 }
 
 /// What tells which records have a specialization.
-fn guard(guards: Vec<(String, Labels)>) -> Parameter {
+fn guard(Guards { all, rows }: Guards) -> Parameter {
     let names = Names::new("Guard", "Guard", "Guard", "Guard", "Guard");
-    let choices = guards.into_iter();
+    let choices = all.into_iter();
     let choices = choices.map(|(value, names)| ParameterChoice::new(value, names));
     Parameter::new("guard", names, RULES, ParameterKind::Choice)
         .choices(choices.collect())
-        .help(Names::new(
-            "Seules les fiches qui le respectent ont cette spécialisation. Sans guard, toutes l’ont.",
-            "Only the records that meet it have this specialization. Without a guard, all have it.",
-            "Solo las fichas que lo cumplen tienen esta especialización. Sin guard, la tienen todas.",
-            "Nur die Einträge, die ihn erfüllen, haben diese Spezialisierung. Ohne Guard haben sie alle.",
-            "Solo le schede che lo rispettano hanno questa specializzazione. Senza guard, l’hanno tutte.",
-        ))
+        .help(if rows { ROWS_GUARD_HELP } else { GUARD_HELP })
 }
+
+const GUARD_HELP: Names = Names::new(
+    "Seules les fiches qui le respectent ont cette spécialisation. Sans guard, toutes l’ont.",
+    "Only the records that meet it have this specialization. Without a guard, all have it.",
+    "Solo las fichas que lo cumplen tienen esta especialización. Sin guard, la tienen todas.",
+    "Nur die Einträge, die ihn erfüllen, haben diese Spezialisierung. Ohne Guard haben sie alle.",
+    "Solo le schede che lo rispettano hanno questa specializzazione. Senza guard, l’hanno tutte.",
+);
+const ROWS_GUARD_HELP: Names = Names::new(
+    "Seules les lignes qui le respectent ont cette spécialisation. Sans guard, toutes l’ont.",
+    "Only the rows that meet it have this specialization. Without a guard, all have it.",
+    "Solo las líneas que lo cumplen tienen esta especialización. Sin guard, la tienen todas.",
+    "Nur die Zeilen, die ihn erfüllen, haben diese Spezialisierung. Ohne Guard haben sie alle.",
+    "Solo le righe che lo rispettano hanno questa specializzazione. Senza guard, l’hanno tutte.",
+);
 
 /// What is shown without a translation, as read in this language.
 fn untranslated(own: Language, read: Language) -> String {

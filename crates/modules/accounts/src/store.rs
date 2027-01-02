@@ -399,10 +399,14 @@ pub async fn get_at(
     let account = history::row_at(tx, TABLE.name, id, at)
         .await?
         .ok_or(Error::NotFound)?;
-    let addresses = ADDRESSES.rows_at(tx, id, at).await?;
+    let addresses: Vec<(Address, _)> = ADDRESSES.rows_at(tx, id, at).await?;
+    let mut theirs = crm_schemas::specializations_of_rows_at(tx, &ADDRESSES, id, at).await?;
     let addresses = addresses
         .into_iter()
-        .map(|(address, extended)| ExtendedAddress::new(address, extended))
+        .map(|(address, extended)| {
+            let specializations = theirs.remove(&address.id).unwrap_or_default();
+            ExtendedAddress::new(address, extended, specializations)
+        })
         .collect();
     let extended = TABLE.read_at(tx, id, at).await?;
     Ok((ExtendedAccount::new(account, extended), addresses))
@@ -455,9 +459,11 @@ pub async fn addresses(tx: &mut TenantTx, account_id: Uuid) -> Result<Vec<Extend
     .await?;
     let ids: Vec<Uuid> = addresses.iter().map(|address| address.id).collect();
     let mut values = ADDRESSES.read_all(tx, &ids, definition.as_ref()).await?;
+    let mut theirs = crm_schemas::specializations_of_rows(tx, &ADDRESSES, &ids).await?;
     let addresses = addresses.into_iter().map(|address| {
         let extended = values.remove(&address.id).unwrap_or_default();
-        ExtendedAddress::new(address, extended)
+        let specializations = theirs.remove(&address.id).unwrap_or_default();
+        ExtendedAddress::new(address, extended, specializations)
     });
     Ok(addresses.collect())
 }
@@ -501,6 +507,8 @@ pub async fn add_address(
     let given = ADDRESSES
         .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
         .await?;
+    let specializations = &input.specializations;
+    let specializations = Specializations::of(tx, &ADDRESSES, None, specializations).await?;
     acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
     let id = Uuid::now_v7();
     if input.is_primary {
@@ -525,9 +533,11 @@ pub async fn add_address(
     ADDRESSES
         .save(tx, address.id, definition.as_ref(), &given, &Map::new())
         .await?;
+    specializations.save(tx, id).await?;
     events::record(tx, objects::ADDRESS_ADDED, account_id).await?;
     let extended = crm_schemas::told(definition.as_ref(), given.into_now());
-    Ok(ExtendedAddress::new(address, extended))
+    let specializations = crm_schemas::specializations(tx, &ADDRESSES, id).await?;
+    Ok(ExtendedAddress::new(address, extended, specializations))
 }
 
 pub async fn update_address(
@@ -566,6 +576,8 @@ pub async fn update_address(
     let given = ADDRESSES
         .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
         .await?;
+    let specializations = &input.specializations;
+    let specializations = Specializations::of(tx, &ADDRESSES, Some(id), specializations).await?;
     acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
     if input.is_primary {
         make_way(tx, account_id, id).await?;
@@ -593,17 +605,22 @@ pub async fn update_address(
         .await?;
     // When all that changes waits, it stays as it is.
     let same = *given.now() == current
+        && !specializations.change()
         && serde_json::to_value(&before)? == serde_json::to_value(&address)?;
-    if !(same && given.waits()) {
+    let waits = given.waits() || specializations.waits();
+    specializations.save(tx, id).await?;
+    if !(same && waits) {
         events::record(tx, objects::ADDRESS_UPDATED, account_id).await?;
     }
     let extended = crm_schemas::told(definition.as_ref(), given.into_now());
-    Ok(ExtendedAddress::new(address, extended))
+    let specializations = crm_schemas::specializations(tx, &ADDRESSES, id).await?;
+    Ok(ExtendedAddress::new(address, extended, specializations))
 }
 
 pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Result<()> {
     get(tx, account_id).await?;
     acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
+    let rows = crm_schemas::with_specializations(tx, &ADDRESSES, &[id]).await?;
     let removed = sqlx::query("DELETE FROM accounts.addresses WHERE id = $1 AND account_id = $2")
         .bind(id)
         .bind(account_id)
@@ -613,6 +630,6 @@ pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Re
     if removed == 0 {
         return Err(Error::NotFound);
     }
-    crm_schemas::rows_removed(tx, &[id]).await?;
+    crm_schemas::rows_removed(tx, &rows).await?;
     events::record(tx, objects::ADDRESS_REMOVED, account_id).await
 }

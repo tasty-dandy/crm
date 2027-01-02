@@ -51,7 +51,9 @@ export function describe(event: Event, words: Words<AccountField>, names: Names)
       return `${names.addressType(String(kind))}, ${String(city)}`;
     };
     const details = about ? [told(about), ...primaryChange(about)] : [];
-    const changes = event.changes.filter(({ row_id }) => row_id === about?.id);
+    const changes = event.changes.filter(
+      ({ row_id, table_name }) => table_name !== ADDRESSES || row_id === about?.id,
+    );
     details.push(...addedChanges({ ...event, changes }, ADDRESSES, words));
     if (replaced) details.push(t.accounts.notPrimary(told(replaced)));
     return { icon: "pin", color: "pink", verb, details };

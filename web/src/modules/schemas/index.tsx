@@ -75,6 +75,10 @@ function useLooks(): Record<string, ObjectLook> {
         if (field === "kind") {
           return value === "specialization" ? t.linked.specialization : t.objects.part;
         }
+        if (field === "host" && typeof value === "string") {
+          const host = linked?.find((one) => one.table === value);
+          return host ? named(host.labels) : tableName(value);
+        }
         return field === "object" && typeof value === "string" ? nameOf(value) : undefined;
       },
     },

@@ -28,7 +28,7 @@ test("nothing is told of a record that is as delivered", () => {
 test("the tables whose rows are others are told", () => {
   const delivered = { name: "Formation", extended, changed: true, changed_tables: ["steps"] };
   const table = (key: string, name: string) =>
-    ({ module: "shop", object: "m_shop.article", key, labels: { fr: name }, table: `m_shop.article__${key}`, kind: "lines" as const, guard: null });
+    ({ module: "shop", object: "m_shop.article", key, labels: { fr: name }, table: `m_shop.article__${key}`, kind: "lines" as const, guard: null, host: null });
   const tables = [table("steps", "Étapes"), table("prices", "Tarifs")];
   expect(ofModule({ name: "Formation", extended, delivered }, fields, [], tables)).toEqual([
     { key: "m_shop.article__steps", label: "Étapes", text: "d'autres lignes" },

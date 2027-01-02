@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::Result;
 use crm_kernel::text::{optional, required};
+use crm_schemas::Specialization;
 use crm_schemas::formats::{Kind, Written};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -162,16 +163,23 @@ pub struct ExtendedAddress {
     pub extended: Map<String, Value>,
     /// Its values that are not as its country writes them. They can stay.
     pub off_format: Vec<Kind>,
+    /// What only some addresses have.
+    pub specializations: Vec<Specialization>,
 }
 
 impl ExtendedAddress {
-    pub fn new(address: Address, extended: Map<String, Value>) -> Self {
+    pub fn new(
+        address: Address,
+        extended: Map<String, Value>,
+        specializations: Vec<Specialization>,
+    ) -> Self {
         let mut off_format = vec![Kind::PostalCode];
         off_format.retain(|kind| address.postal().is_off(*kind));
         Self {
             address,
             extended,
             off_format,
+            specializations,
         }
     }
 }
@@ -204,6 +212,10 @@ pub struct AddressInput {
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations of its rows, by key then by property. Those that are not
+    /// there stay as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }
 
 impl AddressInput {
@@ -217,6 +229,7 @@ impl AddressInput {
             country: required("country", self.country)?.to_ascii_uppercase(),
             is_primary: self.is_primary,
             extended: self.extended,
+            specializations: self.specializations,
         })
     }
 }

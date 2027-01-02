@@ -164,7 +164,7 @@ async fn a_table_is_linked_to_any_object_within_reach(pool: PgPool) {
         all[1],
         json!({ "module": "sales", "object": "accounts", "key": "contracts",
                 "labels": { "fr": "Contrats" }, "table": CONTRACTS,
-                "kind": "lines", "guard": null })
+                "kind": "lines", "guard": null, "host": null })
     );
 
     for (object, key, name, status, field, reason) in [
@@ -555,6 +555,16 @@ async fn it_goes_to_production_and_back(pool: PgPool) {
     assert_eq!(all.as_array().unwrap().len(), 2);
 }
 
+/// The lines of a record of a module, as the record tells them: it also has what only some of
+/// them have.
+fn as_rows(lines: &Value) -> Value {
+    let mut rows = lines.clone();
+    for row in rows.as_array_mut().unwrap() {
+        row["specializations"] = json!([]);
+    }
+    rows
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_module_brings_records_with_their_lines(pool: PgPool) {
     let db = db(&pool).await;
@@ -595,11 +605,12 @@ async fn a_module_brings_records_with_their_lines(pool: PgPool) {
     // There at once, with the same lines.
     let of = |one: &Value| format!("/linked/{LINES}/{}", one["record_id"].as_str().unwrap());
     let there = recette.ok("GET", &of(&pack), Value::Null).await;
-    assert_eq!(there, pack["linked"]["lines"]);
+    let lines = as_rows(&pack["linked"]["lines"]);
+    assert_eq!(there, lines);
     close(&recette).await;
     put(claire, &copy, 2).await;
     let there = claire.ok("GET", &of(&pack), Value::Null).await;
-    assert_eq!(there, pack["linked"]["lines"]);
+    assert_eq!(there, lines);
 
     // One of them changes a line, and keeps it.
     let mine = format!("{}/{}", of(&kit), id(&kit["linked"]["lines"][0]));
@@ -639,7 +650,7 @@ async fn a_module_brings_records_with_their_lines(pool: PgPool) {
     assert_eq!(delivery["kept"][0]["name"], "Kit", "{shown}");
     put(claire, &copy, 3).await;
     let there = claire.ok("GET", &of(&pack), Value::Null).await;
-    assert_eq!(&there, lines);
+    assert_eq!(there, as_rows(lines));
     let there = claire.ok("GET", &of(&kit), Value::Null).await;
     assert_eq!(there.as_array().unwrap().len(), 1);
     assert_eq!(there[0]["extended"]["quantity"], 3);

@@ -33,7 +33,7 @@ import {
 } from "./Grid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { useResumed } from "./linkGuards.ts";
-import { addedFields, countOf, inText, nativeFields, ownerOf } from "./model.ts";
+import { addedFields, countOf, inText, hostOf, nativeFields, ownerOf } from "./model.ts";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
 import { neededBy } from "./needs.ts";
@@ -91,6 +91,8 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
     setTyped((now) => now && { ...now, labels: { ...now.labels, ...labels } }),
   );
   const owner = ownerOf(scope, table) ?? scope.main;
+  const host = hostOf(scope, table);
+  const of = host ?? owner;
   const save = useSchemaChange(
     (input: LinkedTableUpdate) =>
       perform(
@@ -115,7 +117,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
       });
       const { leaving: records } = await api<SpecializationConcerned>(
         "GET",
-        `/schemas/specializations/${linked.object}/concerned?${query}`,
+        `/schemas/specializations/${linked.host ?? linked.object}/concerned?${query}`,
       );
       return { input, records };
     },
@@ -127,6 +129,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
   const guard = useSpecializationGuard({
     place,
     from: named(labels),
+    of,
     specialization: specialized ? linked.key : undefined,
     asked: guardOf(form, locked),
     draft,
@@ -151,6 +154,16 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
       label: t.objects.object,
       onOpen: () => open({ kind: "table", table: owner.key }),
     },
+    ...(host
+      ? [
+          {
+            ...READ_ONLY,
+            key: "host",
+            label: host.kind === "relation" ? t.objects.link : t.objects.part,
+            onOpen: () => open(placeOfHost(host)),
+          },
+        ]
+      : []),
     {
       ...READ_ONLY,
       key: "module",
@@ -166,7 +179,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
       <Grid
         form={toSave}
         subject={locked ? `${table.key} locked` : table.key}
-        kind={specialized ? t.linked.specializationOf(ownName(owner.one)) : t.objects.part}
+        kind={specialized ? t.linked.specializationOf(ownName(of.one)) : t.objects.part}
         title={named(linked.labels)}
         lock={lock?.why}
         done={done}
@@ -187,6 +200,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
           standard: specialized ? t.linked.specialization : t.objects.part,
           guard: guard.value,
           object: ownName(owner.one),
+          host: host ? ownName(host.names) : null,
           module: named(module.labels),
           // The server refuses a table whose changes are not kept.
           history: true,
@@ -219,7 +233,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
         >
           <p>
             {t.linked.leaving(
-              countOf(asking.records, owner),
+              countOf(asking.records, of),
               named(linked.labels),
               asking.records === 1,
             )}
@@ -250,6 +264,10 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
   );
 }
 
+/** A link has its own place in the diagram. */
+const placeOfHost = ({ kind, key }: StructureTable): Place =>
+  kind === "relation" ? { kind: "link", link: key } : { kind: "table", table: key };
+
 const isGuard = ({ key }: { key: string }) => key === "guard";
 
 /** As the server tells it: only a specialization has one. */
@@ -265,17 +283,23 @@ const othersOf = ({ parameters }: ActionForm, locked = false) =>
 export function NewLinkedGrid({
   modules,
   specialization = false,
+  host,
 }: {
   modules: OwnModule[];
   /** What only some records have, instead of a table of lines. */
   specialization?: boolean;
+  /** The table whose rows will have it, instead of the records of the object. */
+  host?: StructureTable | undefined;
 }) {
   const { path } = useTenant();
   const navigate = useNavigate();
   const { scope } = useObject();
-  const { main, structure } = scope;
+  const { structure } = scope;
   const lock = useModuleLock();
-  const own = modules.find(({ key }) => key === main.block);
+  const main = (host && ownerOf(scope, host)) ?? scope.main;
+  const of = host ?? main;
+  const back: Place = host ? placeOfHost(host) : { kind: "table", table: main.key };
+  const own = modules.find(({ key }) => key === of.block);
   // Never in another module of the tenant than that of the object.
   const homes = own
     ? [own]
@@ -285,13 +309,16 @@ export function NewLinkedGrid({
   if (!lock && homes.length > 0) {
     return (
       <Asked
-        path={`tables/${main.target}/new-${specialization ? "specialization" : "linked-table"}`}
+        path={`tables/${of.target}/new-${specialization ? "specialization" : "linked-table"}`}
       >
         {(form) => (
           <New
             only={homes.length === 1 ? homes[0]!.key : null}
             form={form}
             specialization={specialization}
+            main={main}
+            host={host}
+            back={back}
           />
         )}
       </Asked>
@@ -303,7 +330,7 @@ export function NewLinkedGrid({
   return (
     <Grid
       subject="new table locked"
-      kind={ownName(main.one)}
+      kind={ownName(of.one)}
       title={specialization ? t.linked.newSpecialization : t.linked.newTable}
       lock={lock?.why ?? noModule}
       groups={
@@ -332,7 +359,7 @@ export function NewLinkedGrid({
               <LinkButton to={path(newModulePath)}>{t.modules.add}</LinkButton>
             )
           )}
-          <CancelButton to={{ kind: "table", table: main.key }} />
+          <CancelButton to={back} />
         </>
       }
     />
@@ -348,14 +375,24 @@ function New({
   only,
   form,
   specialization,
+  main,
+  host,
+  back,
 }: {
   only: string | null;
   form: ActionForm;
   specialization: boolean;
+  /** The object. */
+  main: StructureTable;
+  host: StructureTable | undefined;
+  /** Where it is asked for. */
+  back: Place;
 }) {
   const { tenant, perform } = useTenant();
-  const { main } = useObject().scope;
-  const place: Place = { kind: specialization ? "newSpecialization" : "newTable" };
+  const of = host ?? main;
+  const place: Place = host
+    ? { kind: "newRowSpecialization", table: host.key }
+    : { kind: specialization ? "newSpecialization" : "newTable" };
   const resumed = useResumed<NewDraft>(place);
   const [typed, setTyped] = useState(resumed);
   const draft = typed ?? { labels: {}, module: only, guard: null };
@@ -375,6 +412,7 @@ function New({
         labels: namesToSend(tenant, labels, LABELS),
         kind: specialization ? "specialization" : "lines",
         guard: draft.guard,
+        host: host?.target ?? null,
       };
       if (!module) throw new ApiError(422, "invalid", "module", { reason: "required" });
       return perform<LinkedTable>(form.action, "POST", `/schemas/modules/${module}/linked_tables`, input);
@@ -389,6 +427,7 @@ function New({
   const guard = useSpecializationGuard({
     place,
     from: named(labels) || t.linked.newSpecialization,
+    of,
     specialization: specialization ? null : undefined,
     asked: guardOf(form),
     draft,
@@ -414,7 +453,7 @@ function New({
         form={toSave}
         subject="new table"
         making
-        kind={ownName(main.one)}
+        kind={ownName(of.one)}
         title={specialization ? t.linked.newSpecialization : t.linked.newTable}
         groups={[
           ...groupsIn(form, "general"),
@@ -446,7 +485,7 @@ function New({
             <Button type="submit" primary busy={add.isPending}>
               {specialization ? t.linked.createSpecialization : t.linked.createTable}
             </Button>
-            <CancelButton to={{ kind: "table", table: main.key }} />
+            <CancelButton to={back} />
           </>
         }
       />

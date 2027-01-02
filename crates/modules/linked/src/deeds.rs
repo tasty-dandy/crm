@@ -4,10 +4,10 @@
 
 use crm_kernel::culture::{Labels, Language, Names};
 use crm_kernel::deeds::{Asks, Deed, Done, Place as At};
-use crm_kernel::records::{EXTENDED, Values};
+use crm_kernel::records::Values;
 use crm_kernel::{Result, TenantTx};
 use crm_schemas::{Doing, Line, LinkedKind, OwnTable, Rows, Table, line_of, row_input};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::store::{self, Place};
@@ -120,7 +120,7 @@ pub async fn asks(
     let mut lines = Vec::new();
     for (i, row) in store::all(tx, &place, id, None).await?.iter().enumerate() {
         let name = name_of(&row.extended, i);
-        lines.push(Line::new(row.id, name, &json!({ EXTENDED: row.extended }))?);
+        lines.push(Line::new(row.id, name, row)?);
     }
     let asks = doing.asks(tx, place.table, ROW, lines, Values::new(), given);
     asks.await.map(Some)
@@ -151,19 +151,12 @@ pub async fn act(
         return Ok(None);
     };
     store::check_open(tx, &place, id).await?;
-    let extended = || -> Result<Map<String, Value>> {
-        let mut input: Map<String, Value> = row_input(values)?;
-        let extended = input.remove(EXTENDED);
-        Ok(extended
-            .and_then(|all| all.as_object().cloned())
-            .unwrap_or_default())
-    };
     match doing {
         Doing::Add => {
-            store::add(tx, &place, id, &extended()?).await?;
+            store::add(tx, &place, id, &row_input(values)?).await?;
         }
         Doing::Edit => {
-            store::update(tx, &place, (id, line_of(values)?), &extended()?).await?;
+            store::update(tx, &place, (id, line_of(values)?), row_input(values)?).await?;
         }
         Doing::Remove => store::remove(tx, &place, (id, line_of(values)?)).await?,
     }
@@ -172,6 +165,8 @@ pub async fn act(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]

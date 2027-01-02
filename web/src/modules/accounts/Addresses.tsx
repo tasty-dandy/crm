@@ -12,6 +12,7 @@ import { ToChange } from "../schemas/Withdrawn.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { useRowActions } from "../records/actions.tsx";
 import { RemoveRow, RowsCard } from "../records/Rows.tsx";
+import { RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
@@ -69,6 +70,7 @@ export function Addresses({ account, frozen, schemas }: Props) {
             </span>
             {address.country !== tenant.country && <span>{countryName(address.country)}</span>}
             <AddedLines target={ADDRESSES} values={address.extended} schemas={schemas} row={address.id} />
+            <SpecializedLines all={address.specializations} schemas={schemas} />
           </>
         ),
       })}
@@ -135,11 +137,29 @@ function AddressForm({
   const countries = countryOptions(useCountries().data ?? [], draft.country);
   const types = typeOptions(useTypes(ADDRESS_TYPES).data ?? [], address?.kind);
   const kind = draft.kind || (types[0]?.value ?? "");
+  const input = {
+    kind,
+    line1: draft.line1,
+    line2: draft.line2 || null,
+    postal_code: draft.postal_code || null,
+    city: draft.city,
+    country: draft.country,
+    is_primary: draft.is_primary === TICKED,
+    extended: valuesOf(start.properties, start.extended, schemas),
+  };
+  const specialized = useRowSpecializations({
+    target: ADDRESSES,
+    schemas,
+    record: { ...input, id: address?.id, account_id: accountId },
+    saved: address?.specializations,
+  });
   const save = useAccountChange(
-    (input: AddressInput) =>
-      address
-        ? perform(action, "PUT", `/accounts/${accountId}/addresses/${address.id}`, input)
-        : perform(action, "POST", `/accounts/${accountId}/addresses`, input),
+    async () => {
+      const body: AddressInput = await specialized.sent(input);
+      return address
+        ? perform(action, "PUT", `/accounts/${accountId}/addresses/${address.id}`, body)
+        : perform(action, "POST", `/accounts/${accountId}/addresses`, body);
+    },
     onClose,
   );
   const same = draft.postal_code === address?.postal_code && draft.country === address.country;
@@ -163,16 +183,7 @@ function AddressForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (save.isPending) return;
-          save.mutate({
-            kind,
-            line1: draft.line1,
-            line2: draft.line2 || null,
-            postal_code: draft.postal_code || null,
-            city: draft.city,
-            country: draft.country,
-            is_primary: draft.is_primary === TICKED,
-            extended: valuesOf(start.properties, start.extended, schemas),
-          });
+          save.mutate(undefined);
         }}
       >
         {start.choice}
@@ -211,6 +222,7 @@ function AddressForm({
           schemas={schemas}
           error={save.error}
         />
+        <RowSpecializationParts of={specialized} refused={save.error} />
         {!isAboutAdded(save.error) && <ErrorNote error={save.error} />}
         <div className="row">
           <Button type="submit" primary busy={save.isPending}>

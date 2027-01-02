@@ -23,6 +23,7 @@ const values: Known = {
     {
       object: "account",
       is_event: false,
+      is_row: false,
       one: { fr: "Compte" },
       many: { fr: "Comptes" },
       read: "accounts.read",

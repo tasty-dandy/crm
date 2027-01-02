@@ -114,8 +114,8 @@ pub use held::{
 };
 pub use keys::of_object as object_key;
 pub use linked::{
-    Kind as LinkedKind, OWNER as LINKED_OWNER, OwnTable, all as linked_tables, ever_linked_to,
-    linked_to,
+    Kind as LinkedKind, OWNER as LINKED_OWNER, OwnTable, ROW as LINKED_ROW, all as linked_tables,
+    ever_linked_to, linked_to,
 };
 pub use links::{
     Asked as AskedRecords, CONDITION as RECORD_CONDITION, LinkedRecord, leading_to,
@@ -148,13 +148,16 @@ pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input};
 pub use rules::{Norm, date};
 pub use specializations::{
     Specialization, Specializations, given as specializations_given, read as specializations,
-    read_at as specializations_at,
+    read_all as specializations_of_rows, read_at as specializations_at,
+    read_rows_at as specializations_of_rows_at, with_theirs as with_specializations,
 };
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use stored::{Stored, StoredFields, StoredIn};
 pub use table::{Inner, Table};
 pub use values::{definition_of, told, validate, values_of, values_with_masked};
-pub use views::{columns, named_values, property_name, tracked};
+pub use views::{
+    columns, named_values, property_name, specialized_columns, specialized_values, tracked,
+};
 pub use wholes::{
     TableIn, archived, modules_in, object_in, objects_in, present, properties_in, tables_in,
 };
@@ -331,6 +334,10 @@ impl Module for Schemas {
             Migration {
                 version: 29,
                 sql: include_str!("../migrations/0029_alike.sql"),
+            },
+            Migration {
+                version: 30,
+                sql: include_str!("../migrations/0030_row_specializations.sql"),
             },
         ]
     }
