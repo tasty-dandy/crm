@@ -7,12 +7,15 @@ import { Button } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { PresetChoice } from "../presets/useStart.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { RowSpecializationParts, useSpecializations } from "../records/specializations.tsx";
+import type { SpecializationDrafts } from "../records/form.ts";
 import { typeOptions } from "../schemas/typeLists.ts";
 import {
   askedIn,
   type Channel,
   filledRows,
   newRow,
+  reachOf,
   type ReachRow,
   type RowKind,
   withPreset,
@@ -26,6 +29,7 @@ export function ReachInputs({
   of,
   onChange,
   error,
+  contact,
 }: {
   channel: Channel;
   types: ListValueDetail[];
@@ -35,6 +39,8 @@ export function ReachInputs({
   onChange: (rows: ReachRow[]) => void;
   /** Answer of the server, about the rows that are not empty. */
   error: unknown;
+  /** The one being typed, as it would be sent. */
+  contact: object;
 }) {
   const options = typeOptions(types);
   // The row just added, ready to be typed.
@@ -108,6 +114,12 @@ export function ReachInputs({
                     />
                   </div>
                 )}
+                {filled.includes(row) && (
+                  <OnlySome
+                    {...{ channel, row, of, contact, error, place }}
+                    onChange={(specializations) => set(row, { specializations })}
+                  />
+                )}
               </div>
             </li>
           );
@@ -127,4 +139,36 @@ export function ReachInputs({
       </div>
     </fieldset>
   );
+}
+
+/** What only some of them have: what it requires, or what another contact had. */
+function OnlySome({
+  channel: { table },
+  row,
+  of,
+  contact,
+  error,
+  place,
+  onChange,
+}: {
+  channel: Channel;
+  row: ReachRow;
+  of: RowKind;
+  contact: object;
+  error: unknown;
+  /** Of the row, among what is sent. */
+  place: string;
+  onChange: (drafts: SpecializationDrafts) => void;
+}) {
+  const its = useSpecializations({
+    target: table,
+    schemas: of.schemas,
+    record: { ...reachOf(row, of), record: contact },
+    drafts: row.specializations,
+    onChange,
+    inRow: true,
+    isAsked: (key, field) => field.required || row.specializations[key]?.[field.key] !== undefined,
+    at: `${place}.`,
+  });
+  return <RowSpecializationParts of={its} refused={error} />;
 }

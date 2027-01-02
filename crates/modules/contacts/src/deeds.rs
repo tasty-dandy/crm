@@ -7,7 +7,7 @@
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::fields::{Field, Kind};
-use crm_kernel::records::{EXTENDED, Values};
+use crm_kernel::records::{EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Error, IN_CHARGE, Result, TenantTx, views};
 use crm_schemas::{
     Doing, Line, Rows, edited, line_of, property_key, row_fields, row_input, specialization_key,
@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::anonymising::{self, ANONYMISE};
-use crate::model::{ContactInput, LinkInput, LinkUpdate, NewContact};
+use crate::model::{ContactAccount, ContactInput, LinkInput, LinkUpdate, NewContact};
 use crate::reach::{Channel, EMAILS, PHONES, ReachInput};
 use crate::{CONTACT, LINKS, READ, WRITE, store};
 
@@ -233,16 +233,23 @@ async fn link_fields(tx: &mut TenantTx) -> Result<Vec<Field>> {
     for field in &mut fields {
         if let Some(key) = property_key(&field.key) {
             field.key = format!("{LINK}.{key}");
+        } else if specialization_key(&field.key).is_some() {
+            field.key = format!("{LINK}.{}", field.key);
         }
     }
     Ok(fields)
 }
 
 /// What a link has, by field: see [`link_fields`].
-fn link_start(job_title: Option<String>, extended: Map<String, Value>) -> Values {
-    let own = [(JOB_TITLE.to_owned(), json!(job_title))].into_iter();
-    let extended = extended.into_iter();
-    own.chain(extended.map(|(key, value)| (format!("{LINK}.{key}"), value)))
+fn link_start(link: ContactAccount) -> Values {
+    let own = [(JOB_TITLE.to_owned(), json!(link.job_title))].into_iter();
+    let extended = link.extended.into_iter();
+    let theirs = link.specializations.into_iter().flat_map(|one| {
+        let values = one.extended.into_iter();
+        values.map(move |(key, value)| (format!("{SPECIALIZATIONS}.{}.{key}", one.key), value))
+    });
+    let added = extended.chain(theirs);
+    own.chain(added.map(|(key, value)| (format!("{LINK}.{key}"), value)))
         .collect()
 }
 
@@ -263,8 +270,7 @@ async fn link_asks(tx: &mut TenantTx, side: &Side, doing: Doing, given: &Values)
                 }
                 None => None,
             };
-            let now = now.map(|link| link_start(link.job_title, link.extended));
-            Ok(edited(other, fields, now))
+            Ok(edited(other, fields, now.map(link_start)))
         }
         (Doing::Add, Side::Contact(_)) => {
             let mut fields = vec![other];
@@ -354,6 +360,7 @@ pub async fn act(
     let LinkInput {
         job_title,
         extended,
+        specializations,
         ..
     } = link_input(values, account);
     let done = match doing {
@@ -365,6 +372,7 @@ pub async fn act(
             let input = LinkUpdate {
                 job_title,
                 extended,
+                specializations,
             };
             store::update_link(tx, person, account, input).await
         }
@@ -420,14 +428,22 @@ async fn create(tx: &mut TenantTx, values: &Values, account: Option<Uuid>) -> Re
 
 fn link_input(values: &Values, account_id: Uuid) -> LinkInput {
     let job_title = values.get(JOB_TITLE).and_then(Value::as_str);
-    let own = values.iter().filter_map(|(key, value)| {
-        let key = key.strip_prefix(LINK)?.strip_prefix('.')?;
-        (!value.is_null()).then(|| (key.to_owned(), value.clone()))
-    });
+    let (mut extended, mut specializations) = (Map::new(), Map::new());
+    for (key, value) in values {
+        let key = key.strip_prefix(LINK).and_then(|key| key.strip_prefix('.'));
+        let Some(key) = key else { continue };
+        if let Some((one, field)) = specialization_key(key) {
+            let all = specializations.entry(one).or_insert_with(|| json!({}));
+            all[field] = value.clone();
+        } else if !value.is_null() {
+            extended.insert(key.to_owned(), value.clone());
+        }
+    }
     LinkInput {
         account_id,
         job_title: job_title.map(ToOwned::to_owned),
-        extended: own.collect(),
+        extended,
+        specializations,
     }
 }
 
@@ -436,7 +452,11 @@ fn about_link(error: Error, within: &str) -> Error {
     let at = error.field().and_then(|at| at.strip_prefix(within));
     let at = at.map(|at| {
         let property = at.strip_prefix(EXTENDED);
-        property.map_or_else(|| at.to_owned(), |rest| format!("{LINK}{rest}"))
+        match property {
+            Some(rest) => format!("{LINK}{rest}"),
+            None if specialization_key(at).is_some() => format!("{LINK}.{at}"),
+            None => at.to_owned(),
+        }
     });
     match at {
         Some(at) => error.on(at),

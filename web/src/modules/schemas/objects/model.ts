@@ -63,10 +63,21 @@ export function scopeOf(
             (link.to === from.key && link.from === table.key),
         ),
     );
+  /** What only some of its rows have. */
+  const specializing = ({ key }: StructureTable) =>
+    all.filter((table) =>
+      structure.links.some(
+        ({ kind, from, to }) => kind === "specialization" && from === table.key && to === key,
+      ),
+    );
+  const parts = linked(main, "part").flatMap((part) => [part, ...specializing(part)]);
+  // Those of a link are shown on both sides of it.
+  const ends = structure.links.filter(({ from, to }) => [from, to].includes(main.key));
+  const held = all.filter(({ kind, key }) => kind === "relation" && ends.some((link) => link.key === key));
   const tables = new Set([
     main,
     ...linked(main, "object"),
-    ...linked(main, "part").flatMap((part) => [
+    ...[...parts, ...held.flatMap(specializing)].flatMap((part) => [
       part,
       ...linked(part, "list"),
       ...linked(part, "object"),
@@ -75,7 +86,7 @@ export function scopeOf(
     // Those of its module that no field has yet, to be given to one.
     ...all.filter(({ key }) => ownLists.some((list) => list.key === key && isFree(list))),
   ]);
-  const shown = (key: string) => [...tables].some((table) => table.key === key);
+  const shown = (key: string) => [...tables, ...held].some((table) => table.key === key);
   const links = structure.links.filter(
     ({ from, to }) => shown(from) && shown(to) && [from, to].some((key) => isAbout(key)),
   );
@@ -156,6 +167,13 @@ export function userName(scope: Scope, { field, table }: FieldUser): string {
 /** The object that a table is a part of, or is itself. */
 export const ownerOf = ({ structure }: Scope, { object }: StructureTable) =>
   structure.tables.find((table) => table.kind === "object" && table.object === object);
+
+/** The table whose rows have it, for what only some of them have. */
+export function hostOf({ structure }: Scope, { key }: StructureTable): StructureTable | undefined {
+  const link = structure.links.find(({ kind, from }) => kind === "specialization" && from === key);
+  const host = structure.tables.find((table) => table.key === link?.to);
+  return host?.kind === "object" ? undefined : host;
+}
 
 /** Whether it belongs to an object of another module than the one on the screen: it is only shown. */
 export function isElsewhere(scope: Scope, table: StructureTable): boolean {
@@ -290,7 +308,7 @@ export const countOf = (count: number, { one, names }: StructureTable) =>
   t.objects.count(count, inText(one), inText(names));
 
 /** Keys of the tables that only some records have. */
-export const specializationsIn = ({ links }: Pick<Scope, "links">) =>
+export const specializationsIn = ({ links }: Pick<Structure, "links">) =>
   new Set(links.filter(({ kind }) => kind === "specialization").map(({ from }) => from));
 
 /** With all the objects that a field can lead to, even those that nothing links yet. */
@@ -355,7 +373,8 @@ export function diagramOf(
       key: link.key,
       label: [linkName(scope, link), ...(note ? [note] : [])].join(", "),
       from: { table: link.from, ...(link.field && { field: link.field }) },
-      to: link.to,
+      // What a link has is drawn in the table that it starts from.
+      to: scope.links.find(({ key, kind }) => kind === "relation" && key === link.to)?.from ?? link.to,
       ends: [
         link.kind === "specialization" ? t.objects.one : t.objects.manyShort,
         isMany(scope, link) ? t.objects.manyShort : t.objects.one,

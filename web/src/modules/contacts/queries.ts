@@ -1,10 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { LinkInput } from "../../api/types/LinkInput.ts";
+import type { LinkUpdate } from "../../api/types/LinkUpdate.ts";
 import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { useRecordChange } from "../records/queries.ts";
 import { CONTACTS } from "./kind.ts";
+
+interface Link extends Omit<LinkInput, "specializations"> {
+  contactId: string;
+  /** Asked for once it is saved. */
+  specializations: () => Promise<LinkInput["specializations"]>;
+}
 
 /** Links a contact to an account, changes it, or ends it: `action` tells which. */
 export function useLinks(action: ScreenAction, onDone: () => void) {
@@ -18,15 +25,19 @@ export function useLinks(action: ScreenAction, onDone: () => void) {
   return {
     add: useRecordChange(
       CONTACTS,
-      ({ contactId, ...link }: LinkInput & { contactId: string }) =>
-        perform(action, "POST", path(contactId), link),
+      async ({ contactId, ...link }: Link) => {
+        const body: LinkInput = { ...link, specializations: await link.specializations() };
+        return perform(action, "POST", path(contactId), body);
+      },
       onDone,
       onSaved,
     ),
     update: useRecordChange(
       CONTACTS,
-      ({ contactId, account_id, ...link }: LinkInput & { contactId: string }) =>
-        perform(action, "PUT", path(contactId, account_id), link),
+      async ({ contactId, account_id, ...link }: Link) => {
+        const body: LinkUpdate = { ...link, specializations: await link.specializations() };
+        return perform(action, "PUT", path(contactId, account_id), body);
+      },
       onDone,
       onSaved,
     ),

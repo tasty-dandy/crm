@@ -125,9 +125,10 @@ export function useDiagramMenu() {
       // The grid of a new one links it to the object of the diagram.
       ...(key === main.key && {
         add_linked_table: () => open({ kind: "newTable" }),
-        add_specialization: () => open({ kind: "newSpecialization" }),
         add_reference: () => open({ kind: "newReference" }),
       }),
+      add_specialization: () =>
+        open(key === main.key ? { kind: "newSpecialization" } : { kind: "newRowSpecialization", table: key }),
       add_duplicate_rule: () => open({ kind: "newRule", table: key }),
       add_values: () => open({ kind: "newValue", table: key, parent: null }),
       delete: remove(place),
@@ -161,8 +162,11 @@ export function useDiagramMenu() {
   return {
     error: archive.error,
     menuOf: (target: Selection | null) =>
-      target === null || target.kind === "link"
+      target === null || (target.kind === "link" && !actions?.tables[target.link])
         ? ofBackground()
+        : target.kind === "link"
+          ? // What holds something, e.g. between contacts and accounts.
+            ofTable(target.link)
         : target.kind === "table"
           ? ofTable(target.table)
           : ofField(target.table, target.field),

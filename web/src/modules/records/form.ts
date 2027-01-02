@@ -28,14 +28,21 @@ export function draftOf<Key extends string>(
   return {
     ...(own as Record<Key, string>),
     extended: draftsOf(fields, record.extended, schemas),
-    specializations: Object.fromEntries(
-      (record.specializations ?? []).map(({ key, table, extended }) => [
-        key,
-        draftsOf(fieldsOf(table, schemas), extended, schemas),
-      ]),
-    ),
+    specializations: draftsIn(record.specializations ?? [], schemas),
   };
 }
+
+/** What a record or a row has in its specializations, as its form starts. */
+export const draftsIn = (
+  saved: Pick<Specialization, "key" | "table" | "extended">[],
+  schemas: ExtendedSchema[],
+): SpecializationDrafts =>
+  Object.fromEntries(
+    saved.map(({ key, table, extended }) => [
+      key,
+      draftsOf(fieldsOf(table, schemas), extended, schemas),
+    ]),
+  );
 
 /** What to send of these specializations: those that are left out stay as they are. */
 export const specializationsOf = (

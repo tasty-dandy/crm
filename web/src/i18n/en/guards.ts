@@ -93,6 +93,8 @@ const guards: Texts["guards"] = {
   seeThem: "See them",
   incomplete: "Complete the conditions to see what meets them.",
   noTrialWithOther: "These conditions depend on another record: they cannot be counted here.",
+  noTrialOfRow:
+    "This condition is about a row of a linked table: try it in a record, by filling in a row.",
   noTrialOfEvent: "An event cannot be tried here: these conditions are about what people typed when they clicked.",
   whatCounts: "Only the records that each person may see count. Archived records do not count.",
   tryOn: (one) => `On: ${one}`,

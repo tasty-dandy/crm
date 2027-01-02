@@ -119,6 +119,8 @@ impl Offer {
         let fields = fields.into_iter();
         let fields = fields.filter(|field| !field.key.starts_with(&apart));
         let parts = record.table.parts.iter();
+        // What only some rows have changes with them.
+        let parts = parts.filter(|part| part.look.host().is_none());
         let parts = parts.map(|part| (acts::part(part.field), part.look.names().into()));
         Ok(Self {
             actions,

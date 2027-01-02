@@ -376,6 +376,14 @@ impl Maker<'_> {
             }
             columns.extend(linked);
         }
+        if let PartLook::RowSpecialization { host, column, .. } = look {
+            let is = |part: &&Part| part.properties.is_some_and(|one| one.target == host);
+            if let Some(host) = object.parts.iter().find(is) {
+                let steps: Vec<_> = object.name.split(':').chain([host.field]).collect();
+                let row = plain(column, format!("#r.\"{column}\""), Type::Id, host.names);
+                columns.push(row.inside(joined(&steps)));
+            }
+        }
         let shown = shown.iter().filter(|one| {
             let known = columns.iter().any(|column| column.name == one.key);
             !known

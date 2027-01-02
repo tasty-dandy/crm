@@ -184,7 +184,9 @@ pub(crate) fn screen_with(
     let Some(to) = record.map(|record| record.object.table) else {
         return screen;
     };
-    for part in parts.iter().copied().filter(|part| part.to == to) {
+    // What only some rows have is shown with them.
+    let on_page = |part: &&OwnPart| part.to == to && part.table.look.host().is_none();
+    for part in parts.iter().copied().filter(on_page) {
         let key = (place(part), vec![place(screen.screen)]);
         screen.supplied.push(once(&WIDGETS, key, || Supplied {
             key: Box::leak(format!("{LINKED}{}", part.part.table).into_boxed_str()),

@@ -7,6 +7,7 @@ const archive = (part: Partial<ModuleArchive>): ModuleArchive => ({
   specialization: false,
   module: "sales",
   object: null,
+  host: null,
   key: "sales",
   labels: { fr: "Ventes" },
   archived_at: "2026-12-12T08:00:00Z",
