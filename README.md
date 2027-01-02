@@ -523,7 +523,7 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
   - Chaque personne a son propre compte PostgreSQL (`report_readers.rs`), créé au premier besoin. Il lit ces vues et rien d'autre, n'entre que dans la base de son entreprise, avec 5 requêtes à la fois et 5 secondes chacune par défaut.
   - Les vues sont les mêmes pour tous : elles demandent à chaque requête ce que la personne a le droit de voir. Un rôle changé ou une personne désactivée compte à la requête suivante. Sans le droit de lire un objet, sa vue est vide.
   - Elles se refont d'elles-mêmes à chaque changement de réglage. Changer un champ interrompt les rapports en train de lire, sans attendre.
-  - Ces comptes demandent PostgreSQL 16 et le droit `CREATEROLE`. Sans eux, le CRM marche comme avant, sans ces comptes. Sur un serveur installé avant le 2 janvier 2027, un administrateur de PostgreSQL le donne une fois :
+  - Ces comptes demandent PostgreSQL 16 et le droit `CREATEROLE`. Sans eux, le CRM marche comme avant, sans ces comptes. L'installation donne ce droit d'elle-même : rien à faire. Seul un serveur de bases ajouté à la main demande qu'un administrateur de PostgreSQL le donne une fois, avec le nom du compte que le CRM y utilise :
 
     ```sql
     ALTER ROLE crm CREATEROLE;
@@ -553,9 +553,8 @@ Superset est l'outil où l'on crée des rapports dans le navigateur. Il tourne �
 **Le mettre en route sur Komodo** :
 
 1. Prévoir 1,5 Go de mémoire libre sur le serveur.
-2. Sur un serveur installé avant le 2 janvier 2027, donner au compte `crm` le droit `CREATEROLE` (ci-dessus).
-3. Dans Cloudflare, créer une adresse dans le même domaine que le CRM, vers le port 8531 du serveur (8541 pour uat).
-4. Relancer l'Action `deploy-dev` en donnant cette adresse dans `CRM_REPORTS_URL`.
+2. Dans Cloudflare, créer une adresse dans le même domaine que le CRM, vers le port 8531 du serveur (8541 pour uat).
+3. Relancer l'Action `deploy-dev` en donnant cette adresse dans `CRM_REPORTS_URL`. Pousser sur `dev` livre le code, mais pas un réglage nouveau comme celui-là.
 
 Pour s'en passer, enlever `reports` de `COMPOSE_PROFILES` et vider `REPORTS_URL` dans le `.toml`.
 

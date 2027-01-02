@@ -52,6 +52,11 @@ class KomodoStack(unittest.TestCase):
         # Une installation d'avant n'a pas ces variables : elles ne doivent rien bloquer.
         self.assertNotRegex(COMPOSE, r"\$\{(REPORTS_\w+|COMPOSE_PROFILES):\?")
 
+    def test_a_new_installation_gives_superset_its_rights(self) -> None:
+        # Sinon, il faudrait demander une commande d'administrateur à qui installe.
+        self.assertRegex(COMPOSE, r"CREATE ROLE crm LOGIN .*\bCREATEROLE;")
+        self.assertIn("REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;", COMPOSE)
+
     def test_secrets_are_references(self) -> None:
         for channel, prefix in PREFIXES.items():
             for key, value in environment(channel).items():
