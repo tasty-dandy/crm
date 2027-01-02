@@ -479,10 +479,18 @@ impl Base {
         match self {
             Self::Address => {
                 let input = self.input(&whole)?;
-                crm_accounts::update_address(tx, parent, id, input).await?;
+                crm_accounts::update_address(tx, (parent, id), input, None).await?;
             }
-            Self::Email => drop(EMAILS.change(tx, (parent, id), self.input(&whole)?).await?),
-            Self::Phone => drop(PHONES.change(tx, (parent, id), self.input(&whole)?).await?),
+            Self::Email => drop(
+                EMAILS
+                    .change(tx, (parent, id), self.input(&whole)?, None)
+                    .await?,
+            ),
+            Self::Phone => drop(
+                PHONES
+                    .change(tx, (parent, id), self.input(&whole)?, None)
+                    .await?,
+            ),
             Self::Link => {
                 // It leads to the same account: another one is another link.
                 let account = current.get("account_id").and_then(Value::as_str);
@@ -492,7 +500,7 @@ impl Base {
                 let mut sent = self.sent(&whole);
                 sent.retain(|_, value| !value.is_null());
                 let input = records::input(&sent)?;
-                crm_contacts::update_link(tx, parent, account, input).await?;
+                crm_contacts::update_link(tx, (parent, account), input, None).await?;
             }
             _ => return Err(not_a_row(self)),
         }

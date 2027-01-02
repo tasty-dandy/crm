@@ -45,7 +45,7 @@ pub async fn columns(
 /// What only some rows of a linked table have, as columns next to the others.
 pub async fn specialized_columns(tx: &mut TenantTx, table: &Table) -> Result<Vec<Column>> {
     let mut all = Vec::new();
-    for own in specializations::all(tx, table).await? {
+    for own in specializations::seen(tx, table).await? {
         let (names, key) = (own.part.part.names, own.part.part.field);
         for column in tracked(tx, own.table.target, &[]).await? {
             let (_, column) = column;

@@ -8,4 +8,12 @@ export type LinkedTableUpdate = { labels: Labels,
 /**
  * As in [`Input`].
  */
-guard: string | null, };
+guard: string | null, 
+/**
+ * As in [`Input`]. It stays as it is if nothing is said.
+ */
+own_rights?: boolean, 
+/**
+ * Whoever gives it back the rights of the record knows who will see it again.
+ */
+confirmed?: boolean, };

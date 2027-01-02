@@ -75,6 +75,7 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
         edits: EDITS_ADDRESS.into(),
         removes: REMOVES_ADDRESS.into(),
         needs: WRITE,
+        edit: crm_schemas::edit_needs(tx, ADDRESSES.target, WRITE).await?,
     };
     let addresses = addresses.deeds(tx, place, any);
     Ok(customer.into_iter().chain(addresses).collect())
@@ -125,7 +126,7 @@ pub async fn act(
             store::add_address(tx, id, row_input(values)?).await?;
         }
         Some(Doing::Edit) => {
-            store::update_address(tx, id, line_of(values)?, row_input(values)?).await?;
+            store::update_address(tx, (id, line_of(values)?), row_input(values)?, None).await?;
         }
         Some(Doing::Remove) => {
             let heirs = Heirs::given(values)?;

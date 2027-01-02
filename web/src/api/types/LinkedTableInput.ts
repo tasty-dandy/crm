@@ -23,4 +23,8 @@ host: string | null,
 /**
  * Made from its name in English. It never changes.
  */
-key: string, labels: Labels, };
+key: string, labels: Labels, 
+/**
+ * It has rights of its own, instead of those of the record. Only for a specialization.
+ */
+own_rights?: boolean, };

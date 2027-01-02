@@ -73,7 +73,8 @@ pub struct Change {
 
 impl Masks {
     /// For whoever is told what changed.
-    pub(super) fn hide_all(&self, changes: &mut [Change]) {
+    pub(super) fn hide_all(&self, changes: &mut Vec<Change>) {
+        changes.retain(|change| !self.unseen().contains(&change.table_name));
         for change in changes {
             let table = &change.table_name;
             self.hide_change(table, &mut change.before, &mut change.after);
@@ -100,11 +101,13 @@ pub async fn history_page(
 ) -> Result<(Vec<Event>, i64)> {
     let query = format!("SELECT count(*) FROM kernel.events e WHERE {ABOUT}");
     let hidden = hidden(tx, entity_id).await?;
+    let silent = silent(tx, entity_id).await?;
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
         .bind(entity_id)
         .bind(super::about(entity_id))
         .bind(followers(tx))
         .bind(&hidden)
+        .bind(&silent)
         .fetch_one(tx.conn())
         .await?;
     let events = read(tx, entity_id, None, page.limit, page.offset).await?;
@@ -121,8 +124,61 @@ async fn hidden(tx: &mut TenantTx, record: Uuid) -> Result<Vec<Uuid>> {
     Ok(all)
 }
 
+/// The events of this record that only changed what whoever reads it may know nothing of: to
+/// tell them that something changed would tell that it is there.
+async fn silent(tx: &mut TenantTx, record: Uuid) -> Result<Vec<i64>> {
+    let masks = Masks::of(tx).await?;
+    if masks.unseen().is_empty() {
+        return Ok(Vec::new());
+    }
+    let unseen: Vec<&String> = masks.unseen().iter().collect();
+    let events: Vec<(i64, Uuid)> = sqlx::query_as(
+        "SELECT e.id, e.operation_id FROM kernel.events e
+         WHERE e.entity_id = $1 AND e.object_type <> 'event'
+             AND EXISTS (SELECT FROM kernel.tracking t
+                         WHERE t.operation_id = e.operation_id AND t.table_name = ANY ($2))",
+    )
+    .bind(record)
+    .bind(unseen)
+    .fetch_all(tx.conn())
+    .await?;
+    let operations: Vec<Uuid> = events.iter().map(|(_, operation)| *operation).collect();
+    let mut by_operation: HashMap<Uuid, Vec<Change>> = HashMap::new();
+    for change in changes_of(tx, &operations).await? {
+        let of = by_operation.entry(change.operation_id).or_default();
+        of.push(change);
+    }
+    let mut told = HashSet::new();
+    for (operation, changes) in by_operation {
+        let changes = about(record, changes).into_iter();
+        let mut seen = changes.filter(|change| !masks.unseen().contains(&change.table_name));
+        if seen.any(|change| change.says_something()) {
+            told.insert(operation);
+        }
+    }
+    let silent = events.into_iter();
+    let silent = silent.filter(|(_, operation)| !told.contains(operation));
+    Ok(silent.map(|(id, _)| id).collect())
+}
+
+impl Change {
+    /// Besides the date and the version of the row, which follow anything else.
+    fn says_something(&self) -> bool {
+        let (Some(Value::Object(before)), Some(Value::Object(after))) = (&self.before, &self.after)
+        else {
+            return true;
+        };
+        let mut columns = before.keys().chain(after.keys());
+        columns.any(|column| {
+            !["version", "updated_at"].contains(&column.as_str())
+                && before.get(column) != after.get(column)
+        })
+    }
+}
+
 /// The events of a record, and those of what follows it.
-const ABOUT: &str = "e.id IN (SELECT id FROM kernel.events WHERE entity_id = $1
+const ABOUT: &str =
+    "e.id <> ALL ($5) AND e.id IN (SELECT id FROM kernel.events WHERE entity_id = $1
                         UNION ALL
                         SELECT id FROM kernel.events
                         WHERE related <> '[]' AND related @> $2 AND object_type = ANY ($3)
@@ -153,15 +209,17 @@ async fn read(
              LEFT JOIN kernel.members u ON e.actor = 'user:' || u.user_id
              LEFT JOIN kernel.connections c ON c.id = e.connection_id
              LEFT JOIN kernel.members o ON e.root_actor = 'user:' || o.user_id
-         WHERE {ABOUT} AND ($5::bigint IS NULL OR e.id < $5)
-         ORDER BY e.id DESC LIMIT $6 OFFSET $7"
+         WHERE {ABOUT} AND ($6::bigint IS NULL OR e.id < $6)
+         ORDER BY e.id DESC LIMIT $7 OFFSET $8"
     );
     let hidden = hidden(tx, entity_id).await?;
+    let silent = silent(tx, entity_id).await?;
     let mut events: Vec<Event> = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(entity_id)
         .bind(super::about(entity_id))
         .bind(followers(tx))
         .bind(hidden)
+        .bind(silent)
         .bind(before)
         .bind(limit)
         .bind(offset)

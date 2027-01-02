@@ -24,12 +24,12 @@ import { withdrawnIn } from "../schemas/values.ts";
 import { actionOf, useRecordActions } from "./actions.tsx";
 import { authorOf, differences, same } from "./changes.ts";
 import { draftOf, inputOf, isTouched, merge, type RecordDraft } from "./form.ts";
-import { type AnyRecord, apiOf, labelOf, propertiesOf, type RecordKind, type Words } from "./kind.ts";
-import { RecordLockNote, useRecordLock } from "./lock.tsx";
+import { type AnyRecord, apiOf, labelOf, propertiesOf, type RecordKind, type Words, writeOf } from "./kind.ts";
+import { RecordLockNote, usePause } from "./lock.tsx";
 import { useRecord, useSave } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
 import { targetOf } from "./kind.ts";
-import { useSpecializations } from "./specializations.tsx";
+import { OfRecord, useSpecializations } from "./specializations.tsx";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
@@ -123,7 +123,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
   initial,
   schemas,
 }: Props<Key, Detail> & { initial: Detail; schemas: ExtendedSchema[] }) {
-  const { tenant, api, path } = useTenant();
+  const { tenant, api, path, can } = useTenant();
   const { id } = initial;
   const fields = propertiesOf(kind, schemas);
 
@@ -167,13 +167,16 @@ function Form<Key extends string, Detail extends AnyRecord>({
     onChange: (specializations) => setDraft({ ...draft, specializations }),
     saved: base.specializations,
   });
-  const locked = useRecordLock(kind);
+  // Some can only change one of its specializations.
+  const whole = can(writeOf(kind));
+  const nothing = !whole && specialized.active.length === 0;
+  const locked = usePause() || nothing;
   const busy = save.isPending || compare.isPending;
   const clash = isRefused(save.error, "record_changed");
 
   const left = [
-    ...(toChange?.(draft) ?? []),
-    ...fields
+    ...((whole && toChange?.(draft)) || []),
+    ...(whole ? fields : [])
       .filter((field) => withdrawnIn(field, draft.extended[field.key], schemas).length > 0)
       .map(({ labels }) => named(labels)),
     ...specialized.active.flatMap(({ key, fields }) =>
@@ -238,19 +241,21 @@ function Form<Key extends string, Detail extends AnyRecord>({
       )}
       <section className="card stack">
         <h2>{t.records.information}</h2>
-        {children({ base, draft, set, text, problem })}
+        <OfRecord kind={kind}>{children({ base, draft, set, text, problem })}</OfRecord>
       </section>
       {fields.some((field) => !field.archived_at) && (
         <section className="card stack">
           <h2>{t.records.propertiesOf(tenant.name)}</h2>
-          <ExtendedInput
-            fields={fields}
-            drafts={draft.extended}
-            onChange={(extended) => setDraft({ ...draft, extended })}
-            schemas={schemas}
-            error={save.error}
-            path="extended"
-          />
+          <OfRecord kind={kind}>
+            <ExtendedInput
+              fields={fields}
+              drafts={draft.extended}
+              onChange={(extended) => setDraft({ ...draft, extended })}
+              schemas={schemas}
+              error={save.error}
+              path="extended"
+            />
+          </OfRecord>
         </section>
       )}
       {specialized.parts.map(({ key, part }) => (

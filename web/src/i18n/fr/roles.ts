@@ -12,6 +12,8 @@ export default {
   read: "voir",
   write: "créer et modifier",
   archive: "archiver",
+  /** Where a part of a record cannot be archived on its own. */
+  asRecord: "avec la fiche",
   /** Which records a role lets see: after the name of a type, its choices, and in one line. */
   seen: "fiches vues",
   scopes: { all: "Toutes", team: "Celles de l'équipe", own: "Les siennes" },

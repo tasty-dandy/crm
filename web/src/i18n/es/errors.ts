@@ -465,6 +465,8 @@ export const reasons: ReasonTexts = {
   not_maskable: "Solo se puede ocultar un campo de texto añadido a una ficha, con un único valor.",
   masked_in_reference: "Un campo oculto no puede estar en los datos de referencia.",
   unmasking: "Los valores de este campo dejarán de estar ocultos: hay que confirmarlo.",
+  follows_again: ({ consequences }) =>
+    `Esta especialización seguirá de nuevo los derechos de la ficha, hay que confirmarlo: ${named(consequences)}`,
   mask_typed: "Escriba el valor entero, sin los puntos.",
   rule_mismatch: "Esta regla no corresponde a este tipo de campo.",
   limits_reversed: "El máximo es menor que el mínimo: no se aceptaría ningún valor.",

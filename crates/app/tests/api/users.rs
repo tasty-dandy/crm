@@ -444,16 +444,13 @@ async fn a_role_is_deleted_for_another_one(pool: PgPool) {
     let app = app(&db);
     let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let grants = admin.ok("GET", "/permissions", Value::Null).await;
-    let archive = json!({ "name": "accounts.archive", "needs": "accounts.read", "scoped": false });
+    let archive = json!({ "name": "accounts.archive", "needs": "accounts.read", "scoped": false, "part": null });
     assert!(grants.as_array().unwrap().contains(&archive));
-    let read = json!({ "name": "accounts.read", "needs": null, "scoped": true });
+    let read = json!({ "name": "accounts.read", "needs": null, "scoped": true, "part": null });
     assert!(grants.as_array().unwrap().contains(&read));
-    assert!(
-        grants
-            .as_array()
-            .unwrap()
-            .contains(&json!({ "name": "schemas.write", "needs": null, "scoped": false }))
-    );
+    assert!(grants.as_array().unwrap().contains(
+        &json!({ "name": "schemas.write", "needs": null, "scoped": false, "part": null })
+    ));
 
     // What needs to see the records comes with it.
     let role = json!({ "name": "Sales", "permissions": ["accounts.write"] });

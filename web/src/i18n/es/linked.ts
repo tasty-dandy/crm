@@ -53,6 +53,13 @@ const linked: typeof fr = {
 
   /** What only some records of an object have. */
   noLonger: "Ya no se aplica",
+  /** Seen, and only changed by others. */
+  readOnly: "Solo lectura",
+  /** Required, and whoever made the record could not fill it in. */
+  toComplete: (specialization, fields, count) =>
+    `${specialization}: ${fields} ${count > 1 ? "están" : "está"} por completar.`,
+  followsAgain: "¿Seguir de nuevo los derechos de la ficha?",
+  followAnyway: "Seguir la ficha",
   noFieldYet: "Todavía no hay campos.",
   specialization: "Especialización",
   newSpecialization: "Nueva especialización",

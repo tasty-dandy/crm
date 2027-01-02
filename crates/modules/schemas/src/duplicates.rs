@@ -25,7 +25,7 @@ use crate::alike::{self, Alike, AlikeFields};
 use crate::lists::LISTS;
 use crate::model::Field;
 use crate::structure::{Holder, Properties, Storage};
-use crate::{Reason, Table, copying, links, own, store, wholes};
+use crate::{Reason, Table, copying, links, own, store, unseen, wholes};
 
 /// Full name of the table.
 pub const RULES: &str = "schemas.duplicate_rules";
@@ -283,6 +283,7 @@ impl Watch {
             all.push(DuplicateGroup {
                 values: match records.is_empty() {
                     true => Vec::new(),
+                    false if masks.unseen().contains(self.table) => Vec::new(),
                     false => self.told(&masks, values),
                 },
                 hidden: i64::try_from(owners.len() - records.len()).unwrap_or(i64::MAX),
@@ -567,7 +568,7 @@ pub struct Twin {
 /// those that whoever asks does not see.
 pub async fn twins(tx: &mut TenantTx, object: &str, id: Uuid) -> Result<Vec<Twin>> {
     let found: Vec<(Uuid, String, Vec<String>)> = sqlx::query_as(
-        "SELECT DISTINCT ON (o.owner) o.owner, r.target, r.fields
+        "SELECT o.owner, r.target, r.fields
          FROM schemas.compared c
          JOIN schemas.compared o ON o.rule = c.rule AND o.hash = c.hash AND o.owner <> c.owner
          JOIN schemas.duplicate_rules r ON r.id = c.rule
@@ -583,6 +584,11 @@ pub async fn twins(tx: &mut TenantTx, object: &str, id: Uuid) -> Result<Vec<Twin
     let Some(record) = record_of(tx, object).await? else {
         return Ok(Vec::new());
     };
+    // What they may not know of is no reason to tell them anything.
+    let unseen = unseen::targets(tx).await?;
+    let found: Vec<_> = (found.into_iter())
+        .filter(|(_, target, _)| !unseen.contains(target))
+        .collect();
     let ids: Vec<_> = found.iter().map(|(id, ..)| *id).collect();
     let mut twins = Vec::new();
     for one in records(tx, Some(&record), &ids).await? {

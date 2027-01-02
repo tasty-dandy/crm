@@ -2,6 +2,8 @@
 //! [`crm_kernel::fields`]. The properties of the company come after the fields of the
 //! program, each one under `extended.` and its key.
 
+use std::collections::HashMap;
+
 use crm_kernel::auth::identity;
 use crm_kernel::deeds::Asks;
 use crm_kernel::events::Column;
@@ -12,7 +14,7 @@ use crm_kernel::{IN_CHARGE, Named, Result, TenantTx};
 use serde_json::{Map, Value, json};
 
 use crate::views::specialized_name;
-use crate::{Definition, FieldType, Table, definition_of, store};
+use crate::{Definition, FieldType, Table, definition_of, linked, store};
 
 /// Type of object of the people of the company.
 const USER: &str = "user";
@@ -105,6 +107,34 @@ async fn of_specializations(
     Ok(all)
 }
 
+/// Keeps what whoever asks may change in a record, or in one of its rows: the specializations
+/// can have rights of their own.
+pub async fn keep_writable(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    fields: &mut Vec<Field>,
+) -> Result<()> {
+    let of_record = tx.allows_named(linked::write_of(record.table.read));
+    let linked = linked::find_all(tx).await?.into_iter();
+    let apart = linked.filter(|one| one.own_rights);
+    let apart = apart.filter_map(|one| {
+        let table = one.table()?;
+        let (_, write) = linked::rights_of(&table);
+        Some((table, tx.allows_named(&write)))
+    });
+    let apart: HashMap<String, bool> = apart.collect();
+    fields.retain(|field| {
+        let Some((key, _)) = specialization_key(&field.key) else {
+            return of_record;
+        };
+        let mut parts = record.object.parts.iter();
+        let part = parts.find(|part| part.field == key);
+        let own = part.and_then(|part| apart.get(part.table));
+        own.copied().unwrap_or(of_record)
+    });
+    Ok(())
+}
+
 /// The key of a property, among its schema.
 pub fn property_key(key: &str) -> Option<&str> {
     key.strip_prefix(EXTENDED)?.strip_prefix('.')
@@ -113,7 +143,8 @@ pub fn property_key(key: &str) -> Option<&str> {
 /// What someone who adds a record is asked for, and what it has until they say something
 /// else. The rest is filled in later, on its page.
 pub async fn new_record(tx: &mut TenantTx, record: &RecordType) -> Result<Asks> {
-    let (fields, _) = record_fields(tx, record).await?;
+    let (mut fields, _) = record_fields(tx, record).await?;
+    keep_writable(tx, record, &mut fields).await?;
     let asked = |key: &str| {
         let mut shown = record.table.fields.iter();
         shown.any(|shown| shown.key == key && shown.is_asked())

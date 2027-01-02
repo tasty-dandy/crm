@@ -7,6 +7,18 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+/// What has rights of its own in a record starts with those of the record: see `write_of`.
+#[test]
+fn seeing_and_changing_a_type_of_record_have_the_same_name() {
+    let registry = crm_app::registry().unwrap();
+    let permissions = registry.permissions();
+    for table in crm_app::TABLES {
+        let object = table.read.name().strip_suffix(".read").unwrap();
+        let write = format!("{object}.write");
+        assert!(permissions.iter().any(|one| one.name() == write), "{write}");
+    }
+}
+
 #[test]
 fn write_the_catalogue_for_the_screens() {
     let registry = crm_app::registry().unwrap();

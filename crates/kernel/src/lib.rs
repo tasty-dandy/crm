@@ -67,7 +67,7 @@ pub use environments::{
 pub use error::{Error, Result};
 pub use migrate::Migration;
 pub use module::{Module, Registry, RegistryError};
-pub use own::{OwnObject, OwnPage, OwnPart, PREFIX as OWN_PREFIX};
+pub use own::{OwnObject, OwnPage, OwnPart, OwnRights, PREFIX as OWN_PREFIX};
 pub use reason::Reason;
 pub use secrets::{InvalidSecretKey, SecretKey};
 pub use standard::Follower;

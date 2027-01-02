@@ -293,7 +293,15 @@ async fn a_linked_table_too(pool: PgPool) {
 
     let form = asked(&claude, Some(&deal), "add_specialization").await;
     let all = names(&form["parameters"], "name");
-    assert_eq!(all, ["labels.fr", "labels.en", "key", "guard", "fields"]);
+    let known = [
+        "labels.fr",
+        "labels.en",
+        "key",
+        "guard",
+        "own_rights",
+        "fields",
+    ];
+    assert_eq!(all, known);
     let path = at(Some(&deal), "add_specialization");
     let big = json!({ "values": {
         "labels.fr": "Grand compte", "labels.en": "Key account",

@@ -13,7 +13,7 @@ use crm_kernel::events::EventType;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::text::{normalized_email, required};
 use crm_kernel::{
-    Context, Db, Error, Held, Removal, Result, SettingsState, TenantTx, acts, events,
+    Context, Db, Error, Held, Permission, Removal, Result, SettingsState, TenantTx, acts, events,
 };
 use crm_schemas::{Heirs, Specialization, Specializations, Table, ValueList, value_events};
 use serde::{Deserialize, Serialize};
@@ -351,12 +351,13 @@ impl Channel {
         Ok(reach)
     }
 
-    /// Does nothing if already so.
+    /// Does nothing if already so. `needs`: as for [`store::update`].
     pub async fn change(
         &self,
         tx: &mut TenantTx,
         (contact_id, id): (Uuid, Uuid),
         input: ReachInput,
+        needs: Option<Permission>,
     ) -> Result<ExtendedReach> {
         store::lock(tx, contact_id).await?;
         let current: Reach = sqlx::query_as(AssertSqlSafe(format!(
@@ -380,6 +381,7 @@ impl Channel {
         let specializations = &input.specializations;
         let specializations = Specializations::of(tx, table, Some(id), specializations).await?;
         let same = current.kind == input.kind && current.value == value && *given.now() == known;
+        specializations.check(tx, needs, !same || given.waits())?;
         if same && !specializations.change() {
             if given.waits() || specializations.waits() {
                 // All that changes waits.
@@ -493,8 +495,9 @@ async fn update(
     Path(one): Path<(Uuid, Uuid)>,
     Json(input): Json<ReachInput>,
 ) -> Result<Json<ExtendedReach>> {
-    let mut tx = db.begin(&ctx, WRITE).await?;
-    let reach = channel.change(&mut tx, one, input).await?;
+    let mut tx = db.begin(&ctx, READ).await?;
+    ctx.require(crm_schemas::edit_needs(&mut tx, channel.table.target, WRITE).await?)?;
+    let reach = channel.change(&mut tx, one, input, Some(WRITE)).await?;
     tx.commit().await?;
     Ok(Json(reach))
 }

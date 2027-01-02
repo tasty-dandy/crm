@@ -92,6 +92,7 @@ mod norms;
 mod objects;
 mod oidc;
 mod only_one;
+mod own_rights;
 mod pages;
 mod people;
 mod personal_fields;

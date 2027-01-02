@@ -72,6 +72,7 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
         edits: EDIT.into(),
         removes: REMOVE.into(),
         needs,
+        edit: needs,
     };
     let there = changeable(tx, &here).await?;
     let middle = there.iter().any(|one| one.middle.is_some());

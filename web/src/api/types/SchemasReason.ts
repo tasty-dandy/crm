@@ -23,7 +23,7 @@ withdrawn: string | null, } | { "reason": "value_archived" } | { "reason": "unkn
 /**
  * Key of the module of the object.
  */
-module: string, } | { "reason": "table_key_taken", key: string, name: Names | null, } | { "reason": "table_exists", name: string, } | { "reason": "archived_record" } | { "reason": "specialization_inactive", specialization: Labels, guard: Labels | null, } | { "reason": "only_for_specialization" } | { "reason": "duplicate", rule: Labels, 
+module: string, } | { "reason": "table_key_taken", key: string, name: Names | null, } | { "reason": "table_exists", name: string, } | { "reason": "archived_record" } | { "reason": "specialization_inactive", specialization: Labels, guard: Labels | null, } | { "reason": "only_for_specialization" } | { "reason": "follows_again", consequences: Labels, } | { "reason": "duplicate", rule: Labels, 
 /**
  * Names of the fields of the rule.
  */

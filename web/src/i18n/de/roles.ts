@@ -13,6 +13,8 @@ const roles: Texts["roles"] = {
   read: "ansehen",
   write: "anlegen und bearbeiten",
   archive: "archivieren",
+  /** Where a part of a record cannot be archived on its own. */
+  asRecord: "mit dem Eintrag",
   /** Which records a role lets see: after the name of a type, its choices, and in one line. */
   seen: "sichtbare Einträge",
   scopes: { all: "Alle", team: "Die des Teams", own: "Die eigenen" },

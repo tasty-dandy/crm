@@ -34,4 +34,16 @@ guard: string | null,
  * Name in the schemas of the linked table whose rows have it, for a specialization that
  * is not about the records themselves. Its guard is then about these rows.
  */
-host: string | null, };
+host: string | null, 
+/**
+ * It has rights of its own, instead of those of the record.
+ */
+own_rights: boolean, 
+/**
+ * Whoever sees a record sees what it has there. Always when it follows the record.
+ */
+can_read: boolean, 
+/**
+ * The same for whoever changes a record.
+ */
+can_write: boolean, };

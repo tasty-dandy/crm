@@ -5,13 +5,16 @@
 //! As in `own`, the name of a table comes from [`Linked::table`] and nowhere
 //! else: what is made with it goes in SQL statements as it is.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::events::{Column, Part};
 use crm_kernel::structure::{PartLook, PartTable};
-use crm_kernel::{CopiedTable, Mask, OWN_PREFIX, OwnPart, Result, SettingsState, TenantTx, quoted};
+use crm_kernel::{
+    CopiedTable, Mask, OWN_PREFIX, OwnPart, OwnRights, Permission, Result, SettingsState, TenantTx,
+    auth, quoted,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -66,6 +69,10 @@ pub struct Linked {
     /// Full name of the linked table whose rows have it, for a specialization that is not
     /// about the records themselves.
     pub host: Option<String>,
+    /// It does not follow the rights of the record, for a specialization: see
+    /// [`OwnPart::rights`].
+    #[serde(default)]
+    pub own_rights: bool,
 }
 
 /// What everyone knows of one.
@@ -88,11 +95,24 @@ pub struct Shown {
     /// Name in the schemas of the linked table whose rows have it, for a specialization that
     /// is not about the records themselves. Its guard is then about these rows.
     pub host: Option<String>,
+    /// It has rights of its own, instead of those of the record.
+    pub own_rights: bool,
+    /// Whoever sees a record sees what it has there. Always when it follows the record.
+    pub can_read: bool,
+    /// The same for whoever changes a record.
+    pub can_write: bool,
 }
 
-impl From<Linked> for Shown {
-    fn from(linked: Linked) -> Self {
+impl Shown {
+    /// For whoever asks.
+    pub fn of(tx: &TenantTx, linked: Linked) -> Self {
+        let table = linked.table().filter(|_| linked.own_rights);
+        let rights = table.as_deref().map(rights_of);
+        let (read, write) = rights.unzip();
+        let can = |right: Option<String>| right.is_none_or(|name| tx.allows_named(&name));
         Self {
+            can_read: can(read),
+            can_write: can(write),
             table: linked.table().unwrap_or_default(),
             module: linked.module,
             object: linked.object,
@@ -101,6 +121,7 @@ impl From<Linked> for Shown {
             kind: linked.kind,
             guard: linked.guard,
             host: linked.host,
+            own_rights: linked.own_rights,
         }
     }
 }
@@ -115,6 +136,40 @@ pub struct OwnTable {
     pub guard: Option<&'static str>,
     /// Full name of the linked table whose rows have it, if it is not for the records.
     pub host: Option<&'static str>,
+    /// To change what it has: that of the record, unless it has rights of its own.
+    pub write: Permission,
+}
+
+impl OwnTable {
+    /// Whether whoever asks may know of it.
+    pub fn is_seen(&self, tx: &TenantTx) -> bool {
+        self.part.is_seen(tx)
+    }
+}
+
+/// Names of the permissions to see and to change what this table has, when it has its own.
+pub fn rights_of(table: &str) -> (String, String) {
+    let name = table.replacen('.', ":", 1);
+    (format!("{name}.read"), format!("{name}.write"))
+}
+
+/// The permission to change what this one lets see: an object names them both the same way.
+pub fn write_of(read: Permission) -> &'static str {
+    let object = read.name().strip_suffix(".read").unwrap_or(read.name());
+    lasting_name(format!("{object}.write"))
+}
+
+/// The same name, for as long as the program runs. It is only kept once.
+pub fn lasting_name(name: String) -> &'static str {
+    static KNOWN: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
+    // Nothing can be left half-written there.
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = known.get(name.as_str()) {
+        return known;
+    }
+    let name: &'static str = Box::leak(name.into_boxed_str());
+    known.insert(name);
+    name
 }
 
 impl Linked {
@@ -147,6 +202,7 @@ impl Linked {
             kind: self.kind,
             guard: self.guard.clone(),
             host: self.host.clone(),
+            own_rights: self.own_rights,
         };
         // Nothing can be left half-written there.
         let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
@@ -161,6 +217,12 @@ impl Linked {
     fn tell(&self, object: &Table, known: &Known) -> OwnTable {
         let text = |text: &str| -> &'static str { Box::leak(text.to_owned().into_boxed_str()) };
         let (name, names) = (text(&known.table), lasting(&known.labels));
+        let rights = self.own_rights.then(|| {
+            let (read, write) = rights_of(name);
+            let read = Permission::needing(text(&read), object.read);
+            let write = Permission::needing(text(&write), read);
+            OwnRights { read, write }
+        });
         let table = Table {
             target: name,
             names,
@@ -168,7 +230,7 @@ impl Linked {
             columns: &[],
             name,
             object: object.name,
-            read: object.read,
+            read: rights.map_or(object.read, |rights| rights.read),
             owner: Some(Column {
                 key: OWNER,
                 names: object.one,
@@ -203,7 +265,11 @@ impl Linked {
                         },
                     },
                 },
+                rights,
             },
+            write: rights.map_or(Permission::new(write_of(object.read)), |rights| {
+                rights.write
+            }),
             table,
             kind: self.kind,
             guard: self.guard.as_deref().map(text),
@@ -238,6 +304,7 @@ struct Known {
     kind: Kind,
     guard: Option<String>,
     host: Option<String>,
+    own_rights: bool,
 }
 
 /// Those told so far: see that of the objects.
@@ -286,10 +353,11 @@ pub async fn all(tx: &mut TenantTx, known: &'static [Table]) -> Result<Vec<&'sta
     Ok(tell(&linked, &objects, reference))
 }
 
-/// The tables linked to this object by the modules of the tenant.
+/// The tables linked to this object by the modules of the tenant, that whoever asks may see.
 pub async fn linked_to(tx: &mut TenantTx, object: &Table) -> Result<Vec<&'static Table>> {
     let linked = tell(&find_all(tx).await?, &[object], Language::En).into_iter();
-    Ok(linked.map(|own| &own.table).collect())
+    let seen = linked.filter(|own| own.is_seen(tx));
+    Ok(seen.map(|own| &own.table).collect())
 }
 
 /// Without the specializations.
@@ -362,6 +430,36 @@ fn missing<'a>(from: &'a SettingsState, others: &SettingsState) -> Vec<(&'a Valu
         !others.iter().any(same)
     })
     .collect()
+}
+
+/// The statements that give the rights of their own that some specializations now have to the
+/// access profiles that could do the same with the record, and take away those that are gone.
+/// The roles come with the settings. `known` are the tables of the program.
+pub fn followed(
+    known: &'static [Table],
+    before: &SettingsState,
+    after: &SettingsState,
+) -> Vec<String> {
+    let rights = |state: &SettingsState| -> HashMap<&'static str, &'static str> {
+        let objects = own::objects(known, state);
+        let all = told(state, &objects).into_iter();
+        let all = all.filter_map(|own| Some((own, own.part.rights?)));
+        all.flat_map(|(own, rights)| {
+            let of = objects.iter().find(|table| table.name == own.part.to);
+            let read = of.map_or(own.table.read, |object| object.read);
+            [
+                (rights.read.name(), read.name()),
+                (rights.write.name(), write_of(read)),
+            ]
+        })
+        .collect()
+    };
+    let (was, now) = (rights(before), rights(after));
+    let gone = was.keys().filter(|name| !now.contains_key(*name));
+    let new = now.iter().filter(|(name, _)| !was.contains_key(*name));
+    let gone = gone.map(|name| auth::profiles_follow(name, None));
+    gone.chain(new.map(|(name, like)| auth::profiles_follow(name, Some(like))))
+        .collect()
 }
 
 /// The statements that make those that `before` does not have, once their
@@ -454,6 +552,7 @@ mod tests {
             kind: Kind::Lines,
             guard: None,
             host: None,
+            own_rights: false,
         };
         linked.table()
     }
@@ -479,6 +578,17 @@ mod tests {
         ] {
             assert_eq!(table(module, object, key), None, "{object} {key}");
         }
+    }
+
+    #[test]
+    fn rights_of_its_own_are_named_after_its_table() {
+        let (read, write) = rights_of("m_sales.base__accounts__terms");
+        assert_eq!(read, "m_sales:base__accounts__terms.read");
+        assert_eq!(write, "m_sales:base__accounts__terms.write");
+        let read = Permission::new(lasting_name(read));
+        assert_eq!(write_of(read), write);
+        // It is kept once, whoever asks for it.
+        assert!(std::ptr::eq(write_of(read), write_of(read)));
     }
 
     #[test]

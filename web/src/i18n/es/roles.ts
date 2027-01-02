@@ -13,6 +13,8 @@ const roles: Texts["roles"] = {
   read: "ver",
   write: "crear y modificar",
   archive: "archivar",
+  /** Where a part of a record cannot be archived on its own. */
+  asRecord: "con la ficha",
   /** Which records a role lets see: after the name of a type, its choices, and in one line. */
   seen: "fichas visibles",
   scopes: { all: "Todas", team: "Las del equipo", own: "Las suyas" },

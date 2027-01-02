@@ -9,11 +9,13 @@ use crm_kernel::{Error, Reason as Common, Result, TenantTx};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::agreeing::{check_confirmed, confirmed};
 use crate::asked::{self, GENERAL};
 use crate::building::{LABELS, labels_told, texts};
 use crate::field_building::{self, KEY, Place, text};
 use crate::field_lines::{self, FIELDS};
 use crate::linked::{self, Kind, LINKED, Linked};
+use crate::linked_routes::OWN_RIGHTS;
 use crate::list_building::{built, kept_in};
 use crate::own::{self, OBJECTS, Object};
 use crate::own_routes::{self, ObjectInput, ObjectUpdate};
@@ -211,7 +213,12 @@ pub async fn form(
                 };
                 start.insert(KEY.to_owned(), json!(one.key));
                 start.insert(GUARD.to_owned(), json!(one.guard));
-                let parameters = asked::for_linked(&languages, false, None, guards);
+                start.insert(OWN_RIGHTS.to_owned(), json!(one.own_rights));
+                let mut parameters = asked::for_linked(&languages, false, None, guards);
+                if given.get(OWN_RIGHTS) == Some(&json!(false)) {
+                    let all = linked_routes::following_again(tx, known, one).await?;
+                    parameters.extend(confirmed(&all));
+                }
                 (&one.labels, parameters, target, (LINKED, one.id))
             }
         };
@@ -283,6 +290,7 @@ pub async fn build(
             host: linking.host,
             key: new_key(),
             labels: texts(values, LABELS, &languages),
+            own_rights: values.get(OWN_RIGHTS) == Some(&json!(true)),
         };
         let module = linking.module.ok_or_else(|| missing(MODULE))?;
         let table = linked_routes::make(tx, known, module, input).await?;
@@ -308,9 +316,22 @@ pub async fn build(
         }
         Made::Linked(one, target) => {
             let guard = text(values, GUARD).map(str::to_owned);
-            if (&labels, &guard) != (&one.labels, &one.guard) {
+            let own_rights = values.get(OWN_RIGHTS).and_then(Value::as_bool);
+            let own_rights = own_rights.unwrap_or(one.own_rights);
+            if (&labels, &guard, own_rights) != (&one.labels, &one.guard, one.own_rights) {
+                if !own_rights {
+                    let all = linked_routes::following_again(tx, known, &one).await?;
+                    if let Some(wrong) = check_confirmed(&all, values) {
+                        return Ok(Some(wrong));
+                    }
+                }
                 modules::enter(tx).await?;
-                let input = linked_routes::Update { labels, guard };
+                let input = linked_routes::Update {
+                    labels,
+                    guard,
+                    own_rights: Some(own_rights),
+                    confirmed: true,
+                };
                 let done = linked_routes::change(tx, known, &one, input).await;
                 kept_in(&mut wrong, done.map(drop))?;
             }

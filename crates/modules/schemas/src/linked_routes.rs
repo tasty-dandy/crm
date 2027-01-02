@@ -5,7 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Router};
-use crm_kernel::culture::{self, Labels, Names};
+use crm_kernel::auth::{self, RoleName};
+use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::records::RecordType;
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
@@ -15,12 +16,13 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::linked::{self, Kind, Linked, Shown};
+use crate::agreeing::{naming, together};
+use crate::linked::{self, Kind, Linked, OwnTable, Shown};
 use crate::model::is_key;
 use crate::own::{self, MAX_LENGTH};
 use crate::reach::block_of;
 use crate::routes::Tables;
-use crate::{Reason, Table, modules, objects, specializations, store};
+use crate::{Reason, Table, modules, objects, specializations, store, unseen};
 
 /// What any record has, whether its module tells it or not.
 const ALWAYS: [&str; 6] = [
@@ -31,6 +33,9 @@ const ALWAYS: [&str; 6] = [
     "updated_at",
     "archived_at",
 ];
+
+/// The parameter, and the column.
+pub const OWN_RIGHTS: &str = "own_rights";
 
 /// Next to those of the objects.
 pub fn routes() -> Router<Db> {
@@ -46,8 +51,10 @@ pub fn routes() -> Router<Db> {
 /// Everyone knows of them, as of the objects.
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Shown>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let unknown = unseen::unknown(&mut tx).await?;
     let all = linked::find_all(&mut tx).await?.into_iter();
-    Ok(Json(all.map(Shown::from).collect()))
+    let known = all.filter(|one| one.table().is_none_or(|name| !unknown.contains(&name)));
+    Ok(Json(known.map(|one| Shown::of(&tx, one)).collect()))
 }
 
 #[derive(Deserialize, TS)]
@@ -69,6 +76,10 @@ pub struct Input {
     /// Made from its name in English. It never changes.
     pub key: String,
     pub labels: Labels,
+    /// It has rights of its own, instead of those of the record. Only for a specialization.
+    #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
+    pub own_rights: bool,
 }
 
 /// What may change once it exists: neither its object nor its key.
@@ -80,6 +91,14 @@ pub struct Update {
     /// As in [`Input`].
     #[serde(default)]
     pub guard: Option<String>,
+    /// As in [`Input`]. It stays as it is if nothing is said.
+    #[serde(default)]
+    #[ts(optional)]
+    pub own_rights: Option<bool>,
+    /// Whoever gives it back the rights of the record knows who will see it again.
+    #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
+    pub confirmed: bool,
 }
 
 fn lines() -> Kind {
@@ -93,6 +112,87 @@ async fn check_guard(tx: &mut TenantTx, of: &Table, kind: Kind, guard: Option<&s
         (Kind::Lines, Some(_)) => Err(Error::invalid(Reason::OnlyForSpecialization).on("guard")),
         (Kind::Specialization, Some(key)) => specializations::check_guard(tx, of, key).await,
     }
+}
+
+/// The same for its own rights.
+fn check_rights(kind: Kind, own_rights: bool) -> Result<()> {
+    match (kind, own_rights) {
+        (Kind::Lines, true) => Err(Error::invalid(Reason::OnlyForSpecialization).on(OWN_RIGHTS)),
+        _ => Ok(()),
+    }
+}
+
+/// What tells the program about one, as it is now.
+fn told(one: &Linked, object: &Table) -> Result<&'static OwnTable> {
+    let told = linked::tell(std::slice::from_ref(one), &[object], Language::En);
+    let mut told = told.into_iter();
+    told.next()
+        .ok_or_else(|| Error::Internal("a linked table without a name".to_owned()))
+}
+
+const SEEN_AGAIN: Names = Names::new(
+    "Ces rôles la verront de nouveau : {names}.",
+    "These roles will see it again: {names}.",
+    "Estos roles volverán a verla: {names}.",
+    "Diese Rollen sehen sie wieder: {names}.",
+    "Questi ruoli la vedranno di nuovo: {names}.",
+);
+const CHANGED_AGAIN: Names = Names::new(
+    "Ces rôles la modifieront de nouveau : {names}.",
+    "These roles will change it again: {names}.",
+    "Estos roles volverán a modificarla: {names}.",
+    "Diese Rollen ändern sie wieder: {names}.",
+    "Questi ruoli la modificheranno di nuovo: {names}.",
+);
+const CHANGED_NO_MORE: Names = Names::new(
+    "Ces rôles ne la modifieront plus : {names}.",
+    "These roles will no longer change it: {names}.",
+    "Estos roles ya no la modificarán: {names}.",
+    "Diese Rollen ändern sie nicht mehr: {names}.",
+    "Questi ruoli non la modificheranno più: {names}.",
+);
+
+/// Whose rights change once it follows the record again, each in a sentence.
+pub async fn following_again(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    one: &Linked,
+) -> Result<Vec<Labels>> {
+    if !one.own_rights {
+        return Ok(Vec::new());
+    }
+    let object = object(tx, known, &one.module, &one.object).await?;
+    let (own, write) = (told(one, object)?, linked::write_of(object.read));
+    let [sees, saw] = [object.read.name(), own.table.read.name()];
+    let (sees, saw) = (
+        auth::named_with(tx, sees).await?,
+        auth::named_with(tx, saw).await?,
+    );
+    let changes = auth::named_with(tx, write).await?;
+    let changed = auth::named_with(tx, own.write.name()).await?;
+    let only = |these: &[RoleName], others: &[RoleName]| -> Vec<Labels> {
+        let only = these.iter();
+        let only = only.filter(|role| !others.iter().any(|other| other.id == role.id));
+        only.map(RoleName::labels).collect()
+    };
+    let all = [
+        (SEEN_AGAIN, only(&sees, &saw)),
+        (CHANGED_AGAIN, only(&changes, &changed)),
+        (CHANGED_NO_MORE, only(&changed, &changes)),
+    ];
+    let all = all.into_iter().filter(|(_, roles)| !roles.is_empty());
+    Ok(all
+        .map(|(sentence, roles)| naming(sentence, &roles))
+        .collect())
+}
+
+/// Who could see and change the record can do so there too, and nobody else.
+async fn give_rights(tx: &mut TenantTx, one: &Linked, object: &Table) -> Result<()> {
+    let Some(rights) = told(one, object)?.part.rights else {
+        return Ok(());
+    };
+    auth::follow(tx, rights.read, Some(object.read.name())).await?;
+    auth::follow(tx, rights.write, Some(linked::write_of(object.read))).await
 }
 
 /// The linked table of this object whose rows a specialization of this module can be about:
@@ -148,7 +248,11 @@ async fn object(
 
 /// All that the object has, whichever modules tell it.
 async fn record(tx: &mut TenantTx, object: &Table) -> Result<RecordType> {
-    let records = tx.records().await?;
+    // Even what whoever asks may not see: it has its key and its name.
+    let looking = events::look_as_them(tx);
+    let records = tx.records().await;
+    looking.over(tx);
+    let records = records?;
     let record = records.iter().find(|one| one.object.table == object.name);
     // One that takes no fields of its own takes no table either.
     let record = record.cloned();
@@ -164,8 +268,9 @@ async fn add(
 ) -> Result<(StatusCode, Json<Shown>)> {
     let mut tx = modules::begin(&db, &ctx).await?;
     let made = make(&mut tx, tables, module, input).await?;
+    let shown = Shown::of(&tx, made);
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(made.into())))
+    Ok((StatusCode::CREATED, Json(shown)))
 }
 
 /// Makes one in this module. After [`modules::enter`].
@@ -191,6 +296,7 @@ pub async fn make(
         (Some(target), _) => host(tx, tables, &module, object, target).await?,
     };
     check_guard(tx, about, input.kind, input.guard.as_deref()).await?;
+    check_rights(input.kind, input.own_rights)?;
     let one = Linked {
         id: Uuid::now_v7(),
         module,
@@ -200,6 +306,7 @@ pub async fn make(
         kind: input.kind,
         guard: input.guard,
         host: input.host,
+        own_rights: input.own_rights,
     };
     let own = own::find_every(tx).await?;
     let table = one.table().filter(|table| {
@@ -212,8 +319,8 @@ pub async fn make(
         return Err(Error::conflict(Reason::ObjectKeyReserved { key }).on("key"));
     };
     let made: Linked = sqlx::query_as(
-        "INSERT INTO schemas.linked_tables (id, module, object, key, labels, kind, guard, host)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *",
+        "INSERT INTO schemas.linked_tables (id, module, object, key, labels, kind, guard, host, own_rights)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
     )
     .bind(one.id)
     .bind(one.module)
@@ -223,10 +330,12 @@ pub async fn make(
     .bind(one.kind)
     .bind(one.guard)
     .bind(one.host)
+    .bind(one.own_rights)
     .fetch_one(tx.conn())
     .await?;
     store::run(tx, &linked::create(&table, object.name, &made)).await?;
     events::record(tx, objects::LINKED_CREATED, made.id).await?;
+    give_rights(tx, &made, object).await?;
     Ok(made)
 }
 
@@ -242,11 +351,12 @@ async fn update(
     let mut all = all.iter();
     let before = all.find(|one| one.module == module && one.object == target && one.key == key);
     let table = change(&mut tx, tables, before.ok_or(Error::NotFound)?, input).await?;
+    let shown = Shown::of(&tx, table);
     tx.commit().await?;
-    Ok(Json(table.into()))
+    Ok(Json(shown))
 }
 
-/// Names it again, or gives it another guard. After [`modules::enter`].
+/// Names it again, or gives it another guard, or other rights. After [`modules::enter`].
 pub async fn change(
     tx: &mut TenantTx,
     tables: &'static [Table],
@@ -264,15 +374,33 @@ pub async fn change(
         None => object,
     };
     check_guard(tx, about, before.kind, input.guard.as_deref()).await?;
+    let own_rights = input.own_rights.unwrap_or(before.own_rights);
+    check_rights(before.kind, own_rights)?;
+    if before.own_rights && !own_rights {
+        let consequences = following_again(tx, tables, before).await?;
+        if !input.confirmed && !consequences.is_empty() {
+            let consequences = together(&consequences);
+            return Err(Error::conflict(Reason::FollowsAgain { consequences }).on(OWN_RIGHTS));
+        }
+        if let Some(rights) = told(before, object)?.part.rights {
+            auth::follow(tx, rights.read, None).await?;
+            auth::follow(tx, rights.write, None).await?;
+        }
+    }
     let table: Linked = sqlx::query_as(
-        "UPDATE schemas.linked_tables SET labels = $2, guard = $3 WHERE id = $1 RETURNING *",
+        "UPDATE schemas.linked_tables SET labels = $2, guard = $3, own_rights = $4
+         WHERE id = $1 RETURNING *",
     )
     .bind(before.id)
     .bind(Jsonb(labels))
     .bind(input.guard)
+    .bind(own_rights)
     .fetch_one(tx.conn())
     .await?;
     events::record(tx, objects::LINKED_UPDATED, before.id).await?;
+    if !before.own_rights {
+        give_rights(tx, &table, object).await?;
+    }
     // Its fields are told by its name too.
     if let (Some(target), Some(name)) = (table.table(), table.labels.get(language)) {
         store::name_again(tx, &target, name).await?;

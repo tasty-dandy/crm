@@ -205,7 +205,7 @@ async fn rows(
             for one in theirs.remove(&id).into_iter().flatten() {
                 let definition = store::for_target(tx, &one.table).await?;
                 let values = fitting(tx, definition.as_ref(), &one.extended, left).await?;
-                if one.active && !values.is_empty() {
+                if one.active && one.can_write && !values.is_empty() {
                     specializations.insert(one.key, values);
                 }
             }
@@ -282,6 +282,10 @@ async fn copy(
     let mut tables = tables.into_iter().filter(|one| one.owner.is_none());
     if let Some(object) = tables.find(|one| one.target == target) {
         for one in specializations::read(&mut tx, object, id).await? {
+            // Whoever copies could not save it.
+            if !one.can_write {
+                continue;
+            }
             let definition = store::for_target(&mut tx, &one.table).await?;
             let values =
                 fitting(&mut tx, definition.as_ref(), &one.extended, &mut left_out).await?;

@@ -19,7 +19,7 @@ use crate::linked::{Kind, ROW};
 use crate::model::{Field, FieldType};
 use crate::rows::Line;
 use crate::structure::{Properties, stays};
-use crate::{Definition, Reason, Table, approvals, linked, own, specializations, values};
+use crate::{Definition, Reason, Table, approvals, linked, own, specializations, unseen, values};
 
 pub const ONLY: Names = Names::new(
     "Un seul par fiche",
@@ -511,7 +511,13 @@ pub async fn leaving(
     heirs: &Heirs,
 ) -> Result<Leaving> {
     let mut taken = Vec::new();
+    let unseen = unseen::targets(tx).await?;
     for (place, key) in places(tx, table).await? {
+        // Nobody is asked about what they may not know of.
+        let heirs = match unseen.iter().any(|one| one == place.name) {
+            true => &Heirs::Oldest,
+            false => heirs,
+        };
         let definition = place.definition(tx).await?;
         let (of, known_by) = match &key {
             Some(key) => (format!("{key}."), ROW),
