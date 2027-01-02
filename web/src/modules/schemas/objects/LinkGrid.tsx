@@ -21,6 +21,7 @@ import {
 } from "./model.ts";
 import type { Place } from "./place.ts";
 import { useObject } from "./scope.ts";
+import { TableActions } from "./TableActions.tsx";
 import { AddFieldButton, archivedGroup, useModuleName, useTableLock } from "./TableGrid.tsx";
 
 /** How two tables are linked, which the CRM decides, and the fields added to this link. */
@@ -168,6 +169,7 @@ export function LinkGrid({ link }: { link: StructureLink }) {
           records: t.objects.keptThere,
           ...guards.values,
         }}
+        {...(relation && extendable && !tableLock && { actions: <TableActions table={relation.key} /> })}
         errors={errorsOf(save.error, properties)}
         {...(guarded &&
           !lock && {

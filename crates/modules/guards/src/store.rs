@@ -13,7 +13,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::check::{self, Refused};
-use crate::information::{self, Catalogue, Information, read};
+use crate::information::{self, Catalogue, Information, Site, read};
 use crate::model::{Condition, Group, Guard, GuardDetail, GuardInput, GuardUpdate};
 use crate::query::{Asked, Query};
 use crate::{Filter, GUARD, Reason, Subject, objects};
@@ -440,11 +440,7 @@ impl<'a> Conditions<'a> {
 /// Whether the person sees this record: one that they do not see does not exist
 /// for them. Not about their permission to see this type of record.
 async fn sees(tx: &mut TenantTx, catalogue: &Catalogue, object: &str, id: Uuid) -> Result<bool> {
-    let record = catalogue.record(object).map_err(Error::conflict)?;
-    let table = record.object.table;
-    let Some(seen) = catalogue.seen(table, "t") else {
-        return Ok(true);
-    };
+    let Site { table, seen, .. } = catalogue.site(object).map_err(Error::conflict)?;
     let sql = format!("SELECT EXISTS (SELECT FROM {table} t WHERE t.id = $1 AND {seen})");
     let found = sqlx::query_scalar(AssertSqlSafe(sql)).bind(id);
     Ok(found.fetch_one(tx.conn()).await?)
@@ -531,11 +527,7 @@ pub async fn is_met(
     }
     let (sql, input) = match subject {
         Subject::Saved(id) => {
-            let table = catalogue
-                .record(object)
-                .map_err(Error::conflict)?
-                .object
-                .table;
+            let table = catalogue.site(object).map_err(Error::conflict)?.table;
             let met = query.row(&guard, "t").map_err(Error::conflict)?;
             (
                 format!("SELECT {met} FROM {table} t WHERE t.id = '{id}'"),
@@ -577,7 +569,7 @@ pub async fn leaving(
     guard: &Guard,
     next: &Guard,
 ) -> Result<i64> {
-    let record = catalogue.record(&guard.object).map_err(Error::invalid)?;
+    let Site { table, open, .. } = catalogue.site(&guard.object).map_err(Error::invalid)?;
     let (now, then) = (
         Query::new(catalogue, ctx, None, 1),
         Query::new(catalogue, ctx, None, 2),
@@ -587,10 +579,9 @@ pub async fn leaving(
         return Ok(0);
     };
     let still = then.row(next, "t").map_err(Error::invalid)?;
-    let table = record.object.table;
     Ok(sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT count(*) FROM {table} t
-         WHERE t.archived_at IS NULL AND ({met}) AND NOT ({still})
+         WHERE {open} AND ({met}) AND NOT ({still})
            AND ($1::jsonb IS NULL OR $2::jsonb IS NULL OR true)"
     )))
     .bind(now.input(None, None))
@@ -606,16 +597,17 @@ pub async fn count(
     guard: &Guard,
     other: Option<Uuid>,
 ) -> Result<Count> {
-    let record = catalogue.record(&guard.object).map_err(Error::invalid)?;
-    ctx.require(read(record))?;
+    let site = catalogue.site(&guard.object).map_err(Error::invalid)?;
+    ctx.require(site.read)?;
     let other = other_seen(tx, catalogue, guard, other).await?;
     let query = Query::new(catalogue, ctx, guard.other.as_deref(), 1);
     let met = query.row(guard, "t").map_err(Error::invalid)?;
-    let table = record.object.table;
-    let seen = catalogue.seen(table, "t").unwrap_or("true".to_owned());
+    let Site {
+        table, open, seen, ..
+    } = site;
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT count(*) FILTER (WHERE {met}) AS met, count(*) AS total
-         FROM {table} t WHERE t.archived_at IS NULL AND {seen}"
+         FROM {table} t WHERE {open} AND {seen}"
     )))
     .bind(query.input(other, None))
     .fetch_one(tx.conn())

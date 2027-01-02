@@ -8,6 +8,7 @@ import {
   addedField,
   countOf,
   diagramOf,
+  hostOf,
   specializationsIn,
   linkName,
   listsLeftBy,
@@ -368,4 +369,29 @@ test("what only some records have is drawn with the guard that tells which", () 
   expect(guarded).toMatchObject({ dashed: true, note: "si « Prospect »", ends: ["1", "1"] });
   expect(guarded.label).toBe("Score → Comptes, si « Prospect »");
   expect(drawn(new Map())[1].note).toBeUndefined();
+});
+
+test("what only some rows have is drawn from their table, or from the object that the link starts from", () => {
+  const specialization = (key: string, name: string, object: string, host: string) => ({
+    table: { ...table(key, "part", object, name), target: key },
+    link: { ...link(`${key}.row_id`, key, host, "row_id"), kind: "specialization" as const },
+  });
+  const site = specialization("m_sales.site", "Établissement", "account", "accounts.addresses");
+  const buyer = specialization("m_sales.buyer", "Acheteur", "contact", "jobs");
+  const structure = {
+    ...STRUCTURE,
+    tables: [...STRUCTURE.tables, site.table, buyer.table],
+    links: [...STRUCTURE.links, site.link, buyer.link],
+  };
+  const drawn = (object: string) => {
+    const one = scopeOf(structure, SCHEMAS, [], object, () => true)!;
+    const { links } = diagramOf(one);
+    return links.filter(({ dashed }) => dashed).map(({ label, to }) => [label, to]);
+  };
+  const ofLink = ["Acheteur → Liens", "contacts.contacts"];
+  expect(drawn("account")).toEqual([["Établissement → Adresses", "accounts.addresses"], ofLink]);
+  expect(drawn("contact")).toEqual([ofLink]);
+  const account = scopeOf(structure, SCHEMAS, [], "account", () => true)!;
+  expect(hostOf(account, site.table)?.key).toBe("accounts.addresses");
+  expect(hostOf(account, tableOf(account, "accounts.addresses")!)).toBeUndefined();
 });

@@ -21,6 +21,7 @@ export function useAdded(target: string, saved: Values = {}) {
   const fields = activeOnly(fieldsOf(target, schemas));
   const [drafts, setDrafts] = useState(() => draftsOf(fields, saved, schemas));
   return {
+    schemas,
     extended: () => valuesOf(fields, drafts, schemas),
     inputs: (error: unknown) => (
       <AddedInputs
@@ -67,9 +68,9 @@ function Section({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Whether an answer of the server is shown under one of these fields. */
+/** Whether an answer of the server is shown under one of these fields, or of what only some rows have. */
 export const isAboutAdded = (error: unknown) =>
-  error instanceof ApiError && Boolean(error.field?.startsWith("extended."));
+  error instanceof ApiError && /^(extended|specializations)\./.test(error.field ?? "");
 
 /** Whether one of them has a value withdrawn from its list since. */
 export const hasWithdrawn = (target: string, values: Values, schemas: ExtendedSchema[]) =>

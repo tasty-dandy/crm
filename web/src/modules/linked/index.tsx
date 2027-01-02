@@ -17,7 +17,8 @@ export const linked: ScreenModule = {
     return useMemo(
       () => ({
         supplied: Object.fromEntries(
-          data.map((table) => [
+          // What only some rows have is shown with them.
+          data.filter(({ host }) => host === null).map((table) => [
             `linked.${table.table}`,
             (props: SuppliedProps) =>
               table.kind === "specialization" ? (

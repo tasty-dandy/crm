@@ -8,6 +8,7 @@ import { Button, LoadFailure, Loading, Opener } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
 import { AddedLines } from "../records/Added.tsx";
+import { SpecializedLines } from "../records/specializations.tsx";
 import { useRowActions } from "../records/actions.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { usePause } from "../records/lock.tsx";
@@ -60,6 +61,7 @@ export function AccountContacts({ id, name, frozen }: SuppliedProps) {
             const link = contact.accounts.find(({ account_id }) => account_id === id);
             const jobTitle = link?.job_title ?? null;
             const extended = link?.extended ?? {};
+            const specializations = link?.specializations ?? [];
             return (
               <li key={contact.id} className="row apart opens">
                 <span className="identity">
@@ -68,6 +70,7 @@ export function AccountContacts({ id, name, frozen }: SuppliedProps) {
                     <Opener to={path(`contacts/${contact.id}`)}>{contactName}</Opener>
                     <span className="muted">{jobTitle ?? t.contacts.noJobTitle}</span>
                     <AddedLines target={LINKS} values={extended} schemas={schemas} />
+                    <SpecializedLines all={specializations} schemas={schemas} />
                     <span className="lines reach">
                       <ReachLines {...contact} />
                     </span>
@@ -88,6 +91,7 @@ export function AccountContacts({ id, name, frozen }: SuppliedProps) {
                             accountName: name,
                             jobTitle,
                             extended,
+                            specializations,
                           },
                           removing,
                         })

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import type { Account } from "../../api/types/Account.ts";
 import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import type { Specialization } from "../../api/types/Specialization.ts";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, Dialog, ErrorNote, TextInput } from "../../ui/controls.tsx";
@@ -10,6 +11,7 @@ import { useIndustryNames } from "../accounts/industries.ts";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { AddedInputs, isAboutAdded, useAdded } from "../records/Added.tsx";
 import { type Choice, Picker } from "../records/Picker.tsx";
+import { RowSpecializationParts, useRowSpecializations } from "../records/specializations.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { type Values, valuesOf } from "../schemas/values.ts";
@@ -63,6 +65,13 @@ function LinkForm({
   // Already read by the page of the record.
   const schemas = useSchemas().data ?? [];
   const start = useStart({ target: LINKS, schemas, presets, usual: { job_title: "" } });
+  const link = {
+    contact_id: "account" in known ? choice?.id : known.contactId,
+    account_id: "account" in known ? known.account.id : choice?.id,
+    job_title: start.draft.job_title || null,
+    extended: valuesOf(start.properties, start.extended, schemas),
+  };
+  const specialized = useRowSpecializations({ target: LINKS, schemas, record: link });
   const error = missing && !choice ? t.contacts.chooseInList : problemOf(add.error, "account_id");
   return (
     <Dialog title={named(action.names)} onClose={onClose}>
@@ -73,13 +82,9 @@ function LinkForm({
           event.preventDefault();
           if (add.isPending) return;
           setMissing(true);
-          if (!choice) return;
-          add.mutate({
-            contactId: "account" in known ? choice.id : known.contactId,
-            account_id: "account" in known ? known.account.id : choice.id,
-            job_title: start.draft.job_title || null,
-            extended: valuesOf(start.properties, start.extended, schemas),
-          });
+          const { contact_id, account_id, ...rest } = link;
+          if (!contact_id || !account_id) return;
+          add.mutate({ contactId: contact_id, account_id, ...rest, specializations: specialized.given });
         }}
       >
         {start.choice}
@@ -121,6 +126,7 @@ function LinkForm({
           schemas={schemas}
           error={add.error}
         />
+        <RowSpecializationParts of={specialized} refused={add.error} />
         {!error && !isAboutAdded(add.error) && <ErrorNote error={add.error} />}
         <div className="row">
           <Button type="submit" primary busy={add.isPending}>
@@ -140,6 +146,7 @@ export interface LinkShown {
   accountName: string;
   jobTitle: string | null;
   extended: Values;
+  specializations: Specialization[];
 }
 
 interface LinkProps {
@@ -152,6 +159,13 @@ export function EditLink({ action, link, onClose }: LinkProps) {
   const [jobTitle, setJobTitle] = useState(link.jobTitle ?? "");
   const { update } = useLinks(action, onClose);
   const added = useAdded(LINKS, link.extended);
+  const input = { account_id: link.accountId, job_title: jobTitle || null, extended: added.extended() };
+  const specialized = useRowSpecializations({
+    target: LINKS,
+    schemas: added.schemas,
+    record: { ...input, contact_id: link.contactId },
+    saved: link.specializations,
+  });
   return (
     <Dialog title={t.contacts.someoneAt(link.contactName, link.accountName)} onClose={onClose}>
       <form
@@ -160,12 +174,7 @@ export function EditLink({ action, link, onClose }: LinkProps) {
         onSubmit={(event) => {
           event.preventDefault();
           if (update.isPending) return;
-          update.mutate({
-            contactId: link.contactId,
-            account_id: link.accountId,
-            job_title: jobTitle || null,
-            extended: added.extended(),
-          });
+          update.mutate({ contactId: link.contactId, ...input, specializations: specialized.given });
         }}
       >
         <TextInput
@@ -176,6 +185,7 @@ export function EditLink({ action, link, onClose }: LinkProps) {
           error={problemOf(update.error, "job_title")}
         />
         {added.inputs(update.error)}
+        <RowSpecializationParts of={specialized} refused={update.error} />
         {!isAboutAdded(update.error) && <ErrorNote error={update.error} />}
         <div className="row">
           <Button type="submit" primary busy={update.isPending}>

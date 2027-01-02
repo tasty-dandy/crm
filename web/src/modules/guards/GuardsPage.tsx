@@ -296,7 +296,7 @@ function Create({ guards, known, usual, side, trip }: Loaded & { trip: RoundTrip
     },
   );
   const fixed = trip !== null;
-  const records = known.types.filter((type) => !type.is_event);
+  const records = known.types.filter((type) => !type.is_event && !type.is_row);
   // A setting may know several things that the guard can be about.
   const possible = trip
     ? known.types.filter(({ object }) => object === trip.object || trip.also?.includes(object))
@@ -529,10 +529,11 @@ function Change({
 }) {
   const texts = t.guards;
   const { object, other } = guard;
-  // Those that depend on another record cannot be counted.
-  const event = useKnown().data?.types.find((type) => type.object === object)?.is_event;
+  // Those that depend on another record cannot be counted, nor what is not a record.
+  const type = useKnown().data?.types.find((one) => one.object === object);
+  const counted = type !== undefined && !type.is_event && !type.is_row;
   const asked = (group: GuardGroup) =>
-    other === null && event === false && isComplete(group) ? { object, definition: group } : null;
+    other === null && counted && isComplete(group) ? { object, definition: group } : null;
   const before = useCount(asked(guard.definition)).data;
   const after = useCount(asked(definition)).data;
   return (
@@ -677,7 +678,7 @@ function Screen({
   const { pathname } = useLocation();
   const type = typeOf(known, object)!;
   const one = named(type.one).toLocaleLowerCase();
-  const canTry = other === null && !type.is_event;
+  const canTry = other === null && !type.is_event && !type.is_row;
   const now = JSON.stringify(definition);
   const text = useSettled(now);
   const asked = useMemo(() => {
@@ -706,6 +707,8 @@ function Screen({
       render: () =>
         type.is_event ? (
           <span>{texts.noTrialOfEvent}</span>
+        ) : type.is_row ? (
+          <span>{texts.noTrialOfRow}</span>
         ) : other !== null ? (
           <span>{texts.noTrialWithOther}</span>
         ) : !can(type.read) ? (
@@ -806,7 +809,7 @@ function Screen({
             outcome={outcome}
           />
         </div>
-        {!type.is_event && <p className="muted">{texts.whatCounts}</p>}
+        {!type.is_event && !type.is_row && <p className="muted">{texts.whatCounts}</p>}
       </div>
     </Layout>
   );

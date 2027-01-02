@@ -27,6 +27,9 @@ pub const LINKED: &str = "schemas.linked_tables";
 /// The column of a row that leads to its record.
 pub const OWNER: &str = "record_id";
 
+/// The one that leads to the row of another linked table, for what only some of them have.
+pub const ROW: &str = "row_id";
+
 /// Between the object and the key, in the name of a table.
 const BETWEEN: &str = "__";
 
@@ -60,6 +63,9 @@ pub struct Linked {
     pub kind: Kind,
     /// Key of the one that the records have to meet, for a specialization.
     pub guard: Option<String>,
+    /// Full name of the linked table whose rows have it, for a specialization that is not
+    /// about the records themselves.
+    pub host: Option<String>,
 }
 
 /// What everyone knows of one.
@@ -79,6 +85,9 @@ pub struct Shown {
     pub kind: Kind,
     /// Key of the one that the records have to meet, for a specialization.
     pub guard: Option<String>,
+    /// Name in the schemas of the linked table whose rows have it, for a specialization that
+    /// is not about the records themselves. Its guard is then about these rows.
+    pub host: Option<String>,
 }
 
 impl From<Linked> for Shown {
@@ -91,6 +100,7 @@ impl From<Linked> for Shown {
             labels: linked.labels,
             kind: linked.kind,
             guard: linked.guard,
+            host: linked.host,
         }
     }
 }
@@ -103,6 +113,8 @@ pub struct OwnTable {
     pub kind: Kind,
     /// Key of the one that the records have to meet, for a specialization.
     pub guard: Option<&'static str>,
+    /// Full name of the linked table whose rows have it, if it is not for the records.
+    pub host: Option<&'static str>,
 }
 
 impl Linked {
@@ -134,6 +146,7 @@ impl Linked {
             owner: in_all_languages(&object.one.into(), reference),
             kind: self.kind,
             guard: self.guard.clone(),
+            host: self.host.clone(),
         };
         // Nothing can be left half-written there.
         let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
@@ -163,6 +176,7 @@ impl Linked {
             people: object.people,
         };
         let field = text(&self.key);
+        let host = self.host.as_deref().map(text);
         OwnTable {
             part: OwnPart {
                 module: text(&self.module),
@@ -179,15 +193,21 @@ impl Linked {
                 table: PartTable {
                     field,
                     fields: &[],
-                    look: match self.kind {
-                        Kind::Lines => PartLook::Table(names),
-                        Kind::Specialization => PartLook::Specialization(names),
+                    look: match (self.kind, host) {
+                        (Kind::Lines, _) => PartLook::Table(names),
+                        (Kind::Specialization, None) => PartLook::Specialization(names),
+                        (Kind::Specialization, Some(host)) => PartLook::RowSpecialization {
+                            host,
+                            column: ROW,
+                            names,
+                        },
                     },
                 },
             },
             table,
             kind: self.kind,
             guard: self.guard.as_deref().map(text),
+            host,
         }
     }
 }
@@ -217,6 +237,7 @@ struct Known {
     owner: [String; 5],
     kind: Kind,
     guard: Option<String>,
+    host: Option<String>,
 }
 
 /// Those told so far: see that of the objects.
@@ -230,7 +251,21 @@ pub async fn find_all(tx: &mut TenantTx) -> Result<Vec<Linked>> {
          WHERE archived_at IS NULL AND NOT schemas.is_archived('m_' || module || '.')
              AND NOT schemas.is_archived(object) ORDER BY id",
     );
-    Ok(all.fetch_all(tx.conn()).await?)
+    let mut all: Vec<Linked> = all.fetch_all(tx.conn()).await?;
+    // Nor what is about the rows of one that is archived.
+    let tables: Vec<_> = all.iter().filter_map(Linked::table).collect();
+    all.retain(|one| {
+        let host = one.host.as_ref();
+        host.is_none_or(|host| !host.starts_with(OWN_PREFIX) || tables.contains(host))
+    });
+    Ok(all)
+}
+
+/// Whether the table with this name is one, rather than lines. Nothing is made on it.
+pub async fn is_specialization(tx: &mut TenantTx, target: &str) -> Result<bool> {
+    let all = find_all(tx).await?;
+    let mut all = all.iter().filter(|one| one.kind == Kind::Specialization);
+    Ok(all.any(|one| one.table().as_deref() == Some(target)))
 }
 
 /// The same with what is archived.
@@ -280,6 +315,31 @@ pub fn tell(linked: &[Linked], objects: &[&Table], reference: Language) -> Vec<&
     told.collect()
 }
 
+/// Those that are about the rows of this linked table.
+pub fn about_rows_of(linked: &[Linked], table: &Table) -> Vec<&'static OwnTable> {
+    let Some(owner) = &table.owner else {
+        return Vec::new();
+    };
+    let about = linked.iter();
+    let about = about.filter(|one| one.host.as_deref() == Some(table.target));
+    let told = about.filter_map(|one| {
+        // The object of the rows, as far as they tell it.
+        let object = Table {
+            target: table.target,
+            name: table.object,
+            object: table.object,
+            names: owner.names,
+            one: owner.names,
+            columns: &[],
+            read: table.read,
+            owner: None,
+            people: table.people,
+        };
+        one.told(&object, Language::En)
+    });
+    told.collect()
+}
+
 /// Those of some settings, whose objects are among these tables.
 pub fn told(settings: &SettingsState, objects: &[&Table]) -> Vec<&'static OwnTable> {
     tell(&rows(settings), objects, Language::En)
@@ -307,14 +367,17 @@ fn missing<'a>(from: &'a SettingsState, others: &SettingsState) -> Vec<(&'a Valu
 /// The statements that make those that `before` does not have, once their
 /// objects are there. `known` are the tables of the program.
 pub fn made(known: &[Table], before: &SettingsState, after: &SettingsState) -> Vec<String> {
-    let made = missing(after, before).into_iter();
+    let mut made = missing(after, before);
+    // Once the tables whose rows they are about are there.
+    made.sort_by_key(|(_, one)| one.host.is_some());
+    let made = made.into_iter();
     made.filter_map(|(_, one)| {
         let mut known = known.iter().filter(|table| table.owner.is_none());
         let object = match known.find(|table| table.target == one.object) {
             Some(table) => table.name.to_owned(),
             None => one.object.clone(),
         };
-        Some(create(&one.table()?, &object, one.kind))
+        Some(create(&one.table()?, &object, &one))
     })
     .flatten()
     .collect()
@@ -323,7 +386,9 @@ pub fn made(known: &[Table], before: &SettingsState, after: &SettingsState) -> V
 /// Those that take away the ones that `after` no longer has, before their
 /// objects.
 pub fn gone(before: &SettingsState, after: &SettingsState) -> Vec<String> {
-    let gone = missing(before, after).into_iter();
+    let mut gone = missing(before, after);
+    gone.sort_by_key(|(_, one)| one.host.is_none());
+    let gone = gone.into_iter();
     gone.filter_map(|(_, one)| one.table())
         .flat_map(|table| own::take_away(&table))
         .collect()
@@ -331,18 +396,23 @@ pub fn gone(before: &SettingsState, after: &SettingsState) -> Vec<String> {
 
 /// A table with only what the standard asks: the fields are added like those of
 /// any other.
-pub fn create(table: &str, object: &str, kind: Kind) -> [String; 4] {
+pub fn create(table: &str, object: &str, one: &Linked) -> [String; 4] {
     let (schema, _) = table.split_once('.').unwrap_or_default();
-    let once = match kind {
-        Kind::Lines => "",
-        Kind::Specialization => "UNIQUE ",
+    let once = match (one.kind, &one.host) {
+        (Kind::Specialization, None) => "UNIQUE ",
+        _ => "",
     };
+    // It goes away with its row: nothing else has to know of it.
+    let row = one.host.as_ref().map(|host| {
+        format!(",\n {ROW} uuid NOT NULL UNIQUE REFERENCES {host} (id) ON DELETE CASCADE")
+    });
+    let row = row.unwrap_or_default();
     [
         format!("CREATE SCHEMA IF NOT EXISTS {schema};"),
         format!(
             "CREATE TABLE {table} (
  id uuid PRIMARY KEY,
- {OWNER} uuid NOT NULL REFERENCES {object} (id)
+ {OWNER} uuid NOT NULL REFERENCES {object} (id){row}
 );"
         ),
         format!("CREATE {once}INDEX ON {table} ({OWNER});"),
@@ -383,6 +453,7 @@ mod tests {
             labels: Labels::from_iter([(Language::Fr, "Lignes".to_owned())]),
             kind: Kind::Lines,
             guard: None,
+            host: None,
         };
         linked.table()
     }

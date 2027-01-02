@@ -174,7 +174,11 @@ function linkedChanges(event: Event, { linked = [], schemas }: Words<never>) {
   const tables = linked.filter(({ kind }) => kind === "lines");
   return tables.flatMap(({ table, labels }) => {
     const fields = fieldsOf(table, schemas);
-    return rowsOf(event, table).map(({ before, after }) => {
+    const onlySome = onlySomeChanges(event, table, { linked, schemas });
+    const changed = rowsOf(event, table);
+    // Only what it has besides what all the others have.
+    const alone = onlySome.filter(({ row }) => !changed.some(({ id }) => id === row));
+    const ofRows = changed.map(({ id, before, after }) => {
       const what: RowChange = !before ? "added" : after ? "changed" : "removed";
       const row = (after ?? before)!;
       const values = Object.fromEntries(
@@ -186,20 +190,34 @@ function linkedChanges(event: Event, { linked = [], schemas }: Words<never>) {
               ({ label, text }) => `${label}${t.common.colon}${text}`,
             )
           : [];
+      details.push(...onlySome.filter((one) => one.row === id).flatMap((one) => one.details));
       return { what, table: named(labels), row: rowText(fields, values, schemas), details };
     });
+    return [
+      ...ofRows,
+      ...alone.map(({ details }) => {
+        const what: RowChange = "changed";
+        return { what, table: named(labels), row: details.join(" · "), details: [] as string[] };
+      }),
+    ];
   });
 }
 
-/** What changed in its specializations. */
-function specializedChanges(event: Event, { linked = [], schemas }: Words<never>): string[] {
-  const all = linked.filter(({ kind }) => kind === "specialization");
+/** What changed in the specializations of the record, or of the rows of a linked table. */
+function onlySomeChanges(
+  event: Event,
+  host: string | null,
+  { linked = [], schemas }: Pick<Words<never>, "schemas" | "linked">,
+): { row: JsonValue | undefined; details: string[] }[] {
+  const all = linked.filter((one) => one.kind === "specialization" && one.host === host);
   return all.flatMap(({ table, labels }) =>
-    rowsOf(event, table).flatMap(({ before = {}, after = {} }) =>
-      columnDifferences(before, after, { fields: fieldsOf(table, schemas), schemas }).map(
-        ({ label, text }) => `${inSpecialization(labels, label)}${t.common.colon}${text}`,
-      ),
-    ),
+    rowsOf(event, table).map(({ before, after }) => ({
+      row: (after ?? before)?.row_id,
+      details: columnDifferences(before ?? {}, after ?? {}, {
+        fields: fieldsOf(table, schemas),
+        schemas,
+      }).map(({ label, text }) => `${inSpecialization(labels, label)}${t.common.colon}${text}`),
+    })),
   );
 }
 
@@ -246,18 +264,18 @@ export function rowOf<Row>(event: Event, table: string): { before?: Row; after?:
   };
 }
 
-/** What changed in the properties of a row linked to the record, one line each. */
+/** What changed in the properties of a row linked to the record, and in what only some rows have, one line each. */
 export function addedChanges(
   event: Event,
   table: string,
-  words: Pick<Words<never>, "schemas">,
+  words: Pick<Words<never>, "schemas" | "linked">,
 ): string[] {
   const { before, after } = rowOf<Values>(event, table);
-  if (!before || !after) return [];
+  const theirs = onlySomeChanges(event, table, words).flatMap(({ details }) => details);
+  if (!before || !after) return theirs;
   const { schemas } = words;
-  return columnDifferences(before, after, { schemas, fields: fieldsOf(table, schemas) }).map(
-    ({ label, text }) => `${label}${t.common.colon}${text}`,
-  );
+  const own = columnDifferences(before, after, { schemas, fields: fieldsOf(table, schemas) });
+  return [...own.map(({ label, text }) => `${label}${t.common.colon}${text}`), ...theirs];
 }
 
 /** An event all types of record have, in plain words. */
@@ -277,7 +295,8 @@ export function describeCommon<Key extends string>(
       const details = changedFields(kind, event, words).map(
         ({ label, text }) => `${label}${t.common.colon}${text}`,
       );
-      details.push(...specializedChanges(event, words as unknown as Words<never>));
+      const own = onlySomeChanges(event, null, words as unknown as Words<never>);
+      details.push(...own.flatMap(({ details }) => details));
       const rows = linkedChanges(event, words as unknown as Words<never>);
       const [only] = rows;
       if (only && rows.length === 1 && details.length === 0) {

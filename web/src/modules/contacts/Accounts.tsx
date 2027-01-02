@@ -11,6 +11,7 @@ import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { type RowActions, useRowActions } from "../records/actions.tsx";
 import { AddedLines } from "../records/Added.tsx";
+import { SpecializedLines } from "../records/specializations.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { CONTACTS, fullName, LINKS } from "./kind.ts";
 import { AddLink, EditLink, type LinkShown, RemoveLink } from "./LinkDialogs.tsx";
@@ -59,6 +60,7 @@ export function Accounts({
                   <Opener to={path(`comptes/${account.account_id}`)}>{account.name}</Opener>
                   <span className="muted">{account.job_title ?? t.contacts.noJobTitle}</span>
                   <AddedLines target={LINKS} values={account.extended} schemas={schemas} row={account.link_id} />
+                  <SpecializedLines all={account.specializations} schemas={schemas} />
                 </span>
               </span>
               <span className="row">
@@ -76,6 +78,7 @@ export function Accounts({
                           accountName: account.name,
                           jobTitle: account.job_title,
                           extended: account.extended,
+                          specializations: account.specializations,
                         },
                         removing,
                       })

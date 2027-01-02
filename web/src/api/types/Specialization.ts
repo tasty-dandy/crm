@@ -17,4 +17,9 @@ table: string,
 /**
  * The record meets its guard: its values can change.
  */
-active: boolean, extended: { [key in string]: JsonValue }, };
+active: boolean, 
+/**
+ * Id of what the record has there, to ask for one of its masked values. None if it never
+ * had anything.
+ */
+row: string | null, extended: { [key in string]: JsonValue }, };

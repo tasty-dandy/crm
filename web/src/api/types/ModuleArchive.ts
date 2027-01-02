@@ -19,7 +19,12 @@ module: string,
 /**
  * Name in the schemas of the object that a table is linked to.
  */
-object: string | null, key: string, labels: Labels, archived_at: string, 
+object: string | null, 
+/**
+ * Name in the schemas of the linked table whose rows have it, for a specialization that
+ * is not about the records.
+ */
+host: string | null, key: string, labels: Labels, archived_at: string, 
 /**
  * Name of who did it, if a person did.
  */

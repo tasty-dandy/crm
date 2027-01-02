@@ -18,12 +18,18 @@ const SCORE: &str = "m_sales.base__accounts__score";
 const TABLES: &str = "/schemas/modules/sales/linked_tables";
 const ONE: &str = "/schemas/modules/sales/linked_tables/m_sales.deal/breakdown";
 
-fn when(field: &str, value: &str) -> Value {
+pub fn when(field: &str, value: &str) -> Value {
     json!({ "matching": "all", "conditions": [
         { "type": "field", "field": field, "is": "is", "value": value }] })
 }
 
-async fn guard(client: &Client, key: &str, name: &str, object: &str, definition: Value) -> Value {
+pub async fn guard(
+    client: &Client,
+    key: &str,
+    name: &str,
+    object: &str,
+    definition: Value,
+) -> Value {
     let input = json!({ "key": key, "labels": { "fr": name }, "object": object,
                         "definition": definition });
     client.ok("POST", "/guards", input).await

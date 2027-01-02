@@ -226,6 +226,10 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
       case "newTable":
       case "newSpecialization":
         return whole!.main.target !== null && can("schemas.create_modules");
+      case "newRowSpecialization": {
+        const host = tableOf(scope!, place.table);
+        return Boolean(host?.target) && can("schemas.create_modules");
+      }
       case "references":
       case "reference":
       case "newReference":
@@ -424,6 +428,10 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
   if (place.kind === "newRefusal") return <NewRefusalGrid />;
   if (place.kind === "newTable") return <NewLinkedGrid modules={modules} />;
   if (place.kind === "newSpecialization") return <NewLinkedGrid modules={modules} specialization />;
+  if (place.kind === "newRowSpecialization") {
+    const host = tableOf(scope, place.table);
+    return <NewLinkedGrid key={place.table} modules={modules} specialization host={host} />;
+  }
   if (place.kind === "newList") return <NewListGrid />;
   if (place.kind === "references") return null;
   if (place.kind === "reference") return <ReferenceOf id={place.reference} />;

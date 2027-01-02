@@ -96,6 +96,7 @@ mod relations;
 mod removal;
 mod reports;
 mod retention;
+mod row_specializations;
 mod schemas;
 mod script_records;
 mod scripts;

@@ -73,6 +73,13 @@ pub enum PartLook {
     Table(Names),
     /// The same with one row at most for each record: what only some of them have.
     Specialization(Names),
+    /// The same for the rows of another part of the object: what only some of them have.
+    /// `host` is the full name of their table, and `column` the one that leads to them.
+    RowSpecialization {
+        host: &'static str,
+        column: &'static str,
+        names: Names,
+    },
     /// A link: the column `to` leads to another object, and there can be any
     /// number on each side.
     Relation { to: &'static str, names: Names },
@@ -81,9 +88,18 @@ pub enum PartLook {
 impl PartLook {
     pub const fn names(self) -> Names {
         match self {
-            Self::Table(names) | Self::Specialization(names) | Self::Relation { names, .. } => {
-                names
-            }
+            Self::Table(names)
+            | Self::Specialization(names)
+            | Self::RowSpecialization { names, .. }
+            | Self::Relation { names, .. } => names,
+        }
+    }
+
+    /// The table whose rows have it, when it is not for the records.
+    pub const fn host(self) -> Option<&'static str> {
+        match self {
+            Self::RowSpecialization { host, .. } => Some(host),
+            _ => None,
         }
     }
 }
@@ -373,7 +389,9 @@ pub fn supplied(record: &RecordType) -> Vec<Supplied> {
         if let Some(part) = parts.find(|part| part.field == described.field) {
             if matches!(
                 described.look,
-                PartLook::Table(_) | PartLook::Specialization(_)
+                PartLook::Table(_)
+                    | PartLook::Specialization(_)
+                    | PartLook::RowSpecialization { .. }
             ) {
                 all.push(plain(part.table, part.owner));
             }
@@ -487,9 +505,16 @@ impl View {
             fields: Vec::new(),
             ..one.clone()
         };
-        let (names, link) = match described.look {
-            PartLook::Table(names) => (names, LinkKind::Part),
-            PartLook::Specialization(names) => (names, LinkKind::Specialization),
+        let (names, link, field, to) = match described.look {
+            PartLook::Table(names) => (names, LinkKind::Part, part.owner, one.key),
+            PartLook::Specialization(names) => {
+                (names, LinkKind::Specialization, part.owner, one.key)
+            }
+            PartLook::RowSpecialization {
+                host,
+                column,
+                names,
+            } => (names, LinkKind::Specialization, column, host),
             PartLook::Relation { to: column, names } => {
                 let other = link_of(part.links, column).and_then(|name| catalogue.object(name));
                 let fields = self.fields(
@@ -517,19 +542,22 @@ impl View {
             }
         };
         self.links.push(LinkView {
-            key: format!("{}.{}", part.table, part.owner),
+            key: format!("{}.{field}", part.table),
             kind: link,
             from: part.table,
-            to: one.key,
-            field: Some(part.owner),
+            to,
+            field: Some(field),
             required: true,
         });
+        // A row of the host, which comes before what only some of its rows have.
+        let about = self.tables.iter().find(|table| table.key == to);
+        let about = about.map_or(one.one, |table| table.one);
         let mut fields = vec![FieldView {
-            key: part.owner,
-            names: one.one,
+            key: field,
+            names: about,
             kind: FieldKind::Object,
             required: true,
-            target: Some(one.one),
+            target: Some(about),
         }];
         let own = self.fields(
             part.table,

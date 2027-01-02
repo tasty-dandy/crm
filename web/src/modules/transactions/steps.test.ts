@@ -11,7 +11,7 @@ const table = (module: string, object: string, key: string) => ({
   labels: { fr: key },
   table: `m_${module}.${object.split(".").at(-1)}__${key}`,
   kind: "lines" as const,
-  guard: null,
+  guard: null, host: null,
 });
 const TARGETS = targetsOf(
   "sales",

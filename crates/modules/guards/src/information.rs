@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use crm_kernel::culture::Labels;
+use crm_kernel::culture::{Labels, Names};
 use crm_kernel::events::{Column, Part, Properties};
 use crm_kernel::records::{RecordType, Way};
 use crm_kernel::structure::{Choice, FieldKind, PartLook, PartTable, Shown};
@@ -211,7 +211,42 @@ pub enum Via {
         table: &'static str,
         owner: &'static str,
     },
+    /// The record that a row of a linked table belongs to. Whoever sees the row sees it, and
+    /// it counts even archived: the row does not change with it.
+    Owner {
+        table: &'static str,
+        /// The column of the row that leads to it.
+        column: &'static str,
+    },
 }
+
+/// A table linked to a type of record: conditions can be about one of its rows, for what
+/// only some of them have.
+#[derive(Clone, Debug)]
+pub struct RowType {
+    /// Its name in the schemas. The guards about its rows have it as their object.
+    pub target: &'static str,
+    table: &'static str,
+    /// The column that leads to the record, and the table of this one.
+    owner: &'static str,
+    of: &'static str,
+    /// Needed to see the records.
+    read: Permission,
+    one: Labels,
+    many: Labels,
+}
+
+/// Where the records, or the rows, that conditions are about are. The query calls them `t`.
+pub struct Site {
+    pub table: &'static str,
+    pub read: Permission,
+    /// For those that are not archived, and for those that the person sees.
+    pub open: String,
+    pub seen: String,
+}
+
+/// Key of the way from a row to its record.
+const RECORD: &str = "record";
 
 /// An event that the tenant made: conditions can be about its fields, for what knows one
 /// that was sent.
@@ -227,6 +262,7 @@ pub struct SentType {
 /// Everything that conditions can be about in the database of a tenant.
 pub struct Catalogue {
     types: Arc<[RecordType]>,
+    rows: Vec<RowType>,
     events: Vec<SentType>,
     information: HashMap<&'static str, Vec<Information>>,
     links: HashMap<&'static str, Vec<Link>>,
@@ -264,12 +300,24 @@ impl Catalogue {
             found.extend(added.of(object.table, object.properties.as_ref()));
             information.insert(object.name, found);
         }
-        let links = (types.iter())
+        let mut links: HashMap<_, _> = (types.iter())
             .map(|record| {
                 let links = links(record, &types, &information, &added);
                 (record.object.name, links)
             })
             .collect();
+        let mut rows = Vec::new();
+        for record in types.iter() {
+            for (part, shown) in with_rows(record) {
+                let Some(target) = part.properties.as_ref().map(|one| one.target) else {
+                    continue;
+                };
+                rows.push(RowType::new(record, part, shown, target));
+                let ways = from_rows(record, part, shown, &types, &information);
+                links.insert(target, ways);
+                information.insert(target, of_part(record, part, shown, &added));
+            }
+        }
         let by_fields = by_fields(&types, &properties);
         let owners = types.iter().filter_map(|record| {
             let assignment = record.in_charge?;
@@ -291,6 +339,7 @@ impl Catalogue {
         }
         Ok(Self {
             types,
+            rows,
             events,
             information,
             links,
@@ -358,12 +407,45 @@ impl Catalogue {
         self.events.iter().find(|event| event.key == key)
     }
 
-    /// Whether conditions can be about this: a type of record, or an event.
+    /// Whether conditions can be about this: a type of record, the rows of a linked table, or
+    /// an event.
     pub fn knows(&self, object: &str) -> std::result::Result<(), Reason> {
-        match self.events.iter().any(|event| event.target == object) {
+        let is_event = self.events.iter().any(|event| event.target == object);
+        match is_event || self.row_type(object).is_some() {
             true => Ok(()),
             false => self.record(object).map(drop),
         }
+    }
+
+    fn row_type(&self, target: &str) -> Option<&RowType> {
+        self.rows.iter().find(|rows| rows.target == target)
+    }
+
+    /// Where to look for what conditions are about. Nowhere for an event.
+    pub fn site(&self, object: &str) -> std::result::Result<Site, Reason> {
+        let all = || "true".to_owned();
+        let Some(rows) = self.row_type(object) else {
+            let record = self.record(object)?;
+            let table = record.object.table;
+            return Ok(Site {
+                table,
+                read: read(record),
+                open: "t.archived_at IS NULL".to_owned(),
+                seen: self.seen(table, "t").unwrap_or_else(all),
+            });
+        };
+        let RowType {
+            table, owner, of, ..
+        } = *rows;
+        let record = |condition: &str| {
+            format!("EXISTS (SELECT FROM {of} o WHERE o.id = t.\"{owner}\" AND {condition})")
+        };
+        Ok(Site {
+            table,
+            read: rows.read,
+            open: record("o.archived_at IS NULL"),
+            seen: self.seen(of, "o").map_or_else(all, |seen| record(&seen)),
+        })
     }
 
     pub fn all_of(&self, object: &str) -> &[Information] {
@@ -396,6 +478,91 @@ impl Catalogue {
                 key: key.to_owned(),
             })
     }
+}
+
+impl RowType {
+    fn new(
+        record: &RecordType,
+        part: &'static Part,
+        shown: &PartTable,
+        target: &'static str,
+    ) -> Self {
+        let record_names = record.object.names;
+        let of = |names: Names| {
+            Labels::in_each(|language| {
+                let record = record_names.get(language);
+                format!("{} ({record})", names.get(language))
+            })
+        };
+        Self {
+            target,
+            table: part.table,
+            owner: part.owner,
+            of: record.object.table,
+            read: read(record),
+            one: of(part.names),
+            many: of(shown.look.names()),
+        }
+    }
+}
+
+/// The linked tables of a type of record that can have any number of rows.
+fn with_rows(
+    record: &RecordType,
+) -> impl Iterator<Item = (&'static Part, &'static PartTable)> + use<> {
+    let (parts, shown) = (record.object.parts, record.table.parts);
+    shown.iter().filter_map(move |shown| {
+        let any = matches!(shown.look, PartLook::Table(_) | PartLook::Relation { .. });
+        let part = parts.iter().find(|part| part.field == shown.field)?;
+        any.then_some((part, shown))
+    })
+}
+
+/// What a row of a linked table leads to: its record, and the one at the other end of a link.
+fn from_rows(
+    record: &RecordType,
+    part: &'static Part,
+    shown: &PartTable,
+    types: &[RecordType],
+    information: &HashMap<&'static str, Vec<Information>>,
+) -> Vec<Link> {
+    let known = |object: &str| information.get(object).cloned().unwrap_or_default();
+    let names = Labels::from(record.object.names);
+    let mut ways = vec![Link {
+        key: RECORD,
+        labels: names.clone(),
+        one: names,
+        many: false,
+        via: Via::Owner {
+            table: record.object.table,
+            column: part.owner,
+        },
+        information: known(record.object.name),
+        field: None,
+        archived: false,
+    }];
+    let PartLook::Relation { to: column, .. } = shown.look else {
+        return ways;
+    };
+    let mut leads = part.links.iter();
+    let to = leads.find(|(key, _)| *key == column);
+    let to = to.and_then(|(_, to)| types.iter().find(|one| one.object.name == *to));
+    ways.extend(to.map(|to| Link {
+        key: column,
+        labels: to.object.names.into(),
+        one: to.object.names.into(),
+        many: false,
+        via: Via::Records {
+            object: to.object.name,
+            table: to.object.table,
+            read: read(to),
+            way: Way::Column(column),
+        },
+        information: known(to.object.name),
+        field: None,
+        archived: false,
+    }));
+    ways
 }
 
 impl From<BusinessEvent> for SentType {
@@ -766,6 +933,9 @@ pub struct TypeView {
     object: &'static str,
     /// Nothing is there to try the conditions on: they are about what an event says.
     is_event: bool,
+    /// They are about the rows of a linked table, that have no name of their own to choose
+    /// one to try them on.
+    is_row: bool,
     /// One of them.
     one: Labels,
     /// Several.
@@ -811,36 +981,49 @@ struct LinkView {
 
 impl Catalogue {
     pub fn view(&self) -> Vec<TypeView> {
-        let view = |record: &RecordType| {
-            let links = self.links.get(record.object.name).into_iter().flatten();
-            TypeView {
-                object: record.object.name,
-                is_event: false,
-                one: record.object.names.into(),
-                many: record.table.names.into(),
-                read: record.table.read.name(),
-                information: views(self.all_of(record.object.name)),
-                relations: links
-                    .map(|link| LinkView {
-                        key: link.key,
-                        labels: link.labels.clone(),
-                        one: link.one.clone(),
-                        many: link.many,
-                        information: views(&link.information),
-                    })
-                    .collect(),
-            }
+        let relations = |object: &str| {
+            let links = self.links(object).iter();
+            let links = links.map(|link| LinkView {
+                key: link.key,
+                labels: link.labels.clone(),
+                one: link.one.clone(),
+                many: link.many,
+                information: views(&link.information),
+            });
+            links.collect()
         };
+        let view = |record: &RecordType| TypeView {
+            object: record.object.name,
+            is_event: false,
+            is_row: false,
+            one: record.object.names.into(),
+            many: record.table.names.into(),
+            read: record.table.read.name(),
+            information: views(self.all_of(record.object.name)),
+            relations: relations(record.object.name),
+        };
+        let rows = self.rows.iter().map(|rows| TypeView {
+            object: rows.target,
+            is_event: false,
+            is_row: true,
+            one: rows.one.clone(),
+            many: rows.many.clone(),
+            read: rows.read.name(),
+            information: views(self.all_of(rows.target)),
+            relations: relations(rows.target),
+        });
         let events = self.events.iter().map(|event| TypeView {
             object: event.target,
             is_event: true,
+            is_row: false,
             one: event.labels.clone(),
             many: event.labels.clone(),
             read: Permission::Member.name(),
             information: views(self.all_of(event.target)),
             relations: Vec::new(),
         });
-        self.types.iter().map(view).chain(events).collect()
+        let types = self.types.iter().map(view);
+        types.chain(rows).chain(events).collect()
     }
 }
 
