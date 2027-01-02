@@ -21,6 +21,7 @@ use crm_kernel::people::Person;
 use crm_kernel::{Error, Result, TenantTx};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -210,6 +211,31 @@ async fn version_of(tx: &mut TenantTx, automation: &Automation) -> Result<Uuid> 
     .execute(tx.conn())
     .await?;
     Ok(kept)
+}
+
+/// How many times each version of an automation runs now, the latest first, on the records
+/// that the person sees. Nothing for whoever does not see these records.
+pub async fn in_progress(
+    tx: &mut TenantTx,
+    automation: &Automation,
+) -> Result<Option<Vec<(i32, i64)>>> {
+    let catalogue = Catalogue::load(tx).await?;
+    let Ok(record) = catalogue.record(&automation.object) else {
+        return Ok(None);
+    };
+    if !tx.allows(record.table.read) {
+        return Ok(None);
+    }
+    let table = record.object.table;
+    let seen = catalogue.seen(table, "t").unwrap_or("true".to_owned());
+    let all = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT v.number, count(*)
+         FROM workflows.runs r JOIN workflows.automation_versions v ON v.id = r.version_id
+             JOIN {table} t ON t.id = r.record_id
+         WHERE r.ended_at IS NULL AND v.automation_id = $1 AND {seen}
+         GROUP BY v.number ORDER BY v.number DESC"
+    )));
+    Ok(Some(all.bind(automation.id).fetch_all(tx.conn()).await?))
 }
 
 /// The versions that something still runs on, as settings that rely on others.

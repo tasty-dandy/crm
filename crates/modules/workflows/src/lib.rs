@@ -462,7 +462,12 @@ impl Module for Workflows {
         tx: &'a mut TenantTx,
         id: Uuid,
     ) -> BoxFuture<'a, Result<Option<Element>>> {
-        Box::pin(building::element(tx, id))
+        Box::pin(async move {
+            match building::element(tx, id).await? {
+                None => automations::element(tx, id).await,
+                found => Ok(found),
+            }
+        })
     }
 
     fn element<'a>(
@@ -470,7 +475,12 @@ impl Module for Workflows {
         tx: &'a mut TenantTx,
         element: &'a Element,
     ) -> BoxFuture<'a, Result<Option<Detail>>> {
-        Box::pin(building::detail(tx, element))
+        Box::pin(async move {
+            match building::detail(tx, element).await? {
+                None => automations::detail(tx, element).await,
+                found => Ok(found),
+            }
+        })
     }
 
     fn build_deeds<'a>(
@@ -478,7 +488,11 @@ impl Module for Workflows {
         tx: &'a mut TenantTx,
         site: &'a Site,
     ) -> BoxFuture<'a, Result<Vec<Deed>>> {
-        Box::pin(building::deeds(tx, site))
+        Box::pin(async move {
+            let mut all = building::deeds(tx, site).await?;
+            all.extend(automations::deeds(tx, site).await?);
+            Ok(all)
+        })
     }
 
     fn build_form<'a>(
@@ -488,7 +502,12 @@ impl Module for Workflows {
         key: &'a str,
         given: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Form>>> {
-        Box::pin(building::form(tx, site, (key, given)))
+        Box::pin(async move {
+            match building::form(tx, site, (key, given)).await? {
+                None => automations::form(tx, site, (key, given)).await,
+                found => Ok(found),
+            }
+        })
     }
 
     fn build_confirmation<'a>(
@@ -497,7 +516,12 @@ impl Module for Workflows {
         site: &'a Site,
         key: &'a str,
     ) -> BoxFuture<'a, Result<Option<Labels>>> {
-        Box::pin(building::confirmation(tx, site, key))
+        Box::pin(async move {
+            match building::confirmation(tx, site, key).await? {
+                None => automations::confirmation(tx, site, key).await,
+                found => Ok(found),
+            }
+        })
     }
 
     fn build<'a>(
@@ -507,7 +531,12 @@ impl Module for Workflows {
         key: &'a str,
         values: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Built>>> {
-        Box::pin(building::build(tx, site, (key, values)))
+        Box::pin(async move {
+            match building::build(tx, site, (key, values)).await? {
+                None => automations::build(tx, site, (key, values)).await,
+                found => Ok(found),
+            }
+        })
     }
 
     fn routes(&self) -> Router<Db> {
