@@ -5,6 +5,7 @@ mod web;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::handler::Handler;
 use crm_kernel::auth::Oidc;
 use crm_kernel::{Db, Module, Registry, RegistryError};
 use crm_schemas::Table;
@@ -58,5 +59,6 @@ pub fn modules() -> Vec<Box<dyn Module>> {
 
 /// Everything the program serves: the API, and the screens elsewhere.
 pub fn router(registry: &Registry, db: Db, oidc: impl Into<Arc<Oidc>>) -> Router {
-    registry.router(db, oidc).fallback(web::serve)
+    let screens = web::serve.with_state(db.clone());
+    registry.router(db, oidc).fallback_service(screens)
 }

@@ -102,6 +102,7 @@ function thing(use: ModuleUse): string {
   if ("workflow" in use) return `il workflow «${named(use.workflow)}»`;
   if ("automation" in use) return `l'automatismo «${named(use.automation)}»`;
   if ("transaction" in use) return `la transazione «${named(use.transaction)}»`;
+  if ("public_form" in use) return `il modulo pubblico «${named(use.public_form)}»`;
   if ("date_rule" in use) return `la data «${named(use.date_rule)}» di un evento`;
   if ("duplicate_rule" in use) return `la regola sui duplicati «${named(use.duplicate_rule)}»`;
   if ("service" in use) return `il servizio «${named(use.service)}»`;
@@ -911,4 +912,15 @@ export const reasons: ReasonTexts = {
   unknown_preset: "Questo preset non esiste più. Ricarichi la pagina.",
   unsuited_preset_source: "Questa fonte non è adatta a questo campo.",
   several_default_presets: "Un solo preset predefinito per ogni oggetto.",
+
+  // The public forms.
+  public_form_changed: ({ by }) => `${by ?? "Qualcuno"} ha modificato questo modulo nel frattempo. Ricarichi la pagina.`,
+  public_form_key_taken: ({ key }) => `Un altro modulo ha già la chiave «${key}». Cambi il suo nome in inglese.`,
+  records_out_of_reach: () => "Questo modulo non indica di aver bisogno di quello di queste schede.",
+  field_not_asked: "Questo campo non esiste o non si può chiedere a un visitatore.",
+  field_repeated: "Questo campo è già chiesto o già compilato automaticamente.",
+  nothing_asked: "Un modulo pubblico pone almeno una domanda.",
+  unknown_duplicate_rule: "Queste schede non hanno questa regola di duplicato esatta.",
+  site_format: "È atteso l'indirizzo di un sito, senza pagina: https://www.example.com",
+  page_format: "È atteso l'indirizzo di una pagina: https://www.example.com/grazie",
 };

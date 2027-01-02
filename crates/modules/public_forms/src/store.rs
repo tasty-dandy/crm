@@ -78,7 +78,7 @@ pub async fn update(
     if before.version != version {
         let last = events::history(tx, id, None, 1).await?;
         let by = last.into_iter().next().and_then(|event| event.actor_name);
-        return Err(Error::conflict(Reason::FormChanged { by }));
+        return Err(Error::conflict(Reason::PublicFormChanged { by }));
     }
     let (input, record) = checked(tx, &before.module, input).await?;
     let (labels, fields) = (event_labels(&input.labels), record.mirrored(&input));
@@ -176,7 +176,7 @@ async fn check_key(tx: &mut TenantTx, key: &str) -> Result<()> {
             return Ok(());
         }
         let key = key.to_owned();
-        Error::conflict(Reason::FormKeyTaken { key })
+        Error::conflict(Reason::PublicFormKeyTaken { key })
     };
     Err(refused.on("key"))
 }
@@ -191,7 +191,7 @@ async fn checked(tx: &mut TenantTx, module: &str, input: FormInput) -> Result<(F
     let needs = crm_schemas::needs_of(tx, module).await?;
     if !is_in_reach(module, &needs, &input.object) {
         let module = block_of(&input.object).to_owned();
-        return Err(Error::invalid(Reason::FormOutOfReach { module }).on("object"));
+        return Err(Error::invalid(Reason::RecordsOutOfReach { module }).on("object"));
     }
     if !finds(tx, &record, input.rule.as_deref()).await? {
         return Err(Error::invalid(Reason::UnknownDuplicateRule).on("rule"));
@@ -356,7 +356,9 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
             return Err(missing(needed, form.labels));
         }
         if !keys.insert(form.key.clone()) {
-            return Err(Error::conflict(Reason::FormKeyTaken { key: form.key }));
+            return Err(Error::conflict(Reason::PublicFormKeyTaken {
+                key: form.key,
+            }));
         }
     }
     Ok(())

@@ -4,4 +4,4 @@
  * Why this module refuses something, besides [`crm_kernel::Reason`] and
  * [`crm_schemas::Reason`].
  */
-export type PublicFormReason = { "reason": "form_changed", by: string | null, } | { "reason": "form_key_taken", key: string, } | { "reason": "form_out_of_reach", module: string, } | { "reason": "field_not_asked" } | { "reason": "field_repeated" } | { "reason": "nothing_asked" } | { "reason": "unknown_duplicate_rule" } | { "reason": "site_format" } | { "reason": "page_format" };
+export type PublicFormReason = { "reason": "public_form_changed", by: string | null, } | { "reason": "public_form_key_taken", key: string, } | { "reason": "records_out_of_reach", module: string, } | { "reason": "field_not_asked" } | { "reason": "field_repeated" } | { "reason": "nothing_asked" } | { "reason": "unknown_duplicate_rule" } | { "reason": "site_format" } | { "reason": "page_format" };

@@ -559,7 +559,7 @@ async fn a_form_is_set_with_what_is_there(pool: PgPool) {
         (
             json!({ "object": "account" }),
             "form.object",
-            "form_out_of_reach",
+            "records_out_of_reach",
         ),
         (
             json!({ "questions": [question("extended.secret", false)] }),
@@ -598,7 +598,7 @@ async fn a_form_is_set_with_what_is_there(pool: PgPool) {
     assert_eq!(event["sent_by"][0]["object"], "public_form");
     let again = json!({ "module": "sales", "key": "contact", "form": contact(json!({})) });
     let answer = recette.send("POST", FORMS, again).await;
-    assert_eq!(why(&answer), refusal(409, "key", "form_key_taken"));
+    assert_eq!(why(&answer), refusal(409, "key", "public_form_key_taken"));
 
     // Changed: so is its event. Two people never do it over each other.
     let other = contact(json!({ "labels": { "fr": "Devis" }, "campaign": true,
@@ -608,7 +608,7 @@ async fn a_form_is_set_with_what_is_there(pool: PgPool) {
     let changed = recette.ok("PUT", &at(&form, ""), saved.clone()).await;
     assert_eq!(changed["version"], 2);
     let answer = recette.send("PUT", &at(&form, ""), saved).await;
-    assert_eq!(why(&answer), refusal(409, "-", "form_changed"));
+    assert_eq!(why(&answer), refusal(409, "-", "public_form_changed"));
     let events = recette.ok("GET", "/schemas/events", Value::Null).await;
     assert_eq!(
         events["own"][0]["labels"]["fr"],
@@ -902,4 +902,45 @@ async fn a_program_makes_a_form(pool: PgPool) {
     let (status, gone) = act(&claude, &whole["key"], "delete", json!({})).await;
     assert_eq!(status, 200, "{gone}");
     assert_eq!(recette.ok("GET", FORMS, Value::Null).await, json!([]));
+}
+
+/// Who can show a page in theirs, as the browser is told.
+async fn shown_by(visitor: &Visitor, path: &str) -> String {
+    let request = Request::get(path).body(Body::empty()).unwrap();
+    let response = visitor.app.clone().oneshot(request).await.unwrap();
+    let all = response.headers().get_all("content-security-policy");
+    let all: Vec<_> = all.iter().map(|one| one.to_str().unwrap()).collect();
+    assert_eq!(all.len(), 1, "{path}: {all:?}");
+    let (_, sites) = all[0].split_once("frame-ancestors ").unwrap();
+    sites.to_owned()
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_the_chosen_sites_show_it(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = leads(&db).await;
+    let form = make(&recette, contact(json!({}))).await;
+    set_open(&recette, &form, true).await;
+    let visitor = Visitor::of(&db, &recette, &form).await;
+    let page = format!("/f/{}", visitor.token);
+    assert_eq!(shown_by(&visitor, &page).await, "'none'");
+    let sites = json!({ "sites": ["https://www.example.com", "https://shop.example"] });
+    recette.ok("PUT", &at(&form, "/sites"), sites).await;
+    let chosen = "https://www.example.com https://shop.example";
+    assert_eq!(shown_by(&visitor, &page).await, chosen);
+    // Neither another address, nor anything else of the CRM.
+    assert_eq!(shown_by(&visitor, "/f/unknown").await, "'none'");
+    assert_eq!(shown_by(&visitor, "/f/").await, "'none'");
+    for path in ["/index.html", "/sales", "/public-form.html"] {
+        let request = Request::get(path).body(Body::empty()).unwrap();
+        let response = visitor.app.clone().oneshot(request).await.unwrap();
+        // Without the screens, there is no page at all.
+        if response.status() == 200 {
+            assert_eq!(shown_by(&visitor, path).await, "'none'");
+        }
+    }
+    recette
+        .ok("PUT", &at(&form, "/sites"), json!({ "sites": [] }))
+        .await;
+    assert_eq!(shown_by(&visitor, &page).await, "'none'");
 }

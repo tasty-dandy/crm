@@ -8,11 +8,11 @@ use ts_rs::TS;
 #[ts(export, rename = "PublicFormReason")]
 pub enum Reason {
     /// Someone saved the form since it was read.
-    FormChanged { by: Option<String> },
+    PublicFormChanged { by: Option<String> },
     /// Another form of the application has this key.
-    FormKeyTaken { key: String },
+    PublicFormKeyTaken { key: String },
     /// The module of the form does not say that it needs that of the record.
-    FormOutOfReach { module: String },
+    RecordsOutOfReach { module: String },
     /// The record does not have this field, or nobody can be asked for it.
     FieldNotAsked,
     /// It is there twice, or it is both asked and given.

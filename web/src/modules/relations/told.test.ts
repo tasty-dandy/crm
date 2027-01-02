@@ -22,6 +22,7 @@ const event = (kind: string, action: string): Event => ({
   brought: null,
   kind,
   labels: null,
+  sent: null,
   changes: [
     {
       table_name: "relations.relations",

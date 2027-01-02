@@ -103,6 +103,7 @@ function thing(use: ModuleUse): string {
   if ("workflow" in use) return `el workflow «${named(use.workflow)}»`;
   if ("automation" in use) return `el automatismo «${named(use.automation)}»`;
   if ("transaction" in use) return `la transacción «${named(use.transaction)}»`;
+  if ("public_form" in use) return `el formulario público «${named(use.public_form)}»`;
   if ("date_rule" in use) return `la fecha «${named(use.date_rule)}» de un evento`;
   if ("duplicate_rule" in use) return `la regla de duplicados «${named(use.duplicate_rule)}»`;
   if ("service" in use) return `el servicio «${named(use.service)}»`;
@@ -914,4 +915,15 @@ export const reasons: ReasonTexts = {
   unknown_preset: "Este preset ya no existe. Vuelva a cargar la página.",
   unsuited_preset_source: "Esta fuente no es adecuada para este campo.",
   several_default_presets: "Un solo preset por defecto para cada objeto.",
+
+  // The public forms.
+  public_form_changed: ({ by }) => `${by ?? "Alguien"} ha modificado este formulario mientras tanto. Recargue la página.`,
+  public_form_key_taken: ({ key }) => `Otro formulario ya tiene la clave «${key}». Cambie su nombre en inglés.`,
+  records_out_of_reach: () => "Este módulo no indica que necesita el de estas fichas.",
+  field_not_asked: "Este campo no existe o no se puede pedir a un visitante.",
+  field_repeated: "Este campo ya se pide o ya se rellena automáticamente.",
+  nothing_asked: "Un formulario hace al menos una pregunta.",
+  unknown_duplicate_rule: "Estas fichas no tienen esta regla de duplicado exacta.",
+  site_format: "Se espera la dirección de un sitio, sin página: https://www.example.com",
+  page_format: "Se espera la dirección de una página: https://www.example.com/gracias",
 };
