@@ -13,6 +13,15 @@
   /* The outline of the first and last ones. */
   padding: 3px;
 }
+.tree-choice ul:empty {
+  display: none;
+}
+/* The buttons below stay in sight. */
+dialog .tree-choice ul {
+  max-height: min(300px, 38vh);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
 .tree-choice li {
   display: flex;
   align-items: center;
@@ -23,11 +32,11 @@
   cursor: pointer;
 }
 .tree-choice li:hover {
-  background: var(--band);
+  background: var(--page);
 }
 .tree-choice li[aria-selected="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--blue-soft);
+  color: var(--blue);
   font-weight: 600;
 }
 .tree-choice li[aria-disabled] {
@@ -35,7 +44,7 @@
   cursor: default;
 }
 .tree-choice li:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--blue);
 }
 .tree-choice .tree-level-2 {
   margin-left: 18px;
