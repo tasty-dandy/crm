@@ -32,12 +32,13 @@ export interface Names {
 }
 
 /** The same as an action of a workflow, for all that they have in common. */
-export const actionOf = ({ key, service, context, values }: AutomationBox): DraftAction => ({
+export const actionOf = ({ key, service, context, find_first, values }: AutomationBox): DraftAction => ({
   id: 0,
   key,
   service,
   context: context as Record<string, string>,
   guard: null,
+  ...(find_first && { find_first }),
   values: values as DraftAction["values"],
 });
 

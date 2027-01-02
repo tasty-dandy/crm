@@ -28,7 +28,14 @@ pub const THEN: &str = "then";
 pub const END: &str = "end";
 
 /// What a box is told of: its service, and what this one has to know first.
-pub const OF_BOX: [&str; 5] = ["service", "object", "field", "event", "automation"];
+pub const OF_BOX: [&str; 6] = [
+    "service",
+    "object",
+    "field",
+    "event",
+    "automation",
+    "find_first",
+];
 
 pub fn outcome(name: &str) -> Option<Outcome> {
     Outcome::ALL.into_iter().find(|one| one.name() == name)
@@ -151,6 +158,7 @@ impl Draft {
                 key: step.key.clone(),
                 service: action.service.clone(),
                 context: action.context.clone(),
+                find_first: action.find_first,
                 values: action.values.clone(),
                 started: way(Outcome::Started),
                 succeeded: way(Outcome::Succeeded),

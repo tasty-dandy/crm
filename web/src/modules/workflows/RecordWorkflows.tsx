@@ -6,6 +6,7 @@ import type { FollowedButton } from "../../api/types/FollowedButton.ts";
 import type { FollowedStep } from "../../api/types/FollowedStep.ts";
 import type { FollowedWorkflow } from "../../api/types/FollowedWorkflow.ts";
 import type { ForcedWay } from "../../api/types/ForcedWay.ts";
+import type { RecordToSettle } from "../../api/types/RecordToSettle.ts";
 import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { WorkflowFailure } from "../../api/types/WorkflowFailure.ts";
 import { ApiError } from "../../api/error.ts";
@@ -25,6 +26,7 @@ import { moment } from "../../ui/format.ts";
 import { draftOf, inputOf, type RecordDraft } from "../records/form.ts";
 import { type AnyRecord, propertiesOf, type RecordKind } from "../records/kind.ts";
 import { usePause, useRecordLock } from "../records/lock.tsx";
+import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { PressDialog } from "../buttons/PressDialog.tsx";
 import { useRecord, useSave } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
@@ -33,10 +35,13 @@ import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { RecordRuns } from "./automations/RecordRuns.tsx";
 import { toldAction } from "./actions.ts";
+import { AskDialog } from "./AskDialog.tsx";
 import { Awaited } from "./Awaited.tsx";
 import { Calls } from "./Calls.tsx";
 import { ForceDialog, type Forced, forceName } from "./Forcing.tsx";
 import { MoveDialog } from "./Moving.tsx";
+import { SettleDialog } from "./SettleDialog.tsx";
+import { type Choices, toSettle } from "./settling.ts";
 import { useFollowed, usePress, useRetry, useRuns } from "./queries.ts";
 import "./workflows.css";
 
@@ -345,6 +350,8 @@ function Followed({
       {canPress && !workflow.ended_at && (
         <Buttons
           kind={kind}
+          schemas={schemas}
+          record={nameOf(record)}
           workflow={workflow}
           waiting={waiting}
           typing={form?.typing ?? false}
@@ -460,18 +467,39 @@ function Fields({
   );
 }
 
+/** How people call this record, whatever its type. */
+const nameOf = (record: AnyRecord) =>
+  ["name", "first_name", "last_name"]
+    .flatMap((key) => (record as unknown as Record<string, unknown>)[key] ?? [])
+    .join(" ");
+
 /** Nothing happened: no case of the button is met. */
 const isUnmet = (error: unknown) =>
   error instanceof ApiError && error.reason?.reason === "condition_unmet";
 
+type Values = { [key: string]: JsonValue };
+
+interface Settling {
+  button: FollowedButton;
+  values: Values;
+  records: RecordToSettle[];
+  /** Another one each time that the server tells them. */
+  round: number;
+}
+
 function Buttons({
   kind,
+  schemas,
+  record,
   workflow,
   waiting,
   typing,
   onForce,
 }: {
   kind: RecordKind<string>;
+  schemas: ExtendedSchema[];
+  /** Its name. */
+  record: string;
   workflow: FollowedWorkflow;
   waiting: boolean;
   typing: boolean;
@@ -481,7 +509,12 @@ function Buttons({
   const texts = t.workflows;
   /** The button whose step is to be confirmed. */
   const [sure, setSure] = useState<FollowedButton | null>(null);
-  const press = usePress(kind, () => setSure(null));
+  /** What the person has to see of the records before it is done, and what was typed. */
+  const [settling, setSettling] = useState<Settling | null>(null);
+  const press = usePress(kind, () => {
+    setSure(null);
+    setSettling(null);
+  });
   const { reset } = press;
   // What was missing may be what is being typed.
   useEffect(() => {
@@ -490,11 +523,28 @@ function Buttons({
   const { id, step, entered_at, buttons, forced } = workflow;
   if (buttons.length === 0 && forced.length === 0 && !press.error) return null;
   // Its guards are looked at now, not when the page was shown.
-  const go = ({ action, transition }: FollowedButton) =>
+  const go = (button: FollowedButton, values: Values = {}, settled?: Choices) => {
+    const { action, transition, asks } = button;
+    const input = { step, entered_at, transition, values, ask: true, ...(settled && { settled }) };
     press.mutate(
-      { action, id, input: { step, entered_at, transition } },
-      { onError: (error) => isUnmet(error) && setSure(null) },
+      { action, id, input },
+      {
+        onError: (error) => {
+          const records = toSettle(error);
+          if (records) setSettling({ button, values, records, round: Date.now() });
+          // What was typed stays there, to be corrected.
+          else if (isUnmet(error) && asks.length === 0) setSure(null);
+        },
+      },
     );
+  };
+  const close = () => {
+    setSure(null);
+    setSettling(null);
+    press.reset();
+  };
+  const title = (button: FollowedButton) =>
+    record ? texts.asking.about(named(button.labels), record) : named(button.labels);
   const leads = [...new Set(forced.map(({ lead }) => lead))];
   return (
     <div className="stack tight">
@@ -506,7 +556,9 @@ function Buttons({
             writes
             idle={typing || waiting}
             busy={press.isPending}
-            onClick={() => (button.confirm ? setSure(button) : go(button))}
+            onClick={() =>
+              button.confirm || button.asks.length > 0 ? setSure(button) : go(button)
+            }
           >
             {named(button.action.names)}
           </Button>
@@ -531,6 +583,7 @@ function Buttons({
       </div>
       {typing && buttons.length + forced.length > 0 && <p className="muted">{texts.saveFirst}</p>}
       {!sure &&
+        !settling &&
         (isUnmet(press.error) ? (
           <p role="alert" className="workflow-missing">
             {messageOf(press.error)}
@@ -538,17 +591,40 @@ function Buttons({
         ) : (
           <ErrorNote error={press.error} />
         ))}
-      {sure && (
+      {settling && (
+        <SettleDialog
+          // Something else was found since: they choose again.
+          key={settling.round}
+          name={title(settling.button)}
+          button={named(settling.button.labels)}
+          records={settling.records}
+          error={toSettle(press.error) ? null : press.error}
+          busy={press.isPending}
+          onGo={(settled) => go(settling.button, settling.values, settled)}
+          onClose={close}
+        />
+      )}
+      {sure && !settling && sure.asks.length > 0 && (
+        <AskDialog
+          kind={kind}
+          schemas={schemas}
+          button={sure}
+          name={title(sure)}
+          question={sure.question}
+          error={press.error}
+          busy={press.isPending}
+          onGo={(values) => go(sure, values)}
+          onClose={close}
+        />
+      )}
+      {sure && !settling && sure.asks.length === 0 && (
         <PressDialog
           name={named(sure.labels)}
           question={sure.question ?? texts.sureHelp(named(sure.labels), named(workflow.labels))}
           error={press.error}
           busy={press.isPending}
           onGo={() => go(sure)}
-          onClose={() => {
-            setSure(null);
-            press.reset();
-          }}
+          onClose={close}
         />
       )}
     </div>

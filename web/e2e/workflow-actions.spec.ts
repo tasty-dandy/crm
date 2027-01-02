@@ -184,8 +184,8 @@ test("entering a step makes a delivery, then a ticket linked to it", async ({ br
   await card.getByRole("button", { name: "Lancer", exact: true }).click();
   await expect(card.locator("[aria-current=step]")).toHaveText("En cours");
   await page.goto(`${recette}/comptes/${id}`);
-  await expect(page.getByText("Livraison : Livraison de la tireuse")).toBeVisible(SLOW);
-  await page.getByRole("link", { name: "Ticket : Livrer la tireuse" }).click();
+  await expect(page.getByText("Livraison, fiche créée : Livraison de la tireuse")).toBeVisible(SLOW);
+  await page.getByRole("link", { name: "Ticket, fiche créée : Livrer la tireuse" }).click();
   await expect(
     page.getByText("a créé cette fiche depuis le workflow « Installation », à l'étape « En cours »"),
   ).toBeVisible(SLOW);
@@ -242,5 +242,5 @@ test("what an event could not do is told on the record, and can be tried again",
   await expect(failed).toHaveCount(0);
   const card = page.getByRole("region", { name: "Accueil", exact: true });
   await expect(card.locator("[aria-current=step]")).toHaveText("Appel");
-  await expect(page.getByRole("link", { name: "Contact : Dupont" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Contact, fiche créée : Dupont" })).toBeVisible();
 });

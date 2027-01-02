@@ -391,6 +391,8 @@ pub struct ObjectView {
     names: Labels,
     information: Vec<OfferView>,
     relations: Vec<RelationView>,
+    /// An exact duplicate rule tells when two of them are the same one.
+    told_apart: bool,
 }
 
 #[derive(Serialize, TS)]
@@ -416,11 +418,17 @@ struct RelationView {
 }
 
 /// Only the types of record that this person may see.
-pub fn views(catalogue: &Catalogue, ctx: &crm_kernel::Context) -> Vec<ObjectView> {
+pub async fn views(
+    tx: &mut crm_kernel::TenantTx,
+    catalogue: &Catalogue,
+) -> crm_kernel::Result<Vec<ObjectView>> {
+    let ctx = &tx.context().clone();
+    let compared = crm_schemas::compared_targets(tx).await?;
     let records = catalogue.records().iter();
     let seen = records.filter(|record| ctx.allows(crm_guards::read(record)));
-    seen.map(|record| {
+    let all = seen.map(|record| {
         let object = record.object.name;
+        let target = record.object.properties.map(|one| one.target);
         let offers = of(catalogue, object).into_iter();
         let links = catalogue.ways(object);
         ObjectView {
@@ -448,7 +456,8 @@ pub fn views(catalogue: &Catalogue, ctx: &crm_kernel::Context) -> Vec<ObjectView
                     _ => None,
                 })
                 .collect(),
+            told_apart: target.is_some_and(|target| compared.contains(target)),
         }
-    })
-    .collect()
+    });
+    Ok(all.collect())
 }

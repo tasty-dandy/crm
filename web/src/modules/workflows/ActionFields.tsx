@@ -320,7 +320,7 @@ interface FixedProps {
 export function Fixed({ field, value, problem, onChange }: FixedProps) {
   if (!field.multiple) {
     return (
-      <One field={field} label={t.presets.value} value={value} problem={problem} onChange={onChange} />
+      <OneValue field={field} label={t.presets.value} value={value} problem={problem} onChange={onChange} />
     );
   }
   const items = Array.isArray(value) ? value : [];
@@ -331,7 +331,7 @@ export function Fixed({ field, value, problem, onChange }: FixedProps) {
         // Items have no identity of their own.
         // oxlint-disable-next-line react/no-array-index-key
         <div key={rank} className="row">
-          <One
+          <OneValue
             field={field}
             label={label(rank)}
             value={item}
@@ -359,7 +359,8 @@ export function Fixed({ field, value, problem, onChange }: FixedProps) {
   );
 }
 
-function One({ field, label, value, problem, onChange }: FixedProps & { label: string }) {
+/** A single value of a field, whatever holds it. */
+export function OneValue({ field, label, value, problem, onChange }: FixedProps & { label: string }) {
   const lists = useLists().data ?? [];
   const countries = useCountries().data ?? [];
   const text = value === null ? "" : String(value);

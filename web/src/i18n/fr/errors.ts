@@ -767,6 +767,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Seule une modification de la fiche elle-même peut préciser un champ.",
   same_value: "Choisissez une autre valeur : rien ne changerait.",
   unknown_event: "Cet évènement n'existe pas pour cet objet. Choisissez-en un autre.",
+  asked_twice: "Le bouton demande déjà ce champ.",
   unknown_field: "Cet objet n'a pas ce champ. Il a peut-être été supprimé.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -779,6 +780,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Aucun cas n'est rempli : la fiche reste à son étape.",
   record_not_counted: "Ce workflow n'attend aucune fiche de cet objet.",
+  records_to_settle: () => "Regardez d'abord ce que deviennent les fiches, et choisissez.",
   nothing_to_force: "La condition est remplie : il n'y a rien à forcer.",
   newer_version: ({ version }) => `Ce workflow est passé à la version ${version} entre-temps. Vérifiez la nouvelle étape, puis recommencez.`,
   latest_version: "Cette fiche suit déjà la dernière version.",

@@ -177,7 +177,7 @@ export function BoxGrid({
   const loading = !relations.data || own!.isPending || there.some(({ isPending }) => isPending);
   const known = Object.fromEntries(reachable.map((one, place) => [one, there[place]!.data ?? []]));
   const insertables = insertablesOf(places, known, null, objects);
-  const set = (more: Partial<Pick<AutomationBox, "context" | "values">>) =>
+  const set = (more: Partial<Pick<AutomationBox, "context" | "values" | "find_first">>) =>
     onChange(changedBox(boxes, box.key, more));
 
   const part = actionPart({
@@ -199,7 +199,7 @@ export function BoxGrid({
   const settings = part.properties
     .filter(({ key }) => key !== `${at}.service` && key !== `${at}.guard`)
     .map((property): Property => {
-      if (property.key === `${at}.context.event`) return property;
+      if ([`${at}.context.event`, `${at}.find_first`].includes(property.key)) return property;
       const { help: _, ...rest } = property;
       return rest;
     });
@@ -290,6 +290,7 @@ export function BoxGrid({
         const next = ways.changed(key, value);
         if (next) return onChange(next);
         const more = part.changed(key, value);
+        if (more?.find_first !== undefined) return set({ find_first: more.find_first });
         if (!more?.context) return;
         const { automation } = more.context;
         const about =

@@ -26,6 +26,7 @@ import {
   rankOf,
   savedDraft,
   subjectOf,
+  withoutExit,
   withoutStep,
 } from "./draft.ts";
 import { keepTyped, withOwnIds } from "../../ui/typing.ts";
@@ -93,6 +94,17 @@ describe("a workflow that is being set", () => {
     });
     actions[0]!.after = { amount: 1.5, unit: "day" };
     expect(definitionOf(draft).steps[0]!.timed_actions![0]!.after).toEqual({ amount: null, unit: "day" });
+  });
+
+  it("keeps the fields that a button has people fill in", () => {
+    const set = structuredClone(definition);
+    const asks = [{ field: "extended.size", required: true, filled: false }];
+    set.steps[0]!.transitions[0]!.button!.asks = asks;
+    expect(definitionOf(draftOf({ labels: {}, definition: set })).steps[0]!.transitions[0]!.button!.asks).toEqual(asks);
+    // Without any, it is as before.
+    const none = draftOf({ labels: {}, definition });
+    const without = definitionOf(none).steps[0]!.transitions[0]!.button!;
+    expect("asks" in without).toBe(false);
   });
 
   it("keeps what a button asks and who it is for, the question only while it asks", () => {
@@ -314,7 +326,7 @@ describe("a way that waits for records", () => {
           object: "m_support.ticket",
           one: labels("Ticket"),
           names: labels("Tickets"),
-          relations: [],
+          told_apart: false, relations: [],
           information: [
             {
               key: "extended.cost",
@@ -466,6 +478,26 @@ describe("a record added to a workflow", () => {
     expect(placeIn({ workflow: "0190-ab", retour: "https://example.com" })).toBeNull();
     expect(placeIn({ workflow: "0190-ab", retour: "//example.com" })).toBeNull();
     expect(placeIn({ workflow: "../users", retour: back })).toBeNull();
+  });
+});
+
+describe("an arrow that is deleted", () => {
+  const draft = draftOf({ labels: {}, definition });
+  const step = draft.steps[0]!;
+  const event = { ...step.events[0]!, cases: [newCase([], { to: 1 }), { ...newCase([]), id: 1, to: 0 }] };
+  const two = changedStep(draft, step.id, { events: [event], expiration: { amount: 2, unit: "day", to: 1 } });
+
+  it("leaves the other ways out of what happens", () => {
+    const next = withoutExit(two, step.id, { event: event.id, case: 0 });
+    expect(next.steps[0]!.events[0]!.cases.map(({ id }) => id)).toEqual([1]);
+    // What happens goes with the last one.
+    expect(withoutExit(next, step.id, { event: event.id, case: 1 }).steps[0]!.events).toEqual([]);
+  });
+
+  it("has the step never expire", () => {
+    const next = withoutExit(two, step.id, "expiration").steps[0]!;
+    expect(next.expiration.amount).toBeNull();
+    expect(next.events).toEqual([event]);
   });
 });
 

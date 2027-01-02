@@ -18,6 +18,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::asking::{self, Asked};
 use crate::drawing::{Places, drawn};
 use crate::model::{Action, Awaited, Change, Definition, Records, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
@@ -318,6 +319,17 @@ async fn in_definition(
         wrong.keep(asked.map_err(|error| error.within(&path)))?;
         let roles = auth::check_roles(tx, &button.roles).await;
         wrong.keep(roles.map_err(|error| error.within(&path)))?;
+    }
+    let kind = catalogue.record(object).ok().cloned();
+    for (path, button) in definition.buttons().filter(|(_, one)| !one.asks.is_empty()) {
+        let Some(kind) = &kind else { break };
+        let offered = asking::offered(tx, kind).await?;
+        for (rank, one) in button.asks.iter().enumerate() {
+            if offered.iter().all(|field| field.key != one.field) {
+                let refused = Error::invalid(Reason::UnknownField);
+                wrong.add(refused.on(format!("{path}.asks[{rank}].field")));
+            }
+        }
     }
     for (one, change) in definition.changes() {
         if is_known(wrong, &one.path) {
@@ -704,6 +716,11 @@ async fn unsound_among(
             && definition
                 .fields()
                 .all(|(_, key)| has_field(&catalogue, object, key))
+            && definition.buttons().all(|(_, button)| {
+                let own = |one: &&Asked| one.field.starts_with("extended.");
+                let mut asked = button.asks.iter().filter(own);
+                asked.all(|one| has_field(&catalogue, object, &one.field))
+            })
             && sources::objects(definition).all(|name| catalogue.record(name).is_ok())
             && definition.actions().all(|(.., action)| {
                 let is_offered = action.leaves_to().is_none() || services.contains(&action.service);

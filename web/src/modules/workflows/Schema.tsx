@@ -20,6 +20,7 @@ import {
   aloneIn,
   type DraftEvent,
   type DraftStep,
+  type Exit,
   expires,
   MOMENTS,
   type Subject,
@@ -33,6 +34,8 @@ interface SharedProps {
   subject: Subject;
   readOnly: boolean;
   onOpen: (subject: Subject) => void;
+  /** `step`: where the arrow leaves. */
+  onRemove: (step: number, exit: Exit) => void;
 }
 
 interface SchemaProps extends SharedProps {
@@ -49,6 +52,8 @@ interface SchemaProps extends SharedProps {
 
 /** An arrow with what it opens, and what it says to whoever does not see it. */
 interface Way extends Tie {
+  step: number;
+  exit: Exit;
   opens: Subject;
   says: string;
   isExpiration: boolean;
@@ -92,6 +97,8 @@ function waysOf({ steps }: WorkflowDraft, known: Known, unsent: Set<string>, nam
             from: step.key,
             to,
             lines: [shortText(known, event), ...(when === texts.cases.always ? [] : [when])],
+            step: step.id,
+            exit: { event: event.id, case: one.id },
             opens: { type: "event", step: step.id, event: event.id },
             says: texts.schema.arrow(
               nameOf(step.id),
@@ -111,7 +118,9 @@ function waysOf({ steps }: WorkflowDraft, known: Known, unsent: Set<string>, nam
             from: step.key,
             to: keyOf(step.expiration.to)!,
             lines: [texts.expiration.badge(step.expiration.amount!, step.expiration.unit)],
-            opens: { type: "step", step: step.id } satisfies Subject,
+            step: step.id,
+            exit: "expiration" as const,
+            opens: { type: "expiration", step: step.id } satisfies Subject,
             says: texts.schema.arrow(
               nameOf(step.id),
               texts.expiration.badge(step.expiration.amount!, step.expiration.unit),
@@ -134,6 +143,8 @@ export function Schema({ name, draft, known, unsent, nameOf, onMove, onLink, ...
   const texts = t.workflows.schema;
   const { steps, starts } = draft;
   const chosen = "step" in subject ? steps.find(({ id }) => id === subject.step)?.key : undefined;
+  // The set is another one each time: only what is in it matters.
+  const silent = [...unsent].join();
   const draw = useCallback(
     (places: Places): Drawn => {
       const ways = new Map(waysOf(draft, known, unsent, nameOf).map((way) => [way.key, way]));
@@ -172,10 +183,12 @@ export function Schema({ name, draft, known, unsent, nameOf, onMove, onLink, ...
         edges: drawing.arrows.map((arrow) => {
           const way = ways.get(arrow.key);
           const isChosen =
-            subject.type === "event" &&
-            way?.opens.type === "event" &&
-            way.opens.step === subject.step &&
-            way.opens.event === subject.event;
+            way !== undefined &&
+            "step" in subject &&
+            way.step === subject.step &&
+            (way.exit === "expiration"
+              ? subject.type === "expiration"
+              : subject.type === "event" && way.exit.event === subject.event);
           return {
             id: arrow.key,
             type: "way",
@@ -196,8 +209,8 @@ export function Schema({ name, draft, known, unsent, nameOf, onMove, onLink, ...
         }),
       };
     },
-    // oxlint-disable-next-line react/exhaustive-deps -- the names come from the draft
-    [draft, readOnly, subject],
+    // oxlint-disable-next-line react/exhaustive-deps -- the names come from these
+    [draft, readOnly, subject, known.events, known.guards, silent],
   );
   return (
     <Shared value={shared}>
@@ -236,7 +249,7 @@ function StepShape({ id: key, data: { id, name, does, isAlone } }: NodeProps<Ste
         className={`chart-box nopan${isHere ? " here" : ""}${isAlone ? " alone" : ""}`}
         title={[name, isAlone ? t.workflows.alone : does].filter(Boolean).join("\n")}
         aria-label={[name, detail].filter(Boolean).join(", ")}
-        aria-pressed={isHere && subject.type !== "event"}
+        aria-pressed={isHere && subject.type !== "event" && subject.type !== "expiration"}
         onClick={() => onOpen({ type: "step", step: id })}
         {...steps}
       >
@@ -285,8 +298,17 @@ function StartShape({ data: { starts } }: NodeProps<StartNode>) {
 }
 
 function WayShape({ id, data, markerEnd }: EdgeProps<WayEdge>) {
-  const { onOpen } = useContext(Shared)!;
+  const { readOnly, onOpen, onRemove } = useContext(Shared)!;
   const { arrow, way, chosen } = data!;
+  const texts = t.workflows.schema;
+  const remove = (from: HTMLElement) => {
+    // The arrow is gone with what had the focus: it goes to the step that it left.
+    from
+      .closest(".chart")
+      ?.querySelector<HTMLElement>(`[data-id="${CSS.escape(arrow.from)}"] .chart-box`)
+      ?.focus({ preventScroll: true });
+    onRemove(way!.step, way!.exit);
+  };
   const look = `${chosen ? " chosen" : ""}${way?.isExpiration ? " expires" : ""}`;
   const { x, y } = arrow.label;
   return (
@@ -299,24 +321,46 @@ function WayShape({ id, data, markerEnd }: EdgeProps<WayEdge>) {
       />
       {way && (
         <EdgeLabelRenderer>
-          <button
-            type="button"
-            className={`chart-label schema-label nopan nodrag${look}${way.isUnsent ? " unsent" : ""}`}
+          <div
+            className="schema-tag nopan nodrag"
             style={{
-              maxWidth: LABEL_WIDTH,
               // Over its own arrow, that goes above the others once it is chosen.
               zIndex: chosen ? 2 : undefined,
               transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
             }}
-            title={way.lines.join("\n")}
-            aria-label={way.says}
-            aria-pressed={chosen}
-            onClick={() => onOpen(way.opens)}
           >
-            {way.lines.map((line) => (
-              <span key={line}>{line}</span>
-            ))}
-          </button>
+            <button
+              type="button"
+              className={`chart-label schema-label${look}${way.isUnsent ? " unsent" : ""}`}
+              style={{ maxWidth: LABEL_WIDTH }}
+              title={way.lines.join("\n")}
+              aria-label={way.says}
+              aria-pressed={chosen}
+              aria-keyshortcuts={readOnly ? undefined : "Delete"}
+              onClick={() => onOpen(way.opens)}
+              onKeyDown={(event) => {
+                // The key « Suppr » of a Mac is the second one.
+                if (readOnly || !["Delete", "Backspace"].includes(event.key)) return;
+                event.preventDefault();
+                remove(event.currentTarget);
+              }}
+            >
+              {way.lines.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </button>
+            {chosen && !readOnly && (
+              <button
+                type="button"
+                className="schema-remove"
+                title={texts.removeHelp}
+                aria-label={texts.remove(way.says)}
+                onClick={(event) => remove(event.currentTarget)}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            )}
+          </div>
         </EdgeLabelRenderer>
       )}
     </>
@@ -351,7 +395,7 @@ export function Missing({
       ? [
           {
             key: `${step.key}.expiration`,
-            opens: { type: "step", step: step.id } satisfies Subject,
+            opens: { type: "expiration", step: step.id } satisfies Subject,
             what: `${nameOf(step.id)}, ${texts.expiration.line}`,
             why: texts.nowhere,
           },

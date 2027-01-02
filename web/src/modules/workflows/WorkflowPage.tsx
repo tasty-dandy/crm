@@ -84,6 +84,7 @@ import {
 import { useAutomations } from "./automations/queries.ts";
 import { startablesOf } from "./automations/starting.ts";
 import { ActionFields } from "./ActionFields.tsx";
+import { Asking } from "./Asking.tsx";
 import { firstView, type View, Views } from "./Canvas.tsx";
 import { Diagram } from "./Diagram.tsx";
 import {
@@ -115,6 +116,7 @@ import {
   savedDraft,
   type Subject,
   subjectOf,
+  withoutExit,
   withoutStep,
   withWay,
   type WorkflowDraft,
@@ -614,11 +616,65 @@ function Editing({
       [
         ...properties,
         ...(refusal?.field?.startsWith("definition.starts") ? [hidden("definition.starts")] : []),
-        ...(happening ? ["question", "roles"].map((key) => hidden(`${caseAt(0)}.button.${key}`)) : []),
+        ...(happening ? ["question", "roles", "asks"].map((key) => hidden(`${caseAt(0)}.button.${key}`)) : []),
         ...Object.keys(happening?.follows ?? {}).map((from) => hidden(`${caseAt(0)}.follows.${from}`)),
         ...(action && isReady && reads ? [hidden(`${actionAt}.values`)] : []),
       ],
     );
+
+  /** All that can arrive at a step, by where it comes from. */
+  const arrivalsAt = (step: DraftStep) => {
+    const there = { detail: texts.alreadyThere };
+    const rowsOf = (those: WorkflowEvent[]) =>
+      those.map(({ name, object, labels }) => ({
+        key: name,
+        label: t.workflows.eventOf(named(object), named(labels)),
+        ...(eventLike(step, { by: "event", event: name }) && there),
+      }));
+    const crm = arrivals.filter((one) => one.module === null);
+    const items: { key: string; label: string; detail?: string }[] = [
+      { key: "button", label: texts.aButton },
+      {
+        key: "records",
+        label: texts.recordsReady,
+        ...(eventLike(step, { by: "records", event: "" }) && there),
+      },
+      ...rowsOf(crm.filter((one) => one.about.includes(object))),
+    ];
+    return [
+      { key: "record", label: texts.onRecord, items },
+      {
+        key: "linked",
+        label: texts.arriving.onLinked,
+        items: rowsOf(crm.filter((one) => !one.about.includes(object))),
+      },
+      {
+        key: "company",
+        label: texts.ofCompany,
+        items: rowsOf(arrivals.filter((one) => one.module !== null)),
+      },
+    ];
+  };
+  /** Adds one of them, and opens it. `to`: where it leads, if that is known already. */
+  const addArrival = (step: DraftStep, by: string, to?: number) => {
+    const moreOf = (): Partial<DraftEvent> => {
+      if (by === "button") return { by };
+      if (by === "records") {
+        const records = newRecords(possible[0]?.object ?? "");
+        return { by, cases: [newCase([], { records })] };
+      }
+      const event = arrivals.find(({ name }) => name === by);
+      return { by: "event", event: by, ...firstAim(event, data.objects, object) };
+    };
+    const next = withEvent(draft, step.id, moreOf(), to);
+    if (!next) return;
+    if (!same(next.draft, draft)) change(next.draft);
+    setSubject(next.subject);
+    setSearch("");
+  };
+  /** Leaves to make an event of the company, that arrives at this step. */
+  const makeArrival = (step: DraftStep, wanted: string, to?: number) =>
+    toMake(newEventPath({ module: module.key, name: wanted, back, from: name }), { arrival: step.id, to });
 
   function grid(): ReactNode {
     if (subject.type === "new step" && workflow) {
@@ -742,51 +798,7 @@ function Editing({
       );
     }
     if (step && subject.type === "new event") {
-      const open = (more: Partial<DraftEvent> & Pick<DraftEvent, "by">) => {
-        const next = withEvent(draft, step.id, more, subject.to);
-        if (!next) return;
-        if (!same(next.draft, draft)) change(next.draft);
-        setSubject(next.subject);
-        setSearch("");
-      };
-      const there = { detail: texts.alreadyThere };
-      const items: { key: string; label: string; detail?: string }[] = [
-        { key: "button", label: texts.aButton },
-        // It would go round without end.
-        ...(subject.to === step.id
-          ? []
-          : [
-              {
-                key: "records",
-                label: texts.recordsReady,
-                ...(eventLike(step, { by: "records", event: "" }) && there),
-              },
-            ]),
-      ];
-      const rowsOf = (those: WorkflowEvent[]) =>
-        those.map(({ name, object, labels }) => ({
-          key: name,
-          label: t.workflows.eventOf(named(object), named(labels)),
-          ...(eventLike(step, { by: "event", event: name }) && there),
-        }));
-      const crm = arrivals.filter((one) => one.module === null);
-      const sections = [
-        {
-          key: "record",
-          label: texts.onRecord,
-          items: [...items, ...rowsOf(crm.filter((one) => one.about.includes(object)))],
-        },
-        {
-          key: "linked",
-          label: texts.arriving.onLinked,
-          items: rowsOf(crm.filter((one) => !one.about.includes(object))),
-        },
-        {
-          key: "company",
-          label: texts.ofCompany,
-          items: rowsOf(arrivals.filter((one) => one.module !== null)),
-        },
-      ].map((section) => ({
+      const sections = arrivalsAt(step).map((section) => ({
         ...section,
         items: section.items.filter(({ label }) => isLike(label, search)),
       }));
@@ -794,22 +806,12 @@ function Editing({
       const isMissing = wanted !== "" && !allEvents.some(
         ({ module, labels }) => module !== null && plain(named(labels)) === plain(wanted),
       );
-      const choose = (by: string) => {
-        if (by === "button") return open({ by });
-        if (by === "records") {
-          const records = newRecords(possible[0]?.object ?? "");
-          return open({ by, cases: [newCase([], { records })] });
-        }
-        const event = arrivals.find(({ name }) => name === by);
-        return open({ by: "event", event: by, ...firstAim(event, data.objects, object) });
-      };
-      const trip = { module: module.key, name: wanted, back, from: name };
       return (
         <Grid
           {...common}
           subject={`${at} new event`}
           kind={texts.canHappenAt(nameOf(step.id))}
-          title={subject.to === undefined ? texts.addEvent : texts.schema.towards(nameOf(subject.to))}
+          title={texts.addEvent}
           groups={[
             { key: "search", label: texts.arriving.choose },
             ...sections
@@ -817,7 +819,7 @@ function Editing({
               .map(({ key, label, items }) => ({
                 key,
                 label,
-                rows: { items, empty: "", onOpen: choose },
+                rows: { items, empty: "", onOpen: (by: string) => addArrival(step, by) },
               })),
             ...(isMissing && !readOnly
               ? [
@@ -827,7 +829,7 @@ function Editing({
                     rows: {
                       items: [{ key: "create", label: `+ ${texts.arriving.create(wanted)}` }],
                       empty: "",
-                      onOpen: () => toMake(newEventPath(trip), { arrival: step.id, to: subject.to }),
+                      onOpen: () => makeArrival(step, wanted),
                     },
                   },
                 ]
@@ -1136,10 +1138,21 @@ function Editing({
         <ButtonRules
           key={`${at} ${happening.id}`}
           rules={happening}
+          asks={happening.asks.length > 0}
           insertables={insertablesOn(data.objects, object)}
           readOnly={readOnly}
           problem={(path) => problem(`${caseAt(0)}.button.${path}`)}
           onChange={(more) => change(changedEvent(draft, step, happening.id, more))}
+        />
+      )}
+      {step && happening?.by === "button" && (
+        <Asking
+          key={`${at} ${happening.id} asks`}
+          asks={happening.asks}
+          object={object}
+          readOnly={readOnly}
+          problem={(path) => problem(`${caseAt(0)}.button.${path}`)}
+          onChange={(asks) => change(changedEvent(draft, step, happening.id, { asks }))}
         />
       )}
     </>
@@ -1183,6 +1196,10 @@ function Editing({
                   onOpen={setSubject}
                   onMove={(places) => change({ ...draft, places })}
                   onLink={(from, to) => setLink({ from, to })}
+                  onRemove={(from, exit) => {
+                    change(withoutExit(draft, from, exit));
+                    setSubject({ type: "step", step: from });
+                  }}
                 />
               ) : (
                 <Diagram
@@ -1235,10 +1252,18 @@ function Editing({
             setSubject(next.subject);
             setLink(null);
           }}
-          onOther={() => {
-            setSubject({ type: "new event", step: linking.id, to: link.to });
+          others={arrivalsAt(linking).flatMap(({ label: group, items }) =>
+            items
+              // A button and what is already there have their own choice. Waiting for records never
+              // leads to the same step: it would go round without end.
+              .filter(({ key, detail }) => key !== "button" && !detail && (key !== "records" || link.to !== linking.id))
+              .map(({ key, label }) => ({ key, label, group })),
+          )}
+          onOther={(by) => {
+            addArrival(linking, by, link.to);
             setLink(null);
           }}
+          onCreate={() => makeArrival(linking, "", link.to)}
           onClose={() => setLink(null)}
         />
       )}

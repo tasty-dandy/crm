@@ -8,6 +8,7 @@ import { textOf } from "../../../i18n/messages.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Reason } from "../../../i18n/words.ts";
 import { moment } from "../../../ui/format.ts";
+import { filledTexts } from "../../records/changes.ts";
 import { whyOf } from "../calls.ts";
 
 /** What had one start: « Compte · Création », or what launched it. */
@@ -46,6 +47,7 @@ export function passageDetails(passage: AutomationPassage): string[] {
   return [
     ...(state === "waiting" ? [texts.until(moment(passage.due_at!))] : []),
     ...(state === "failed" ? [failureText(passage)] : []),
+    ...filledTexts(passage.made ? [passage.made] : []),
     ...(passage.sent ? [texts.sent(named(passage.sent.labels))] : []),
     ...(passage.launched ? [texts.launched(named(passage.launched.labels))] : []),
     ...(passage.kept ? [texts.kept(named(passage.kept))] : []),

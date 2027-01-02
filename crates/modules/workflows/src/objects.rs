@@ -95,6 +95,13 @@ crm_kernel::declare_events! { INSTANCE_EVENTS:
         "Von einem Workflow erstellte Einträge",
         "Schede create da un workflow",
     );
+    RECORDS_FOUND = "workflow_instance.records_found", Names::new(
+        "Fiches retrouvées par un workflow",
+        "Records found by a workflow",
+        "Fichas encontradas por un workflow",
+        "Von einem Workflow gefundene Einträge",
+        "Schede ritrovate da un workflow",
+    );
     RECORD_ADDED = "workflow_instance.record_added", Names::new(
         "Fiche ajoutée à un workflow",
         "Record added to a workflow",
@@ -166,6 +173,13 @@ crm_kernel::declare_events! { RUN_EVENTS:
         "Ficha creada por un automatismo",
         "Von einer Automatisierung erstellter Eintrag",
         "Scheda creata da un automatismo",
+    );
+    RUN_FOUND = "automation_run.record_found", Names::new(
+        "Fiche retrouvée par un automatisme",
+        "Record found by an automation",
+        "Ficha encontrada por un automatismo",
+        "Von einer Automatisierung gefundener Eintrag",
+        "Scheda ritrovata da un automatismo",
     );
 }
 

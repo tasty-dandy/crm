@@ -27,9 +27,10 @@ use crate::calling::{self, Asked};
 use crate::composing::{self, Origin, Piece, StepFact, Writer};
 use crate::counting;
 use crate::engine::Move;
+use crate::finding::{Settling, ToSettle};
 use crate::following::{ADVANCING, By, is_archived};
 use crate::model::{Action, CREATE, Definition, Moment, Step, copied};
-use crate::objects::RECORDS_MADE;
+use crate::objects::{RECORDS_FOUND, RECORDS_MADE};
 use crate::origin::Known;
 use crate::person;
 use crate::reason::Failed;
@@ -63,6 +64,14 @@ pub struct Made {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<Uuid>>", optional)]
     pub similar: Vec<Uuid>,
+    /// It was there already: see [`crate::finding`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub found: bool,
+    /// Names of its fields that were empty, and were filled in then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<Labels>>", optional)]
+    pub filled: Vec<Labels>,
 }
 
 impl Made {
@@ -85,6 +94,8 @@ impl Made {
             target: (kind.object.properties.as_ref()).map(|one| one.target.to_owned()),
             archived_duplicate: None,
             similar: Vec::new(),
+            found: false,
+            filled: Vec::new(),
         }
     }
 }
@@ -119,6 +130,8 @@ pub struct Going<'a> {
     pub sent: Option<&'a Sent>,
     /// Who makes the passage: see [`person`].
     pub person: Option<Uuid>,
+    /// Someone is there to choose, when the CRM cannot tell which record it is.
+    pub settling: Option<&'a Settling>,
 }
 
 /// Does all that the engine asks, in order. The record is at its new step already, and
@@ -153,7 +166,7 @@ impl Going<'_> {
         // In the same order otherwise: outside services are given what the others did.
         actions.sort_by_key(|(.., action)| action.leaves_to().is_some());
         let (mut added, mut sent_events, mut calls) = (Vec::new(), Vec::new(), Vec::new());
-        let mut kept = Vec::new();
+        let (mut kept, mut told) = (Vec::new(), Vec::new());
         for (step, moment, rank, action) in actions {
             if !self.meets(tx, action.guard.as_deref()).await? {
                 // What it made another time is not from now.
@@ -169,20 +182,18 @@ impl Going<'_> {
                 fields: Vec::new(),
             };
             let done = self.one(tx, &mut context, made).await;
-            let id = match done {
-                Ok(Done::Here(id)) => id,
-                Ok(Done::Launched(_)) => continue,
-                Ok(Done::Kept(field)) => {
-                    kept.push(field);
-                    continue;
+            match done {
+                Ok(Done::Here | Done::Launched(_)) => {}
+                Ok(Done::Made(one, seen)) => {
+                    made.insert(action.key.clone(), one.id);
+                    added.push(*one);
+                    told.extend(seen);
                 }
+                Ok(Done::Kept(field)) => kept.push(field),
                 Ok(Done::Wait(_)) => {
                     return Err(Error::Internal("a step does not wait".to_owned()));
                 }
-                Ok(Done::Sent(event)) => {
-                    sent_events.push(event);
-                    continue;
-                }
+                Ok(Done::Sent(event)) => sent_events.push(event),
                 Ok(Done::Asked(values)) => {
                     calls.push(Asked {
                         step,
@@ -192,15 +203,12 @@ impl Going<'_> {
                         context: &action.context,
                         values,
                     });
-                    continue;
                 }
                 Err(error) => return Err(self.explained(error, context)),
-            };
-            if let (Some(object), Some(id)) = (action.makes(), id) {
-                let record = self.catalogue.record(object).map_err(Error::conflict)?;
-                made.insert(action.key.clone(), id);
-                added.push(Made::added(tx, record, id).await?);
             }
+        }
+        if let Some(settling) = self.settling {
+            settling.check(told)?;
         }
         calling::ask(tx, self, calls).await?;
         if !kept.is_empty() {
@@ -235,12 +243,20 @@ impl Going<'_> {
         .bind(Json(&added))
         .execute(tx.conn())
         .await?;
-        let about: Vec<_> = added
-            .iter()
-            .map(|one| (one.object.as_str(), one.id))
-            .collect();
-        counting::attach(tx, self.instance, &about, self.at).await?;
-        events::record_about(tx, RECORDS_MADE, self.instance, &about).await
+        let about = |found: Option<bool>| -> Vec<(&str, Uuid)> {
+            let all = added
+                .iter()
+                .filter(|one| found.is_none_or(|is| one.found == is));
+            all.map(|one| (one.object.as_str(), one.id)).collect()
+        };
+        counting::attach(tx, self.instance, &about(None), self.at).await?;
+        for (event, found) in [(RECORDS_MADE, false), (RECORDS_FOUND, true)] {
+            let about = about(Some(found));
+            if !about.is_empty() {
+                events::record_about(tx, event, self.instance, &about).await?;
+            }
+        }
+        Ok(())
     }
 
     async fn meets(&self, tx: &mut TenantTx, guard: Option<&str>) -> Result<bool> {
@@ -315,13 +331,18 @@ impl Going<'_> {
         if !call.undoable() {
             return Ok(Done::Asked(values));
         }
+        if let Some(object) = action.makes() {
+            let kind = self.catalogue.record(object).map_err(Error::conflict)?;
+            let values = (&*doing.fields, &values);
+            let (made, told) = self.record(tx, action, kind, values, call).await?;
+            return Ok(Done::Made(Box::new(made), told));
+        }
         let found = call.run(tx).await?;
         let found = found.into_iter().next().unwrap_or_default();
         if let Some(event) = sending::sent(tx, action, &found).await? {
             return Ok(Done::Sent(event));
         }
-        let id = found.get("record");
-        Ok(Done::Here(id.and_then(|id| id.parse().ok())))
+        Ok(Done::Here)
     }
 
     /// A field goes to the person who makes the passage, and nobody does: it stays as it is.
@@ -559,7 +580,7 @@ impl Going<'_> {
         Ok(is_archived(tx, self.catalogue, record, id).await? != Some(false))
     }
 
-    async fn read(&self, tx: &mut TenantTx, object: &str, id: Uuid) -> Result<Option<Row>> {
+    pub async fn read(&self, tx: &mut TenantTx, object: &str, id: Uuid) -> Result<Option<Row>> {
         let Ok(record) = self.catalogue.record(object) else {
             return Ok(None);
         };
@@ -610,8 +631,10 @@ impl Going<'_> {
 
 /// What came of an action.
 pub enum Done {
-    /// With the id of the record that it worked on.
-    Here(Option<Uuid>),
+    Here,
+    /// The record that it added, or that was there already. With what someone who can choose
+    /// is told of it.
+    Made(Box<Made>, Option<ToSettle>),
     Sent(EventSent),
     Launched(Launched),
     /// Nobody makes the passage: the field with this name stays as it was.
@@ -632,7 +655,7 @@ pub struct Doing<'a> {
     pub fields: Vec<Field>,
 }
 
-fn is_empty(value: &Value) -> bool {
+pub fn is_empty(value: &Value) -> bool {
     match value {
         Value::Null => true,
         Value::Array(all) => all.is_empty(),

@@ -767,6 +767,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Nur eine Änderung des Datensatzes selbst kann ein Feld angeben.",
   same_value: "Wählen Sie einen anderen Wert: Es würde sich nichts ändern.",
   unknown_event: "Dieses Ereignis gibt es für dieses Objekt nicht. Wählen Sie ein anderes.",
+  asked_twice: "Die Schaltfläche fragt dieses Feld bereits ab.",
   unknown_field: "Dieses Objekt hat dieses Feld nicht. Vielleicht wurde es gelöscht.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -779,6 +780,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Kein Fall ist erfüllt: Der Eintrag bleibt bei seinem Schritt.",
   record_not_counted: "Dieser Workflow wartet auf keinen Eintrag dieses Objekts.",
+  records_to_settle: () => "Sehen Sie zuerst, was aus den Einträgen wird, und wählen Sie.",
   nothing_to_force: "Die Bedingung ist erfüllt: Es gibt nichts zu erzwingen.",
   newer_version: ({ version }) => `Dieser Workflow ist inzwischen bei Version ${version}. Prüfen Sie den neuen Schritt und versuchen Sie es erneut.`,
   latest_version: "Dieser Eintrag folgt bereits der neuesten Version.",

@@ -97,6 +97,7 @@ const automations: Texts["automations"] = {
     failed: (name) => `ha fermato l'automatismo «${name}» dopo un errore`,
     stopped: (name) => `ha fermato l'automatismo «${name}»`,
     made: (name) => `ha creato questa scheda dall'automatismo «${name}»`,
+    found: (name) => `ha usato questa scheda, che esisteva già, dall'automatismo «${name}»`,
     notStarted: (name) => `non ha potuto avviare l'automatismo «${name}»`,
     sentBy: (name) => `Attivato dall'automatismo «${name}»`,
   },

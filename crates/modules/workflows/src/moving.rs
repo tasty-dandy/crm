@@ -155,6 +155,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
         entered_at: one.entered_at,
         left_at: at,
         version: None,
+        answers: None,
     });
     for step in &mut passed {
         step.version.get_or_insert(one.version_id);
@@ -302,6 +303,7 @@ mod tests {
             entered_at: at,
             left_at: at,
             version: version.map(Uuid::from_u128),
+            answers: None,
         }
     }
 

@@ -764,6 +764,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Only a change of the record itself can name a field.",
   same_value: "Choose another value: nothing would change.",
   unknown_event: "This event does not exist for this object. Choose another one.",
+  asked_twice: "The button already asks for this field.",
   unknown_field: "This object does not have this field. It may have been deleted.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -776,6 +777,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No case is met: the record stays at its step.",
   record_not_counted: "This workflow waits for no record of this object.",
+  records_to_settle: () => "First look at what becomes of the records, and choose.",
   nothing_to_force: "The condition is met: there is nothing to force.",
   newer_version: ({ version }) => `This workflow has moved to version ${version} in the meantime. Check the new step, then try again.`,
   latest_version: "This record already follows the latest version.",

@@ -201,6 +201,6 @@ test("a text is composed, tried on a record, then chosen by a guard", async ({ b
   const card = page.getByRole("region", { name: "Installation", exact: true });
   await card.getByRole("button", { name: "Lancer", exact: true }).click(SLOW);
   await expect(card.locator("[aria-current=step]")).toHaveText("En cours");
-  await expect(page.getByRole("link", { name: "Ticket : Livraison habituelle" })).toBeVisible(SLOW);
+  await expect(page.getByRole("link", { name: "Ticket, fiche créée : Livraison habituelle" })).toBeVisible(SLOW);
   expect(failures).toEqual([]);
 });

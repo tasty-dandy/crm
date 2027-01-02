@@ -28,6 +28,11 @@ guard: string | null,
  */
 after?: WorkflowDelay, 
 /**
+ * Only for one that adds a record: uses the one that is the same for a duplicate rule, if
+ * there is one. See [`crate::finding`].
+ */
+find_first?: boolean, 
+/**
  * By key of the field of the service. The others stay empty.
  */
 values: { [key in string]: PresetFill }, };

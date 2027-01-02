@@ -249,6 +249,28 @@ pub const QUESTION: Names = Names::new(
     "Gestellte Frage",
     "Domanda posta",
 );
+pub const ASKS: Names = Names::new("Demander", "Ask for", "Pedir", "Abfragen", "Chiedere");
+pub const ASKS_HELP: Names = Names::new(
+    "Les champs de la fiche à remplir avant qu'elle passe, dans l'ordre. Pour un bouton seulement.",
+    "The fields of the record to fill in before it goes on, in order. Only for a button.",
+    "Los campos de la ficha que se rellenan antes de que pase, en orden. Solo para un botón.",
+    "Die Felder des Eintrags, die vor dem Wechsel auszufüllen sind, der Reihe nach. Nur für eine Schaltfläche.",
+    "I campi della scheda da compilare prima che passi, in ordine. Solo per un pulsante.",
+);
+pub const ASKS_REQUIRED: Names = Names::new(
+    "Demander : champs obligatoires",
+    "Ask for: required fields",
+    "Pedir: campos obligatorios",
+    "Abfragen: Pflichtfelder",
+    "Chiedere: campi obbligatori",
+);
+pub const ASKS_FILLED: Names = Names::new(
+    "Demander : déjà remplis avec leur valeur",
+    "Ask for: already filled in with their value",
+    "Pedir: ya rellenados con su valor",
+    "Abfragen: bereits mit ihrem Wert ausgefüllt",
+    "Chiedere: già compilati con il loro valore",
+);
 pub const ROLES: Names = Names::new(
     "Rôles qui voient le bouton",
     "Roles that see the button",
@@ -427,6 +449,20 @@ pub const AUTOMATION: Names = Names::new(
     "Automatismo que iniciar",
     "Zu startende Automatisierung",
     "Automatismo da avviare",
+);
+pub const FIND_FIRST: Names = Names::new(
+    "Retrouver avant de créer",
+    "Find before creating",
+    "Buscar antes de crear",
+    "Vor dem Erstellen suchen",
+    "Cercare prima di creare",
+);
+pub const FIND_FIRST_HELP: Names = Names::new(
+    "Seulement pour créer une fiche. Si une fiche est la même pour une règle de doublon exacte, elle sert à sa place, et seuls ses champs vides sont remplis.",
+    "Only to create a record. If a record is the same one for an exact duplicate rule, it is used instead, and only its empty fields are filled in.",
+    "Solo para crear una ficha. Si una ficha es la misma según una regla de duplicados exacta, se usa en su lugar, y solo se rellenan sus campos vacíos.",
+    "Nur zum Erstellen eines Eintrags. Ist ein Eintrag nach einer genauen Dublettenregel derselbe, wird er stattdessen verwendet, und nur seine leeren Felder werden ausgefüllt.",
+    "Solo per creare una scheda. Se una scheda è la stessa per una regola di duplicati esatta, viene usata al suo posto, e si compilano solo i suoi campi vuoti.",
 );
 pub const AFTER: Names = Names::new("Après", "After", "Después de", "Nach", "Dopo");
 pub const AFTER_HELP: Names = Names::new(
