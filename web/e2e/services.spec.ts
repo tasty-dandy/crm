@@ -67,12 +67,17 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await expect(itsServices(hugo).getByRole("listitem")).toHaveText(
     [
       "Attendre",
+      "Base Adresse Nationale",
       "Créer une fiche",
       "Déclencher un évènement",
       "Désigner un responsable",
       "Lancer un automatisme",
       "Remplir un champ",
-    ].map((name) => `${name} Proposé par le CRM`),
+    ].map((name) =>
+      name.startsWith("Base")
+        ? `${name} Validation d'adresse (RNVP) · Proposé par le CRM`
+        : `${name} Proposé par le CRM`,
+    ),
     SLOW,
   );
   await expect(itsServices(hugo).getByRole("link", { name: "Nouveau service" })).toHaveCount(0);
@@ -212,19 +217,20 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await seller.goto(`${recette}/comptes/${id}`);
   await seller.getByRole("button", { name: "Ajouter une adresse" }).click(SLOW);
   const entry = seller.getByRole("dialog");
-  const search = entry.getByRole("searchbox", { name: "Trouver une adresse" });
+  const search = entry.getByLabel("Adresse", { exact: true });
   const before = site.state.calls.length;
   await search.pressSequentially("12 quai", { delay: 40 });
   const proposals = entry.getByRole("list", { name: "Propositions" });
   await expect(proposals.getByRole("button")).toHaveText([
-    "12 quai des Belges, 13001, Marseille",
-    "12 quai du Port, 13002, Marseille",
+    "12 quai des Belges13001 Marseille",
+    "12 quai du Port13002 Marseille",
   ]);
+  await expect(entry.getByText("Source : Trouver une adresse")).toBeVisible();
   expect(site.state.calls.slice(before)).toEqual(["GET /private?q=12+quai"]);
   await proposals.getByRole("button").last().click();
   await expect(entry.getByLabel("Ville")).toHaveValue("Marseille");
   await expect(entry.getByLabel("Code postal")).toHaveValue("13002");
-  await expect(entry.getByText("Vous pouvez encore tout corriger.")).toBeVisible();
+  await expect(entry.getByText("Adresse reconnue.")).toBeVisible();
   await entry.getByLabel("Adresse", { exact: true }).fill("12 bis quai du Port");
   await entry.getByRole("button", { name: "Enregistrer l'adresse" }).click();
   await expect(entry.getByText(refused)).toBeVisible();
@@ -243,17 +249,16 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   }
   site.state.mood = "nothing";
   await search.fill("5 rue inconnue");
-  await expect(entry.getByText("Aucun résultat. Précisez, ou saisissez à la main.")).toBeVisible();
+  await entry.getByRole("button", { name: "Valider l'adresse" }).click();
+  await expect(entry.getByText(/^Adresse non reconnue\./)).toBeVisible();
   site.state.mood = "well";
   site.state.key = "another key";
   await search.fill("5 rue Neuve");
   await expect(entry.getByText(down)).toBeVisible();
-  await entry.getByRole("button", { name: "Saisir à la main" }).click();
-  await expect(search).toHaveCount(0);
-  await entry.getByLabel("Adresse", { exact: true }).fill("5 rue Neuve");
   await entry.getByLabel("Ville").fill("Nantes");
   await entry.getByRole("button", { name: "Enregistrer l'adresse" }).click();
   await expect(entry).toBeHidden(SLOW);
+  await expect(seller.getByText("Non vérifiée").first()).toBeVisible();
   await seller.close();
 
   // Whoever sets it sees the reason and since when, and gives the new key.

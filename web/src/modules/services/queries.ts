@@ -36,6 +36,17 @@ export function useServiceList() {
   return useQuery({ queryKey: [tenant.id, KEY], queryFn: () => api<Services>("GET", SERVICES) });
 }
 
+/** Those of the CRM that can fill a table. */
+export function useNativeFillers(enabled = true) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY],
+    queryFn: () => api<Services>("GET", SERVICES),
+    select: ({ native }) => native,
+    enabled,
+  });
+}
+
 /** Only the services. */
 export function useServices(enabled = true) {
   const { tenant, api } = useTenant();

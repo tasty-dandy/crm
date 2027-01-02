@@ -24,6 +24,7 @@
 //!
 //! No transaction is ever open while a site is waited for.
 
+mod addresses;
 mod base;
 mod building;
 mod call;
@@ -119,6 +120,10 @@ impl Module for Services {
                 version: 5,
                 sql: include_str!("../migrations/0005_programs.sql"),
             },
+            Migration {
+                version: 6,
+                sql: include_str!("../migrations/0006_addresses.sql"),
+            },
         ]
     }
 
@@ -145,6 +150,7 @@ impl Module for Services {
 
     fn upgrade_settings(&self, state: &mut SettingsState) {
         store::upgrade(state);
+        fills::upgrade(state);
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
@@ -156,8 +162,11 @@ impl Module for Services {
             }
         }
         if let Some(rows) = state.get_mut(FILLS) {
-            rows.retain(|row| {
-                !whole.has(&text(row, "target")) && !whole.has(&text(row, "service"))
+            rows.retain_mut(|row| {
+                if !whole.has(&text(row, "target")) && !whole.has(&text(row, "service")) {
+                    return true;
+                }
+                fills::withdraw(row)
             });
         }
     }

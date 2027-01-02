@@ -11,12 +11,12 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::base::{self, Field, Given, Offer};
-use crate::call::{self, Draft, Inputs};
+use crate::call::{self, Draft};
 use crate::model::{
     FillInput, FillView, Proposal, Service, ServiceAction, ServiceDraft, ServiceInput,
     ServiceTrial, ServiceTry, ServiceView, Services,
 };
-use crate::{categories, contracts, fills, store};
+use crate::{addresses, categories, contracts, fills, store};
 
 pub fn routes(tables: &'static [Table]) -> Router<Db> {
     let fill = move |db, ctx, target, input| fill(tables, db, ctx, target, input);
@@ -47,6 +47,7 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Services>> {
     let lock = module_lock(&mut tx).await?;
     Ok(Json(Services {
         services: store::all(&mut tx).await?,
+        native: vec![addresses::filler()],
         add: ServiceAction::Add.told(lock.as_ref()),
         try_out: ServiceAction::Try.told(refused.as_ref()),
     }))
@@ -288,9 +289,7 @@ async fn search(
     let (fill, service) = fills::usable(&mut tx, &ctx, tables, &target).await?;
     // Nothing is kept waiting while the site answers.
     drop(tx);
-    let input = service.definition.inputs.first().ok_or(Error::NotFound)?;
-    let inputs = Inputs::from_iter([(input.key.clone(), text.trim().into())]);
-    let found = call::call(&db, &caller, &ctx, &service, &inputs).await?;
+    let found = service.search(&db, &caller, &ctx, &text).await?;
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     Ok(Json(fills::proposals(&mut tx, tables, &fill, found).await?))
 }

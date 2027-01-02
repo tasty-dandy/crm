@@ -43,6 +43,10 @@ enum Command {
         /// Adresse qui remplace celle de DeepL, pour les essais
         #[arg(long, env = "CRM_TRANSLATION_URL")]
         translation_url: Option<Url>,
+        /// Adresse qui remplace celle du service public des adresses (Géoplateforme de l'IGN),
+        /// par exemple https://adresses.exemple.fr
+        #[arg(long, env = "CRM_ADDRESS_URL")]
+        address_url: Option<Url>,
         /// En-tête où le proxy placé devant le CRM écrit l'adresse du visiteur,
         /// par exemple CF-Connecting-IP. À ne régler que derrière un proxy
         #[arg(long, env = "CRM_CLIENT_ADDRESS_HEADER")]
@@ -212,6 +216,7 @@ async fn start() -> anyhow::Result<()> {
             public_url,
             oidc_allow_private_network,
             translation_url,
+            address_url,
             client_address_header,
             backups: _,
             files: _,
@@ -229,6 +234,10 @@ async fn start() -> anyhow::Result<()> {
             };
             let oidc = match translation_url {
                 Some(url) => oidc.translating_at(url),
+                None => oidc,
+            };
+            let oidc = match address_url {
+                Some(url) => oidc.finding_addresses_at(url),
                 None => oidc,
             };
             let listener = tokio::net::TcpListener::bind(listen).await?;

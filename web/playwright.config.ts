@@ -1,7 +1,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
-import { DATABASE_URL, PROGRAM, PUBLIC_URL } from "./e2e/environment.ts";
+import { DATABASE_URL, NO_ADDRESSES, PROGRAM, PUBLIC_URL } from "./e2e/environment.ts";
 
 const { pathname } = new URL(DATABASE_URL);
 const database = pathname.slice(1);
@@ -29,6 +29,8 @@ export default defineConfig({
       DATABASE_URL,
       SOURCE_URL: process.env["DATABASE_URL"] ?? "",
       CRM_FILES: join(tmpdir(), "crm-e2e-files"),
+      // Nothing answers there: the tests never ask the public service.
+      CRM_ADDRESS_URL: NO_ADDRESSES,
       RUST_LOG: "warn",
     },
     url: `${PUBLIC_URL}/health`,

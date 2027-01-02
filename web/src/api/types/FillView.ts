@@ -9,7 +9,11 @@ export type FillView = {
 /**
  * Names of the service, and of what it is given.
  */
-labels: Labels, input: Labels, id: string, 
+labels: Labels, input: Labels, 
+/**
+ * The only countries that it knows, or none if it does not say.
+ */
+countries: Array<string>, id: string, 
 /**
  * Name of the table in the schemas.
  */

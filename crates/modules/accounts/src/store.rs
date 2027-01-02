@@ -464,7 +464,8 @@ pub async fn with_those_above(tx: &mut TenantTx, id: Uuid) -> Result<Vec<Uuid>> 
     .await?)
 }
 
-const ADDRESS_COLUMNS: &str = "id, kind, line1, line2, postal_code, city, country, is_primary";
+const ADDRESS_COLUMNS: &str = "id, kind, line1, line2, postal_code, city, country, is_primary,
+    is_verified, latitude, longitude";
 
 pub async fn addresses(tx: &mut TenantTx, account_id: Uuid) -> Result<Vec<ExtendedAddress>> {
     let definition = ADDRESSES.definition(tx).await?;
@@ -539,10 +540,12 @@ pub async fn add_address_as(
     if input.is_primary {
         make_way(tx, account_id, id).await?;
     }
+    let checked = input.checked(postal_code.as_deref(), None);
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.addresses
-             (id, account_id, kind, line1, line2, postal_code, city, country, is_primary)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {ADDRESS_COLUMNS}"
+             (id, account_id, kind, line1, line2, postal_code, city, country, is_primary,
+              is_verified, latitude, longitude)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING {ADDRESS_COLUMNS}"
     )))
     .bind(id)
     .bind(account_id)
@@ -553,6 +556,9 @@ pub async fn add_address_as(
     .bind(input.city)
     .bind(input.country)
     .bind(input.is_primary)
+    .bind(checked.is_verified)
+    .bind(checked.place.map(|(latitude, _)| latitude))
+    .bind(checked.place.map(|(_, longitude)| longitude))
     .fetch_one(tx.conn())
     .await?;
     ADDRESSES
@@ -609,10 +615,11 @@ pub async fn update_address(
     if input.is_primary {
         make_way(tx, account_id, id).await?;
     }
+    let checked = input.checked(postal_code.as_deref(), Some(&before));
     let address: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.addresses
          SET kind = $3, line1 = $4, line2 = $5, postal_code = $6, city = $7, country = $8,
-             is_primary = $9
+             is_primary = $9, is_verified = $10, latitude = $11, longitude = $12
          WHERE id = $1 AND account_id = $2 RETURNING {ADDRESS_COLUMNS}"
     )))
     .bind(id)
@@ -624,6 +631,9 @@ pub async fn update_address(
     .bind(input.city)
     .bind(input.country)
     .bind(input.is_primary)
+    .bind(checked.is_verified)
+    .bind(checked.place.map(|(latitude, _)| latitude))
+    .bind(checked.place.map(|(_, longitude)| longitude))
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;

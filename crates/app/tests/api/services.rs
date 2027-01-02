@@ -670,7 +670,7 @@ async fn a_table_is_filled_with_what_a_service_finds(pool: PgPool) {
         found[0],
         json!({ "title": "12 quai des Belges, 13001, Marseille", "extended": {},
                 "fields": { "line1": "12 quai des Belges", "postal_code": "13001",
-                            "city": "Marseille" } })
+                            "city": "Marseille", "is_verified": true } })
     );
     assert_eq!(site.last().1, "/search?q=12+quai");
     assert_eq!(*site.waiting.lock().unwrap(), 0);
@@ -1442,10 +1442,10 @@ async fn a_company_knows_nothing_of_the_services_of_another(pool: PgPool) {
         tenant: Some(other["id"].as_str().unwrap().to_owned()),
     };
     assert_eq!(listed(&other).await, json!([]));
-    assert_eq!(
-        other.ok("GET", "/services/fills", Value::Null).await,
-        json!([])
-    );
+    // Only that of the CRM.
+    let fills = other.ok("GET", "/services/fills", Value::Null).await;
+    assert_eq!(fills.as_array().unwrap().len(), 1);
+    assert_eq!(fills[0]["service"], "crm:find_address");
     let path = at(&made);
     assert_eq!(other.status("GET", &path, Value::Null).await, 404);
     assert_eq!(
@@ -1492,6 +1492,7 @@ async fn every_service_says_who_proposes_it(pool: PgPool) {
         "crm:create_record",
         "crm:fill_field",
         "crm:assign_owner",
+        "crm:find_address",
         "crm:send_event",
         "crm:wait",
         "crm:start_automation",

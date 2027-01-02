@@ -17,6 +17,8 @@ import { OfRecord, RowSpecializationParts, SpecializedLines, useRowSpecializatio
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
+import { useAddressCheck, useAddressService } from "./AddressCheck.tsx";
+import { knows } from "./checking.ts";
 import { ACCOUNTS, ADDRESS_TYPES, ADDRESSES, offFormat } from "./kind.ts";
 import { useAccountChange } from "./queries.ts";
 import { t } from "../../i18n/index.ts";
@@ -36,6 +38,8 @@ export function Addresses({ account, frozen, schemas }: Props) {
   const countryName = useCountryName();
   const { tenant, perform } = useTenant();
   const actions = useRowActions(ACCOUNTS, account.id, "address");
+  const service = useAddressService();
+  const isInDoubt = ({ country, is_verified }: ExtendedAddress) => !is_verified && knows(service, country);
   return (
     <RowsCard<ExtendedAddress>
       title={columnNames("accounts", ["addresses"]).addresses}
@@ -58,6 +62,12 @@ export function Addresses({ account, frozen, schemas }: Props) {
                 {" "}
                 <span className="chip primary">{t.accounts.isPrimary}</span>
               </>
+            )}
+            {isInDoubt(address) && (
+              <>
+                {" "}
+                <span className="chip to-change">{t.accounts.checking.unverified}</span>
+              </>
             )}{" "}
             <Badges target={ADDRESSES} schemas={schemas} row={address} />
           </>
@@ -78,6 +88,9 @@ export function Addresses({ account, frozen, schemas }: Props) {
             }}
           />
         ),
+        toCheck: isInDoubt(address)
+          ? { label: t.accounts.checking.checkIt, name: t.accounts.checking.checkThis(address.line1) }
+          : undefined,
         toChange: withdrawn(address.kind) || hasWithdrawn(ADDRESSES, address.extended, schemas),
         below: (
           <>
@@ -91,13 +104,14 @@ export function Addresses({ account, frozen, schemas }: Props) {
           </>
         ),
       })}
-      form={(action, address, close) => (
+      form={(action, address, close, checking) => (
         <WithPresets target={ADDRESSES} parent={account.id}>
           {(presets) => (
             <AddressForm
               action={action}
               accountId={account.id}
               address={address}
+              checking={checking}
               primary={account.addresses.find((one) => one.is_primary && one.id !== address?.id)}
               presets={address ? [] : presets}
               schemas={schemas}
@@ -123,10 +137,18 @@ export function Addresses({ account, frozen, schemas }: Props) {
 /** A form holds texts, as the presets give them. */
 const TICKED = "true";
 
+/** What a service said of an address: of a new one, nothing. */
+const placeOf = (address: ExtendedAddress | undefined) => ({
+  is_verified: address?.is_verified ? TICKED : "",
+  latitude: String(address?.latitude ?? ""),
+  longitude: String(address?.longitude ?? ""),
+});
+
 function AddressForm({
   action,
   accountId,
   address,
+  checking,
   primary,
   presets,
   schemas,
@@ -135,6 +157,8 @@ function AddressForm({
   action: ScreenAction;
   accountId: string;
   address: ExtendedAddress | undefined;
+  /** It opens to check the address. */
+  checking: boolean;
   /** Another one, which is the main one so far. */
   primary: ExtendedAddress | undefined;
   presets: AvailablePreset[];
@@ -154,13 +178,31 @@ function AddressForm({
       city: address?.city ?? "",
       country: address?.country ?? tenant.country,
       is_primary: address?.is_primary ? TICKED : "",
+      ...placeOf(address),
     },
     saved: address?.extended,
+    // It looks for what is typed in the address itself.
+    inForm: true,
   });
   const { draft, set } = start;
   const countries = countryOptions(useCountries().data ?? [], draft.country);
   const types = typeOptions(useTypes(ADDRESS_TYPES).data ?? [], address?.kind);
   const kind = draft.kind || (types[0]?.value ?? "");
+  const isVerified = draft.is_verified === TICKED;
+  const coordinate = (text: string) => (isVerified && text ? Number(text) : null);
+  const check = useAddressCheck({
+    written: draft,
+    country: draft.country,
+    verified: isVerified,
+    pressed: checking,
+    // What is not said of this one was said of another.
+    onTake: (found) => start.take({ ...found, fields: { ...placeOf(undefined), ...found.fields } }),
+  });
+  /** Written otherwise, it is not the one that was found any more. */
+  const rewrite = (change: Partial<Record<"line1" | "postal_code" | "city" | "country", string>>) => {
+    check.typed();
+    set({ ...change, ...placeOf(undefined) });
+  };
   const input = {
     kind,
     line1: draft.line1,
@@ -169,6 +211,9 @@ function AddressForm({
     city: draft.city,
     country: draft.country,
     is_primary: draft.is_primary === TICKED,
+    is_verified: isVerified,
+    latitude: coordinate(draft.latitude),
+    longitude: coordinate(draft.longitude),
     extended: valuesOf(start.properties, start.extended, schemas),
   };
   const specialized = useRowSpecializations({
@@ -194,7 +239,8 @@ function AddressForm({
       optional={optional}
       required={!optional}
       value={draft[key]}
-      onChange={(value) => set({ [key]: value })}
+      autoComplete={key === "line1" ? "off" : undefined}
+      onChange={(value) => (key === "line2" ? set({ line2: value }) : rewrite({ [key]: value }))}
       help={off && key === "postal_code" ? offFormat(key, address.country) : undefined}
       error={problemOf(save.error, key)}
     />
@@ -219,17 +265,20 @@ function AddressForm({
             options={types}
             error={problemOf(save.error, "kind")}
           />
-          {text("line1", t.accounts.addressLine)}
-          {text("line2", t.accounts.addressMore, true)}
+          {/* Before the address: it tells whether something can be looked for. */}
           <Select
             label={t.accounts.country}
             value={draft.country}
-            onChange={(value) => set({ country: value })}
+            onChange={(value) => rewrite({ country: value })}
             options={countries}
             error={problemOf(save.error, "country")}
           />
+          {text("line1", t.accounts.addressLine)}
+          {check.suggestions}
+          {text("line2", t.accounts.addressMore, true)}
           {text("postal_code", t.accounts.postalCode, true)}
           {text("city", t.accounts.city)}
+          {check.result}
           <Checkbox
             label={columnNames(ADDRESSES, ["is_primary"]).is_primary}
             checked={draft.is_primary === TICKED}

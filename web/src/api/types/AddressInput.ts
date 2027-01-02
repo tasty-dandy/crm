@@ -15,6 +15,15 @@ country: string,
  */
 is_primary: boolean, 
 /**
+ * It is as a service found it. Without it, the address stays as it was, and is no longer
+ * verified once it is written otherwise.
+ */
+is_verified?: boolean, 
+/**
+ * Where it is then. Only kept with `is_verified`, and with `longitude`.
+ */
+latitude?: number | null, longitude?: number | null, 
+/**
  * Values of the custom properties, by property key.
  */
 extended: { [key in string]: JsonValue }, 

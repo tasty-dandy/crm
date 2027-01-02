@@ -5,6 +5,7 @@ mod accounts;
 mod actions;
 mod actions_on_page;
 mod actions_on_rows;
+mod address_check;
 mod address_types;
 mod agents;
 mod alike_rules;

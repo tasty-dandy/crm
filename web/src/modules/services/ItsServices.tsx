@@ -36,7 +36,7 @@ export function ItsServices({ module }: { module: string }) {
           return {
             key: offer.name,
             label: named(offer.labels),
-            detail: by(offer.module),
+            detail: [offer.category && named(offer.category), by(offer.module)].filter(Boolean).join(" · "),
             // The CRM's own: there is nothing to set.
             ...(described && {
               to: servicePath(described.id),

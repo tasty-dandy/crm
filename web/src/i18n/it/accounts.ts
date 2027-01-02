@@ -63,6 +63,20 @@ const accounts: Texts["accounts"] = {
   replacesPrimary: (which: string) => `Prenderà il posto di «${which}».`,
   /** After an address, in the history. */
   notPrimary: (which: string) => `${which} non è più l'indirizzo principale`,
+  /** What a service says of an address. */
+  checking: {
+    check: "Convalidare l'indirizzo",
+    verified: "Indirizzo riconosciuto.",
+    unknown: "Indirizzo non riconosciuto. Lo verifichi o lo salvi così com'è.",
+    noNumber: "La via esiste, ma non questo numero. Lo verifichi o lo salvi così com'è.",
+    numberUnknown: "numero sconosciuto",
+    choose: "Scelga l'indirizzo giusto nell'elenco o salvi il suo così com'è.",
+    saveAnyway: "Può salvare l'indirizzo così com'è.",
+    source: (name: string) => `Fonte: ${name}`,
+    unverified: "Non verificato",
+    checkIt: "Verificare",
+    checkThis: (line: string) => `Verificare l'indirizzo ${line}`,
+  },
   saveAddress: "Salva l'indirizzo",
   removingAddress: "Rimuovere questo indirizzo?",
   addressAdded: "ha aggiunto un indirizzo",
