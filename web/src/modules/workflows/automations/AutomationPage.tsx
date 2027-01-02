@@ -30,6 +30,7 @@ import {
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
+import { useTyping } from "../../../ui/typing.ts";
 import type { Known as Values } from "../../guards/definition.ts";
 import { useKnown } from "../../guards/queries.ts";
 import type { Returned } from "../../guards/roundTrip.ts";
@@ -274,8 +275,10 @@ function Editing({
   const [adding, changing, deleting] = (["add", "change", "delete"] as const).map(
     (key) => deeds.find((one) => one.key === key)!,
   ) as [Act, Act, Act];
+  const { sends, keeps } = useTyping(draft, setDraft, setFirst);
   const save = useWorkflowChange<void, Automation>(
     ({ perform }) => {
+      sends(draft);
       const { labels, places } = draft;
       const definition = definitionOf(draft);
       if (automation) {
@@ -300,11 +303,8 @@ function Editing({
           const arrival: Arrival = { notice: texts.created };
           return unsaved.leave(path(automationPath(saved.id)), { replace: true, state: arrival });
         }
-        const next = draftOf(saved);
-        setFirst(next);
-        setDraft(next);
         setVersion(saved.version);
-        setDone(texts.saved);
+        setDone(keeps(draftOf(saved)) ? texts.saved : null);
       },
     },
   );

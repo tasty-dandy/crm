@@ -27,6 +27,7 @@ import {
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { MergeLink } from "../../records/merging/MergeLink.tsx";
+import { useTyped } from "../../../ui/typing.ts";
 import { ToRecord } from "../FieldText.tsx";
 import { ruleKeyFor } from "../keys.ts";
 import { useDuplicateRules, useLists, useSchemaChange } from "../queries.ts";
@@ -385,21 +386,22 @@ function Known({ table, rule, form }: Props & { rule: DuplicateRule; form: Dupli
   const { scope, arrival } = useObject();
   const lock = useFieldLock();
   const locked = Boolean(lock);
-  const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [deleting, setDeleting] = useState(false);
   const toSave = useRef<HTMLFormElement>(null);
+  const { labels, fields, loose, alike } = rule;
+  const { typed, draft, setTyped, sends, keeps } = useTyped<Draft>({ labels, fields, loose, alike });
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
-  const { labels, fields, loose, alike } = rule;
-  const draft = typed ?? { labels, fields, loose, alike };
   const url = `/schemas/duplicate_rules/${rule.id}`;
   const home: Place = { kind: "table", table: table.key };
   const save = useSchemaChange(
-    (input: Draft) => perform(form.action, "PUT", url, toSend(input)),
+    (input: Draft) => {
+      sends(input);
+      return perform(form.action, "PUT", url, toSend(input));
+    },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const remove = useSchemaChange(async (action: Action<ModuleAction>) => {

@@ -23,6 +23,7 @@ import { named, ownName } from "../../../i18n/names.ts";
 import type { Reason } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, Dialog, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { useTyped } from "../../../ui/typing.ts";
 import { keyFor } from "../keys.ts";
 import { useNorms, useSchemaChange } from "../queries.ts";
 import { firstFormat } from "../types.ts";
@@ -108,19 +109,19 @@ export function NativeFieldGrid({
   const tableLock = useTableLock(table);
   const lock = known && !byModule ? tableLock : undefined;
   const locked = Boolean(off || lock);
-  const [typed, setTyped] = useState<boolean | null>(null);
+  const { typed, draft: personal, setTyped, sends, keeps } = useTyped(known?.personal ?? false);
   const [done, setDone] = useState<string | null>(null);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const save = useSchemaChange(
-    (input: PersonalInput) =>
-      perform(known!.change, "PUT", `/schemas/personal/${home}/${field.key}`, input),
+    (input: PersonalInput) => {
+      sends(input.personal);
+      return perform(known!.change, "PUT", `/schemas/personal/${home}/${field.key}`, input);
+    },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
-  const personal = typed ?? known?.personal ?? false;
   const readOnly = { readOnly: true, type: "text" } as const;
   const properties: Property[] = [
     { ...readOnly, key: "key", label: t.objects.key, group: "general" },
@@ -289,10 +290,9 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
   const place: Place = { kind: "field", table: table.key, field: field.id };
   const returned = useReturned<Draft>();
   const resumed = useResumed<Draft>(place);
-  const [typed, setTyped] = useState(returned ?? resumed);
+  const { typed, draft, setTyped, sends, keeps } = useTyped<Draft>(saved, returned ?? resumed);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [deleting, setDeleting] = useDeleting();
-  const draft = typed ?? saved;
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   function change(changes: Partial<Draft>) {
@@ -301,7 +301,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     setDone(null);
   }
   useNamedElsewhere(field.labels, (labels) =>
-    setTyped((now) => now && { ...now, labels: { ...now.labels, ...labels } }),
+    setTyped((now) => now && { ...now, labels: labels(now.labels) }),
   );
   /** Another type would lose the values. */
   const canTurn = !frozen && !used && field.type !== "object";
@@ -333,6 +333,8 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
   const url = `/schemas/${field.schema_id}/fields/${field.id}`;
   const save = useSchemaChange(
     async (entered: Draft) => {
+      const { confirmed: _, ...sent } = entered;
+      sends(sent);
       const { labels, required, personal, multiple, after, ...rules } = entered;
       const turned =
         entered.type !== saved.type ||
@@ -383,8 +385,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
       }
     },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   /** As the server told it. */

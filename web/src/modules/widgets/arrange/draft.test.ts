@@ -10,6 +10,7 @@ import {
   inputOf,
   isChanged,
   withGuard,
+  withoutSaved,
   withWidget,
   withWidgetGuard,
 } from "./draft.ts";
@@ -100,6 +101,17 @@ test("a widget is changed in the draft, then sent with the page", () => {
   const back = withWidget(changed, [TEAM], "people", named("Équipe"));
   expect(isChanged(back, DRAFT)).toBe(false);
   expect(inputOf(back, [TEAM]).widgets).toBeUndefined();
+});
+
+test("only what changed in a widget since it was saved is left to save", () => {
+  const sent = withWidget(DRAFT, [TEAM], "people", named("Les gens"));
+  const saved = { ...TEAM, ...named("Les gens"), version: "w2" };
+  expect(withoutSaved(sent, sent, [saved]).widgets).toBeUndefined();
+  const since = withWidget(sent, [TEAM], "people", named("Tous"));
+  expect(withoutSaved(since, sent, [saved]).widgets?.people).toMatchObject({
+    version: "w2",
+    labels: { fr: "Tous" },
+  });
 });
 
 test("a widget that left the page is not changed", () => {

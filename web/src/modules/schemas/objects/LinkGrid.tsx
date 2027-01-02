@@ -6,6 +6,7 @@ import { t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { useTyped } from "../../../ui/typing.ts";
 import { useSchemaChange } from "../queries.ts";
 import { errorsOf, Grid, OtherError } from "./Grid.tsx";
 import { type LinkGuards, NO_GUARDS, useLinkGuards, useResumed } from "./linkGuards.ts";
@@ -42,9 +43,11 @@ export function LinkGrid({ link }: { link: StructureLink }) {
   const saved: LinkGuards = guarded
     ? { guard: guarded.guard, search_guard: guarded.search_guard }
     : NO_GUARDS;
-  const [typed, setTyped] = useState(useResumed<LinkGuards>(place));
+  const { typed, draft, setTyped, sends, keeps } = useTyped<LinkGuards>(
+    saved,
+    useResumed<LinkGuards>(place),
+  );
   const [done, setDone] = useState(arrival.notice ?? null);
-  const draft = typed ?? saved;
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const guards = useLinkGuards({
@@ -63,13 +66,13 @@ export function LinkGrid({ link }: { link: StructureLink }) {
   });
   const save = useSchemaChange(
     (entered: LinkGuards) => {
+      sends(entered);
       const { schema_id, id, labels, required, multiple, position } = guarded!;
       const input: FieldUpdate = { labels, required, multiple, position, ...entered };
       return api("PUT", `/schemas/${schema_id}/fields/${id}`, input);
     },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const native = from.fields.find(({ key }) => key === link.field);

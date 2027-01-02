@@ -22,6 +22,7 @@ import {
   SavingButton,
 } from "../../../ui/controls.tsx";
 import { Menu, type MenuItem, placeFor } from "../../../ui/Menu.tsx";
+import { useTyping } from "../../../ui/typing.ts";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { keyFor } from "../../schemas/keys.ts";
 import {
@@ -247,13 +248,12 @@ function Editing({
     setDone(null);
     if (save.error) save.reset();
   };
-  /** As the server wrote it: nothing is left to save. */
+  const { sends, keeps } = useTyping(settings, setSettings, setFirst);
+  /** As the server wrote it: nothing is left to save, but for what was typed since. */
   const shows = (saved: WidgetDetail, told: string) => {
-    setFirst(settingsOf(saved));
-    setSettings(settingsOf(saved));
     setVersion(saved.version);
     setQuestion(null);
-    setDone(told);
+    setDone(keeps(settingsOf(saved)) ? told : null);
   };
   const save = useWidgetChange<WidgetInput, WidgetDetail>(
     async (_, input, perform) => {
@@ -284,7 +284,9 @@ function Editing({
       },
     },
   );
-  const send = () =>
+  const send = () => {
+    if (save.isPending) return;
+    sends(settings);
     save.mutate(settings, {
       onError: (error) => {
         const reason = error instanceof ApiError ? error.reason : null;
@@ -293,6 +295,7 @@ function Editing({
         );
       },
     });
+  };
   const problems = problemsOf(settings, component, own);
   const submit = () => {
     setAsked(true);

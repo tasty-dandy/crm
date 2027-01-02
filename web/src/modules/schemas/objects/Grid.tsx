@@ -20,6 +20,7 @@ import {
 import { missingIn } from "./missing.ts";
 import { Button, Dialog, ErrorNote, LOCK_NOTE } from "../../../ui/controls.tsx";
 import { useReveal } from "../../../ui/Saving.tsx";
+import { equal, keepTyped } from "../../../ui/typing.ts";
 import { englishName, LABELS, otherLanguages, proposable } from "./naming.ts";
 import { isOwn } from "./ownLists.ts";
 import { useProposedName } from "./proposals.ts";
@@ -213,15 +214,18 @@ const translated = (own: Language, others: Language[], readOnly: boolean) =>
     }),
   );
 
-/** Names changed in the diagram while others were being typed here: both are kept. */
-export function useNamedElsewhere(labels: Labels, follow: (changed: Labels) => void) {
+/**
+ * Names changed in the diagram while others were being typed here: both are kept. `follow` is
+ * given what changes the ones that are typed.
+ */
+export function useNamedElsewhere(
+  labels: Labels,
+  follow: (changed: (typed: Labels) => Labels) => void,
+) {
   const [known, setKnown] = useState(labels);
   if (known === labels) return;
   setKnown(labels);
-  const changed = Object.entries(labels).filter(
-    ([language, name]) => known[language as Language] !== name,
-  );
-  if (changed.length > 0) follow(Object.fromEntries(changed));
+  if (!equal(known, labels)) follow((typed) => keepTyped(known, labels, typed));
 }
 
 /** Only when there are other languages. */

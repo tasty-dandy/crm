@@ -27,6 +27,7 @@ import {
   useUnsavedChanges,
   SavingButton,
 } from "../../../ui/controls.tsx";
+import { useTyping } from "../../../ui/typing.ts";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { type Lock, useScreenLock } from "../../schemas/objects/ModuleGrid.tsx";
@@ -51,6 +52,7 @@ import {
   inputOf,
   isChanged,
   withGuard,
+  withoutSaved,
   withWidget,
   withWidgetGuard,
 } from "./draft.ts";
@@ -71,6 +73,7 @@ import {
   type Arrangement,
   layoutPath,
   useArrangement,
+  useSavedArrangement,
   useWidgetChange,
 } from "./queries.ts";
 import {
@@ -281,7 +284,7 @@ export function Arranging({
   const returned = useLocation().state as (Returned & Made) | null;
   const languages = languagesOf(tenant);
   const [language] = languages;
-  const [first] = useState(() => draftOf(given.layout, screen));
+  const [first, setFirst] = useState(() => draftOf(given.layout, screen));
   /** Back from the page of a guard, or from « Modules ». */
   const [resumed] = useState(() =>
     params.has(RESUMED) ? kept<Kept>(tenant.id, screen.key) : null,
@@ -462,17 +465,42 @@ export function Arranging({
     show(next, found.within);
   }
 
+  const put = (layout: ScreenLayoutInput, perform: ReturnType<typeof useTenant>["perform"]) => {
+    if (!own || !page) {
+      // Only the pages of the tenant have none.
+      const customize = data.layout.customize!;
+      return perform(customize, "PUT", layoutPath(screen.key), layout);
+    }
+    const { module, key, version } = own.page;
+    const input: OwnPageUpdate = { ...page, version, layout };
+    const update = actionOf(own.page, "update");
+    return perform(update, "PUT", `/widgets/pages/${module}/${key}`, input);
+  };
+  const drafts = useTyping(draft, setDraft, setFirst);
+  const pages = useTyping(page, setPage);
+  const savedNow = useSavedArrangement(screen.key, own?.page.id);
+  /** What was typed while it was being saved is still to save. */
+  const shows = (sent: Draft) => {
+    const saved = savedNow();
+    const { layout, widgets } = saved;
+    const all = [
+      layout ? drafts.keeps(draftOf(layout, screen)) : true,
+      saved.page ? pages.keeps(pageDraftOf(saved.page)) : true,
+    ].every(Boolean);
+    setDraft((now) => withoutSaved(now, sent, widgets));
+    setChanges(NOTHING);
+    written.current = null;
+    setFailure(null);
+    // Back to the whole page, unless something is still being typed.
+    if (all) setPanel({ type: "element", key: null });
+    setDone(all ? t.objects.saved : null);
+  };
   const save = useWidgetChange(
-    (_, layout: ScreenLayoutInput, perform) => {
-      if (!own || !page) {
-        // Only the pages of the tenant have none.
-        const customize = data.layout.customize!;
-        return perform(customize, "PUT", layoutPath(screen.key), layout);
-      }
-      const { module, key, version } = own.page;
-      const input: OwnPageUpdate = { ...page, version, layout };
-      const update = actionOf(own.page, "update");
-      return perform(update, "PUT", `/widgets/pages/${module}/${key}`, input);
+    async (_, { layout, sent }: { layout: ScreenLayoutInput; sent: Draft }, perform) => {
+      drafts.sends(sent);
+      pages.sends(page);
+      await put(layout, perform);
+      return sent;
     },
     {
       onSaved: () => {
@@ -481,7 +509,7 @@ export function Arranging({
         if (stays) unsaved.kept();
         else unsaved.release();
       },
-      onDone: () => (stays ? void again(t.objects.saved) : unsaved.leave(back)),
+      onDone: (sent) => (stays ? shows(sent) : unsaved.leave(back)),
     },
   );
   const reset = useWidgetChange(
@@ -551,7 +579,7 @@ export function Arranging({
       );
     }
     const input = inputOf(draft, data.widgets);
-    save.mutate(input, {
+    save.mutate({ layout: input, sent: draft }, {
       onError: (error) => {
         if (!(error instanceof ApiError) || conflict(error)) return;
         const field = (error.field ?? "").replace(/^layout\./, "");
