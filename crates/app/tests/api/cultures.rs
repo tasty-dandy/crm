@@ -211,3 +211,125 @@ async fn names_exist_in_the_reference_language_at_least(pool: PgPool) {
     let read = ada.ok("GET", &path, Value::Null).await;
     assert_eq!(read["extended"]["size"], "small");
 }
+
+/// Their codes, that of reference, and the one proposed.
+fn currencies(answer: &Value) -> Value {
+    let all = answer["currencies"].as_array().unwrap();
+    let codes: Vec<_> = all.iter().map(|one| one["code"].clone()).collect();
+    let references: Vec<_> = all
+        .iter()
+        .filter(|one| one["is_reference"] == true)
+        .collect();
+    assert_eq!(references.len(), 1, "{answer}");
+    json!([codes, references[0]["code"], answer["proposed"]["code"]])
+}
+
+const CURRENCIES: &str = "/tenant/currencies";
+
+fn located(country: &str) -> Value {
+    json!({ "name": "Norélia", "slug": "norelia", "country": country })
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_company_accepts_currencies_one_being_its_reference(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let ada = administrator(&app, json!("fr-FR")).await;
+    let bob = member(&app, &ada).await;
+    let now = async || currencies(&ada.ok("GET", CURRENCIES, Value::Null).await);
+    let refused = async |client: &Client, method: &str, path: &str, body: Value| {
+        let (status, body) = client.send(method, path, body).await;
+        (status.as_u16(), body["error"]["reason"].clone())
+    };
+
+    // Nothing is set yet.
+    assert_eq!(now().await, json!([["EUR"], "EUR", null]));
+
+    let franc = json!({ "code": " chf " });
+    let swiss = ada.ok("POST", CURRENCIES, franc.clone()).await;
+    assert_eq!(currencies(&swiss), json!([["EUR", "CHF"], "EUR", null]));
+    assert_eq!(swiss["currencies"][0]["actions"], json!([]));
+    let actions = swiss["currencies"][1]["actions"].as_array().unwrap();
+    let keys: Vec<_> = actions.iter().map(|one| &one["key"]).collect();
+    assert_eq!(keys, ["set_reference", "remove"]);
+    assert_eq!(actions[0]["off"], Value::Null);
+    // Twice is once.
+    ada.ok("POST", CURRENCIES, franc.clone()).await;
+    assert_eq!(now().await, json!([["EUR", "CHF"], "EUR", null]));
+    for unknown in ["", "ZZZ", "€"] {
+        let answer = refused(&ada, "POST", CURRENCIES, json!({ "code": unknown })).await;
+        assert_eq!(answer, (422, json!("unknown_currency")), "{unknown}");
+    }
+
+    let of = |code: &str| format!("{CURRENCIES}/{code}");
+    let reference = |code: &str| format!("{CURRENCIES}/{code}/reference");
+    let answer = refused(&ada, "PUT", &reference("USD"), Value::Null).await;
+    assert_eq!(answer, (404, json!("currency_not_accepted")));
+    let answer = refused(&ada, "DELETE", &of("USD"), Value::Null).await;
+    assert_eq!(answer, (404, json!("currency_not_accepted")));
+    let answer = refused(&ada, "DELETE", &of("EUR"), Value::Null).await;
+    assert_eq!(answer, (409, json!("reference_currency")));
+    ada.ok("PUT", &reference("CHF"), Value::Null).await;
+    assert_eq!(now().await, json!([["EUR", "CHF"], "CHF", null]));
+    // That of the country is proposed again.
+    ada.ok("DELETE", &of("EUR"), Value::Null).await;
+    assert_eq!(now().await, json!([["CHF"], "CHF", "EUR"]));
+
+    // The others read them, and are told why they change nothing.
+    let read = bob.ok("GET", CURRENCIES, Value::Null).await;
+    assert_eq!(currencies(&read), json!([["CHF"], "CHF", "EUR"]));
+    assert_eq!(read["accept"]["off"]["reason"], "missing_permission");
+    for (method, path, body) in [
+        ("POST", CURRENCIES.to_owned(), franc),
+        ("PUT", reference("CHF"), Value::Null),
+        ("DELETE", of("CHF"), Value::Null),
+    ] {
+        let (status, _) = refused(&bob, method, &path, body).await;
+        assert_eq!(status, 403, "{method} {path}");
+    }
+
+    let events = "/events?event=settings.currencies_changed";
+    let events = ada.ok("GET", events, Value::Null).await;
+    assert_eq!(events.as_array().unwrap().len(), 3);
+    let path = format!("/events/{}", events[0]["id"].as_str().unwrap());
+    let change = &ada.ok("GET", &path, Value::Null).await["changes"][0];
+    assert_eq!(change["key"], "currencies");
+    assert_eq!(change["before"], json!(["EUR", "CHF"]));
+    assert_eq!(change["after"], json!(["CHF"]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn currencies_stay_when_the_country_changes(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let ada = administrator(&app, json!("fr-FR")).await;
+    let now = async || currencies(&ada.ok("GET", CURRENCIES, Value::Null).await);
+    // Nobody chose any: that of the first country stays, whatever comes after.
+    ada.ok("PUT", "/tenant", located("CH")).await;
+    assert_eq!(now().await, json!([["EUR"], "EUR", "CHF"]));
+    ada.ok("PUT", "/tenant", located("JP")).await;
+    assert_eq!(now().await, json!([["EUR"], "EUR", "JPY"]));
+    // Antarctica has none to propose.
+    ada.ok("PUT", "/tenant", located("AQ")).await;
+    assert_eq!(now().await, json!([["EUR"], "EUR", null]));
+    ada.ok("POST", CURRENCIES, json!({ "code": "JPY" })).await;
+    ada.ok("PUT", "/tenant", located("JP")).await;
+    assert_eq!(now().await, json!([["EUR", "JPY"], "EUR", null]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn currencies_stay_when_the_language_moves_the_country(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let ada = administrator(&app, json!("fr-FR")).await;
+    let now = async || currencies(&ada.ok("GET", CURRENCIES, Value::Null).await);
+    let speak = async |culture: &str| {
+        let body = json!({ "cultures": [culture], "culture": culture });
+        ada.ok("PUT", CULTURES, body).await
+    };
+    speak("fr-BE").await;
+    assert_eq!(now().await, json!([["EUR"], "EUR", null]));
+    speak("fr-CH").await;
+    assert_eq!(access(&ada).await["country"], "CH");
+    assert_eq!(now().await, json!([["EUR"], "EUR", "CHF"]));
+}

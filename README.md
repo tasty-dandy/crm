@@ -153,6 +153,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
 | `GET /api/tenant/address`, `GET …/test` | Adresse de l'entreprise sous le host commun, utilisée ou non, et vérification qu'elle mène à ce CRM. Réservé à ses administrateurs |
 | `PUT /api/tenant/timezone` | Changer le fuseau horaire de l'entreprise (`timezone`, nom IANA comme `Europe/Paris`, qui est celui de départ). Sert partout où rien d'autre n'est choisi, et fait partie des réglages versionnés. Réservé à ses administrateurs |
+| `GET /api/tenant/currencies` | Les devises acceptées par l'entreprise (`currencies` : `code`, `is_reference`, `actions`), ce qui permet d'en accepter une (`accept`), et celle du pays de référence quand elle n'en fait pas partie (`proposed`). Ouvert à tous ses membres |
+| `POST /api/tenant/currencies`, `DELETE …/{code}`, `PUT …/{code}/reference` | En accepter une (`code`, ISO 4217), la retirer, la mettre en référence. Rend la liste à jour. Fait partie des réglages versionnés. Réservé à ses administrateurs |
 | `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
 | `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
 | `GET /api/auth/code` | Son code de connexion : depuis quand (`since`), et combien de codes de secours restent (`codes_left`) |
@@ -343,6 +345,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 - **Les 13 cultures des écrans** en font partie. Les autres n'ont pas de traduction : une entreprise ne peut pas les ouvrir.
 - **Les jours fériés** viennent du package [calendarium](https://crates.io/crates/calendarium). La colonne `calendar` relie un pays à son calendrier dans le package. Il en couvre 110 ; les autres n'ont pas de jours fériés connus. Un test échoue si une nouvelle version du package ajoute un pays sans son lien.
 - **Le pays de référence** d'une entreprise se choisit dans « Réglages ». Tant que personne ne l'a choisi, c'est celui de sa langue de référence. Il est proposé pour chaque nouveau compte et chaque nouvelle adresse.
+- **Les devises acceptées** par une entreprise se choisissent dans « Réglages », et l'une est celle de référence : elle ne se retire pas. Tant que personne n'a rien choisi, il n'y en a qu'une, la principale du pays de référence. Changer de pays ou de langue n'y touche jamais : l'écran propose la devise du nouveau pays. Le pays de départ est gardé pour cela (`system.tenants.first_country`).
 - **Les formats** : le pays d'un compte (`country`, facultatif) dit comment s'écrivent son numéro d'entreprise et son numéro de TVA, celui d'une adresse son code postal. Huit pays sont connus : FR, BE, CH, LU, DE, ES, IT, GB. Ailleurs, ou sans pays, rien n'est vérifié.
   - Une valeur s'écrit avec ou sans espaces et points ; elle est gardée sous une seule forme. Une mauvaise est refusée (`off_format`, avec `country`, `kind`, `fault`, `kept` et un `example`).
   - Changer le pays revérifie les valeurs. Une ancienne valeur fausse reste tant que personne n'y touche : `off_format`, dans la fiche, la signale.

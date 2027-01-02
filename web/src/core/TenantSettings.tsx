@@ -22,13 +22,14 @@ import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
 import { useTenant } from "./tenant.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
+import { CurrencySettings } from "./CurrencySettings.tsx";
 import { FailedReactions } from "./FailedReactions.tsx";
 import { LanguageSettings } from "./LanguageSettings.tsx";
 import { SettingsLockNote } from "./SettingsLock.tsx";
 import { TenantAddress } from "./TenantAddress.tsx";
 import { TimezoneSettings } from "./TimezoneSettings.tsx";
 
-/** Name, address, country, time zone and languages of the tenant. */
+/** Name, address, country, currencies, time zone and languages of the tenant. */
 export function TenantSettings() {
   usePageTitle(t.core.settings);
   const { tenant } = useTenant();
@@ -48,6 +49,7 @@ export function TenantSettings() {
       <SettingsForm form={form} onChanged={setNameChanged} release={release} />
       {/* Both are kept in versions. */}
       {tenant.is_admin && <SettingsLockNote />}
+      <CurrencySettings />
       <TimezoneSettings onChanged={setTimezoneChanged} />
       <LanguageSettings
         onChanged={setLanguagesChanged}

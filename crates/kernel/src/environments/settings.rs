@@ -144,7 +144,7 @@ const FIRST_TIMEZONE: &str = "Europe/Paris";
 const KERNEL: [SettingsTable; 4] = [
     SettingsTable {
         name: COMPANY,
-        only: Some(&["culture", "cultures", "timezone"]),
+        only: Some(&["culture", "cultures", "currencies", "currency", "timezone"]),
         rows: None,
         lists: false,
         module: None,
@@ -258,6 +258,10 @@ impl Settings {
         for row in company.filter_map(Value::as_object_mut) {
             row.entry("timezone")
                 .or_insert_with(|| json!(FIRST_TIMEZONE));
+            // Nobody had chosen any.
+            for key in ["currencies", "currency"] {
+                row.entry(key).or_insert(Value::Null);
+            }
         }
         for module in self.0.iter() {
             module.upgrade_settings(&mut state);

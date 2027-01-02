@@ -13,6 +13,7 @@ mod calls;
 mod client_address;
 mod codes;
 mod connections;
+mod currencies;
 mod customer_admins;
 mod customers;
 mod deletion;

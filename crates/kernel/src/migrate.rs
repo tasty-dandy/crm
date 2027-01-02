@@ -193,6 +193,10 @@ const SYSTEM: &[Migration] = &[
         version: 45,
         sql: include_str!("../migrations/system/0045_snowflake.sql"),
     },
+    Migration {
+        version: 46,
+        sql: include_str!("../migrations/system/0046_first_country.sql"),
+    },
 ];
 
 /// Longest wait for a table that someone else is using, so that nobody waits
@@ -351,6 +355,10 @@ const TENANT: &[Migration] = &[
     Migration {
         version: 38,
         sql: include_str!("../migrations/company/0038_away.sql"),
+    },
+    Migration {
+        version: 39,
+        sql: include_str!("../migrations/company/0039_currencies.sql"),
     },
 ];
 

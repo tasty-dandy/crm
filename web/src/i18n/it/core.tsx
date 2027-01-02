@@ -145,6 +145,20 @@ const core: Texts["core"] = {
     </>
   ),
 
+  acceptedCurrencies: "Valute accettate",
+  acceptedCurrenciesHelp: "Quelle in cui lavora la sua azienda. All'inizio: quella del paese di riferimento.",
+  currency: "Valuta",
+  proposedCurrency: (currency, country) =>
+    `Paese di riferimento: ${country}. La sua valuta, ${currency}, non è accettata.`,
+  acceptThis: (currency) => `Accetta: ${currency}`,
+  acceptOne: "Accetta",
+  searchCurrencies: "Nome, codice o paese",
+  noSuchCurrency: "Nessuna valuta corrisponde.",
+  alreadyAccepted: "Già accettata",
+  currencyAccepted: (currency) => `Valuta accettata: ${currency}.`,
+  currencyReferred: (currency) => `Valuta di riferimento: ${currency}.`,
+  currencyRemoved: (currency) => `Valuta rimossa: ${currency}.`,
+
   languages: "Lingue",
   languagesHelp:
     "Ognuno sceglie la propria tra quelle che Lei seleziona. Determina testi, date e numeri.",
