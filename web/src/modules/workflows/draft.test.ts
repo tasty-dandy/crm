@@ -25,6 +25,7 @@ import {
   placedAt,
   rankOf,
   savedDraft,
+  settledIn,
   subjectOf,
   withoutExit,
   withoutStep,
@@ -168,6 +169,14 @@ describe("a workflow that is being set", () => {
       [two]: moved,
       check: { x: 240, y: 0 },
     });
+  });
+
+  it("shows the step again once what was added to it is undone", () => {
+    const [first, second] = draft.steps.map(({ id }) => id) as [number, number];
+    expect(settledIn(draft, { type: "new step" })).toEqual({ type: "step", step: first });
+    expect(settledIn(draft, { type: "new event", step: second })).toEqual({ type: "step", step: second });
+    const chosen = { type: "event", step: second, event: 1 } as const;
+    expect(settledIn(draft, chosen)).toBe(chosen);
   });
 
   it("loses a step with the cases that led there, and what happened then is to be set", () => {
