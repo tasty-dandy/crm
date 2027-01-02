@@ -20,32 +20,32 @@ use crate::rule::Place;
 #[derive(Serialize, TS)]
 #[ts(export, rename = "DateObject")]
 pub struct Object {
-    object: &'static str,
+    pub object: &'static str,
     /// One of them.
-    one: Labels,
-    dates: Vec<Date>,
+    pub one: Labels,
+    pub dates: Vec<Date>,
     /// Whose time zone can be taken, besides that of the tenant.
-    places: Vec<PlaceView>,
+    pub places: Vec<PlaceView>,
     /// What the fields of the event can be given.
-    sources: Vec<SourceView>,
+    pub sources: Vec<SourceView>,
 }
 
 #[derive(Serialize, TS)]
 #[ts(export, rename = "DateField")]
-struct Date {
-    key: String,
-    labels: Labels,
+pub struct Date {
+    pub key: String,
+    pub labels: Labels,
 }
 
 #[derive(Serialize, TS)]
 #[ts(export, rename = "DatePlace")]
-struct PlaceView {
+pub struct PlaceView {
     #[serde(flatten)]
-    place: Place,
+    pub place: Place,
     /// Of the link. None for the record itself.
-    link_labels: Option<Labels>,
+    pub link_labels: Option<Labels>,
     /// One record of the type that has the address.
-    one: Labels,
+    pub one: Labels,
 }
 
 /// The dates of a type of record: one value each, and no longer offered once archived.

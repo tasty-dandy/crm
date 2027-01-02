@@ -100,10 +100,10 @@ test("an event leaves at a date of the records", async ({ browser }) => {
 
   // What is refused is told where it is.
   await making.getByLabel("Délai").fill("4000");
-  await making.getByRole("button", { name: "Ajouter la date" }).click();
+  await making.getByRole("button", { name: "Ajouter une date" }).click();
   await expect(making.getByLabel("Délai")).toHaveAttribute("aria-invalid", "true");
   await making.getByLabel("Délai").fill("");
-  await making.getByRole("button", { name: "Ajouter la date" }).click();
+  await making.getByRole("button", { name: "Ajouter une date" }).click();
   await expect(making.getByLabel("Délai")).toHaveAttribute("aria-invalid", "true");
   await making.getByLabel("Délai").fill("30");
 
@@ -114,7 +114,7 @@ test("an event leaves at a date of the records", async ({ browser }) => {
   await page.goBack();
   await expect(making.getByLabel("Seulement si")).toHaveValue("gros_contrat", SLOW);
   await expect(making.getByLabel("Montant", { exact: true })).toHaveValue("record.extended.amount");
-  await making.getByRole("button", { name: "Ajouter la date" }).click();
+  await making.getByRole("button", { name: "Ajouter une date" }).click();
   const rule = grid(page, "30 jours avant Date de fin");
   await expect(rule).toContainText("La date est ajoutée.", SLOW);
   await expect(sent.getByRole("link", { name: "30 jours avant Date de fin" })).toHaveAttribute(
