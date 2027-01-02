@@ -780,6 +780,8 @@ export const reasons: ReasonTexts = {
       : `The module with the key “${by}” has not ticked the one with the key “${module}” in “Needs”.`,
   unknown_fill_target: "A service cannot fill in this table.",
   field_filled_twice: "This field already receives something.",
+  storage_secret_unreadable: "The CRM can no longer read the secret of this storage: its key CRM_SECRET_KEY has changed. Put the former key back, or type the secret again below.",
+  storage_unexpected: "An error occurred on the machine of the CRM. The details are in the server log.",
   service_silent: "The service does not answer, or too slowly.",
   service_not_public: "The address of the service no longer leads to a public site.",
   service_key_missing: "The access key is missing in this environment.",
