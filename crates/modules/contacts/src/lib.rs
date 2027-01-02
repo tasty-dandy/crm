@@ -32,9 +32,11 @@ use crm_kernel::{
 use crm_schemas::Table;
 use uuid::Uuid;
 
-use reach::{EMAILS, PHONES};
-
+pub use model::{ContactInput, LinkInput, LinkUpdate, NewContact};
+pub use reach::{Channel, EMAILS, PHONES, ReachInput};
 pub use reason::Reason;
+// Whoever writes with these checked that the person may.
+pub use store::{create_as, get, link_as, set_archived, unlink, update_link, write};
 
 pub const READ: Permission = Permission::new("contacts.read");
 pub const WRITE: Permission = Permission::needing("contacts.write", READ);
@@ -221,6 +223,11 @@ pub const LINKS: Table = Table {
     }),
     people: true,
 };
+
+/// What a contact is for the events.
+pub fn object() -> &'static ObjectType {
+    &objects::OBJECTS[0]
+}
 
 pub struct Contacts;
 

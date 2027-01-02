@@ -844,6 +844,8 @@ dependencies = [
  "axum",
  "calamine",
  "chrono",
+ "crm-accounts",
+ "crm-contacts",
  "crm-kernel",
  "crm-records",
  "crm-schemas",
@@ -1055,6 +1057,8 @@ name = "crm-transactions"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "crm-accounts",
+ "crm-contacts",
  "crm-kernel",
  "crm-linked",
  "crm-records",

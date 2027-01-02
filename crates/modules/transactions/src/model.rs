@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::Reason;
+use crate::base::Base;
 
 pub const MAX_STEPS: usize = 20;
 /// Records that a step can write.
@@ -23,10 +24,12 @@ pub const ID: &str = "id";
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "TransactionStep")]
 pub struct Step {
-    /// Full name of a table of the module: `m_sales.order`.
+    /// Full name of a table of the module, `m_sales.order`, or `accounts`, `contacts` and
+    /// what goes with them.
     pub table: String,
     pub action: Action,
-    /// Keys of the fields that tell a record from the others. None when it only adds some.
+    /// Keys of the fields that tell a record from the others. None when it only adds some, nor
+    /// for an account or a contact that the duplicate rules are to find.
     pub key: Vec<String>,
     /// In JSLT. It gives a record, or a list of them: the values by the key of the field.
     pub script: String,
@@ -92,9 +95,12 @@ pub fn name_of(step: usize) -> String {
     format!("{STEP}{}", step + 1)
 }
 
-/// Name of the type of record that is in this table of a module.
+/// Name of the type of record that is in this table of a module, or of the program.
 pub fn object_of(table: &str) -> String {
-    table.replacen('.', ":", 1)
+    match Base::of(table) {
+        Some(base) => base.object().name.to_owned(),
+        None => table.replacen('.', ":", 1),
+    }
 }
 
 /// The first thing that the script of the step with this rank reads and that it is not

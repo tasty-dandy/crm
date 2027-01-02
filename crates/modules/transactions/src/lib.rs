@@ -4,11 +4,13 @@
 //! - A **transaction** is a setting of a module, for one method of a service. A method has
 //!   one at most: a message is then either done or not.
 //! - Its **steps** are done in order. Each one writes in a table of the module, an object
-//!   or a table linked to one, what its script gives: a record, or a list of them. The
+//!   or a table linked to one, or in the accounts, the contacts and what goes with them
+//!   ([`base`]), what its script gives: a record, or a list of them. The
 //!   script reads the message in `$.event`, and what each step before gave, with the id of
 //!   its record, in `$.step_1`, `$.step_2`…
 //! - The **key** of a step tells which record is meant. What a script does not give is
-//!   left as it is, and what it gives as `null` is emptied.
+//!   left as it is, and what it gives as `null` is emptied. Without a key, an account or a
+//!   contact is the one that the duplicate rules find.
 //! - A step can also **delete**: a record is archived, a row of a linked table is removed.
 //!   The rows that a record has and that its message does not give are kept, unless the step
 //!   says otherwise ([`model::Missing`]).
@@ -25,6 +27,7 @@
 //! is written goes the same way as on the screens: same norms, same lists, same events,
 //! same history.
 
+mod base;
 mod copying;
 mod model;
 mod objects;
@@ -47,7 +50,8 @@ use crm_schemas::Table;
 use crm_webhooks::{Adopting, Copied, Offering, VersionUses};
 use uuid::Uuid;
 
-pub use playing::{Unwritten, put, take_turn};
+pub use base::{Along, Base};
+pub use playing::{Unwritten, put, put_base, take_turn};
 pub use reason::Reason;
 
 /// Kind of a transaction among the settings that rely on others.
@@ -112,7 +116,9 @@ impl Module for Transactions {
     }
 
     fn dependencies(&self) -> &'static [&'static str] {
-        &["schemas", "webhooks", "records", "linked"]
+        &[
+            "schemas", "webhooks", "records", "linked", "accounts", "contacts",
+        ]
     }
 
     fn migrations(&self) -> &'static [Migration] {

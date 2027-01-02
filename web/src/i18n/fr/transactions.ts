@@ -32,6 +32,8 @@ export default {
   onlyKey: "Seuls les champs de la clé comptent.",
   key: "Clé",
   keyHelp: "Ce qui distingue une fiche des autres.",
+  keyRules: "Sans clé, les règles de doublons de l'objet retrouvent la fiche, comme à l'écran.",
+  byRules: "Règles de doublons",
   addKey: "Ajouter un champ à la clé",
   chooseKey: "Choisissez un champ",
   keyInside: (rank: number) => `Cherchée parmi les lignes de la fiche de l'étape ${number(rank)}.`,

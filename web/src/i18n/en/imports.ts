@@ -170,7 +170,7 @@ const imports: Texts["imports"] = {
   result: "Result",
   undone: "Undone",
   stopped: "Stopped before the end",
-  undoHelp: "Undoing archives the created records and puts the former values back. A record that someone changed since is not touched, and it is named.",
+  undoHelp: "Undoing archives the created records and puts the former values back, including addresses, emails and phones. A record that someone changed since is not touched, and it is named.",
   api: {
     title: "Send the file through the API",
     address: "Address",
@@ -216,6 +216,15 @@ const imports: Texts["imports"] = {
   onExisting: {
     update: "Update it",
     keep: "Leave it alone",
+  },
+  anonymised: "An anonymised person is never recognised: the CRM kept nothing about them. If your file still has them, take them out before importing. Otherwise, a new record will be created.",
+  forAll: {
+    title: "What the file does not say",
+    help: "These values go in each record that is created. A record that already exists keeps its own.",
+    nothing: "Leave empty",
+    gone: "Value that no longer exists",
+    add: "Fill in another field",
+    choose: "Choose a field",
   },
   duplicates: {
     title: "Duplicates.",

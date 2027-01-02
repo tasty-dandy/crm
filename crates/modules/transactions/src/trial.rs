@@ -22,6 +22,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::base::{Base, State};
 use crate::model::Step;
 use crate::playing::{self, Opens, Planned, Played, Stop, Target};
 use crate::{Reason, store};
@@ -273,12 +274,6 @@ fn touched(planned: &[Planned]) -> Vec<Touched> {
     all
 }
 
-/// A record as it is, if it is there.
-struct State {
-    archived: bool,
-    values: Map<String, Value>,
-}
-
 /// Those of each target, in the order of `all`.
 async fn read(
     tx: &mut TenantTx,
@@ -290,6 +285,10 @@ async fn read(
         let table = target.table();
         let ids = ids(all, table);
         let definition = table.definition(tx).await?;
+        if let Target::Base(base) = target {
+            found.extend(base.read(tx, definition.as_ref(), &ids).await?);
+            continue;
+        }
         let mut values = table.read_all(tx, &ids, definition.as_ref()).await?;
         let mut add = |id, archived, own: Vec<(&str, Value)>| {
             let mut all = Map::new();
@@ -328,6 +327,8 @@ async fn read(
                     .await?;
                 rows.into_iter().for_each(|id| add(id, false, Vec::new()));
             }
+            // Read above.
+            Target::Base(_) => {}
         }
     }
     Ok(all.iter().map(|one| found.remove(&one.id)).collect())
@@ -344,9 +345,9 @@ async fn seen(tx: &mut TenantTx, targets: &[Target], all: &[Touched]) -> Result<
     let mut hidden: BTreeSet<Uuid> = BTreeSet::new();
     for target in targets {
         let table = target.table();
-        let of = |one: &Touched| match target {
-            Target::Own(_) => Some(one.id),
-            Target::Linked(_) => one.parent,
+        let of = |one: &Touched| match target.rows_of() {
+            None => Some(one.id),
+            Some(_) => one.parent,
         };
         let its = all.iter().filter(|one| one.table == table.target);
         let records: Vec<Uuid> = its.filter_map(of).collect();
@@ -364,10 +365,26 @@ async fn seen(tx: &mut TenantTx, targets: &[Target], all: &[Touched]) -> Result<
         .fetch_all(tx.conn())
         .await?;
         hidden.extend(there);
+        if let Target::Base(Base::Link) = target {
+            // It is seen by those who see both ends.
+            let links = Base::Link.read(tx, None, &ids(all, table)).await?;
+            let account = |state: &State| state.values.get("account_id")?.as_str()?.parse().ok();
+            let links = links.into_iter();
+            let links = links.filter_map(|(id, state)| Some((id, account(&state)?)));
+            let links: Vec<(Uuid, Uuid)> = links.collect();
+            let accounts: Vec<Uuid> = links.iter().map(|(_, account)| *account).collect();
+            let known = match tx.allows(crm_accounts::READ) {
+                true => crm_accounts::names(tx, &accounts).await?,
+                false => HashMap::new(),
+            };
+            let links = links.into_iter();
+            let unseen = links.filter(|(_, account)| !known.contains_key(account));
+            hidden.extend(unseen.map(|(id, _)| id));
+        }
     }
     let sees = |one: &Touched| {
         let record = one.parent.unwrap_or(one.id);
-        !hidden.contains(&record)
+        !hidden.contains(&record) && !hidden.contains(&one.id)
     };
     Ok(all.iter().map(sees).collect())
 }

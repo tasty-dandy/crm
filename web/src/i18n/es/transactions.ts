@@ -32,6 +32,8 @@ const transactions: Texts["transactions"] = {
   onlyKey: "Solo cuentan los campos de la clave.",
   key: "Clave",
   keyHelp: "Lo que distingue una ficha de las demás.",
+  keyRules: "Sin clave, las reglas de duplicados del objeto encuentran la ficha, como en la pantalla.",
+  byRules: "Reglas de duplicados",
   addKey: "Añadir un campo a la clave",
   chooseKey: "Elija un campo",
   keyInside: (rank) => `Se busca entre las líneas de la ficha de la etapa ${number(rank)}.`,

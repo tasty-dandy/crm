@@ -224,10 +224,10 @@ async fn access_requires_a_live_token(pool: PgPool) {
                 "refusals",
                 "records",
                 "linked",
-                "transactions",
-                "imports",
                 "accounts",
                 "contacts",
+                "transactions",
+                "imports",
                 "feed",
                 "views"
             ])

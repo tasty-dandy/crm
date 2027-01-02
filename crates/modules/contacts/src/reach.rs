@@ -160,15 +160,15 @@ impl ExtendedReach {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ReachInput {
-    kind: String,
-    value: String,
+    pub kind: String,
+    pub value: String,
     /// Values of the custom properties, by property key.
     #[serde(default)]
-    extended: Map<String, Value>,
+    pub extended: Map<String, Value>,
     /// Values of the specializations of its rows, by key then by property. Those that are not
     /// there stay as they are.
     #[serde(default)]
-    specializations: Map<String, Value>,
+    pub specializations: Map<String, Value>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -272,7 +272,7 @@ impl Channel {
     ) -> Result<()> {
         for (index, input) in inputs.into_iter().enumerate() {
             let place = format!("{}s[{index}]", self.name);
-            self.insert(tx, contact_id, input)
+            self.insert(tx, (contact_id, Uuid::now_v7()), input)
                 .await
                 .map_err(|error| error.within(&place))?;
         }
@@ -282,7 +282,7 @@ impl Channel {
     async fn insert(
         &self,
         tx: &mut TenantTx,
-        contact_id: Uuid,
+        (contact_id, id): (Uuid, Uuid),
         input: ReachInput,
     ) -> Result<ExtendedReach> {
         let value = (self.clean)(input.value)?;
@@ -300,7 +300,7 @@ impl Channel {
              RETURNING id, kind, value",
             self.table.name
         )))
-        .bind(Uuid::now_v7())
+        .bind(id)
         .bind(contact_id)
         .bind(input.kind)
         .bind(value)
@@ -334,9 +334,19 @@ impl Channel {
         contact_id: Uuid,
         input: ReachInput,
     ) -> Result<ExtendedReach> {
+        self.add_as(tx, (contact_id, Uuid::now_v7()), input).await
+    }
+
+    /// The same with an id that was chosen before.
+    pub async fn add_as(
+        &self,
+        tx: &mut TenantTx,
+        (contact_id, id): (Uuid, Uuid),
+        input: ReachInput,
+    ) -> Result<ExtendedReach> {
         store::lock(tx, contact_id).await?;
         acts::check_rows(tx, CONTACT, contact_id, self.field).await?;
-        let reach = self.insert(tx, contact_id, input).await?;
+        let reach = self.insert(tx, (contact_id, id), input).await?;
         events::record(tx, self.added, contact_id).await?;
         Ok(reach)
     }

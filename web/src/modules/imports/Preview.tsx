@@ -199,7 +199,7 @@ function Opened({
         <Button onClick={onClose}>{t.imports.refusals.backToRows}</Button>
       </div>
       {row.data && schemas.data ? (
-        <Fields row={row.data} object={run.object} schemas={schemas.data} />
+        <Fields row={row.data} target={run.target} schemas={schemas.data} />
       ) : error instanceof ApiError && error.status === 404 ? (
         <p>{texts.gone}</p>
       ) : error ? (
@@ -216,16 +216,15 @@ function Opened({
 
 function Fields({
   row,
-  object,
+  target,
   schemas,
 }: {
   row: ImportTriedRow;
-  object: string;
+  /** What has the properties of its records. */
+  target: string | null;
   schemas: ExtendedSchema[];
 }) {
   const texts = t.imports.preview;
-  // As the schemas name it.
-  const target = object.replace(":", ".");
   const schema = schemas.find((one) => one.target === target);
   const isNew = row.state === "created";
   if (row.fields.length === 0) return <p className="muted">{texts.unseen}</p>;
@@ -270,7 +269,7 @@ function Fields({
           </tbody>
         </table>
       </div>
-      {row.record && (
+      {row.record && target && (
         <p>
           <ToRecord target={target} id={row.record}>
             {texts.openNow}
@@ -283,13 +282,13 @@ function Fields({
 
 /** As on the record, but for a masked value: it is not shown whole from here. */
 function Value({
-  told: { hidden },
+  told: { hidden, words },
   field,
   value,
   schemas,
 }: {
   told: ImportTriedField;
-  /** `undefined` for the name and the person in charge. */
+  /** `undefined` for those that the CRM has by itself. */
   field: Field | undefined;
   value: JsonValue;
   schemas: ExtendedSchema[];
@@ -304,7 +303,7 @@ function Value({
       <span key={index}>
         {index > 0 && ", "}
         {!isObject(one) ? (
-          String(one)
+          wordOf(one, words)
         ) : field ? (
           <ToRecord target={field.target!} id={String(one["id"])}>
             {String(one["name"])}
@@ -317,4 +316,11 @@ function Value({
   }
   if (field.masked) return String(value);
   return <FieldText field={field} value={value} schemas={schemas} />;
+}
+
+/** A yes or a no, the name of a value of a list or of a country, or the text itself. */
+function wordOf(value: JsonValue, words: ImportTriedField["words"]): string {
+  if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
+  const name = words[String(value)];
+  return name ? named(name) : String(value);
 }

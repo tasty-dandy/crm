@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::cell::Cell;
 use crate::convert::{Form, Words, plain};
 use crate::file::{MAX_CELL, same};
-use crate::model::{self, Column, Object, Target};
+use crate::model::{Column, Object};
 use crate::plan::Plan;
 use crate::problem::{Problem, WORDS};
 use crate::reading::Choice;
@@ -28,6 +28,7 @@ use crate::reason::Reason;
 use crate::receive::check_free;
 use crate::refusals::{Refused, Sight};
 use crate::runs::{Named, Run};
+use crate::slots;
 use crate::store::{self, Import};
 use crate::work::{self, Again, Outcome, Pass};
 
@@ -353,7 +354,7 @@ impl Settling<'_> {
         seen: &HashMap<Uuid, String>,
         language: Language,
     ) -> Explained {
-        let own = self.object.map(|object| object.own.table.target);
+        let own = self.object.map(|object| object.table().target);
         let records = problem.records().filter_map(|(target, id)| {
             Some(RecordTold {
                 target: target.or(own)?.to_owned(),
@@ -399,22 +400,13 @@ impl Settling<'_> {
         wrong: &[&Problem],
     ) -> Result<Option<Input>> {
         let name = column.field.as_deref().unwrap_or_default();
-        let field = match self.object.and_then(|object| object.target(name)) {
-            Some(Target::Field(field)) => field,
-            Some(Target::Name) => {
-                return Ok(Some(Input {
-                    field_type: FieldType::Text,
-                    form: None,
-                    choices: Vec::new(),
-                    chosen: None,
-                    word: None,
-                }));
-            }
-            None => return Ok(None),
+        let slot = self.object.and_then(|object| object.slot(name));
+        let Some(slot) = slot else {
+            return Ok(None);
         };
-        let words = match field.field_type {
+        let words = match slot.kind {
             FieldType::List | FieldType::Boolean => {
-                Some(model::words_of(tx, field, &column.words).await?)
+                Some(slots::words_of(tx, slot, &column.words).await?)
             }
             _ => None,
         };
@@ -425,7 +417,10 @@ impl Settling<'_> {
                 let (rows, numbers) = others;
                 Some(WordToLearn {
                     word: word.to_owned(),
-                    list: field.list.clone(),
+                    list: match &slot.choices {
+                        slots::Choices::List(list) => Some(list.clone()),
+                        _ => None,
+                    },
                     rows,
                     others: numbers,
                 })
@@ -433,9 +428,9 @@ impl Settling<'_> {
             _ => None,
         };
         Ok(Some(Input {
-            field_type: field.field_type,
+            field_type: slot.kind,
             form: column.form,
-            choices: choices(tx, field.list.as_deref()).await?,
+            choices: slots::choices(tx, slot).await?,
             chosen: words.as_ref().and_then(|words| meant(words, cell)),
             word,
         }))
@@ -542,15 +537,15 @@ impl Settling<'_> {
             return Err(Error::invalid(Reason::CellTooLong { row, max: MAX_CELL }));
         }
         let name = column.field.as_deref().unwrap_or_default();
-        let Some(Target::Field(field)) = self.object.and_then(|object| object.target(name)) else {
+        let Some(slot) = self.object.and_then(|object| object.slot(name)) else {
             return Ok((at, Cell::text(text)));
         };
-        let cell = match field.field_type {
+        let cell = match slot.kind {
             FieldType::Boolean if text == "true" => Cell::Boolean(true),
             FieldType::Boolean if text == "false" => Cell::Boolean(false),
             FieldType::List => {
-                let words = model::words_of(tx, field, &column.words).await?;
-                let choices = choices(tx, field.list.as_deref()).await?;
+                let words = slots::words_of(tx, slot, &column.words).await?;
+                let choices = slots::choices(tx, slot).await?;
                 let mut choices = choices.into_iter();
                 let chosen = choices.find(|choice| choice.key == text);
                 let name = chosen.and_then(|choice| readable(&words, &choice));
@@ -703,20 +698,6 @@ impl Having {
         .fetch_one(tx.conn())
         .await?)
     }
-}
-
-async fn choices(tx: &mut TenantTx, list: Option<&str>) -> Result<Vec<Choice>> {
-    let Some(list) = list else {
-        return Ok(Vec::new());
-    };
-    let values = crm_schemas::listed(tx, list).await?;
-    let values = values.into_iter().filter(|value| !value.archived);
-    Ok(values
-        .map(|value| Choice {
-            key: value.key,
-            labels: value.labels,
-        })
-        .collect())
 }
 
 /// What a cell means already: the key of a value, or `true` and `false`.

@@ -74,6 +74,8 @@ pub enum Wrong {
         record: Option<Record>,
     },
     HiddenRecord,
+    /// An account already has several of this type: nobody can say which one the file is about.
+    SeveralAddresses,
     /// When a row is tried again: what it has is older than what the record has now.
     ChangedSinceFile {
         record: Option<Record>,
@@ -310,6 +312,13 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "fórmula con error",
             "fehlerhafte Formel",
             "formula in errore",
+        ],
+        "several_addresses" => [
+            "ce compte a déjà plusieurs adresses de ce type",
+            "this account already has several addresses of this type",
+            "esta cuenta ya tiene varias direcciones de este tipo",
+            "diese Firma hat bereits mehrere Adressen dieser Art",
+            "questa azienda ha già più indirizzi di questo tipo",
         ],
         "same_row" if !has("number") => [
             "même fiche qu'une autre ligne du fichier",
@@ -591,7 +600,28 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "dieser Wert wurde aus der Liste entfernt",
             "questo valore è stato tolto dall'elenco",
         ],
-        "unknown_record" => [
+        "invalid_email" => [
+            "ce n'est pas une adresse e-mail valide",
+            "this is not a valid email address",
+            "no es una dirección de correo válida",
+            "das ist keine gültige E-Mail-Adresse",
+            "non è un indirizzo e-mail valido",
+        ],
+        "unknown_country" => [
+            "pays inconnu",
+            "unknown country",
+            "país desconocido",
+            "unbekanntes Land",
+            "paese sconosciuto",
+        ],
+        "group_in_itself" => [
+            "un compte ne peut pas être rattaché à lui-même, ni à un compte qui lui est déjà rattaché",
+            "an account cannot be under itself, nor under an account that is already under it",
+            "una cuenta no puede depender de sí misma, ni de una cuenta que ya depende de ella",
+            "eine Firma kann weder sich selbst noch einer ihr bereits untergeordneten Firma untergeordnet sein",
+            "un'azienda non può dipendere da sé stessa, né da un'azienda che già dipende da lei",
+        ],
+        "unknown_record" | "unknown_account" => [
             "aucune fiche trouvée",
             "no record found",
             "ninguna ficha encontrada",

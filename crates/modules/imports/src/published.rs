@@ -276,7 +276,7 @@ async fn tried(
         .await?;
     for field in rows.iter_mut().flat_map(|row| &mut row.fields) {
         // For people: a program reads names that never change.
-        field.labels = None;
+        (field.labels, field.words) = (None, None);
     }
     Ok(Json(TriedRows { total, rows }))
 }
