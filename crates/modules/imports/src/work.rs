@@ -88,9 +88,15 @@ pub enum Halt {
 
 impl From<Error> for Halt {
     fn from(error: Error) -> Self {
+        let told = format!("{error:?}");
         match Unwritten::from(error) {
             Unwritten::Failed(StepFailure::Refused { refusal, .. }) => {
                 Self::Stopped(Error::conflict(refusal))
+            }
+            // The file waits without a word on the screen: the log is where its cause is found.
+            Unwritten::Failed(_) => {
+                tracing::error!(error = told, "a file is put off");
+                Self::Later
             }
             _ => Self::Later,
         }
