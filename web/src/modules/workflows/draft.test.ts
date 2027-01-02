@@ -24,9 +24,11 @@ import {
   newRecords,
   newStep,
   rankOf,
+  savedDraft,
   subjectOf,
   withoutStep,
 } from "./draft.ts";
+import { keepTyped, withOwnIds } from "../../ui/typing.ts";
 import { caseText, happensText, type Known } from "./words.ts";
 
 const definition: WorkflowDefinition = {
@@ -464,5 +466,31 @@ describe("a record added to a workflow", () => {
     expect(placeIn({ workflow: "0190-ab", retour: "https://example.com" })).toBeNull();
     expect(placeIn({ workflow: "0190-ab", retour: "//example.com" })).toBeNull();
     expect(placeIn({ workflow: "../users", retour: back })).toBeNull();
+  });
+});
+
+describe("once it is saved", () => {
+  // The last step has another number than its place.
+  const before = draftOf({ labels: {}, definition });
+  const added = newStep([...before.steps, { ...before.steps[1]!, id: 5 }]);
+  const [ready, closed] = before.steps as [DraftStep, DraftStep];
+  const sent = {
+    ...before,
+    steps: [ready, { ...added, key: "late", labels: { fr: "Tard" } }, closed],
+  };
+  const answer = { labels: {}, definition: definitionOf(sent) };
+  const saved = withOwnIds(sent, savedDraft(sent, answer));
+
+  it("keeps the numbers of its steps, and where they lead", () => {
+    expect(saved.steps.map(({ id }) => id)).toEqual(sent.steps.map(({ id }) => id));
+    expect(definitionOf(saved)).toEqual(answer.definition);
+    expect(saved.steps[1]!.saved).toBe(true);
+  });
+
+  it("keeps what was typed since, and the key of each step that is there", () => {
+    const now = changedStep(sent, added.id, { labels: { fr: "Plus tard" }, key: "later" });
+    const kept = keepTyped(sent, saved, now);
+    expect(kept.steps[1]).toMatchObject({ key: "late", labels: { fr: "Plus tard" }, saved: true });
+    expect(definitionOf(kept).steps[0]!.transitions[0]!.to).toBe("closed");
   });
 });

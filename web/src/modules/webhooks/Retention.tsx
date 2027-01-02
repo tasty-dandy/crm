@@ -12,6 +12,7 @@ import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { ownName } from "../../i18n/names.ts";
 import { Button, Dialog, ErrorNote, Select, TextInput, useUnsavedChanges } from "../../ui/controls.tsx";
+import { useTyped } from "../../ui/typing.ts";
 import { useRefreshWebhooks } from "./queries.ts";
 import { type Draft, daysOf } from "./retention.ts";
 
@@ -95,23 +96,24 @@ export function Maximum({ limit: { max_days: now, save: action } }: { limit: Web
   const texts = t.webhooks.retention;
   const { perform } = useTenant();
   const refresh = useRefreshWebhooks();
-  const [typed, setTyped] = useState<string | null>(null);
   const [above, setAbove] = useState<Above | null>(null);
   const saved = now === null ? "" : String(now);
-  const value = typed ?? saved;
+  const { draft: value, setTyped, sends, keeps } = useTyped(saved);
   const changed = value.trim() !== saved;
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(changed, toSave);
   const save = useAction({
-    mutationFn: (confirmed: boolean) =>
-      perform<WebhookLimit>(action, "PUT", "/webhooks/retention", {
+    mutationFn: (confirmed: boolean) => {
+      sends(value);
+      return perform<WebhookLimit>(action, "PUT", "/webhooks/retention", {
         max_days: daysOf(value),
         confirmed,
-      }),
+      });
+    },
     onSuccess: async () => {
-      unsaved.release();
+      unsaved.kept();
       await refresh();
-      setTyped(null);
+      keeps();
       setAbove(null);
     },
     onError: (error) => {
@@ -138,7 +140,7 @@ export function Maximum({ limit: { max_days: now, save: action } }: { limit: Web
           value={value}
           onChange={(next) => {
             setTyped(next);
-            save.reset();
+            if (!save.isPending) save.reset();
           }}
           error={problem}
         />
@@ -147,7 +149,7 @@ export function Maximum({ limit: { max_days: now, save: action } }: { limit: Web
         </Button>
       </div>
       <p className="muted">{texts.maximumHelp}</p>
-      {save.isSuccess && <output className="muted">{texts.saved}</output>}
+      {save.isSuccess && !changed && <output className="muted">{texts.saved}</output>}
       {!above && !problem && <ErrorNote error={save.error} />}
       {above && (
         <Dialog title={texts.above} onClose={() => setAbove(null)}>

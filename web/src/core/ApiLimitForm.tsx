@@ -14,6 +14,7 @@ import {
   TextInput,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
+import { useTyped } from "../ui/typing.ts";
 import { useApiLimit, useRefresh } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -25,7 +26,7 @@ export function ApiLimitForm() {
     <section className="card stack tight">
       <h2>{t.connections.limit}</h2>
       {limit.data ? (
-        <Form key={limit.data.calls_per_minute} limit={limit.data} tell={setSaved} />
+        <Form limit={limit.data} tell={setSaved} />
       ) : limit.error ? (
         <LoadFailure error={limit.error} retry={() => void limit.refetch()} />
       ) : (
@@ -36,21 +37,21 @@ export function ApiLimitForm() {
   );
 }
 
-/** `tell`: whether it was saved. Shown above, as a new limit starts the form again. */
+/** `tell`: whether it was saved. */
 function Form({ limit, tell }: { limit: ApiLimit; tell: (saved: boolean) => void }) {
   const texts = t.connections;
   const { api } = useTenant();
   const refresh = useRefresh();
   const before = String(limit.calls_per_minute);
-  const [typed, setTyped] = useState(before);
+  const { draft: typed, setTyped, sends, keeps } = useTyped(before);
   const toSave = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(typed !== before, toSave);
   const save = useAction({
     mutationFn: (body: ApiLimitInput) => api<ApiLimit>("PUT", "/connections/limit", body),
-    onSuccess: () => {
-      unsaved.release();
-      tell(true);
-      return refresh();
+    onSuccess: async () => {
+      unsaved.kept();
+      await refresh();
+      tell(keeps());
     },
   });
   const problem = problemOf(save.error, "calls_per_minute");
@@ -65,7 +66,9 @@ function Form({ limit, tell }: { limit: ApiLimit; tell: (saved: boolean) => void
         const asked = Number(typed);
         const isWhole = typed.trim() !== "" && Number.isSafeInteger(asked);
         tell(false);
-        if (!save.isPending) save.mutate({ calls_per_minute: isWhole ? asked : null });
+        if (save.isPending) return;
+        sends(typed);
+        save.mutate({ calls_per_minute: isWhole ? asked : null });
       }}
     >
       <TextInput

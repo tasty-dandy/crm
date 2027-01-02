@@ -15,6 +15,7 @@ import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Value } from "../../../property-grid/index.ts";
 import { Button, ErrorNote, SaveButton, useUnsavedChanges, SavingButton } from "../../../ui/controls.tsx";
+import { useTyped } from "../../../ui/typing.ts";
 import { moduleKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
 import { Asked } from "./Asked.tsx";
@@ -268,17 +269,18 @@ function Known({
   const deletion = useModuleActions(module.key).data?.whole.find(({ key }) => key === "delete");
   const locked = lock !== null;
   const rows = useRows();
-  const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const toSave = useRef<HTMLFormElement>(null);
-  const leaving = useUnsavedChanges(typed !== null, toSave);
   const { labels, descriptions, needs } = module;
-  const draft = typed ?? { labels, descriptions, needs };
+  const { typed, draft, setTyped, sends, keeps } = useTyped<Draft>({ labels, descriptions, needs });
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const save = useSchemaChange(
-    (input: ModuleUpdate) => perform(form.action, "PUT", `/schemas/modules/${module.key}`, input),
+    (input: ModuleUpdate) => {
+      sends(input);
+      return perform(form.action, "PUT", `/schemas/modules/${module.key}`, input);
+    },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const all = openable({ structure, modules });

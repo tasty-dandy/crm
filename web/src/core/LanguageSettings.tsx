@@ -8,6 +8,7 @@ import * as i18n from "../i18n/index.ts";
 import { t } from "../i18n/index.ts";
 import { cultureName } from "../i18n/words.ts";
 import { Button, Checkbox, ErrorNote, SaveButton, Select } from "../ui/controls.tsx";
+import { useTyping } from "../ui/typing.ts";
 import { cultureIn } from "./culture.ts";
 import { accessQuery } from "./queries.ts";
 import { useSettingsLock } from "./SettingsLock.tsx";
@@ -33,11 +34,17 @@ export function LanguageSettings({
     cultures.length !== tenant.cultures.length ||
     cultures.some((culture) => !tenant.cultures.includes(culture));
   useEffect(() => onChanged(changed), [changed, onChanged]);
+  const opened = useTyping(cultures, setCultures);
+  const chosen = useTyping(reference, setReference);
   const save = useAction({
-    mutationFn: (body: TenantCultures) => api<TenantCultures>("PUT", "/tenant/cultures", body),
+    mutationFn: (body: TenantCultures) => {
+      opened.sends(cultures);
+      chosen.sends(reference);
+      return api<TenantCultures>("PUT", "/tenant/cultures", body);
+    },
     onSuccess: (kept) => {
-      setCultures(kept.cultures);
-      setReference(kept.culture);
+      opened.keeps(kept.cultures);
+      chosen.keeps(kept.culture);
       queryClient.setQueryData(
         accessQuery(tenant.id).queryKey,
         (access) => access && { ...access, ...kept },

@@ -20,6 +20,7 @@ import {
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
+import { useTyping } from "../ui/typing.ts";
 import { Mailer } from "./Mailer.tsx";
 import { NightlyBackups } from "./NightlyBackups.tsx";
 import { MainMenu } from "./MainMenu.tsx";
@@ -227,14 +228,18 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
   useEffect(() => {
     if (site.host !== inUse) update({ host: inUse });
   }, [site.host, inUse, update]);
+  const hosts = useTyping(host, setHost);
+  const reserved = useTyping(names, setNames);
   const save = useAction({
-    mutationFn: (body: SiteInput) =>
-      request<SiteSettings>("PUT", "/auth/site/settings", { body }),
+    mutationFn: (body: SiteInput) => {
+      hosts.sends(host);
+      reserved.sends(wanted);
+      return request<SiteSettings>("PUT", "/auth/site/settings", { body });
+    },
     onSuccess: (kept) => {
       queryClient.setQueryData(["site-settings"], kept);
-      setHost(kept.waiting_host ?? kept.host ?? "");
-      setNames(kept.reserved_names);
-      setTyped("");
+      hosts.keeps(kept.waiting_host ?? kept.host ?? "");
+      reserved.keeps(kept.reserved_names);
     },
   });
   const problems = {
