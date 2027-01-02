@@ -178,8 +178,8 @@ export default {
   /** Boxes and arrows. */
   schema: {
     of: (name: string) => `Schéma du workflow « ${name} »`,
-    help: "Entrée pour régler. Alt et les flèches pour déplacer la case. Les flèches du schéma s'ajoutent depuis le panneau de l'étape.",
-    drag: "Tirez un rond du bord d'une case vers une autre case pour ajouter une flèche. Pour en supprimer une, cliquez sur son nom, puis appuyez sur Suppr.",
+    help: "Entrée pour régler. Alt et les flèches pour déplacer la case. Suppr pour supprimer l'étape. Les flèches du schéma s'ajoutent depuis le panneau de l'étape.",
+    drag: "Tirez un rond du bord d'une case vers une autre case pour ajouter une flèche. Clic droit sur le fond pour ajouter une étape. Pour supprimer une étape ou une flèche, cliquez dessus, puis appuyez sur Suppr.",
     tidy: "Ranger les cases",
     does: {
       enter: (count: number) => `${plural(count, "action", "actions")} en entrant`,

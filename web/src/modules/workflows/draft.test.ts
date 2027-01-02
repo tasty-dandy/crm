@@ -15,7 +15,6 @@ import {
   inTime,
   canExpire,
   linked,
-  losesWith,
   movedAction,
   movedCase,
   newAction,
@@ -23,6 +22,7 @@ import {
   newEvent,
   newRecords,
   newStep,
+  placedAt,
   rankOf,
   savedDraft,
   subjectOf,
@@ -157,13 +157,17 @@ describe("a workflow that is being set", () => {
     expect(canExpire(late.steps[0]!, closed.id)).toBe(false);
   });
 
-  it("only asks before removing a step when something is lost", () => {
+  it("puts a new step where it was asked for, and leaves the others where they are", () => {
     const step = { ...newStep(draft.steps), key: "check" };
-    const more = { ...draft, steps: [...draft.steps, step] };
-    expect(losesWith(more, step)).toBe(false);
-    // Something leads there.
-    expect(losesWith(more, draft.steps[1]!)).toBe(true);
-    expect(losesWith(more, { ...step, fields: ["extended.size"] })).toBe(true);
+    const [one, two] = draft.steps.map(({ key }) => key) as [string, string];
+    const moved = { x: 48, y: 48 };
+    const more = { ...draft, steps: [...draft.steps, step], places: { [two]: moved } };
+    const seen = { [one]: { x: 0, y: 0 }, [two]: { x: 0, y: 96 }, gone: { x: 9, y: 9 } };
+    expect(placedAt(more, step.id, { x: 240, y: 0 }, seen).places).toEqual({
+      [one]: { x: 0, y: 0 },
+      [two]: moved,
+      check: { x: 240, y: 0 },
+    });
   });
 
   it("loses a step with the cases that led there, and what happened then is to be set", () => {
