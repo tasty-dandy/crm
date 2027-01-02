@@ -136,7 +136,7 @@ pub use modules::{
 };
 pub use named::{
     Asked as AskedPeople, ME, check_new as check_named, filters as people_asked, find as people,
-    naming_all, offered as people_filters, still as still_named,
+    named as names_people, naming_all, offered as people_filters, still as still_named,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
 pub use one::{Heirs, Leaving, asks as taking_over, hand_over, hold as hold_rows, leaving};

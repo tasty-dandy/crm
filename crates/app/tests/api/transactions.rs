@@ -537,11 +537,11 @@ async fn only_what_can_be_done_is_saved(pool: PgPool) {
     };
     for (steps, field, reason) in [
         (json!([]), "steps", "transaction_without_step"),
-        // Accounts and contacts have rules of their own.
+        // The module does not say that it needs the accounts and the contacts.
         (
             json!([step("accounts", "upsert", &["name"], "{}")]),
             "steps[0].table",
-            "transaction_table",
+            "object_out_of_reach",
         ),
         (
             json!([step("m_sales.ghost", "add", &[], "{}")]),

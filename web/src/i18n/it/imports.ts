@@ -170,7 +170,7 @@ const imports: Texts["imports"] = {
   result: "Risultato",
   undone: "Annullata",
   stopped: "Interrotta prima della fine",
-  undoHelp: "Annullare archivia le schede create e ripristina i valori precedenti. Una scheda modificata da allora da qualcuno non viene toccata, ed è nominata.",
+  undoHelp: "Annullare archivia le schede create e ripristina i valori precedenti, compresi indirizzi, e-mail e telefoni. Una scheda modificata da allora da qualcuno non viene toccata, ed è nominata.",
   api: {
     title: "Inviare il file tramite l'API",
     address: "Indirizzo",
@@ -216,6 +216,15 @@ const imports: Texts["imports"] = {
   onExisting: {
     update: "Aggiornarla",
     keep: "Non toccarla",
+  },
+  anonymised: "Una persona anonimizzata non viene mai riconosciuta: il CRM non ha conservato nulla di lei. Se il file la contiene ancora, la tolga prima di importare. Altrimenti verrà creata una nuova scheda.",
+  forAll: {
+    title: "Ciò che il file non dice",
+    help: "Questi valori vanno in ogni scheda creata. Una scheda che esiste già conserva i propri.",
+    nothing: "Lasciare vuoto",
+    gone: "Valore che non esiste più",
+    add: "Compilare un altro campo",
+    choose: "Scegliere un campo",
   },
   duplicates: {
     title: "Duplicati.",

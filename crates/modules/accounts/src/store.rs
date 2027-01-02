@@ -201,8 +201,16 @@ async fn check_numbers(
 }
 
 pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAccount> {
+    create_as(tx, Uuid::now_v7(), input).await
+}
+
+/// The same with an id that was chosen before.
+pub async fn create_as(
+    tx: &mut TenantTx,
+    id: Uuid,
+    input: AccountInput,
+) -> Result<ExtendedAccount> {
     let mut input = input.validated()?;
-    let id = Uuid::now_v7();
     check_parent(tx, id, input.parent_id, None).await?;
     check_in_charge(tx, READ, input.assigned_user_id, None).await?;
     check_numbers(tx, &mut input, None).await?;
@@ -497,6 +505,15 @@ pub async fn add_address(
     account_id: Uuid,
     input: AddressInput,
 ) -> Result<ExtendedAddress> {
+    add_address_as(tx, (account_id, Uuid::now_v7()), input).await
+}
+
+/// The same with an id that was chosen before.
+pub async fn add_address_as(
+    tx: &mut TenantTx,
+    (account_id, id): (Uuid, Uuid),
+    input: AddressInput,
+) -> Result<ExtendedAddress> {
     let input = input.validated()?;
     get(tx, account_id).await?;
     ADDRESS_TYPES.check(tx, &input.kind, None).await?;
@@ -510,7 +527,6 @@ pub async fn add_address(
     let specializations = &input.specializations;
     let specializations = Specializations::of(tx, &ADDRESSES, None, specializations).await?;
     acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
-    let id = Uuid::now_v7();
     if input.is_primary {
         make_way(tx, account_id, id).await?;
     }

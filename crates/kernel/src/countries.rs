@@ -145,6 +145,16 @@ pub async fn by_name(tx: &TenantTx, language: Language) -> Result<Vec<String>> {
     )
 }
 
+/// Every country, with its names.
+pub async fn all_names(tx: &TenantTx) -> Result<Vec<(String, Labels)>> {
+    let rows: Vec<(String, Jsonb<Labels>)> =
+        sqlx::query_as("SELECT iso2, names FROM system.countries ORDER BY iso2")
+            .fetch_all(&tx.system)
+            .await?;
+    let rows = rows.into_iter().map(|(iso2, Jsonb(names))| (iso2, names));
+    Ok(rows.collect())
+}
+
 /// What a country is called. `None` if it is not in the reference.
 pub async fn name(tx: &TenantTx, iso2: &str, language: Language) -> Result<Option<String>> {
     let names: Option<Jsonb<Labels>> =

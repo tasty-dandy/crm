@@ -4,7 +4,9 @@ import type { JsonValue } from "./serde_json/JsonValue";
 
 export type ImportTriedField = { 
 /**
- * `name`, `assigned_user_id`, or `extended.reference` for a field of the company.
+ * `name`, `assigned_user_id`, `extended.reference` for a field of the company, or
+ * `addresses.city`, `emails.work` and `accounts.account_id` for what goes with an account
+ * or a contact.
  */
 field: string, labels: Labels, 
 /**
@@ -19,7 +21,12 @@ before: JsonValue,
 /**
  * What it would have.
  */
-after: JsonValue, changed: boolean, 
+after: JsonValue, 
+/**
+ * What the values of a list of the CRM, and the countries, are called. Those of a field of
+ * the company are with its schema.
+ */
+words: { [key in string]: Labels }, changed: boolean, 
 /**
  * The record keeps `before` until someone else accepts `after`.
  */

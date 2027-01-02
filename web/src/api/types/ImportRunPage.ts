@@ -7,6 +7,14 @@ import type { ImportStart } from "./ImportStart";
 
 export type ImportRunPage = { import_name: string, import_key: string, 
 /**
+ * What has the properties of its records, or nothing once it is not there any more.
+ */
+target: string | null, 
+/**
+ * Its records are people: nobody recognises someone who was anonymised.
+ */
+people: boolean, 
+/**
  * Name of the type of record that it fills.
  */
 object: string, 

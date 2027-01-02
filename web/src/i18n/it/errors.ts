@@ -506,6 +506,7 @@ export const reasons: ReasonTexts = {
   required_without_column: ({ fields }) => `Nessuna colonna compila ciò che è obbligatorio: ${quotedAll(fields)}.`,
   field_twice: ({ name }) => `Un'altra colonna va già in «${named(name)}».`,
   column_twice: ({ name }) => `La colonna «${name}» è presente due volte.`,
+  fixed_gone: ({ name }) => `Il valore scelto per «${named(name)}» non esiste più: ne scelga un altro.`,
   no_column_used: "Indichi almeno dove va una colonna.",
   nothing_to_fill: "Non c'è alcun oggetto che possa compilare. Un'importazione compila gli oggetti creati in «Moduli».",
   found_by_nothing: "Indichi tramite quale campo trovare la scheda.",

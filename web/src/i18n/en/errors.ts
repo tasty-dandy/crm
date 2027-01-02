@@ -509,6 +509,7 @@ export const reasons: ReasonTexts = {
   required_without_column: ({ fields }) => `No column fills what is required: ${quotedAll(fields)}.`,
   field_twice: ({ name }) => `Another column already goes to “${named(name)}”.`,
   column_twice: ({ name }) => `The column “${name}” is there twice.`,
+  fixed_gone: ({ name }) => `The value chosen for “${named(name)}” no longer exists: choose another one.`,
   no_column_used: "Say where at least one column goes.",
   nothing_to_fill: "There is no object that you can fill. An import fills the objects made in “Modules”.",
   found_by_nothing: "Say which field the record is found by.",

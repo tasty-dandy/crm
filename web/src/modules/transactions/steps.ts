@@ -3,6 +3,7 @@ import type { Field } from "../../api/types/Field.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { TransactionStep } from "../../api/types/TransactionStep.ts";
+import { WRITABLE } from "../../api/types/catalogue.ts";
 import { ownTableName } from "../schemas/keys.ts";
 
 /** The name of every record of an object: it is beside its properties. */
@@ -26,20 +27,43 @@ export interface Target {
   parent: string | null;
 }
 
-/** The objects of a module, each one with the tables linked to it. */
-export function targetsOf(module: string, objects: OwnObject[], linked: LinkedTable[]): Target[] {
-  return objects
-    .filter((object) => object.module === module)
+/** What a module needs to write accounts and contacts. */
+const BASE = "base";
+
+/** A table of the accounts and the contacts that a step can write in, if it is one. */
+export function writable(table: string) {
+  const found = Object.entries(WRITABLE).find(([name]) => name === table)?.[1];
+  return found && { ...found, byRules: found.parent === null };
+}
+
+/**
+ * The objects of a module, each one with the tables linked to it. Then the accounts and the
+ * contacts, with what goes with them, for a module that needs them.
+ */
+export function targetsOf(
+  module: { key: string; needs: string[] },
+  objects: OwnObject[],
+  linked: LinkedTable[],
+): Target[] {
+  const { key, needs } = module;
+  const base = Object.entries(WRITABLE).map(([table, { one, parent }]) => ({
+    table,
+    labels: one,
+    parent,
+  }));
+  const own = objects
+    .filter((object) => object.module === key)
     .flatMap((object) => {
       const table = ownTableName(object);
       const its = linked.filter(
-        (one) => one.kind === "lines" && one.module === module && one.object === table,
+        (one) => one.kind === "lines" && one.module === key && one.object === table,
       );
       return [
         { table, labels: object.labels, parent: null },
         ...its.map((one) => ({ table: one.table, labels: one.labels, parent: table })),
       ];
     });
+  return needs.includes(BASE) ? [...own, ...base] : own;
 }
 
 /**
@@ -68,8 +92,23 @@ const IN_PATH = /^[A-Za-z_]\w*$/;
 /** `.numero`, or `["n° client"]`. */
 export const pathPart = (name: string) => (IN_PATH.test(name) ? `.${name}` : `[${quoted(name)}]`);
 
+/** What a row of the accounts and the contacts cannot do without. */
+const NEEDED: Record<keyof typeof WRITABLE, Record<string, string>> = {
+  accounts: { name: "$.event._external_id" },
+  "accounts.addresses": { kind: '"billing"', line1: "$.event.line1", city: "$.event.city" },
+  contacts: { last_name: "$.event._external_id" },
+  "contacts.emails": { kind: '"work"', value: "$.event.email" },
+  "contacts.links": { account_id: "$.step_1.id" },
+  "contacts.phones": { kind: '"mobile"', value: "$.event.phone" },
+};
+
 /** What to start with: a record with its name, or a row for each line of the message. */
 export function starter(target: Target, list: string | undefined): string {
+  const needed = Object.entries(NEEDED).find(([table]) => table === target.table)?.[1];
+  if (needed) {
+    const lines = Object.entries(needed).map(([field, value]) => `  ${quoted(field)}: ${value}`);
+    return `{\n${lines.join(",\n")}\n}`;
+  }
   if (target.parent === null) return `{\n  "name": $.event._external_id\n}`;
   return `[\n  {\n    "$source": $.event${pathPart(list ?? "lines")}\n  }\n]`;
 }

@@ -12,7 +12,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeFields } from "../schemas/values.ts";
 import { MESSAGE_FIELDS } from "../../api/types/catalogue.ts";
 import { checks, proposalsFor, type Readable } from "./proposals.ts";
-import { type Draft, EVENT, gives, IN_CHARGE, isKey, NAME, stepName, type Target } from "./steps.ts";
+import { type Draft, EVENT, gives, IN_CHARGE, isKey, NAME, stepName, type Target, writable } from "./steps.ts";
 
 interface Props {
   steps: Draft[];
@@ -64,6 +64,8 @@ export function StepCard({
   const missing = (inRecord && !deletes && step.missing) || "keep";
   const fields = fieldsOf(schemas, step.table, target?.parent === null);
   const keys = fields.filter((field) => field.key);
+  /** Without a key, the duplicate rules of the object find the record. */
+  const byRules = writable(step.table)?.byRules === true;
   const wrong = (what: string) =>
     error instanceof ApiError && error.field === `steps[${index}].${what}` ? messageOf(error) : null;
   const reason = error instanceof ApiError && wrong("script") ? error.reason : null;
@@ -144,11 +146,11 @@ export function StepCard({
             ) : (
               <Select
                 label={texts.key}
-                help={parent === null ? texts.keyHelp : texts.keyInside(parent + 1)}
+                help={byRules ? texts.keyRules : parent === null ? texts.keyHelp : texts.keyInside(parent + 1)}
                 value=""
                 onChange={(key) => key && onChange({ key: [...step.key, key] })}
                 options={[
-                  { value: "", label: step.key.length > 0 ? texts.addKey : texts.chooseKey },
+                  { value: "", label: step.key.length > 0 ? texts.addKey : byRules ? texts.byRules : texts.chooseKey },
                   ...keys
                     .filter(({ name }) => !step.key.includes(name))
                     .map(({ name, about }) => ({ value: name, label: about })),
@@ -156,6 +158,7 @@ export function StepCard({
                 error={wrong("key")}
               />
             )}
+            {readOnly && byRules && step.key.length === 0 && <p>{texts.byRules}</p>}
             {step.key.length > 0 && (
               <ol className="chosen" aria-labelledby={readOnly ? keyId : undefined}>
                 {step.key.map((key) => {
@@ -250,6 +253,15 @@ function fieldsOf(schemas: ExtendedSchema[], table: string, object: boolean): Wr
     about: named(field.labels),
     key: isKey(field),
   }));
+  const base = writable(table);
+  if (base) {
+    const columns = base.fields.map((name) => ({
+      name,
+      about: columnName(table, name) ?? name,
+      key: base.keys.includes(name),
+    }));
+    return [...columns, ...own];
+  }
   if (!object) return own;
   return [
     { name: NAME, about: t.common.name, key: true },

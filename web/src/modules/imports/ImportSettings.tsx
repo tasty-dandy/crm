@@ -14,6 +14,7 @@ import type { ImportRunPage } from "../../api/types/ImportRunPage.ts";
 import type { OnExisting } from "../../api/types/OnExisting.ts";
 import { ApiError } from "../../api/error.ts";
 import { useAction } from "../../api/useAction.ts";
+import { useMembers } from "../../core/queries.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { messageOf, problemOf, textOf } from "../../i18n/messages.ts";
@@ -44,7 +45,22 @@ import {
   useRefreshImports,
   useTrial,
 } from "./queries.ts";
-import { DATES, goneFrom, NUMBERS, type Row, rulesFor, sentTo, withWord, wordsOf } from "./settings.ts";
+import {
+  DATES,
+  type Fixed,
+  fixableIn,
+  fixedToSend,
+  goneFrom,
+  isAsked,
+  isNeeded,
+  namesOf,
+  NUMBERS,
+  type Row,
+  rulesFor,
+  sentTo,
+  withWord,
+  wordsOf,
+} from "./settings.ts";
 
 export function NewImport() {
   const objects = useImportObjects();
@@ -125,6 +141,7 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
       first?.settings.columns.map((column) => ({ column, read: null })) ??
       [],
   );
+  const [fixed, setFixed] = useState<Fixed>(first?.settings.fixed ?? {});
   const [file, setFile] = useState<File | null>(null);
   const [reading, setReading] = useState<ImportReading | null>(again?.reading ?? null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -170,6 +187,7 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
         sheet: file && reading ? sheetOf(reading) : (saved?.settings.sheet ?? null),
         on_existing: onExisting,
         columns: rows.map(({ column }) => column),
+        fixed: object ? fixedToSend(object, rows, fixed) : fixed,
         version: saved?.version ?? null,
       };
       const edit = saved?.actions.find(({ key }) => key === "edit");
@@ -235,6 +253,7 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
                 setTarget(value);
                 setChanged(true);
                 setRows([]);
+                setFixed({});
                 if (file) read.mutate({ file, object: value, sheet: reading?.sheet ?? null });
               }}
               options={objects.map((one) => ({ value: one.name, label: ownName(one.plurals) }))}
@@ -264,6 +283,7 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
             </p>
           )}
           {gone.length > 0 && <p className="banner warm">{texts.gone(gone)}</p>}
+          {object?.people && <p className="banner info">{texts.anonymised}</p>}
         </section>
         {object && rows.length > 0 && (
           <>
@@ -293,9 +313,21 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
                 </tbody>
               </table>
             </section>
+            <ForAll
+              object={object}
+              rows={rows}
+              fixed={fixed}
+              error={problemOf(save.error, "fixed")}
+              onChange={(next) => {
+                save.reset();
+                setFixed(next);
+                setChanged(true);
+              }}
+            />
             <Duplicates
               object={object}
               rows={rows}
+              fixed={fixed}
               settles={can("schemas.write")}
               value={onExisting}
               onChange={(value) => {
@@ -305,7 +337,7 @@ function Settings({ objects, first, create, again = null, gone: lost = false }: 
             />
           </>
         )}
-        {atRow === null && field !== "name" && field !== "object" && <ErrorNote error={save.error} />}
+        {atRow === null && field !== "name" && field !== "object" && field !== "fixed" && <ErrorNote error={save.error} />}
         <div className="row end">
           <Link className="button" to={path(saved ? importPath(saved.id) : IMPORTS_PATH)}>
             {t.common.cancel}
@@ -455,7 +487,7 @@ function Details({
           ))}
         </fieldset>
       )}
-      {updates && !field.required && (
+      {updates && field.clears && (
         <Checkbox
           label={texts.clear}
           checked={column.clear}
@@ -466,16 +498,95 @@ function Details({
   );
 }
 
+/** What the file does not say of the records that it makes: once, for all of them. */
+function ForAll({
+  object,
+  rows,
+  fixed,
+  error,
+  onChange,
+}: {
+  object: ImportObject;
+  rows: Row[];
+  fixed: Fixed;
+  error: string | null;
+  onChange: (fixed: Fixed) => void;
+}) {
+  const texts = t.imports.forAll;
+  const title = useId();
+  const members = useMembers().data ?? [];
+  const fields = fixableIn(object, rows);
+  const isShown = (field: ImportField) => isAsked(field) || fixed[field.field] !== undefined;
+  const [shown, others] = [fields.filter(isShown), fields.filter((field) => !isShown(field))];
+  if (fields.length === 0) return null;
+  const optionsOf = (field: ImportField) => {
+    const all =
+      field.type === "link"
+        ? members
+            .filter(({ id, active }) => active || id === fixed[field.field])
+            .map(({ id, name, active }) => ({
+              value: id,
+              label: active ? name : t.records.accessClosed(name),
+            }))
+        : field.values.map(({ key, labels }) => ({ value: key, label: named(labels) }));
+    const now = fixed[field.field];
+    const isGone = now && !all.some(({ value }) => value === now);
+    return [
+      { value: "", label: field.type === "link" ? t.records.noOwner : texts.nothing },
+      ...(isGone ? [{ value: now, label: texts.gone, withdrawn: true as const }] : []),
+      ...all,
+    ];
+  };
+  return (
+    <section className="card stack tight" aria-labelledby={title}>
+      <div>
+        <h2 id={title}>{texts.title}</h2>
+        <p className="muted">{texts.help}</p>
+      </div>
+      <div className="import-head">
+        {shown.map((field) => (
+          <Select
+            key={field.field}
+            label={named(field.labels)}
+            optional={!field.required && !isNeeded(field.field)}
+            value={fixed[field.field] ?? ""}
+            onChange={(value) => onChange({ ...fixed, [field.field]: value })}
+            options={optionsOf(field)}
+          />
+        ))}
+        {others.length > 0 && (
+          <Select
+            label={texts.add}
+            value=""
+            onChange={(field) => field && onChange({ ...fixed, [field]: "" })}
+            options={[
+              { value: "", label: texts.choose },
+              ...others.map(({ field, labels }) => ({ value: field, label: named(labels) })),
+            ]}
+          />
+        )}
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** Which rules tell a record that is already there, and what becomes of it. */
 function Duplicates({
   object,
   rows,
+  fixed,
   settles,
   value,
   onChange,
 }: {
   object: ImportObject;
   rows: Row[];
+  fixed: Fixed;
   /** The person can add a rule. */
   settles: boolean;
   value: OnExisting;
@@ -483,7 +594,7 @@ function Duplicates({
 }) {
   const texts = t.imports.duplicates;
   const { path } = useTenant();
-  const rules = rulesFor(object, rows);
+  const rules = rulesFor(object, rows, fixed);
   if (rules.length === 0) {
     return (
       <div className="banner warm">
@@ -491,7 +602,7 @@ function Duplicates({
           <strong>{texts.title}</strong>{" "}
           {object.rules.length === 0
             ? texts.noRule(ownName(object.plurals))
-            : texts.noColumn(object.rules.map(({ labels }) => named(labels)))}{" "}
+            : texts.noColumn(namesOf(object.rules))}{" "}
           {settles ? (
             <Link className="link" to={path(pathTo(object.name))}>
               {texts.addOne}
@@ -507,10 +618,7 @@ function Duplicates({
     <section className="card stack tight">
       <p>
         <strong>{texts.title}</strong>{" "}
-        {texts.rules(
-          rules.map(({ labels }) => named(labels)),
-          ownName(object.names),
-        )}
+        {texts.rules(namesOf(rules), ownName(object.names))}
       </p>
       <Select
         label={texts.exists}

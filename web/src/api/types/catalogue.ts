@@ -11,13 +11,13 @@ export const PERMISSIONS = [
   "presets.write",
   "workflows.force",
   "relations.write",
-  "imports.run",
   "accounts.read",
   "accounts.write",
   "accounts.archive",
   "contacts.read",
   "contacts.write",
   "contacts.archive",
+  "imports.run",
   "feed.read",
   "views.export",
   "api.connect_agent",
@@ -27,6 +27,135 @@ export const PERMISSIONS = [
 
 /** What the CRM adds to each message received. */
 export const MESSAGE_FIELDS: string[] = ["_event_id","_external_id","_external_id_full","_integrated_at","_sender","_contract_id","_contract_version","_method","_source"];
+
+/** The tables of the program that a transaction can write in, with its own fields. */
+export const WRITABLE = {
+  "accounts": {
+    "fields": [
+      "name",
+      "status",
+      "country",
+      "registration_number",
+      "vat_number",
+      "website",
+      "industry",
+      "parent_id",
+      "assigned_user_id"
+    ],
+    "keys": [
+      "name",
+      "registration_number",
+      "vat_number",
+      "website"
+    ],
+    "one": {
+      "de": "Firma",
+      "en": "Account",
+      "es": "Cuenta",
+      "fr": "Compte",
+      "it": "Azienda"
+    },
+    "parent": null
+  },
+  "accounts.addresses": {
+    "fields": [
+      "kind",
+      "line1",
+      "line2",
+      "postal_code",
+      "city",
+      "country",
+      "is_primary"
+    ],
+    "keys": [
+      "kind",
+      "line1",
+      "postal_code",
+      "city",
+      "country"
+    ],
+    "one": {
+      "de": "Adresse",
+      "en": "Address",
+      "es": "Dirección",
+      "fr": "Adresse",
+      "it": "Indirizzo"
+    },
+    "parent": "accounts"
+  },
+  "contacts": {
+    "fields": [
+      "first_name",
+      "last_name",
+      "assigned_user_id"
+    ],
+    "keys": [
+      "first_name",
+      "last_name"
+    ],
+    "one": {
+      "de": "Kontakt",
+      "en": "Contact",
+      "es": "Contacto",
+      "fr": "Contact",
+      "it": "Contatto"
+    },
+    "parent": null
+  },
+  "contacts.emails": {
+    "fields": [
+      "kind",
+      "value"
+    ],
+    "keys": [
+      "kind",
+      "value"
+    ],
+    "one": {
+      "de": "E-Mail",
+      "en": "Email",
+      "es": "Correo electrónico",
+      "fr": "E-mail",
+      "it": "E-mail"
+    },
+    "parent": "contacts"
+  },
+  "contacts.links": {
+    "fields": [
+      "account_id",
+      "job_title"
+    ],
+    "keys": [
+      "account_id"
+    ],
+    "one": {
+      "de": "Verknüpfung mit einer Firma",
+      "en": "Link to an account",
+      "es": "Vínculo con una cuenta",
+      "fr": "Lien avec un compte",
+      "it": "Legame con un'azienda"
+    },
+    "parent": "contacts"
+  },
+  "contacts.phones": {
+    "fields": [
+      "kind",
+      "value"
+    ],
+    "keys": [
+      "kind",
+      "value"
+    ],
+    "one": {
+      "de": "Telefon",
+      "en": "Phone",
+      "es": "Teléfono",
+      "fr": "Téléphone",
+      "it": "Telefono"
+    },
+    "parent": "contacts"
+  }
+};
 
 export const TABLES = {
   "accounts": {

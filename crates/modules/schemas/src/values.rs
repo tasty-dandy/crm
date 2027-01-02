@@ -159,8 +159,8 @@ impl Table {
 
     /// The first ids, as many as `most`, of the rows that have all these values, archived or
     /// not: of this record, for a linked table. Each value is under the key of an active
-    /// property with a single value, or of a text that the table has of its own, as
-    /// [`Definition::key_value`] gives it.
+    /// property with a single value, or of a text or a link that the table has of its own,
+    /// as [`Definition::key_value`] gives it.
     pub async fn with_values(
         &self,
         tx: &mut TenantTx,
@@ -173,6 +173,7 @@ impl Table {
         for (rank, (key, _)) in values.iter().enumerate() {
             let own = self.columns.iter().find(|column| column.key == key);
             let (column, kind) = match own {
+                Some(column) if column.key.ends_with("_id") => (column.key, "uuid"),
                 Some(column) => (column.key, "text"),
                 None => {
                     let mut named = named(definition);

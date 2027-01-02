@@ -4,6 +4,7 @@ import type { ImportField } from "../../api/types/ImportField.ts";
 import type { ImportForm } from "../../api/types/ImportForm.ts";
 import type { ImportObject } from "../../api/types/ImportObject.ts";
 import type { ImportReadColumn } from "../../api/types/ImportReadColumn.ts";
+import { named } from "../../i18n/names.ts";
 
 /** A column, with what the file says of it if one was read. */
 export interface Row {
@@ -44,11 +45,49 @@ export function withWord(column: ImportColumn, word: string, value: string): Imp
   return { ...column, words: value ? { ...others, [word]: value } : others };
 }
 
-/** The rules that the columns are enough for. */
-export function rulesFor({ rules }: ImportObject, rows: Row[]) {
-  const filled = rows.map(({ column }) => column.field);
-  return rules.filter(({ fields }) => fields.every((field) => filled.includes(field)));
+/** What the import says once for all the records that it makes, by field. */
+export type Fixed = Record<string, string>;
+
+/** The rules that the columns are enough for, with what the import says for all. */
+export function rulesFor({ rules }: ImportObject, rows: Row[], fixed: Fixed) {
+  const filled = filledBy(rows, fixed);
+  return rules.filter(({ fields }) => fields.every((field) => filled.has(field)));
 }
+
+/** A same rule is there for each type of e-mail: its name is told once. */
+export const namesOf = (rules: ImportObject["rules"]) => [
+  ...new Set(rules.map(({ labels }) => named(labels))),
+];
+
+const filledBy = (rows: Row[], fixed: Fixed) =>
+  new Set([
+    ...rows.flatMap(({ column }) => column.field ?? []),
+    ...Object.keys(fixed).filter((field) => fixed[field]),
+  ]);
+
+const IN_CHARGE = "assigned_user_id";
+const isOfAddress = (field: string) => field.startsWith("addresses.");
+
+/** What the import can say itself: no column does, and an address needs one that does. */
+export function fixableIn({ fields }: ImportObject, rows: Row[]): ImportField[] {
+  const filled = filledBy(rows, {});
+  const address = [...filled].some(isOfAddress);
+  return fields.filter(
+    ({ field, fixable }) => fixable && !filled.has(field) && (address || !isOfAddress(field)),
+  );
+}
+
+/** Asked without anyone adding it: a record has nobody in charge, and an address no type, otherwise. */
+export const isAsked = ({ field, required }: ImportField) =>
+  required || field === IN_CHARGE || isNeeded(field);
+
+export const isNeeded = (field: string) => field === "addresses.kind";
+
+/** What is sent: a column wins over what was said for all. */
+export const fixedToSend = (object: ImportObject, rows: Row[], fixed: Fixed): Fixed =>
+  Object.fromEntries(
+    fixableIn(object, rows).flatMap(({ field }) => (fixed[field] ? [[field, fixed[field]]] : [])),
+  );
 
 /** Titles that the import expects and that this file does not have. */
 export function goneFrom(columns: ImportColumn[], rows: Row[]): string[] {

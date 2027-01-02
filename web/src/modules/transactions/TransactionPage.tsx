@@ -54,7 +54,7 @@ import "./transactions.css";
 interface Known {
   structure: Structure;
   modules: OwnModule[];
-  targets: (module: string) => Target[];
+  targets: (module: OwnModule) => Target[];
   schemas: ExtendedSchema[];
   transactions: TransactionShown[];
   /** Nothing for those who only read: the contracts are not for them. */
@@ -152,7 +152,7 @@ function Editing({
   const origin = useOrigin();
   const lock = useModuleLock();
   const readOnly = lock !== null;
-  const targets = data.targets(module.key);
+  const targets = data.targets(module);
   const [about, setAbout] = useState(
     transaction
       ? valueOf(transaction.service_id, transaction.contract_version, transaction.method)
