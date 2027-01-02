@@ -47,8 +47,10 @@ async fn a_person_works_with_several_accounts(pool: PgPool) {
     let link_id = |at: usize| detail["accounts"][at]["link_id"].as_str().unwrap();
     assert_ne!(link_id(0), link_id(1));
     let expected = json!([
-        { "link_id": link_id(0), "account_id": second, "name": "acier", "job_title": null, "extended": {} },
-        { "link_id": link_id(1), "account_id": first, "name": "Zinc", "job_title": "Gérante", "extended": {} },
+        { "link_id": link_id(0), "account_id": second, "name": "acier", "job_title": null, "extended": {},
+          "specializations": [] },
+        { "link_id": link_id(1), "account_id": first, "name": "Zinc", "job_title": "Gérante", "extended": {},
+          "specializations": [] },
     ]);
     assert_eq!(detail["accounts"], expected);
     let page = client
