@@ -116,6 +116,11 @@ pub enum Reason {
     CultureRequired,
     ClosedCulture,
     UnknownCountry,
+    UnknownCurrency,
+    /// The tenant does not work in it.
+    CurrencyNotAccepted,
+    /// There is always one of reference: another has to take its place first.
+    ReferenceCurrency,
     /// Not a name of the IANA database, such as `Europe/Paris`.
     UnknownTimezone,
 

@@ -7,6 +7,7 @@ import { Family } from "../../schemas/objects/Family.tsx";
 import { arrangePath, pathToNewPage, pathToPage } from "../address.ts";
 import { useOwnPages, useScreens } from "../arrange/queries.ts";
 import { blockOf } from "../blocks.ts";
+import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 
 /** In « Modules »: the pages of one of them. */
 export function ItsPages({ structure, module }: { structure: Structure; module: string }) {
@@ -22,6 +23,7 @@ export function ItsPages({ structure, module }: { structure: Structure; module: 
 function OwnPages({ structure, module }: { structure: Structure; module: string }) {
   const { tenant, can } = useTenant();
   const { data, error } = useOwnPages();
+  const deletable = useModuleLock() === null;
   const screens = useScreens();
   const pages = (data ?? [])
     .filter((page) => page.module === module)
@@ -52,6 +54,7 @@ function OwnPages({ structure, module }: { structure: Structure; module: string 
             label: named(labels),
             detail: kind === "title" ? t.pages.titleShort : undefined,
             to: pathToPage(module, key),
+            deletable,
           })),
         ]
       }

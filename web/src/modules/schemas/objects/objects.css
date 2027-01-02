@@ -128,7 +128,13 @@
   font: inherit;
   font-size: 13px;
 }
-.family-items li > * {
+.family-items li {
+  display: flex;
+  align-items: center;
+}
+.family-items li > :is(a, span) {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -140,7 +146,7 @@
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.family-items li.under > * {
+.family-items li.under > :is(a, span) {
   justify-content: flex-start;
   padding-left: 26px;
 }
@@ -152,6 +158,29 @@
   background: var(--blue-soft);
   color: var(--blue);
   font-weight: 600;
+}
+.family-delete {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.family-delete:hover {
+  background: #fff;
+  color: #a3211b;
+}
+/* Only beside the one that is pointed at, or on the screen: the others would be too many. */
+@media (hover: hover) {
+  .family-items li:not(:hover, :focus-within, :has(> a[aria-current])) > .family-delete {
+    visibility: hidden;
+  }
 }
 .family-items small {
   color: var(--muted);

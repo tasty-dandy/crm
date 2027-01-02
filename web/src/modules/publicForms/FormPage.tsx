@@ -34,7 +34,7 @@ import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { namesToSend } from "../schemas/objects/naming.ts";
 import { pathToModule } from "../schemas/objects/place.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
-import type { Arrival } from "../schemas/objects/scope.ts";
+import { type Arrival, useDeleting } from "../schemas/objects/scope.ts";
 import { useOwnModules } from "../schemas/queries.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { automationOnPath } from "../workflows/automations/address.ts";
@@ -220,7 +220,8 @@ function Editing({ module, objects, form }: Loaded & { form: PublicFormView }) {
   const lock = useModuleLock();
   const { typed, draft, setTyped, sends, keeps } = useTyped(inputOf(form));
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const [asked, setAsked] = useState<"delete" | "preview" | null>(null);
+  const [asked, setAsked] = useState<"preview" | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   usePageTitle(named(form.labels));
@@ -280,7 +281,7 @@ function Editing({ module, objects, form }: Loaded & { form: PublicFormView }) {
             <Refusal error={save.error} />
             <div className="row">
               <SaveButton changed={typed !== null} busy={save.isPending} />
-              <Button danger onClick={() => setAsked("delete")}>
+              <Button danger onClick={() => setAsksDelete(true)}>
                 {t.common.delete}
               </Button>
             </div>
@@ -310,7 +311,7 @@ function Editing({ module, objects, form }: Loaded & { form: PublicFormView }) {
       {asked === "preview" && (
         <Preview id={form.id} unsaved={typed !== null} onClose={() => setAsked(null)} />
       )}
-      {asked === "delete" && (
+      {asksDelete && (
         <Deletion
           name={named(form.labels)}
           what={ownName(deleting.names)}
@@ -319,7 +320,7 @@ function Editing({ module, objects, form }: Loaded & { form: PublicFormView }) {
           busy={remove.isPending}
           onConfirm={() => remove.mutate(undefined)}
           onClose={() => {
-            setAsked(null);
+            setAsksDelete(false);
             remove.reset();
           }}
         >

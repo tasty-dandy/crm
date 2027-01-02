@@ -43,7 +43,7 @@ import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
 import { reachOf } from "../../schemas/objects/needs.ts";
 import { pathToModule } from "../../schemas/objects/place.ts";
-import type { Arrival } from "../../schemas/objects/scope.ts";
+import { type Arrival, useDeleting } from "../../schemas/objects/scope.ts";
 import { sorted } from "../../widgets/arrange/editor.ts";
 import { Others } from "../../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../../widgets/arrange/queries.ts";
@@ -240,7 +240,8 @@ function Editing({
   );
   const [subject, setSubject] = useState<Subject>(resumed?.subject ?? { type: "automation" });
   const [view, setView] = useState<View>(() => resumed?.view ?? firstView());
-  const [question, setQuestion] = useState<"conflict" | "delete" | null>(null);
+  const [question, setQuestion] = useState<"conflict" | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const changed = !same(draft, first);
   const toSave = useRef<HTMLFormElement>(null);
@@ -528,7 +529,7 @@ function Editing({
         footer={footer(
           others,
           automation ? (
-            <Button danger onClick={() => setQuestion("delete")}>{ownName(deleting.names)}</Button>
+            <Button danger onClick={() => setAsksDelete(true)}>{ownName(deleting.names)}</Button>
           ) : (
             <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),
@@ -635,7 +636,7 @@ function Editing({
           </div>
         </Dialog>
       )}
-      {question === "delete" && (
+      {asksDelete && (
         <Deletion
           name={name}
           what={ownName(deleting.names)}
@@ -644,7 +645,7 @@ function Editing({
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}
           onClose={() => {
-            setQuestion(null);
+            setAsksDelete(false);
             remove.reset();
           }}
         >

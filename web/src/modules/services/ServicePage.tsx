@@ -54,7 +54,7 @@ import { READ_ONLY } from "../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
 import { pathToModule } from "../schemas/objects/place.ts";
-import type { Arrival } from "../schemas/objects/scope.ts";
+import { type Arrival, useDeleting } from "../schemas/objects/scope.ts";
 import { sorted } from "../widgets/arrange/editor.ts";
 import { Others } from "../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../widgets/arrange/queries.ts";
@@ -142,8 +142,7 @@ export function EditService() {
 
 type Question =
   | { type: "used" | "needed"; by: Usage[] }
-  | { type: "conflict" }
-  | { type: "delete" };
+  | { type: "conflict" };
 
 const actionOf = (service: ServiceView, key: ServiceAction): Action<ServiceAction> =>
   service.actions.find((one) => one.key === key)!;
@@ -182,6 +181,7 @@ function Editing({
   const [version, setVersion] = useState(service?.version ?? "");
   const [accessKey, setAccessKey] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const changed = service === null || JSON.stringify(settings) !== JSON.stringify(first);
   const schemas = useSchemas().data ?? [];
@@ -519,7 +519,7 @@ function Editing({
                     </Button>
                   )}
                   {service ? (
-                    <Button danger onClick={() => setQuestion({ type: "delete" })}>
+                    <Button danger onClick={() => setAsksDelete(true)}>
                       {t.common.delete}
                     </Button>
                   ) : (
@@ -634,7 +634,7 @@ function Editing({
           </div>
         </Dialog>
       )}
-      {question?.type === "delete" && (
+      {asksDelete && (
         <Deletion
           name={name}
           what={ownName(deleting!.names)}
@@ -643,7 +643,7 @@ function Editing({
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}
           onClose={() => {
-            setQuestion(null);
+            setAsksDelete(false);
             remove.reset();
           }}
         >

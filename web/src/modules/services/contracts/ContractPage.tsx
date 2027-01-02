@@ -39,7 +39,7 @@ import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { pathToModule } from "../../schemas/objects/place.ts";
-import type { Arrival } from "../../schemas/objects/scope.ts";
+import { type Arrival, useDeleting } from "../../schemas/objects/scope.ts";
 import { ContractFile } from "../../webhooks/ContractFile.tsx";
 import { sorted } from "../../widgets/arrange/editor.ts";
 import { Others } from "../../widgets/arrange/grids.tsx";
@@ -254,7 +254,7 @@ export function SeeContract() {
   );
 }
 
-type Question = "delete" | "conflict" | "category" | ExternalContractReread;
+type Question = "conflict" | "category" | ExternalContractReread;
 
 /** What can be typed about one. */
 const settingsOf = ({ name, category, site }: ExternalContractView) => ({
@@ -283,6 +283,7 @@ function Seeing({
   const [settings, setSettings] = useState(first);
   const [version, setVersion] = useState(contract.version);
   const [question, setQuestion] = useState<Question | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const [refused, setRefused] = useState<string | null>(null);
   const categories = useCategories().data;
@@ -481,7 +482,7 @@ function Seeing({
                       {reread.isPending ? t.webhooks.reading : texts.again}
                     </Button>
                   )}
-                  <Button danger onClick={() => setQuestion("delete")}>
+                  <Button danger onClick={() => setAsksDelete(true)}>
                     {t.common.delete}
                   </Button>
                 </>
@@ -530,7 +531,7 @@ function Seeing({
           }}
         />
       )}
-      {question === "delete" && (
+      {asksDelete && (
         <Deletion
           name={contract.name}
           what={ownName(contract.delete.names)}
@@ -539,7 +540,7 @@ function Seeing({
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}
           onClose={() => {
-            setQuestion(null);
+            setAsksDelete(false);
             remove.reset();
           }}
         >

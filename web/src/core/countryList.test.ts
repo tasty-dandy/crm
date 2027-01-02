@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Country } from "../api/types/Country.ts";
-import { countryOptions, searchCountries } from "./countryList.ts";
+import type { Currency } from "../api/types/Currency.ts";
+import { countryOptions, searchCountries, searchCurrencies } from "./countryList.ts";
 
 const country = (iso2: string, iso3: string, fr: string, currencies: string[], cultures: Country["cultures"] = []) => ({
   iso2,
@@ -57,4 +58,23 @@ test("countries are chosen by name, and an unknown one stays", () => {
   const values = (current: string) => countryOptions(COUNTRIES, current).map(({ value }) => value);
   expect(values("CH")).toEqual(["DE", "AQ", "EC", "EE", "US", "CH"]);
   expect(values("ZZ")).toEqual(["ZZ", "DE", "AQ", "EC", "EE", "US", "CH"]);
+});
+
+test("currencies are found by name, code and country, the best matches first", () => {
+  const all: Currency[] = [...CURRENCIES].map(([code, fr]) => ({
+    code,
+    numeric_code: "000",
+    symbol: code,
+    names: { fr },
+    decimals: 2,
+  }));
+  const codes = (search: string) => searchCurrencies(all, COUNTRIES, search).map(({ code }) => code);
+  expect(codes(" ")).toEqual(["USD", "EUR", "CHF"]);
+  expect(codes("franc")).toEqual(["CHF"]);
+  expect(codes("usd")).toEqual(["USD"]);
+  expect(codes("Estonie")).toEqual(["EUR"]);
+  expect(codes("equateur")).toEqual(["USD"]);
+  // Its own name comes before the countries that use it.
+  expect(codes("eu")).toEqual(["EUR", "USD"]);
+  expect(codes("yen")).toEqual([]);
 });

@@ -18,14 +18,15 @@ export function ItsWidgets({ structure, module }: { structure: Structure; module
   const has = structure.tables.some(({ kind, block }) => kind === "object" && block === module);
   const ofProgram = structure.blocks.some(({ key }) => key === module);
   const may = can(ofProgram ? "schemas.write" : "schemas.create_modules");
-  const creates = has && may && !tenant.settings_locked;
+  const deletable = may && !tenant.settings_locked;
+  const creates = has && deletable;
   return (
     <Family
       id="widgets"
       title={t.building.title}
       intro={t.building.intro}
       error={error}
-      items={data && widgets.map(({ id, labels }) => ({ key: id, label: named(labels), to: widgetPath(id) }))}
+      items={data && widgets.map(({ id, labels }) => ({ key: id, label: named(labels), to: widgetPath(id), deletable }))}
       add={
         creates && {
           label: t.building.create,
