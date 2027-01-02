@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crm_kernel::events::{self, CalledOut, StepFailure};
 use crm_kernel::people::Person;
-use crm_kernel::{Context, Db, Error, IN_CHARGE, Permission, Result, TenantTx, auth};
+use crm_kernel::{Context, Db, Error, IN_CHARGE, Permission, Result, TenantTx, auth, numbers};
 use crm_schemas::{AskedRecords, Table};
 use crm_transactions::{Along, Base, Unwritten};
 use sqlx::types::Json;
@@ -137,7 +137,8 @@ pub async fn go_on(db: &Db, tables: &'static [Table], ctx: &Context) -> Result<C
     };
     // Its turn is given back before it is taken again, which letting go only does later.
     tx.commit().await?;
-    match part(db, tables, ctx.tenant_id(), &due).await {
+    let tenant = ctx.tenant_id();
+    match numbers::again(db, tenant, || part(db, tables, tenant, &due)).await {
         Ok(()) => Ok(CalledOut::One),
         Err(Halt::Stopped(why)) => {
             stop(db, ctx, &due, &why).await?;
@@ -425,7 +426,10 @@ async fn write(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<(
     .bind(PART)
     .fetch_all(tx.conn())
     .await?;
-    if !due.trial {
+    if due.trial {
+        // Nothing of it stays.
+        tx.without_numbers();
+    } else {
         crm_transactions::take_turn(tx, plan.object.table().name).await?;
     }
     let start = Instant::now();

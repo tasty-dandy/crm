@@ -19,13 +19,14 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::agreeing::CONFIRMED;
-use crate::asked::{self, ActionForm, CHANGES, ENTRY, GENERAL, PRIVACY, ROWS};
+use crate::asked::{self, ActionForm, CHANGES, COUNTER, ENTRY, GENERAL, PRIVACY, ROWS};
 use crate::building::{LABELS, labels_told, texts};
 use crate::formula::Piece;
 use crate::menus::{AddedField, Locks, ModuleAction, Told};
 use crate::model::{
     Field, FieldFormat, FieldInput, FieldType, FieldUpdate, Settled, file_rules, visible_characters,
 };
+use crate::numbers::{self, NumberingInput};
 use crate::personal::{self, Personal};
 use crate::reach::block_of;
 use crate::routes::Tables;
@@ -75,6 +76,16 @@ const BY_HAND: &str = "hand";
 const BY_FORMULA: &str = "formula";
 const BY_RELATED: &str = "related";
 const FORMULA: &str = "formula";
+const BY_NUMBER: &str = "number";
+/// What a field is numbered with.
+const COUNTER_KEY: &str = "numbering.counter";
+const DIGITS: &str = "numbering.digits";
+const START: &str = "numbering.start";
+const RULE: &str = "numbering.rule";
+/// Told by whoever has the records that are there numbered.
+const NUMBERED_KNOWN: &str = "numbering.known";
+const ADVANCE: &str = "advance_counter";
+pub const NEXT: &str = "next";
 /// Told by whoever has the values typed by hand replaced.
 const FORMULA_KNOWN: &str = "formula.known";
 pub const AFTER: &str = "after";
@@ -143,6 +154,7 @@ async fn field(
         used: of.used,
         archived: of.field.archived_at.is_some(),
         group: of.field.nested_schema_id.is_some(),
+        counter: AddedField::counter_of(&tx, &of.field),
     };
     let lock = place.lock(&locks);
     let parameters = parameters(&mut tx, known, &place, Some(&of), &Given::new()).await?;
@@ -568,6 +580,70 @@ const FORMULA_HOW: Names = Names::new(
     "Eine Folge von Teilen: {\"kind\":\"field\",\"key\":\"extended.quantity\"}, {\"kind\":\"sign\",\"sign\":\"times\"}, {\"kind\":\"number\",\"value\":\"2\"}. Eine Ablehnung nennt das falsche Teil.",
     "Una serie di pezzi: {\"kind\":\"field\",\"key\":\"extended.quantity\"}, {\"kind\":\"sign\",\"sign\":\"times\"}, {\"kind\":\"number\",\"value\":\"2\"}. Un rifiuto dice quale pezzo non va.",
 );
+const BY_NUMBER_NAMES: Names = Names::new(
+    "Avec un numéro automatique",
+    "With an automatic number",
+    "Con un número automático",
+    "Mit einer automatischen Nummer",
+    "Con un numero automatico",
+);
+const BY_NUMBER_HELP: Names = Names::new(
+    "Le CRM donne un numéro à chaque nouvelle fiche, et il ne change plus. Personne ne le remplit, ni ne le change.",
+    "The CRM gives each new record a number, and it never changes. Nobody fills it in, nor changes it.",
+    "El CRM da un número a cada ficha nueva, y ya no cambia. Nadie lo rellena ni lo cambia.",
+    "Das CRM gibt jedem neuen Eintrag eine Nummer, und sie ändert sich nie. Niemand füllt sie aus oder ändert sie.",
+    "Il CRM dà un numero a ogni nuova scheda, e non cambia più. Nessuno lo compila né lo cambia.",
+);
+const COUNTER_HELP: Names = Names::new(
+    "Son nom dans les règles. Il ne change plus ensuite.",
+    "Its name in the rules. It never changes afterwards.",
+    "Su nombre en las reglas. Después ya no cambia.",
+    "Sein Name in den Regeln. Er ändert sich danach nicht mehr.",
+    "Il suo nome nelle regole. Dopo non cambia più.",
+);
+const DIGITS_HELP: Names = Names::new(
+    "Des zéros complètent : 109 devient 00109. Un numéro plus long garde tous ses chiffres.",
+    "Filled up with zeros: 109 becomes 00109. A longer number keeps all its digits.",
+    "Se completa con ceros: 109 pasa a ser 00109. Un número más largo conserva todas sus cifras.",
+    "Mit Nullen aufgefüllt: 109 wird 00109. Eine längere Nummer behält alle Stellen.",
+    "Si completa con zeri: 109 diventa 00109. Un numero più lungo mantiene tutte le cifre.",
+);
+const START_HELP: Names = Names::new(
+    "Plus grand que le prochain numéro, le compteur y va tout de suite. Plus petit, rien ne change : il ne recule jamais.",
+    "Higher than the next number, the counter goes there at once. Lower, nothing changes: it never goes back.",
+    "Si es mayor que el próximo número, el contador salta ahí enseguida. Si es menor, nada cambia: nunca retrocede.",
+    "Größer als die nächste Nummer: Der Zähler springt sofort dorthin. Kleiner: Nichts ändert sich, er geht nie zurück.",
+    "Se è maggiore del prossimo numero, il contatore ci va subito. Se è minore, non cambia nulla: non torna mai indietro.",
+);
+const RULE_HELP: Names = Names::new(
+    "Écrite pour vous. Modifiable : la règle reçoit aussi la fiche, et year et month.",
+    "Written for you. You can change it: the rule is given the record too, and year and month.",
+    "Escrita para usted. Se puede cambiar: la regla recibe también la ficha, y year y month.",
+    "Für Sie geschrieben. Änderbar: Die Regel bekommt auch den Eintrag sowie year und month.",
+    "Scritta per voi. Modificabile: la regola riceve anche la scheda, e year e month.",
+);
+/// Only for programs, as [`HOW_TO`].
+const RULE_HOW: Names = Names::new(
+    "En JSLT, une ligne : \"T-\" + autonum(\"ticket_number\"), ou \"D-\" + $.year + \"-\" + autonum(\"quote_number\"). Écrite toute seule par défaut.",
+    "In JSLT, one line: \"T-\" + autonum(\"ticket_number\"), or \"D-\" + $.year + \"-\" + autonum(\"quote_number\"). Written by itself by default.",
+    "En JSLT, una línea: \"T-\" + autonum(\"ticket_number\"), o \"D-\" + $.year + \"-\" + autonum(\"quote_number\"). Se escribe sola por defecto.",
+    "In JSLT, eine Zeile: \"T-\" + autonum(\"ticket_number\") oder \"D-\" + $.year + \"-\" + autonum(\"quote_number\"). Wird sonst von selbst geschrieben.",
+    "In JSLT, una riga: \"T-\" + autonum(\"ticket_number\"), o \"D-\" + $.year + \"-\" + autonum(\"quote_number\"). Altrimenti si scrive da sola.",
+);
+const NUMBER_THESE: Names = Names::new(
+    "Donner un numéro aux {count} déjà là, dans l'ordre de leur création",
+    "Give a number to the {count} already there, in the order they were made",
+    "Dar un número a los {count} que ya están, en el orden de su creación",
+    "Den {count} vorhandenen eine Nummer geben, in der Reihenfolge ihrer Erstellung",
+    "Dare un numero ai {count} già presenti, nell'ordine di creazione",
+);
+const NEXT_HELP: Names = Names::new(
+    "Seulement vers l'avant : un numéro déjà donné ne revient jamais.",
+    "Only forward: a number that was given never comes back.",
+    "Solo hacia delante: un número ya dado nunca vuelve.",
+    "Nur vorwärts: Eine vergebene Nummer kommt nie wieder.",
+    "Solo in avanti: un numero già dato non torna mai.",
+);
 const REPLACE_VALUES: Names = Names::new(
     "Remplacer les valeurs déjà saisies par le résultat du calcul",
     "Replace the values already typed with the result of the calculation",
@@ -954,6 +1030,7 @@ pub async fn parameters_with(
         let sources = gathered_building::offered(tx, tables, table, now).await?;
         let related = gathered_building::parameters(&sources, given, GENERAL);
         all.extend(calculated(known, (!sources.is_empty()).then_some(related)));
+        all.extend(numbered(tx, place, known).await?);
     }
     let reached = reachable(tx, place, given, has).await?;
     all.push(
@@ -1095,6 +1172,13 @@ pub async fn parameters_with(
                 except: false,
             });
         }
+        for one in all.iter_mut().filter(|one| is_not_of_number(&one.key)) {
+            one.when.push(When {
+                key: FILLED_BY,
+                values: &[BY_NUMBER],
+                except: true,
+            });
+        }
     }
     Ok(all)
 }
@@ -1111,16 +1195,17 @@ fn calculated(known: Option<&Known>, related: Option<Vec<Parameter>>) -> Vec<Par
         ParameterChoice::new(BY_FORMULA, BY_FORMULA_NAMES).help(BY_FORMULA_HELP),
     ];
     let filled = || Parameter::new(FILLED_BY, FILLED, GENERAL, ParameterKind::Choice).required();
+    let number = ParameterChoice::new(BY_NUMBER, BY_NUMBER_NAMES).help(BY_NUMBER_HELP);
+    let of_text = choices.iter().cloned().chain([number]).collect();
     let with_related = ParameterChoice::new(BY_RELATED, BY_RELATED_NAMES).help(BY_FORMULA_HELP);
     let more = related.is_some().then_some(with_related);
-    let all_choices = choices.iter().cloned().chain(more).collect();
+    let with_more = choices.iter().cloned().chain(more).collect();
     let formula = Parameter::new(FORMULA, FORMULA_NAMES, GENERAL, ParameterKind::Formula);
     let mut all = vec![
-        filled()
-            .choices(all_choices)
-            .when(TYPE, &["number", "date"]),
-        // Neither a text nor a yes or no comes from several records.
-        filled().choices(choices).when(TYPE, &["text", "boolean"]),
+        filled().choices(of_text).when(TYPE, &["text"]),
+        filled().choices(with_more).when(TYPE, &["number", "date"]),
+        // A yes or no does not come from several records.
+        filled().choices(choices).when(TYPE, &["boolean"]),
         of(formula).when(FILLED_BY, &[BY_FORMULA]),
     ];
     let related = related.into_iter().flatten();
@@ -1137,6 +1222,47 @@ fn calculated(known: Option<&Known>, related: Option<Vec<Parameter>>) -> Vec<Par
         all.push(of(known).when(FILLED_BY, &[BY_FORMULA, BY_RELATED]));
     }
     all
+}
+
+/// What gives the numbers of a field.
+async fn numbered(
+    tx: &mut TenantTx,
+    place: &Place,
+    known: Option<&Known>,
+) -> Result<Vec<Parameter>> {
+    use ParameterKind::{Check, Number, Text};
+    let of = |one: Parameter| one.when(TYPE, &["text"]).when(FILLED_BY, &[BY_NUMBER]);
+    let counter = Parameter::new(COUNTER_KEY, numbers::COUNTER, COUNTER, Text).help(COUNTER_HELP);
+    let is_numbered = known.is_some_and(|known| known.field.is_numbered());
+    let counter = match is_numbered {
+        true => counter.read_only(),
+        false => counter,
+    };
+    let digits = Parameter::new(DIGITS, numbers::DIGITS_NAMES, COUNTER, Number).required();
+    let start = Parameter::new(START, numbers::START, COUNTER, Number).required();
+    let rule = Parameter::new(RULE, numbers::RULE, COUNTER, Text);
+    let mut all = vec![
+        of(counter),
+        of(digits.help(DIGITS_HELP)),
+        of(start.help(START_HELP)),
+        of(rule.help(RULE_HELP)),
+    ];
+    if let (Some(known), Some(table)) = (known.filter(|_| !is_numbered), place.table)
+        && known.field.field_type == FieldType::Text
+    {
+        let count = numbers::without(tx, table.name, &known.field).await?;
+        if count > 0 {
+            let names = filled(NUMBER_THESE, "{count}", &count.to_string());
+            let known = Parameter::new(NUMBERED_KNOWN, names, COUNTER, Check).required();
+            all.push(of(known));
+        }
+    }
+    Ok(all)
+}
+
+/// What a number cannot be: of several lines, or masked.
+fn is_not_of_number(key: &str) -> bool {
+    [FORMAT, MASKED, VISIBLE].contains(&key) || key.starts_with(SEEN_BY)
 }
 
 /// What is only asked of a value that someone types.
@@ -1400,11 +1526,21 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
     all.insert(TYPE.to_owned(), json!(was));
     let formula = now.and_then(|field| field.formula.as_ref());
     let related = gathered_building::start(now);
-    let filled_by = match (formula, &related) {
-        (None, _) => BY_HAND,
-        (_, None) => BY_FORMULA,
-        (_, Some(_)) => BY_RELATED,
+    let numbering = now.and_then(|field| field.numbering.as_ref());
+    let filled_by = match (formula, &related, numbering) {
+        (Some(_), Some(_), _) => BY_RELATED,
+        (Some(_), None, _) => BY_FORMULA,
+        (None, _, Some(_)) => BY_NUMBER,
+        (None, _, None) => BY_HAND,
     };
+    all.insert(DIGITS.to_owned(), json!(numbers::DIGITS));
+    all.insert(START.to_owned(), json!(1));
+    if let Some(numbering) = numbering {
+        all.insert(COUNTER_KEY.to_owned(), json!(numbering.counter));
+        all.insert(DIGITS.to_owned(), json!(numbering.digits));
+        all.insert(START.to_owned(), json!(numbering.start));
+        all.insert(RULE.to_owned(), json!(numbering.rule));
+    }
     all.insert(FILLED_BY.to_owned(), json!(filled_by));
     if let Some(related) = related {
         let told = related.into_iter().filter(|(_, value)| !value.is_null());
@@ -1496,6 +1632,17 @@ pub async fn form(
     key: &str,
     given: &Given,
 ) -> Result<Option<Form>> {
+    if let Some(field) = counting(tx, site, key).await? {
+        let next = Parameter::new(NEXT, numbers::NEXT, GENERAL, ParameterKind::Number);
+        let parameters = vec![next.required().help(NEXT_HELP)];
+        let now = numbers::next_for(tx, &field).await?;
+        return Ok(Some(Form {
+            groups: asked::groups(&parameters),
+            parameters,
+            start: Given::from_iter([(NEXT.to_owned(), json!(now))]),
+            ..Form::default()
+        }));
+    }
     let Some((place, of)) = at(tx, known, site, key).await? else {
         return Ok(None);
     };
@@ -1514,6 +1661,7 @@ pub async fn form(
             TYPE => Some(HOW_TO.into()),
             LIST | TARGET => Some(WITHIN_REACH.into()),
             FORMULA => Some(FORMULA_HOW.into()),
+            RULE => Some(RULE_HOW.into()),
             _ => one.help.take(),
         };
     }
@@ -1539,6 +1687,15 @@ pub async fn form(
 pub fn key_for(place: &Place, name: &str) -> String {
     let taken: Vec<_> = place.beside.iter().map(|one| one.key.clone()).collect();
     keys::of_field(name, &taken)
+}
+
+/// The field whose counter goes further with this action.
+async fn counting(tx: &mut TenantTx, site: &Site, key: &str) -> Result<Option<Field>> {
+    let (ADVANCE, Site::Element(element)) = (key, site) else {
+        return Ok(None);
+    };
+    let mut all = numbers::counters(tx).await?.into_iter();
+    Ok(all.find(|field| field.id == element.id))
 }
 
 /// Where the action is done. None if it is another one.
@@ -1607,6 +1764,23 @@ fn pieces(given: Option<&Value>) -> Result<Vec<Piece>> {
     }
 }
 
+/// What a field is numbered with. What is left out is as usual.
+fn numbering(values: &Given) -> Result<NumberingInput> {
+    let number = |key: &str| match values.get(key).filter(|value| !value.is_null()) {
+        None => Ok(None),
+        Some(value) => match value.as_i64() {
+            Some(number) => Ok(Some(number)),
+            None => Err(Error::invalid(Common::Required).on(key.to_owned())),
+        },
+    };
+    Ok(NumberingInput {
+        counter: text(values, COUNTER_KEY).map(str::to_owned),
+        digits: number(DIGITS)?.map(|digits| i32::try_from(digits).unwrap_or(-1)),
+        start: number(START)?,
+        rule: text(values, RULE).map(str::to_owned),
+    })
+}
+
 /// Changes a field, or adds it last, and returns its schema and its id.
 pub async fn write(
     tx: &mut TenantTx,
@@ -1621,15 +1795,23 @@ pub async fn write(
         Some(BY_RELATED) => gathered_building::formula(values)?,
         _ => Vec::new(),
     };
-    let waiting_changes = match formula.is_empty() {
+    let is_numbered = text(values, FILLED_BY) == Some(BY_NUMBER);
+    let numbering = match is_numbered {
+        true => Some(numbering(values)?),
+        false => None,
+    };
+    let waiting_changes = match formula.is_empty() && !is_numbered {
         true => read(values.get(approvals::SETTLED)),
         // They would be replaced at once.
         false => Some(Settled::Cancel),
     };
     let mut values = values.clone();
-    if !formula.is_empty() {
+    if !formula.is_empty() || is_numbered {
         // What was said of a value that someone types no longer holds.
         values.retain(|key, _| !is_for_typing(key));
+    }
+    if is_numbered {
+        values.retain(|key, _| !is_not_of_number(key));
     }
     let values = &values;
     let is = |name: &str| values.get(name) == Some(&json!(true));
@@ -1700,6 +1882,8 @@ pub async fn write(
                 accepts,
                 max_size,
                 formula: Some(formula),
+                numbered: Some(is_numbered),
+                numbering,
                 position: field.position,
                 masked,
                 visible_characters: visible,
@@ -1712,9 +1896,15 @@ pub async fn write(
                 only_one,
                 always_one,
                 waiting_changes,
-                confirmed: [OPENS_KNOWN, ONLY_KNOWN, FORMULA_KNOWN, CONFIRMED]
-                    .into_iter()
-                    .any(is),
+                confirmed: [
+                    OPENS_KNOWN,
+                    ONLY_KNOWN,
+                    FORMULA_KNOWN,
+                    NUMBERED_KNOWN,
+                    CONFIRMED,
+                ]
+                .into_iter()
+                .any(is),
             };
             let done = store::update_field(tx, tables, field.schema_id, field.id, input).await;
             done.map_err(gathered_building::refused)?;
@@ -1749,6 +1939,8 @@ pub async fn write(
                 accepts,
                 max_size,
                 formula,
+                numbered: Some(is_numbered),
+                numbering,
                 nested_schema_id: None,
                 position: None,
                 masked,
@@ -1777,6 +1969,13 @@ pub async fn build(
     key: &str,
     values: &Given,
 ) -> Result<Option<Built>> {
+    if let Some(field) = counting(tx, site, key).await? {
+        tx.context().require(crate::WRITE)?;
+        let next = values.get(NEXT).and_then(Value::as_i64);
+        let next = next.ok_or_else(|| Error::invalid(Common::Required).on(NEXT))?;
+        numbers::advance(tx, &field, next).await?;
+        return Ok(Some(field.id.into()));
+    }
     let Some((place, of)) = at(tx, known, site, key).await? else {
         return Ok(None);
     };

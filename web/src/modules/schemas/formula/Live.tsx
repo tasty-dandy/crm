@@ -6,7 +6,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import type { ExtendedSchema } from "../schema.ts";
 import { type Draft, type Values, valueOf, valueText } from "../values.ts";
-import { isCalculated } from "./pieces.ts";
+import { isCalculated, isGiven } from "./pieces.ts";
 import { useResults } from "./queries.ts";
 
 const Results = createContext<Values>({});
@@ -28,7 +28,7 @@ interface LiveProps {
 /** Around the inputs. The server tells the results, and works them out again when it saves. */
 export function Live({ target, fields, record, of, children }: LiveProps) {
   const { id, extended = {}, ...own } = record as { id?: string; extended?: Values };
-  const typed = fields.filter((field) => !field.archived_at && !isCalculated(field));
+  const typed = fields.filter((field) => !field.archived_at && !isGiven(field));
   const values = {
     ...Object.fromEntries(Object.entries(own).filter(([key]) => !NOT_FIELDS.has(key))),
     // What was emptied is told too.
@@ -64,6 +64,23 @@ export function CalculatedField({
         {value === null ? <span className="muted">{t.formulas.nothing}</span> : valueText(field, value, schemas)}
       </output>
       <span className="help">{t.formulas.notByHand}</span>
+    </div>
+  );
+}
+
+/** The same for a number that the CRM gives, once it is saved. */
+export function NumberField({ field, draft }: { field: Field; draft: Draft | undefined }) {
+  const id = useId();
+  const has = typeof draft === "string" && draft !== "";
+  return (
+    <div className="field">
+      <span id={id} className="label">
+        {named(field.labels)}
+      </span>
+      <output aria-labelledby={id} className={has ? "calculated-value" : "muted"}>
+        {has ? draft : t.numbers.later}
+      </output>
+      {has && <span className="help">{t.numbers.given}</span>}
     </div>
   );
 }

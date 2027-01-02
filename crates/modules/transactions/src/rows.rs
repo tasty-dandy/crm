@@ -111,15 +111,16 @@ impl LinkedTable {
     /// of its record: `emails.value`.
     pub async fn fields(&self, tx: &mut TenantTx) -> Result<Vec<Field>> {
         let definition = self.table.definition(tx).await?;
-        let of_one = |key: &str| {
+        // What one row at most can have, and what the CRM fills in, are nobody's to give.
+        let is_kept = |key: &str| {
             let mut fields = definition.iter().flat_map(Definition::active_fields);
-            fields.any(|field| field.key == key && field.only_one)
+            fields.any(|field| field.key == key && (field.only_one || field.is_given()))
         };
         let mut fields = crm_schemas::row_fields(tx, self.table).await?;
         fields.retain(|field| {
             specialization_key(&field.key).is_none()
                 && field.key != PRIMARY
-                && !property_key(&field.key).is_some_and(of_one)
+                && !property_key(&field.key).is_some_and(is_kept)
         });
         for field in &mut fields {
             // Without one, it is the first of the list, as on the screens.

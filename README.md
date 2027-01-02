@@ -523,7 +523,7 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
   - Chaque personne a son propre compte PostgreSQL (`report_readers.rs`), créé au premier besoin. Il lit ces vues et rien d'autre, n'entre que dans la base de son entreprise, avec 5 requêtes à la fois et 5 secondes chacune par défaut.
   - Les vues sont les mêmes pour tous : elles demandent à chaque requête ce que la personne a le droit de voir. Un rôle changé ou une personne désactivée compte à la requête suivante. Sans le droit de lire un objet, sa vue est vide.
   - Elles se refont d'elles-mêmes à chaque changement de réglage. Changer un champ interrompt les rapports en train de lire, sans attendre.
-  - Ces comptes demandent PostgreSQL 16 et le droit `CREATEROLE`. Sans eux, le CRM marche comme avant, sans ces comptes. Sur un serveur installé avant le 2 janvier 2027, un administrateur de PostgreSQL le donne une fois :
+  - Ces comptes demandent PostgreSQL 16 et le droit `CREATEROLE`. Sans eux, le CRM marche comme avant, sans ces comptes. L'installation donne ce droit d'elle-même : rien à faire. Seul un serveur de bases ajouté à la main demande qu'un administrateur de PostgreSQL le donne une fois, avec le nom du compte que le CRM y utilise :
 
     ```sql
     ALTER ROLE crm CREATEROLE;
@@ -553,9 +553,8 @@ Superset est l'outil où l'on crée des rapports dans le navigateur. Il tourne �
 **Le mettre en route sur Komodo** :
 
 1. Prévoir 1,5 Go de mémoire libre sur le serveur.
-2. Sur un serveur installé avant le 2 janvier 2027, donner au compte `crm` le droit `CREATEROLE` (ci-dessus).
-3. Dans Cloudflare, créer une adresse dans le même domaine que le CRM, vers le port 8531 du serveur (8541 pour uat).
-4. Relancer l'Action `deploy-dev` en donnant cette adresse dans `CRM_REPORTS_URL`.
+2. Dans Cloudflare, créer une adresse dans le même domaine que le CRM, vers le port 8531 du serveur (8541 pour uat).
+3. Relancer l'Action `deploy-dev` en donnant cette adresse dans `CRM_REPORTS_URL`. Pousser sur `dev` livre le code, mais pas un réglage nouveau comme celui-là.
 
 Pour s'en passer, enlever `reports` de `COMPOSE_PROFILES` et vider `REPORTS_URL` dans le `.toml`.
 
@@ -908,6 +907,26 @@ Un nombre ou une date peut venir des fiches dont un champ « Lien » mène à ce
 | Appel | Effet |
 |---|---|
 | `GET /api/schemas/formulas/records/{objet}/{fiche}` | Pour chaque champ calculé de la fiche : s'il attend un nouveau résultat, et combien de fiches il compte |
+
+### Numéros automatiques
+
+Dans la grille d'un champ texte, « Se remplit » peut donner un numéro automatique : le CRM l'écrit à la création de la fiche, et il ne change plus (`crates/modules/schemas/src/numbers.rs`). Partout pareil : un objet du CRM ou d'un module, une table liée, une spécialisation.
+
+`numbered` marque le champ, et `numbering` le règle : `counter` (sa clé, fixe ensuite), `digits` (5), `start` (1) et `rule`. Ce qui manque prend la valeur habituelle : pour « Ticket », le compteur `ticket_number` et la règle `"T-" + autonum("ticket_number")`.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/counters` | Les compteurs de la société, avec leur prochain numéro ici |
+| `POST /api/schemas/counters/{champ}/next` | Avance un compteur, même en production. Jamais en arrière |
+| `POST /api/schemas/numbers/{table}/try` | Ce que donne une règle sur une vraie fiche, sans consommer de numéro |
+
+- **La règle est un script JSLT** : elle reçoit les champs de la fiche par leur clé, et `year` et `month`. `autonum` n'existe que là. Deux appels au même compteur dans une règle donnent le même numéro. Un champ masqué n'y arrive jamais.
+- **Un script ne tourne jamais dans une transaction** : ce qui crée une fiche sans numéro est annulé, le numéro est préparé à part, puis tout est refait (`crates/kernel/src/numbers.rs`). Une requête de l'API, un message, un évènement et une partie de fichier passent par là. Ce qui crée des fiches ailleurs doit être entouré de `numbers::again`, et n'enregistrer qu'une fois.
+- **Un numéro déjà pris est sauté**, 100 fois au plus : ensuite, la fiche est refusée (`numbers_taken`). Un index unique l'assure, fiches archivées comprises. Une suite peut donc avoir des trous.
+- **Une fiche peut arriver avec son numéro**, par l'API ou un fichier, à la création seulement. S'il est pris, le refus nomme la fiche qui le porte (`number_taken`).
+- **Marquer un champ qui existe** donne un numéro aux fiches qui n'en ont pas, dans l'ordre de leur création et en arrière-plan. L'écran et la mise en production disent combien. Les valeurs déjà là restent ; deux fiches qui ont la même empêchent de marquer le champ.
+- **Chaque environnement a ses compteurs** : une copie part de ceux de la production, et aucune version ne les ramène. Ce ne sont pas des réglages.
+- **La recherche d'une liste** trouve une fiche par une partie de son numéro.
 
 ### Champs qui désignent des personnes
 

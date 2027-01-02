@@ -427,7 +427,7 @@ pub(crate) fn named(definition: Option<&Definition>) -> impl Iterator<Item = (&F
 
 /// Those that are told whole, and that someone typed.
 fn open(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
-    named(definition).filter(|(field, _)| !field.masked && !field.is_calculated())
+    named(definition).filter(|(field, _)| !field.masked && !field.is_given())
 }
 
 /// Takes the value of a property from the JSON object `from`, NULL without one.

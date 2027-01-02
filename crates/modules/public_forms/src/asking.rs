@@ -58,19 +58,20 @@ impl Record {
 
     async fn of(tx: &mut TenantTx, record: RecordType) -> Result<Self> {
         let (mut fields, definition) = crm_schemas::record_fields(tx, &record).await?;
-        let hidden = masked(definition.as_ref());
+        let left = left_out(definition.as_ref());
         // Those of a specialization are for the records that have it already.
         fields.retain(|field| crm_schemas::specialization_key(&field.key).is_none());
-        // Nobody outside is asked for what most people of the company do not see.
-        fields.retain(|field| !property_key(&field.key).is_some_and(|key| hidden.contains(key)));
+        // Nobody outside is asked for what most people of the company do not see, nor for what
+        // the CRM fills in.
+        fields.retain(|field| !property_key(&field.key).is_some_and(|key| left.contains(key)));
         let mut linked = Vec::new();
         for table in LinkedTable::of(tx, &record).await? {
             let definition = table.table.definition(tx).await?;
-            let hidden = masked(definition.as_ref());
+            let left = left_out(definition.as_ref());
             let mut fields = table.fields(tx).await?;
             fields.retain(|field| {
                 let key = row_field(&field.key).and_then(|(_, key)| property_key(key));
-                is_asked(field) && !key.is_some_and(|key| hidden.contains(key))
+                is_asked(field) && !key.is_some_and(|key| left.contains(key))
             });
             linked.push(Linked {
                 table,
@@ -173,11 +174,11 @@ impl Record {
     }
 }
 
-/// What most people of the company do not see.
-fn masked(definition: Option<&Definition>) -> BTreeSet<String> {
+/// What most people of the company do not see, and what the CRM fills in.
+fn left_out(definition: Option<&Definition>) -> BTreeSet<String> {
     (definition.into_iter())
         .flat_map(Definition::active_fields)
-        .filter(|field| field.masked)
+        .filter(|field| field.masked || field.is_given())
         .map(|field| field.key.clone())
         .collect()
 }

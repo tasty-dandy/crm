@@ -128,7 +128,7 @@ pub(crate) fn kept(
         // A wrong field is told when the record is written.
         let can_have = |key: &str| {
             let mut fields = definition.active_fields();
-            fields.any(|field| field.key == key && !field.is_calculated())
+            fields.any(|field| field.key == key && !field.is_given())
         };
         own.retain(|key, _| can_have(key));
         for (key, value) in definition.validate_some(&own, &Map::new())? {

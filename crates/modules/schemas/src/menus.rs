@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::reach::{self, BASE, block_of};
 use crate::routes::Tables;
 use crate::structure::Properties;
-use crate::{Reason, WRITE, business, linked, modules, own, store};
+use crate::{Field, Reason, WRITE, business, linked, modules, own, store};
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/modules/{module}/actions", get(of_module))
@@ -32,6 +32,9 @@ pub enum ModuleAction {
     AddModule,
     UpdateModule,
     Update,
+    /// Has the numbers of a field go further. They belong to each environment: it is done in
+    /// production too.
+    AdvanceCounter,
     SeeRecords,
     AddTable,
     AddLinkedTable,
@@ -73,6 +76,13 @@ impl ModuleAction {
                 "Modifica il modulo",
             ),
             Self::Update => Names::new("Modifier", "Change", "Modificar", "Ändern", "Modifica"),
+            Self::AdvanceCounter => Names::new(
+                "Avancer le compteur",
+                "Move the counter on",
+                "Avanzar el contador",
+                "Zähler weiterstellen",
+                "Far avanzare il contatore",
+            ),
             Self::SeeRecords => Names::new(
                 "Voir les fiches",
                 "See the records",
@@ -366,7 +376,7 @@ pub fn of_archive(within: bool, lock: Option<&Error>) -> Vec<Told> {
 }
 
 /// What decides of the actions on a field that the tenant added.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct AddedField {
     /// It is shown in the module, but belongs to another one.
     pub elsewhere: bool,
@@ -375,12 +385,23 @@ pub struct AddedField {
     pub archived: bool,
     /// It has fields of its own.
     pub group: bool,
+    /// The CRM gives it a number. Why whoever asks cannot have its counter go further.
+    pub counter: Option<Option<Error>>,
+}
+
+impl AddedField {
+    /// What [`AddedField::counter`] is for this field.
+    pub fn counter_of(tx: &TenantTx, field: &Field) -> Option<Option<Error>> {
+        field
+            .is_numbered()
+            .then(|| tx.context().require(WRITE).err())
+    }
 }
 
 impl AddedField {
     /// `lock`: what would refuse a change of any field.
     pub fn actions(self, lock: Option<&Error>) -> Vec<Told> {
-        use ModuleAction::{AddField, Archive, Delete, Restore, Update};
+        use ModuleAction::{AddField, AdvanceCounter, Archive, Delete, Restore, Update};
         if self.elsewhere {
             return vec![Delete.told(Some(&Error::conflict(Reason::OfAnotherModule)))];
         }
@@ -389,6 +410,9 @@ impl AddedField {
             all.push(Restore.told(lock));
         } else {
             all.push(Update.told(lock));
+            if let Some(off) = &self.counter {
+                all.push(AdvanceCounter.told(off.as_ref()));
+            }
             all.extend(self.group.then(|| AddField.told(lock)));
             all.extend(self.used.then(|| Archive.told(lock)));
         }
@@ -556,6 +580,7 @@ pub async fn all(
             used: used.contains(&field.id),
             archived: field.archived_at.is_some(),
             group: field.nested_schema_id.is_some(),
+            counter: AddedField::counter_of(tx, field),
         };
         Some((field.id, added.actions(locks.fields.as_ref())))
     });
@@ -711,30 +736,49 @@ mod tests {
         assert_eq!(told(&field.actions(None)), ["update", "delete"]);
         let used = AddedField {
             used: true,
-            ..field
+            ..AddedField::default()
         };
         let all = ["update", "archive", "delete: field_has_values"];
         assert_eq!(told(&used.actions(None)), all);
         let archived = AddedField {
             archived: true,
-            ..used
+            used: true,
+            ..AddedField::default()
         };
         let all = ["restore", "delete: field_has_values"];
         assert_eq!(told(&archived.actions(None)), all);
         let group = AddedField {
             group: true,
-            ..field
+            ..AddedField::default()
         };
         let all = ["update", "add_field", "delete"];
         assert_eq!(told(&group.actions(None)), all);
         let elsewhere = AddedField {
             elsewhere: true,
-            ..used
+            used: true,
+            ..AddedField::default()
         };
         assert_eq!(
             told(&elsewhere.actions(None)),
             ["delete: of_another_module"]
         );
+    }
+
+    #[test]
+    fn a_counter_goes_further_in_production_too() {
+        let locked = Error::conflict(crm_kernel::Reason::SettingsLocked);
+        let numbered = AddedField {
+            used: true,
+            counter: Some(None),
+            ..AddedField::default()
+        };
+        let all = [
+            "update: settings_locked",
+            "advance_counter",
+            "archive: settings_locked",
+            "delete: settings_locked",
+        ];
+        assert_eq!(told(&numbered.actions(Some(&locked))), all);
     }
 
     #[test]

@@ -223,6 +223,18 @@ fn claire() -> Value {
 async fn a_visitor_makes_a_record_then_completes_it(pool: PgPool) {
     let db = db(&pool).await;
     let (_, _, recette) = leads(&db).await;
+    for target in [TARGET, "m_sales.task"] {
+        let fields = schema_of(&recette, target).await;
+        let mut code = field("code", "Code", "text");
+        code["numbered"] = json!(true);
+        recette.ok("POST", &fields, code).await;
+    }
+    // Nobody is asked for what the CRM gives.
+    let asked = contact(json!({ "questions": [question("name", true),
+        question("extended.email", true), question("extended.code", false)] }));
+    let input = json!({ "module": "sales", "key": "contact", "form": asked });
+    let answer = recette.send("POST", FORMS, input).await;
+    assert!(answer.0.is_client_error(), "{answer:?}");
     let form = make(&recette, contact(json!({}))).await;
     assert_eq!((&form["open"], &form["lacks"]), (&json!(false), &json!([])));
     set_open(&recette, &form, true).await;
@@ -255,7 +267,10 @@ async fn a_visitor_makes_a_record_then_completes_it(pool: PgPool) {
     assert_eq!(found[0]["name"], "Claire Morvan");
     assert_eq!(found[0]["extended"]["email"], "claire@example.com");
     assert_eq!(found[0]["extended"]["status"], "hot");
-    assert_eq!(records(&recette, TASKS).await[0]["name"], "Rappeler");
+    assert_eq!(found[0]["extended"]["code"], "L-00001");
+    let task = &records(&recette, TASKS).await[0];
+    assert_eq!(task["name"], "Rappeler");
+    assert_eq!(task["extended"]["code"], "T-00001");
     assert_eq!(submitted(&recette, &found[0]).await.len(), 1);
 
     // Back again: what is there stays, what is empty is filled in.

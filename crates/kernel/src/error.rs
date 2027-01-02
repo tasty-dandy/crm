@@ -46,6 +46,10 @@ pub enum Error {
     /// The database of the tenant does not answer, or is not ready.
     #[error("indisponible pour le moment")]
     Unavailable,
+    /// Nothing was saved: it is done again at once, with what it lacked. Nobody is told: see
+    /// [`crate::numbers`].
+    #[error("à refaire")]
+    Again,
     /// It was stopped: see [`crate::TenantTx::limit_time`].
     #[error("réponse trop longue à préparer")]
     TooSlow,
@@ -225,7 +229,9 @@ impl Error {
             Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Invalid),
             Self::Conflict(_) => (StatusCode::CONFLICT, ErrorCode::Conflict),
             Self::BadRequest { status, .. } => (*status, ErrorCode::BadRequest),
-            Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable),
+            Self::Unavailable | Self::Again => {
+                (StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable)
+            }
             Self::TooSlow => (StatusCode::SERVICE_UNAVAILABLE, ErrorCode::TooSlow),
             Self::Database(_) | Self::Serialization(_) | Self::Internal(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal)
@@ -289,7 +295,7 @@ impl Error {
     /// not know goes to the logs.
     pub fn answer(self) -> (StatusCode, Value) {
         // The reason of an unavailable database is logged where it is known.
-        let logged = matches!(self, Self::Unavailable);
+        let logged = matches!(self, Self::Unavailable | Self::Again);
         if !logged && self.status_and_code().0.is_server_error() {
             tracing::error!(error = ?self, "request failed");
         }

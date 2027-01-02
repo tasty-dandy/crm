@@ -1085,6 +1085,7 @@ dependencies = [
  "axum",
  "chrono",
  "crm-kernel",
+ "crm-scripts",
  "futures-util",
  "regex",
  "regex-syntax",

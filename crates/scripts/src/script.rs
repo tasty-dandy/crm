@@ -118,6 +118,9 @@ fn check(node: &Node, functions: &FunctionRegistry) -> Result<(), Failure> {
         if let Some(Err(usage)) = records::object_in(call) {
             return Err(refuse(usage));
         }
+        if let Some(Err(usage)) = records::counter_in(call) {
+            return Err(refuse(usage));
+        }
     }
     // What `$directives` asks is not part of the result, and the engine has checked it.
     let directives = match &node.kind {
@@ -201,6 +204,22 @@ mod tests {
             "record()",
         ] {
             refusal(script);
+        }
+    }
+
+    #[test]
+    fn a_number_is_only_taken_by_the_rule_of_one() {
+        let rule = r#""T-" + autonum("ticket_number")"#;
+        assert!(read(rule, &records::NUMBERS).is_ok());
+        for functions in [&checks::FUNCTIONS, &records::KNOWN] {
+            assert!(read(rule, functions).is_err());
+        }
+        for rule in [
+            "autonum($.counter)",
+            "autonum()",
+            r#"record("account", $.a)"#,
+        ] {
+            assert!(read(rule, &records::NUMBERS).is_err(), "{rule}");
         }
     }
 
