@@ -18,6 +18,7 @@ import {
   SaveButton,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
+import { useTyped } from "../../ui/typing.ts";
 import { guardProperty } from "../guards/guardProperty.tsx";
 import { useGuards } from "../guards/queries.ts";
 import { useArrivals } from "../schemas/objects/FieldGrid.tsx";
@@ -155,29 +156,25 @@ const homeOf = (table: string): Place => ({ kind: "table", table });
 export function RefusalGrid({ rule }: { rule: RefusalRuleDetail }) {
   const place: Place = { kind: "refusal", refusal: rule.id };
   const resumed = useResumed<Draft>(place);
-  const [typed, setTyped] = useState(resumed);
   const { labels, action, fields, guard, message, roles } = rule;
-  const draft = typed ?? { labels, action, fields, guard, message, roles };
+  const typing = useTyped<Draft>({ labels, action, fields, guard, message, roles }, resumed);
+  const { draft } = typing;
   const { data, error, refetch } = useRefusalForm(rule.id, rule.object, draft);
   if (!data) {
     return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
   }
-  return <Known {...{ rule, place, typed, setTyped, draft }} form={data} />;
+  return <Known {...{ rule, place, typing }} form={data} />;
 }
 
 function Known({
   rule,
   place,
-  typed,
-  setTyped,
-  draft,
+  typing: { typed, setTyped, draft, sends, keeps },
   form,
 }: {
   rule: RefusalRuleDetail;
   place: Place;
-  typed: Draft | null;
-  setTyped: (draft: Draft | null) => void;
-  draft: Draft;
+  typing: ReturnType<typeof useTyped<Draft>>;
   form: RefusalRuleForm;
 }) {
   const { perform } = useTenant();
@@ -196,10 +193,12 @@ function Known({
     setDone(null);
   };
   const save = useSchemaChange(
-    (input: Draft) => perform(form.action, "PUT", url, input),
+    (input: Draft) => {
+      sends(input);
+      return perform(form.action, "PUT", url, input);
+    },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const remove = useSchemaChange(async (action: NonNullable<RefusalRuleForm["delete"]>) => {

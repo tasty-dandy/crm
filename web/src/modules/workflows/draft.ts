@@ -387,6 +387,23 @@ export function draftOf({
   };
 }
 
+/** As it was saved, under the numbers that its steps have in what was sent. */
+export function savedDraft({ steps: sent }: WorkflowDraft, workflow: Parameters<typeof draftOf>[0]) {
+  const saved = draftOf(workflow);
+  if (sent.length !== saved.steps.length) return saved;
+  const idOf = (place: number | null) => (place === null ? null : (sent[place]?.id ?? place));
+  const steps = saved.steps.map((step) => ({
+    ...step,
+    id: idOf(step.id)!,
+    events: step.events.map((event) => ({
+      ...event,
+      cases: event.cases.map((one) => ({ ...one, to: idOf(one.to) })),
+    })),
+    expiration: { ...step.expiration, to: idOf(step.expiration.to) },
+  }));
+  return { ...saved, steps };
+}
+
 /** What the server knows. It tells what is missing. */
 const buttonOf = ({ button, confirm, question, roles, asks }: DraftEvent, key: string) => ({
   ...(key && { key }),

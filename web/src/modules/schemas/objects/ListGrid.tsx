@@ -26,6 +26,7 @@ import {
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { dayOf, list } from "../../../ui/format.ts";
+import { useTyped } from "../../../ui/typing.ts";
 import {
   activeBranch,
   activeChildrenOf,
@@ -270,20 +271,21 @@ function Known({
   const locked = Boolean(lock);
   const valueGroups = useValueGroups({ table, values });
   const users = listUsers(scope, list.key);
-  const [typed, setTyped] = useState<Labels | null>(null);
+  const { typed, draft: labels, setTyped, sends, keeps } = useTyped<Labels>(list.labels);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [deleting, setDeleting] = useDeleting();
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
-  const labels = typed ?? list.labels;
-  useNamedElsewhere(list.labels, (labels) => setTyped((now) => now && { ...now, ...labels }));
+  useNamedElsewhere(list.labels, (labels) => setTyped((now) => now && labels(now)));
   const url = `/schemas/lists/${list.key}`;
   const save = useSchemaChange(
-    (input: ValueListUpdate) => perform(form.action, "PUT", url, input),
+    (input: ValueListUpdate) => {
+      sends(input.labels);
+      return perform(form.action, "PUT", url, input);
+    },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const remove = useSchemaChange(async () => {
@@ -487,16 +489,16 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
     parent: value.parent_id,
     after: placeAmong(siblings, value.id),
   };
-  const [typed, setTyped] = useState<Draft | null>(null);
+  const { typed, draft, setTyped, sends, keeps } = useTyped(saved);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [withdrawing, setWithdrawing] = useState(false);
-  const draft = typed ?? saved;
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const url = `${list}/${value.id}`;
   const save = useValueChange(
     list,
     async (sent: Draft) => {
+      sends(sent);
       const update = actionOf(value, "update");
       const moved = sent.parent !== saved.parent;
       if (sent.labels !== saved.labels || moved) await perform(update, "PUT", url, updateOf(sent));
@@ -508,8 +510,7 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
       }
     },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const withdraw = useValueChange(

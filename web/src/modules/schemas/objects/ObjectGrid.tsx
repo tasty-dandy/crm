@@ -13,6 +13,7 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Property, Value } from "../../../property-grid/index.ts";
 import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
+import { useTyped } from "../../../ui/typing.ts";
 import { useRefusalsGroup } from "../../refusals/useRefusalsGroup.ts";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { objectKeyFor, ownObjectName } from "../keys.ts";
@@ -82,22 +83,27 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
   const { state } = useLocation();
   const lock = useModuleLock();
   const locked = lock !== null;
-  const [typed, setTyped] = useState<Draft | null>(null);
+  const { typed, draft, setTyped, sends, keeps } = useTyped<Draft>({
+    labels: object.labels,
+    plurals: object.plurals,
+  });
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
-  const draft = typed ?? { labels: object.labels, plurals: object.plurals };
   useNamedElsewhere(object.labels, (labels) =>
-    setTyped((now) => now && { ...now, labels: { ...now.labels, ...labels } }),
+    setTyped((now) => now && { ...now, labels: labels(now.labels) }),
   );
   useNamedElsewhere(object.plurals, (plurals) =>
-    setTyped((now) => now && { ...now, plurals: { ...now.plurals, ...plurals } }),
+    setTyped((now) => now && { ...now, plurals: plurals(now.plurals) }),
   );
   const save = useSchemaChange(
-    (input: Draft) => perform(form.action, "PUT", `/schemas/modules/${module.key}/objects/${object.key}`, input),
+    (input: Draft) => {
+      sends(input);
+      const url = `/schemas/modules/${module.key}/objects/${object.key}`;
+      return perform(form.action, "PUT", url, input);
+    },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const fill = useFillGroup(table);

@@ -24,6 +24,7 @@ import {
   SaveButton,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
+import { keepTyped, useTyped } from "../../../ui/typing.ts";
 import { ExtendedInput } from "../ExtendedInput.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
 import { useLinkedTables, useOwnObjects, useSchemaChange, useSchemas } from "../queries.ts";
@@ -201,6 +202,17 @@ interface Draft {
   linked: Record<string, DraftRow[]>;
 }
 
+/** The rows that were just saved, under the keys that they have here. */
+const withOwnKeys = (sent: Draft, saved: Draft): Draft => ({
+  ...saved,
+  linked: Object.fromEntries(
+    Object.entries(saved.linked).map(([table, rows]) => [
+      table,
+      rows.map((row, rank) => ({ ...row, key: sent.linked[table]?.[rank]?.key ?? row.key })),
+    ]),
+  ),
+});
+
 const LINKED = "linked.";
 
 function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecord | null }) {
@@ -214,26 +226,28 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
   const { schemas, fields } = useFields(object);
   const tables = useTables(object, schemas);
   const lock = useModuleLock(t.reference.elsewhere);
-  const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [removing, setRemoving] = useState(false);
   const toSave = useRef<HTMLFormElement>(null);
-  const leaving = useUnsavedChanges(typed !== null, toSave);
-  const goTo = useArrivals(leaving.leave);
-  const texts = t.reference;
-  const name = ownObjectName(object);
-  const address = referencesOf(object);
-  const draft = typed ?? {
+  const draftOf = (one: ReferenceRecord | null): Draft => ({
     name: one?.name ?? "",
     extended: draftsOf(fields, one?.extended ?? {}, schemas),
     linked: Object.fromEntries(
       tables.map(({ key, fields }) => [key, rowsDraft(one?.linked[key] ?? [], fields, schemas)]),
     ),
-  };
+  });
+  const { typed, draft, setTyped, sends, keeps } = useTyped(draftOf(one));
+  const leaving = useUnsavedChanges(typed !== null, toSave);
+  const goTo = useArrivals(leaving.leave);
+  const texts = t.reference;
+  const name = ownObjectName(object);
+  const address = referencesOf(object);
   // The records follow at once.
   const refresh = () => void queryClient.invalidateQueries({ queryKey: [tenant.id, name] });
   const save = useSchemaChange(
-    async ({ name, extended, linked }: Draft) => {
+    async (entered: Draft) => {
+      sends(entered);
+      const { name, extended, linked } = entered;
       const input: ReferenceRecordInput = {
         name,
         extended: valuesOf(fields, extended, schemas),
@@ -254,8 +268,9 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
     (saved) => {
       refresh();
       if (one) {
-        setTyped(null);
-        setDone(t.objects.saved);
+        // The server gives an id to the new rows: they are not added again.
+        const all = keeps((sent, now) => keepTyped(sent, withOwnKeys(sent, draftOf(saved)), now));
+        setDone(all ? t.objects.saved : null);
       } else {
         leaving.release();
         goTo(pathTo(name, { kind: "reference", reference: saved.id }), { notice: texts.added });

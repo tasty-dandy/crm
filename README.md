@@ -475,6 +475,7 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
 | `GET /api/v1/data/$metadata` | Leurs colonnes et leurs liens, en XML |
 | `GET /api/v1/data/{table}` | Ses lignes, 5 000 par page au plus. `@odata.nextLink` mène à la suite. Options : `$select`, `$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$expand` |
 | `GET /api/v1/data/{table}({id})`, `GET /api/v1/data/{table}/$count` | Une ligne, et le nombre de lignes |
+| `GET /api/v1/data/{table}({id})/{lien}`, et `…/{lien}/$count` | Ce qui est relié à cette ligne, avec les mêmes options qu'une table. Excel et Power BI l'appellent ligne par ligne quand on déplie une colonne liée : avec beaucoup de lignes, mieux vaut charger les deux tables, leur lien est déjà connu |
 | `GET` et `PUT /api/feed/exposure` | Pour les administrateurs : ce qui est exposé |
 | `GET` et `POST /api/feed/views`, `PUT` et `DELETE /api/feed/views/{id}` | Pour les administrateurs : les vues préparées |
 | `GET /api/feed/views/preview` | Leurs premières lignes, et leur nombre de fiches, avant de publier |
@@ -1644,6 +1645,7 @@ Règles à respecter :
   - `web/src/writes/lists.ts` garde les exceptions : ce qui ne sert qu'à l'écran, ce qui est réservé aux personnes, et ce qui ne suit pas encore la règle. Cette dernière liste ne fait que raccourcir.
 - **Sans le droit** : un bouton reste visible, avec `locked`.
 - **Enregistrer sans quitter l'écran** : `SaveButton`. Il est bleu tant qu'il y a quelque chose à enregistrer, puis vert avec « ✓ Enregistré ».
+  - Ce qui est tapé pendant l'envoi reste, et reste à enregistrer ; le reste prend la réponse du serveur. La règle est dans `web/src/ui/typing.ts` : `useTyped` pour un écran qui montre le serveur tant que rien n'est tapé, `useTyping` pour celui qui tient tout ce qu'il montre. Ne jamais remplacer la saisie par la réponse.
 - **Listes** : cliquer n'importe où sur une ligne ouvre ce qu'elle montre. Pas de bouton « Modifier » ni « Voir » au bout. Mettre `Opener` sur le nom et la classe `opens` sur la ligne : clavier et lecteur d'écran suivent. `RecordList` pose déjà la classe. Il prend ses colonnes, ses filtres et ses tris au serveur ; l'écran ne donne que le dessin de chacun, par sa clé.
   - Les autres actions (Retirer, Tester…) gardent leur bouton, qui dit ce qu'il fait.
   - Une ligne qui n'ouvre rien, ou qui ouvre plusieurs choses comme un pays, ne se clique pas.

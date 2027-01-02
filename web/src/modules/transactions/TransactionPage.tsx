@@ -29,6 +29,7 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { useTyping } from "../../ui/typing.ts";
 import { Deletion } from "../schemas/objects/Grid.tsx";
 import { Layout } from "../schemas/objects/Layout.tsx";
 import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
@@ -180,9 +181,11 @@ function Editing({
   const name = about && serviceName ? `${method} · ${texts.of(serviceName, version)}` : method || texts.create;
   usePageTitle(name);
 
+  const { sends, keeps } = useTyping(steps, setSteps);
   const save = useTransactionChange<void, TransactionShown>(
-    (api) =>
-      transaction
+    (api) => {
+      sends(steps);
+      return transaction
         ? api("PUT", `${TRANSACTIONS}/${module.key}/${transaction.id}`, {
             version: saved.version,
             steps: toSend(steps),
@@ -192,7 +195,8 @@ function Editing({
             contract_version: version,
             method,
             steps: toSend(steps),
-          }),
+          });
+    },
     {
       onSaved: () => {
         if (!transaction) unsaved.release();
@@ -203,9 +207,7 @@ function Editing({
           return unsaved.leave(path(transactionPath(made.id)), { replace: true, state: arrival });
         }
         setSaved({ steps: toSend(draftsOf(made.steps)), version: made.version });
-        // What is typed stays where it is: only what the server left out changes.
-        setSteps((now) => made.steps.map((step, index) => ({ ...step, id: now[index]?.id ?? ids.current++ })));
-        setDone(texts.saved);
+        setDone(keeps(draftsOf(made.steps)) ? texts.saved : null);
       },
     },
   );

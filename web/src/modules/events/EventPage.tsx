@@ -39,6 +39,7 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
+import { useTyped } from "../../ui/typing.ts";
 import { objectKeyFor } from "../schemas/keys.ts";
 import { AddedFieldGrid, NewFieldGrid } from "../schemas/objects/FieldGrid.tsx";
 import {
@@ -488,18 +489,19 @@ function Settings({
   const { state } = useLocation();
   const lock = useModuleLock();
   const readOnly = lock !== null;
-  const [typed, setTyped] = useState<Labels | null>(null);
+  const { typed, draft: labels, setTyped, sends, keeps } = useTyped<Labels>(event.labels);
   const [done, setDone] = useState(notice ? ((state as Arrival | null)?.notice ?? null) : null);
   const [deleting, setDeleting] = useState(false);
-  const labels = typed ?? event.labels;
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const url = `${EVENTS_API}/${event.id}`;
   const save = useSchemaChange(
-    (input: BusinessEventUpdate) => perform(changing, "PUT", url, input),
+    (input: BusinessEventUpdate) => {
+      sends(input.labels);
+      return perform(changing, "PUT", url, input);
+    },
     () => {
-      setTyped(null);
-      setDone(t.events.saved);
+      setDone(keeps() ? t.events.saved : null);
     },
   );
   const remove = useSchemaChange(async () => {

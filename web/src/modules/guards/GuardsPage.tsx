@@ -36,6 +36,7 @@ import {
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { useSettled } from "../../ui/useSettled.ts";
+import { useTyping } from "../../ui/typing.ts";
 import { SearchBox } from "../records/SearchBox.tsx";
 import { valueKeyFor } from "../schemas/keys.ts";
 import {
@@ -430,15 +431,20 @@ function Edit({
   const [asking, setAsking] = useState<"save" | "delete" | null>(null);
   const [saved, setSaved] = useState(false);
   const inProgress = useWorkflowsWithGuard(guard.key);
+  const names = useTyping(labels, setLabels);
+  const conditions = useTyping(draft, setDraft);
   const save = useGuardChange(
-    (input: GuardUpdate) => perform<GuardDetail>(changing, "PUT", `/guards/${guard.id}`, input),
+    (input: GuardUpdate) => {
+      names.sends(labels);
+      conditions.sends(draft);
+      return perform<GuardDetail>(changing, "PUT", `/guards/${guard.id}`, input);
+    },
     {
       onSaved: () => setAsking(null),
-      // As the server wrote it: nothing is left to save.
+      // As the server wrote it: nothing is left to save, but for what was typed since.
       onDone: ({ labels, definition }) => {
-        setLabels(labels);
-        setDraft(draftOf(definition));
-        setSaved(true);
+        const all = [names.keeps(labels), conditions.keeps(draftOf(definition))].every(Boolean);
+        setSaved(all);
       },
     },
   );
