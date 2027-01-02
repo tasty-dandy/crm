@@ -333,7 +333,7 @@ impl Definition {
                 for (i, item) in items.iter().enumerate() {
                     let path = format!("{path}[{i}]");
                     let item = self.check_one(field, item, &path, checks)?;
-                    if field.field_type == FieldType::List
+                    if matches!(field.field_type, FieldType::List | FieldType::Link)
                         && item.as_ref().is_some_and(|item| checked.contains(item))
                     {
                         return Err(Error::invalid(Reason::DuplicateValue).on(path));

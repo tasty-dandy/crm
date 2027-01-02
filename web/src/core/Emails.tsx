@@ -361,7 +361,7 @@ function useSettled(value: string): string {
 function Letter({ letter, language }: { letter: EmailPreview; language: Language }) {
   const { subject, name, logo, paragraphs, button, color, ink, note, footer } = letter;
   return (
-    <div className="letter" lang={language}>
+    <div className="email-letter" lang={language}>
       <p className="letter-subject">{subject}</p>
       <div className="letter-page">
         {logo ? (

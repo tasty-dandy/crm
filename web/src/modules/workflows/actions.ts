@@ -222,11 +222,14 @@ export function placesAt(
 
 type Slot = Pick<ServiceField, "type" | "multiple" | "list" | "object" | "choices">;
 
+/** Whoever is in charge can be one of those that a field names. */
+const TAKES_ONE = ["member", "team"];
+
 /** Whether a field can have what the other one holds. */
 export const suits = (field: Slot, there: Slot): boolean =>
   field.type !== "group" &&
   field.type === there.type &&
-  field.multiple === there.multiple &&
+  (field.multiple === there.multiple || (field.multiple && TAKES_ONE.includes(field.type))) &&
   field.list === there.list &&
   field.object === there.object &&
   field.choices.map(({ key }) => key).join() === there.choices.map(({ key }) => key).join();
@@ -294,7 +297,7 @@ export function insertablesOf(
 export type Mode = Exclude<PresetFill["mode"], "days_after"> | "empty";
 
 /** Kinds of fields that a fixed value never goes to: another environment may not have it. */
-const NEVER_FIXED = ["record", "member", "group"];
+const NEVER_FIXED = ["record", "member", "team", "group"];
 
 /** The single dates that others can be counted from. */
 export const datesOf = (

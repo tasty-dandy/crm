@@ -74,7 +74,8 @@ test("an administrator looks after the members of the company", async ({
   await page.getByRole("button", { name: "Paul Renaud" }).click();
   await page.getByRole("button", { name: "Couper l'accès…" }).click();
   const dialog = page.getByRole("dialog", { name: "Couper l'accès de Paul Renaud ?" });
-  const successor = dialog.getByLabel("Qui reprend 2 comptes et 1 contact ?");
+  await expect(dialog.getByRole("row", { name: /^Responsable/ })).toContainText("2 comptes et 1 contact");
+  const successor = dialog.getByLabel("Qui reprend : Responsable");
   await expect(successor).toHaveValue(claire.id);
   await expect(successor.getByRole("option")).toHaveText(["Claire Morvan", "Sans responsable"]);
   await dialog.getByRole("button", { name: "Couper l'accès" }).click();

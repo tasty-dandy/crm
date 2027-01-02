@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crm_kernel::views::{Column, Kind};
-use crm_kernel::{Result, TenantTx};
+use crm_kernel::{Named, Result, TenantTx};
 use serde_json::{Map, Value};
 
 use crate::{Definition, Field, FieldType, store};
@@ -82,6 +82,8 @@ fn column(definition: &Definition, field: &Field, objects: &HashMap<&str, &str>)
         FieldType::Boolean => Kind::Boolean,
         FieldType::Date => Kind::Date,
         FieldType::List => Kind::List(named(&field.list)),
+        FieldType::Link if field.names() == Some(Named::Member) => Kind::Person,
+        FieldType::Link if field.names() == Some(Named::Team) => Kind::Team,
         FieldType::Link => {
             let target = named(&field.target);
             let object = objects.get(target.as_str());

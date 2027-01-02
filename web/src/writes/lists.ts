@@ -151,11 +151,11 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 50;
+export const WAITING_COUNT = 47;
 export const WAITING: Calls = {
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
   "core/LanguageSettings.tsx": ['PUT "/tenant/cultures"'],
-  "core/Teams.tsx": ["PUT `/teams/${team.id}`", 'POST "/teams"', "DELETE `/teams/${team.id}`"],
+  "core/Teams.tsx": ["PUT `/teams/${team.id}`", 'POST "/teams"', "DELETE `/teams/${team.id}${query}`"],
   "core/TenantSettings.tsx": ['PUT "/tenant"'],
   "core/TimezoneSettings.tsx": ['PUT "/tenant/timezone"'],
   "modules/events/DateRules.tsx": [
@@ -196,11 +196,6 @@ export const WAITING: Calls = {
   "modules/widgets/forms/FormDrawing.tsx": [
     "POST `/widgets/forms/${widget.form}/call`",
     "POST `/widgets/forms/${widget.form}/action`",
-  ],
-  "modules/widgets/forms/FormPage.tsx": [
-    "PUT `${formAddress(form.id)}?${new URLSearchParams({ version })}`",
-    'POST "/widgets/forms"',
-    "DELETE formAddress(form!.id)",
   ],
   "modules/workflows/WorkflowPage.tsx": [
     "PUT addressOf(workflow)",

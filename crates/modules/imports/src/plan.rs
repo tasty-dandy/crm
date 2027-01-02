@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use crm_kernel::{Error, Reason as Common, Result, TenantTx};
-use crm_schemas::{AskedRecords, Definition, DuplicateRule, Field, FieldType, Table};
+use crm_kernel::{Error, Named, Reason as Common, Result, TenantTx, auth};
+use crm_schemas::{AskedPeople, AskedRecords, Definition, DuplicateRule, Field, FieldType, Table};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -50,6 +50,8 @@ enum Reads {
     List(Words),
     Boolean(Words),
     Link(Box<Link>),
+    /// A member of the company by their e-mail, or a team by its name.
+    People(Named, HashMap<String, Uuid>),
 }
 
 struct Link {
@@ -101,6 +103,9 @@ impl Plan {
                         }
                         FieldType::Boolean => {
                             Reads::Boolean(model::words_of(tx, field, &column.words).await?)
+                        }
+                        FieldType::Link if let Some(names) = field.names() => {
+                            Reads::People(names, HashMap::new())
                         }
                         FieldType::Link => {
                             let by = column.by.clone().unwrap_or_default();
@@ -180,6 +185,10 @@ impl Plan {
                     let found = link.find(tx, record, &cell.told()).await?;
                     found.map(|id| id.to_string().into())
                 }
+                (_, Reads::People(names, known)) => {
+                    let found = people(tx, *names, known, cell.told().trim()).await?;
+                    found.map(|id| id.to_string().into())
+                }
             };
             match read {
                 Ok(value) => {
@@ -232,7 +241,7 @@ impl Plan {
             return Ok(text.trim().into());
         }
         let checked = match (&self.object.definition, &part.reads) {
-            (_, Reads::Link(_)) | (None, _) => return Ok(value.clone()),
+            (_, Reads::Link(_) | Reads::People(..)) | (None, _) => return Ok(value.clone()),
             (Some(definition), _) => {
                 let one = Values::from_iter([(part.key.clone(), value.clone())]);
                 definition.validate_some(&one, current)?
@@ -264,6 +273,40 @@ impl Plan {
                     }),
                     None => return Err(error),
                 },
+            }
+        }
+        Ok(problems)
+    }
+
+    /// The same for the people that these values name. Those that the record names already stay,
+    /// even if they left the team of the field.
+    pub async fn check_people(
+        &self,
+        tx: &mut TenantTx,
+        values: &Values,
+        current: Option<&Values>,
+    ) -> Result<Vec<Problem>> {
+        let mut problems = Vec::new();
+        for part in &self.parts {
+            let Reads::People(names, _) = part.reads else {
+                continue;
+            };
+            let value = values.get(&part.key);
+            let now = current.and_then(|current| current.get(&part.key));
+            let id = value.filter(|value| Some(*value) != now);
+            let id = id.and_then(|id| id.as_str()?.parse().ok());
+            let (Some(id), Some(Target::Field(field))) = (id, self.object.target(&part.field))
+            else {
+                continue;
+            };
+            let checked = crm_schemas::check_named(tx, field, names, id).await;
+            let Err(error) = checked else { continue };
+            match error.reason() {
+                Some(refusal) => problems.push(Problem {
+                    column: Some(part.column.clone()),
+                    refusal: refusal.clone(),
+                }),
+                None => return Err(error),
             }
         }
         Ok(problems)
@@ -323,6 +366,39 @@ impl Plan {
         };
         Ok(Err(Problem::new(None, wrong)))
     }
+}
+
+/// Who a cell tells. `known`: those of this batch.
+async fn people(
+    tx: &mut TenantTx,
+    names: Named,
+    known: &mut HashMap<String, Uuid>,
+    word: &str,
+) -> Result<std::result::Result<Uuid, Wrong>> {
+    if let Some(id) = known.get(word) {
+        return Ok(Ok(*id));
+    }
+    let value = word.to_owned();
+    let found = match names {
+        Named::Member => {
+            let member = auth::member_with_email(tx, word).await?;
+            member.ok_or(Wrong::UnknownMember { value })
+        }
+        Named::Team => {
+            let teams = crm_schemas::people(tx, names, AskedPeople::Called(word)).await?;
+            // Two names can only differ by their case.
+            let exact = teams.iter().find(|team| team.name == word);
+            match (exact, teams.as_slice()) {
+                (Some(team), _) | (None, [team]) => Ok(team.id),
+                (None, []) => Err(Wrong::UnknownTeam { value }),
+                (None, _) => Err(Wrong::SeveralTeams { value }),
+            }
+        }
+    };
+    if let Ok(id) = found {
+        known.insert(word.to_owned(), id);
+    }
+    Ok(found)
 }
 
 impl Link {

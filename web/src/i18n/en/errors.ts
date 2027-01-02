@@ -143,6 +143,10 @@ export const reasons: ReasonTexts = {
   unknown_role: "This role does not exist.",
   unknown_profile: "This profile does not exist.",
   unknown_team: "This team does not exist.",
+  team_named: "Records have this team: say which one replaces it, or none.",
+  not_in_team: "This person is not in the team of this field.",
+  opens_records: ({ count }) =>
+    `${count} ${Number(count) === 1 ? "record opens" : "records open"} to the people named: please confirm.`,
   unknown_member: "This person is not a member of the company.",
   owner_out_of_sight:
     "You would no longer see this record. Choose yourself, or someone whose records you see.",

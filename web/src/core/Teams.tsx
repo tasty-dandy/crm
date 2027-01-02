@@ -1,5 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router";
+import type { Assigned } from "../api/types/Assigned.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { Team } from "../api/types/Team.ts";
@@ -15,12 +17,14 @@ import {
   LoadFailure,
   Loading,
   Opener,
+  Select,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { list } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { useCounted } from "./counted.ts";
 import { useMembers, useProfiles, useRefresh, useTeams } from "./queries.ts";
 import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
 import { useTenant } from "./tenant.ts";
@@ -49,7 +53,7 @@ export function TeamPage() {
         const team = teams.find((one) => one.id === id);
         // Someone may have deleted it.
         if (!team) return <Navigate to={path("reglages/equipes")} replace />;
-        return <Form key={team.id} team={team} profiles={profilesOf(team, profiles)} />;
+        return <Form key={team.id} team={team} teams={teams} profiles={profilesOf(team, profiles)} />;
       }}
     </WithTeams>
   );
@@ -127,7 +131,15 @@ function List({ teams, profiles, members }: Data) {
   );
 }
 
-function Form({ team, profiles = [] }: { team?: Team; profiles?: MemberProfile[] }) {
+function Form({
+  team,
+  teams = [],
+  profiles = [],
+}: {
+  team?: Team;
+  teams?: Team[];
+  profiles?: MemberProfile[];
+}) {
   const texts = t.teams;
   const { api, path } = useTenant();
   const refresh = useRefresh();
@@ -190,6 +202,7 @@ function Form({ team, profiles = [] }: { team?: Team; profiles?: MemberProfile[]
       {deleting && team && (
         <Deletion
           team={team}
+          others={teams.filter(({ id }) => id !== team.id)}
           profiles={profiles}
           onClose={() => setDeleting(false)}
           onDeleted={unsaved.release}
@@ -203,36 +216,74 @@ function Form({ team, profiles = [] }: { team?: Team; profiles?: MemberProfile[]
 
 function Deletion({
   team,
+  others,
   profiles,
   onClose,
   onDeleted,
   onDone,
 }: {
   team: Team;
+  others: Team[];
   profiles: MemberProfile[];
   onClose: () => void;
   onDeleted: () => void;
   onDone: () => void;
 }) {
   const texts = t.teams;
-  const { api } = useTenant();
+  const { api, tenant } = useTenant();
   const refresh = useRefresh();
+  const counted = useCounted();
+  const [successor, setSuccessor] = useState("");
+  const assigned = useQuery({
+    queryKey: [tenant.id, "assigned", team.id],
+    queryFn: () => api<Assigned[]>("GET", `/teams/${team.id}/assigned`),
+    // Counted again each time: others work meanwhile.
+    gcTime: 0,
+  });
+  const chosen = Boolean(assigned.data?.length);
   const remove = useAction({
-    mutationFn: () => api<void>("DELETE", `/teams/${team.id}`),
+    // Said only for the records that were shown: the server tells if there are some since.
+    mutationFn: () => {
+      const query = chosen ? `?successor=${successor}` : "";
+      return api<void>("DELETE", `/teams/${team.id}${query}`);
+    },
     onSuccess: () => {
       onDeleted();
       return refresh();
     },
-    onError: refresh,
+    onError: () => {
+      void assigned.refetch();
+      return refresh();
+    },
     onDone,
   });
   return (
     <Dialog title={t.common.deleting(team.name)} onClose={onClose}>
       <p>{profiles.length ? texts.leaves(profiles.length) : texts.unused}</p>
-      <ErrorNote error={remove.error} />
+      {assigned.data && chosen && (
+        <>
+          <p>{texts.chosenOn(counted(assigned.data))}</p>
+          <Select
+            label={texts.replacement}
+            value={successor}
+            onChange={setSuccessor}
+            options={[
+              { value: "", label: texts.noReplacement },
+              ...others.map(({ id, name }) => ({ value: id, label: name })),
+            ]}
+          />
+        </>
+      )}
+      <ErrorNote error={remove.error ?? assigned.error} />
       <div className="row">
         <Button onClick={onClose}>{t.common.cancel}</Button>
-        <Button danger primary busy={remove.isPending} onClick={() => remove.mutate()}>
+        <Button
+          danger
+          primary
+          busy={remove.isPending}
+          idle={!assigned.data}
+          onClick={() => remove.mutate()}
+        >
           {texts.delete}
         </Button>
       </div>

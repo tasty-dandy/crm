@@ -48,7 +48,9 @@ pub mod uses;
 mod view_reads;
 pub mod views;
 
-pub use assignment::{Assignment, IN_CHARGE, check_in_charge};
+pub use assignment::{
+    Assignment, Charged, IN_CHARGE, Named, Naming, NamingPlace, check_in_charge, seen,
+};
 pub use auth::{Context, Permission, actor_name};
 pub use db::{Db, TenantTx};
 pub use environments::{

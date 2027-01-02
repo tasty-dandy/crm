@@ -56,7 +56,8 @@ pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;
 pub(crate) use members::routes as member_routes;
 pub use members::{
-    ROLE, RoleName, check_roles, give, is_active_member, own_role, role_names, roles_with,
+    ROLE, RoleName, check_roles, give, is_active_member, member_with_email, own_role, role_names,
+    roles_with,
 };
 pub(crate) use moves::{bring_up, drop_spares, make_room, settle};
 pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};
@@ -87,6 +88,7 @@ pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
 pub(crate) use space::{Share, SpaceLevel, check_entry, use_of};
 pub use space::{check_change, keep_measuring, measure_tenants, space_left};
+pub use teams::{TEAM, check_team};
 pub use tenant::{Identity, identity};
 pub(crate) use tenant_database::{database_exists, drop_again, lock_names, make_again};
 

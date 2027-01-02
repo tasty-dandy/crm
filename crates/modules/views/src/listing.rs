@@ -8,6 +8,7 @@ use crm_kernel::{Error, Permission, Reason, Result, TenantTx};
 use crm_schemas::record_names;
 use crm_widgets::reading::{self, ReportTable, Wanted};
 use serde::Serialize;
+use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -23,6 +24,7 @@ const SEARCH: &str = "search";
 const ARCHIVED: &str = "archived";
 
 const BY_NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
+const ME: Names = Names::new("Moi", "Me", "Yo", "Ich", "Io");
 const DESCENDING: Names = Names::new(
     "décroissant",
     "descending",
@@ -276,6 +278,22 @@ async fn values_of(
             .map(|choice| plain(choice.key, choice.names.get(language)))
             .collect(),
         Kind::List(key) => teller.active(tx, key).await?,
+        // A field that names people: whoever asks, then everyone, those who left too.
+        Kind::Person | Kind::Team if filter.added.is_some() => {
+            let (table, id) = match filter.kind {
+                Kind::Team => ("kernel.teams", "id"),
+                _ => ("kernel.members", "user_id"),
+            };
+            let all: Vec<(Uuid, String)> = sqlx::query_as(AssertSqlSafe(format!(
+                "SELECT {id}, name FROM {table} ORDER BY lower(name), {id}"
+            )))
+            .fetch_all(tx.conn())
+            .await?;
+            let all = all.into_iter();
+            let all = all.map(|(id, name)| plain(&id.to_string(), &name));
+            let me = plain(crm_schemas::ME, ME.get(language));
+            std::iter::once(me).chain(all).collect()
+        }
         Kind::Person => {
             let people = people(tx, read).await?.into_iter();
             people

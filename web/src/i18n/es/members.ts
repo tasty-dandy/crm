@@ -1,5 +1,6 @@
 /** Those who work in a company, and the invitations. */
 import type { Texts } from "../index.ts";
+import { plural } from "../words.ts";
 
 const members: Texts["members"] = {
   title: "Miembros",
@@ -16,10 +17,17 @@ const members: Texts["members"] = {
   removeTitle: (name) => `¿Retirar el acceso a ${name}?`,
   removeHelp: (name, tenant) =>
     `${name} ya no podrá entrar en ${tenant}. Su nombre sigue en el historial, y usted podrá devolverle el acceso.`,
-  /** « 2 comptes et 1 contact ». */
-  successor: (records) => `¿Quién se encarga de ${records}?`,
+  /** What someone who leaves has, and who takes it over. */
+  handover: {
+    role: "La persona es",
+    owner: "Responsable",
+    field: (field) => `En «${field}»`,
+    on: "En",
+    takesOver: "Quién se encarga",
+    records: (count) => plural(count, "ficha", "fichas"),
+    nobody: "Nadie",
+  },
   nobody: "Sin responsable",
-  nobodyHelp: "También puede dejarlos sin responsable.",
 
   /** Those of the customer accounts too. */
   you: "Usted",

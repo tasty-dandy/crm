@@ -108,5 +108,20 @@ const schemas: Texts["schemas"] = {
     unmaskHelp: "Los valores de este campo dejarán de estar ocultos: todas las personas que ven la ficha los verán enteros, historial incluido.",
     unmaskAnyway: "Dejar de ocultar",
   },
+
+  /** The fields that lead to members or to teams. */
+  people: {
+    member: "Miembro de la empresa",
+    team: "Equipo",
+    add: "Añadir a alguien",
+    addTeam: "Añadir un equipo",
+    search: "Buscar un nombre",
+    noMatch: "Ningún nombre coincide.",
+    only: (team) => `Solo las personas del equipo «${team}».`,
+    notSeen: "Estar elegido aquí no da acceso a la ficha.",
+    /** In the filter of a list. */
+    me: "yo",
+    myTeam: "mi equipo",
+  },
 };
 export default schemas;

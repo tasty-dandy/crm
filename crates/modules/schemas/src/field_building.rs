@@ -11,7 +11,7 @@ use crm_kernel::elements::{self, Element, Kind};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterKind};
 use crm_kernel::structure::TableKind;
-use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx};
+use crm_kernel::{Context, Db, Error, Named, Permission, Reason as Common, Result, TenantTx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::types::Json as Jsonb;
@@ -28,8 +28,8 @@ use crate::routes::Tables;
 use crate::rules::Norm;
 use crate::structure::FIELDS;
 use crate::{
-    Reason, Table, approvals, business, elements as own_elements, keys, masked, modules, own,
-    reach, store,
+    Reason, Table, approvals, business, elements as own_elements, keys, masked, modules, named,
+    own, reach, store,
 };
 
 const ADD_FIELD: &str = "add_field";
@@ -53,6 +53,10 @@ const SEEN_BY: &str = "seen_by.";
 const NEEDS_APPROVAL: &str = "needs_approval";
 /// The same.
 const APPROVERS: &str = "approvers.";
+const AMONG_TEAM: &str = "among_team";
+const OPENS_RECORD: &str = "opens_record";
+/// Told by whoever opens records that already name people.
+const OPENS_KNOWN: &str = "opens_record.known";
 pub const AFTER: &str = "after";
 /// Before all the others. Not the key of a field.
 const FIRST: &str = "-first";
@@ -471,6 +475,27 @@ const SEVERAL: Names = Names::new(
     "Più valori possibili",
 );
 const ANSWERS: Names = Names::new("Plusieurs", "Several", "Varios", "Mehrere", "Più valori");
+const AMONG_HELP: Names = Names::new(
+    "Seules les personnes de cette équipe sont proposées. Vide : toute l'entreprise.",
+    "Only the people of this team are offered. Empty: the whole company.",
+    "Solo se proponen las personas de este equipo. Vacío: toda la empresa.",
+    "Nur die Personen dieses Teams werden angeboten. Leer: das ganze Unternehmen.",
+    "Vengono proposte solo le persone di questo team. Vuoto: tutta l'azienda.",
+);
+const OPENS_HELP: Names = Names::new(
+    "Elles voient la fiche même si leur rôle les limite à leurs fiches. Modifier dépend toujours de leur rôle.",
+    "They see the record even if their role limits them to their own. Changing it still depends on their role.",
+    "Ven la ficha aunque su rol las limite a las suyas. Modificarla sigue dependiendo de su rol.",
+    "Sie sehen den Eintrag, auch wenn ihre Rolle sie auf ihre eigenen beschränkt. Ändern hängt weiter von ihrer Rolle ab.",
+    "Vedono la scheda anche se il loro ruolo le limita alle proprie. Modificarla dipende sempre dal ruolo.",
+);
+const OPENS_THESE: Names = Names::new(
+    "Fiches qui s'ouvrent aux personnes désignées : {count}",
+    "Records that open to the people named: {count}",
+    "Fichas que se abren a las personas designadas: {count}",
+    "Einträge, die für die genannten Personen sichtbar werden: {count}",
+    "Schede che si aprono alle persone indicate: {count}",
+);
 const REPEATABLE: Names = Names::new(
     "Répétable dans une fiche",
     "Repeatable in a record",
@@ -792,11 +817,19 @@ pub async fn parameters_with(
             let guard = Parameter::new(key, names, ENTRY, Choice).help(help);
             all.push(guard.choices(guards.clone()).when(TYPE, &["link"]));
         }
+        all.extend(people(tx, place, known).await?);
     }
     let several = Parameter::new(MULTIPLE, ANSWERS, ENTRY, YesNo)
         .required()
         .help(SEVERAL);
     all.push(several.when(TYPE, &["text", "number", "date", "boolean", "list"]));
+    if place.takes_links {
+        let several = Parameter::new(MULTIPLE, ANSWERS, ENTRY, YesNo)
+            .required()
+            .help(SEVERAL);
+        let several = several.when(TYPE, &["link"]);
+        all.push(several.when(TARGET, &[named::USER, named::TEAM]));
+    }
     if !place.is_event {
         let repeatable = Parameter::new(MULTIPLE, ANSWERS, ENTRY, YesNo)
             .required()
@@ -842,6 +875,40 @@ pub async fn parameters_with(
             None => 0,
         };
         all.extend(approval(&roles, waiting));
+    }
+    Ok(all)
+}
+
+/// Which members a field can name, and whether it shows them the record.
+async fn people(tx: &mut TenantTx, place: &Place, known: Option<&Known>) -> Result<Vec<Parameter>> {
+    use ParameterKind::{Check, Choice, YesNo};
+    let teams: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, name FROM kernel.teams ORDER BY lower(name), id")
+            .fetch_all(tx.conn())
+            .await?;
+    let teams = teams
+        .into_iter()
+        .map(|(id, name)| ParameterChoice::new(id.to_string(), Labels::in_each(|_| name.clone())));
+    let among = Parameter::new(AMONG_TEAM, named::AMONG, ENTRY, Choice).help(AMONG_HELP);
+    let opens = Parameter::new(OPENS_RECORD, named::OPENS, PRIVACY, YesNo).required();
+    const BOTH: [&str; 2] = [named::USER, named::TEAM];
+    let of = |one: Parameter| one.when(TYPE, &["link"]).when(TARGET, &BOTH);
+    let mut all = vec![
+        among
+            .choices(teams.collect())
+            .when(TYPE, &["link"])
+            .when(TARGET, &[named::USER]),
+        of(opens.help(OPENS_HELP)),
+    ];
+    if let Some(known) = known.filter(|one| one.field.names().is_some() && !one.field.opens_record)
+    {
+        let tables: Vec<&Table> = place.table.into_iter().collect();
+        let count = named::count(tx, &tables, &known.field).await?;
+        if count > 0 {
+            let names = filled(OPENS_THESE, "{count}", &count.to_string());
+            let known = Parameter::new(OPENS_KNOWN, names, PRIVACY, Check).required();
+            all.push(of(known).when(OPENS_RECORD, &["true"]));
+        }
     }
     Ok(all)
 }
@@ -955,6 +1022,11 @@ async fn reachable(
             from.push(module);
         }
     }
+    let people = [
+        (named::USER, named::MEMBER_NAMES),
+        (named::TEAM, named::TEAM_NAMES),
+    ];
+    let people = people.map(|(target, names)| ParameterChoice::new(target, names));
     let mut choices = Vec::new();
     for module in &from {
         let group = name_of(module);
@@ -965,6 +1037,7 @@ async fn reachable(
             }
         }
     }
+    choices.extend(people);
     Ok(Reached {
         objects: choices,
         lists,
@@ -1024,6 +1097,10 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
         all.insert(MASKED.to_owned(), json!(false));
         all.insert(VISIBLE.to_owned(), json!(visible_characters()));
     }
+    if field_type == FieldType::Link {
+        let opens = same.is_some_and(|field| field.opens_record);
+        all.insert(OPENS_RECORD.to_owned(), json!(opens));
+    }
     let approved = now.is_some_and(|field| field.needs_approval);
     if field_type != FieldType::Object {
         all.insert(NEEDS_APPROVAL.to_owned(), json!(approved));
@@ -1038,6 +1115,7 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
         more.extend([
             (LIST, json!(field.list)),
             (TARGET, json!(field.target)),
+            (AMONG_TEAM, json!(field.among_team)),
             (NORM, json!(field.norm)),
             (MASKED, json!(field.masked)),
             (VISIBLE, json!(field.visible_characters)),
@@ -1194,6 +1272,15 @@ pub async fn write(
     let seen_by = roles(SEEN_BY);
     let needs_approval = Some(field_type != FieldType::Object && is(NEEDS_APPROVAL));
     let approvers = roles(APPROVERS);
+    let names = text(values, TARGET).and_then(named::named);
+    let names = names.filter(|_| field_type == FieldType::Link);
+    let among_team = text(values, AMONG_TEAM).filter(|_| names == Some(Named::Member));
+    let among_team = match among_team.map(str::parse) {
+        None => None,
+        Some(Ok(team)) => Some(team),
+        Some(Err(_)) => return Err(Error::invalid(Common::UnknownTeam).on(AMONG_TEAM)),
+    };
+    let opens_record = Some(names.is_some() && is(OPENS_RECORD));
     Ok(match of {
         Some(Known {
             field,
@@ -1224,8 +1311,10 @@ pub async fn write(
                 seen_by,
                 needs_approval,
                 approvers,
+                among_team,
+                opens_record,
                 waiting_changes: read(values.get(approvals::SETTLED)),
-                confirmed: false,
+                confirmed: is(OPENS_KNOWN),
             };
             store::update_field(tx, tables, field.schema_id, field.id, input).await?;
             (field.schema_id, field.id)
@@ -1262,6 +1351,8 @@ pub async fn write(
                 seen_by,
                 needs_approval,
                 approvers,
+                among_team,
+                opens_record,
                 confirmed: false,
             };
             let field = store::add_field(tx, tables, schema, input).await?;

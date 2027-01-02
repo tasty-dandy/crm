@@ -202,6 +202,8 @@ mod tests {
             seen_by: Vec::new(),
             needs_approval: false,
             approvers: Vec::new(),
+            among_team: None,
+            opens_record: false,
             multiple: false,
             required: false,
             list: None,

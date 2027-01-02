@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::routes::Tables;
 use crate::structure::Properties;
-use crate::{Definition, Field, FieldType, Reason, Table, linked, own, reach};
+use crate::{Definition, Field, FieldType, Reason, Table, linked, named, own, reach};
 
 /// Of the records whose names are asked for at once.
 const MAX_IDS: usize = 100;
@@ -35,6 +35,9 @@ const MAX_IDS: usize = 100;
 pub fn check_field(tables: &[&Table], table: Option<&Table>, target: &str) -> Result<()> {
     if table.is_none() {
         return Err(Error::invalid(Reason::LinkNotHere).on("type"));
+    }
+    if named::named(target).is_some() {
+        return Ok(());
     }
     let mut objects = tables.iter().filter(|table| table.owner.is_none());
     if !objects.any(|object| object.target == target) {
@@ -54,7 +57,8 @@ pub fn check(properties: &Properties, objects: &[&Table]) -> Result<()> {
         if schema.is_none_or(|schema| schema.target.is_none()) {
             return Err(Error::conflict(Reason::LinkNotHere));
         }
-        if !objects.iter().any(|object| object.target == target) {
+        let known = objects.iter().any(|object| object.target == target);
+        if !known && field.names().is_none() {
             return Err(Error::conflict(Reason::NeededModuleMissing {
                 name: field.labels.clone(),
                 needed: reach::block_of(target).to_owned(),
@@ -136,6 +140,9 @@ pub async fn check_guards(
 ) -> Result<()> {
     for (key, name) in [(of_record, "guard"), (of_search, "search_guard")] {
         let Some(key) = key else { continue };
+        if named::named(target).is_some() {
+            return Err(Error::invalid(Reason::RuleMismatch).on(name));
+        }
         uses::lock(tx).await?;
         let record = find(tx, target).await?.ok_or(Error::NotFound)?;
         let found = guard(tx, key, &record, 1).await;
@@ -258,6 +265,21 @@ pub async fn check_values(
         let (Some(target), Some(value)) = (&field.target, extended.get(&field.key)) else {
             continue;
         };
+        if let Some(names) = field.names() {
+            let items = |value: &Value| match value {
+                Value::Array(items) => items.clone(),
+                value => vec![value.clone()],
+            };
+            let had = current.get(&field.key).map(items).unwrap_or_default();
+            for value in items(value).iter().filter(|value| !had.contains(value)) {
+                let id = value.as_str().and_then(|id| Uuid::parse_str(id).ok());
+                let refused = |error: Error| error.on(format!("extended.{}", field.key));
+                let id = id.ok_or_else(|| refused(Error::invalid(Reason::UnknownRecord)))?;
+                let known = named::check_new(tx, field, names, id).await;
+                known.map_err(refused)?;
+            }
+            continue;
+        }
         let id = value.as_str().and_then(|id| Uuid::parse_str(id).ok());
         if current.get(&field.key) == Some(value) {
             if let Some(id) = id {
@@ -336,6 +358,7 @@ pub async fn seen_of(
         Some(assignment) => (tx.owners_seen(assignment.read), assignment.column),
         None => (None, "id"),
     };
+    let in_sight = crm_kernel::seen(table, in_charge, "t", 1);
     let (search, condition, ids) = match asked {
         Asked::Ids(ids) => ("", None, Some(ids)),
         Asked::Search(text, condition) => (text, condition, None),
@@ -349,7 +372,7 @@ pub async fn seen_of(
     // Names only come from the code, or were checked: see `Object::table`.
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "SELECT id, {name} AS name, archived_at IS NOT NULL AS archived FROM {table} t
-         WHERE ({met}) AND ($1::uuid[] IS NULL OR {in_charge} = ANY ($1)) AND CASE
+         WHERE ({met}) AND {in_sight} AND CASE
                WHEN $2::uuid[] IS NOT NULL THEN id = ANY ($2)
                ELSE archived_at IS NULL
                     AND strpos(schemas.plain_label({name}), schemas.plain_label($3)) > 0
@@ -412,6 +435,18 @@ async fn records(
         return Err(refused_ids());
     }
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    if let Some(names) = named::named(&target) {
+        let team: Option<Option<Uuid>> =
+            sqlx::query_scalar("SELECT among_team FROM schemas.fields WHERE id = $1")
+                .bind(query.field)
+                .fetch_optional(tx.conn())
+                .await?;
+        let asked = match &ids {
+            Some(ids) => named::Asked::Ids(ids),
+            None => named::Asked::Search(&query.search, team.flatten()),
+        };
+        return Ok(Json(named::find(&mut tx, names, asked).await?));
+    }
     let known = own::tables(&mut tx, tables).await?;
     if !known
         .iter()

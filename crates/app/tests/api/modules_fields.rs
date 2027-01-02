@@ -198,7 +198,11 @@ async fn a_link_only_leads_within_reach(pool: PgPool) {
 
     let form = given(&claude, &deal, "add_field", json!({ "type": "link" })).await;
     let target = parameter(&form, "target");
-    assert_eq!(names(&target["values"], "key"), ["m_sales.deal"]);
+    // People are within reach of every module.
+    assert_eq!(
+        names(&target["values"], "key"),
+        ["m_sales.deal", "user", "team"]
+    );
     let help = target["help"].as_str().unwrap();
     assert!(help.contains("« Modifier le module »"), "{help}");
     let to_account = json!({

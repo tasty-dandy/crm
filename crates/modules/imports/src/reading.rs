@@ -113,10 +113,7 @@ async fn fillable(tx: &mut TenantTx, object: &Object) -> Result<Fillable> {
             None => Vec::new(),
         };
         let by = match field.field_type {
-            FieldType::Link => {
-                let linked = object.linked(tx, field).await?;
-                linked.map(|linked| linked.told_by()).unwrap_or_default()
-            }
+            FieldType::Link => object.found_by(tx, field).await?,
             _ => Vec::new(),
         };
         // Nothing could find its records.
@@ -283,8 +280,7 @@ async fn propose(
             FieldType::Date => column.form = date,
             FieldType::Number => column.form = number,
             FieldType::Link => {
-                let linked = object.linked(tx, field).await?;
-                let by = linked.map(|linked| linked.told_by()).unwrap_or_default();
+                let by = object.found_by(tx, field).await?;
                 // Nobody can settle it: left out, as the screen does.
                 let Some((first, _)) = by.into_iter().next() else {
                     return Ok(column);

@@ -56,7 +56,6 @@ export default {
   created: "La forme est créée. Elle est dans la liste « Forme » des widgets.",
   saved: "Modifications enregistrées.",
   toFix: "Corrigez ce qui est en rouge.",
-  delete: "Supprimer la forme",
   unused: "Aucun widget ne l'utilise.",
   concerned: "Des widgets sont concernés",
   concernedHelp: "Ce qu'ils montraient dans une place retirée ou changée s'en va. Une nouvelle place obligatoire reste à remplir.",

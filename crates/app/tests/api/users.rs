@@ -341,7 +341,7 @@ async fn records_have_a_member_in_charge(pool: PgPool) {
     let assigned = format!("{bob_path}/assigned");
     assert_eq!(
         admin.get(&assigned).await.1,
-        json!([{ "object": "account", "count": 1 }, { "object": "contact", "count": 2 }])
+        json!([{ "object": "account", "count": 1, "field": null }, { "object": "contact", "count": 2, "field": null }])
     );
     let leave = |successor: &Value| format!("{bob_path}?successor={}", successor.as_str().unwrap());
     for refused in [&eve, &bob] {

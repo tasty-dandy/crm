@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crm_kernel::culture::Labels;
 use crm_kernel::masks::{self, is_mask, masked};
-use crm_kernel::{Error, IN_CHARGE, Result, TenantTx};
-use crm_schemas::{AskedRecords, Definition, Field, FieldType};
+use crm_kernel::{Error, IN_CHARGE, Named, Result, TenantTx};
+use crm_schemas::{AskedPeople, AskedRecords, Definition, Field, FieldType};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -477,19 +477,28 @@ impl<'a> Preview<'a> {
 
     /// Those of the records that these rows lead to.
     async fn names(&self, tx: &mut TenantTx, rows: &[Found]) -> Result<LinkNames> {
-        let links = self.fields();
-        let links = links.filter(|field| field.field_type == FieldType::Link);
-        let links: Vec<(&str, &str)> = links
-            .map(|field| (&*field.key, field.target.as_deref().unwrap_or_default()))
-            .collect();
+        let links = self
+            .fields()
+            .filter(|field| field.field_type == FieldType::Link);
+        let links: Vec<&Field> = links.collect();
         let values = |key: &str| {
             let rows = rows.iter().flat_map(|row| [&row.before, &row.after]);
             let values = rows.filter_map(|values| values.as_ref()?.get(key));
             values.flat_map(ids_in).collect::<HashSet<Uuid>>()
         };
         let mut asked: BTreeMap<&str, HashSet<Uuid>> = BTreeMap::new();
-        for (key, target) in &links {
-            asked.entry(target).or_default().extend(values(key));
+        let mut members = values(IN_CHARGE.key);
+        let mut teams = HashSet::new();
+        for field in &links {
+            let ids = values(&field.key);
+            match field.names() {
+                Some(Named::Member) => members.extend(ids),
+                Some(Named::Team) => teams.extend(ids),
+                None => {
+                    let target = field.target.as_deref().unwrap_or_default();
+                    asked.entry(target).or_default().extend(ids);
+                }
+            }
         }
         let mut names = HashMap::new();
         for (target, ids) in asked {
@@ -503,16 +512,15 @@ impl<'a> Preview<'a> {
                 names.extend(crm_schemas::record_names(tx, record, &ids).await?);
             }
         }
-        let members: Vec<Uuid> = values(IN_CHARGE.key).into_iter().collect();
-        if !members.is_empty() {
-            let members: Vec<(Uuid, String)> =
-                sqlx::query_as("SELECT user_id, name FROM kernel.members WHERE user_id = ANY ($1)")
-                    .bind(members)
-                    .fetch_all(tx.conn())
-                    .await?;
-            names.extend(members);
+        for (who, ids) in [(Named::Member, members), (Named::Team, teams)] {
+            if ids.is_empty() {
+                continue;
+            }
+            let ids: Vec<Uuid> = ids.into_iter().collect();
+            let found = crm_schemas::people(tx, who, AskedPeople::Ids(&ids)).await?;
+            names.extend(found.into_iter().map(|one| (one.id, one.name)));
         }
-        let keys = links.iter().map(|(key, _)| (*key).to_owned());
+        let keys = links.iter().map(|field| field.key.clone());
         Ok(LinkNames {
             keys: keys.chain([IN_CHARGE.key.to_owned()]).collect(),
             names,

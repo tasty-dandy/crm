@@ -27,6 +27,9 @@ pub enum Kind {
     Country,
     /// A value of a list.
     List,
+    /// The id of someone, or of a team. Only properties have them.
+    Person,
+    Team,
 }
 
 /// A column that a preset can fill.

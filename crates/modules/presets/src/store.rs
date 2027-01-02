@@ -181,7 +181,7 @@ pub async fn available(
         let fields = values_now(tx, &preset.fields, parent, sources, &mut reader).await?;
         let extended = values_now(tx, &preset.extended, parent, sources, &mut reader).await?;
         let fields = still_filled(tx, &known.target, &fields).await?;
-        let extended = still_extended(known.definition.as_ref(), &extended);
+        let extended = still_extended(tx, known.definition.as_ref(), &extended).await?;
         found.push(AvailablePreset {
             id: preset.id,
             target: preset.target,
@@ -220,18 +220,31 @@ async fn still_filled(tx: &mut TenantTx, target: &Target, fields: &Values) -> Re
 }
 
 /// The same for the properties: one may be archived, or have a new norm.
-fn still_extended(definition: Option<&Definition>, extended: &Values) -> Values {
+async fn still_extended(
+    tx: &mut TenantTx,
+    definition: Option<&Definition>,
+    extended: &Values,
+) -> Result<Values> {
+    let mut left = Values::new();
     let Some(definition) = definition else {
-        return Values::new();
+        return Ok(left);
     };
-    let suited = suited(definition, extended.clone()).into_iter();
-    suited
-        .filter_map(|(key, value)| {
-            let alone = Values::from_iter([(key, value)]);
-            definition.validate_some(&alone, &Values::new()).ok()
-        })
-        .flatten()
-        .collect()
+    let active: HashMap<&str, &Field> = definition
+        .active_fields()
+        .map(|field| (field.key.as_str(), field))
+        .collect();
+    for (key, value) in suited(definition, extended.clone()) {
+        let field = active.get(key.as_str()).copied();
+        if let Some(field) = field.filter(|field| field.names().is_some()) {
+            let people = crm_schemas::still_named(tx, field, value).await?;
+            left.extend(people.map(|people| (key, people)));
+            continue;
+        }
+        let alone = Values::from_iter([(key, value)]);
+        let checked = definition.validate_some(&alone, &Values::new());
+        left.extend(checked.unwrap_or_default());
+    }
+    Ok(left)
 }
 
 /// A property may have been given several values since, or a single one.

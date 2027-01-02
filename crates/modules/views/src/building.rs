@@ -20,11 +20,20 @@ use crate::contract::{Action, ActionSummary, Done, DoneParts, FieldType, FilterV
 use crate::deeds::{check, checked, norms_of, wrongs_told};
 use crate::modules::{self, VIEW};
 use crate::requests::{self, Request};
+use crate::sheet::Named;
 use crate::teller::{self, Teller, Words};
 use crate::{batch, menu, reason, telling};
 
 const SETTINGS_LOCKED: &str = "settings_locked";
 const ONLY_IN_COPY: &str = "only_in_copy";
+
+const TRIED: Names = Names::new(
+    "Données reçues",
+    "Data received",
+    "Datos recibidos",
+    "Erhaltene Daten",
+    "Dati ricevuti",
+);
 
 const LOCKED: Names = Names::new(
     "Réglages verrouillés. Commencez par l'action « Modifier les réglages » de la vue « Modules ».",
@@ -201,6 +210,22 @@ pub async fn act(
     if wrong.is_empty() {
         match building::build(&mut tx, &site, &deed.key, &kept).await {
             Ok(Some(Built::Wrong(more))) => wrong.extend(more),
+            Ok(Some(Built::Tried { id, shown, note })) => {
+                let mut tried = None;
+                if let Some(table) = shown {
+                    let named = Named {
+                        name: "tried".to_owned(),
+                        label: teller.words.text(&TRIED.into()),
+                    };
+                    tried = Some(named.lines(&mut tx, &mut teller, table, None).await?);
+                }
+                // The transaction ends here with all that it changed.
+                return Ok(Done {
+                    tried,
+                    note: note.map(|note| teller.words.text(&note)),
+                    ..done_at(&mut tx, ctx, id).await?
+                });
+            }
             Ok(Some(Built::Done { id, parts, note })) => {
                 if let Some(request) = request {
                     let object = VIEW.to_owned();
@@ -241,6 +266,7 @@ async fn done_at(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Done> {
         name: modules::name_of(tx, ctx, id).await?,
         parts: None,
         note: None,
+        tried: None,
         archived_duplicates: Vec::new(),
         shown: None,
     })
@@ -381,6 +407,18 @@ fn checked_lines(
                 });
                 continue;
             };
+            if column.kind == ParameterKind::Code {
+                match value {
+                    Value::String(_) | Value::Null => {
+                        kept.insert(key.clone(), value.clone());
+                    }
+                    _ => wrong.push(Wrong {
+                        field: format!("{at}.{key}"),
+                        error: Error::invalid(crm_schemas::Reason::TextExpected),
+                    }),
+                }
+                continue;
+            }
             match check(&field_of(column), &[], value.clone()) {
                 Ok(value) => {
                     kept.insert(key.clone(), value);
@@ -398,7 +436,7 @@ fn checked_lines(
 
 fn field_of(one: &parameters::Parameter) -> Field {
     let kind = match one.kind {
-        ParameterKind::Text | ParameterKind::LongText => fields::Kind::Text,
+        ParameterKind::Text | ParameterKind::LongText | ParameterKind::Code => fields::Kind::Text,
         ParameterKind::Check | ParameterKind::YesNo => fields::Kind::Boolean,
         ParameterKind::Choice | ParameterKind::Choices => fields::Kind::Choice,
         ParameterKind::Number => fields::Kind::Number,
@@ -456,7 +494,7 @@ fn parameter(
         name: one.key.clone(),
         label: words.text(&one.names),
         kind: match one.kind {
-            ParameterKind::Text | ParameterKind::LongText => FieldType::Text,
+            ParameterKind::Text | ParameterKind::LongText | ParameterKind::Code => FieldType::Text,
             ParameterKind::Check | ParameterKind::YesNo => FieldType::Boolean,
             ParameterKind::Choice | ParameterKind::Choices => FieldType::Choice,
             ParameterKind::Number => FieldType::Number,

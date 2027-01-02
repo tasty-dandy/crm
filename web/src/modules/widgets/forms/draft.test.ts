@@ -17,6 +17,7 @@ test("a new place gets a key from its name in English, that no other one has", (
 });
 
 test("the code is the file named after the form, whatever its key becomes", () => {
+  const names = { fr: "", en: "", es: "", de: "", it: "" };
   const settings = settingsOf({
     id: "1",
     module: "sales",
@@ -29,6 +30,10 @@ test("the code is the file named after the form, whatever its key becomes", () =
     version: "",
     files: { "funnel.ts": "main", "scale.js": "scale" },
     used_by: [],
+    actions: [
+      { key: "update", names, off: null },
+      { key: "delete", names, off: null },
+    ],
   });
   expect(settings).toMatchObject({ main: "main", others: { "scale.js": "scale" } });
   expect(filesOf("steps", settings)).toEqual({ "steps.ts": "main", "scale.js": "scale" });

@@ -198,6 +198,20 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         }
         columns.push(made);
     }
+    // Those who are there are not in a copy.
+    for (key, target, multiple) in [
+        ("sellers", "user", true),
+        ("backup", "user", false),
+        ("crew", "team", true),
+    ] {
+        let fields = crate::objects::schema_of(claire, "accounts").await;
+        let field = json!({ "key": key, "labels": { "fr": key }, "type": "link",
+                            "target": target, "multiple": multiple, "opens_record": true });
+        claire.ok("POST", &fields, field).await;
+    }
+    let crew = claire
+        .ok("POST", "/teams", json!({ "name": "Ventes" }))
+        .await;
     let belgian = json!({ "name": "Norélia", "slug": "norelia", "country": "BE" });
     claire.ok("PUT", "/tenant", belgian).await;
     norelia.link().await;
@@ -208,7 +222,8 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     let me = claire.get("/auth/me").await.1["user"]["id"].clone();
     let change = json!({ "version": 1, "account": {
         "name": "Durand Nantes", "status": "customer", "parent_id": parent,
-        "assigned_user_id": me, "extended": { "headcount": 12, "tags": ["b", "a"] },
+        "assigned_user_id": me, "extended": { "headcount": 12, "tags": ["b", "a"],
+            "sellers": [me], "backup": me, "crew": [crew["id"]] },
     } });
     claire
         .ok("PUT", &format!("/accounts/{child}"), change)

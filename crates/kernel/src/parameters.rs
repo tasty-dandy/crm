@@ -24,6 +24,9 @@ pub enum ParameterKind {
     Number,
     /// `YYYY-MM-DD`
     Date,
+    /// A file of code, as it was written. Only for programs, in lines.
+    #[serde(skip)]
+    Code,
     /// Several lines, each with the `columns`. Only for programs: on the screen each line has a
     /// grid of its own.
     #[serde(skip)]

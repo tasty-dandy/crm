@@ -78,6 +78,7 @@ impl CopiedTable {
             self.owner = other.owner;
         }
         self.leads.extend(other.leads);
+        self.masks.extend(other.masks);
     }
 
     pub fn mask(mut self, mask: Mask) -> Self {

@@ -640,7 +640,8 @@ async fn row(
         };
         // A cell that could not be read was told already.
         let told: Vec<_> = problems.iter().map(|one| one.column.clone()).collect();
-        let others = plan.check(&values, before.as_ref())?;
+        let mut others = plan.check(&values, before.as_ref())?;
+        others.extend(plan.check_people(tx, &values, before.as_ref()).await?);
         problems.extend(others.into_iter().filter(|one| !told.contains(&one.column)));
         if !problems.is_empty() {
             return Ok(Outcome::Refused(problems));

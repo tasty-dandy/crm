@@ -793,8 +793,8 @@ impl TenantTx {
 
     /// The people whose records are seen with this permission, or `None` for all
     /// the records, those of nobody included. Every query that finds records
-    /// that have someone in charge must respect it:
-    /// `($1::uuid[] IS NULL OR assigned_user_id = ANY ($1))`.
+    /// that have someone in charge must respect it, with [`seen`](crate::seen): a field can
+    /// open a record to more people.
     pub fn owners_seen(&self, permission: Permission) -> Option<Vec<Uuid>> {
         self.ctx.sight.owners(permission).map(<[Uuid]>::to_vec)
     }

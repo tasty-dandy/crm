@@ -1,9 +1,11 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import type { Action } from "../../../api/types/Action.ts";
 import type { Form } from "../../../api/types/Form.ts";
 import type { FormCode } from "../../../api/types/FormCode.ts";
 import type { FormDetail } from "../../../api/types/FormDetail.ts";
 import type { FormDraft } from "../../../api/types/FormDraft.ts";
 import type { FormPreview } from "../../../api/types/FormPreview.ts";
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import { ApiError } from "../../../api/error.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { useSettled } from "../../../ui/useSettled.ts";
@@ -19,6 +21,15 @@ export function useForms(enabled: boolean) {
     queryKey: [tenant.id, WIDGETS, "forms"],
     queryFn: () => api<Form[]>("GET", FORMS),
     enabled,
+  });
+}
+
+/** The action that makes one, as the server tells it. */
+export function useAddForm() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, WIDGETS, "forms", "new", tenant.settings_locked],
+    queryFn: () => api<Action<ModuleAction>>("GET", `${FORMS}/new`),
   });
 }
 

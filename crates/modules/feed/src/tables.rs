@@ -12,7 +12,7 @@ use crm_kernel::events::{Column as Told, Links, Part};
 use crm_kernel::people::MEMBER;
 use crm_kernel::records::RecordType;
 use crm_kernel::structure::{FieldKind, PartLook, Shown};
-use crm_kernel::{Permission, Result, TenantTx, masks};
+use crm_kernel::{Named, Permission, Result, TenantTx, masks};
 use crm_schemas::{Field, FieldType, Personal, Stored, StoredFields, StoredIn};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -619,10 +619,21 @@ impl Maker<'_> {
         added: Vec<Uuid>,
     ) -> Column {
         let mut link = None;
+        // The teams have no table of their own here: only their name is of any use.
+        let is_team = field.names() == Some(Named::Team);
+        let sql = match is_team {
+            true => format!("(SELECT g.name FROM kernel.teams g WHERE g.id = {sql})"),
+            false => sql,
+        };
         let kind = match field.field_type {
             FieldType::Number => Type::Number,
             FieldType::Boolean => Type::Boolean,
             FieldType::Date => Type::Date,
+            FieldType::Link if is_team => Type::Text,
+            FieldType::Link if field.names().is_some() => {
+                link = Some((PEOPLE_TABLE.to_owned(), "id"));
+                Type::Id
+            }
             FieldType::Link => {
                 let target = field.target.as_deref();
                 let mut records = self.records.iter();

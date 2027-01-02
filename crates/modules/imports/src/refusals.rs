@@ -210,7 +210,8 @@ impl Sight {
             }
             let seen = match object.map(|object| (object, object.target(field))) {
                 Some((object, Some(Target::Field(field)))) => {
-                    let linked = field.field_type == FieldType::Link;
+                    // Everyone sees who is in the company, and its teams.
+                    let linked = field.field_type == FieldType::Link && field.names().is_none();
                     !linked || object.linked(tx, field).await?.is_some()
                 }
                 Some((_, Some(Target::Name))) => true,

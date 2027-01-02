@@ -18,11 +18,12 @@ use crate::model::{
     check_format, check_link_guards, check_masked, check_multiple, check_norm, check_visible,
     visible_characters,
 };
+use crate::named::People;
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
 use crate::{
-    Definition, Reason, Table, approvals, business, duplicates, links, lists, modules, norms,
-    objects, reach, reference,
+    Definition, Reason, Table, approvals, business, duplicates, links, lists, modules, named,
+    norms, objects, reach, reference,
 };
 
 /// The schema extending a type of record, if the tenant defined one.
@@ -338,6 +339,11 @@ pub async fn add_field(
     let approval = approval
         .checked(tx, own_target.as_deref(), input.field_type)
         .await?;
+    let people = People {
+        among: input.among_team,
+        opens: input.opens_record.unwrap_or_default(),
+    };
+    let people = people.checked(tx, input.target.as_deref()).await?;
     let column_name = match table {
         Some(_) => Some(new_column(tx, &input.key).await?),
         None => None,
@@ -347,9 +353,9 @@ pub async fn add_field(
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
               column_name, norm, minimum, maximum, target, guard, search_guard,
               format, personal, masked, visible_characters, seen_by, needs_approval, approvers,
-              position)
+              among_team, opens_record, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-             $20, $21, $22, $23, $24,
+             $20, $21, $22, $23, $24, $25, $26,
              COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
@@ -379,6 +385,8 @@ pub async fn add_field(
     .bind(&mask.seen_by)
     .bind(approval.needed)
     .bind(&approval.approvers)
+    .bind(people.among)
+    .bind(people.opens)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -439,19 +447,20 @@ impl Approval {
     }
 }
 
-/// The fields that this role can see whole, or whose changes it can accept.
+/// The fields that this role can see whole, or whose changes it can accept. For a team,
+/// those whose people it gives.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     let Some(role) = setting
         .key
         .parse::<Uuid>()
         .ok()
-        .filter(|_| setting.kind == auth::ROLE)
+        .filter(|_| [auth::ROLE, auth::TEAM].contains(&setting.kind))
     else {
         return Ok(Vec::new());
     };
     let fields: Vec<(Uuid, Json<Labels>)> = sqlx::query_as(
         "SELECT id, labels FROM schemas.fields WHERE (masked AND $1 = ANY (seen_by))
-             OR (needs_approval AND $1 = ANY (approvers)) ORDER BY id",
+             OR (needs_approval AND $1 = ANY (approvers)) OR among_team = $1 ORDER BY id",
     )
     .bind(role)
     .fetch_all(tx.conn())
@@ -983,7 +992,11 @@ pub async fn update_field(
     let field_type = kind
         .as_ref()
         .map_or(before.field_type, |kind| kind.field_type);
-    check_multiple(field_type, input.multiple)?;
+    let leads = match &kind {
+        Some(kind) => kind.target.as_deref(),
+        None => before.target.as_deref(),
+    };
+    check_multiple(field_type, leads, input.multiple)?;
     let (norm, mut minimum, mut maximum) = (input.norm, input.minimum, input.maximum);
     let format = match field_type == before.field_type {
         true => input.format.or(before.format),
@@ -1038,6 +1051,18 @@ pub async fn update_field(
         // While it still has its former type and its column.
         approvals::settle_field(tx, tables, before, input.waiting_changes).await?;
     }
+    let same = now.target == before.target;
+    let people = People {
+        among: input.among_team,
+        opens: input.opens_record.unwrap_or(before.opens_record && same),
+    };
+    let people = people.checked(tx, now.target.as_deref()).await?;
+    if people.opens && !before.opens_record && same && !input.confirmed {
+        let count = named::count(tx, tables, before).await?;
+        if count > 0 {
+            return Err(Error::conflict(Reason::OpensRecords { count }).on("opens_record"));
+        }
+    }
     check_link_guards(field_type, &input.guard, &input.search_guard)?;
     if let Some(target) = &now.target {
         links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
@@ -1049,7 +1074,7 @@ pub async fn update_field(
              type = $9, list = $10, target = $11, column_name = $12,
              guard = $13, search_guard = $14, format = $15, personal = $16,
              masked = $17, visible_characters = $18, seen_by = $19,
-             needs_approval = $20, approvers = $21
+             needs_approval = $20, approvers = $21, among_team = $22, opens_record = $23
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -1073,6 +1098,8 @@ pub async fn update_field(
     .bind(&mask.seen_by)
     .bind(approval.needed)
     .bind(&approval.approvers)
+    .bind(people.among)
+    .bind(people.opens)
     .fetch_one(tx.conn())
     .await?;
     if input.multiple && !before.multiple {

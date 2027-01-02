@@ -1,9 +1,10 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Names;
 use crm_kernel::events::{BoxFuture, Column, Properties};
-use crm_kernel::{CopiedTable, Permission, Result, SettingsState, TenantTx};
+use crm_kernel::{CopiedTable, Mask, Permission, Result, SettingsState, TenantTx};
 use std::collections::HashMap;
 
+use crate::named::named;
 use crate::{store, structure};
 
 /// A type of record that tenants can extend with their own properties: an
@@ -40,8 +41,10 @@ pub struct Table {
 pub struct Inner {
     /// The full one.
     pub name: String,
-    /// Anything can be written there, or in the groups around it.
+    /// Anything can be written there, or in the groups around it, or it names people.
     pub free: bool,
+    /// It names members or teams: never in a copy.
+    pub people: bool,
 }
 
 impl Table {
@@ -69,6 +72,10 @@ impl Table {
     ) -> CopiedTable {
         let links = structure::links(self, settings).into_iter();
         links.fold(copied, |copied, (column, target)| {
+            // As for whoever is in charge, nobody is named in a copy.
+            if named(&target).is_some() {
+                return copied.mask(Mask::Empty(column));
+            }
             let mut objects = objects.iter();
             match objects.find(|object| object.target == target) {
                 Some(object) => copied.leads(column, object.name),

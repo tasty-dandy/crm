@@ -57,7 +57,6 @@ const forms: Texts["forms"] = {
   created: "La forma è stata creata. È nell'elenco «Forma» dei widget.",
   saved: "Modifiche salvate.",
   toFix: "Corregga ciò che è in rosso.",
-  delete: "Eliminare la forma",
   unused: "Nessun widget la usa.",
   concerned: "Alcuni widget sono coinvolti",
   concernedHelp: "Ciò che mostravano in uno spazio tolto o cambiato scompare. Un nuovo spazio obbligatorio resta da riempire.",
