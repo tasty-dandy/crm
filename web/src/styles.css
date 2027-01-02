@@ -1331,6 +1331,12 @@ tbody tr:last-child > * {
   border-radius: 16px;
   overflow-x: auto;
 }
+/* A history is narrow: what is long goes on the next line. */
+.timeline .inner-table :is(th, td) {
+  padding: 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
 summary {
   color: var(--blue);
   cursor: pointer;

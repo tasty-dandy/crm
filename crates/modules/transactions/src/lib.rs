@@ -28,6 +28,7 @@
 //! same history.
 
 mod base;
+mod completing;
 mod copying;
 mod model;
 mod objects;
@@ -51,6 +52,7 @@ use crm_webhooks::{Adopting, Copied, Offering, VersionUses};
 use uuid::Uuid;
 
 pub use base::{Along, Base};
+pub use completing::{Completed, Wanted, complete};
 pub use playing::{Unwritten, put, put_base, take_turn};
 pub use reason::Reason;
 

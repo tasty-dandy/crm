@@ -82,6 +82,9 @@ person. \
 `add_event` of a module makes an event of the company with its fields, which a button, a \
 workflow or an automation then sends or listens to. `add_date` of an event has it leave by \
 itself some time before or after a date of the records, those that already exist included. \
+`add_public_form` of a module makes a form that anyone can fill in: it makes a record, or \
+fills in the empty fields of the one that its rule finds, then sends its own event, which an \
+automation can listen to. It is made closed: only a person opens it to the public. \
 `add_guard`, `add_preset` and `add_norm` of any module make what the whole company shares: \
 conditions that a record meets or not, values that a new record starts with, and the rule \
 that a text follows. `try` of a guard or of a norm tells what it gives, and saves nothing. \

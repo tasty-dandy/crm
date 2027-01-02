@@ -118,6 +118,7 @@ async fn send(State(db): State<Db>, ctx: Context, Json(input): Json<Value>) -> R
         by: input["by"].as_str().unwrap_or("installation"),
         record,
         values: input["values"].as_object().unwrap_or(&nothing),
+        shown: false,
     };
     let sent = crm_schemas::send(&mut tx, sending).await?;
     tx.commit().await?;

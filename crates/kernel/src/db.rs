@@ -220,6 +220,19 @@ impl Db {
         key.ok_or_else(|| Error::conflict(Reason::NoSecretKey))
     }
 
+    /// Something that only this program can read again, and only for the same `id`: what it
+    /// gives to someone outside who has to bring it back untouched.
+    pub fn seal(&self, id: Uuid, text: &str) -> Result<String> {
+        Ok(hex::encode(self.secret_key()?.encrypt(id, text)?))
+    }
+
+    /// What was sealed for this `id`. `None` for anything else.
+    pub fn unseal(&self, id: Uuid, sealed: &str) -> Result<Option<String>> {
+        let key = self.secret_key()?;
+        let bytes = hex::decode(sealed).ok();
+        Ok(bytes.and_then(|bytes| key.decrypt(id, &bytes).ok()))
+    }
+
     /// Those of the installed modules.
     pub(crate) fn settings(&self) -> &Settings {
         &self.0.content.settings

@@ -28,6 +28,10 @@ pub struct SentEvent {
     pub fields: Vec<SentField>,
     /// By key of field. Those without a value are not there.
     pub values: Map<String, Value>,
+    /// Whether the history of its record tells what it holds, and not only that it was sent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub shown: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

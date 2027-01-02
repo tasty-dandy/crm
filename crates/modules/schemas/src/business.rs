@@ -516,6 +516,8 @@ pub struct Sending<'a> {
     pub record: Option<(&'a str, Uuid)>,
     /// By key of field.
     pub values: &'a Map<String, Value>,
+    /// Whether whoever reads the history of the record reads these values.
+    pub shown: bool,
 }
 
 /// Sends an event of the tenant, in the transaction of whoever asks. Its values are
@@ -567,6 +569,7 @@ async fn content(tx: &mut TenantTx, sending: &Sending<'_>) -> Result<SentEvent> 
         by,
         record,
         values,
+        shown,
     } = *sending;
     let mut all = all(tx).await?.into_iter();
     let event = all.find(|event| event.key == key);
@@ -601,6 +604,7 @@ async fn content(tx: &mut TenantTx, sending: &Sending<'_>) -> Result<SentEvent> 
         sent_by: told(tx, by).await?,
         fields,
         values,
+        shown,
     })
 }
 

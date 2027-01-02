@@ -23,6 +23,17 @@ async fn hold(tx: &mut TenantTx, table: &'static str) -> Result<()> {
     Ok(())
 }
 
+/// Whether a record has nothing there. What fills in only the empty fields of a record, from a
+/// form or from an automation, tells them by this.
+pub fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(all) => all.is_empty(),
+        Value::String(text) => text.trim().is_empty(),
+        _ => false,
+    }
+}
+
 /// The same as [`Table::definition`], for whoever only knows the type of the records.
 pub async fn definition_of(tx: &mut TenantTx, record: &RecordType) -> Result<Option<Definition>> {
     let Some(properties) = &record.object.properties else {

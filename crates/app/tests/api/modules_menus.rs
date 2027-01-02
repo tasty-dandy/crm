@@ -83,7 +83,8 @@ async fn an_object_has_the_menu_of_the_screen(pool: PgPool) {
     assert!(menu(&sales).contains(&"add_event".to_owned()));
     assert!(menu(&sales).contains(&"add_norm".to_owned()));
     assert!(menu(&sales).contains(&"delete".to_owned()));
-    assert_eq!(menu(&sales).len(), 14);
+    assert!(menu(&sales).contains(&"add_public_form".to_owned()));
+    assert_eq!(menu(&sales).len(), 15);
 
     // Its records are read, even before anything leads to them in the menu.
     let views = read(&claude, "").await;

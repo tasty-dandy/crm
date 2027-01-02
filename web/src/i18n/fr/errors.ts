@@ -106,6 +106,7 @@ function thing(use: ModuleUse): string {
   if ("workflow" in use) return `le workflow « ${named(use.workflow)} »`;
   if ("automation" in use) return `l'automatisme « ${named(use.automation)} »`;
   if ("transaction" in use) return `la transaction « ${named(use.transaction)} »`;
+  if ("public_form" in use) return `le formulaire public « ${named(use.public_form)} »`;
   if ("date_rule" in use) return `la date « ${named(use.date_rule)} » d'un évènement`;
   if ("duplicate_rule" in use) return `la règle de dédoublonnage « ${named(use.duplicate_rule)} »`;
   if ("service" in use) return `le service « ${named(use.service)} »`;
@@ -938,4 +939,15 @@ export const reasons: ReasonTexts = {
   unknown_preset: "Ce preset n'existe plus. Rechargez la page.",
   unsuited_preset_source: "Cette source ne convient pas à ce champ.",
   several_default_presets: "Un seul preset par défaut pour chaque objet.",
+
+  // The public forms.
+  public_form_changed: ({ by }) => `${by ?? "Quelqu'un"} a modifié ce formulaire entre-temps. Rechargez la page.`,
+  public_form_key_taken: ({ key }) => `Un autre formulaire a déjà la clé « ${key} ». Changez son nom en anglais.`,
+  records_out_of_reach: () => "Ce module ne dit pas qu'il a besoin de celui de ces fiches.",
+  field_not_asked: "Ce champ n'existe pas, ou ne peut pas être demandé à un visiteur.",
+  field_repeated: "Ce champ est déjà demandé, ou déjà rempli d'office.",
+  nothing_asked: "Un formulaire pose au moins une question.",
+  unknown_duplicate_rule: "Ces fiches n'ont pas cette règle de doublon exacte.",
+  site_format: "Adresse d'un site attendue, sans page : https://www.exemple.fr",
+  page_format: "Adresse d'une page attendue : https://www.exemple.fr/merci",
 };

@@ -275,6 +275,7 @@ pub async fn depart(tx: &mut TenantTx, due: &Due) -> Result<bool> {
         by: &rule.module,
         record: None,
         values: &values,
+        shown: false,
     };
     sqlx::query("SAVEPOINT sending").execute(tx.conn()).await?;
     match crm_schemas::depart(tx, due, &rule.object, sending).await {

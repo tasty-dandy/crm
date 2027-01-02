@@ -1,0 +1,112 @@
+/* The questions of a public form, on its page and in the preview of the CRM. */
+.questions {
+  display: grid;
+  gap: 18px;
+  color: #151b2e;
+  font-size: 16px;
+}
+.questions p,
+.questions .questions-title {
+  margin: 0;
+}
+.questions .questions-title {
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+.questions-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: start;
+  justify-content: space-between;
+}
+.questions .questions-head select {
+  width: auto;
+}
+.questions .question {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.questions label,
+.questions legend {
+  padding: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.questions legend {
+  margin-bottom: 6px;
+}
+.questions .optional {
+  color: #565f78;
+  font-weight: 400;
+}
+.questions .box {
+  display: flex;
+  gap: 10px;
+  align-items: start;
+  min-height: 28px;
+  font-weight: 400;
+}
+.questions .box input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+}
+.questions .question > input,
+.questions textarea,
+.questions select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #7f89a3;
+  border-radius: 8px;
+  color: inherit;
+  background: #fff;
+  font: inherit;
+}
+.questions textarea {
+  resize: vertical;
+}
+.questions [aria-invalid="true"]:not(fieldset) {
+  border-color: #b3261e;
+}
+.questions :is(input, textarea, select, button, fieldset, .problem):focus-visible {
+  outline: 3px solid #7d9df0;
+  outline-offset: 2px;
+}
+.questions .help {
+  color: #565f78;
+  font-size: 14px;
+}
+.questions .wrong,
+.questions .problem {
+  color: #b3261e;
+}
+.questions button {
+  justify-self: start;
+  min-height: 44px;
+  padding: 8px 24px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  background: #2350c9;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.questions button[aria-disabled="true"] {
+  background: #565f78;
+  cursor: default;
+}
+.questions .unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
