@@ -822,6 +822,12 @@ impl TenantTx {
         self.anonymised.push(done);
     }
 
+    /// Whoever writes was already asked about the records that look like theirs: they are not
+    /// asked again when this is saved.
+    pub fn was_asked(&mut self) {
+        self.ctx.is_asked = false;
+    }
+
     /// What these files hold goes once this is saved.
     pub(crate) fn erase_files(&mut self, ids: Vec<Uuid>) {
         self.erased_files.extend(ids);

@@ -67,6 +67,8 @@ pub struct Choice {
 #[ts(export, rename = "ImportRule")]
 pub struct Rule {
     pub labels: Labels,
+    /// It tells which record a row is. Otherwise, only what the row looks like.
+    pub sure: bool,
     /// As the fields of the object are written.
     pub fields: Vec<String>,
 }
@@ -131,10 +133,11 @@ async fn fillable(tx: &mut TenantTx, object: &Object) -> Result<Fillable> {
                 .collect(),
         });
     }
-    let rules = crm_schemas::duplicate_rules_of(tx, object.table().target).await?;
+    let rules = crm_schemas::all_duplicate_rules_of(tx, object.table().target).await?;
     let mut rules: Vec<Rule> = rules
         .into_iter()
         .map(|rule| Rule {
+            sure: rule.is_sure(),
             labels: rule.labels,
             fields: rule.fields,
         })
@@ -146,7 +149,7 @@ async fn fillable(tx: &mut TenantTx, object: &Object) -> Result<Fillable> {
         }
     }
     for of in beside {
-        for rule in crm_schemas::duplicate_rules_of(tx, of.table().target).await? {
+        for rule in crm_schemas::all_duplicate_rules_of(tx, of.table().target).await? {
             rules.extend(rules_beside(object, of, &rule));
         }
     }
@@ -165,6 +168,7 @@ async fn fillable(tx: &mut TenantTx, object: &Object) -> Result<Fillable> {
 fn rules_beside(object: &Object, of: Base, rule: &DuplicateRule) -> Vec<Rule> {
     let slots = object.slots.iter().filter(|slot| slot.of(of).is_some());
     let made = |fields| Rule {
+        sure: rule.is_sure(),
         labels: rule.labels.clone(),
         fields,
     };

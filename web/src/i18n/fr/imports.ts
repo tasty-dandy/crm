@@ -25,6 +25,8 @@ export default {
   limits: ".xlsx ou .csv, 50 Mo et 100 000 lignes au maximum",
   /** Of what was imported. */
   counts: {
+    /** They look like records: someone has to say whether they are the same ones. */
+    alike: (count: number) => `${number(count)} à trancher`,
     created: (count: number) => `${plural(count, "créée", "créées")}`,
     updated: (count: number) => `${plural(count, "mise à jour", "mises à jour")}`,
     unchanged: (count: number) => `${plural(count, "inchangée", "inchangées")}`,
@@ -33,6 +35,7 @@ export default {
   },
   /** Of what was only tried. */
   trial: {
+    abandoned: (count: number) => `${number(count)} à ne pas importer`,
     created: (count: number) => `${number(count)} à créer`,
     updated: (count: number) => `${number(count)} à mettre à jour`,
     unchanged: (count: number) => `${plural(count, "inchangée", "inchangées")}`,
@@ -114,6 +117,46 @@ export default {
     entered: (rows: number) => `${plural(rows, "ligne importée", "lignes importées")}`,
     stillRefused: (rows: number) => `${plural(rows, "encore refusée", "encore refusées")}`,
     keptUntil: (day: string) => `Le contenu de ces lignes est gardé jusqu'au ${day}. Ensuite, seuls leur numéro et la raison restent.`,
+  },
+  /** The rows that look like records. */
+  alike: {
+    title: (rows: number) => `${plural(rows, "ligne ressemble", "lignes ressemblent")} à une fiche ou à une autre ligne`,
+    titleSettled: "Ressemblances tranchées",
+    help: "Est-ce la même ? Une ressemblance peut se tromper : rien n'est refusé, c'est vous qui dites.",
+    before: (rows: number) => `${plural(rows, "ligne ressemble", "lignes ressemblent")} à une fiche ou à une autre ligne. Si vous importez sans trancher, ${rows > 1 ? "elles resteront" : "elle restera"} de côté : rien n'est créé ni changé, et vous pourrez encore trancher après.`,
+    goTo: "Voir ces lignes",
+    filter: "Ressemblances à montrer",
+    waiting: "À trancher",
+    settled: "Tranchées",
+    list: "Lignes qui ressemblent à une fiche",
+    looksLike: "Ressemble à",
+    sameAs: (row: number) => `Ligne ${number(row)} du fichier`,
+    choice: "Votre choix",
+    says: {
+      create: "À créer quand même",
+      update: (name: string | null) => `À mettre à jour${name ? ` : « ${name} »` : ""}`,
+      skip: "À ne pas importer",
+      none: "Créée, sans que personne n'ait eu à choisir",
+    },
+    did: {
+      create: "Créée quand même",
+      update: (name: string | null) => `Mise à jour${name ? ` : « ${name} »` : ""}`,
+      skip: "Pas importée",
+    },
+    records: "Fiches qui ressemblent à cette ligne",
+    archivedHelp: "Une fiche archivée ne peut pas être mise à jour par un import.",
+    onlyRow: (row: number) => `Cette ligne ressemble à la ligne ${number(row)} du même fichier, qui n'est pas encore une fiche.`,
+    andRow: (row: number) => `Elle ressemble aussi à la ligne ${number(row)} du même fichier.`,
+    changedSince: "La fiche choisie a changé depuis. Choisissez de nouveau, sinon cette ligne sera refusée à l'import.",
+    updateOne: (action: string, name: string) => `${action} : « ${name} »`,
+    gone: "Cette ligne ne ressemble plus à une fiche que vous voyez.",
+    chosen: (row: number, what: string) => `Ligne ${number(row)} : ${what}.`,
+    nowAside: (row: number) => `La ligne ${number(row)} n'a plus d'erreur, mais elle ressemble à une fiche : dites si c'est la même.`,
+    forAll: (rows: number) => `Pour ${rows > 1 ? `les ${number(rows)} lignes` : "la ligne"} à trancher`,
+    sure: (rows: number) => `${plural(rows, "ligne est concernée", "lignes sont concernées")}.`,
+    updateHelp: "Une ligne qui ressemble à plusieurs fiches, ou seulement à une autre ligne du fichier, reste à trancher.",
+    afterHelp: "Le fichier est déjà importé : les fiches changent tout de suite.",
+    skipHelp: "Une ligne laissée de côté après l'import ne pourra plus être importée. Elle reste visible, marquée « Abandonnée ».",
   },
   preview: {
     title: "Aperçu des fiches",
@@ -234,6 +277,7 @@ export default {
   duplicates: {
     title: "Doublons.",
     rules: (rules: string[], object: string) => `${rules.length > 1 ? "Les règles" : "La règle"} ${quoted(rules)} de l'objet ${object} ${rules.length > 1 ? "s'appliquent" : "s'applique"}. Rien à régler ici.`,
+    near: (rules: string[]) => `${rules.length > 1 ? "Les règles" : "La règle"} ${quoted(rules)} ${rules.length > 1 ? "préviennent" : "prévient"} quand une ligne ressemble à une fiche, sans jamais la refuser : à l'essai, vous direz pour chacune si c'est la même. Par l'API, la ligne est créée et la ressemblance est signalée.`,
     noRule: (objects: string) => `Aucune règle ne dit quand deux fiches de « ${objects} » sont la même : relancer cet import fera des doublons.`,
     noColumn: (rules: string[]) => `Aucune colonne ne remplit ce que compare ${rules.length > 1 ? "l'une des règles" : "la règle"} ${quoted(rules)} : relancer cet import fera des doublons. Envoyez-y une colonne, ou ajoutez une règle.`,
     addOne: "Ajouter une règle dans « Modules »",

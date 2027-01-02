@@ -24,8 +24,9 @@ use crate::model::Object;
 use crate::preview::{self, Preview, Tested};
 use crate::refusals::{Asked, Refused, Sight};
 use crate::runs::{self, Run, State as RunState};
+use crate::settling::Settling;
 use crate::store::Import;
-use crate::{RUN, receive, routes, settling, store};
+use crate::{RUN, alike, receive, routes, settling, store};
 
 /// Of a page of refused rows.
 pub const MOST: i64 = 500;
@@ -37,6 +38,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .route("/imports/{import}", post(send))
         .route("/imports/{import}/runs/{run}", get(follow))
         .route("/imports/{import}/runs/{run}/rows", get(tried))
+        .route("/imports/{import}/runs/{run}/similar", get(similar))
         .route("/imports/{import}/runs/{run}/refusals", get(refused))
         .route("/imports/{import}/runs/{run}/refusals/file", get(file))
         .layer(Extension(tables))
@@ -77,7 +79,14 @@ pub struct Followed {
     pub unchanged: i32,
     /// Those that wait for someone to correct them, or to give them up.
     pub refused: i32,
-    /// Refused, then given up.
+    /// Set aside because they look like records of the CRM, or like another row: a person has to
+    /// say whether they are the same ones. Always 0 for a file that a program sends: its rows
+    /// are written, and `similar` counts them.
+    pub alike: i32,
+    /// Written although they look like records, or like another row: see `similar`, beside this
+    /// address. Only those that the owner of the key sees.
+    pub similar: i32,
+    /// Refused, then given up, or left out on purpose.
     pub abandoned: i32,
     /// Columns of the file that the import does not know: they were left out.
     pub ignored_columns: Vec<String>,
@@ -90,6 +99,37 @@ pub struct Followed {
 pub struct TriedRows {
     pub total: i32,
     pub rows: Vec<Tested>,
+}
+
+/// The rows that look like records, or like a row before them, for a duplicate rule that is not
+/// sure. Nothing is refused for that.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SimilarRows {
+    pub total: i32,
+    pub rows: Vec<SimilarRow>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SimilarRow {
+    /// As the spreadsheet counts them: the titles are in the row 1.
+    pub number: i32,
+    /// It waits for a person, and nothing is written. Otherwise it was written, or would be.
+    pub set_aside: bool,
+    /// The record that it made or changed. Nothing for a trial.
+    pub record: Option<ToldRecord>,
+    /// The records that it looks like, the nearest first: five at most, and only those that the
+    /// owner of the key sees.
+    pub similar: Vec<SimilarRecord>,
+    /// The first row of the file that it looks like.
+    pub similar_row: Option<i32>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "SimilarRowRecord")]
+pub struct SimilarRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub archived: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema, TS)]
@@ -137,7 +177,8 @@ pub struct ToldRecord {
 }
 
 impl Followed {
-    fn of(import: String, run: Run) -> Self {
+    /// `similar`: how many were written although they look like others.
+    fn of(import: String, run: Run, similar: i32) -> Self {
         Self {
             id: run.id,
             import,
@@ -150,6 +191,8 @@ impl Followed {
             updated: run.updated,
             unchanged: run.unchanged,
             refused: run.refused,
+            alike: run.alike,
+            similar,
             abandoned: run.abandoned,
             ignored_columns: run.ignored,
             at: run.at,
@@ -217,7 +260,7 @@ async fn send(
     let id = receive::receive(&db, tables, &ctx, &key, (file, trial), body).await?;
     let mut tx = db.begin(&ctx, RUN).await?;
     let run = runs::find(&mut tx, id).await?;
-    Ok((StatusCode::ACCEPTED, Json(Followed::of(key, run))))
+    Ok((StatusCode::ACCEPTED, Json(Followed::of(key, run, 0))))
 }
 
 #[derive(Deserialize)]
@@ -256,8 +299,45 @@ async fn follow(
     Path((key, run)): Path<(String, Uuid)>,
 ) -> Result<Json<Followed>> {
     let mut tx = db.begin(&ctx, RUN).await?;
-    let (run, ..) = run_of(&mut tx, tables, &key, run).await?;
-    Ok(Json(Followed::of(key, run)))
+    let found = run_of(&mut tx, tables, &key, run).await?;
+    let (_, _, similar) = Settling::of(tables, &found).count_alike(&mut tx).await?;
+    Ok(Json(Followed::of(key, found.0, similar)))
+}
+
+async fn similar(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((key, run)): Path<(String, Uuid)>,
+    Query(page): Query<Page>,
+) -> Result<Json<SimilarRows>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let found = run_of(&mut tx, tables, &key, run).await?;
+    let settling = Settling::of(tables, &found);
+    let all = alike::Asked::default();
+    let alike::Page { total, rows } = settling.alike_page(&mut tx, &all, page.part()).await?;
+    let rows = rows.into_iter().map(|row| SimilarRow {
+        number: row.number,
+        set_aside: row.aside,
+        record: row.record.map(|one| ToldRecord {
+            id: one.id,
+            name: one.name,
+        }),
+        similar: row
+            .records
+            .into_iter()
+            .map(|one| SimilarRecord {
+                id: one.id,
+                name: one.name,
+                archived: one.archived,
+            })
+            .collect(),
+        similar_row: row.row,
+    });
+    Ok(Json(SimilarRows {
+        total,
+        rows: rows.collect(),
+    }))
 }
 
 async fn tried(

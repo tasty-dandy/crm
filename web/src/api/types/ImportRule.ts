@@ -3,6 +3,10 @@ import type { Labels } from "./Labels";
 
 export type ImportRule = { labels: Labels, 
 /**
+ * It tells which record a row is. Otherwise, only what the row looks like.
+ */
+sure: boolean, 
+/**
  * As the fields of the object are written.
  */
 fields: Array<string>, };

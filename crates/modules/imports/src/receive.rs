@@ -20,6 +20,7 @@ use crate::reason::Reason;
 use crate::refusals::is_reasons;
 use crate::runs::Run;
 use crate::store::{self, Import};
+use crate::work;
 
 /// Files that are read at the same time: each one can take a lot of memory.
 static READERS: Semaphore = Semaphore::const_new(2);
@@ -112,6 +113,12 @@ async fn check_space(db: &Db, ctx: &Context, rows: &[Row]) -> Result<()> {
     }
 }
 
+/// Whether someone is there to say what becomes of the rows that look like records: no
+/// program does.
+fn asks(ctx: &Context) -> bool {
+    ctx.user_id().is_some() && !ctx.is_program()
+}
+
 /// Starts a run with the file that someone sends. Gives its id.
 pub async fn receive(
     db: &Db,
@@ -147,9 +154,9 @@ pub async fn receive(
     let name: String = name.trim().chars().take(MAX_NAME).collect();
     sqlx::query(
         "INSERT INTO imports.runs (id, import_id, trial, state, file, headers, ignored, settings,
-             version, total, actor, connection, keep_until)
+             version, total, actor, connection, keep_until, asks)
          VALUES ($1, $2, $3, 'running', $4, $5, $6, $7, $8, $9, $10, $11,
-                 now() + make_interval(days => $12))",
+                 now() + make_interval(days => $12), $13)",
     )
     .bind(id)
     .bind(import.id)
@@ -163,6 +170,7 @@ pub async fn receive(
     .bind(ctx.actor())
     .bind(ctx.connection())
     .bind(if trial { KEEP_TRIAL } else { KEEP_REFUSED })
+    .bind(asks(ctx))
     .execute(tx.conn())
     .await?;
     for rows in sheet.rows.chunks(TOGETHER) {
@@ -274,8 +282,9 @@ pub async fn import_trial(
     check_ready(tx, tables, &import).await?;
     let changed = sqlx::query(
         "UPDATE imports.runs SET trial = false, state = 'running', created = 0, updated = 0,
-             unchanged = 0, refused = 0, actor = $3, connection = $4, at = now(),
-             ended_at = NULL, worked_at = now(), keep_until = now() + make_interval(days => $5)
+             unchanged = 0, refused = 0, alike = 0, abandoned = 0, asks = $6, actor = $3,
+             connection = $4, at = now(), ended_at = NULL, worked_at = now(),
+             keep_until = now() + make_interval(days => $5)
          WHERE id = $1 AND trial AND state = 'done' AND version = $2",
     )
     .bind(run)
@@ -283,6 +292,7 @@ pub async fn import_trial(
     .bind(ctx.actor())
     .bind(ctx.connection())
     .bind(KEEP_REFUSED)
+    .bind(asks(ctx))
     .execute(tx.conn())
     .await?;
     if changed.rows_affected() == 0 {
@@ -300,8 +310,8 @@ pub async fn try_again(tx: &mut TenantTx, tables: &'static [Table], run: &Run) -
     let settings = import.settings();
     let changed = sqlx::query(
         "UPDATE imports.runs SET state = 'running', created = 0, updated = 0, unchanged = 0,
-             refused = 0, stopped = NULL, ended_at = NULL, at = now(), worked_at = now(),
-             settings = $2, version = $3, ignored = $4
+             refused = 0, alike = 0, abandoned = 0, stopped = NULL, ended_at = NULL,
+             at = now(), worked_at = now(), settings = $2, version = $3, ignored = $4
          WHERE id = $1 AND trial",
     )
     .bind(run.id)
@@ -317,25 +327,26 @@ pub async fn try_again(tx: &mut TenantTx, tables: &'static [Table], run: &Run) -
 }
 
 /// All the rows of a trial are to be done again, but for those whose content was taken away
-/// with what the CRM had of someone: nothing is left of them to import.
+/// with what the CRM had of someone: nothing is left of them to import. What was said of those
+/// that look like records stays.
 async fn wait_again(tx: &mut TenantTx, run: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM imports.keys WHERE run_id = $1")
-        .bind(run)
-        .execute(tx.conn())
-        .await?;
+    work::empty_keys(tx, run).await?;
     sqlx::query(
         "UPDATE imports.rows SET record_id = NULL, before = NULL, after = NULL, last_event = NULL,
              waits = NULL, parts = NULL,
-             state = CASE WHEN cells IS NULL THEN 'refused' ELSE 'waiting' END,
-             problems = CASE WHEN cells IS NULL THEN COALESCE(problems, '[]') END
+             state = CASE WHEN cells IS NULL THEN 'refused' WHEN choice = 'skip' THEN 'abandoned'
+                 ELSE 'waiting' END,
+             problems = CASE WHEN cells IS NULL OR choice = 'skip' THEN COALESCE(problems, '[]') END
          WHERE run_id = $1",
     )
     .bind(run)
     .execute(tx.conn())
     .await?;
     sqlx::query(
-        "UPDATE imports.runs SET refused = (
-             SELECT count(*) FROM imports.rows WHERE run_id = $1 AND state = 'refused')
+        "UPDATE imports.runs SET (refused, abandoned) = (
+             SELECT count(*) FILTER (WHERE state = 'refused'),
+                 count(*) FILTER (WHERE state = 'abandoned')
+             FROM imports.rows WHERE run_id = $1)
          WHERE id = $1",
     )
     .bind(run)

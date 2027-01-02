@@ -46,7 +46,7 @@ test("the words are those of the file, and those that were settled before", () =
 });
 
 test("a rule needs all its fields", () => {
-  const rule = (...fields: string[]) => ({ labels: { fr: fields.join() }, fields });
+  const rule = (...fields: string[]) => ({ labels: { fr: fields.join() }, sure: true, fields });
   const names = { fr: "", en: "", es: "", de: "", it: "" };
   const rules = [rule("reference"), rule("reference", "color")];
   const product = { name: "product", names, plurals: names, fields: [], rules, people: false };

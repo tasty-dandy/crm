@@ -89,7 +89,10 @@ use crm_kernel::{
 use uuid::Uuid;
 
 pub use agreeing::{check_confirmed, confirmed, naming, together};
-pub use alike::{similar_of, written_alike};
+pub use alike::{
+    Likeness, Look, Similar, SimilarRecord, likenesses, likenesses_of, looks_of, similar_of,
+    written_alike,
+};
 pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed, rows_removed};
 pub use asked::{
     ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
@@ -102,8 +105,8 @@ pub use business::{
 };
 pub use definition::{Definition, MAX_TEXT};
 pub use duplicates::{
-    Creating, DuplicateRule, Same, Twin, created, refuse as refuse_duplicates, same_as,
-    sure_rules_of as duplicate_rules_of, twins_of,
+    Creating, DuplicateRule, Same, Twin, created, refuse as refuse_duplicates,
+    rules_of as all_duplicate_rules_of, same_as, sure_rules_of as duplicate_rules_of, twins_of,
 };
 pub use event_building::NOBODY as NOBODY_LISTENS;
 pub use forms::{

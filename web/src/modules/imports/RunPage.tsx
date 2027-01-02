@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { ImportRunAction } from "../../api/types/ImportRunAction.ts";
 import type { ImportRunPage } from "../../api/types/ImportRunPage.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -18,7 +18,8 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
-import { importPath, settingsPath, settingsWith } from "./address.ts";
+import { Alike } from "./Alike.tsx";
+import { ALIKE, importPath, settingsPath, settingsWith } from "./address.ts";
 import "./imports.css";
 import { Preview, usePreview } from "./Preview.tsx";
 import { IMPORTS, isUnderway, useRefreshImports, useRun } from "./queries.ts";
@@ -35,7 +36,8 @@ export function RunPage() {
     if (!run.error) return <Loading />;
     return <LoadFailure error={run.error} retry={() => void run.refetch()} />;
   }
-  return <Run key={run.data.id} run={run.data} />;
+  // Once it is imported, what was said of its trial goes.
+  return <Run key={`${run.data.id} ${run.data.trial}`} run={run.data} />;
 }
 
 function Run({ run }: { run: ImportRunPage }) {
@@ -73,7 +75,10 @@ function Run({ run }: { run: ImportRunPage }) {
       </section>
       {run.trial && shown && <Preview run={run} shown={shown} />}
       <output className={kept.told ? "banner good" : "visually-hidden"}>{kept.told}</output>
-      {!underway && run.refused + run.abandoned > 0 && (
+      {!underway && run.alike_rows.waiting + run.alike_rows.others > 0 && (
+        <Alike run={run} onTold={(told) => setKept((kept) => ({ ...kept, told }))} />
+      )}
+      {!underway && run.refused + (run.trial ? 0 : run.abandoned) > 0 && (
         <Refusals run={run} kept={kept} onKeep={setKept} />
       )}
       {leaving.dialog}
@@ -108,6 +113,7 @@ function Counts({ run }: { run: ImportRunPage }) {
   const { shown, look: lookAt } = usePreview();
   const said = run.trial ? toDo : counts;
   const opens = (one: Previewed) => (run.trial ? { opens: one } : {});
+  const { waiting } = run.alike_rows;
   const chips: Count[] =
     run.state === "undone"
       ? [
@@ -125,8 +131,13 @@ function Counts({ run }: { run: ImportRunPage }) {
             text: said.unchanged(run.unchanged),
             ...opens("unchanged"),
           },
+          { count: waiting, look: "prospect", text: counts.alike(waiting) },
           { count: run.refused, look: "grave", text: counts.refused(run.refused) },
-          { count: run.abandoned, look: "to-change", text: counts.abandoned(run.abandoned) },
+          {
+            count: run.abandoned,
+            look: "to-change",
+            text: (run.trial ? toDo : counts).abandoned(run.abandoned),
+          },
         ];
   const some = chips.filter(({ count }) => count > 0);
   return (
@@ -162,6 +173,7 @@ function Counts({ run }: { run: ImportRunPage }) {
 function Retried({ run }: { run: ImportRunPage }) {
   const texts = t.imports.refusals;
   const { retried_entered: entered, retried_refused: refused, retry_stopped: stopped } = run;
+  const aside = run.retried_alike;
   const when = run.retried_at ? moment(run.retried_at) : "";
   return (
     <p className={`banner ${stopped ? "alert" : "plain"}`}>
@@ -169,7 +181,8 @@ function Retried({ run }: { run: ImportRunPage }) {
         {texts.retried(when, run.retried_by ?? t.imports.someone)}
         {t.common.colon}
         <strong>{texts.entered(entered)}</strong>
-        {refused > 0 && `, ${texts.stillRefused(refused)}`}.
+        {refused > 0 && `, ${texts.stillRefused(refused)}`}
+        {aside > 0 && `, ${t.imports.counts.alike(aside)}`}.
         {stopped && ` ${t.imports.whyStopped} ${textOf(stopped as Reason)}`}
       </span>
     </p>
@@ -219,6 +232,8 @@ const ToSettings = ({ run }: { run: ImportRunPage }) => (
 function Actions({ run }: { run: ImportRunPage }) {
   const texts = t.imports;
   const { perform } = useTenant();
+  const { search } = useLocation();
+  const navigate = useNavigate();
   const refresh = useRefreshImports();
   const [undoing, setUndoing] = useState(false);
   const actionOf = (key: ImportRunAction) => run.actions.find((one) => one.key === key);
@@ -227,7 +242,11 @@ function Actions({ run }: { run: ImportRunPage }) {
   const [start, undo, again] = [actionOf("import"), actionOf("undo"), actionOf("again")];
   const importing = useAction({
     mutationFn: () => perform<ImportRunPage>(start!, "POST", `${IMPORTS}/runs/${run.id}/import`),
-    onSuccess: refresh,
+    onSuccess: () => {
+      // What was looked at in the trial is not there any more.
+      navigate({ search: "" }, { replace: true, preventScrollReset: true });
+      return refresh();
+    },
   });
   const trying = useAction({
     mutationFn: () => perform<ImportRunPage>(again!, "POST", `${IMPORTS}/runs/${run.id}/again`),
@@ -241,6 +260,16 @@ function Actions({ run }: { run: ImportRunPage }) {
       <ErrorNote error={importing.error ?? trying.error} />
       {run.changed_since > 0 && (
         <p className="banner warm">{texts.preview.changedCount(run.changed_since)}</p>
+      )}
+      {run.trial && run.alike_rows.waiting > 0 && (
+        <p className="banner warm">
+          <span>
+            {texts.alike.before(run.alike_rows.waiting)}{" "}
+            <Link className="link" to={{ search, hash: ALIKE }} replace preventScrollReset>
+              {texts.alike.goTo}
+            </Link>
+          </span>
+        </p>
       )}
       {why && <p className="muted">{why}</p>}
       {run.trial && run.people && <p className="banner info">{texts.anonymised}</p>}

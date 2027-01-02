@@ -9,6 +9,7 @@ use std::time::Duration;
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::duplicates::DuplicateRecord;
 use crm_kernel::masks::Masks;
+use crm_kernel::records::RecordType;
 use crm_kernel::structure::FieldKind;
 use crm_kernel::{Error, Result, TenantTx};
 use serde::{Deserialize, Serialize};
@@ -251,9 +252,44 @@ pub struct Similar {
 struct Near {
     /// The record that was written.
     mine: Uuid,
-    rule: Uuid,
-    record: Uuid,
-    owner: Uuid,
+    #[sqlx(flatten)]
+    found: Likeness,
+}
+
+/// What a rule found near a record: ids only, for who keeps it to tell it later with
+/// [`likenesses`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
+pub struct Likeness {
+    pub rule: Uuid,
+    /// The row that it compares: that of an e-mail, or the record itself.
+    pub record: Uuid,
+    /// The record that it belongs to.
+    pub owner: Uuid,
+}
+
+/// A text of a record, as a rule compares it.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Look {
+    pub rule: Uuid,
+    pub record: Uuid,
+    pub rank: i32,
+    pub same: Vec<u8>,
+    /// A text without any word is not there.
+    pub wholes: Vec<Option<String>>,
+    pub cut: Vec<Option<String>>,
+    pub keys: Vec<Option<i64>>,
+}
+
+/// All that the rules compare in a record that was just written.
+pub async fn looks_of(tx: &mut TenantTx, record: Uuid) -> Result<Vec<Look>> {
+    Ok(sqlx::query_as(
+        "SELECT rule, record, rank, same, wholes, cut, keys FROM schemas.alike
+         WHERE owner = $1 AND (record = $1 OR written = now())
+         ORDER BY rule, record, rank",
+    )
+    .bind(record)
+    .fetch_all(tx.conn())
+    .await?)
 }
 
 /// `of`: what was written, or nothing for all that the person wrote in this transaction.
@@ -309,11 +345,14 @@ pub async fn similar_of(
     id: Uuid,
 ) -> Result<Vec<(DuplicateRecord, bool)>> {
     let near = near(tx, Some(id)).await?;
+    if near.is_empty() {
+        return Ok(Vec::new());
+    }
     let all = tx.records().await?;
     let Some(record) = all.iter().find(|one| one.object.name == record) else {
         return Ok(Vec::new());
     };
-    let seen = nearest(tx, record, &near).await?;
+    let seen = nearest(tx, record, near.iter().map(|one| &one.found)).await?;
     let ids: Vec<_> = seen.iter().map(|one| one.id).collect();
     let archived = archived(tx, record.object.table, &ids).await?;
     let seen = seen.into_iter();
@@ -325,13 +364,29 @@ pub async fn similar_of(
         .collect())
 }
 
+/// The same, for who asks a person later: see [`likenesses`].
+pub async fn likenesses_of(tx: &mut TenantTx, record: &str, id: Uuid) -> Result<Vec<Likeness>> {
+    let near = near(tx, Some(id)).await?;
+    if near.is_empty() {
+        return Ok(Vec::new());
+    }
+    let all = tx.records().await?;
+    let Some(record) = all.iter().find(|one| one.object.name == record) else {
+        return Ok(Vec::new());
+    };
+    let seen = nearest(tx, record, near.iter().map(|one| &one.found)).await?;
+    let told: HashSet<Uuid> = seen.into_iter().map(|one| one.id).collect();
+    let found = near.into_iter().map(|one| one.found);
+    Ok(found.filter(|one| told.contains(&one.owner)).collect())
+}
+
 async fn nearest(
     tx: &mut TenantTx,
-    record: &crm_kernel::records::RecordType,
-    near: &[Near],
+    record: &RecordType,
+    near: impl Iterator<Item = &Likeness>,
 ) -> Result<Vec<DuplicateRecord>> {
     let mut known = HashSet::new();
-    let ids = near.iter().map(|one| one.owner);
+    let ids = near.map(|one| one.owner);
     let ids: Vec<_> = ids.filter(|id| known.insert(*id)).collect();
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -344,9 +399,51 @@ async fn nearest(
 /// What a person is asked before what they did is saved: whether it is not one of these.
 pub async fn ask(tx: &mut TenantTx, tables: &'static [Table]) -> Result<()> {
     let near = near(tx, None).await?;
-    let Some(first) = near.first() else {
+    // One object at a time: what is said is about one record.
+    let Some(mine) = near.first().map(|one| one.mine) else {
         return Ok(());
     };
+    let near = near.into_iter().filter(|one| one.mine == mine);
+    let near: Vec<_> = near.map(|one| one.found).collect();
+    let rules = rules_near(tx, tables, &near).await?;
+    let Some(object) = rules.first().map(|(table, _)| table.object) else {
+        return Ok(());
+    };
+    let Some(record) = duplicates::record_of(tx, object).await? else {
+        return Ok(());
+    };
+    let new: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM kernel.events WHERE entity_id = $1 AND kind = $2
+                            AND operation_id = kernel.current_operation())",
+    )
+    .bind(mine)
+    .bind(format!("{}.created", record.object.name))
+    .fetch_one(tx.conn())
+    .await?;
+    match told(tx, &record, &rules, &near, new).await? {
+        Some(similar) => Err(Error::conflict(Reason::SimilarRecords(Box::new(similar)))),
+        None => Ok(()),
+    }
+}
+
+/// What a new record of this object looked like, as these records are now. Nothing if whoever
+/// asks sees none of them.
+pub async fn likenesses(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    record: &RecordType,
+    near: &[Likeness],
+) -> Result<Option<Similar>> {
+    let rules = rules_near(tx, tables, near).await?;
+    told(tx, record, &rules, near, true).await
+}
+
+/// The rules that found these, with their tables. Those that are gone are left out.
+async fn rules_near(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    near: &[Likeness],
+) -> Result<Vec<(&'static Table, DuplicateRule)>> {
     let rules: Vec<Uuid> = near.iter().map(|one| one.rule).collect();
     let rules: Vec<DuplicateRule> = sqlx::query_as(
         "SELECT id, target, key, labels, fields, loose, alike FROM schemas.duplicate_rules
@@ -356,30 +453,27 @@ pub async fn ask(tx: &mut TenantTx, tables: &'static [Table]) -> Result<()> {
     .fetch_all(tx.conn())
     .await?;
     let tables = crate::own::tables(tx, tables).await?;
-    let table_of = |rule: &DuplicateRule| {
+    let rules = rules.into_iter().filter_map(|rule| {
         let mut tables = tables.iter();
-        tables.find(|table| table.target == rule.target).copied()
-    };
-    // One object at a time: what is said is about one record.
-    let mine = first.mine;
-    let near: Vec<_> = near.into_iter().filter(|one| one.mine == mine).collect();
-    let rules: Vec<_> = rules
-        .into_iter()
-        .filter(|rule| near.iter().any(|one| one.rule == rule.id))
-        .filter_map(|rule| Some((table_of(&rule)?, rule)))
-        .collect();
-    let Some(object) = rules.first().map(|(table, _)| table.object) else {
-        return Ok(());
-    };
-    let Some(record) = duplicates::record_of(tx, object).await? else {
-        return Ok(());
-    };
-    let seen = nearest(tx, &record, &near).await?;
+        let table = tables.find(|table| table.target == rule.target)?;
+        Some((*table, rule))
+    });
+    Ok(rules.collect())
+}
+
+async fn told(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    rules: &[(&'static Table, DuplicateRule)],
+    near: &[Likeness],
+    new: bool,
+) -> Result<Option<Similar>> {
+    let seen = nearest(tx, record, near.iter()).await?;
     if seen.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let ids: Vec<_> = seen.iter().map(|one| one.id).collect();
-    let archived = archived(tx, object, &ids).await?;
+    let archived = archived(tx, record.object.table, &ids).await?;
     let mut records: Vec<_> = seen
         .into_iter()
         .map(|one| SimilarRecord {
@@ -392,7 +486,7 @@ pub async fn ask(tx: &mut TenantTx, tables: &'static [Table]) -> Result<()> {
         .collect();
     let mut columns = Vec::new();
     let mut told = HashSet::new();
-    for (table, rule) in &rules {
+    for (table, rule) in rules {
         let rows = near.iter().filter(|one| one.rule == rule.id);
         let rows: HashMap<Uuid, Uuid> = rows.map(|one| (one.owner, one.record)).collect();
         let fields = rule.fields.iter();
@@ -403,7 +497,7 @@ pub async fn ask(tx: &mut TenantTx, tables: &'static [Table]) -> Result<()> {
             .filter(|field| told.insert((rule.target.clone(), (*field).clone())))
             .cloned()
             .collect();
-        for (labels, values) in values_of(tx, &record, table, &fields, &rows).await? {
+        for (labels, values) in values_of(tx, record, table, &fields, &rows).await? {
             columns.push(labels);
             for record in &mut records {
                 let value = rows
@@ -413,27 +507,19 @@ pub async fn ask(tx: &mut TenantTx, tables: &'static [Table]) -> Result<()> {
             }
         }
     }
-    let new: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM kernel.events WHERE entity_id = $1 AND kind = $2
-                            AND operation_id = kernel.current_operation())",
-    )
-    .bind(mine)
-    .bind(format!("{}.created", record.object.name))
-    .fetch_one(tx.conn())
-    .await?;
-    Err(Error::conflict(Reason::SimilarRecords(Box::new(Similar {
+    Ok(Some(Similar {
         object: record.object.names,
         new,
         columns,
         records,
-    }))))
+    }))
 }
 
 /// The values of some fields in some rows, for those that are easy to read: texts, numbers and
 /// the values of lists.
 async fn values_of(
     tx: &mut TenantTx,
-    record: &crm_kernel::records::RecordType,
+    record: &RecordType,
     table: &'static Table,
     fields: &[String],
     rows: &HashMap<Uuid, Uuid>,

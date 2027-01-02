@@ -109,7 +109,9 @@ pub struct Run {
     pub unchanged: i32,
     /// Those that wait for someone, or that are being tried again.
     pub refused: i32,
-    /// Refused, then given up.
+    /// They look like records: someone has to say whether they are the same ones.
+    pub alike: i32,
+    /// Refused, then given up, or left out on purpose.
     pub abandoned: i32,
     /// Refused rows are being tried again, all together. The counts say how many were asked for
     /// the last time, and what became of them.
@@ -117,6 +119,7 @@ pub struct Run {
     pub retried: i32,
     pub retried_entered: i32,
     pub retried_refused: i32,
+    pub retried_alike: i32,
     pub retried_by: Option<String>,
     pub retried_at: Option<DateTime<Utc>>,
     /// Why it stopped before the last one, as in a refusal.
@@ -139,7 +142,7 @@ pub struct Run {
     #[serde(skip)]
     connection_id: Option<Uuid>,
     #[serde(skip)]
-    version: i32,
+    pub version: i32,
     #[serde(skip)]
     pub headers: Vec<String>,
     #[serde(skip)]
@@ -185,7 +188,7 @@ pub struct Undoing {
     pub names: Vec<Named>,
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Clone, Debug, Serialize, TS)]
 #[ts(export, rename = "ImportedRecord")]
 pub struct Named {
     pub id: Uuid,
@@ -193,8 +196,8 @@ pub struct Named {
 }
 
 const COLUMNS: &str = "r.id, r.import_id, r.trial, r.state, r.stopped, r.file, r.ignored, r.total,
-    r.created, r.updated, r.unchanged, r.refused, r.abandoned, r.retrying, r.retried,
-    r.retried_entered, r.retried_refused, t.name AS retried_by, r.retried_at, r.retry_stopped,
+    r.created, r.updated, r.unchanged, r.refused, r.alike, r.abandoned, r.retrying, r.retried,
+    r.retried_entered, r.retried_refused, r.retried_alike, t.name AS retried_by, r.retried_at, r.retry_stopped,
     r.archived, r.restored, r.kept,
     COALESCE(m.name, substring(r.actor FROM '^token:(.*)$')) AS by, c.name AS connection, r.at,
     r.ended_at, u.name AS undone_by, r.undone_at, r.actor,
@@ -275,7 +278,10 @@ impl Run {
             return refused(Reason::ImportChanged);
         }
         if self.created + self.updated == 0 {
-            return refused(Reason::NothingToImport);
+            return refused(match self.alike {
+                0 => Reason::NothingToImport,
+                _ => Reason::ChooseFirst,
+            });
         }
         if running {
             return refused(Reason::ImportRunning);
