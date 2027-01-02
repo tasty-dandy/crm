@@ -13,7 +13,7 @@ use crate::cell::Cell;
 use crate::convert::{Form, Words, guess, plain};
 use crate::file::{Sheet, same};
 use crate::model::{self, Column, NAME, Object, Settings, Target, extended_name};
-use crate::refusals::is_reasons;
+use crate::refusals::{Sight, is_reasons};
 
 /// Values of a column that are shown, and words that someone can settle at once.
 const EXAMPLES: usize = 3;
@@ -113,10 +113,7 @@ async fn fillable(tx: &mut TenantTx, object: &Object) -> Result<Fillable> {
             None => Vec::new(),
         };
         let by = match field.field_type {
-            FieldType::Link => {
-                let linked = object.linked(tx, field).await?;
-                linked.map(|linked| linked.told_by()).unwrap_or_default()
-            }
+            FieldType::Link => object.found_by(tx, field).await?,
             _ => Vec::new(),
         };
         // Nothing could find its records.
@@ -157,11 +154,13 @@ async fn fillable(tx: &mut TenantTx, object: &Object) -> Result<Fillable> {
     })
 }
 
-/// `settings`: those of the import that is being changed.
+/// `settings`: those of the import that is being changed. `sight`: of a file that is not read
+/// for the first time, what is told of its columns wherever they went.
 pub async fn told(
     tx: &mut TenantTx,
     object: &Object,
     settings: Option<&Settings>,
+    sight: Option<&Sight>,
     sheet: Sheet,
 ) -> Result<Reading> {
     // Once for each field: every column is looked at with all of them.
@@ -208,10 +207,12 @@ pub async fn told(
         taken.extend(proposed.field.clone());
         // Neither its examples nor its words tell more than the records do.
         let shown = proposed.field.as_ref().and_then(|field| masked.get(field));
+        let sight = sight.filter(|sight| sight.hides(at) || sight.masks(at));
         let examples = cells.clone().take(EXAMPLES).map(|cell| {
-            let told = match shown {
-                Some(shown) => mask(cell.told().trim(), *shown),
-                None => cell.told(),
+            let told = match (sight, shown) {
+                (Some(sight), _) => sight.told(at, cell.clone()).told(),
+                (None, Some(shown)) => mask(cell.told().trim(), *shown),
+                (None, None) => cell.told(),
             };
             match told.chars().count() > LONGEST_EXAMPLE {
                 true => told.chars().take(LONGEST_EXAMPLE).chain(['…']).collect(),
@@ -224,9 +225,9 @@ pub async fn told(
             proposed,
             date,
             number,
-            unknown: match shown {
-                Some(_) => BTreeMap::new(),
-                None => unknown,
+            unknown: match shown.is_some() || sight.is_some() {
+                true => BTreeMap::new(),
+                false => unknown,
             },
         });
     }
@@ -279,8 +280,7 @@ async fn propose(
             FieldType::Date => column.form = date,
             FieldType::Number => column.form = number,
             FieldType::Link => {
-                let linked = object.linked(tx, field).await?;
-                let by = linked.map(|linked| linked.told_by()).unwrap_or_default();
+                let by = object.found_by(tx, field).await?;
                 // Nobody can settle it: left out, as the screen does.
                 let Some((first, _)) = by.into_iter().next() else {
                     return Ok(column);

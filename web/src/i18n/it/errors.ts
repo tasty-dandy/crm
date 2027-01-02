@@ -520,7 +520,7 @@ export const reasons: ReasonTexts = {
   row_emptied: "Il contenuto di questa riga non è più conservato. Invii di nuovo il file, o abbandoni la riga.",
   confirm_changed: ({ record }) => `La scheda${record ? ` «${record}»` : ""} è cambiata dopo questo file.`,
   column_not_used: ({ name }) => `Questa importazione non legge la colonna «${name}».`,
-  masked_column_moved: ({ columns }) => `Non vede per intero i valori di: ${list(columns)}. Questa colonna va ora altrove: solo chi li vede per intero può sistemare queste righe.`,
+  masked_column_moved: ({ columns }) => `Il contenuto di questa colonna è mascherato: ${list(columns)}. Ora va in un campo che non lo è: solo la persona che ha inviato il file può sistemare queste righe.`,
   not_last_run: "Solo l'ultimo passaggio di un'importazione può essere annullato.",
   already_undone: "Questa importazione è già annullata.",
   nothing_to_undo: "Questa importazione non ha creato né modificato alcuna scheda.",

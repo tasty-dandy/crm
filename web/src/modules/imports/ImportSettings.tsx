@@ -1,14 +1,16 @@
 /** Says where each column of a file goes, once. */
 import { useId, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import type { Action } from "../../api/types/Action.ts";
 import type { ImportAction } from "../../api/types/ImportAction.ts";
 import type { ImportColumn } from "../../api/types/ImportColumn.ts";
 import type { ImportDetail } from "../../api/types/ImportDetail.ts";
+import type { ImportFileAgain } from "../../api/types/ImportFileAgain.ts";
 import type { ImportField } from "../../api/types/ImportField.ts";
 import type { ImportInput } from "../../api/types/ImportInput.ts";
 import type { ImportObject } from "../../api/types/ImportObject.ts";
 import type { ImportReading } from "../../api/types/ImportReading.ts";
+import type { ImportRunPage } from "../../api/types/ImportRunPage.ts";
 import type { OnExisting } from "../../api/types/OnExisting.ts";
 import { ApiError } from "../../api/error.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -30,11 +32,12 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { pathTo } from "../schemas/objects/place.ts";
-import { importPath, IMPORTS_PATH, runPath } from "./address.ts";
+import { importPath, IMPORTS_PATH, runPath, TRIAL } from "./address.ts";
 import { FileDrop } from "./FilePicker.tsx";
 import "./imports.css";
 import {
   IMPORTS,
+  useFileAgain,
   useImport,
   useImportObjects,
   useImports,
@@ -66,18 +69,32 @@ export function EditImport() {
   const { id } = useParams();
   const objects = useImportObjects();
   const one = useImport(id!);
+  const [params] = useSearchParams();
+  const trial = params.get(TRIAL);
+  const again = useFileAgain(trial);
   usePageTitle(one.data?.name ?? t.imports.title);
-  const error = objects.error ?? one.error;
-  if (!objects.data || !one.data) {
+  // Its file is not kept for ever: the settings open without it.
+  const gone = again.error instanceof ApiError;
+  const error = objects.error ?? one.error ?? (gone ? null : again.error);
+  if (!objects.data || !one.data || (trial && !again.data && !gone)) {
     if (!error) return <Loading />;
     return (
       <LoadFailure
         error={error}
-        retry={() => void Promise.all([objects.refetch(), one.refetch()])}
+        retry={() => void Promise.all([objects.refetch(), one.refetch(), trial && again.refetch()])}
       />
     );
   }
-  return <Settings key={one.data.id} objects={objects.data} first={one.data} create={null} />;
+  return (
+    <Settings
+      key={one.data.id}
+      objects={objects.data}
+      first={one.data}
+      create={null}
+      again={again.data ?? null}
+      gone={gone}
+    />
+  );
 }
 
 interface Props {
@@ -86,9 +103,13 @@ interface Props {
   first: ImportDetail | null;
   /** To make one. */
   create: Action<ImportAction> | null;
+  /** The file of the trial that someone comes from: it is not sent again. */
+  again?: ImportFileAgain | null;
+  /** It is no longer there. */
+  gone?: boolean;
 }
 
-function Settings({ objects, first, create }: Props) {
+function Settings({ objects, first, create, again = null, gone: lost = false }: Props) {
   const texts = t.imports;
   const { api, path, perform, can } = useTenant();
   const refresh = useRefreshImports();
@@ -99,10 +120,13 @@ function Settings({ objects, first, create }: Props) {
   const [target, setTarget] = useState(first?.object ?? objects[0]?.name ?? "");
   const [onExisting, setOnExisting] = useState<OnExisting>(first?.settings.on_existing ?? "update");
   const [rows, setRows] = useState<Row[]>(
-    () => first?.settings.columns.map((column) => ({ column, read: null })) ?? [],
+    () =>
+      (again && rowsOf(again.reading)) ??
+      first?.settings.columns.map((column) => ({ column, read: null })) ??
+      [],
   );
   const [file, setFile] = useState<File | null>(null);
-  const [reading, setReading] = useState<ImportReading | null>(null);
+  const [reading, setReading] = useState<ImportReading | null>(again?.reading ?? null);
   const [refused, setRefused] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
   const object = objects.find((one) => one.name === target);
@@ -116,7 +140,7 @@ function Settings({ objects, first, create }: Props) {
     },
     onDone: (found) => {
       setReading(found);
-      setRows(found.columns.map((one) => ({ column: one.proposed, read: one })));
+      setRows(rowsOf(found));
       setChanged(true);
     },
   });
@@ -128,13 +152,22 @@ function Settings({ objects, first, create }: Props) {
     read.mutate({ file: taken, object: target, sheet: null });
   };
 
+  /** Tries the file that was dropped, or the one of the trial again. */
+  const tried = (one: ImportDetail) => {
+    if (file) return reading ? send(one, file) : null;
+    const action = again?.actions.find(({ key }) => key === "again");
+    if (!again || !action) return null;
+    return perform<ImportRunPage>(action, "POST", `${IMPORTS}/runs/${again.id}/again`);
+  };
+
   const unsaved = useUnsavedChanges(changed, null);
   const save = useAction({
     mutationFn: async () => {
       const input: ImportInput = {
         name,
         object: target,
-        sheet: reading ? sheetOf(reading) : (saved?.settings.sheet ?? null),
+        // The one of a trial that is tried again stays.
+        sheet: file && reading ? sheetOf(reading) : (saved?.settings.sheet ?? null),
         on_existing: onExisting,
         columns: rows.map(({ column }) => column),
         version: saved?.version ?? null,
@@ -144,7 +177,7 @@ function Settings({ objects, first, create }: Props) {
         ? await perform<ImportDetail>(edit!, "PUT", `${IMPORTS}/${saved.id}`, input)
         : await perform<ImportDetail>(create!, "POST", IMPORTS, input);
       setSaved(one);
-      const run = file && reading ? await send(one, file) : null;
+      const run = await tried(one);
       return path(run ? runPath(run.id) : importPath(one.id));
     },
     onSuccess: () => refresh(),
@@ -212,8 +245,9 @@ function Settings({ objects, first, create }: Props) {
             onPick={take}
             onRefused={setRefused}
             busy={read.isPending}
-            {...(file && { name: file.name })}
+            {...((file || again) && { name: file?.name ?? (again!.file || texts.unnamed) })}
           />
+          {lost && !file && <p className="banner warm">{texts.fileGone}</p>}
           {reading && reading.sheets.length > 1 && (
             <Select
               label={texts.sheet}
@@ -285,6 +319,9 @@ function Settings({ objects, first, create }: Props) {
     </div>
   );
 }
+
+const rowsOf = ({ columns }: ImportReading): Row[] =>
+  columns.map((one) => ({ column: one.proposed, read: one }));
 
 /** The only one of a file needs no name: the next file can have another one. */
 const sheetOf = ({ sheets, sheet }: ImportReading) => (sheets.length > 1 ? sheet : null);

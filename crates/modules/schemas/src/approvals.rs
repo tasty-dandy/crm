@@ -638,6 +638,24 @@ pub async fn just_asked(tx: &mut TenantTx, record: Uuid) -> Result<bool> {
     .await?)
 }
 
+/// The values that this transaction asked for in this record, and that wait: by key, null to
+/// empty the field. Masked ones are whole.
+pub async fn just_proposed(tx: &mut TenantTx, record: Uuid) -> Result<Map<String, Value>> {
+    let asked: Vec<(String, Jsonb<Value>)> = sqlx::query_as(
+        "SELECT f.key, v.value FROM schemas.proposed_values v
+             JOIN schemas.change_requests r ON r.id = v.request_id
+             JOIN schemas.fields f ON f.id = v.field_id
+         WHERE v.row_id = $1 AND r.state = 'waiting' AND r.created_at = now()",
+    )
+    .bind(record)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(asked
+        .into_iter()
+        .map(|(key, Jsonb(value))| (key, value))
+        .collect())
+}
+
 /// The same for rows that were just removed from a linked table. Their files go too.
 pub async fn rows_removed(tx: &mut TenantTx, rows: &[Uuid]) -> Result<()> {
     files::rows_removed(tx, rows).await?;

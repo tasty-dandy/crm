@@ -1,5 +1,5 @@
 //! Files that fill masked fields, such as an IBAN: the records get the whole values, and nobody
-//! reads more of them in an import than in the records.
+//! reads them whole in an import, not even who sees them in the records: nothing would say it.
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -99,6 +99,11 @@ fn cell<'a>(opened: &'a Value, name: &str) -> &'a Value {
     columns.find(|one| one["name"] == name).unwrap()
 }
 
+fn assert_masked(told: &str) {
+    let whole = [FIRST, SECOND].iter().any(|one| told.contains(&one[..10]));
+    assert!(told.contains(MASK) && !whole, "{told}");
+}
+
 #[sqlx::test(migrations = false)]
 async fn undoing_gives_a_masked_value_back(pool: PgPool) {
     let team = Team::ready(&pool).await;
@@ -153,13 +158,10 @@ async fn a_refused_row_tells_no_more_than_the_record(pool: PgPool) {
     let api = format!("{}/runs/{}/refusals", address(&team.import), id(&run));
     for path in [refusals(&run), at(2), api] {
         let told = get(hugo, &path).await.to_string();
-        assert!(
-            told.contains(MASK) && !told.contains(&FIRST[..10]),
-            "{told}"
-        );
+        assert_masked(&told);
+        // Neither an administrator, nor whoever has the role that sees it.
         for client in [claire, &team.ines] {
-            let told = get(client, &path).await.to_string();
-            assert!(told.contains(FIRST) && !told.contains(MASK), "{told}");
+            assert_masked(&get(client, &path).await.to_string());
         }
     }
     // Neither what is shown to settle the import.
@@ -167,14 +169,14 @@ async fn a_refused_row_tells_no_more_than_the_record(pool: PgPool) {
         "{IMPORTS}/read?object={PRODUCT}&import={}",
         id(&team.import)
     );
-    for (client, example) in [(hugo, MASK), (claire, FIRST)] {
+    for client in [hugo, claire] {
         let (_, shown) = client.upload(&read, csv(&[&rows[0]])).await;
-        assert_eq!(shown["columns"][3]["examples"], json!([example]));
+        assert_eq!(shown["columns"][3]["examples"], json!([MASK]));
     }
     // Searching tells nothing either.
-    for (client, found) in [(hugo, 0), (claire, 1)] {
+    for client in [hugo, claire] {
         let path = format!("{}?search={}", refusals(&run), &FIRST[..12]);
-        assert_eq!(get(client, &path).await["total"], found);
+        assert_eq!(get(client, &path).await["total"], 0);
     }
     let opened = get(hugo, &at(2)).await;
     let iban = cell(&opened, "IBAN");
@@ -182,7 +184,7 @@ async fn a_refused_row_tells_no_more_than_the_record(pool: PgPool) {
         (&iban["masked"], &iban["hidden"]),
         (&json!(true), &json!(false))
     );
-    assert_eq!(cell(&get(claire, &at(2)).await, "IBAN")["masked"], false);
+    assert_eq!(cell(&get(claire, &at(2)).await, "IBAN")["masked"], true);
 
     // The file never puts a mask in a record: its rows wait for the whole value.
     let file = download(hugo, &format!("/api{}/file", refusals(&run))).await;
@@ -234,7 +236,7 @@ async fn a_masked_column_does_not_go_where_it_would_show(pool: PgPool) {
         .await;
     assert_eq!(why(&answer), refusal(409, "-", refused));
 
-    // Whoever sees it whole decides.
+    // Whoever sent the file decides: they know what it has.
     assert_eq!(claire.ok("PUT", &at, cells).await["entered"], true);
     let chair = team.shop.product("Chaise").await;
     assert_eq!(chair["extended"]["color"], FIRST);
@@ -252,4 +254,44 @@ async fn a_key_reads_no_more_than_its_owner(pool: PgPool) {
     let (program, _) = key(claire, "ERP", &given).await;
     let told = get(&program, &path).await.to_string();
     assert!(told.contains(MASK) && !told.contains(FIRST), "{told}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_preview_says_whether_a_masked_value_changes(pool: PgPool) {
+    let team = Team::ready(&pool).await;
+    let chair = |iban: &str| format!("Chaise;CH-1;10;{iban}");
+    team.send(false, &[&chair(FIRST)]).await;
+    let new = format!("Table;TA-1;20;{SECOND}");
+    for (iban, changes) in [(FIRST, 0), (SECOND, 1)] {
+        let run = team.send(true, &[&chair(iban), &new]).await;
+        let all = format!("{}/preview", run_path(&run));
+        let opened = format!("{all}/rows/2");
+        let api = format!("{}/runs/{}/rows", address(&team.import), id(&run));
+        for client in [&team.shop.claire, &team.hugo, &team.ines] {
+            let row = get(client, &opened).await;
+            assert_eq!(row["changes"], changes, "{row}");
+            let fields = row["fields"].as_array().unwrap();
+            let iban = fields.iter().find(|one| one["field"] == "extended.iban");
+            let iban = iban.unwrap();
+            // Both end alike: what is told still says that it is another one.
+            assert_eq!(iban["before"] != iban["after"], changes == 1, "{iban}");
+            assert_eq!(iban["changed"], changes == 1);
+            assert_masked(&row.to_string());
+            assert_masked(&get(client, &api).await.to_string());
+            assert_masked(&get(client, &format!("{all}/rows/3")).await.to_string());
+            for word in [&FIRST[..12], &SECOND[..12]] {
+                let found = get(client, &format!("{all}?search={word}")).await;
+                assert_eq!(found["total"], 0);
+            }
+        }
+        // Not even in the base.
+        let inside = crate::common::inside(&pool, "Recette").await;
+        let kept: String = sqlx::query_scalar(
+            "SELECT string_agg(concat(after, before), '') FROM imports.rows WHERE after IS NOT NULL",
+        )
+        .fetch_one(&inside)
+        .await
+        .unwrap();
+        assert_masked(&kept);
+    }
 }
