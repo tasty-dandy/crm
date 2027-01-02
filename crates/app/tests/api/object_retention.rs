@@ -7,7 +7,7 @@ use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join, join_as};
 use crate::batches::open;
-use crate::common::{Client, db, inside};
+use crate::common::{Client, db, db_of, inside, registry};
 use crate::copies::{Company, reason};
 use crate::merging::merge;
 use crate::modules::{refusal, why};
@@ -858,7 +858,9 @@ async fn without_anything_about_people_it_is_only_archived(pool: PgPool) {
 /// A group is emptied whole, and what leads to the record or lists it still works.
 #[sqlx::test(migrations = false)]
 async fn an_emptied_record_is_still_read_everywhere(pool: PgPool) {
-    let db = db(&pool).await;
+    let registry = registry();
+    let db = db_of(&pool, &registry).await;
+    let work = registry.dispatcher(db.clone());
     let (norelia, copy, recette) = ready(&db).await;
     let fields = schema_of(&recette, TABLE).await;
     let mut home = field("home", "Domicile", "object");
@@ -871,6 +873,11 @@ async fn an_emptied_record_is_still_read_everywhere(pool: PgPool) {
     for (key, label) in [("street", "Rue"), ("floor", "Étage")] {
         recette.ok("POST", &nested, field(key, label, "text")).await;
     }
+    let mut number = field("number", "Numéro", "text");
+    number["personal"] = json!(true);
+    number["numbered"] = json!(true);
+    number["numbering"] = Value::Null;
+    recette.ok("POST", &fields, number).await;
     let mut link = field("lead", "Lead", "link");
     link["target"] = json!(TABLE);
     let deals = schema_of(&recette, "m_sales.deal").await;
@@ -905,6 +912,10 @@ async fn an_emptied_record_is_still_read_everywhere(pool: PgPool) {
     assert_eq!(all_that_says(&own, "Secrète").await, Vec::<String>::new());
     let shown = get(claire, &format!("{LEADS}/{julie}")).await;
     assert!(shown["extended"]["home"].is_null(), "{shown}");
+    // The CRM gives a number to those that lack one, but not to this one again.
+    work.run_pending().await.unwrap();
+    let shown = get(claire, &format!("{LEADS}/{julie}")).await;
+    assert!(shown["extended"]["number"].is_null(), "{shown}");
 
     // What leads to it still has its name, and can be changed.
     let path = format!("/records/sales/deal/{}", id(&deal));

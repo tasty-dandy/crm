@@ -512,8 +512,14 @@ export const changedCase = (
   id: number,
   more: Partial<DraftCase>,
 ): Pick<DraftEvent, "cases"> => ({
-  cases: cases.map((one) => (one.id === id ? { ...one, ...more } : one)),
+  cases: inOrder(cases.map((one) => (one.id === id ? { ...one, ...more } : one))),
 });
+
+/** The one without a guard goes last: after it, no other would ever be tried. */
+function inOrder(cases: DraftCase[]): DraftCase[] {
+  const plain = cases.filter(isPlain);
+  return plain.length === 1 ? [...cases.filter((one) => !isPlain(one)), ...plain] : cases;
+}
 
 /** One more case: before « otherwise », that stays the last one. */
 export function addedCase(event: DraftEvent, more: Partial<DraftCase> = {}): Pick<DraftEvent, "cases"> {
@@ -658,6 +664,30 @@ export function withWay(
   const empty = event.cases.find((one) => one.to === null);
   if (empty) return changedCase(event, empty.id, { to });
   return addedCase(event, { to, records: event.by === "records" ? records : null });
+}
+
+/** Where something already leads without any guard. Another arrow for it then needs one. */
+export const unguardedWay = ({ cases }: DraftEvent): DraftCase | undefined =>
+  cases.some(({ to }) => to === null) ? undefined : cases.findLast(isPlain);
+
+/** Which of the two arrows has the guard: the one just drawn, or the one that was there. */
+export type Guarded = "new" | "there";
+
+/** With another way out of what already leads somewhere, and the case that the guard is for. */
+export function withGuardedWay(
+  event: DraftEvent,
+  to: number,
+  guard: string | null,
+  which: Guarded,
+): { event: DraftEvent; guarded: number } {
+  const added = newCase(event.cases, { to });
+  const there = unguardedWay(event);
+  const others = event.cases.filter((one) => one !== there);
+  const [first, last] = which === "new" ? [added, there!] : [there!, added];
+  return {
+    event: { ...event, cases: [...others, { ...first, guard }, last] },
+    guarded: first.id,
+  };
 }
 
 /** With an arrow more, and what is to set then. */

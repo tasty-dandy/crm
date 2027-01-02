@@ -132,7 +132,7 @@ test("a workflow is set in its module, then changed under the records that follo
   await gridOf(page).getByRole("checkbox", { name: "Effectif" }).check();
   await button(page, "Ajouter ce qui peut arriver").click();
   await button(page, "Compte · Archivage").click();
-  await typed(page, "Si").selectOption("Grand compte");
+  await typed(page, "Guard").selectOption("Grand compte");
   await typed(page, "Aller à").selectOption("Clôturé");
   await typed(page, "Phrase si aucun cas n'est rempli").fill("Il faut plus de 100 personnes.");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();

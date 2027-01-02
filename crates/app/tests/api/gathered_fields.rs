@@ -566,9 +566,9 @@ async fn a_program_sets_it(pool: PgPool) {
         found.cloned().collect::<Vec<_>>()
     };
     let filled = one("filled_by");
-    assert_eq!(filled.len(), 2);
-    assert_eq!(filled[0]["choices"].as_array().unwrap().len(), 3);
-    assert_eq!(filled[1]["choices"].as_array().unwrap().len(), 2);
+    // A text can have a number of its own, a yes or no comes from no other record.
+    let choices = filled.iter().map(|one| one["choices"].as_array().unwrap());
+    assert_eq!(choices.map(Vec::len).collect::<Vec<_>>(), [3, 3, 2]);
     let from = one("gathered_from")[0]["choices"].to_string();
     assert!(from.contains("m_sales.deal:extended.account"), "{from}");
     let guards = one("gathered_guard")[0]["choices"].to_string();

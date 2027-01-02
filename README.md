@@ -523,7 +523,7 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
   - Chaque personne a son propre compte PostgreSQL (`report_readers.rs`), créé au premier besoin. Il lit ces vues et rien d'autre, n'entre que dans la base de son entreprise, avec 5 requêtes à la fois et 5 secondes chacune par défaut.
   - Les vues sont les mêmes pour tous : elles demandent à chaque requête ce que la personne a le droit de voir. Un rôle changé ou une personne désactivée compte à la requête suivante. Sans le droit de lire un objet, sa vue est vide.
   - Elles se refont d'elles-mêmes à chaque changement de réglage. Changer un champ interrompt les rapports en train de lire, sans attendre.
-  - Ces comptes demandent PostgreSQL 16 et le droit `CREATEROLE`. Sans eux, le CRM marche comme avant, sans ces comptes. Sur un serveur installé avant le 2 janvier 2027, un administrateur de PostgreSQL le donne une fois :
+  - Ces comptes demandent PostgreSQL 16 et le droit `CREATEROLE`. Sans eux, le CRM marche comme avant, sans ces comptes. L'installation donne ce droit d'elle-même : rien à faire. Seul un serveur de bases ajouté à la main demande qu'un administrateur de PostgreSQL le donne une fois, avec le nom du compte que le CRM y utilise :
 
     ```sql
     ALTER ROLE crm CREATEROLE;
@@ -553,9 +553,8 @@ Superset est l'outil où l'on crée des rapports dans le navigateur. Il tourne �
 **Le mettre en route sur Komodo** :
 
 1. Prévoir 1,5 Go de mémoire libre sur le serveur.
-2. Sur un serveur installé avant le 2 janvier 2027, donner au compte `crm` le droit `CREATEROLE` (ci-dessus).
-3. Dans Cloudflare, créer une adresse dans le même domaine que le CRM, vers le port 8531 du serveur (8541 pour uat).
-4. Relancer l'Action `deploy-dev` en donnant cette adresse dans `CRM_REPORTS_URL`.
+2. Dans Cloudflare, créer une adresse dans le même domaine que le CRM, vers le port 8531 du serveur (8541 pour uat).
+3. Relancer l'Action `deploy-dev` en donnant cette adresse dans `CRM_REPORTS_URL`. Pousser sur `dev` livre le code, mais pas un réglage nouveau comme celui-là.
 
 Pour s'en passer, enlever `reports` de `COMPOSE_PROFILES` et vider `REPORTS_URL` dans le `.toml`.
 
@@ -927,6 +926,26 @@ Un nombre ou une date peut venir des fiches dont un champ « Lien » mène à ce
 | Appel | Effet |
 |---|---|
 | `GET /api/schemas/formulas/records/{objet}/{fiche}` | Pour chaque champ calculé de la fiche : s'il attend un nouveau résultat, et combien de fiches il compte |
+
+### Numéros automatiques
+
+Dans la grille d'un champ texte, « Se remplit » peut donner un numéro automatique : le CRM l'écrit à la création de la fiche, et il ne change plus (`crates/modules/schemas/src/numbers.rs`). Partout pareil : un objet du CRM ou d'un module, une table liée, une spécialisation.
+
+`numbered` marque le champ, et `numbering` le règle : `counter` (sa clé, fixe ensuite), `digits` (5), `start` (1) et `rule`. Ce qui manque prend la valeur habituelle : pour « Ticket », le compteur `ticket_number` et la règle `"T-" + autonum("ticket_number")`.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/counters` | Les compteurs de la société, avec leur prochain numéro ici |
+| `POST /api/schemas/counters/{champ}/next` | Avance un compteur, même en production. Jamais en arrière |
+| `POST /api/schemas/numbers/{table}/try` | Ce que donne une règle sur une vraie fiche, sans consommer de numéro |
+
+- **La règle est un script JSLT** : elle reçoit les champs de la fiche par leur clé, et `year` et `month`. `autonum` n'existe que là. Deux appels au même compteur dans une règle donnent le même numéro. Un champ masqué n'y arrive jamais.
+- **Un script ne tourne jamais dans une transaction** : ce qui crée une fiche sans numéro est annulé, le numéro est préparé à part, puis tout est refait (`crates/kernel/src/numbers.rs`). Une requête de l'API, un message, un évènement et une partie de fichier passent par là. Ce qui crée des fiches ailleurs doit être entouré de `numbers::again`, et n'enregistrer qu'une fois.
+- **Un numéro déjà pris est sauté**, 100 fois au plus : ensuite, la fiche est refusée (`numbers_taken`). Un index unique l'assure, fiches archivées comprises. Une suite peut donc avoir des trous.
+- **Une fiche peut arriver avec son numéro**, par l'API ou un fichier, à la création seulement. S'il est pris, le refus nomme la fiche qui le porte (`number_taken`).
+- **Marquer un champ qui existe** donne un numéro aux fiches qui n'en ont pas, dans l'ordre de leur création et en arrière-plan. L'écran et la mise en production disent combien. Les valeurs déjà là restent ; deux fiches qui ont la même empêchent de marquer le champ.
+- **Chaque environnement a ses compteurs** : une copie part de ceux de la production, et aucune version ne les ramène. Ce ne sont pas des réglages.
+- **La recherche d'une liste** trouve une fiche par une partie de son numéro.
 
 ### Champs qui désignent des personnes
 
@@ -1372,7 +1391,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
   - L'API et les agents reçoivent ces champs comme paramètres de l'action.
 - **Un évènement venu d'ailleurs** fait avancer la fiche à laquelle il mène. Par un lien : `follows`, par type de fiche d'où il vient, comme pour un départ (`{"contact": "record.extended.main_account"}`). Par une valeur, pour un évènement de la société : `matches`, un champ de l'évènement (`field`) égal à un champ de la fiche (`to`), qui ne peut pas être le même sur deux fiches (`not_single` sinon). Aujourd'hui, seul un index unique de la base le garantit. Un évènement qui nomme directement la fiche n'a rien à régler. Le guard d'un cas peut porter sur la fiche suivie, sur celle d'où vient l'évènement, ou sur ce qu'il dit : on ne sait alors qu'à son arrivée s'il est rempli.
 - **S'il ne mène à aucune fiche** (lien vide, aucune fiche avec cette valeur, fiche archivée), rien n'avance, et l'historique de la fiche d'où il vient dit pourquoi, ou celui du workflow s'il ne vient d'aucune. Une fiche qui est à une étape sans passage pour cet évènement y reste, sans rien dire.
-- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Tirer une flèche demande un évènement (arbre de `eventTree.ts`, dans une liste qui se déplie, `ui/TreeSelect.tsx`) ou l'expiration. Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Le clic droit (ou Maj+F10) ouvre le même menu que dans le schéma des objets (`ui/Menu.tsx`) : sur le fond, ajouter une étape, dont la case arrive à cet endroit ; sur une étape, la supprimer. Suppr ou Retour arrière supprime l'étape choisie. Supprimer une étape demande toujours une confirmation, et la première reste. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
+- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Tirer une flèche demande un évènement (arbre de `eventTree.ts`, dans une liste qui se déplie, `ui/TreeSelect.tsx`) ou l'expiration. Une deuxième flèche pour le même évènement demande un guard sur l'une des deux : elle est essayée avant celle qui n'en a pas, qui reste la dernière (`withGuardedWay`). Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Le clic droit (ou Maj+F10) ouvre le même menu que dans le schéma des objets (`ui/Menu.tsx`) : sur le fond, ajouter une étape, dont la case arrive à cet endroit ; sur une étape, la supprimer. Suppr ou Retour arrière supprime l'étape choisie. Supprimer une étape demande toujours une confirmation, et la première reste. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
 - **Un passage peut ramener à la même étape**, pour refaire ce qu'elle fait en entrant. Pas s'il se fait tout seul : ni l'expiration, ni l'attente de fiches.
 - **Une étape peut expirer** : `expiration` donne la durée (`after` : `amount` et `unit`, `minute`, `hour` ou `day`) et l'étape où aller (`to`). Le temps compte depuis l'entrée dans l'étape. Des jours sont ceux du calendrier de l'entreprise : ils tombent à la même heure, même si l'heure change entre-temps. À l'échéance, la fiche avance comme après un évènement, avec ses actions, et un échec se réessaie depuis la fiche. Si elle quitte l'étape avant, rien ne se passe. Archivée, elle ne bouge pas ; restaurée après l'échéance, elle avance aussitôt. Ce qui attend (`workflows.timers`) ne se copie pas dans un autre environnement.
 - **Une étape peut faire des actions pendant que la fiche y est** : `timed_actions`, chacune avec son délai (`after`, comme pour l'expiration), compté depuis l'entrée. Elles se font dans l'ordre du temps, puis dans celui de la liste, et toujours avant l'expiration. La condition est regardée à ce moment-là. Une action qui échoue n'arrête ni les suivantes ni l'expiration : elle se réessaie depuis la fiche tant que celle-ci est à l'étape. Sortir de l'étape supprime celles qui restent, et l'historique dit combien ; y revenir les reprogramme toutes. Rien ne se fait sur une fiche archivée : une fois restaurée, ce qui est tombé entre-temps ne se fait pas.

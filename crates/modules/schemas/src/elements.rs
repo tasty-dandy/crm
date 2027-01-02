@@ -27,7 +27,7 @@ use crate::retention::Chosen;
 use crate::structure::{FIELDS, SCHEMAS};
 use crate::{
     Table, alike, approvals, business, event_building, field_building, held, masked, named,
-    norm_building, one, reference_building, retention, searchable, sources, store,
+    norm_building, numbers, one, reference_building, retention, searchable, sources, store,
 };
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
@@ -921,6 +921,9 @@ impl Added {
                 "approvers": Some(&field.approvers).filter(|roles| !roles.is_empty()),
                 "among_team": field.among_team, "opens_record": field.opens_record,
                 "tells_history": field.tells_history,
+                "numbered": field.is_numbered(),
+                "counter": field.numbering.as_ref().map(|one| &one.counter),
+                "number_rule": field.numbering.as_ref().map(|one| &one.rule),
                 "only_one": field.only_one, "always_one": field.always_one,
                 "accepts": field.accepts, "max_size": field.max_size,
             });
@@ -1043,6 +1046,9 @@ fn field_columns() -> Vec<Column> {
         raw("among_team", named::AMONG),
         yes("opens_record", named::OPENS),
         yes("tells_history", sources::TELLS),
+        yes("numbered", numbers::NUMBERED),
+        text("counter", numbers::COUNTER),
+        text("number_rule", numbers::RULE),
         yes("only_one", one::ONLY),
         yes("always_one", one::ALWAYS),
         raw("accepts", held::ACCEPTED),

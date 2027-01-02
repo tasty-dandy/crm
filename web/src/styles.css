@@ -1906,6 +1906,10 @@ input[type="color"].color {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.number-example {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .objects-formula {
   display: flex;
   flex-direction: column;

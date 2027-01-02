@@ -6,7 +6,7 @@ use urban_json::ast::{Node, NodeKind, Operator, PathNode};
 use urban_json::jsonpath::{JsonPath, PathFunction, Segment, Selector};
 
 use crate::places::{self, Made, Places};
-use crate::records::object_in;
+use crate::records::{counter_in, object_in};
 
 /// The functions of the engine that give another result each time.
 const CHANGING: [&str; 3] = ["now", "today", "uuid"];
@@ -29,6 +29,9 @@ pub struct Reads {
     /// The types of the records that it reads in the CRM: see [`crate::Records`].
     #[serde(default)]
     pub records: Vec<String>,
+    /// The counters that it takes a number of, for the rule of one.
+    #[serde(default)]
+    pub counters: Vec<String>,
     /// The names of what it gives, for an object or a list of objects. `None` when they
     /// cannot be told.
     #[serde(default)]
@@ -157,6 +160,11 @@ pub fn of(script: &Node) -> Reads {
             {
                 reads.records.push(object.to_owned());
             }
+            if let Some(Ok(counter)) = counter_in(call)
+                && !reads.counters.iter().any(|known| known == counter)
+            {
+                reads.counters.push(counter.to_owned());
+            }
         }
         _ => {}
     });
@@ -271,6 +279,13 @@ mod tests {
         let script = r#"{ "t:": record("m_support:ticket", $.ticket),
             "a": record("account", t:$.account), "b": RECORD("account", t:$.parent) }"#;
         assert_eq!(read(script).records, ["m_support:ticket", "account"]);
+    }
+
+    #[test]
+    fn the_counters_of_a_rule_are_told() {
+        let rule = r#"$.year + autonum("a") + AUTONUM("a") + autonum("b")"#;
+        let rule = crate::script::read(rule, &crate::records::NUMBERS).unwrap();
+        assert_eq!(of(rule.ast()).counters, ["a", "b"]);
     }
 
     #[test]

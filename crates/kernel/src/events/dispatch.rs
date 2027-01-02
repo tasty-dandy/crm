@@ -29,7 +29,7 @@ use crate::auth::Oidc;
 use crate::culture::Names;
 use crate::migrate::LOCK_TIMEOUT;
 use crate::services::Caller;
-use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx};
+use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx, numbers};
 
 /// Part of a module that reacts to events.
 pub trait Listener: Send + Sync {
@@ -570,10 +570,16 @@ impl Dispatcher {
     /// done. Returns whether there was anything.
     async fn work_out(&self, tenant: Uuid) -> Result<bool> {
         for module in self.db.settings().modules() {
-            let mut tx = self.begin(tenant).await?;
-            // The settings are being replaced: what is worked out now is lost.
-            if !reminders::is_paused(&mut tx).await? && module.work(&mut tx).await? {
+            let work = async || {
+                let mut tx = self.begin(tenant).await?;
+                // The settings are being replaced: what is worked out now is lost.
+                if reminders::is_paused(&mut tx).await? || !module.work(&mut tx).await? {
+                    return Ok(false);
+                }
                 tx.commit().await?;
+                Ok::<_, Error>(true)
+            };
+            if numbers::again(&self.db, tenant, work).await? {
                 return Ok(true);
             }
         }
@@ -611,6 +617,10 @@ impl Dispatcher {
 
     /// Handles one event. Returns whether there was one.
     async fn deliver_next(&self, tenant_id: Uuid) -> Result<bool> {
+        numbers::again(&self.db, tenant_id, || self.deliver_one(tenant_id)).await
+    }
+
+    async fn deliver_one(&self, tenant_id: Uuid) -> Result<bool> {
         let mut tx = self.begin(tenant_id).await?;
         // The lock keeps the other workers away until the end of the
         // transaction.

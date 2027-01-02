@@ -23,6 +23,21 @@ pub const RECORD: &str = "record";
 
 const SIGNATURE: &str = "record(object!, key!)";
 
+/// Name of the function that takes the next number of a counter. Only the rule of a number
+/// has it. The CRM is asked for it as for a record, of which this is the type and the counter
+/// the id: twice the same counter in a rule is one number.
+pub const AUTONUM: &str = "autonum";
+
+const AUTONUM_SIGNATURE: &str = "autonum(counter!)";
+
+/// What a script has on top of the functions that only compute.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extra {
+    Nothing,
+    Records,
+    Numbers,
+}
+
 /// Records that a script can read, and how big they are together, in bytes.
 pub const MAX_RECORDS: usize = 50;
 pub const MAX_READ: usize = crate::MAX_JSON;
@@ -64,13 +79,53 @@ pub fn object_in(call: &CallNode) -> Option<Result<&str, String>> {
     })
 }
 
+/// The counter that this call takes a number of, in the same way.
+pub fn counter_in(call: &CallNode) -> Option<Result<&str, String>> {
+    if !call.name.eq_ignore_ascii_case(AUTONUM) {
+        return None;
+    }
+    let counter = call.arguments.first().map(|argument| &argument.kind);
+    Some(match counter {
+        Some(NodeKind::Constant(Value::String(counter))) => Ok(counter.as_ref()),
+        _ => Err(format!(
+            "utilisation : {AUTONUM}(\"compteur\"), avec la clé du compteur entre guillemets"
+        )),
+    })
+}
+
 /// To check a script that has this function: it never runs with it.
 #[cfg(test)]
-pub static KNOWN: LazyLock<FunctionRegistry> =
-    LazyLock::new(|| with(|_| Err(Error::new("no record is read there"))));
+pub static KNOWN: LazyLock<FunctionRegistry> = LazyLock::new(|| {
+    with(Extra::Records, |_| {
+        Err(Error::new("no record is read there"))
+    })
+});
 
-fn with(read: impl Fn(Wanted) -> Result<Value, Error> + Send + Sync + 'static) -> FunctionRegistry {
+/// The same for the rule of a number.
+#[cfg(test)]
+pub static NUMBERS: LazyLock<FunctionRegistry> = LazyLock::new(|| {
+    with(Extra::Numbers, |_| {
+        Err(Error::new("no number is taken there"))
+    })
+});
+
+fn with(
+    extra: Extra,
+    read: impl Fn(Wanted) -> Result<Value, Error> + Send + Sync + 'static,
+) -> FunctionRegistry {
     let mut functions = checks::FUNCTIONS.clone();
+    if extra == Extra::Numbers {
+        functions.register(FunctionInfo::new(AUTONUM_SIGNATURE, move |_, args| {
+            let Value::String(key) = args.get(0) else {
+                return Ok(Value::Null);
+            };
+            read(Wanted {
+                object: AUTONUM.to_owned(),
+                key: key.to_string(),
+            })
+        }));
+        return functions;
+    }
     functions.register(FunctionInfo::new(SIGNATURE, move |_, args| {
         let text = |value: &Value| match value {
             Value::String(text) => text.trim().to_owned(),
@@ -88,9 +143,9 @@ fn with(read: impl Fn(Wanted) -> Result<Value, Error> + Send + Sync + 'static) -
 
 /// What the script has in its process. `given`: what the CRM hands over, in the order
 /// that it was asked for. The same record is only asked for once.
-pub fn asking(given: Receiver<String>) -> FunctionRegistry {
+pub fn asking(extra: Extra, given: Receiver<String>) -> FunctionRegistry {
     let asked = Mutex::new((given, HashMap::<Wanted, Value>::new()));
-    with(move |wanted| {
+    with(extra, move |wanted| {
         let mut asked = asked.lock().unwrap_or_else(PoisonError::into_inner);
         let (given, known) = &mut *asked;
         if let Some(value) = known.get(&wanted) {

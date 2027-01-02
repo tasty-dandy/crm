@@ -189,7 +189,7 @@ struct PlannedChange {
     replaces: bool,
 }
 
-/// The records where a single row is to have something from now on.
+/// What happens to the records for a field from now on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct Adjusted {
@@ -199,6 +199,10 @@ pub struct Adjusted {
     /// Those where none has it while one always does: the oldest one gets it.
     #[ts(type = "number")]
     pub none: i64,
+    /// Those that have no number yet, for a field that gives one: they get it, the oldest ones
+    /// first.
+    #[ts(type = "number")]
+    pub numbered: i64,
 }
 
 #[derive(Serialize, TS)]

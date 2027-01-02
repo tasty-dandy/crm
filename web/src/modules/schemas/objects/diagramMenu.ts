@@ -152,6 +152,8 @@ export function useDiagramMenu() {
     const doing: Doing = {
       // Only told for a group.
       add_field: () => open({ kind: "newField", table: key, group: id }),
+      // Its grid has the button, beside the number that comes next.
+      advance_counter: () => open(place),
       // Its grid tells that it is archived, and how to have it back.
       archive: (action) => archive.mutate({ action, url, place }, { onSuccess: () => open(place) }),
       delete: remove(place),

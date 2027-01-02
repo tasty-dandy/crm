@@ -23,7 +23,7 @@ use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::reference::REFERENCE;
 use crate::table::Inner;
-use crate::{Table, duplicates, linked, lists, named, norms, one, own, retention, wholes};
+use crate::{Table, duplicates, linked, lists, named, norms, numbers, one, own, retention, wholes};
 
 pub const SCHEMAS: &str = "schemas.schemas";
 pub const FIELDS: &str = "schemas.fields";
@@ -447,7 +447,11 @@ pub fn changes(tables: &[&Table], before: &Properties, after: &Properties) -> Ve
             fields.into_iter().cloned().collect()
         };
         let was = fields(before, schema(&old));
-        let (off, on) = one::changes(table, &was, &fields(after, schema(&new)));
+        let now = fields(after, schema(&new));
+        let (mut off, mut on) = one::changes(table, &was, &now);
+        let (no_more, numbered) = numbers::changes(table, &was, &now);
+        off.extend(no_more);
+        on.extend(numbered);
         // Nothing else comes alone.
         if [&room, &added, &gone, &off, &on]
             .iter()
@@ -793,7 +797,8 @@ fn inner_value(
     ))
 }
 
-/// Columns of the records where anything can be written.
+/// Columns of the records where anything can be written: a number that the CRM gave is not what
+/// someone wrote.
 pub fn free_columns(table: &Table, settings: &SettingsState) -> Vec<String> {
     let properties = Properties::of(settings);
     let Some(root) = properties.root(table) else {
@@ -802,7 +807,7 @@ pub fn free_columns(table: &Table, settings: &SettingsState) -> Vec<String> {
     let fields = properties.fields_of(root.schema).into_iter();
     fields
         .filter(|field| Storage::of(field) == Storage::Column)
-        .filter(|field| field.field_type == FieldType::Text)
+        .filter(|field| field.field_type == FieldType::Text && !field.is_numbered())
         .filter_map(|field| root.column(field))
         .collect()
 }
@@ -985,6 +990,7 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
             "search_guard",
             "accepts",
             "max_size",
+            "numbering",
         ] {
             field.entry(column).or_insert(Value::Null);
         }

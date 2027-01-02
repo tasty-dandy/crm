@@ -36,6 +36,7 @@ import members from "./members.ts";
 import merging from "./merging.ts";
 import modules from "./modules.ts";
 import norms from "./norms.ts";
+import numbers from "./numbers.ts";
 import objects from "./objects.ts";
 import own from "./own.ts";
 import pages from "./pages.ts";
@@ -65,5 +66,5 @@ import webhooks from "./webhooks.ts";
 import widgets from "./widgets.ts";
 import workflows from "./workflows.ts";
 
-const texts: Texts = { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, feed, formats, forms, formulas, guards, imports, journal, linked, links, members, merging, modules, norms, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, publicForms, readers, reasons, records, reference, refusals, registries, relations, removal, reports, retention, roles, schemas, search, servers, services, teams, territories, transactions, translation, webhooks, widgets, workflows };
+const texts: Texts = { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, feed, formats, forms, formulas, guards, imports, journal, linked, links, members, merging, modules, norms, numbers, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, publicForms, readers, reasons, records, reference, refusals, registries, relations, removal, reports, retention, roles, schemas, search, servers, services, teams, territories, transactions, translation, webhooks, widgets, workflows };
 export default texts;

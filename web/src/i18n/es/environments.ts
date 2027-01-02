@@ -142,6 +142,8 @@ const environments: Texts["environments"] = {
     `${plural(count, "ficha tiene", "fichas tienen")} varias líneas marcadas: solo seguirá marcada la más reciente.`,
   noneTicked: (count) =>
     `${plural(count, "ficha no tiene", "fichas no tienen")} ninguna línea marcada: se marcará la más antigua.`,
+  numbered: (count) =>
+    `${plural(count, "ficha recibirá", "fichas recibirán")} un número, en el orden de su creación.`,
   keptVersion: "Lo que conserva crea una versión más, que también recibe la copia.",
   putting: (number) => `Paso a producción de la versión ${number}`,
   puttingSteps: { waiting: "Empieza en un momento.", backup: "Se está haciendo una copia de seguridad de la base de datos. Se pueden seguir introduciendo datos.", apply: "Se están aplicando los cambios. Todo se puede seguir consultando." },

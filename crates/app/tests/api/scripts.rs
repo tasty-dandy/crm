@@ -70,6 +70,7 @@ async fn a_refusal_says_where_and_whose_it_is() {
     let path = vec!["b".to_owned(), "c".to_owned()];
     let fields = [("a", Some(vec![path.clone()])), ("d", Some(Vec::new()))];
     let reads = Reads {
+        counters: Vec::new(),
         made: Some(vec![Made {
             at: Place { line: 1, column: 1 },
             plain: true,

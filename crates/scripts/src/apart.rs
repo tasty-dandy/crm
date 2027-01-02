@@ -8,6 +8,7 @@ use std::thread;
 use rustix::process::{Resource, Rlimit, nice, setrlimit};
 use urban_json::{FunctionRegistry, Template};
 
+use crate::records::Extra;
 use crate::{Ask, Failure, MAX_DATA, MAX_MEMORY, MAX_SCRIPT, MAX_SECONDS, Warnings};
 use crate::{checks, reads, records, script};
 
@@ -30,16 +31,20 @@ pub fn framed(kind: u8, text: &[u8]) -> Vec<u8> {
     frame
 }
 
-/// What is asked, whether the script can read records, then the size of the script, of the
+/// What is asked, what else the script can do, then the size of the script, of the
 /// data, and both. What a script reads is told as [`crate::Reads`].
-pub fn request(ask: Ask, records: bool, script: &str, data: &str) -> Vec<u8> {
+pub fn request(ask: Ask, extra: Extra, script: &str, data: &str) -> Vec<u8> {
     let mut request = Vec::with_capacity(10 + script.len() + data.len());
     request.push(match ask {
         Ask::Reads => b'?',
         Ask::Value => b'=',
         Ask::Rows => b'[',
     });
-    request.push(u8::from(records));
+    request.push(match extra {
+        Extra::Nothing => 0,
+        Extra::Records => 1,
+        Extra::Numbers => 2,
+    });
     request.extend_from_slice(&(script.len() as u32).to_le_bytes());
     request.extend_from_slice(&(data.len() as u32).to_le_bytes());
     request.extend_from_slice(script.as_bytes());
@@ -112,7 +117,7 @@ fn read_record(input: &mut impl Read) -> io::Result<String> {
 #[derive(Debug, PartialEq)]
 struct Asked {
     ask: Ask,
-    records: bool,
+    extra: Extra,
     script: String,
     data: String,
 }
@@ -120,11 +125,17 @@ struct Asked {
 fn read(input: &mut impl Read) -> io::Result<Asked> {
     let mut start = [0; 2];
     input.read_exact(&mut start)?;
-    let [ask, records] = start;
+    let [ask, extra] = start;
     let ask = match ask {
         b'?' => Ask::Reads,
         b'=' => Ask::Value,
         b'[' => Ask::Rows,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let extra = match extra {
+        0 => Extra::Nothing,
+        1 => Extra::Records,
+        2 => Extra::Numbers,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let mut size = [0; 4];
@@ -139,7 +150,7 @@ fn read(input: &mut impl Read) -> io::Result<Asked> {
     let data = read_text(input, data_size)?;
     Ok(Asked {
         ask,
-        records: records == 1,
+        extra,
         script,
         data,
     })
@@ -153,12 +164,12 @@ fn read_text(input: &mut impl Read, size: usize) -> io::Result<String> {
 
 fn answer(asked: &Asked, given: Receiver<String>) -> i32 {
     let reading;
-    let functions: &FunctionRegistry = match asked.records {
-        true => {
-            reading = records::asking(given);
+    let functions: &FunctionRegistry = match asked.extra {
+        Extra::Nothing => &checks::FUNCTIONS,
+        extra => {
+            reading = records::asking(extra, given);
             &reading
         }
-        false => &checks::FUNCTIONS,
     };
     let (result, warnings) = match asked.ask {
         ask @ (Ask::Value | Ask::Rows) => script::run(&asked.script, &asked.data, ask, functions),
@@ -216,11 +227,11 @@ mod tests {
             (Ask::Reads, "$", ""),
             (Ask::Value, "", ""),
         ] {
-            for records in [true, false] {
-                let request = request(ask, records, script, data);
+            for extra in [Extra::Nothing, Extra::Records, Extra::Numbers] {
+                let request = request(ask, extra, script, data);
                 let asked = Asked {
                     ask,
-                    records,
+                    extra,
                     script: script.to_owned(),
                     data: data.to_owned(),
                 };

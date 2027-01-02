@@ -142,6 +142,8 @@ const environments: Texts["environments"] = {
     `${plural(count, "record has", "records have")} several rows ticked: only the most recent one will stay ticked.`,
   noneTicked: (count) =>
     `${plural(count, "record has", "records have")} no row ticked: the oldest one will be ticked.`,
+  numbered: (count) =>
+    `${plural(count, "record gets", "records get")} a number, in the order they were made.`,
   keptVersion: "What you keep makes one more version, which the copy gets too.",
   putting: (number) => `Putting version ${number} into production`,
   puttingSteps: { waiting: "It starts in a moment.", backup: "The database is being backed up. Entry goes on.", apply: "The changes are being applied. Everything can still be read." },

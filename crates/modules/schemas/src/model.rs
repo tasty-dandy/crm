@@ -8,6 +8,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::formula::Piece;
+use crate::numbers::{Numbering, NumberingInput};
 use crate::{Reason, calculated, rules};
 
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
@@ -149,6 +150,10 @@ pub struct Field {
     #[serde(default)]
     #[sqlx(json(nullable))]
     pub formula: Option<Vec<Piece>>,
+    /// For a text that the CRM fills in with a number: see [`crate::numbers`].
+    #[serde(default)]
+    #[sqlx(json(nullable))]
+    pub numbering: Option<Numbering>,
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
@@ -303,6 +308,12 @@ pub struct FieldInput {
     #[serde(default)]
     #[ts(as = "Option<Vec<Piece>>", optional)]
     pub formula: Vec<Piece>,
+    /// The CRM fills it in with a number, that nobody types. So it is if `numbering` is there.
+    #[ts(optional = nullable)]
+    pub numbered: Option<bool>,
+    /// With what: as usual by default.
+    #[ts(optional = nullable)]
+    pub numbering: Option<NumberingInput>,
     /// For an object. A new empty structure by default.
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
@@ -587,8 +598,14 @@ pub struct FieldUpdate {
     /// last values.
     #[ts(optional = nullable)]
     pub formula: Option<Vec<Piece>>,
+    /// As it is by default, with what it is numbered with. The numbers stay when it is no longer.
+    #[ts(optional = nullable)]
+    pub numbered: Option<bool>,
+    #[ts(optional = nullable)]
+    pub numbering: Option<NumberingInput>,
     pub position: i32,
-    /// As for a new field, or how many values a formula replaces.
+    /// As for a new field, or how many values a formula replaces, or how many records get a
+    /// number.
     #[serde(default)]
     #[ts(as = "Option<bool>", optional)]
     pub confirmed: bool,

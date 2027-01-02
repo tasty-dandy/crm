@@ -5,9 +5,11 @@ import {
   addedCase,
   aloneIn,
   changedActions,
+  changedCase,
   changedEvent,
   changedStep,
   definitionOf,
+  type DraftEvent,
   type DraftRecords,
   type DraftStep,
   draftOf,
@@ -27,6 +29,8 @@ import {
   savedDraft,
   settledIn,
   subjectOf,
+  unguardedWay,
+  withGuardedWay,
   withoutExit,
   withoutStep,
 } from "./draft.ts";
@@ -156,6 +160,28 @@ describe("a workflow that is being set", () => {
     expect(canExpire(ready, closed.id)).toBe(true);
     expect(canExpire(ready, ready.id)).toBe(false);
     expect(canExpire(late.steps[0]!, closed.id)).toBe(false);
+  });
+
+  it("has the arrow without a guard tried last, whichever gets the guard", () => {
+    const [ready, closed] = draft.steps as [DraftStep, DraftStep];
+    const event = newEvent([], { event: "a.b", cases: [newCase([], { to: closed.id })] });
+    const led = ({ cases }: Pick<DraftEvent, "cases">) => cases.map(({ to, guard }) => [to, guard]);
+    expect(unguardedWay(event)).toBe(event.cases[0]);
+    const added = withGuardedWay(event, ready.id, "big", "new");
+    expect(led(added.event)).toEqual([[ready.id, "big"], [closed.id, null]]);
+    expect(added.event.cases[0]!.id).toBe(added.guarded);
+    const other = withGuardedWay(event, ready.id, "big", "there");
+    expect(led(other.event)).toEqual([[closed.id, "big"], [ready.id, null]]);
+    expect(other.guarded).toBe(event.cases[0]!.id);
+    // With a guard already, the next arrow needs none.
+    const guarded = { ...event, ...changedCase(event, event.cases[0]!.id, { guard: "big" }) };
+    expect(unguardedWay(guarded)).toBeUndefined();
+    // The guard goes on the last one: the other takes its place.
+    const plain = { ...event, cases: [...event.cases, newCase(event.cases, { to: ready.id })] };
+    expect(led(changedCase(plain, plain.cases[1]!.id, { guard: "big" }))).toEqual([
+      [ready.id, "big"],
+      [closed.id, null],
+    ]);
   });
 
   it("puts a new step where it was asked for, and leaves the others where they are", () => {

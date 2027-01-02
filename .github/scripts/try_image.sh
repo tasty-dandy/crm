@@ -32,5 +32,8 @@ curl --fail --silent --show-error --retry 120 --retry-delay 2 --retry-all-errors
 entrance=$(curl --silent --show-error --output /dev/null --write-out '%{redirect_url}' \
   --header 'Accept: text/html' "$REPORTS_URL/superset/welcome/")
 [ "$entrance" = "$PUBLIC_URL/rapports" ] || { echo "Superset laisse entrer sans le CRM : $entrance"; exit 1; }
+# L'installation donne ce que Superset demande : personne ne doit avoir à le faire à la main.
+makes_accounts=$(stack exec -T postgres psql -U postgres -tAc "SELECT rolcreaterole FROM pg_roles WHERE rolname = 'crm'")
+[ "$makes_accounts" = t ] || { echo "le compte du CRM ne peut pas créer ceux des rapports"; exit 1; }
 superuser=$(stack exec -T postgres psql -U postgres -tAc "SELECT rolsuper FROM pg_roles WHERE rolname = 'crm'")
 [ "$superuser" = f ] || { echo "le CRM ne doit pas être superutilisateur"; exit 1; }

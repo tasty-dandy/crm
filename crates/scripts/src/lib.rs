@@ -21,7 +21,7 @@ pub use apart::run_apart;
 pub use checks::{MAX_WARNINGS, Warnings, Written};
 pub use places::{Made, Places, Read};
 pub use reads::{Reads, Rows};
-pub use records::{MAX_RECORDS, Records, Unread, Wanted};
+pub use records::{AUTONUM, MAX_RECORDS, Records, Unread, Wanted};
 pub use runner::Runner;
 
 /// What is asked of a script.

@@ -20,7 +20,7 @@ use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::events::{self, CalledOut};
 use crm_kernel::people::Person;
 use crm_kernel::services::{Caller, ServiceFailure};
-use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx};
+use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, numbers};
 use crm_services::{Answer, Call, Given, Inputs};
 use serde::Serialize;
 use serde_json::Value;
@@ -139,7 +139,8 @@ pub async fn call_next(db: &Db, caller: &Caller, ctx: &Context) -> Result<Called
     let made = made.unwrap_or_else(|_| Err(ServiceFailure::ServiceSilent.into()));
     for pause in PAUSES {
         tokio::time::sleep(Duration::from_secs(pause)).await;
-        match save(db, ctx, &claimed, &made).await {
+        let saved = numbers::again(db, ctx.tenant_id(), || save(db, ctx, &claimed, &made));
+        match saved.await {
             Ok(()) => return Ok(CalledOut::One),
             Err(error) => tracing::error!(?error, call = %claimed.call_id, "outcome not saved"),
         }
