@@ -4,4 +4,8 @@ import type { Labels } from "./Labels";
 /**
  * What may change once it exists: neither its key nor its module may.
  */
-export type BusinessEventUpdate = { labels: Labels, };
+export type BusinessEventUpdate = { labels: Labels, 
+/**
+ * As they are if it says nothing of them.
+ */
+roles?: Array<string>, };

@@ -898,6 +898,20 @@ impl Definition {
             .chain(ways.filter_map(|way| way.event.as_deref()))
     }
 
+    /// Keys of the events of the tenant that lead a record there, or out of it, when they have
+    /// the actions of a spot done.
+    pub fn arriving(&self, spot: Spot<'_>) -> impl Iterator<Item = &str> {
+        let ways = self.steps.iter().flat_map(move |from| {
+            let ways = from.transitions.iter();
+            ways.filter(move |way| match spot.moment {
+                Moment::Enter => way.to == spot.step.key,
+                Moment::During => false,
+                Moment::Exit => from.key == spot.step.key,
+            })
+        });
+        ways.filter_map(|way| crm_schemas::key_of(way.event.as_deref()?))
+    }
+
     /// Every button, with where it is.
     pub fn buttons(&self) -> impl Iterator<Item = (String, &Button)> {
         self.transitions().filter_map(|(path, transition)| {

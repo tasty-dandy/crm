@@ -23,6 +23,7 @@ import type { Structure } from "../../api/types/Structure.ts";
 import type { StructureTable } from "../../api/types/StructureTable.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import { languagesOf } from "../../core/languages.ts";
+import { useRoles } from "../../core/queries.ts";
 import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
@@ -67,6 +68,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly } from "../schemas/values.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { lastModule } from "../schemas/objects/lastModule.ts";
+import { roleProperties, roleValues, rolesWith } from "../buttons/rights.ts";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { useGuards } from "../guards/queries.ts";
 import { type EventTrip, eventTripOf, type MadeEvent } from "./roundTrip.ts";
@@ -471,6 +473,13 @@ function Editing({
   );
 }
 
+/** What can be changed of an event. */
+interface Typed {
+  labels: Labels;
+  /** Ids of those that can send it. */
+  roles: string[];
+}
+
 function Settings({
   event,
   module,
@@ -489,7 +498,11 @@ function Settings({
   const { state } = useLocation();
   const lock = useModuleLock();
   const readOnly = lock !== null;
-  const { typed, draft: labels, setTyped, sends, keeps } = useTyped<Labels>(event.labels);
+  const { typed, draft, setTyped, sends, keeps } = useTyped<Typed>({
+    labels: event.labels,
+    roles: event.roles,
+  });
+  const roles = useRoles();
   const [done, setDone] = useState(notice ? ((state as Arrival | null)?.notice ?? null) : null);
   const [deleting, setDeleting] = useDeleting();
   const toSave = useRef<HTMLFormElement>(null);
@@ -497,7 +510,7 @@ function Settings({
   const url = `${EVENTS_API}/${event.id}`;
   const save = useSchemaChange(
     (input: BusinessEventUpdate) => {
-      sends(input.labels);
+      sends({ labels: input.labels, roles: input.roles ?? event.roles });
       return perform(changing, "PUT", url, input);
     },
     () => {
@@ -510,15 +523,18 @@ function Settings({
     leaving.release();
     leaving.leave(path(eventsPath), { replace: true });
   });
+  const who = roleProperties(roles.data ?? [], draft.roles, "who", readOnly);
   const properties: Property[] = [
     ...nameProperties(tenant, readOnly),
     keyProperty(),
     { key: "module", label: t.objects.module, group: "general", type: "text", readOnly: true },
+    ...who,
   ];
   const onChange = (property: string, value: Value) => {
-    const changed = renamed(labels, property, value);
-    if (!changed) return;
-    setTyped(changed);
+    const labels = renamed(draft.labels, property, value);
+    const given = rolesWith(draft.roles, property, value);
+    if (!labels && !given) return;
+    setTyped({ labels: labels ?? draft.labels, roles: given ? given.toSorted() : draft.roles });
     setDone(null);
     if (save.error) save.reset();
   };
@@ -533,19 +549,25 @@ function Settings({
         done={done}
         groups={[
           { key: "general", label: t.objects.general },
+          { key: "who", label: t.events.who, help: t.events.whoHelp },
           ...translations(tenant),
         ]}
         properties={properties}
-        values={{ ...nameValues(labels), key: event.key, module: named(module.labels) }}
+        values={{
+          ...nameValues(draft.labels),
+          key: event.key,
+          module: named(module.labels),
+          ...roleValues(who, draft.roles),
+        }}
         errors={errorsOf(save.error, properties)}
         onChange={onChange}
-        {...(!readOnly && { onSubmit: () => !save.isPending && save.mutate({ labels }) })}
+        {...(!readOnly && { onSubmit: () => !save.isPending && save.mutate(draft) })}
         footer={
           lock ? (
             lock.action
           ) : (
             <>
-              <OtherError error={save.error} properties={properties} />
+              <OtherError error={save.error ?? roles.error} properties={properties} />
               <SaveButton changed={typed !== null} busy={save.isPending} />
               <Button danger onClick={() => setDeleting(true)}>{t.common.delete}</Button>
             </>

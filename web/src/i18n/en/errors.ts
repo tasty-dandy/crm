@@ -621,6 +621,7 @@ export const reasons: ReasonTexts = {
   unsuited_setting: "This setting does not exist for this component.",
   button_needed: "Choose what the button triggers.",
   button_value_unsuited: "This value does not suit this field of the event.",
+  not_awaited: "Nothing waits for this event on this record any more: it has gone on since. Reload the page.",
   button_value_refused: ({ name }) =>
     `“${named(name)}” does not have a value that the event accepts. Correct the record, or ask whoever set this button.`,
   role_not_allowed: "Only some roles can click this button.",
@@ -800,6 +801,7 @@ export const reasons: ReasonTexts = {
     `Nothing has the key “${key}” here. Take a key that was read, or leave it empty to add something.`,
   trigger_missing: "Choose what leads to this step.",
   condition_missing: "Choose a guard: without it, the next cases would never be tried.",
+  button_of_page: "A button is no longer set in a workflow: place a “Button” widget that sends the awaited event on the page.",
   no_such_step: "Choose the step to go to.",
   step_out_of_reach: ({ name }) => `Nothing ever leads to the step “${named(name)}”.`,
   change_of_nothing: "Only a change of the record itself can name a field.",

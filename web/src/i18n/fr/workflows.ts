@@ -146,6 +146,7 @@ export default {
   backToStep: (step: string) => `Revenir à « ${step} »`,
   onRecord: "Sur la fiche",
   aButton: "Un bouton sur la fiche",
+  aButtonHelp: "Les boutons se règlent maintenant sur les pages. Choisissez ici l'évènement attendu, puis placez sur la page un widget « Bouton » qui le déclenche. En attendant, celui-ci marche encore.",
   ofCompany: "Un évènement de l'entreprise",
   alreadyThere: "Déjà là",
   recordsReady: "Les fiches sont prêtes",
@@ -191,10 +192,7 @@ export default {
     link: (from: string, to: string) => `De « ${from} » à « ${to} »`,
     cause: "Qu'est-ce qui le provoque ?",
     anEvent: "Un évènement",
-    byButton: "Accessible par un bouton",
-    byButtonHelp: (step: string) => `Une personne peut aussi faire ce passage depuis la fiche, avec un bouton « ${step} ».`,
-    already: "C'est déjà un bouton.",
-    nothing: "Choisissez un évènement, ou cochez « Accessible par un bouton ».",
+    nothing: "Choisissez un évènement.",
     choose: "Choisir l'évènement",
     submit: "Ajouter la flèche",
     itself: (step: string) => `${step} (la même étape)`,
@@ -582,6 +580,8 @@ export default {
     help: "Depuis un autre type de fiche, ou sans fiche, rien ne démarre : l'historique dit pourquoi.",
     /** What stays known of it all along the workflow. */
     sender: (object: string) => `${object} qui a envoyé l'évènement`,
+    /** The one that has something done. */
+    arrived: (event: string) => `Évènement « ${event} »`,
     click: (event: string) => `Évènement de départ « ${event} »`,
   },
   /** Why such an event had nothing start. */

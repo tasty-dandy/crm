@@ -1,6 +1,8 @@
 import type { Texts } from "../index.ts";
 
 const texts: Texts["buttons"] = {
+  confirmation: "Confirmation",
+  /** With the roles too, at a step of a workflow. */
   rules: "Confirmation and rights",
   confirm: "Ask “Are you sure?”",
   confirmHelp: "Nothing happens until the person confirms.",

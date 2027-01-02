@@ -132,7 +132,7 @@ function readBy({ places, sort, steps }: WidgetDefinition): string[] {
 
 /** « Évènement : installation_requested ; Demander « Êtes-vous sûr ? » : Demander … ? ». */
 function tellButton(
-  { event, values = {}, guard, otherwise, confirm, question = [], roles = [] }: WidgetButton,
+  { event, values = {}, guard, otherwise, confirm, question = [] }: WidgetButton,
   { guards }: Names,
 ): string[] {
   const texts = t.buttons;
@@ -143,7 +143,6 @@ function tellButton(
     ...(guard ? [line(texts.condition, nameIn(guards, guard))] : []),
     ...(otherwise ? [line(texts.otherwise, named(otherwise))] : []),
     ...(confirm ? [line(texts.confirm, outline(question) || t.common.yes)] : []),
-    ...(roles.length > 0 ? [line(texts.who, texts.roles(roles.length))] : []),
   ];
 }
 
@@ -266,7 +265,14 @@ export function tellLayout(
           const hidden = item.hide_when_empty
             ? `${t.arrange.whenEmpty}${t.common.colon}${t.arrange.hideIt}`
             : undefined;
-          return one(nameIn(names.widgets, item.widget), [size, when(item.guard), hidden], []);
+          return one(nameIn(names.widgets, item.widget), [
+            size,
+            item.awaited ? t.arrange.ifAwaited : undefined,
+            when(item.guard),
+            hidden,
+            item.roles && `${t.arrange.seenBy}${t.common.colon}${t.buttons.roles(item.roles.length)}`,
+            item.add_guard && `${t.arrange.addIf}${t.common.colon}${when(item.add_guard)}`,
+          ], []);
         }),
         ...tabs.map((tab) =>
           one(

@@ -112,8 +112,9 @@ pub use building::{
     deed_of as module_deed, is_open as is_open_module, labels_told, texts as given_texts,
 };
 pub use business::{
-    BusinessEvent, BusinessEventInput, HEARD, RECORDS, SENT, Sending, all as business_events,
-    depart, event_in, event_with_fields, events_in, key_of, listening_to, send, send_as,
+    BusinessEvent, BusinessEventInput, HEARD, RECORDS, REQUIRING, SENT, Sending,
+    all as business_events, depart, event_in, event_with_fields, events_in, key_of, listening_to,
+    send, send_as,
 };
 pub use definition::{Definition, MAX_TEXT};
 pub use duplicates::{
@@ -372,6 +373,10 @@ impl Module for Schemas {
             Migration {
                 version: 33,
                 sql: include_str!("../migrations/0033_calculated.sql"),
+            },
+            Migration {
+                version: 34,
+                sql: include_str!("../migrations/0034_event_roles.sql"),
             },
         ]
     }

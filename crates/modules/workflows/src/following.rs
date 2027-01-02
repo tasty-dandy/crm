@@ -1070,6 +1070,19 @@ pub async fn open(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Vec<I
     Ok(found.fetch_all(tx.conn()).await?)
 }
 
+/// The same, only to look at it: nothing else waits for whoever does.
+pub async fn standing_there(
+    tx: &mut TenantTx,
+    object: &str,
+    record: Uuid,
+) -> Result<Vec<Instance>> {
+    let sql = format!(
+        "{FOUND} WHERE i.object = $1 AND i.record_id = $2 AND i.ended_at IS NULL ORDER BY i.id"
+    );
+    let found = sqlx::query_as(AssertSqlSafe(sql)).bind(object).bind(record);
+    Ok(found.fetch_all(tx.conn()).await?)
+}
+
 /// One that is not over, by its id.
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<Instance>> {
     let sql = format!("{FOUND} WHERE i.id = $1 AND i.ended_at IS NULL FOR UPDATE OF i");
@@ -1341,6 +1354,7 @@ async fn start(
         at,
         about: &cause.about,
         sent: cause.sent.as_ref(),
+        arrived: cause.sent.as_ref(),
         person: cause.person,
         settling: cause.settling.as_ref(),
     };
@@ -1570,6 +1584,7 @@ pub async fn advance(
         at,
         about: &cause.about,
         sent: sent.as_ref(),
+        arrived: cause.sent.as_ref(),
         person: cause.person,
         settling: cause.settling.as_ref(),
     };

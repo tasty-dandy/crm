@@ -223,6 +223,8 @@ export function withPlaced(data: Arrangement, draft: Draft, container: string, k
     widget: key,
     ...startOf(data, way),
     size: widget.component === "number" ? "small" : "medium",
+    // A button is there when its event is of use, until someone says otherwise.
+    ...(widget.definition.button && data.screen.object !== null && { awaited: true }),
   };
   const sections = insert(draft.sections, container, { type: "widget", placed });
   return { key: placed.key, draft: { ...draft, sections } };

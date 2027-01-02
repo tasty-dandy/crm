@@ -48,7 +48,7 @@ export function ButtonSettings({
 }) {
   const sources = useSources(object, button.event).data ?? [];
   const insertables = insertablesOn(objects, object);
-  const { values = {}, confirm = false, question = [], roles = [] } = button;
+  const { values = {}, confirm = false, question = [] } = button;
   return (
     <>
       {event && <Effect event={event} />}
@@ -66,12 +66,14 @@ export function ButtonSettings({
         />
       )}
       <ButtonRules
-        rules={{ confirm, question, roles }}
+        rules={{ confirm, question }}
         insertables={insertables}
-        asks={isAsking(values)}
+        asks={isAsking(values, fields)}
         readOnly={readOnly}
         problem={problem}
-        onChange={onChange}
+        onChange={({ confirm, question }) =>
+          onChange({ ...(confirm !== undefined && { confirm }), ...(question && { question }) })
+        }
       />
     </>
   );

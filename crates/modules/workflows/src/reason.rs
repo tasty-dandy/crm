@@ -41,6 +41,8 @@ pub enum Reason {
     TriggerMissing,
     /// A case that is always taken, before others that would never be.
     ConditionMissing,
+    /// A button is set on a page, and sends an event that the step waits for.
+    ButtonOfPage,
     /// Goes to a step that is not there, or by itself to the one it leaves.
     NoSuchStep,
     /// Nothing leads to this one.

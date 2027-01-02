@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 
 use crm_guards::{Catalogue, GUARD};
-use crm_kernel::auth::{self, ROLE};
 use crm_kernel::culture;
 use crm_kernel::measures::{self, OF_STEP, OF_WORKFLOW};
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
-use crm_kernel::{Context, Error, Result, TenantTx, events};
+use crm_kernel::{Context, Error, Result, SettingsState, TenantTx, events};
 use crm_schemas::{SENT, block_of};
+use serde_json::Value;
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -146,14 +146,36 @@ pub async fn check_definition(
     Ok(definition)
 }
 
-/// Only to save: settings that come from elsewhere can name a role that is not here, and
-/// nobody but an administrator can press the button then.
-async fn check_roles(tx: &mut TenantTx, definition: &Definition) -> Result<()> {
-    let Some(button) = &definition.button else {
-        return Ok(());
-    };
-    let checked = auth::check_roles(tx, &button.roles).await;
-    checked.map_err(|error| error.within("definition.button"))
+/// Settings that were kept before the right to press a button was that of its event.
+pub fn upgrade(state: &mut SettingsState) {
+    let mut given: HashMap<String, Vec<Value>> = HashMap::new();
+    for widget in state.get_mut("widgets.widgets").into_iter().flatten() {
+        let Some(button) = widget["definition"]["button"].as_object_mut() else {
+            continue;
+        };
+        let roles = button.remove("roles");
+        let event = button.get("event").and_then(Value::as_str);
+        if let (Some(Value::Array(roles)), Some(event)) = (roles, event) {
+            let key = event.rsplit(':').next().unwrap_or_default().to_owned();
+            given.entry(key).or_default().extend(roles);
+        }
+    }
+    for event in state.get_mut("schemas.events").into_iter().flatten() {
+        let roles = event["key"].as_str().and_then(|key| given.remove(key));
+        if let (Some(mut roles), Some(event)) = (roles, event.as_object_mut()) {
+            roles.extend(
+                event
+                    .get("roles")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .cloned(),
+            );
+            roles.sort_by_key(ToString::to_string);
+            roles.dedup();
+            event.insert("roles".to_owned(), Value::Array(roles));
+        }
+    }
 }
 
 /// The guards that a widget has, with where they are.
@@ -180,7 +202,6 @@ pub async fn create(
     input: WidgetInput,
 ) -> Result<Widget> {
     let input = checked(tx, components, input).await?;
-    check_roles(tx, &input.definition).await?;
     if let Some(key) = &input.key {
         if !crm_schemas::is_key(key) {
             return Err(Error::invalid(Reason::ElementKeyFormat).on("key"));
@@ -314,7 +335,6 @@ async fn change_one(
     input: WidgetInput,
 ) -> Result<Widget> {
     let input = checked(tx, components, input).await?;
-    check_roles(tx, &input.definition).await?;
     get(tx, id).await?;
     let saved: Widget = sqlx::query_as(AssertSqlSafe(format!(
         "UPDATE widgets.widgets SET labels = $2, component = $3, object = $4, definition = $5
@@ -354,20 +374,13 @@ pub async fn put_back(tx: &mut TenantTx, widget: Widget) -> Result<()> {
 /// Kind of a property among the settings that others use.
 pub const PROPERTY: &str = "schema.field";
 
-/// The widgets that rely on a property, on a guard, on a form, on an event, on a role, or
-/// on what a module needs.
+/// The widgets that rely on a property, on a guard, on a form, on an event, or on
+/// what a module needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    let kinds = [
-        PROPERTY,
-        GUARD,
-        FORM,
-        SENT,
-        ROLE,
-        MODULE,
-        OF_WORKFLOW,
-        OF_STEP,
-    ];
-    if !kinds.contains(&setting.kind) {
+    if !matches!(
+        setting.kind,
+        PROPERTY | GUARD | FORM | SENT | MODULE | OF_WORKFLOW | OF_STEP
+    ) {
         return Ok(Vec::new());
     }
     let widgets = all(tx).await?;
@@ -394,10 +407,6 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
             return reach::relies(&widget.object, &widget.component, event, setting);
         }
         let button = definition.button.as_ref();
-        if setting.kind == ROLE {
-            let id: Option<Uuid> = setting.key.parse().ok();
-            return button.is_some_and(|b| id.is_some_and(|id| b.roles.contains(&id)));
-        }
         if button.is_some_and(|b| {
             b.sends(setting) || b.has_property(&catalogue, &widget.object, setting)
         }) {

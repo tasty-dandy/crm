@@ -1,6 +1,8 @@
 /** Buttons that a company sets, on a widget or at a step of a workflow. */
 export default {
   /** The settings that all of them have. */
+  confirmation: "Confirmation",
+  /** With the roles too, at a step of a workflow. */
   rules: "Confirmation et droits",
   confirm: "Demander « Êtes-vous sûr ? »",
   confirmHelp: "Rien ne se passe tant que la personne n'a pas confirmé.",

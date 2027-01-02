@@ -112,8 +112,7 @@ test("a workflow is set in its module, then changed under the records that follo
   // An event that leads nowhere, then a step that nothing leads to: each is shown.
   await steps(page).getByRole("button", { name: /^À préparer/ }).click();
   await button(page, "Ajouter ce qui peut arriver").click();
-  await button(page, "Un bouton sur la fiche").click();
-  await typed(page, "Texte du bouton").fill("Clôturer");
+  await button(page, "Compte · Archivage").click();
   await expect(steps(page).getByText("Il manque une étape d'arrivée.")).toBeVisible();
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(typed(page, "Aller à")).toHaveAttribute("aria-invalid", "true");
@@ -123,22 +122,17 @@ test("a workflow is set in its module, then changed under the records that follo
   await expect(refused).toContainText("« Clôturé »");
   await shows(page, "Clôturé");
 
-  // The button comes back, with a condition, a question and a field.
+  // The event comes back, with a condition and a field.
   await steps(page).getByRole("button", { name: /^À préparer/ }).click();
   await gridOf(page).getByRole("checkbox", { name: "Effectif" }).check();
   await button(page, "Ajouter ce qui peut arriver").click();
-  await button(page, "Un bouton sur la fiche").click();
-  await typed(page, "Texte du bouton").fill("Clôturer");
-  await page.getByRole("checkbox", { name: "Demander « Êtes-vous sûr ? »" }).check();
+  await button(page, "Compte · Archivage").click();
   await typed(page, "Si").selectOption("Grand compte");
   await typed(page, "Aller à").selectOption("Clôturé");
-  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  const sentence = typed(page, "Phrase si aucun cas n'est rempli");
-  await expect(sentence).toHaveAttribute("aria-invalid", "true");
-  await sentence.fill("Il faut plus de 100 personnes.");
+  await typed(page, "Phrase si aucun cas n'est rempli").fill("Il faut plus de 100 personnes.");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await says(page, "Modifications enregistrées.");
-  await expect(steps(page)).toContainText("Bouton « Clôturer » si « Grand compte » → Clôturé");
+  await expect(steps(page)).toContainText("Compte · Archivage si « Grand compte » → Clôturé");
   await expect(steps(page)).toContainText("1 champ à remplir");
 
   // Two accounts follow it: they finish on the version that they started with.
