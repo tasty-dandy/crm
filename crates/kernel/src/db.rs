@@ -26,7 +26,7 @@ use crate::screens::ScreenType;
 use crate::structure::{self, Block};
 use crate::timezone::Located;
 use crate::view_reads::{self, Noted};
-use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
+use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, files, migrate};
 
 /// An unused connection is closed after this time.
 const IDLE: Duration = Duration::from_secs(10);
@@ -78,7 +78,7 @@ struct Inner {
     noted: Noted,
     looks: Arc<Looks>,
     creations: Semaphore,
-    backups: PathBuf,
+    folders: Folders,
     scripts: Arc<Runner>,
 }
 
@@ -165,11 +165,19 @@ enum Access {
     },
 }
 
+/// What is kept on the disk.
+#[derive(Clone)]
+pub(crate) struct Folders {
+    pub backups: PathBuf,
+    /// Those of the records.
+    pub files: PathBuf,
+}
+
 impl Db {
     pub(crate) fn new(
         system: PgPool,
         secret_key: Option<SecretKey>,
-        backups: PathBuf,
+        folders: Folders,
         sharing: Sharing,
         calls: Calls,
         scripts: Arc<Runner>,
@@ -186,7 +194,7 @@ impl Db {
             noted: Noted::default(),
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
-            backups,
+            folders,
             scripts,
         }))
     }
@@ -243,7 +251,12 @@ impl Db {
 
     /// Folder of the backups of the databases.
     pub(crate) fn backups(&self) -> &Path {
-        &self.0.backups
+        &self.0.folders.backups
+    }
+
+    /// Folder of the files of the records: see [`crate::files`].
+    pub(crate) fn files(&self) -> &Path {
+        &self.0.folders.files
     }
 
     /// A place to take before making a tenant, or changing its settings.
@@ -354,6 +367,7 @@ impl Db {
             db: self.clone(),
             trial: false,
             anonymised: Vec::new(),
+            erased_files: Vec::new(),
             acts: Acts::default(),
         };
         Ok((tx, owner))
@@ -681,6 +695,8 @@ pub struct TenantTx {
     trial: bool,
     /// Who is anonymised here: see [`Self::note_anonymised`].
     anonymised: Vec<Anonymised>,
+    /// Those that go from the disk once this is saved: see [`crate::files`].
+    erased_files: Vec<Uuid>,
     /// What was done to records so far: see [`crate::acts`].
     pub(crate) acts: Acts,
 }
@@ -783,7 +799,8 @@ impl TenantTx {
         located.collect()
     }
 
-    pub(crate) fn db(&self) -> &Db {
+    /// Where it came from, for what goes on without it.
+    pub fn db(&self) -> &Db {
         &self.db
     }
 
@@ -805,6 +822,11 @@ impl TenantTx {
         self.anonymised.push(done);
     }
 
+    /// What these files hold goes once this is saved.
+    pub(crate) fn erase_files(&mut self, ids: Vec<Uuid>) {
+        self.erased_files.extend(ids);
+    }
+
     pub async fn commit(mut self) -> Result<()> {
         if self.trial {
             return Err(Error::Internal("a trial is never saved".to_owned()));
@@ -824,6 +846,11 @@ impl TenantTx {
             return Err(error.into());
         }
         self.looks.now(self.ctx.tenant_id);
+        // It is said to be gone: what remains for now goes with the next look.
+        if let Err(error) = files::erase_now(&self.db, self.ctx.tenant_id, &self.erased_files).await
+        {
+            tracing::error!(?error, "erased files remain on the disk");
+        }
         Ok(())
     }
 }

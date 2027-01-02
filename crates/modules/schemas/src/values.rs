@@ -12,7 +12,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::structure::{Holder, Storage, type_of};
-use crate::{Definition, Field, Reason, Table, duplicates, links, store};
+use crate::{Definition, Field, Reason, Table, duplicates, held, links, store};
 
 async fn hold(tx: &mut TenantTx, table: &'static str) -> Result<()> {
     sqlx::query(AssertSqlSafe(format!(
@@ -249,6 +249,7 @@ impl Table {
         if let Some(definition) = definition {
             links::check_values(tx, definition, extended, current).await?;
             self.write(tx, id, definition, extended, current).await?;
+            held::save(tx, self, id, definition, extended, current).await?;
         }
         // Its own columns are written first, and count too.
         duplicates::refuse(tx, self.object, Some(self.target), id).await

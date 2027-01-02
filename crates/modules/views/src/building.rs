@@ -557,6 +557,7 @@ fn parameter(
         values: matches!(one.kind, ParameterKind::Choice | ParameterKind::Choices)
             .then(|| choices.collect()),
         view: None,
+        upload: None,
         fields: is_lines(one).then(|| {
             let columns = one.columns.iter();
             columns

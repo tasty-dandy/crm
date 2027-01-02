@@ -16,6 +16,7 @@ export async function startEmpty(
   const server = spawn(PROGRAM, ["serve", "--listen", address], {
     env: {
       ...process.env,
+      CRM_FILES: join(tmpdir(), "crm-e2e-files"),
       CRM_BACKUPS: join(tmpdir(), "crm-e2e-backups"),
       ...settings,
       DATABASE_URL: url,

@@ -16,6 +16,7 @@ use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{self, Asks, Deed, Done, Place, ScreenAction};
 use crm_kernel::events::{self, Column, EventType, ObjectType};
 use crm_kernel::fields::{Choice, Field as Asked, Kind};
+use crm_kernel::files::{self, Spot};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::people::Person;
 use crm_kernel::records::{EXTENDED, RecordType, Values};
@@ -31,7 +32,9 @@ use uuid::Uuid;
 use crate::masked::WholeValue;
 use crate::model::Settled;
 use crate::routes::Tables;
-use crate::{Definition, Field, Reason, Table, links, masked, named, own, store, values};
+use crate::{
+    Definition, Field, FieldType, Reason, Table, held, links, masked, named, own, store, values,
+};
 use crate::{building::point, specializations};
 
 pub const NEEDED: Names = Names::new(
@@ -296,9 +299,10 @@ impl Table {
         tx: &mut TenantTx,
         row: Option<Uuid>,
         definition: Option<&Definition>,
-        wanted: Map<String, Value>,
+        mut wanted: Map<String, Value>,
         current: &Map<String, Value>,
     ) -> Result<Given> {
+        held::own(tx, row, definition, &mut wanted, current).await?;
         let changed: Vec<&Field> = watched(definition)
             .filter(|field| wanted.get(&field.key) != current.get(&field.key))
             .collect();
@@ -401,7 +405,11 @@ fn joined(fields: &[&Field]) -> Labels {
 }
 
 /// The record that a row belongs to.
-async fn record_of(tx: &mut TenantTx, table: &Table, row: Uuid) -> Result<(&'static str, Uuid)> {
+pub async fn record_of(
+    tx: &mut TenantTx,
+    table: &Table,
+    row: Uuid,
+) -> Result<(&'static str, Uuid)> {
     let records = tx.records().await?;
     let mut records = records.iter();
     let record = records.find(|one| one.object.table == table.object);
@@ -497,8 +505,24 @@ async fn ask(
         .bind(Jsonb(&asked[&field.id]))
         .execute(tx.conn())
         .await?;
+        if field.field_type == FieldType::File {
+            let spot = Spot {
+                object,
+                record,
+                row,
+            };
+            files::have_wait(tx, spot, field.id, &held::ids(asked.get(&field.id))).await?;
+        }
     }
     events::record_about(tx, CREATED, id, &[(object, record)]).await
+}
+
+/// The files among these values no longer wait. Those that the record did not get are erased.
+async fn stop_waiting(tx: &mut TenantTx, values: &[Value]) -> Result<()> {
+    let ids: Vec<Uuid> = (values.iter())
+        .flat_map(|value| held::ids(Some(value)))
+        .collect();
+    files::stop_waiting(tx, &ids).await
 }
 
 /// These fields are no longer in this request. Without any other, it is over, and becomes so.
@@ -510,13 +534,15 @@ async fn take(
     state: &str,
     event: Option<EventType>,
 ) -> Result<bool> {
-    sqlx::query(
-        "DELETE FROM schemas.proposed_values WHERE request_id = $1 AND field_id = ANY ($2)",
+    let gone: Vec<Value> = sqlx::query_scalar(
+        "DELETE FROM schemas.proposed_values WHERE request_id = $1 AND field_id = ANY ($2)
+         RETURNING value",
     )
     .bind(request)
     .bind(fields)
-    .execute(tx.conn())
+    .fetch_all(tx.conn())
     .await?;
+    stop_waiting(tx, &gone).await?;
     let left = proposed_in(tx, &[request]).await?;
     if left.is_empty() {
         end(tx, &[request], state, event).await?;
@@ -545,10 +571,13 @@ async fn end(
     if requests.is_empty() {
         return Ok(());
     }
-    sqlx::query("DELETE FROM schemas.proposed_values WHERE request_id = ANY ($1)")
-        .bind(requests)
-        .execute(tx.conn())
-        .await?;
+    let gone: Vec<Value> = sqlx::query_scalar(
+        "DELETE FROM schemas.proposed_values WHERE request_id = ANY ($1) RETURNING value",
+    )
+    .bind(requests)
+    .fetch_all(tx.conn())
+    .await?;
+    stop_waiting(tx, &gone).await?;
     let over: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
         "UPDATE schemas.change_requests
          SET state = $2, decided_by = kernel.current_actor(), decided_at = now()
@@ -609,8 +638,9 @@ pub async fn just_asked(tx: &mut TenantTx, record: Uuid) -> Result<bool> {
     .await?)
 }
 
-/// The same for rows that were just removed from a linked table.
+/// The same for rows that were just removed from a linked table. Their files go too.
 pub async fn rows_removed(tx: &mut TenantTx, rows: &[Uuid]) -> Result<()> {
+    files::rows_removed(tx, rows).await?;
     let waiting: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM schemas.change_requests WHERE row_id = ANY ($1) AND state = 'waiting'",
     )

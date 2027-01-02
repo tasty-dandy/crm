@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::model::{
     Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_choice,
-    check_format, check_link_guards, check_masked, check_multiple, check_norm, check_visible,
-    visible_characters,
+    check_file, check_format, check_link_guards, check_masked, check_multiple, check_norm,
+    check_visible, file_rules, visible_characters,
 };
 use crate::named::People;
 use crate::rules::{self, Budget, Rule, When};
@@ -295,6 +295,14 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
     Ok(schema)
 }
 
+/// A file is in a field of a record, or of one of its lines.
+fn check_place(table: Option<&Table>, field_type: FieldType) -> Result<()> {
+    if field_type == FieldType::File && table.is_none() {
+        return Err(Error::invalid(Reason::FileNotHere).on("type"));
+    }
+    Ok(())
+}
+
 pub async fn add_field(
     tx: &mut TenantTx,
     tables: &[&Table],
@@ -307,6 +315,7 @@ pub async fn add_field(
     let table = lock(tx, tables, schema_id).await?;
     let own = target_of(tx, schema_id).await?;
     business::check_kind(own.as_deref(), input.field_type)?;
+    check_place(table, input.field_type)?;
     let about_people =
         table.is_some_and(|table| table.people) || business::is_event(own.as_deref());
     check_labels(tx, table, schema_id, &input.labels, None).await?;
@@ -348,14 +357,15 @@ pub async fn add_field(
         Some(_) => Some(new_column(tx, &input.key).await?),
         None => None,
     };
+    let (accepts, max_size) = file_rules(input.field_type, input.accepts, input.max_size);
     let field: Field = sqlx::query_as(
         "INSERT INTO schemas.fields
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
               column_name, norm, minimum, maximum, target, guard, search_guard,
               format, personal, masked, visible_characters, seen_by, needs_approval, approvers,
-              among_team, opens_record, position)
+              among_team, opens_record, accepts, max_size, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-             $20, $21, $22, $23, $24, $25, $26,
+             $20, $21, $22, $23, $24, $25, $26, $27, $28,
              COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
@@ -387,6 +397,8 @@ pub async fn add_field(
     .bind(&approval.approvers)
     .bind(people.among)
     .bind(people.opens)
+    .bind(accepts)
+    .bind(max_size)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -957,6 +969,7 @@ async fn change_kind(
     if referred || !used_fields(tx, tables, Some(before.id)).await?.is_empty() {
         return Err(Error::conflict(Reason::TypeInUse).on("type"));
     }
+    check_place(table, kind.field_type)?;
     if let Some(target) = &kind.target {
         links::check_field(tables, table, target)?;
     }
@@ -1067,6 +1080,12 @@ pub async fn update_field(
     if let Some(target) = &now.target {
         links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
     }
+    check_file(field_type, input.accepts, input.max_size)?;
+    let (accepts, max_size) = file_rules(
+        field_type,
+        input.accepts.or(before.accepts),
+        input.max_size.or(before.max_size),
+    );
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
          SET labels = $2, required = $3, position = $4, multiple = $5,
@@ -1074,7 +1093,8 @@ pub async fn update_field(
              type = $9, list = $10, target = $11, column_name = $12,
              guard = $13, search_guard = $14, format = $15, personal = $16,
              masked = $17, visible_characters = $18, seen_by = $19,
-             needs_approval = $20, approvers = $21, among_team = $22, opens_record = $23
+             needs_approval = $20, approvers = $21, among_team = $22, opens_record = $23,
+             accepts = $24, max_size = $25
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -1100,6 +1120,8 @@ pub async fn update_field(
     .bind(&approval.approvers)
     .bind(people.among)
     .bind(people.opens)
+    .bind(accepts)
+    .bind(max_size)
     .fetch_one(tx.conn())
     .await?;
     if input.multiple && !before.multiple {

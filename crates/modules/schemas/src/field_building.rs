@@ -21,15 +21,17 @@ use uuid::Uuid;
 use crate::asked::{self, ActionForm, CHANGES, ENTRY, GENERAL, PRIVACY};
 use crate::building::{LABELS, labels_told, texts};
 use crate::menus::{AddedField, Locks, ModuleAction, Told};
-use crate::model::{Field, FieldFormat, FieldInput, FieldType, FieldUpdate, visible_characters};
+use crate::model::{
+    Field, FieldFormat, FieldInput, FieldType, FieldUpdate, file_rules, visible_characters,
+};
 use crate::personal::{self, Personal};
 use crate::reach::block_of;
 use crate::routes::Tables;
 use crate::rules::Norm;
 use crate::structure::FIELDS;
 use crate::{
-    Reason, Table, approvals, business, elements as own_elements, keys, masked, modules, named,
-    own, reach, store,
+    Reason, Table, approvals, business, elements as own_elements, held, keys, masked, modules,
+    named, own, reach, store,
 };
 
 const ADD_FIELD: &str = "add_field";
@@ -54,6 +56,8 @@ const NEEDS_APPROVAL: &str = "needs_approval";
 /// The same.
 const APPROVERS: &str = "approvers.";
 const AMONG_TEAM: &str = "among_team";
+const ACCEPTS: &str = "accepts";
+const MAX_SIZE: &str = "max_size";
 const OPENS_RECORD: &str = "opens_record";
 /// Told by whoever opens records that already name people.
 const OPENS_KNOWN: &str = "opens_record.known";
@@ -297,13 +301,14 @@ fn read<T: serde::de::DeserializeOwned>(value: Option<&Value>) -> Option<T> {
     T::deserialize(value?).ok()
 }
 
-const ALL_TYPES: [FieldType; 7] = [
+const ALL_TYPES: [FieldType; 8] = [
     FieldType::Text,
     FieldType::Number,
     FieldType::Date,
     FieldType::Boolean,
     FieldType::List,
     FieldType::Link,
+    FieldType::File,
     FieldType::Object,
 ];
 
@@ -333,6 +338,7 @@ pub fn type_names(field_type: FieldType) -> Names {
             "Verknüpfung mit einem Objekt",
             "Collegamento a un oggetto",
         ),
+        FieldType::File => FILE,
         FieldType::Object => Names::new(
             "Groupe de champs",
             "Group of fields",
@@ -341,6 +347,78 @@ pub fn type_names(field_type: FieldType) -> Names {
             "Gruppo di campi",
         ),
     }
+}
+
+pub const FILE: Names = Names::new("Fichier", "File", "Archivo", "Datei", "File");
+const FILE_HELP: Names = Names::new(
+    "Une photo, un logo, un contrat : une image ou un document.",
+    "A photo, a logo, a contract: an image or a document.",
+    "Una foto, un logotipo, un contrato: una imagen o un documento.",
+    "Ein Foto, ein Logo, ein Vertrag: ein Bild oder ein Dokument.",
+    "Una foto, un logo, un contratto: un'immagine o un documento.",
+);
+const ACCEPTED_HELP: Names = Names::new(
+    "Un programme ou un script est toujours refusé.",
+    "A program or a script is always refused.",
+    "Un programa o un script siempre se rechaza.",
+    "Ein Programm oder ein Skript wird immer abgelehnt.",
+    "Un programma o uno script viene sempre rifiutato.",
+);
+const LARGEST_HELP: Names = Names::new(
+    "Jusqu'à 100 Mo. Les fichiers déjà là restent.",
+    "Up to 100 MB. The files already there stay.",
+    "Hasta 100 MB. Los archivos que ya están se quedan.",
+    "Bis zu 100 MB. Vorhandene Dateien bleiben.",
+    "Fino a 100 MB. I file già presenti restano.",
+);
+const SEVERAL_FILES: Names = Names::new(
+    "Plusieurs fichiers",
+    "Several files",
+    "Varios archivos",
+    "Mehrere Dateien",
+    "Più file",
+);
+const SEVERAL_FILES_HELP: Names = Names::new(
+    "Jusqu'à 50. Le premier sert d'image à la fiche, si c'en est une.",
+    "Up to 50. The first one is the picture of the record, if it is an image.",
+    "Hasta 50. El primero es la imagen de la ficha, si es una imagen.",
+    "Bis zu 50. Die erste dient als Bild des Eintrags, wenn es ein Bild ist.",
+    "Fino a 50. Il primo è l'immagine della scheda, se è un'immagine.",
+);
+
+fn accepted() -> Vec<ParameterChoice> {
+    vec![
+        ParameterChoice::new(
+            "any",
+            Names::new(
+                "Images et documents",
+                "Images and documents",
+                "Imágenes y documentos",
+                "Bilder und Dokumente",
+                "Immagini e documenti",
+            ),
+        ),
+        ParameterChoice::new(
+            "images",
+            Names::new(
+                "Images seulement",
+                "Images only",
+                "Solo imágenes",
+                "Nur Bilder",
+                "Solo immagini",
+            ),
+        ),
+        ParameterChoice::new(
+            "documents",
+            Names::new(
+                "Documents (PDF, Word, Excel…)",
+                "Documents (PDF, Word, Excel…)",
+                "Documentos (PDF, Word, Excel…)",
+                "Dokumente (PDF, Word, Excel …)",
+                "Documenti (PDF, Word, Excel…)",
+            ),
+        ),
+    ]
 }
 
 fn format_choice(format: FieldFormat) -> ParameterChoice {
@@ -725,7 +803,8 @@ pub async fn parameters_with(
 
     let is_group = now.is_some_and(|field| field.field_type == FieldType::Object);
     let types = ALL_TYPES.into_iter().filter(|one| match one {
-        FieldType::Link => place.takes_links,
+        // Neither in a group nor in an event.
+        FieldType::Link | FieldType::File => place.takes_links,
         FieldType::Object => !place.is_event && (new || is_group),
         _ => true,
     });
@@ -734,6 +813,7 @@ pub async fn parameters_with(
         match one {
             _ if place.is_event || is_group => choice,
             FieldType::Object => choice.help(GROUP_EXAMPLE),
+            FieldType::File if new => choice.help(FILE_HELP),
             _ => choice.help(TYPE_HELP),
         }
     });
@@ -829,6 +909,15 @@ pub async fn parameters_with(
             .help(SEVERAL);
         let several = several.when(TYPE, &["link"]);
         all.push(several.when(TARGET, &[named::USER, named::TEAM]));
+    }
+    if place.takes_links {
+        let of = |one: Parameter| one.required().when(TYPE, &["file"]);
+        let accepts = Parameter::new(ACCEPTS, held::ACCEPTED, ENTRY, Choice);
+        all.push(of(accepts.choices(accepted()).help(ACCEPTED_HELP)));
+        let several = Parameter::new(MULTIPLE, SEVERAL_FILES, ENTRY, YesNo);
+        all.push(of(several.help(SEVERAL_FILES_HELP)));
+        let largest = Parameter::new(MAX_SIZE, held::LARGEST, ENTRY, Number);
+        all.push(of(largest.help(LARGEST_HELP)));
     }
     if !place.is_event {
         let repeatable = Parameter::new(MULTIPLE, ANSWERS, ENTRY, YesNo)
@@ -942,8 +1031,12 @@ fn filled(names: Names, what: &str, with: &str) -> Labels {
 /// group has none of its own.
 fn approval(roles: &[(Uuid, String)], waiting: i64) -> Vec<Parameter> {
     use ParameterKind::{Check, Choice, YesNo};
-    let of =
-        |one: Parameter| one.when(TYPE, &["text", "number", "date", "boolean", "list", "link"]);
+    let of = |one: Parameter| {
+        one.when(
+            TYPE,
+            &["text", "number", "date", "boolean", "list", "link", "file"],
+        )
+    };
     let needed = Parameter::new(NEEDS_APPROVAL, approvals::NEEDED, CHANGES, YesNo);
     let mut all = vec![of(needed.required().help(APPROVAL_HELP))];
     all.extend(roles.iter().map(|(id, role)| {
@@ -1100,6 +1193,12 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
     if field_type == FieldType::Link {
         let opens = same.is_some_and(|field| field.opens_record);
         all.insert(OPENS_RECORD.to_owned(), json!(opens));
+    }
+    if field_type == FieldType::File {
+        let (accepts, size) = same.map_or((None, None), |field| (field.accepts, field.max_size));
+        let (accepts, size) = file_rules(field_type, accepts, size);
+        all.insert(ACCEPTS.to_owned(), json!(accepts));
+        all.insert(MAX_SIZE.to_owned(), json!(size));
     }
     let approved = now.is_some_and(|field| field.needs_approval);
     if field_type != FieldType::Object {
@@ -1264,6 +1363,13 @@ pub async fn write(
     let visible = values.get(VISIBLE).filter(|value| !value.is_null());
     let visible = visible.map(|value| value.as_i64().and_then(|n| i32::try_from(n).ok()));
     let visible = visible.map(|n| n.unwrap_or(-1));
+    let is_file = field_type == FieldType::File;
+    let accepts = read(values.get(ACCEPTS)).filter(|_| is_file);
+    let max_size = values
+        .get(MAX_SIZE)
+        .filter(|value| is_file && !value.is_null());
+    let max_size = max_size.map(|value| value.as_i64().and_then(|n| i32::try_from(n).ok()));
+    let max_size = max_size.map(|n| n.unwrap_or(-1));
     let roles = |of: &str| -> Option<Vec<Uuid>> {
         let ticked = values.iter().filter(|(_, is)| **is == json!(true));
         let ticked = ticked.filter_map(|(key, _)| key.strip_prefix(of)?.parse().ok());
@@ -1305,6 +1411,8 @@ pub async fn write(
                 maximum,
                 guard: said(GUARD),
                 search_guard: said(SEARCH_GUARD),
+                accepts,
+                max_size,
                 position: field.position,
                 masked,
                 visible_characters: visible,
@@ -1344,6 +1452,8 @@ pub async fn write(
                 maximum,
                 guard: said(GUARD),
                 search_guard: said(SEARCH_GUARD),
+                accepts,
+                max_size,
                 nested_schema_id: None,
                 position: None,
                 masked,

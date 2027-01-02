@@ -215,6 +215,23 @@ pub enum Reason {
     FileTooLarge {
         max: usize,
     },
+    /// Of a kind that is never accepted, whatever the field.
+    FileKindRefused,
+    /// What it holds is not what its name says. In capital letters.
+    NotThatKind {
+        extension: String,
+    },
+    FileWithMacros,
+    EmptyFile,
+    /// The field only accepts these.
+    ImagesOnly,
+    DocumentsOnly,
+    /// What it held was erased, or it was never there.
+    FileGone,
+    /// The disk of the files is not plugged in, or nothing can be written there.
+    FilesUnavailable,
+    /// There is no room left on the disk.
+    DiskFull,
 
     /// Nothing can encrypt a password: the server started without its key.
     NoSecretKey,

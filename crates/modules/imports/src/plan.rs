@@ -106,7 +106,7 @@ impl Plan {
                             let by = column.by.clone().unwrap_or_default();
                             Reads::Link(Box::new(Link::of(tx, &object, field, by).await?))
                         }
-                        FieldType::Text | FieldType::Object => Reads::Text,
+                        FieldType::Text | FieldType::File | FieldType::Object => Reads::Text,
                     };
                     (field.required, reads)
                 }

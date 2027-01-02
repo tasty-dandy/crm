@@ -418,6 +418,10 @@ fn one(field: &Field, norms: &[Norm], value: &Value) -> Result<Option<Value>> {
             _ if field.kind == Kind::Team => return Err(Error::invalid(Common::UnknownTeam)),
             _ => Err(Values::UnknownRecord),
         },
+        Kind::File => match text.map(Uuid::parse_str) {
+            Some(Ok(id)) => Ok(id.to_string().into()),
+            _ => Err(Values::FileExpected),
+        },
         Kind::Group if value.is_object() => Ok(value.clone()),
         Kind::Group => Err(Values::GroupExpected),
         Kind::Any => Ok(value.clone()),

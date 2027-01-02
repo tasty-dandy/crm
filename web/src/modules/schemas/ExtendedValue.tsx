@@ -3,6 +3,7 @@ import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { FieldText } from "./FieldText.tsx";
 import { PeopleValue } from "./People.tsx";
+import { FilesShown } from "./files/Files.tsx";
 import { leadsToPeople } from "./people.ts";
 import { Pending } from "./Pending.tsx";
 import { isWide } from "./types.ts";
@@ -56,6 +57,7 @@ function Value({
   if (field.type === "link" && leadsToPeople(field) && !field.masked) {
     return <PeopleValue {...{ field, value, schemas }} />;
   }
+  if (field.type === "file") return <FilesShown {...{ field, value, schemas }} />;
   if (field.type !== "object") {
     return (
       <span className="pre">

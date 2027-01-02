@@ -50,6 +50,9 @@ enum Command {
         /// Dossier des sauvegardes des bases
         #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
         backups: PathBuf,
+        /// Dossier des fichiers déposés dans les fiches
+        #[arg(long, env = "CRM_FILES", default_value = "files")]
+        files: PathBuf,
         /// Nombre maximum de connexions à un même serveur PostgreSQL. À garder sous
         /// son max_connections, 100 par défaut
         #[arg(long, env = "CRM_CONNECTIONS", default_value_t = 50,
@@ -85,6 +88,9 @@ enum Command {
         /// Dossier des sauvegardes des bases
         #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
         backups: PathBuf,
+        /// Dossier des fichiers déposés dans les fiches
+        #[arg(long, env = "CRM_FILES", default_value = "files")]
+        files: PathBuf,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -153,6 +159,7 @@ async fn start() -> anyhow::Result<()> {
     let mut registry = crm_app::registry()?;
     if let Command::Serve {
         backups,
+        files,
         connections,
         api_calls,
         ..
@@ -160,6 +167,7 @@ async fn start() -> anyhow::Result<()> {
     {
         registry = registry
             .with_backups(backups.clone())
+            .with_files(files.clone())
             .with_connections(*connections)
             .with_calls(*api_calls);
     }
@@ -176,6 +184,7 @@ async fn start() -> anyhow::Result<()> {
         storage_secret,
         allow_private_network,
         backups,
+        files,
     } = cli.command
     {
         let login = StorageLogin {
@@ -185,7 +194,7 @@ async fn start() -> anyhow::Result<()> {
             key_id,
             secret: Secret::new("storage_secret", &storage_secret)?,
         };
-        let registry = registry.with_backups(backups);
+        let registry = registry.with_backups(backups).with_files(files);
         let private = allow_private_network;
         let rebuilt = backups::rebuild(&registry, pool, secret_key, &login, private).await?;
         let failed = show_rebuilt(&rebuilt);
@@ -205,6 +214,7 @@ async fn start() -> anyhow::Result<()> {
             translation_url,
             client_address_header,
             backups: _,
+            files: _,
             connections: _,
             api_calls: _,
         } => {
@@ -238,6 +248,7 @@ async fn start() -> anyhow::Result<()> {
             ));
             let nights = tokio::spawn(backups::keep_backing_up(db.clone(), oidc.clone()));
             let retention = tokio::spawn(crm_kernel::retention::keep_retiring(db.clone()));
+            let files = tokio::spawn(crm_kernel::files::keep_sweeping(db.clone()));
             let router = crm_app::router(&registry, db, oidc);
             let router = auth::with_client_address(router, client_address_header);
             let service = router.into_make_service_with_connect_info::<SocketAddr>();
@@ -254,6 +265,7 @@ async fn start() -> anyhow::Result<()> {
             emails.abort();
             nights.abort();
             retention.abort();
+            files.abort();
             events.stop().await;
         }
         Command::Rebuild { .. } => unreachable!("done before the database is opened"),

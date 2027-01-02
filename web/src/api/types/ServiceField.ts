@@ -2,6 +2,7 @@
 import type { Labels } from "./Labels";
 import type { ServiceChoice } from "./ServiceChoice";
 import type { ServiceFieldType } from "./ServiceFieldType";
+import type { WantedFile } from "./WantedFile";
 
 /**
  * Something to give.
@@ -22,4 +23,8 @@ norm: string | null, list: string | null, choices: Array<ServiceChoice>,
 /**
  * Type of the record.
  */
-object: string | null, fields: Array<ServiceField>, };
+object: string | null, 
+/**
+ * What a file can be, and the field that it is sent for.
+ */
+file: WantedFile | null, fields: Array<ServiceField>, };

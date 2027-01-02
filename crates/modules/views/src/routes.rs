@@ -1,7 +1,7 @@
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::HeaderMap;
-use axum::routing::{any, get};
+use axum::routing::{any, get, post};
 use crm_kernel::deeds::{Place, ScreenAction};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::services::Caller;
@@ -15,7 +15,7 @@ use crate::Program;
 use crate::calls::{self, Chosen, Opening};
 use crate::contract::{Action, Doing, Done, Record, Records, View, Views};
 use crate::listing::{self, ListingView};
-use crate::{deeds, exports, mcp, reason};
+use crate::{deeds, exports, files, mcp, reason};
 
 pub fn for_screens(program: Program) -> Router<Db> {
     Router::new()
@@ -112,6 +112,13 @@ pub fn for_programs(program: Program) -> Router<Db> {
         .route(
             "/views/{view}/records/{key}/actions/{action}",
             get(of_record).post(do_of_record),
+        )
+        .route(
+            "/files/{key}",
+            // For a field when one is sent: each of them has its own limit.
+            post(files::send)
+                .layer(DefaultBodyLimit::disable())
+                .get(files::read),
         )
         .route("/mcp", any(mcp::serve))
         .layer(axum::Extension(program))

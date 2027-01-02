@@ -14,7 +14,7 @@ use crate::auth::{self, Calls, Oidc};
 use crate::building::{Ahead, Built, Came, Form, Site};
 use crate::conditions::{Asked, Condition};
 use crate::culture::Labels;
-use crate::db::{Content, Sharing};
+use crate::db::{Content, Folders, Sharing};
 use crate::deeds::{Asks, Deed, Done, Place};
 use crate::duplicates::Duplicates;
 use crate::elements::{Detail, Element};
@@ -1020,6 +1020,7 @@ pub struct Registry {
     screens: Arc<[ScreenType]>,
     listeners: Vec<Arc<dyn Listener>>,
     backups: PathBuf,
+    files: PathBuf,
     sharing: Sharing,
     calls: u32,
     scripts: Arc<Runner>,
@@ -1124,6 +1125,7 @@ impl Registry {
             screens,
             listeners,
             backups: std::env::temp_dir().join("crm-backups"),
+            files: std::env::temp_dir().join("crm-files"),
             sharing: Sharing::default(),
             calls: 600,
             scripts: Arc::default(),
@@ -1134,6 +1136,12 @@ impl Registry {
     /// files otherwise, that do not last.
     pub fn with_backups(mut self, folder: PathBuf) -> Self {
         self.backups = folder;
+        self
+    }
+
+    /// Where the files of the records are. In the temporary files otherwise, that do not last.
+    pub fn with_files(mut self, folder: PathBuf) -> Self {
+        self.files = folder;
         self
     }
 
@@ -1218,7 +1226,10 @@ impl Registry {
         Ok(Db::new(
             system,
             secret_key,
-            self.backups.clone(),
+            Folders {
+                backups: self.backups.clone(),
+                files: self.files.clone(),
+            },
             self.sharing,
             Calls::new(self.calls),
             self.scripts.clone(),

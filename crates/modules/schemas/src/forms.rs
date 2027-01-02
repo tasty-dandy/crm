@@ -262,6 +262,7 @@ fn property_field(records: &[RecordType], definition: &Definition, field: &crate
             Some(Named::Team) => Kind::Team,
             None => Kind::Record,
         },
+        FieldType::File => Kind::File,
         FieldType::Object => Kind::Group,
     };
     let leads = |record: &&RecordType| {
@@ -279,6 +280,7 @@ fn property_field(records: &[RecordType], definition: &Definition, field: &crate
         required: field.required,
         norm: field.norm.clone(),
         list: field.list.clone(),
+        file: field.wanted(),
         object: object.map(|record| record.object.name.to_owned()),
         fields: inside
             .map(|field| property_field(records, definition, field))

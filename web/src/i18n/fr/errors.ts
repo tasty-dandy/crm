@@ -4,7 +4,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -206,7 +206,16 @@ export const reasons: ReasonTexts = {
   storage_taken: "Un autre CRM garde déjà ses sauvegardes ici. Choisissez un espace réservé à celui-ci.",
   invalid_color: "Une couleur est attendue, comme #1b7a43.",
   not_a_picture: "Une image PNG ou JPEG est attendue.",
-  file_too_large: ({ max }) => `Cette image est trop lourde : ${max / 1000} Ko au plus.`,
+  file_too_large: ({ max }) => `Fichier trop lourd : ${fileSize(max)} au plus.`,
+  file_kind_refused: "Ce type de fichier n'est pas accepté. Un programme, un script ou une page web est toujours refusé.",
+  not_that_kind: ({ extension }) => `Ce fichier n'est pas un ${extension.toUpperCase()}.`,
+  file_with_macros: "Ce document contient des macros, qui sont de petits programmes. Enregistrez-le sans elles.",
+  empty_file: "Ce fichier est vide.",
+  images_only: "Ce champ n'accepte que des images.",
+  documents_only: "Ce champ n'accepte que des documents, pas des images.",
+  file_gone: "Ce fichier n'existe plus.",
+  files_unavailable: "Les fichiers ne sont pas accessibles pour le moment. Prévenez votre administrateur.",
+  disk_full: "Il n'y a plus de place. Prévenez votre administrateur.",
   already_joined: "Vous avez déjà accès à cette entreprise. Connectez-vous.",
   account_exists: "Un compte existe déjà avec cet e-mail. Entrez son mot de passe.",
   no_password: "Cet e-mail se connecte sans mot de passe. Demandez-en un au support du CRM, puis rouvrez ce lien.",
@@ -340,6 +349,8 @@ export const reasons: ReasonTexts = {
   number_expected: "Nombre attendu.",
   boolean_expected: "Oui ou non attendu.",
   date_expected: "Date attendue.",
+  file_expected: "Fichier attendu.",
+  file_not_here: "Un fichier ne va ni dans un groupe de champs, ni dans un évènement.",
   group_expected: "Groupe de champs attendu.",
   unknown_record: "Cette fiche n'existe pas, ou vous ne pouvez pas la voir.",
   linked_record_archived: "Cette fiche est archivée : choisissez-en une autre.",

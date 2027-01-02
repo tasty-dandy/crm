@@ -20,6 +20,7 @@ mod environments;
 mod error;
 pub mod events;
 pub mod fields;
+pub mod files;
 pub mod history;
 mod holidays;
 pub mod http;

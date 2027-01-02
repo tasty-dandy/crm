@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -204,7 +204,16 @@ export const reasons: ReasonTexts = {
   storage_taken: "Otro CRM ya guarda aquí sus copias de seguridad. Elija un bucket reservado a este.",
   invalid_color: "Se espera un color, como #1b7a43.",
   not_a_picture: "Se espera una imagen PNG o JPEG.",
-  file_too_large: ({ max }) => `Esta imagen pesa demasiado: ${max / 1000} KB como máximo.`,
+  file_too_large: ({ max }) => `Archivo demasiado pesado: ${fileSize(max)} como máximo.`,
+  file_kind_refused: "Este tipo de archivo no se acepta. Un programa, un script o una página web siempre se rechaza.",
+  not_that_kind: ({ extension }) => `Este archivo no es un ${extension.toUpperCase()}.`,
+  file_with_macros: "Este documento contiene macros, que son pequeños programas. Guárdelo sin ellas.",
+  empty_file: "Este archivo está vacío.",
+  images_only: "Este campo solo acepta imágenes.",
+  documents_only: "Este campo solo acepta documentos, no imágenes.",
+  file_gone: "Este archivo ya no existe.",
+  files_unavailable: "No se puede acceder a los archivos por el momento. Avise a su administrador.",
+  disk_full: "No queda espacio. Avise a su administrador.",
   already_joined: "Ya tiene acceso a esta empresa. Inicie sesión.",
   account_exists: "Alguien ya usa este correo. Introduzca su contraseña.",
   no_password: "Este correo inicia sesión sin contraseña. Pida una al soporte del CRM y vuelva a abrir este enlace.",
@@ -337,6 +346,8 @@ export const reasons: ReasonTexts = {
   number_expected: "Se espera un número.",
   boolean_expected: "Se espera sí o no.",
   date_expected: "Se espera una fecha.",
+  file_expected: "Se espera un archivo.",
+  file_not_here: "Un archivo no va ni en un grupo de campos ni en un evento.",
   group_expected: "Se espera un grupo de campos.",
   unknown_record: "Esta ficha no existe, o usted no puede verla.",
   linked_record_archived: "Esta ficha está archivada: elija otra.",

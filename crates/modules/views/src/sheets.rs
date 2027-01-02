@@ -242,6 +242,12 @@ mod tests {
         let person = json!({ "key": "1", "name": null });
         assert_eq!(told(Kind::Person, false, person), Cell::Empty);
         assert_eq!(told(Kind::Number, true, json!([1, 2])), text("1, 2"));
+        // Only the names of files: what they hold is never in the sheet.
+        let files = json!([{ "key": "1", "state": "here", "name": "Contrat.pdf", "size": 12 },
+                           { "key": "2", "state": "not_copied", "name": null },
+                           { "key": "3", "state": "here", "name": "Plan.png", "size": 9 }]);
+        let files = told(Kind::File, true, files);
+        assert_eq!(files, text("Contrat.pdf, Plan.png"));
         let account = Column::new("account", YES, Kind::Record("account".to_owned()));
         let job = Column::new("job", YES, Kind::Text);
         let links = json!([{ "account": { "key": "1", "name": "Port" }, "job": "Gérante" },

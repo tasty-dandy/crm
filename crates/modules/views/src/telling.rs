@@ -8,7 +8,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::contract::{Action, ActionSummary, FieldType, FilterValue, Parameter, Unavailable};
+use crate::contract::{
+    Action, ActionSummary, FieldType, FilterValue, Parameter, Unavailable, Upload,
+};
 use crate::requests::Request;
 use crate::teller::{Teller, Words};
 
@@ -207,6 +209,7 @@ pub async fn parameters(
             value: start.get(&field.key).cloned().unwrap_or_default(),
             values: values_of(tx, teller, place, field).await?,
             view: (field.object.as_ref()).and_then(|object| teller.view_of(object)),
+            upload: field.file.map(Upload::from),
             fields: inside,
             group: None,
             help: (field.help.as_ref())

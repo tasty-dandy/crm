@@ -3,6 +3,7 @@
 //! - Greenmask writes them and reads them. People go on working meanwhile.
 //! - They are kept [on the machine](folder) of the CRM, and in a [second place](storage) once
 //!   someone linked one. What is in one and not in the other is sent, or brought back.
+//! - The [files](crate::files) of the records never change: each one is saved once, apart.
 //! - They hold the real data of people: nothing here gives them to anyone.
 //! - The system database tells where everything is: it is saved after the others. With both,
 //!   the CRM can be [made again](rebuild) on a new machine.
@@ -30,8 +31,8 @@ use crate::{Context, Db, Error, Permission, Result};
 
 pub use night::{back_up as back_up_all, keep_backing_up};
 pub use rebuild::{Outcome, Rebuilt, rebuild};
-pub(crate) use storage::LIMITS;
 pub use storage::StorageLogin;
+pub(crate) use storage::{LIMITS, Problem, Storage};
 
 /// Backups made before an update that each tenant keeps.
 const KEPT: i64 = 5;
@@ -61,7 +62,12 @@ pub(crate) fn path(db: &Db, tenant: Option<Uuid>, id: Uuid) -> PathBuf {
     folder(db, tenant).join(id.to_string())
 }
 
-fn make_folder(path: &Path) -> Result<()> {
+/// Where the files of the records are saved, a folder for each tenant.
+pub(crate) fn files_folder(db: &Db) -> PathBuf {
+    db.backups().join("files")
+}
+
+pub(crate) fn make_folder(path: &Path) -> Result<()> {
     let mut builder = DirBuilder::new();
     builder.recursive(true).mode(0o700);
     builder.create(path).map_err(tools::file_error)

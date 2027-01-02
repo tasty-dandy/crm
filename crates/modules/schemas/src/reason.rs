@@ -88,6 +88,8 @@ pub enum Reason {
     LinkMismatch,
     /// Nothing leads to an object from inside a group.
     LinkNotHere,
+    /// No file is inside a group, nor in the event of a tenant.
+    FileNotHere,
     /// Something has a value for this field, that another type would lose.
     TypeInUse,
     /// A group of fields stays one, and nothing else becomes one.
@@ -112,6 +114,7 @@ pub enum Reason {
     BooleanExpected,
     DateExpected,
     GroupExpected,
+    FileExpected,
     /// None that the person sees among those of the object.
     UnknownRecord,
     /// It can no longer be chosen.

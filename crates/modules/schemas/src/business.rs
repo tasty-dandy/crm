@@ -126,10 +126,15 @@ pub async fn check_fields(tx: &mut TenantTx, ctx: &Context, schema: Uuid) -> Res
     Ok(())
 }
 
-/// No event has a group of fields.
+/// No event has a group of fields, nor a file.
 pub fn check_kind(target: Option<&str>, field: FieldType) -> Result<()> {
-    match is_event(target) && field == FieldType::Object {
-        true => Err(Error::invalid(Reason::GroupNotHere).on("type")),
+    let refused = match field {
+        FieldType::Object => Reason::GroupNotHere,
+        FieldType::File => Reason::FileNotHere,
+        _ => return Ok(()),
+    };
+    match is_event(target) {
+        true => Err(Error::invalid(refused).on("type")),
         false => Ok(()),
     }
 }

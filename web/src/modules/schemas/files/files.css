@@ -1,0 +1,199 @@
+.files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.file-tiles,
+.file-lines,
+.file-sendings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.file-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.file-row > .file-tiles {
+  display: contents;
+}
+.file-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: 10px;
+}
+.file-tiles li {
+  position: relative;
+}
+.file-tile {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
+}
+.file-tile .file-small,
+.file-tile .file-lost,
+.file-tiles > li > .muted {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 140px;
+  height: 94px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.file-tile .file-lost,
+.file-tiles > li > .muted {
+  padding: 8px;
+  overflow: hidden;
+  background: #e6e9f1;
+  color: #4a5369;
+  font-size: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.file-lines {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+}
+.file-lines li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.file-lines li > .link,
+.file-lines li > span:not([class]) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.file-lines .file-small,
+.file-cell .file-small {
+  width: 54px;
+  height: 36px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.file-badge {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 12px;
+  background: #e6e9f1;
+  color: #4a5369;
+  font-size: 13px;
+  font-weight: 600;
+}
+.file-detail {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 400;
+}
+.file-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.file-image {
+  object-fit: cover;
+}
+.file-tools {
+  display: inline-flex;
+}
+.file-tiles .file-tools {
+  justify-content: center;
+  width: 100%;
+}
+.file-tools button {
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--blue);
+  cursor: pointer;
+}
+.file-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 140px;
+  height: 94px;
+  padding: 8px;
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  color: var(--blue);
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.file-drop:focus-within,
+.file-add:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.file-drop,
+.file-add {
+  position: relative;
+}
+.file-sendings {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 8px;
+}
+.file-sendings li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+.file-sendings progress {
+  flex: 1 1 120px;
+  max-width: 260px;
+  accent-color: var(--blue);
+}
+.file-removed {
+  align-self: stretch;
+}
+.file-removed summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+dialog:has(> .file-viewer) {
+  width: min(1000px, calc(100vw - 32px));
+}
+dialog:has(> .file-viewer) > h2 {
+  overflow-wrap: anywhere;
+}
+.file-viewer {
+  display: flex;
+  justify-content: center;
+}
+.file-viewer img {
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+.file-viewer iframe {
+  width: 100%;
+  height: 65vh;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

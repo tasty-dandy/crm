@@ -12,7 +12,7 @@ use super::storage::{Storage, StorageLogin};
 use crate::auth;
 use crate::environments::{close_copy, tools, versions};
 use crate::outside::Http;
-use crate::{Context, Db, Error, Permission, Registry, Result, SecretKey, events, people};
+use crate::{Context, Db, Error, Permission, Registry, Result, SecretKey, events, files, people};
 
 /// What became of a tenant.
 pub struct Rebuilt {
@@ -64,6 +64,7 @@ pub async fn rebuild(
     )
     .fetch_all(db.system())
     .await?;
+    files::fetch_all(&db, &storage, &http, None).await?;
     let mut done = Vec::new();
     for (id, name, production) in tenants {
         let outcome = rebuild_tenant(&db, &storage, &http, id, production).await;
@@ -190,5 +191,7 @@ async fn rebuild_tenant(
         versions::give(&mut tx, id, version).await?;
         tx.commit().await?;
     }
+    files::fetch_all(db, storage, http, Some(id)).await?;
+    files::settle(db, id).await?;
     Ok(Outcome::Restored(made_at))
 }

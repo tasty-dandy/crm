@@ -14,7 +14,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::events::{self, FIELDS, Personal};
-use crate::{Context, Db, Permission, Result, TenantTx};
+use crate::{Context, Db, Permission, Result, TenantTx, files};
 
 /// What tells who a member is: the table, and the field. Their e-mail is in the system
 /// database, and is known here with the rest.
@@ -77,6 +77,7 @@ pub async fn forget(tx: &mut TenantTx, person: &Person) -> Result<()> {
     for module in settings.modules() {
         module.forget(tx, person).await?;
     }
+    files::forget(tx, person.id).await?;
     Ok(())
 }
 
