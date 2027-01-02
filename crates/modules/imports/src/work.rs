@@ -119,7 +119,10 @@ pub async fn go_on(db: &Db, tables: &'static [Table], ctx: &Context) -> Result<C
         .await?;
     let Some(due) = due else {
         let next = forget(&mut tx).await?;
-        tx.commit().await?;
+        // Saving has everyone look again at once: with nothing to save, it would never end.
+        if matches!(next, CalledOut::One) {
+            tx.commit().await?;
+        }
         return Ok(next);
     };
     // Its turn is given back before it is taken again, which letting go only does later.
