@@ -83,10 +83,15 @@ function Opened({ run, row, drafts, onDraft, onSettled, onClose }: Props & { row
       return perform<ImportSettled>(correct!, "PUT", address, correction);
     },
     onMutate: () => setStill(false),
-    onSuccess: async ({ entered, record }) => {
-      setStill(!entered);
+    onSuccess: async ({ entered, alike, record }) => {
+      setStill(!entered && !alike);
       // Before anything is read again: it is not there any more.
-      onSettled(entered ? texts.hasEntered(row.number, record?.name ?? null) : undefined);
+      const said = entered
+        ? texts.hasEntered(row.number, record?.name ?? null)
+        : alike
+          ? t.imports.alike.nowAside(row.number)
+          : undefined;
+      onSettled(said);
       await refresh();
     },
   });
@@ -222,6 +227,11 @@ function Emptied({ row }: { row: ImportRowPage }) {
     </>
   );
 }
+
+/** What the file has in a row, when nothing of it can be corrected here. */
+export const CellsRead = ({ columns }: { columns: ImportRowColumn[] }) => (
+  <Cells columns={columns} drafts={{}} onDraft={() => {}} settles={false} error={null} />
+);
 
 function Cells({
   columns,

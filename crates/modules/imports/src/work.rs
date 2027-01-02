@@ -9,14 +9,14 @@ use std::time::{Duration, Instant};
 use crm_kernel::events::{self, CalledOut, StepFailure};
 use crm_kernel::people::Person;
 use crm_kernel::{Context, Db, Error, IN_CHARGE, Permission, Result, TenantTx, auth};
-use crm_schemas::Table;
+use crm_schemas::{AskedRecords, Table};
 use crm_transactions::{Along, Base, Unwritten};
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::RUN;
+use crate::alike::{self, Decided, Found, ToDo};
 use crate::beside::{self, Change, Chosen, Row};
-use crate::cell::Cell;
 use crate::model::{NAME, Object, OnExisting, Settings, Written};
 use crate::plan::{Plan, Values};
 use crate::preview::{self, Tried};
@@ -39,6 +39,7 @@ struct Due {
     id: Uuid,
     object: String,
     trial: bool,
+    asks: bool,
     state: String,
     headers: Vec<String>,
     settings: Json<Settings>,
@@ -54,7 +55,7 @@ struct Due {
     retried_anyway: bool,
 }
 
-const DUE: &str = "SELECT r.id, i.object, r.trial, r.state, r.headers, r.settings, r.actor,
+const DUE: &str = "SELECT r.id, i.object, r.trial, r.asks, r.state, r.headers, r.settings, r.actor,
         r.connection, r.cause, r.undone_by, r.undone_with, r.undone_cause, r.retrying,
         r.retried_by, r.retried_with, r.retried_anyway
     FROM imports.runs r JOIN imports.imports i ON i.id = r.import_id
@@ -64,6 +65,8 @@ const DUE: &str = "SELECT r.id, i.object, r.trial, r.state, r.headers, r.setting
 pub struct Pass {
     pub run: Uuid,
     pub trial: bool,
+    /// Someone says what becomes of the rows that look like records.
+    pub asks: bool,
     /// When it was refused before.
     pub again: Option<Again>,
 }
@@ -85,9 +88,15 @@ pub enum Halt {
 
 impl From<Error> for Halt {
     fn from(error: Error) -> Self {
+        let told = format!("{error:?}");
         match Unwritten::from(error) {
             Unwritten::Failed(StepFailure::Refused { refusal, .. }) => {
                 Self::Stopped(Error::conflict(refusal))
+            }
+            // The file waits without a word on the screen: the log is where its cause is found.
+            Unwritten::Failed(_) => {
+                tracing::error!(error = told, "a file is put off");
+                Self::Later
             }
             _ => Self::Later,
         }
@@ -196,13 +205,14 @@ async fn forget(tx: &mut TenantTx) -> Result<CalledOut> {
 /// the same.
 pub async fn forget_person(tx: &mut TenantTx, person: &Person) -> Result<()> {
     let query = format!(
-        r"UPDATE imports.rows r SET cells = NULL, problems = {FORGET}, before = NULL,
+        r"UPDATE imports.rows r SET cells = NULL, before = NULL,
+             problems = CASE state WHEN 'retrying' THEN COALESCE({FORGET}, '[]') ELSE {FORGET} END,
              after = NULL, parts = NULL,
              state = CASE state WHEN 'retrying' THEN 'refused' ELSE state END
          FROM (SELECT run_id, number,
                       concat_ws(' ', cells, before, after, parts) AS text FROM imports.rows) t
          WHERE t.run_id = r.run_id AND t.number = r.number AND r.state <> 'waiting'
-             AND (r.record_id = $3
+             AND ($3 IN (r.record_id, r.chosen)
                  OR EXISTS (SELECT FROM unnest($1::text[]) e WHERE strpos(lower(t.text), e) > 0)
                  -- Reading each value is long: only where there may be something.
                  OR EXISTS (SELECT FROM unnest($2::text[]) p
@@ -238,17 +248,34 @@ async fn stop(db: &Db, ctx: &Context, due: &Due, why: &Error) -> Result<()> {
         .bind(Json(why.told()))
         .execute(tx.conn())
         .await?;
+    // Each one waits again as it did.
     sqlx::query(
-        "UPDATE imports.rows SET state = 'refused' WHERE run_id = $1 AND state = 'retrying'",
+        "WITH back AS (
+             UPDATE imports.rows
+             SET state = CASE WHEN alike IS NULL THEN 'refused' ELSE 'alike' END,
+                 choice = NULL, chosen = NULL, chosen_event = NULL, chosen_by = NULL
+             WHERE run_id = $1 AND state = 'retrying' RETURNING state),
+         counted AS (SELECT count(*) FILTER (WHERE state = 'alike')::int AS alike FROM back)
+         UPDATE imports.runs r SET refused = r.refused - c.alike, alike = r.alike + c.alike
+         FROM counted c WHERE r.id = $1",
     )
     .bind(due.id)
     .execute(tx.conn())
     .await?;
-    sqlx::query("DELETE FROM imports.keys WHERE run_id = $1")
-        .bind(due.id)
-        .execute(tx.conn())
-        .await?;
+    empty_keys(&mut tx, due.id).await?;
     tx.commit().await
+}
+
+/// What tells the rows of a file from each other is only needed while they are tried.
+pub async fn empty_keys(tx: &mut TenantTx, run: Uuid) -> sqlx::Result<()> {
+    for table in ["keys", "looks"] {
+        let query = format!("DELETE FROM imports.{table} WHERE run_id = $1");
+        sqlx::query(sqlx::AssertSqlSafe(query))
+            .bind(run)
+            .execute(tx.conn())
+            .await?;
+    }
+    Ok(())
 }
 
 async fn part(db: &Db, tables: &'static [Table], tenant: Uuid, due: &Due) -> Part<()> {
@@ -328,6 +355,8 @@ pub enum Outcome {
     Updated(Uuid, Values, Vec<Change>),
     Unchanged(Uuid),
     Refused(Vec<Problem>),
+    /// Set aside: someone has to say whether it is one of these.
+    Alike,
 }
 
 impl Outcome {
@@ -337,20 +366,30 @@ impl Outcome {
             Self::Updated(..) => "updated",
             Self::Unchanged(_) => "unchanged",
             Self::Refused(_) => "refused",
+            Self::Alike => "alike",
         }
     }
 
     pub fn record(&self) -> Option<Uuid> {
         match self {
             Self::Created(id) | Self::Updated(id, ..) | Self::Unchanged(id) => Some(*id),
-            Self::Refused(_) => None,
+            Self::Refused(_) | Self::Alike => None,
         }
     }
 }
 
-/// How many rows were made, changed, left as they were, and refused.
+/// What is kept of a row beside what became of it.
 #[derive(Default)]
-struct Counts([i32; 4]);
+struct Noted {
+    /// What its record would have, for a trial.
+    tried: Option<Tried>,
+    /// What it looks like.
+    alike: Option<Found>,
+}
+
+/// How many rows were made, changed, left as they were, refused, and set aside.
+#[derive(Default)]
+struct Counts([i32; 5]);
 
 impl Counts {
     fn add(&mut self, outcome: &Outcome) {
@@ -359,6 +398,7 @@ impl Counts {
             Outcome::Updated(..) => 1,
             Outcome::Unchanged(_) => 2,
             Outcome::Refused(_) => 3,
+            Outcome::Alike => 4,
         };
         self.0[rank] += 1;
     }
@@ -369,13 +409,15 @@ async fn write(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<(
     let pass = Pass {
         run: due.id,
         trial: due.trial,
+        // Only people try again what was refused.
+        asks: due.asks || due.retrying,
         again: due.retrying.then(|| Again {
             cause: due.cause.unwrap_or_default(),
             anyway: due.retried_anyway,
         }),
     };
-    let rows: Vec<(i32, Json<Vec<Cell>>)> = sqlx::query_as(
-        "SELECT number, cells FROM imports.rows
+    let rows: Vec<ToDo> = sqlx::query_as(
+        "SELECT number, cells, alike, choice, chosen, chosen_event FROM imports.rows
          WHERE run_id = $1 AND state = $2 ORDER BY number LIMIT $3",
     )
     .bind(due.id)
@@ -388,32 +430,32 @@ async fn write(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<(
     }
     let start = Instant::now();
     let mut counts = Counts::default();
-    for (number, Json(cells)) in rows {
+    for todo in rows {
         if start.elapsed() > LONGEST_PART {
             break;
         }
-        let mut tried = None;
-        let outcome = row(tx, &mut plan, &pass, number, &cells, &mut tried).await?;
+        let mut noted = Noted::default();
+        let outcome = row(tx, &mut plan, &pass, &todo, &mut noted).await?;
         counts.add(&outcome);
-        save(tx, &pass, number, outcome).await?;
-        if let Some(tried) = tried {
-            preview::save(tx, due.id, number, tried).await?;
-        }
+        save(tx, &pass, todo.number, outcome, noted).await?;
     }
     let over = match due.retrying {
         true => retried(tx, due.id, counts).await?,
         false => written(tx, due.id, counts).await?,
     };
     if over {
-        sqlx::query("DELETE FROM imports.keys WHERE run_id = $1")
-            .bind(due.id)
-            .execute(tx.conn())
-            .await?;
+        empty_keys(tx, due.id).await?;
     }
     Ok(())
 }
 
-async fn save(tx: &mut TenantTx, pass: &Pass, number: i32, outcome: Outcome) -> sqlx::Result<()> {
+async fn save(
+    tx: &mut TenantTx,
+    pass: &Pass,
+    number: i32,
+    outcome: Outcome,
+    noted: Noted,
+) -> sqlx::Result<()> {
     let state = outcome.state();
     let record = outcome.record();
     let (record, before, problems) = match outcome {
@@ -429,9 +471,18 @@ async fn save(tx: &mut TenantTx, pass: &Pass, number: i32, outcome: Outcome) -> 
     let (before, parts) = before.unzip();
     sqlx::query(
         "UPDATE imports.rows SET state = $3, record_id = $4, before = $5, problems = $6,
-             cells = CASE WHEN $7 OR $3 = 'refused' THEN cells END,
-             settled_at = CASE WHEN $8 AND $3 <> 'refused' THEN clock_timestamp() END,
-             parts = $9
+             cells = CASE WHEN $7 OR $3 IN ('refused', 'alike') THEN cells END,
+             settled_at = CASE WHEN $8 AND $3 NOT IN ('refused', 'alike')
+                 THEN clock_timestamp() END,
+             parts = $9,
+             alike = CASE WHEN $3 <> 'refused' THEN
+                 COALESCE($10, CASE WHEN choice IS NOT NULL THEN alike END) END,
+             abandoned_by = NULL, after = NULL, waits = NULL,
+             last_event = NULL,
+             choice = CASE WHEN $3 NOT IN ('refused', 'alike') THEN choice END,
+             chosen = CASE WHEN $3 NOT IN ('refused', 'alike') THEN chosen END,
+             chosen_event = CASE WHEN $3 NOT IN ('refused', 'alike') THEN chosen_event END,
+             chosen_by = CASE WHEN $3 NOT IN ('refused', 'alike') THEN chosen_by END
          WHERE run_id = $1 AND number = $2",
     )
     .bind(pass.run)
@@ -443,24 +494,31 @@ async fn save(tx: &mut TenantTx, pass: &Pass, number: i32, outcome: Outcome) -> 
     .bind(pass.trial)
     .bind(pass.again.is_some())
     .bind(parts.flatten())
+    .bind(noted.alike.map(Json))
     .execute(tx.conn())
     .await?;
-    Ok(())
+    match noted.tried {
+        Some(tried) => preview::save(tx, pass.run, number, tried).await,
+        None => Ok(()),
+    }
 }
 
 /// Whether it was the last part of the file.
 async fn written(tx: &mut TenantTx, run: Uuid, counts: Counts) -> sqlx::Result<bool> {
-    let Counts([created, updated, unchanged, refused]) = counts;
+    let Counts([created, updated, unchanged, refused, alike]) = counts;
     let over: bool = sqlx::query_scalar(
         "UPDATE imports.runs SET worked_at = clock_timestamp(), created = created + $2,
-             updated = updated + $3, unchanged = unchanged + $4, refused = refused + $5
-         WHERE id = $1 RETURNING created + updated + unchanged + refused = total",
+             updated = updated + $3, unchanged = unchanged + $4, refused = refused + $5,
+             alike = alike + $6
+         WHERE id = $1
+         RETURNING created + updated + unchanged + refused + alike + abandoned = total",
     )
     .bind(run)
     .bind(created)
     .bind(updated)
     .bind(unchanged)
     .bind(refused)
+    .bind(alike)
     .fetch_one(tx.conn())
     .await?;
     if over {
@@ -472,18 +530,20 @@ async fn written(tx: &mut TenantTx, run: Uuid, counts: Counts) -> sqlx::Result<b
     Ok(over)
 }
 
-/// The rows that enter are not refused any more.
+/// The rows that enter, or that only look like a record, are not refused any more.
 async fn enter(tx: &mut TenantTx, run: Uuid, counts: &Counts) -> sqlx::Result<()> {
-    let Counts([created, updated, unchanged, _]) = counts;
+    let Counts([created, updated, unchanged, _, alike]) = counts;
     sqlx::query(
         "UPDATE imports.runs SET created = created + $2, updated = updated + $3,
-             unchanged = unchanged + $4, refused = refused - $2 - $3 - $4
+             unchanged = unchanged + $4, refused = refused - $2 - $3 - $4 - $5,
+             alike = alike + $5
          WHERE id = $1",
     )
     .bind(run)
     .bind(created)
     .bind(updated)
     .bind(unchanged)
+    .bind(alike)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -492,65 +552,83 @@ async fn enter(tx: &mut TenantTx, run: Uuid, counts: &Counts) -> sqlx::Result<()
 /// Whether none is left to try again.
 async fn retried(tx: &mut TenantTx, run: Uuid, counts: Counts) -> sqlx::Result<bool> {
     enter(tx, run, &counts).await?;
-    let Counts([created, updated, unchanged, refused]) = counts;
+    let Counts([created, updated, unchanged, refused, alike]) = counts;
     sqlx::query_scalar(
         "UPDATE imports.runs SET worked_at = clock_timestamp(),
              retried_entered = retried_entered + $2, retried_refused = retried_refused + $3,
+             retried_alike = retried_alike + $4,
              retrying = EXISTS (SELECT FROM imports.rows WHERE run_id = $1 AND state = 'retrying')
          WHERE id = $1 RETURNING NOT retrying",
     )
     .bind(run)
     .bind(created + updated + unchanged)
     .bind(refused)
+    .bind(alike)
     .fetch_one(tx.conn())
     .await
 }
 
-/// Tries a refused row again at once, with what someone corrected in it.
+/// Tries a row again at once, with what someone corrected in it or said of it. `from`: what
+/// it was, which is also the name of its count.
 pub async fn settle(
     tx: &mut TenantTx,
     plan: &mut Plan,
     pass: &Pass,
-    number: i32,
-    cells: &[Cell],
+    todo: &ToDo,
+    from: &str,
 ) -> Result<Outcome> {
-    Ok(settled(tx, plan, pass, number, cells).await?)
+    Ok(settled(tx, plan, pass, todo, from).await?)
 }
 
 async fn settled(
     tx: &mut TenantTx,
     plan: &mut Plan,
     pass: &Pass,
-    number: i32,
-    cells: &[Cell],
+    todo: &ToDo,
+    from: &str,
 ) -> Part<Outcome> {
     tx.limit_time(LONGEST).await?;
     if let Some(again) = &pass.again {
         events::follow(tx, again.cause).await?;
     }
-    crm_transactions::take_turn(tx, plan.object.table().name).await?;
-    let outcome = row(tx, plan, pass, number, cells, &mut None).await?;
-    sqlx::query("DELETE FROM imports.keys WHERE run_id = $1")
-        .bind(pass.run)
-        .execute(tx.conn())
-        .await?;
+    if !pass.trial {
+        crm_transactions::take_turn(tx, plan.object.table().name).await?;
+    }
+    // A row that looks like a record is set aside, or someone said what it is.
+    tx.was_asked();
+    let mut noted = Noted::default();
+    let outcome = row(tx, plan, pass, todo, &mut noted).await?;
+    empty_keys(tx, pass.run).await?;
     sqlx::query("UPDATE imports.rows SET cells = $3 WHERE run_id = $1 AND number = $2")
         .bind(pass.run)
-        .bind(number)
-        .bind(Json(cells))
+        .bind(todo.number)
+        .bind(&todo.cells)
         .execute(tx.conn())
         .await?;
-    let mut counts = Counts::default();
-    counts.add(&outcome);
-    enter(tx, pass.run, &counts).await?;
+    moved(tx, pass.run, from, outcome.state()).await?;
     let told = match &outcome {
         Outcome::Created(id) => Outcome::Created(*id),
         Outcome::Updated(id, ..) => Outcome::Updated(*id, Values::new(), Vec::new()),
         Outcome::Unchanged(id) => Outcome::Unchanged(*id),
         Outcome::Refused(problems) => Outcome::Refused(problems.clone()),
+        Outcome::Alike => Outcome::Alike,
     };
-    save(tx, pass, number, outcome).await?;
+    save(tx, pass, todo.number, outcome, noted).await?;
     Ok(told)
+}
+
+/// A row goes from one count of its run to another. Both are names of states.
+pub async fn moved(tx: &mut TenantTx, run: Uuid, from: &str, to: &str) -> sqlx::Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    let query =
+        format!("UPDATE imports.runs SET {from} = {from} - 1, {to} = {to} + 1 WHERE id = $1");
+    sqlx::query(sqlx::AssertSqlSafe(query))
+        .bind(run)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
 }
 
 /// The other row of the same file that already wrote this record.
@@ -573,16 +651,84 @@ async fn written_by(
     .await
 }
 
-/// `tried`: what the record would have, for a trial.
+/// Why the record that someone chose for a row cannot be updated any more.
+async fn off_chosen(
+    tx: &mut TenantTx,
+    plan: &Plan,
+    pass: &Pass,
+    number: i32,
+    (id, event): (Uuid, Option<i64>),
+) -> Result<Option<Problem>> {
+    let seen = match plan.object.record() {
+        Some(record) => crm_schemas::records_seen(tx, record, AskedRecords::Ids(&[id])).await?,
+        None => Vec::new(),
+    };
+    let Some(seen) = seen.into_iter().next() else {
+        return Ok(Some(Problem::new(None, Wrong::HiddenRecord)));
+    };
+    let record = Some(Record {
+        id,
+        name: seen.name,
+    });
+    if seen.archived {
+        return Ok(Some(Problem::new(None, Wrong::ArchivedRecord { record })));
+    }
+    let changed = preview::last_event(tx, id).await? > event;
+    // Once the file is done, whoever chooses a record knows which row wrote it.
+    if (changed || pass.again.is_none())
+        && let Some(number) = written_by(tx, pass.run, number, id).await?
+    {
+        return Ok(Some(Problem::new(None, Wrong::SameRow { number })));
+    }
+    let wrong = Wrong::ChangedSinceChoice { record };
+    Ok(changed.then(|| Problem::new(None, wrong)))
+}
+
+/// Whether what a row looks like has to be told to someone before it is written.
+async fn is_to_settle(
+    tx: &mut TenantTx,
+    pass: &Pass,
+    found: &Found,
+    decided: Option<&Decided>,
+) -> Result<bool> {
+    if !pass.asks || found.is_empty() {
+        return Ok(false);
+    }
+    let Some(Decided::Create(told)) = decided else {
+        return Ok(true);
+    };
+    // They knew that there could be others.
+    if told.owners().len() >= alike::MOST {
+        return Ok(false);
+    }
+    let told = told.owners();
+    let mut others = found.owners();
+    others.retain(|id| !told.contains(id));
+    // The other rows of the file are not a surprise.
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM unnest($2::uuid[]) o (id)
+             WHERE NOT EXISTS (SELECT FROM imports.rows WHERE run_id = $1 AND record_id = o.id))",
+    )
+    .bind(pass.run)
+    .bind(others)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
 async fn row(
     tx: &mut TenantTx,
     plan: &mut Plan,
     pass: &Pass,
-    number: i32,
-    cells: &[Cell],
-    tried: &mut Option<Tried>,
+    todo: &ToDo,
+    noted: &mut Noted,
 ) -> Part<Outcome> {
-    let (values, mut problems) = plan.read(tx, cells).await?;
+    let (number, decided) = (todo.number, todo.decided());
+    let decided = decided.as_ref();
+    let chosen = match decided {
+        Some(Decided::Update { record, event }) => Some((*record, *event)),
+        _ => None,
+    };
+    let (values, mut problems) = plan.read(tx, &todo.cells).await?;
     let identities = plan.identities(tx, &values).await?;
     let mut first = None;
     for (identity, _) in &identities {
@@ -621,7 +767,19 @@ async fn row(
                 return Ok(Outcome::Refused(problems));
             }
         };
-        if let (Some(id), Some(_)) = (existing, &pass.again)
+        // What someone said of a row goes before the rest, but for the rules that are sure: the
+        // record itself would refuse what another one has.
+        let existing = match chosen {
+            Some(chosen) => {
+                if let Some(problem) = off_chosen(tx, plan, pass, number, chosen).await? {
+                    problems.push(problem);
+                    return Ok(Outcome::Refused(problems));
+                }
+                Some(chosen.0)
+            }
+            None => existing,
+        };
+        if let (Some(id), Some(_), None) = (existing, &pass.again, chosen)
             && let Some(number) = written_by(tx, pass.run, number, id).await?
         {
             problems.push(Problem::new(None, Wrong::SameRow { number }));
@@ -632,10 +790,10 @@ async fn row(
             Some(id) => preview::last_event(tx, id).await?,
             None => None,
         };
-        if let (Some(id), OnExisting::Keep) = (existing, plan.on_existing) {
+        if let (Some(id), OnExisting::Keep, None) = (existing, plan.on_existing, chosen) {
             if pass.trial && problems.is_empty() {
                 let now = seen(read(tx, &plan.object, id).await)?;
-                *tried = now.map(|now| {
+                noted.tried = now.map(|now| {
                     let now = plan.told(now, None);
                     let one = Tried::of(&plan.object, Some(&now), now.clone(), Values::new());
                     one.since(last_event)
@@ -672,7 +830,8 @@ async fn row(
                 cause,
                 anyway: false,
             }),
-        ) = (existing, &pass.again)
+            None,
+        ) = (existing, &pass.again, chosen)
             && events::changed_after(tx, id, *cause).await?
         {
             let name = before
@@ -700,7 +859,7 @@ async fn row(
                     if pass.trial {
                         let after = seen(read(tx, &plan.object, id).await)?;
                         let waits = proposed(tx, &plan.object, id).await?;
-                        *tried = after.map(|after| {
+                        noted.tried = after.map(|after| {
                             let after = plan.told(after, Some(Chosen::default()));
                             Tried::of(&plan.object, None, after, waits)
                         });
@@ -717,7 +876,7 @@ async fn row(
                         let before = plan.told(before, Some(chosen));
                         let after = plan.told(after, Some(chosen));
                         let one = Tried::of(&plan.object, Some(&before), after, waits);
-                        *tried = Some(one.since(last_event));
+                        noted.tried = Some(one.since(last_event));
                     }
                     // What someone else has to accept is not in the record yet.
                     let same = changed.is_empty() && parts.is_empty();
@@ -737,11 +896,59 @@ async fn row(
             }
             Err(Unwritten::Later) => return Err(Halt::Later),
         };
-        match pass.trial || matches!(outcome, Outcome::Refused(_)) {
-            true => take_back(tx).await?,
-            false => keep(tx).await?,
+        if matches!(outcome, Outcome::Refused(_)) {
+            take_back(tx).await?;
+            return Ok(outcome);
         }
-        return Ok(outcome);
+        let (near, looks) = match (plan.looks_alike, &outcome) {
+            (false, _) => Default::default(),
+            (true, Outcome::Created(id)) => {
+                let near = crm_schemas::likenesses_of(tx, plan.object.name(), *id).await?;
+                (near, crm_schemas::looks_of(tx, *id).await?)
+            }
+            // A rule that is sure says what it is, or someone does.
+            (true, _) => {
+                let looks = match outcome.record() {
+                    Some(id) => crm_schemas::looks_of(tx, id).await?,
+                    None => Vec::new(),
+                };
+                (Vec::new(), looks)
+            }
+        };
+        if pass.trial {
+            take_back(tx).await?;
+        }
+        alike::note(tx, pass.run, number, &looks).await?;
+        if !matches!(outcome, Outcome::Created(_)) {
+            if !pass.trial {
+                keep(tx).await?;
+            }
+            return Ok(outcome);
+        }
+        let first = match looks.is_empty() {
+            true => None,
+            false => alike::first(tx, pass.run, number).await?,
+        };
+        let found = Found {
+            near,
+            // Nothing tells the rows from each other any more once the file is done.
+            row: first.or(todo.told_row()),
+        };
+        let aside = is_to_settle(tx, pass, &found, decided).await?;
+        if !pass.trial {
+            match aside {
+                true => {
+                    take_back(tx).await?;
+                    alike::note(tx, pass.run, number, &looks).await?;
+                }
+                false => keep(tx).await?,
+            }
+        }
+        noted.alike = (!found.is_empty()).then_some(found);
+        return Ok(match aside {
+            true => Outcome::Alike,
+            false => outcome,
+        });
     }
     Err(Halt::Later)
 }
@@ -934,11 +1141,13 @@ async fn undo(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<()
     if over {
         // Nobody settles them any more.
         sqlx::query(
-            "UPDATE imports.rows SET state = 'abandoned', abandoned_by = $2, settled_at = now()
-             WHERE run_id = $1 AND state = 'refused'",
+            "UPDATE imports.rows SET state = 'abandoned', abandoned_by = $2, settled_at = now(),
+                 problems = COALESCE(problems, $3)
+             WHERE run_id = $1 AND state IN ('refused', 'alike')",
         )
         .bind(due.id)
         .bind(&due.undone_by)
+        .bind(Json([Problem::new(None, Wrong::LeftOut)]))
         .execute(tx.conn())
         .await?;
     }
@@ -946,8 +1155,9 @@ async fn undo(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<()
         "UPDATE imports.runs SET worked_at = clock_timestamp(), archived = archived + $2,
              restored = restored + $3, kept = kept + $4,
              state = CASE WHEN $5 THEN 'undone' ELSE state END,
-             abandoned = CASE WHEN $5 THEN abandoned + refused ELSE abandoned END,
+             abandoned = CASE WHEN $5 THEN abandoned + refused + alike ELSE abandoned END,
              refused = CASE WHEN $5 THEN 0 ELSE refused END,
+             alike = CASE WHEN $5 THEN 0 ELSE alike END,
              undone_at = CASE WHEN $5 THEN now() END
          WHERE id = $1",
     )

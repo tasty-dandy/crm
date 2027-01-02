@@ -28,7 +28,10 @@ pub struct Plan {
     pub object: Object,
     pub on_existing: OnExisting,
     parts: Vec<Part>,
+    /// Those that are sure.
     rules: Vec<DuplicateRule>,
+    /// Others only tell what looks like a record.
+    pub looks_alike: bool,
     /// What a new record has, as in its form.
     usual: Values,
     /// What the import says for all those that it makes.
@@ -159,13 +162,20 @@ impl Plan {
             Some((slot.key.clone(), Value::from(value.clone())))
         });
         let fixed: Values = fixed.collect();
-        let mut rules = crm_schemas::duplicate_rules_of(tx, object.table().target).await?;
+        let mut targets = vec![object.table().target];
         for of in parts.iter().filter_map(|part| Some(part.of.as_ref()?.0)) {
             let target = of.table().target;
-            if !rules.iter().any(|rule| rule.target == target) {
-                rules.extend(crm_schemas::duplicate_rules_of(tx, target).await?);
+            if !targets.contains(&target) {
+                targets.push(target);
             }
         }
+        let mut rules = Vec::new();
+        for target in targets {
+            rules.extend(crm_schemas::all_duplicate_rules_of(tx, target).await?);
+        }
+        let all = rules.len();
+        rules.retain(DuplicateRule::is_sure);
+        let looks_alike = rules.len() < all;
         let mut usual = match object.record() {
             Some(record) => crm_schemas::usual(tx, record).await?,
             None => Values::new(),
@@ -176,6 +186,7 @@ impl Plan {
             on_existing: settings.on_existing,
             parts,
             rules,
+            looks_alike,
             usual,
             fixed,
             settings: settings.clone(),

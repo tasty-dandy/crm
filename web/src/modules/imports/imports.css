@@ -232,3 +232,17 @@
 .import-tried tr.changed {
   background: var(--blue-soft);
 }
+.import-opened h4 {
+  margin: 0;
+}
+.import-all {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.import-all legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}

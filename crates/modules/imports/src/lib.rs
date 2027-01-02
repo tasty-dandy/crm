@@ -18,8 +18,11 @@
 //! - A row that is refused stays so until someone settles it ([`settling`]): it is corrected,
 //!   tried again with the import as it is now, or given up. What enters then belongs to the
 //!   same run.
+//! - A row that only looks like a record is set aside ([`alike`]): someone says whether it is
+//!   another one, or which record it is. A program is not asked, but told.
 //! - The last run of an import can be undone, but for what someone changed since.
 
+mod alike;
 mod beside;
 mod cell;
 mod convert;
@@ -106,6 +109,10 @@ impl Module for Imports {
                 version: 4,
                 sql: include_str!("../migrations/0004_accounts.sql"),
             },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_alike.sql"),
+            },
         ]
     }
 
@@ -124,7 +131,12 @@ impl Module for Imports {
 
     /// Nothing but the files that wait, and what became of their rows.
     fn derived(&self) -> &'static [&'static str] {
-        &["imports.runs", "imports.rows", "imports.keys"]
+        &[
+            "imports.runs",
+            "imports.rows",
+            "imports.keys",
+            "imports.looks",
+        ]
     }
 
     fn bringing(&self) -> &'static [&'static str] {

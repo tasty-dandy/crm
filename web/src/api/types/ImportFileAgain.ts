@@ -33,14 +33,18 @@ total: number, created: number, updated: number, unchanged: number,
  */
 refused: number, 
 /**
- * Refused, then given up.
+ * They look like records: someone has to say whether they are the same ones.
+ */
+alike: number, 
+/**
+ * Refused, then given up, or left out on purpose.
  */
 abandoned: number, 
 /**
  * Refused rows are being tried again, all together. The counts say how many were asked for
  * the last time, and what became of them.
  */
-retrying: boolean, retried: number, retried_entered: number, retried_refused: number, retried_by: string | null, retried_at: string | null, 
+retrying: boolean, retried: number, retried_entered: number, retried_refused: number, retried_alike: number, retried_by: string | null, retried_at: string | null, 
 /**
  * Why it stopped before the last one, as in a refusal.
  */

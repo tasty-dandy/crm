@@ -3,4 +3,4 @@
 /**
  * What a row would make of its record.
  */
-export type ImportTriedState = "created" | "updated" | "unchanged" | "refused";
+export type ImportTriedState = "created" | "updated" | "unchanged" | "refused" | "alike";

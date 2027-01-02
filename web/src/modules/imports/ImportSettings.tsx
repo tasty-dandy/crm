@@ -594,15 +594,19 @@ function Duplicates({
 }) {
   const texts = t.imports.duplicates;
   const { path } = useTenant();
-  const rules = rulesFor(object, rows, fixed);
+  const filled = rulesFor(object, rows, fixed);
+  const all = object.rules.filter(({ sure }) => sure);
+  const rules = filled.filter(({ sure }) => sure);
+  const near = filled.filter(({ sure }) => !sure);
+  const warned = near.length > 0 && <p>{texts.near(namesOf(near))}</p>;
   if (rules.length === 0) {
     return (
       <div className="banner warm">
         <div>
           <strong>{texts.title}</strong>{" "}
-          {object.rules.length === 0
+          {all.length === 0
             ? texts.noRule(ownName(object.plurals))
-            : texts.noColumn(namesOf(object.rules))}{" "}
+            : texts.noColumn(namesOf(all))}{" "}
           {settles ? (
             <Link className="link" to={path(pathTo(object.name))}>
               {texts.addOne}
@@ -610,6 +614,7 @@ function Duplicates({
           ) : (
             texts.askOne
           )}
+          {warned}
         </div>
       </div>
     );
@@ -620,6 +625,7 @@ function Duplicates({
         <strong>{texts.title}</strong>{" "}
         {texts.rules(namesOf(rules), ownName(object.names))}
       </p>
+      {warned}
       <Select
         label={texts.exists}
         value={value}

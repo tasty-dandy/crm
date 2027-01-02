@@ -1,6 +1,7 @@
 export const IMPORTS_PATH = "imports";
 /** In the page of a file. */
 export const REFUSALS = "refus";
+export const ALIKE = "ressemblances";
 export const NEW_IMPORT_PATH = `${IMPORTS_PATH}/nouveau`;
 export const importPath = (id: string) => `${IMPORTS_PATH}/${id}`;
 export const settingsPath = (id: string) => `${importPath(id)}/reglage`;
