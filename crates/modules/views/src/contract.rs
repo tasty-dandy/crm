@@ -159,6 +159,10 @@ pub struct Done {
     /// What to tell the person about it. Not there when the same `request` is given again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What was only checked, as asked with `try`: nothing was saved. The data that it would
+    /// receive, when there are any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tried: Option<Section>,
     /// It was just added, and these archived records have the same values, for a duplicate
     /// rule. The last one archived comes first. Not there if there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]

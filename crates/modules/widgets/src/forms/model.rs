@@ -6,6 +6,7 @@ use crm_guards::Kind;
 use crm_kernel::culture::{Labels, Language};
 use crm_kernel::uses::Usage;
 use crm_kernel::{Error, OWN_PREFIX, Reason as Common, Result, SettingsState};
+use crm_schemas::ToldAction;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
@@ -102,6 +103,8 @@ pub struct FormDetail {
     pub files: Files,
     /// The widgets that have it.
     pub used_by: Vec<Usage>,
+    /// To change it, then to delete it.
+    pub actions: [ToldAction; 2],
 }
 
 #[derive(Debug, Deserialize, TS)]

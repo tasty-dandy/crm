@@ -13,11 +13,13 @@
 //!   server: see [`crm_kernel::check_code`].
 
 mod apart;
+pub mod building;
 mod code;
 mod model;
 mod rights;
 mod routes;
 mod store;
+mod words;
 
 pub use model::{FORMS, component_of, in_modules};
 pub use routes::routes;

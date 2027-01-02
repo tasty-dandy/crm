@@ -43,6 +43,7 @@ pub enum ModuleAction {
     AddReference,
     AddPage,
     AddWidget,
+    AddForm,
     Withdraw,
     PutBack,
     Archive,
@@ -144,6 +145,13 @@ impl ModuleAction {
                 "Añadir un widget",
                 "Widget hinzufügen",
                 "Aggiungi un widget",
+            ),
+            Self::AddForm => Names::new(
+                "Ajouter une forme avec du code",
+                "Add a form with code",
+                "Añadir una forma con código",
+                "Form mit Code hinzufügen",
+                "Aggiungi una forma con codice",
             ),
             Self::Withdraw => {
                 Names::new("Retirer", "Withdraw", "Retirar", "Zurückziehen", "Ritira")

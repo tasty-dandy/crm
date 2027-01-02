@@ -1,10 +1,12 @@
 /** Writing a form in « Modules »: its code, its places, and what it may do. */
 import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import type { Action } from "../../../api/types/Action.ts";
 import type { FormDetail } from "../../../api/types/FormDetail.ts";
 import type { FormInput } from "../../../api/types/FormInput.ts";
 import type { FormPlaceType } from "../../../api/types/FormPlaceType.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Service } from "../../../api/types/Service.ts";
 import { ApiError } from "../../../api/error.ts";
@@ -70,7 +72,7 @@ import {
 } from "./draft.ts";
 import { FormFiles } from "./FormFiles.tsx";
 import { FormTry } from "./FormTry.tsx";
-import { formAddress, useForm, useFormPreview } from "./queries.ts";
+import { formAddress, useAddForm, useForm, useFormPreview } from "./queries.ts";
 import "../settings.css";
 import "../arrange/arrange.css";
 import "../build/build.css";
@@ -79,9 +81,15 @@ import "./forms.css";
 export function NewForm() {
   const [params] = useSearchParams();
   const { data, error, refetch } = useBuilding();
-  if (!data) return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
+  const adding = useAddForm();
+  const failed = error ?? adding.error;
+  if (!data || !adding.data) {
+    const again = () => void Promise.all([refetch(), adding.refetch()]);
+    return failed ? <LoadFailure error={failed} retry={again} /> : <Loading />;
+  }
   const module = data.modules.find(({ key }) => key === params.get(MODULE));
-  return module ? <Editing key={module.key} data={data} module={module} form={null} /> : <UnknownPage />;
+  if (!module) return <UnknownPage />;
+  return <Editing key={module.key} data={data} module={module} form={null} saving={adding.data} />;
 }
 
 export function EditForm() {
@@ -107,6 +115,7 @@ export function EditForm() {
       data={data}
       module={module}
       form={form.data}
+      saving={form.data.actions[0]}
       again={async () => {
         await form.refetch();
         setRound(round + 1);
@@ -144,12 +153,15 @@ function Editing({
   data,
   module,
   form,
+  saving,
   again,
 }: {
   data: Building;
   module: OwnModule;
   /** `null` for a new one. */
   form: FormDetail | null;
+  /** What makes it, or what changes it. */
+  saving: Action<ModuleAction>;
   again?: () => Promise<void>;
 }) {
   const { tenant, path } = useTenant();
@@ -193,7 +205,7 @@ function Editing({
     });
 
   const save = useWidgetChange<boolean, FormDetail>(
-    (api, confirmed) => {
+    (_, confirmed, perform) => {
       const { labels, rights, services } = settings;
       const input: FormInput = {
         module: module.key,
@@ -212,8 +224,8 @@ function Editing({
         ...(confirmed && { confirmed }),
       };
       return form
-        ? api("PUT", `${formAddress(form.id)}?${new URLSearchParams({ version })}`, input)
-        : api("POST", "/widgets/forms", input);
+        ? perform(saving, "PUT", `${formAddress(form.id)}?${new URLSearchParams({ version })}`, input)
+        : perform(saving, "POST", "/widgets/forms", input);
     },
     {
       onSaved: () => {
@@ -246,10 +258,14 @@ function Editing({
         );
       },
     });
-  const remove = useWidgetChange<void>((api) => api("DELETE", formAddress(form!.id)), {
-    onSaved: unsaved.release,
-    onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
-  });
+  const deleting = form?.actions[1];
+  const remove = useWidgetChange<void>(
+    (_, _input, perform) => perform(deleting!, "DELETE", formAddress(form!.id)),
+    {
+      onSaved: unsaved.release,
+      onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
+    },
+  );
 
   // The records it is tried with: those of its module first.
   const [asked, setAsked] = useState<string | null>(null);
@@ -510,7 +526,7 @@ function Editing({
       {question?.type === "delete" && (
         <Deletion
           name={name}
-          what={t.forms.delete}
+          what={named(deleting!.names)}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}
