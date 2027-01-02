@@ -84,7 +84,7 @@ pub use reports::{CalledAt, READ_FOR_REPORTS, Reader, check_reader, readers};
 pub(crate) use servers::{probe, sizes_by_server};
 pub(crate) use setup::routes as setup_routes;
 pub(crate) use sign_in::routes as sign_in_routes;
-pub(crate) use sign_in::{Services, SignedIn};
+pub(crate) use sign_in::{BeforeTerms, Profile, Services, SignedIn, profile};
 pub(crate) use sign_up::count as count_attempt;
 pub(crate) use site::check_right;
 pub(crate) use site::routes as site_routes;

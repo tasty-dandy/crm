@@ -24,6 +24,7 @@ pub mod files;
 pub mod history;
 mod holidays;
 pub mod http;
+mod legal;
 pub mod masks;
 pub mod measures;
 pub mod merging;

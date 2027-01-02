@@ -65,6 +65,7 @@ mod industries;
 mod inner_tables;
 mod journal;
 mod layouts;
+mod legal;
 mod linked_fields;
 mod linked_tables;
 mod links;

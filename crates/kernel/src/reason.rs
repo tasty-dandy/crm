@@ -5,6 +5,7 @@ use ts_rs::TS;
 use crate::culture::Labels;
 use crate::duplicates::Duplicates;
 use crate::events::Title;
+use crate::legal::LegalVariable;
 use crate::uses::Usage;
 use crate::view_reads::ReadView;
 
@@ -159,6 +160,18 @@ pub enum Reason {
     AccountExists,
     /// This account only signs in with a provider.
     NoPassword,
+    /// The terms of use are published, and someone creates an account without accepting them.
+    TermsNotAccepted,
+    /// Another version was published since the person read them.
+    TermsOutdated,
+    /// Nothing else is possible in a session until the person accepts the new terms.
+    TermsToAccept,
+    /// What a legal text names about whoever runs the CRM, and that nobody filled in.
+    LegalInformationMissing {
+        fields: Vec<LegalVariable>,
+    },
+    /// Someone else changed or published this legal text meanwhile.
+    LegalTextChanged,
     /// Someone signs up with the address of an account.
     EmailTaken,
     /// One customer account for each person.
