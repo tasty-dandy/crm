@@ -55,6 +55,43 @@ const schemas: Texts["schemas"] = {
   deletedType: "Gelöschter Typ",
 
   /** Fields that only tell the end of their values. */
+  approvals: {
+    title: "Freizugeben",
+    waitingFor: (field: string) => `Offene Änderung: ${field}`,
+    newValue: (field: string) => `${field}: neuer Wert wartet`,
+    /** After the name of a person, before the value. */
+    proposes: "schlägt vor:",
+    oldStays: "Bis zur Freigabe gilt der alte Wert.",
+    together: (fields: string) => `${fields} gehören zusammen: Die Antwort gilt für alle.`,
+    alone: "Sie sind die einzige Person im Unternehmen: Sie können Ihre eigene Änderung freigeben.",
+    /** Before the names of roles, or what follows. */
+    approvedBy: "Freigabe möglich durch",
+    administrator: "einen Administrator",
+    nobody: "Niemand sonst hat diese Rolle: Ein Administrator kann freigeben oder eine Rolle hinzufügen.",
+    emptied: "dieses Feld leeren",
+    aloneTitle: "Eigene Änderung freigeben?",
+    aloneHelp: "Derzeit kann das niemand sonst tun. Im Verlauf steht, dass Sie sie allein freigegeben haben.",
+    refuseTitle: "Diese Änderung ablehnen?",
+    reason: "Grund",
+    refuseHelp: (author: string) => `Der alte Wert bleibt. ${author} sieht den Grund.`,
+    refused: (field: string, by: string | null, at: string | null) =>
+      `Änderung abgelehnt: ${field}${by ? `, von ${by}` : ""}${at ? `, ${at}` : ""}.`,
+    alreadyAsked: "Ein neuer Wert wartet bereits auf die Freigabe.",
+    nothing: "Nichts freizugeben",
+    nothingHelp: "Die Änderungen, die Sie freigeben können, erscheinen hier.",
+    record: "Datensatz",
+    change: "Änderung",
+    askedBy: "Angefragt von",
+    /** In the history of a record, after the name of a person. */
+    history: {
+      created: (field: string) => `hat eine freizugebende Änderung angefragt: ${field}`,
+      accepted: (field: string) => `hat die Änderung angenommen: ${field}`,
+      refused: (field: string) => `hat die Änderung abgelehnt: ${field}`,
+      withdrawn: (field: string) => `hat die eigene Änderungsanfrage zurückgezogen: ${field}`,
+      cancelled: (field: string) => `hat die Änderungsanfrage aufgehoben: ${field}`,
+      alone: "Vom Verfasser freigegeben, dem einzigen Benutzer des Unternehmens.",
+    },
+  },
   masked: {
     hide: "Verbergen",
     copy: "Kopieren",

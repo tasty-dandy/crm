@@ -20,7 +20,6 @@ const texts: Texts["buttons"] = {
   condition: "Solo se",
   noCondition: "Sempre",
   otherwise: "Altrimenti, mostrare",
-  otherwiseHelp: "Il pulsante è in grigio, con questa frase.",
   values: "Che cosa trasmette l'evento",
   valuesHelp: "La scheda mostrata e la persona che fa clic sono sempre trasmesse.",
   noFields: "La scheda mostrata e la persona che fa clic. Questo evento non ha altri campi.",

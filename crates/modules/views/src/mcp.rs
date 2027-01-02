@@ -54,7 +54,11 @@ One that is refused as `value_exists` with `withdrawn` only has to be put back: 
 `delete` tells what goes with it in `confirmation` before you do it. `add_field` of an object, of a linked table or of a group adds a field. A link to another \
 object is a field too, of type `link`; lines that only belong to an object are a linked \
 table, with `add_linked_table`. Describe it with a type in `given` to have the settings of \
-this type. A module only uses the lists and the objects of the modules that it needs: \
+this type. `add_widget` makes a widget: \
+give its form (`component`), then its object, and `given` tells its settings. The columns of a \
+widget are given whole and in order: one that is left out is removed. When \
+`confirmed` is asked, its help tells what else changes: ask the person, unless they said so \
+already. A module only uses the lists and the objects of the modules that it needs: \
 `update_module` adds one. Only a person ends these changes or \
 gives them up, on the screen: tell them when your work is ready.
 

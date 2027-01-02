@@ -20,7 +20,6 @@ const texts: Texts["buttons"] = {
   condition: "Only if",
   noCondition: "Always",
   otherwise: "Otherwise, show",
-  otherwiseHelp: "The button is greyed out, with this sentence.",
   values: "What the event carries",
   valuesHelp: "The record shown and the person who clicks are always passed on.",
   noFields: "The record shown and the person who clicks. This event has no other field.",

@@ -211,7 +211,10 @@ async fn create_as(
     let input = input.validated()?;
     check_in_charge(tx, own.table.read, input.assigned_user_id, None).await?;
     let definition = own.table.definition(tx).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let given = own
+        .table
+        .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
+        .await?;
     let specializations = Specializations::of(tx, &own.table, None, &input.specializations).await?;
     let record = sqlx::query_as(AssertSqlSafe(format!(
         "INSERT INTO {} (id, name, assigned_user_id) VALUES ($1, $2, $3) RETURNING {COLUMNS}",
@@ -223,12 +226,12 @@ async fn create_as(
     .fetch_one(tx.conn())
     .await?;
     own.table
-        .save(tx, id, definition.as_ref(), &extended, &Map::new())
+        .save(tx, id, definition.as_ref(), &given, &Map::new())
         .await?;
     specializations.save(tx, id).await?;
     acts::check_new(tx, own.object.object.name, id).await?;
     tell(tx, own, What::Created, id).await?;
-    told(tx, own, record, extended).await
+    told(tx, own, record, given.into_now()).await
 }
 
 /// Replaces all editable fields, provided nobody changed the record since the
@@ -254,23 +257,36 @@ pub async fn update(
     .await?;
     let definition = own.table.definition(tx).await?;
     let current = own.table.read(tx, id, definition.as_ref()).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    let given = own
+        .table
+        .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
+        .await?;
     let specializations =
         Specializations::of(tx, &own.table, Some(id), &input.specializations).await?;
-    if input.matches(&before) && extended == current && !specializations.change() {
-        return told(tx, own, before, extended).await;
+    let same = input.matches(&before) && *given.now() == current && !specializations.change();
+    if same && !given.waits() && !specializations.waits() {
+        return told(tx, own, before, current).await;
     }
-    let (had, has) = ((&before, &current), (&input, &extended));
+    let wanted = given.all();
+    let (had, has) = ((&before, &current), (&input, &wanted));
     let parts = specializations.changed();
     acts::check_fields(tx, own.object.object.name, id, had, has, &parts).await?;
+    if same {
+        // All that changes waits: the record stays as it is.
+        own.table
+            .save(tx, id, definition.as_ref(), &given, &current)
+            .await?;
+        specializations.save(tx, id).await?;
+        return told(tx, own, before, current).await;
+    }
     let (name, owner) = (input.name, input.assigned_user_id);
     let record = write(tx, own, (id, version), &name, owner).await?;
     own.table
-        .save(tx, id, definition.as_ref(), &extended, &current)
+        .save(tx, id, definition.as_ref(), &given, &current)
         .await?;
     specializations.save(tx, id).await?;
     tell(tx, own, What::Updated, id).await?;
-    told(tx, own, record, extended).await
+    told(tx, own, record, given.into_now()).await
 }
 
 /// Adds a record, or changes some fields of one: see [`crm_kernel::records`].
@@ -351,9 +367,17 @@ pub async fn take_back(
     let (had, has) = ((&had, &current), (&has, &delivered.extended));
     acts::check_fields(tx, own.object.object.name, id, had, has, &parts).await?;
     let record = write(tx, own, (id, version), &delivered.name, owner).await?;
-    let extended = delivered.extended;
+    let given = (own.table)
+        .sorted(
+            tx,
+            Some(id),
+            definition.as_ref(),
+            delivered.extended,
+            &current,
+        )
+        .await?;
     own.table
-        .save(tx, id, definition.as_ref(), &extended, &current)
+        .save(tx, id, definition.as_ref(), &given, &current)
         .await?;
     crm_schemas::take_back_rows(tx, own, id).await?;
     tell(tx, own, What::Updated, id).await?;

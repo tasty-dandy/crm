@@ -454,15 +454,15 @@ fn turns(lines: &[Given], tree: &Tree) -> Vec<usize> {
 
 /// All of them, those that were given in their order. Each of the others stays after the one
 /// that it followed.
-pub fn sorted(now: &[Uuid], given: &[Uuid]) -> Vec<Uuid> {
+pub fn sorted<T: Clone + PartialEq>(now: &[T], given: &[T]) -> Vec<T> {
     let mut all = given.to_vec();
     let mut last = None;
-    for id in now {
-        if !given.contains(id) {
-            let at = last.and_then(|last| all.iter().position(|one| *one == last));
-            all.insert(at.map_or(0, |at| at + 1), *id);
+    for one in now {
+        if !given.contains(one) {
+            let at = last.and_then(|last| all.iter().position(|one| one == last));
+            all.insert(at.map_or(0, |at| at + 1), one.clone());
         }
-        last = Some(*id);
+        last = Some(one);
     }
     all
 }

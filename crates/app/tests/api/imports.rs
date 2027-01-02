@@ -489,6 +489,52 @@ async fn what_the_company_refuses_is_refused_to_a_file_too(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn what_someone_has_to_accept_waits_after_a_file_too(pool: PgPool) {
+    let shop = Shop::open(&pool).await;
+    let claire = &shop.claire;
+    let schema = claire
+        .ok("PUT", "/schemas/tables/m_shop.product", Value::Null)
+        .await;
+    let mut fields = schema["fields"].as_array().unwrap().iter();
+    let mut color = fields.find(|one| one["key"] == "color").unwrap().clone();
+    let path = format!("/schemas/{}/fields/{}", id(&schema), id(&color));
+    color["needs_approval"] = json!(true);
+    claire.ok("PUT", &path, color).await;
+    ended_batch(claire).await;
+    let import = json!({
+        "name": "Couleurs", "object": PRODUCT, "sheet": null, "on_existing": "update",
+        "version": null, "columns": [
+            column("Référence", "extended.reference", json!({})),
+            column("Couleur", "extended.color", json!({})),
+        ],
+    });
+    let import = claire.ok("POST", IMPORTS, import).await;
+    let chair = json!({ "name": "Chaise", "extended": { "reference": "CH-1" } });
+    let chair = claire.ok("POST", PRODUCTS, chair).await;
+
+    let asked = format!("/schemas/approvals/records/{PRODUCT}/{}", id(&chair));
+    let waiting = async || {
+        let all = get(claire, &asked).await;
+        let color = shop.product("Chaise").await["extended"]["color"].clone();
+        (all["waiting"].as_array().unwrap().len(), color)
+    };
+    let file = || "Référence;Couleur\nCH-1;red".into();
+    let trial = shop.send(&import, true, file()).await;
+    assert_eq!(counts(&trial), [0, 1, 0, 0], "{trial}");
+    assert_eq!(waiting().await, (0, Value::Null));
+    let run = shop.send(&import, false, file()).await;
+    assert_eq!(counts(&run), [0, 1, 0, 0], "{run}");
+    assert_eq!(waiting().await, (1, Value::Null));
+    // Nobody can accept it once the import is undone.
+    let undone = shop.undo(&run).await;
+    assert_eq!(
+        (&undone["restored"], &undone["kept"]),
+        (&json!(1), &json!(0))
+    );
+    assert_eq!(waiting().await, (0, Value::Null));
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_empty_cell_leaves_the_value_unless_it_is_asked_otherwise(pool: PgPool) {
     let (shop, import) = Shop::ready(&pool).await;
     let claire = &shop.claire;

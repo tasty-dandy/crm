@@ -434,6 +434,14 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `« ${named(name)} » a besoin d'un module qui manque, de clé « ${needed} ». Ajoutez-le aussi, ou décochez-le dans l'environnement de test.`,
 
+  not_approvable: "Ce champ ne peut pas être validé par une autre personne.",
+  changes_wait: ({ count }) =>
+    `${count} ${Number(count) === 1 ? "changement de ce champ attend" : "changements de ce champ attendent"} une validation : dites s'il faut accepter ou annuler.`,
+  not_author: "Seule la personne qui a demandé ce changement peut le retirer.",
+  own_change: "Personne ne valide son propre changement.",
+  not_approver: "Votre rôle ne permet pas de valider ce changement.",
+  change_decided: "Ce changement n'attend plus : quelqu'un a déjà répondu.",
+  own_change_alone: "Vous êtes la seule personne de l'entreprise : confirmez que vous validez votre propre changement.",
   not_maskable: "Seul un champ texte ajouté à une fiche, avec une seule valeur, peut être masqué.",
   masked_in_reference: "Un champ masqué ne peut pas être dans des données de référence.",
   unmasking: "Les valeurs de ce champ ne seront plus masquées : à confirmer.",
@@ -550,6 +558,9 @@ export const reasons: ReasonTexts = {
   role_not_allowed: "Seuls certains rôles peuvent cliquer sur ce bouton.",
   steps_needed: "Choisissez les étapes.",
   step_count: ({ min, max }) => `De ${number(min)} à ${number(max)} étapes.`,
+  object_kept: "Il est placé sur une fiche : il garde son objet.",
+  widget_placed: ({ otherwise }) => named(otherwise) || "Il est placé sur des fiches. Retirez-le d'abord de là.",
+  confirmation_needed: "Il faut d'abord confirmer.",
   path_not_from_central: "Sur cette page, tout part de la fiche affichée.",
   path_start_needed: "Choisissez l'objet dont part le chemin.",
   path_too_long: ({ max }) => `${number(max)} relations au maximum.`,

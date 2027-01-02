@@ -37,6 +37,11 @@ A masked value, such as an IBAN, only tells its last characters: `•••• 0
 `reveal` of the record gives the whole one in `shown`, to those who may have it, and the \
 history of the record says so. Sent back as it was told, a masked value stays what it is.
 
+Some fields only change once someone else accepts it. Saving a record then succeeds, and it \
+keeps the former value until that is done. The actions `accept_change`, `refuse_change` and \
+`withdraw_change` of the record tell the changes that the owner of the key can answer. Nobody \
+accepts their own, whether they asked for it here or on the screen.
+
 An **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a \
 file to its address, or ask for a trial first. The answer comes at once, with the `id` of the \
 run: ask for it until its `state` is no longer `running`, then read the rows that were \

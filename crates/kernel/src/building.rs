@@ -123,6 +123,8 @@ pub struct Parts {
     pub changed: Vec<String>,
     /// Given as they are, or not given.
     pub kept: Vec<String>,
+    /// Left out of what is always given whole, such as the columns of a widget.
+    pub removed: Vec<String>,
 }
 
 /// A value that is refused.

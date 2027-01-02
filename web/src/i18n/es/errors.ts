@@ -431,6 +431,14 @@ export const reasons: ReasonTexts = {
   needed_module_missing: ({ name, needed }) =>
     `«${named(name)}» necesita un módulo que falta, con la clave «${needed}». Añádalo también o desmárquelo en el entorno de prueba.`,
 
+  not_approvable: "Este campo no puede ser aprobado por otra persona.",
+  changes_wait: ({ count }) =>
+    `${count} ${Number(count) === 1 ? "cambio de este campo espera" : "cambios de este campo esperan"} una aprobación: indique si hay que aceptar o anular.`,
+  not_author: "Solo la persona que solicitó este cambio puede retirarlo.",
+  own_change: "Nadie aprueba su propio cambio.",
+  not_approver: "Su rol no permite aprobar este cambio.",
+  change_decided: "Este cambio ya no está pendiente: alguien ya respondió.",
+  own_change_alone: "Usted es la única persona de la empresa: confirme que aprueba su propio cambio.",
   not_maskable: "Solo se puede ocultar un campo de texto añadido a una ficha, con un único valor.",
   masked_in_reference: "Un campo oculto no puede estar en los datos de referencia.",
   unmasking: "Los valores de este campo dejarán de estar ocultos: hay que confirmarlo.",
@@ -547,6 +555,9 @@ export const reasons: ReasonTexts = {
   role_not_allowed: "Solo algunos roles pueden hacer clic en este botón.",
   steps_needed: "Elija los pasos.",
   step_count: ({ min, max }) => `De ${number(min)} a ${number(max)} pasos.`,
+  object_kept: "Está colocado en una ficha: conserva su objeto.",
+  widget_placed: ({ otherwise }) => named(otherwise) || "Está colocado en fichas. Retírelo primero de ahí.",
+  confirmation_needed: "Primero hay que confirmarlo.",
   path_not_from_central: "En esta página, todo parte de la ficha mostrada.",
   path_start_needed: "Elija el objeto del que parte el camino.",
   path_too_long: ({ max }) => `${number(max)} relaciones como máximo.`,

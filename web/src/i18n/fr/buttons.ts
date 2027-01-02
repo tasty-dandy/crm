@@ -22,7 +22,6 @@ export default {
   condition: "Seulement si",
   noCondition: "Toujours",
   otherwise: "Sinon, afficher",
-  otherwiseHelp: "Le bouton est grisé, avec cette phrase.",
   values: "Ce que l'évènement transmet",
   valuesHelp: "La fiche affichée et la personne qui clique sont toujours transmises.",
   noFields: "La fiche affichée et la personne qui clique. Cet évènement n'a pas d'autre champ.",

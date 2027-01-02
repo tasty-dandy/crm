@@ -19,6 +19,8 @@ pub enum ParameterKind {
     YesNo,
     /// One of its `choices`.
     Choice,
+    /// Several of its `choices`, in the order given: whoever gives them gives them all.
+    Choices,
     Number,
     /// `YYYY-MM-DD`
     Date,

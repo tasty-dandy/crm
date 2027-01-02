@@ -37,10 +37,11 @@ import {
 } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
+import { propertyOf } from "../../schemas/objects/parameters.ts";
 import { arrangePath, REPORTS } from "../address.ts";
 import { formInReach, sorted } from "../arrange/editor.ts";
 import { Others } from "../arrange/grids.tsx";
-import { type Building, useRecordCount, useWidgetChange } from "../arrange/queries.ts";
+import { type Building, useRecordCount, useWidgetChange, useWidgetForm } from "../arrange/queries.ts";
 import { blockOf } from "../blocks.ts";
 import {
   emptied,
@@ -238,6 +239,9 @@ function Editing({
   const total = useRecordCount(shown, asks);
   const met = useRecordCount(shown, asks, guard);
 
+  const asking = useWidgetForm(widget?.id ?? null, settings);
+  const form = asking.data;
+
   const change = (next: Settings) => {
     setSettings(next);
     setDone(null);
@@ -252,14 +256,17 @@ function Editing({
     setDone(told);
   };
   const save = useWidgetChange<WidgetInput, WidgetDetail>(
-    (api, input) =>
-      widget
-        ? api("PUT", `/widgets/${widget.id}?${new URLSearchParams({ version })}`, input)
-        : api("POST", "/widgets", {
-            ...input,
-            labels: namesToSend(tenant, input.labels, LABELS),
-            ...(key && { key }),
-          }),
+    async (_, input, perform) => {
+      if (widget) {
+        const query = new URLSearchParams({ version });
+        const [update] = widget.actions;
+        return perform(update, "PUT", `/widgets/${widget.id}?${query}`, input);
+      }
+      const labels = namesToSend(tenant, input.labels, LABELS);
+      // Someone may be faster than the grid.
+      const { action } = form ?? (await asking.refetch({ throwOnError: true })).data!;
+      return perform(action, "POST", "/widgets", { ...input, labels, ...(key && { key }) });
+    },
     {
       onSaved: () => {
         if (trip || !widget) unsaved.release(stepsBehind());
@@ -297,7 +304,7 @@ function Editing({
   };
 
   const origin = useOrigin();
-  const { events, event, fieldsOf, changed: refilled } = useSent(data, settings, isButton);
+  const { event, fieldsOf, changed: refilled } = useSent(settings, isButton);
 
   const here = `${WIDGETS_PATH}/${widget?.id ?? "nouveau"}`;
   const query = new URLSearchParams(location.search);
@@ -305,11 +312,10 @@ function Editing({
   const filling: Filling = {
     settings,
     component,
-    information: object.information,
+    form,
     several,
     languages,
     guards: data.guards,
-    events,
     readOnly,
     met: guard && met !== null && total !== null ? t.arrange.met(met, total) : undefined,
     change,
@@ -328,23 +334,18 @@ function Editing({
   const properties: Property[] = [
     ...(widget ? nameProperties(tenant, readOnly) : newNameProperties(tenant, false)),
     { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
-    formProperty({ ...data, screen }, filling, settings.object),
-    {
-      key: "object",
-      label: t.objects.object,
-      group: "data",
-      type: "choice",
-      required: true,
-      readOnly: fixed,
-      choices: (fixed
-        ? [object]
-        : choices.filter((one) => formInReach({ ...data, screen }, component, one.object))
-      ).map((one) => ({
-        value: one.object,
-        label: named(one.one),
+    ...formProperty({ ...data, screen }, filling, settings.object),
+    ...(form?.parameters ?? [])
+      .filter(({ key }) => key === "object")
+      .map((one) => ({
+        ...propertyOf(one, readOnly),
+        // Those that the page where it goes can show, whatever their module.
+        type: "choice" as const,
+        choices: (fixed
+          ? [object]
+          : choices.filter((one) => formInReach({ ...data, screen }, component, one.object))
+        ).map((one) => ({ value: one.object, label: named(one.one) })),
       })),
-      ...(uses.length > 0 && !readOnly && { help: t.building.keepsObject }),
-    },
     // All the records of a report are there, page by page.
     ...definitionProperties(filling).filter(
       ({ key }) => screen?.key !== REPORTS || key !== "definition.limit",
@@ -434,7 +435,7 @@ function Editing({
       ? [
           {
             key: "delete",
-            label: t.arrange.deleteWidget,
+            label: named(widget.actions[1].names),
             danger: true,
             onSelect: () => setQuestion({ type: "delete" }),
           },
@@ -470,7 +471,6 @@ function Editing({
             groups={[
               { key: "general", label: t.objects.general },
               ...(widget ? translations(tenant) : newTranslations(tenant)),
-              { key: "data", label: t.arrange.data },
               ...definitionGroups(filling),
               ...(widget ? [{ key: "uses", label: t.building.placed }] : []),
             ]}
@@ -738,10 +738,11 @@ function Delete({
   onDeleted: () => void;
   onDone: () => void;
 }) {
-  const remove = useWidgetChange<void>((api) => api("DELETE", `/widgets/${widget.id}`), {
-    onSaved: onDeleted,
-    onDone,
-  });
+  const [, action] = widget.actions;
+  const remove = useWidgetChange<void>(
+    (_, _input, perform) => perform(action, "DELETE", `/widgets/${widget.id}`),
+    { onSaved: onDeleted, onDone },
+  );
   const name = named(widget.labels);
   if (widget.used_by.length > 0) {
     return (
@@ -758,7 +759,7 @@ function Delete({
   return (
     <Deletion
       name={name}
-      what={t.arrange.deleteWidget}
+      what={named(action.names)}
       error={remove.error}
       busy={remove.isPending}
       onConfirm={() => remove.mutate()}

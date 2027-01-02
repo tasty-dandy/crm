@@ -655,7 +655,8 @@ async fn row(
                 Some(before) => {
                     let after = read(tx, &plan.object, id).await?;
                     let changed = changed(&before, &after);
-                    match changed.is_empty() {
+                    // What someone else has to accept is not in the record yet.
+                    match changed.is_empty() && !crm_schemas::just_asked(tx, id).await? {
                         true => Outcome::Unchanged(id),
                         false => Outcome::Updated(id, changed),
                     }
@@ -752,6 +753,7 @@ async fn undo(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<()
                 told(done.map(|_| ()).map_err(Unwritten::from))?
             }
             Some(Json(before)) => {
+                crm_schemas::cancel_asked_by(tx, *id, root).await?;
                 let put = crm_transactions::put(tx, object.own, Some(*id), before.clone());
                 told(put.await.map(|_| ()))?
             }

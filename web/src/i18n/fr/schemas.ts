@@ -54,6 +54,43 @@ export default {
   deletedType: "Type supprimé",
 
   /** Fields that only tell the end of their values. */
+  approvals: {
+    title: "À valider",
+    waitingFor: (field: string) => `Changement en attente : ${field}`,
+    newValue: (field: string) => `${field} : nouvelle valeur en attente`,
+    /** After the name of a person, before the value. */
+    proposes: "propose",
+    oldStays: "L'ancienne valeur reste utilisée jusqu'à la validation.",
+    together: (fields: string) => `${fields} vont ensemble : la réponse vaut pour tous.`,
+    alone: "Vous êtes la seule personne de l'entreprise : vous pouvez valider votre propre changement.",
+    /** Before the names of roles, or what follows. */
+    approvedBy: "Peut être validé par",
+    administrator: "un administrateur",
+    nobody: "Personne d'autre n'a ce rôle : un administrateur peut valider, ou ajouter un rôle.",
+    emptied: "vider ce champ",
+    aloneTitle: "Valider votre propre changement ?",
+    aloneHelp: "Personne d'autre ne peut le faire pour l'instant. L'historique dira que vous l'avez validé seul.",
+    refuseTitle: "Refuser ce changement ?",
+    reason: "Motif",
+    refuseHelp: (author: string) => `L'ancienne valeur reste. ${author} voit le motif.`,
+    refused: (field: string, by: string | null, at: string | null) =>
+      `Changement refusé : ${field}${by ? `, par ${by}` : ""}${at ? `, ${at}` : ""}.`,
+    alreadyAsked: "Une nouvelle valeur attend déjà une validation.",
+    nothing: "Rien à valider",
+    nothingHelp: "Les changements à valider par vous apparaîtront ici.",
+    record: "Fiche",
+    change: "Changement",
+    askedBy: "Demandé par",
+    /** In the history of a record, after the name of a person. */
+    history: {
+      created: (field: string) => `a demandé un changement à valider : ${field}`,
+      accepted: (field: string) => `a accepté le changement : ${field}`,
+      refused: (field: string) => `a refusé le changement : ${field}`,
+      withdrawn: (field: string) => `a retiré sa demande de changement : ${field}`,
+      cancelled: (field: string) => `a annulé la demande de changement : ${field}`,
+      alone: "Validé par son auteur, seul utilisateur de l'entreprise.",
+    },
+  },
   masked: {
     hide: "Masquer",
     copy: "Copier",

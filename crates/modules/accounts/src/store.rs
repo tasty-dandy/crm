@@ -203,7 +203,9 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
         INDUSTRIES.check(tx, industry, None).await?;
     }
     let definition = TABLE.definition(tx).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let given = TABLE
+        .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
+        .await?;
     let specializations = Specializations::of(tx, &TABLE, None, &input.specializations).await?;
     let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO accounts.accounts
@@ -224,12 +226,12 @@ pub async fn create(tx: &mut TenantTx, input: AccountInput) -> Result<ExtendedAc
     .fetch_one(tx.conn())
     .await?;
     TABLE
-        .save(tx, id, definition.as_ref(), &extended, &Map::new())
+        .save(tx, id, definition.as_ref(), &given, &Map::new())
         .await?;
     specializations.save(tx, id).await?;
     acts::check_new(tx, OBJECT, id).await?;
     events::record(tx, objects::ACCOUNT_CREATED, id).await?;
-    let extended = crm_schemas::told(definition.as_ref(), extended);
+    let extended = crm_schemas::told(definition.as_ref(), given.into_now());
     Ok(ExtendedAccount::new(account, extended))
 }
 
@@ -257,14 +259,26 @@ pub async fn update(
     }
     let definition = TABLE.definition(tx).await?;
     let current = TABLE.read(tx, id, definition.as_ref()).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    let given = TABLE
+        .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
+        .await?;
     let specializations = Specializations::of(tx, &TABLE, Some(id), &input.specializations).await?;
-    if input.matches(&before) && extended == current && !specializations.change() {
-        return Ok(ExtendedAccount::new(before, extended));
+    let same = input.matches(&before) && *given.now() == current && !specializations.change();
+    if same && !given.waits() && !specializations.waits() {
+        return Ok(ExtendedAccount::new(before, current));
     }
-    let (had, has) = ((&before, &current), (&input, &extended));
+    let wanted = given.all();
+    let (had, has) = ((&before, &current), (&input, &wanted));
     let parts = specializations.changed();
     acts::check_fields(tx, OBJECT, id, had, has, &parts).await?;
+    if same {
+        // All that changes waits: the record stays as it is.
+        TABLE
+            .save(tx, id, definition.as_ref(), &given, &current)
+            .await?;
+        specializations.save(tx, id).await?;
+        return Ok(ExtendedAccount::new(before, current));
+    }
     // The version is checked again: someone else may have saved meanwhile.
     let account: Account = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE accounts.accounts
@@ -288,11 +302,11 @@ pub async fn update(
     .await?
     .ok_or_else(conflict)?;
     TABLE
-        .save(tx, id, definition.as_ref(), &extended, &current)
+        .save(tx, id, definition.as_ref(), &given, &current)
         .await?;
     specializations.save(tx, id).await?;
     events::record(tx, objects::ACCOUNT_UPDATED, id).await?;
-    let extended = crm_schemas::told(definition.as_ref(), extended);
+    let extended = crm_schemas::told(definition.as_ref(), given.into_now());
     Ok(ExtendedAccount::new(account, extended))
 }
 
@@ -472,7 +486,9 @@ pub async fn add_address(
     let code = input.postal_code.as_deref();
     let postal_code = formatted(Kind::PostalCode, code, Some(&input.country), None)?;
     let definition = ADDRESSES.definition(tx).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &Map::new())?;
+    let given = ADDRESSES
+        .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
+        .await?;
     acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
     let id = Uuid::now_v7();
     if input.is_primary {
@@ -495,10 +511,10 @@ pub async fn add_address(
     .fetch_one(tx.conn())
     .await?;
     ADDRESSES
-        .save(tx, address.id, definition.as_ref(), &extended, &Map::new())
+        .save(tx, address.id, definition.as_ref(), &given, &Map::new())
         .await?;
     events::record(tx, objects::ADDRESS_ADDED, account_id).await?;
-    let extended = crm_schemas::told(definition.as_ref(), extended);
+    let extended = crm_schemas::told(definition.as_ref(), given.into_now());
     Ok(ExtendedAddress::new(address, extended))
 }
 
@@ -535,7 +551,9 @@ pub async fn update_address(
     )?;
     let definition = ADDRESSES.definition(tx).await?;
     let current = ADDRESSES.read(tx, id, definition.as_ref()).await?;
-    let extended = crm_schemas::validate(definition.as_ref(), &input.extended, &current)?;
+    let given = ADDRESSES
+        .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
+        .await?;
     acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
     if input.is_primary {
         make_way(tx, account_id, id).await?;
@@ -559,10 +577,15 @@ pub async fn update_address(
     .await?
     .ok_or(Error::NotFound)?;
     ADDRESSES
-        .save(tx, id, definition.as_ref(), &extended, &current)
+        .save(tx, id, definition.as_ref(), &given, &current)
         .await?;
-    events::record(tx, objects::ADDRESS_UPDATED, account_id).await?;
-    let extended = crm_schemas::told(definition.as_ref(), extended);
+    // When all that changes waits, it stays as it is.
+    let same = *given.now() == current
+        && serde_json::to_value(&before)? == serde_json::to_value(&address)?;
+    if !(same && given.waits()) {
+        events::record(tx, objects::ADDRESS_UPDATED, account_id).await?;
+    }
+    let extended = crm_schemas::told(definition.as_ref(), given.into_now());
     Ok(ExtendedAddress::new(address, extended))
 }
 
@@ -578,5 +601,6 @@ pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Re
     if removed == 0 {
         return Err(Error::NotFound);
     }
+    crm_schemas::rows_removed(tx, &[id]).await?;
     events::record(tx, objects::ADDRESS_REMOVED, account_id).await
 }

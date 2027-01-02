@@ -21,8 +21,8 @@ use crate::model::{
 use crate::rules::{self, Budget, Rule, When};
 use crate::structure::{self, Place, Properties};
 use crate::{
-    Definition, Reason, Table, business, duplicates, links, lists, modules, norms, objects, reach,
-    reference,
+    Definition, Reason, Table, approvals, business, duplicates, links, lists, modules, norms,
+    objects, reach, reference,
 };
 
 /// The schema extending a type of record, if the tenant defined one.
@@ -331,6 +331,13 @@ pub async fn add_field(
         seen_by: input.seen_by.take().unwrap_or_default(),
     };
     let mask = mask.checked(tx, own_target.as_deref()).await?;
+    let approval = Approval {
+        needed: input.needs_approval.unwrap_or_default(),
+        approvers: input.approvers.take().unwrap_or_default(),
+    };
+    let approval = approval
+        .checked(tx, own_target.as_deref(), input.field_type)
+        .await?;
     let column_name = match table {
         Some(_) => Some(new_column(tx, &input.key).await?),
         None => None,
@@ -339,9 +346,10 @@ pub async fn add_field(
         "INSERT INTO schemas.fields
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
               column_name, norm, minimum, maximum, target, guard, search_guard,
-              format, personal, masked, visible_characters, seen_by, position)
+              format, personal, masked, visible_characters, seen_by, needs_approval, approvers,
+              position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-             $20, $21, $22,
+             $20, $21, $22, $23, $24,
              COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
@@ -369,6 +377,8 @@ pub async fn add_field(
     .bind(mask.masked)
     .bind(mask.visible)
     .bind(&mask.seen_by)
+    .bind(approval.needed)
+    .bind(&approval.approvers)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -402,7 +412,34 @@ impl Mask {
     }
 }
 
-/// The fields that this role can see whole.
+/// Whether someone else accepts what changes in a field, and who can.
+struct Approval {
+    needed: bool,
+    approvers: Vec<Uuid>,
+}
+
+impl Approval {
+    /// As [`Mask::checked`].
+    async fn checked(
+        mut self,
+        tx: &mut TenantTx,
+        target: Option<&str>,
+        field_type: FieldType,
+    ) -> Result<Self> {
+        let on_record = target.is_some_and(|target| !business::is_event(Some(target)));
+        if self.needed && (!on_record || field_type == FieldType::Object) {
+            return Err(Error::invalid(Reason::NotApprovable).on("needs_approval"));
+        }
+        self.approvers.sort_unstable();
+        self.approvers.dedup();
+        uses::lock(tx).await?;
+        let known = auth::check_roles(tx, &self.approvers).await;
+        known.map_err(|error| error.on("approvers"))?;
+        Ok(self)
+    }
+}
+
+/// The fields that this role can see whole, or whose changes it can accept.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     let Some(role) = setting
         .key
@@ -413,7 +450,8 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         return Ok(Vec::new());
     };
     let fields: Vec<(Uuid, Json<Labels>)> = sqlx::query_as(
-        "SELECT id, labels FROM schemas.fields WHERE masked AND $1 = ANY (seen_by) ORDER BY id",
+        "SELECT id, labels FROM schemas.fields WHERE (masked AND $1 = ANY (seen_by))
+             OR (needs_approval AND $1 = ANY (approvers)) ORDER BY id",
     )
     .bind(role)
     .fetch_all(tx.conn())
@@ -991,6 +1029,15 @@ pub async fn update_field(
     if mask.masked && !before.masked && reference::uses_of_field(tx, id).await?.any > 0 {
         return Err(Error::conflict(Reason::MaskedInReference).on("masked"));
     }
+    let approval = Approval {
+        needed: input.needs_approval.unwrap_or(before.needs_approval),
+        approvers: input.approvers.unwrap_or_else(|| before.approvers.clone()),
+    };
+    let approval = approval.checked(tx, target.as_deref(), field_type).await?;
+    if before.needs_approval && !approval.needed {
+        // While it still has its former type and its column.
+        approvals::settle_field(tx, tables, before, input.waiting_changes).await?;
+    }
     check_link_guards(field_type, &input.guard, &input.search_guard)?;
     if let Some(target) = &now.target {
         links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
@@ -1001,7 +1048,8 @@ pub async fn update_field(
              norm = $6, minimum = $7, maximum = $8,
              type = $9, list = $10, target = $11, column_name = $12,
              guard = $13, search_guard = $14, format = $15, personal = $16,
-             masked = $17, visible_characters = $18, seen_by = $19
+             masked = $17, visible_characters = $18, seen_by = $19,
+             needs_approval = $20, approvers = $21
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -1023,6 +1071,8 @@ pub async fn update_field(
     .bind(mask.masked)
     .bind(mask.visible)
     .bind(&mask.seen_by)
+    .bind(approval.needed)
+    .bind(&approval.approvers)
     .fetch_one(tx.conn())
     .await?;
     if input.multiple && !before.multiple {

@@ -302,6 +302,23 @@ pub enum Reason {
     MaskedInReference,
     /// Everyone will see the whole values from now on: whoever asks says that they know.
     Unmasking,
+    /// Only a field right in an object or in one of its linked tables can wait for approval.
+    NotApprovable,
+    /// Changes of this field wait: whoever no longer has them accepted says what becomes of
+    /// them.
+    ChangesWait {
+        count: i64,
+    },
+    /// Only who asked for a change withdraws it.
+    NotAuthor,
+    /// Nobody accepts their own change.
+    OwnChange,
+    /// Only some roles can accept or refuse this change.
+    NotApprover,
+    /// Someone else just answered, or it was withdrawn or replaced.
+    ChangeDecided,
+    /// The only user of the company accepts their own change: they say that they know.
+    OwnChangeAlone,
     /// It looks like what is told of a masked value, and not like a value.
     MaskTyped,
     UnknownNorm,

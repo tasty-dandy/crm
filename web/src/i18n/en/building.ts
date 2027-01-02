@@ -33,7 +33,6 @@ const building: Texts["building"] = {
   objectHelp: "You do not choose the page yet: the same widget can be used on several.",
   reachable: (page) => `Only related objects are here, for: ${page}.`,
   addedBy: (tenant) => `Widget added by ${tenant}`,
-  keepsObject: "It is placed on a page, so it keeps its object.",
   previewWith: "Preview with",
   noPreview: "The preview needs the right to build widgets.",
   placed: "Where it is placed",

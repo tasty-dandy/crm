@@ -18,6 +18,7 @@ import {
 } from "../../ui/controls.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { WithChanges } from "../schemas/Pending.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { withdrawnIn } from "../schemas/values.ts";
 import { actionOf, useRecordActions } from "./actions.tsx";
@@ -88,7 +89,9 @@ export function EditRecord<Key extends string, Detail extends AnyRecord>(
       </div>
       {/* Starts from what the server has now, not from what was read before. */}
       {ready ? (
-        <Form key={id} {...props} {...ready} />
+        <WithChanges kind={kind} id={ready.initial.id}>
+          <Form key={id} {...props} {...ready} />
+        </WithChanges>
       ) : error ? (
         <LoadFailure
           error={error}

@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
 use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::uses::Usage;
+use crm_schemas::ToldAction;
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use ts_rs::TS;
@@ -36,6 +37,8 @@ pub struct WidgetDetail {
     #[serde(flatten)]
     pub widget: Widget,
     pub used_by: Vec<Usage>,
+    /// To set it, then to delete it.
+    pub actions: [ToldAction; 2],
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]

@@ -212,6 +212,7 @@ pub async fn act(
                         added: parts.added,
                         changed: parts.changed,
                         kept: parts.kept,
+                        removed: parts.removed,
                     }),
                     ..done_at(&mut tx, ctx, id).await?
                 };
@@ -253,6 +254,10 @@ fn fields_of(asked: &[parameters::Parameter]) -> Vec<Field> {
 
 fn is_lines(one: &parameters::Parameter) -> bool {
     one.kind == ParameterKind::Lines
+}
+
+fn is_several(one: &parameters::Parameter) -> bool {
+    is_lines(one) || one.kind == ParameterKind::Choices
 }
 
 /// Several groups of fields at once, such as the records that come with an object: what each
@@ -395,7 +400,7 @@ fn field_of(one: &parameters::Parameter) -> Field {
     let kind = match one.kind {
         ParameterKind::Text | ParameterKind::LongText => fields::Kind::Text,
         ParameterKind::Check | ParameterKind::YesNo => fields::Kind::Boolean,
-        ParameterKind::Choice => fields::Kind::Choice,
+        ParameterKind::Choice | ParameterKind::Choices => fields::Kind::Choice,
         ParameterKind::Number => fields::Kind::Number,
         ParameterKind::Date => fields::Kind::Date,
         ParameterKind::Lines => fields::Kind::Group,
@@ -407,7 +412,7 @@ fn field_of(one: &parameters::Parameter) -> Field {
     Field {
         required: one.required,
         choices: choices.collect(),
-        multiple: is_lines(one),
+        multiple: is_several(one),
         ..Field::new(one.key.clone(), one.names.clone(), kind)
     }
 }
@@ -451,15 +456,16 @@ fn parameter(
         kind: match one.kind {
             ParameterKind::Text | ParameterKind::LongText => FieldType::Text,
             ParameterKind::Check | ParameterKind::YesNo => FieldType::Boolean,
-            ParameterKind::Choice => FieldType::Choice,
+            ParameterKind::Choice | ParameterKind::Choices => FieldType::Choice,
             ParameterKind::Number => FieldType::Number,
             ParameterKind::Date => FieldType::Date,
             ParameterKind::Lines => FieldType::Group,
         },
-        multiple: is_lines(one),
+        multiple: is_several(one),
         required: one.required,
         value,
-        values: (one.kind == ParameterKind::Choice).then(|| choices.collect()),
+        values: matches!(one.kind, ParameterKind::Choice | ParameterKind::Choices)
+            .then(|| choices.collect()),
         view: None,
         fields: is_lines(one).then(|| {
             let columns = one.columns.iter();

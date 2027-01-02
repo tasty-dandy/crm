@@ -15,7 +15,7 @@ use crate::updates::{ended, update_of};
 
 const FORMS: &str = "/widgets/forms";
 
-const FUNNEL: &str = r#"import { bar, widget } from "crm";
+pub const FUNNEL: &str = r#"import { bar, widget } from "crm";
 
 widget(({ rows, theme, open }) => {
   for (const row of rows) {

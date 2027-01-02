@@ -69,6 +69,7 @@ async fn a_field_is_added_where_it_is_asked(pool: PgPool) {
         "multiple",
         "norm",
         "masked",
+        "needs_approval",
     ];
     assert_eq!(names(&form["parameters"], "name"), all);
     let types = parameter(&form, "type");
@@ -99,7 +100,13 @@ async fn a_field_is_added_where_it_is_asked(pool: PgPool) {
     assert_eq!(
         all[3..],
         [
-            "type", "after", "required", "multiple", "minimum", "maximum"
+            "type",
+            "after",
+            "required",
+            "multiple",
+            "minimum",
+            "maximum",
+            "needs_approval"
         ]
     );
     let form = given(
@@ -110,7 +117,10 @@ async fn a_field_is_added_where_it_is_asked(pool: PgPool) {
     )
     .await;
     let all = names(&form["parameters"], "name");
-    assert_eq!(all[7..], ["minimum.kind", "minimum", "maximum.kind"]);
+    assert_eq!(
+        all[7..],
+        ["minimum.kind", "minimum", "maximum.kind", "needs_approval"]
+    );
 
     let list = json!({ "values": {
         "labels.fr": "Priorités", "labels.en": "Priorities",

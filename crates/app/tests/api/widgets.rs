@@ -179,7 +179,7 @@ fn inner(section: Value) -> Value {
 }
 
 /// Saves the layout over the current one.
-async fn try_save(
+pub async fn try_save(
     client: &Client,
     screen: &str,
     sections: Value,
@@ -277,7 +277,13 @@ async fn link(client: &Client, contact: &Value, account: &Value) {
     client.ok("POST", &path, link).await;
 }
 
-async fn guard(client: &Client, name: &str, object: &str, field: &str, comparison: &str) -> Value {
+pub async fn guard(
+    client: &Client,
+    name: &str,
+    object: &str,
+    field: &str,
+    comparison: &str,
+) -> Value {
     let condition = json!({ "type": "field", "field": field, "is": comparison });
     let definition = json!({ "matching": "all", "conditions": [condition] });
     let guard = json!({ "labels": { "fr": name }, "object": object, "definition": definition });

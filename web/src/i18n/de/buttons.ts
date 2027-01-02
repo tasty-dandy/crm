@@ -20,7 +20,6 @@ const texts: Texts["buttons"] = {
   condition: "Nur wenn",
   noCondition: "Immer",
   otherwise: "Sonst anzeigen",
-  otherwiseHelp: "Die Schaltfläche ist ausgegraut, mit diesem Satz.",
   values: "Was das Ereignis übermittelt",
   valuesHelp: "Der angezeigte Eintrag und die klickende Person werden immer übermittelt.",
   noFields: "Der angezeigte Eintrag und die klickende Person. Dieses Ereignis hat kein weiteres Feld.",
