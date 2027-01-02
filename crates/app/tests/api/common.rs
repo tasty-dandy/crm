@@ -272,6 +272,22 @@ async fn drop_leftovers(pool: &PgPool) {
             dropped.unwrap();
         }
     }
+    // With the accounts of those who read them.
+    let accounts: Vec<String> = sqlx::query_scalar(
+        "SELECT rolname::text FROM pg_roles
+         WHERE rolname ~ '^crm_(g|r_[0-9a-f]{32})_[0-9a-f]{16}$' AND NOT EXISTS (
+             SELECT FROM pg_database WHERE left(md5(datname::text), 16) = right(rolname::text, 16))",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    for account in accounts {
+        let drop = format!("DROP ROLE IF EXISTS {account}");
+        sqlx::raw_sql(AssertSqlSafe(drop))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
 }
 
 /// Adds values to a list that the tenant made.

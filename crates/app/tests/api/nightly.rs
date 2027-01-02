@@ -15,14 +15,15 @@ use crm_kernel::auth::{Oidc, OidcConfig};
 use crm_kernel::backups::{self, Outcome, StorageLogin, back_up_all};
 use crm_kernel::services::{Secret, Url};
 use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, PgPool};
+use sqlx::{AssertSqlSafe, Connection, PgPool};
 use uuid::Uuid;
 
 use crate::backups::{BACKUPS, go_back};
-use crate::common::{Client, app_with, as_tenant, db, inside, secret_key};
+use crate::common::{Client, app_with, as_tenant, db, db_of, inside, registry, secret_key};
 use crate::copies::{company as norelia, reason};
 use crate::files::{PDF, content, details, sent, state};
 use crate::objects::{field, id, schema_of};
+use crate::report_tool::{enter as enter_tool, tool};
 
 const SETTINGS: &str = "/auth/backups";
 const STORAGE: &str = "/auth/backups/storage";
@@ -471,7 +472,17 @@ async fn backups_go_to_a_second_place(pool: PgPool) {
 async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     // No other test may take the name of its database while there is none.
     const LOST: &str = "Nouvelle machine";
-    let site = Site::of(&pool, LOST).await;
+    let mut site = Site::of(&pool, LOST).await;
+    // What people made with the tool for reports comes back too.
+    site.db = db_of(&pool, &registry().with_report_tool(tool())).await;
+    backups::make_report_tool_database(&site.db).await.unwrap();
+    // Again, it changes nothing.
+    backups::make_report_tool_database(&site.db).await.unwrap();
+    let mut reports = enter_tool(&pool).await;
+    // A run that failed may have left one.
+    let made = "DROP TABLE IF EXISTS dashboards; CREATE TABLE dashboards (title text); INSERT INTO dashboards VALUES ('Sales')";
+    sqlx::raw_sql(made).execute(&mut reports).await.unwrap();
+    reports.close().await.unwrap();
     site.ada.ok("PUT", STORAGE, site.storage()).await;
     let (_, file) = site.add_file("Durand").await;
     // Copies are not saved.
@@ -514,6 +525,11 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     }
     let clear = "DROP SCHEMA system CASCADE";
     sqlx::raw_sql(clear).execute(&pool).await.unwrap();
+    // The new one already started, and made an empty one.
+    let mut reports = enter_tool(&pool).await;
+    let empty = "DROP TABLE dashboards";
+    sqlx::raw_sql(empty).execute(&mut reports).await.unwrap();
+    reports.close().await.unwrap();
 
     let login = StorageLogin {
         address: Url::parse(&site.address).unwrap(),
@@ -522,7 +538,7 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
         key_id: KEY_ID.to_owned(),
         secret: Secret::new("secret", "the-secret").unwrap(),
     };
-    let registry = crm_app::registry().unwrap();
+    let registry = crm_app::registry().unwrap().with_report_tool(tool());
     let rebuild = async || {
         let key = Some(secret_key());
         let done = backups::rebuild(&registry, pool.clone(), key, &login, true).await;
@@ -560,6 +576,11 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     drop(tx);
     let shown = ada.ok("GET", SETTINGS, Value::Null).await;
     assert_eq!(shown["storage"]["bucket"], "backups");
+    let mut reports = enter_tool(&pool).await;
+    let titles = sqlx::query_scalar("SELECT title FROM dashboards").fetch_all(&mut reports);
+    let titles: Vec<String> = titles.await.unwrap();
+    assert_eq!(titles, ["Sales"]);
+    reports.close().await.unwrap();
 }
 
 #[sqlx::test(migrations = false)]

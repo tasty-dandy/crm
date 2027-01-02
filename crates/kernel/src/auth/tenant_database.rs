@@ -6,6 +6,7 @@ use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::db::{Address, SystemTx};
+use crate::report_readers::drop_accounts;
 use crate::{Db, Error, Result};
 
 /// The choice of names, one at a time until the end of the transaction.
@@ -157,7 +158,7 @@ pub async fn drop(server: &mut PgConnection, name: &str, mark: &str) -> Result<(
             .execute(&mut *server)
             .await
         else {
-            return Ok(());
+            return drop_accounts(server, name).await;
         };
         if last == 0 || !has_code(&error, "42501") {
             return Err(error.into());
@@ -167,8 +168,9 @@ pub async fn drop(server: &mut PgConnection, name: &str, mark: &str) -> Result<(
             .execute(&mut *server)
             .await
         {
+            Ok(_) => return drop_accounts(server, name).await,
             Err(error) if !has_code(&error, "55006") => return Err(error.into()),
-            _ => {}
+            Err(_) => {}
         }
     }
     Ok(())

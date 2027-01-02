@@ -638,6 +638,7 @@ async fn restructure(tx: &mut TenantTx, tables: &[&Table], before: &Properties) 
 /// Changes the tables themselves.
 pub async fn run(tx: &mut TenantTx, changes: &[String]) -> Result<()> {
     wait_shortly(tx).await?;
+    drop_reports(tx).await?;
     // Nobody changes a record here: their values only go from one place to another.
     let moving = async |tx: &mut TenantTx, what: &str| {
         sqlx::query("SELECT set_config('app.settings_version', $1, true)")
@@ -661,6 +662,7 @@ pub async fn run(tx: &mut TenantTx, changes: &[String]) -> Result<()> {
 /// From now on, nobody can store anything in the records of this table.
 async fn lock_records(tx: &mut TenantTx, table: &Table) -> Result<()> {
     wait_shortly(tx).await?;
+    drop_reports(tx).await?;
     sqlx::query(AssertSqlSafe(format!(
         "LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
         table.name
@@ -668,6 +670,16 @@ async fn lock_records(tx: &mut TenantTx, table: &Table) -> Result<()> {
     .execute(tx.conn())
     .await
     .map_err(busy)?;
+    Ok(())
+}
+
+/// The views for reports read the tables: see `kernel.drop_reports`. They are made again when
+/// this is saved.
+async fn drop_reports(tx: &mut TenantTx) -> Result<()> {
+    sqlx::query("SELECT kernel.drop_reports()")
+        .execute(tx.conn())
+        .await
+        .map_err(busy)?;
     Ok(())
 }
 

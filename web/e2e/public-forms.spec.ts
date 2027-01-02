@@ -148,7 +148,7 @@ test.describe("a visitor fills in a form of the company", () => {
     const next = part(page, "Et ensuite");
     await expect(next).toContainText("Rien ne l'écoute encore.");
     await next.getByRole("link").click();
-    await expect(page.getByLabel("Évènement", { exact: true })).toHaveValue("event.contact_us_submitted");
+    await expect(page.getByLabel("Évènement", { exact: true })).toHaveValue("event.sales.contact_us_submitted");
     await expect(page.getByLabel("Porte sur", { exact: true })).toHaveValue(LEAD);
     const condition = { type: "field", field: "extended.status", is: "is", value: "cold" };
     await ask("POST", "/guards", {
@@ -163,7 +163,7 @@ test.describe("a visitor fills in a form of the company", () => {
       labels: labels("Réchauffer"),
       object: LEAD,
       definition: {
-        starts: [{ event: "event.contact_us_submitted", guard: "froid" }],
+        starts: [{ event: "event.sales.contact_us_submitted", guard: "froid" }],
         boxes: [
           {
             key: "heat",

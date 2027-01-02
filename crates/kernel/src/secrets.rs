@@ -3,9 +3,19 @@
 
 use chacha20poly1305::aead::{Aead, Generate, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::{Error, Result};
+
+/// A secret that only whoever has this key can make, for one use: HMAC-SHA256 in hexadecimal.
+pub(crate) fn sign(key: &str, what: &str) -> String {
+    let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key.as_bytes())
+        .expect("a key can have any length");
+    mac.update(what.as_bytes());
+    hex::encode(mac.finalize().into_bytes())
+}
 
 #[derive(Clone)]
 pub struct SecretKey(XChaCha20Poly1305);

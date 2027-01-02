@@ -20,7 +20,7 @@ use crate::workflow_actions::{WORKFLOWS, button, constant, copy, labels, link, s
 
 const WIDGETS: &str = "/widgets";
 const LAYOUT: &str = "/widgets/screens/m_sales:deal/layout";
-const REQUESTED: &str = "m_installation.event:installation_requested";
+const REQUESTED: &str = "m_installation.event:installation.installation_requested";
 
 /// A copy being changed: « Ventes » has opportunities with a size and a note, and needs
 /// « Installation », that has the event « Installation demandée ». Its date is required.
@@ -228,7 +228,7 @@ async fn a_button_sends_its_event_and_nothing_else(pool: PgPool) {
     }
     let all = sent(&recette).await;
     assert_eq!(all.len(), 1, "{all:?}");
-    assert_eq!(all[0]["event"], "event.installation_requested");
+    assert_eq!(all[0]["event"], "event.installation.installation_requested");
     let path = format!("/events/{}", id(&all[0]));
     let told = recette.ok("GET", &path, Value::Null).await.to_string();
     for part in [
@@ -328,7 +328,7 @@ async fn a_button_is_set_right(pool: PgPool) {
     for (set, field, reason) in [
         (json!({ "event": "" }), "event", "required"),
         (
-            json!({ "event": "m_installation.event:gone" }),
+            json!({ "event": "m_installation.event:installation.gone" }),
             "event",
             "unknown_business_event",
         ),
@@ -551,11 +551,11 @@ async fn a_workflow_hears_what_a_button_sends(pool: PgPool) {
     placed(&recette, sends(json!({}))).await;
     let events = recette.ok("GET", "/workflows/events", Value::Null).await;
     let mut events = events.as_array().unwrap().iter();
-    let own = events.find(|one| one["name"] == "event.installation_requested");
+    let own = events.find(|one| one["name"] == "event.installation.installation_requested");
     assert_eq!(own.unwrap()["module"], "installation");
     assert_eq!(own.unwrap()["object"]["fr"], "Installation");
 
-    let own = "event.installation_requested";
+    let own = "event.installation.installation_requested";
     let waits = json!([{ "event": own, "to": "done" }]);
     let input = installation(json!([{ "event": own }]), waits);
     let mut gone = input.clone();
@@ -620,7 +620,7 @@ async fn a_button_is_there_when_the_step_waits_for_it(pool: PgPool) {
     );
 
     // What the event says is copied to the record as it goes on.
-    let own = "event.installation_requested";
+    let own = "event.installation.installation_requested";
     let sized = json!({ "type": "field", "field": "extended.size", "is": "filled" });
     open(&recette).await;
     let guard = json!({ "labels": labels("Avec une taille"), "object": DEAL,
@@ -632,7 +632,7 @@ async fn a_button_is_there_when_the_step_waits_for_it(pool: PgPool) {
     input["definition"]["steps"][1]["actions"] = json!([{ "key": "note",
         "service": "crm:fill_field", "context": { "object": DEAL, "field": "extended.note" },
         "values": { "record": link("record"),
-            "value": copy("arrived.installation_requested.extended.title") } }]);
+            "value": copy("arrived.installation.installation_requested.extended.title") } }]);
     let made = recette.send("POST", "/workflows/sales", input).await;
     assert!(made.0.is_success(), "{}", made.1);
     close(&recette).await;
@@ -725,7 +725,7 @@ async fn a_button_goes_with_its_module(pool: PgPool) {
     let made = placed(&recette, sends(set)).await;
     let mut closes = button("Clôturer", "done");
     closes["button"]["roles"] = json!([leads["id"]]);
-    let starts = json!([{ "event": "event.installation_requested" }]);
+    let starts = json!([{ "event": "event.installation.installation_requested" }]);
     let workflow = installation(starts, json!([closes]));
     recette.ok("POST", "/workflows/sales", workflow).await;
     assert_eq!(give(&recette, &[&leads["id"]]).await.0, 200);

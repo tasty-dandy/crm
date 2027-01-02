@@ -6,9 +6,13 @@ import { isInside } from "../guards/roundTrip.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { eventsPath } from "./address.ts";
 
+const WORKFLOW = "workflow";
+
 export interface EventTrip {
   /** Key of the module that gets it. */
   module: string;
+  /** Key of the workflow that asked for it. */
+  workflow: string;
   /** What it was looked for under. */
   name: string;
   /** Where it was asked for, inside the tenant. */
@@ -23,13 +27,17 @@ export interface MadeEvent {
   event?: string;
 }
 
+/** The key of an event says where it comes from, as the server makes it. `own`: its own part. */
+export const fullKey = (module: string, workflow: string | null, own: string) =>
+  module && own ? [module, ...(workflow ? [workflow] : []), own].join(".") : "";
+
 /** Address of the page that makes an event, then leads back. */
-export const newEventPath = ({ module, name, back, from }: EventTrip) =>
-  `${eventsPath}/nouveau?${new URLSearchParams({ [MODULE]: module, nom: name, retour: back, depuis: from })}`;
+export const newEventPath = ({ module, workflow, name, back, from }: EventTrip) =>
+  `${eventsPath}/nouveau?${new URLSearchParams({ [MODULE]: module, [WORKFLOW]: workflow, nom: name, retour: back, depuis: from })}`;
 
 /** `null` for someone who comes from « Modules ». */
 export function eventTripOf(params: URLSearchParams): EventTrip | null {
   const [module, back, from] = [MODULE, "retour", "depuis"].map((name) => params.get(name));
   if (!module || !back || !from || !isInside(back)) return null;
-  return { module, name: params.get("nom") ?? "", back, from };
+  return { module, workflow: params.get(WORKFLOW) ?? "", name: params.get("nom") ?? "", back, from };
 }

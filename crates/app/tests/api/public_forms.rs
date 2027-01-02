@@ -34,7 +34,7 @@ pub const LEAD: &str = "m_sales:lead";
 const TARGET: &str = "m_sales.lead";
 const LEADS: &str = "/records/sales/lead";
 const TASKS: &str = "/records/sales/task";
-const SUBMITTED: &str = "event.contact_submitted";
+const SUBMITTED: &str = "event.sales.contact_submitted";
 
 /// « Ventes » has leads, found by their e-mail, and tasks.
 pub async fn leads(db: &Db) -> (Company, Value, Client) {
@@ -626,7 +626,7 @@ async fn a_form_is_set_with_what_is_there(pool: PgPool) {
     // Its event has the name of the form and a field for each question.
     let events = recette.ok("GET", "/schemas/events", Value::Null).await;
     let event = &events["own"][0];
-    assert_eq!(event["key"], "contact_submitted");
+    assert_eq!(event["key"], "sales.contact_submitted");
     assert_eq!(event["labels"]["fr"], "Formulaire « Contact » déposé");
     assert_eq!(event["sent_by"][0]["object"], "public_form");
     let again = json!({ "module": "sales", "key": "contact", "form": contact(json!({})) });
@@ -913,7 +913,7 @@ async fn a_program_makes_a_form(pool: PgPool) {
 
     let whole = element(&claude, "Ventes", "public_form", "Contact").await;
     assert_eq!(menu(&whole), ["update", "delete"]);
-    assert_eq!(value(&whole, "event"), "event.contact_submitted");
+    assert_eq!(value(&whole, "event"), "event.sales.contact_submitted");
     assert_eq!(
         column(section(&whole, "questions"), "field"),
         "name extended.email extended.size"

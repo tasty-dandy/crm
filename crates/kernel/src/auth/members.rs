@@ -21,7 +21,7 @@ use super::sight::Scopes;
 use super::sign_up::count as count_attempt;
 use super::{
     Context, Permission, access_profiles, agents, connections, currencies, entrance, hash_secret,
-    new_secret, objects, teams, tenant,
+    new_secret, objects, report_tool, teams, tenant,
 };
 use crate::actions::Action;
 use crate::assignment::{self, Assigned, Assignment, Named};
@@ -65,6 +65,7 @@ pub fn routes(
         .merge(access_profiles::routes())
         .merge(connections::routes())
         .merge(agents::tenant_routes())
+        .merge(report_tool::routes())
         .merge(entrance::routes())
         .merge(currencies::routes())
         .route("/permissions", get(list_permissions))

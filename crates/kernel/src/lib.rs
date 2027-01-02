@@ -39,6 +39,7 @@ mod reason;
 pub mod receivers;
 pub mod records;
 pub mod registries;
+pub mod report_readers;
 pub mod retention;
 pub mod screens;
 mod secrets;
