@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, nameIt, test } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
+import { putInProduction } from "./production.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
@@ -151,11 +152,7 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   const admin = await pageOf(browser, all.token);
   await admin.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
   await expect(admin.getByText("Module : Opportunités", { exact: true })).toBeVisible();
-  await admin.getByRole("button", { name: "Mettre en production", exact: true }).click();
-  await expect(admin.getByRole("button", { name: "Mettre en production", exact: true })).toHaveCount(
-    0,
-    { timeout: 60_000 },
-  );
+  await putInProduction(admin);
   await admin.goto(`${HOME}/${production.slug}/objets/nos-modules/quotes`);
   await shows(admin, "Devis");
   await expect(
