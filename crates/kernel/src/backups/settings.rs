@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::storage::{self, Problem, Storage, StorageLogin};
+use super::storage::{self, Problem, Storage, StorageFailure, StorageLogin};
 use crate::auth::{Failure, Services, SignedIn, check_right};
 use crate::http::Json;
 use crate::services::{Secret, ServiceFailure};
@@ -62,8 +62,8 @@ struct BackupStorage {
     bucket: String,
     region: String,
     key_id: String,
-    /// Of the last call, if it failed.
-    failure: Option<ServiceFailure>,
+    /// Why the last ones did not go there, if they did not.
+    failure: Option<StorageFailure>,
     /// How many backups are not there yet.
     #[ts(type = "number")]
     waiting: i64,
@@ -208,13 +208,15 @@ pub(super) async fn link(
     let key_id = required("key_id", input.key_id)?;
     let known = storage::row(&db).await?;
     let typed = input.secret.filter(|secret| !secret.trim().is_empty());
-    let secret = match (typed, &known) {
-        (Some(secret), _) => Secret::new("secret", &secret)?,
+    let kept = || {
         // It would go to someone else otherwise.
-        (None, Some(row)) if row.address == address.as_str() && row.key_id == key_id => {
-            row.login(&db)?.secret
-        }
-        _ => return Err(Error::invalid(Reason::Required).on("secret")),
+        let same = |row: &&storage::Row| row.address == address.as_str() && row.key_id == key_id;
+        // It may be one that the key does not open any more.
+        Some(known.as_ref().filter(same)?.login(&db).ok()?.secret)
+    };
+    let secret = match typed {
+        Some(secret) => Secret::new("secret", &secret)?,
+        None => kept().ok_or_else(|| Error::invalid(Reason::Required).on("secret"))?,
     };
     let login = StorageLogin {
         address,

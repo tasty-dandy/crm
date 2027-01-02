@@ -31,7 +31,7 @@ const TENANTS: &str = "/auth/agents/tenants";
 const AUTHORIZE: &str = "/agents/authorize";
 const MINE: [&str; 3] = ["accounts.read", "contacts.read", "api.connect_agent"];
 
-fn app(db: &Db) -> Router {
+pub fn app(db: &Db) -> Router {
     let config = OidcConfig {
         public_url: SITE.to_owned(),
         secret_key: secret_key(),
@@ -50,7 +50,7 @@ fn with(app: &Router, token: &str) -> Client {
 }
 
 /// An agent that introduced itself.
-async fn claude(app: &Router) -> Value {
+pub async fn claude(app: &Router) -> Value {
     let told = json!({ "client_name": "Claude", "redirect_uris": [BACK],
         "token_endpoint_auth_method": "none", "scope": "anything" });
     let (status, client) = with(app, "").send("POST", "/oauth/register", told).await;
@@ -136,7 +136,7 @@ fn nothing(answer: &(u16, Value)) -> bool {
 }
 
 /// Connects an agent from the beginning to the end.
-async fn connected(person: &Client, client: &Value, profile: &Value) -> Value {
+pub async fn connected(person: &Client, client: &Value, profile: &Value) -> Value {
     let code = accepted(person, client, profile).await;
     let (status, tokens) = exchange(&person.app, client, &code).await;
     assert_eq!(status, 200, "{tokens}");
@@ -174,7 +174,7 @@ async fn call(
     (status, answer, told)
 }
 
-async fn status(app: &Router, tokens: &Value) -> u16 {
+pub async fn status(app: &Router, tokens: &Value) -> u16 {
     call(app, tokens, "list_views", json!({})).await.0
 }
 

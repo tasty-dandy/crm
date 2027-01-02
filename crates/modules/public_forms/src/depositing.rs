@@ -5,6 +5,8 @@
 //! What cannot be done waits with its reason, as any message: someone corrects the cause and
 //! asks for it again.
 
+use std::collections::BTreeSet;
+
 use crm_kernel::culture::Language;
 use crm_kernel::events::{
     self, Checked, Expected, Former, IncomingError, Known, Processing, Received, StepFailure,
@@ -12,7 +14,7 @@ use crm_kernel::events::{
 };
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx};
 use crm_schemas::{Sending, property_key};
-use crm_transactions::{Completed, Unwritten, Wanted, complete};
+use crm_transactions::{Completed, Rows, Unwritten, Wanted, apart, complete, row_field};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -127,14 +129,16 @@ async fn deposit(
         let asked = form.questions.iter().any(|one| one.field == *key);
         asked && record.field(key).is_some()
     });
+    let (own, rows) = given(form, &deposited.answers);
     let mut values = Map::new();
-    for (key, value) in form.presets.iter().chain(&deposited.answers) {
-        values.insert(property_key(key).unwrap_or(key).to_owned(), value.clone());
+    for (key, value) in own {
+        values.insert(property_key(&key).unwrap_or(&key).to_owned(), value);
     }
     let wanted = Wanted {
         object: &form.object,
         rule: form.rule.as_deref(),
         values: &values,
+        rows: &rows,
     };
     let done = complete(tx, wanted).await?;
     let alike = alike(tx, form, done.id).await?;
@@ -163,6 +167,23 @@ async fn deposit(
         similar: similar.into_iter().collect(),
         ..StepWarnings::default()
     })
+}
+
+/// What a deposit gives, for the record and for the rows that go with it. What the form gives
+/// by itself to a row only completes what the visitor answered there: without any answer, there
+/// is no such row.
+fn given(form: &Form, answers: &Map<String, Value>) -> (Map<String, Value>, Rows) {
+    let table = |field: &str| row_field(field).map(|(table, _)| table.to_owned());
+    let asked: BTreeSet<_> = (form.questions.iter())
+        .filter_map(|one| table(&one.field))
+        .collect();
+    let answered: BTreeSet<_> = answers.keys().filter_map(|key| table(key)).collect();
+    let mut all = form.presets.clone();
+    all.retain(|key, _| {
+        table(key).is_none_or(|table| answered.contains(&table) || !asked.contains(&table))
+    });
+    all.extend(answers.clone());
+    apart(&all)
 }
 
 /// The values of the event, by field: the answers, even those that changed nothing in the
@@ -276,4 +297,40 @@ pub async fn keep_messages(tx: &mut TenantTx) -> Result<bool> {
             .execute(tx.conn())
             .await?;
     Ok(gone.rows_affected() > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_row_that_nobody_answered_is_not_given() {
+        let form: Form = serde_json::from_value(json!({
+            "id": Uuid::nil(), "module": "sales", "key": "contact", "labels": { "fr": "Contact" },
+            "object": "contact", "rule": null, "event": "contact_submitted",
+            "questions": [{ "field": "last_name", "required": true },
+                          { "field": "emails.value", "required": false }],
+            "presets": { "emails.kind": "work", "phones.value": "0601020304",
+                         "extended.origin": "web" },
+            "languages": [], "thanks": null, "page": null, "closed": null, "consent": null,
+            "campaign": false, "version": 1,
+        }))
+        .unwrap();
+        let of = |answers: Value| {
+            let answers: Map<String, Value> = serde_json::from_value(answers).unwrap();
+            let (own, rows) = given(&form, &answers);
+            json!({ "own": own, "rows": rows })
+        };
+        assert_eq!(
+            of(json!({ "last_name": "Byron" })),
+            json!({ "own": { "last_name": "Byron", "extended.origin": "web" },
+                    "rows": { "phones": { "value": "0601020304" } } })
+        );
+        assert_eq!(
+            of(json!({ "last_name": "Byron", "emails.value": "ada@example.com" }))["rows"]["emails"],
+            json!({ "kind": "work", "value": "ada@example.com" })
+        );
+    }
 }

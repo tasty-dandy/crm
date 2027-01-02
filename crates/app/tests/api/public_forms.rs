@@ -79,7 +79,7 @@ pub async fn leads(db: &Db) -> (Company, Value, Client) {
     (norelia, copy, recette)
 }
 
-fn question(field: &str, required: bool) -> Value {
+pub fn question(field: &str, required: bool) -> Value {
     json!({ "field": field, "required": required })
 }
 
@@ -101,32 +101,32 @@ pub async fn make(client: &Client, form: Value) -> Value {
     client.ok("POST", FORMS, input).await
 }
 
-fn at(form: &Value, what: &str) -> String {
+pub fn at(form: &Value, what: &str) -> String {
     format!("{FORMS}/{}{what}", id(form))
 }
 
-async fn set_open(client: &Client, form: &Value, open: bool) -> Value {
+pub async fn set_open(client: &Client, form: &Value, open: bool) -> Value {
     client
         .ok("PUT", &at(form, "/opening"), json!({ "open": open }))
         .await
 }
 
 /// Someone who knows the address of a form, and nothing else.
-struct Visitor {
+pub struct Visitor {
     db: Db,
     app: Router,
     form: Uuid,
     token: String,
 }
 
-struct Answer {
-    status: u16,
+pub struct Answer {
+    pub status: u16,
     headers: HeaderMap,
-    body: Value,
+    pub body: Value,
 }
 
 impl Visitor {
-    async fn of(db: &Db, client: &Client, form: &Value) -> Self {
+    pub async fn of(db: &Db, client: &Client, form: &Value) -> Self {
         let address = client.ok("GET", &at(form, "/address"), Value::Null).await;
         Self {
             db: db.clone(),
@@ -151,7 +151,7 @@ impl Visitor {
         }
     }
 
-    async fn read(&self) -> Value {
+    pub async fn read(&self) -> Value {
         let answer = self.ask("GET", Body::empty()).await;
         assert_eq!(answer.status, 200, "{}", answer.body);
         answer.body
@@ -164,17 +164,17 @@ impl Visitor {
         self.db.seal(self.form, &seal.to_string()).unwrap()
     }
 
-    fn page(&self, answers: Value) -> Value {
+    pub fn page(&self, answers: Value) -> Value {
         json!({ "seal": self.seal(chrono::Duration::minutes(1)), "answers": answers,
                 "language": "fr", "page": "https://www.example.com/contact?who=claire" })
     }
 
-    async fn send(&self, page: &Value) -> Answer {
+    pub async fn send(&self, page: &Value) -> Answer {
         self.ask("POST", page.to_string()).await
     }
 
     /// Answers, and everything that follows is done.
-    async fn sends(&self, answers: Value) {
+    pub async fn sends(&self, answers: Value) {
         let answer = self.send(&self.page(answers)).await;
         assert_eq!(
             (answer.status, &answer.body),
@@ -184,7 +184,7 @@ impl Visitor {
     }
 }
 
-async fn records(client: &Client, path: &str) -> Vec<Value> {
+pub async fn records(client: &Client, path: &str) -> Vec<Value> {
     let page = client.ok("GET", path, Value::Null).await;
     let mut all = Vec::new();
     for item in page["items"].as_array().unwrap() {
@@ -205,7 +205,7 @@ async fn submitted(client: &Client, lead: &Value) -> Vec<Value> {
         .collect()
 }
 
-async fn deposits(client: &Client, form: &Value) -> Vec<Value> {
+pub async fn deposits(client: &Client, form: &Value) -> Vec<Value> {
     let page = client.ok("GET", &at(form, "/deposits"), Value::Null).await;
     page["items"].as_array().unwrap().clone()
 }

@@ -126,7 +126,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 |---|---|
 | `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
 | `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il administre le CRM : `name`, `email`, `password`. Répond comme la connexion |
-| `POST /api/auth/sign-up` | S'inscrire, sans jeton : `name`, `email`, `password`. L'accès créé n'ouvre aucune entreprise. Répond comme la connexion |
+| `POST /api/auth/sign-up` | S'inscrire, sans jeton : `name`, `email`, `password`, et `terms` si des conditions d'utilisation sont publiées (voir [Textes légaux](#textes-légaux)). L'accès créé n'ouvre aucune entreprise. Répond comme la connexion |
 | `POST /api/auth/customers` | Créer son compte client, un par personne : `name`. La personne en devient l'administrateur. Répond comme `GET /api/auth/me`, où il est dans `customers`, avec ses limites (`limits`, vide tant qu'il attend ses ressources) et ses entreprises (`tenants`), même celles où la personne n'entre pas |
 | `GET /api/auth/customers/{id}/use` | L'espace occupé par les entreprises de son compte client : `used`, le détail par entreprise (`tenants`) et l'alerte en cours (`level` : `soon_full`, `full`, `blocked`, ou rien) |
 | `GET /api/auth/customers/{id}/admins`, `DELETE …/admins/{personne}` | Les administrateurs de son compte client et les invitations en attente, en retirer un |
@@ -138,9 +138,9 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/auth/creations/{entreprise}/retry` | Réessayer une création échouée (`failure` : `unreachable` ou `unexpected`). Réservé à la personne qui l'a demandée |
 | `DELETE /api/auth/creations/{entreprise}` | Abandonner une création échouée : sa base est supprimée et son nom court libéré |
 | `POST /api/auth/login` | Se connecter : `email`, `password`, et `code` pour qui en a un (la réponse `code_expected` le demande). Donne le jeton (7 jours) et la liste des entreprises |
-| `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel, et son `code` |
+| `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`, et `terms` comme pour s'inscrire. Si le compte existe déjà, donner son mot de passe actuel, et son `code` |
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
-| `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
+| `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter. `terms_to_accept` donne la version des conditions que la personne doit encore accepter |
 | `POST /api/auth/password/forgotten` | Demander un lien pour un nouveau mot de passe : `email`, `language`, et `slug` si c'est depuis la page d'une entreprise. Répond 204 même si personne n'a cette adresse |
 | `POST /api/auth/password/reset`, `POST …/preview` | Choisir ce mot de passe : `token`, `password`. Ferme toutes les connexions, puis en ouvre une, sauf pour qui a un code : il se connecte avec. Ou voir pour qui est le lien |
 | `GET /api/auth/site` | Host commun et adresse générale, et si le CRM envoie des e-mails (`sends_emails`), sans jeton |
@@ -155,6 +155,13 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `PUT`, `DELETE /api/auth/registries/{id}` | Un registre et les services qui en viennent. Sans `key`, celle qui est gardée reste. Le retirer, ou changer son adresse, est refusé tant qu'un service en vient |
 | `GET`, `PUT`, `DELETE /api/auth/mailer` | Le Listmonk qui envoie les e-mails : `address`, `api_user`, `key`, `sender_name`, `sender_email`. Il est essayé avant d'être gardé, et la clé n'est jamais rendue. `unsent` donne les e-mails qui ne sont pas partis. Réservé à l'administrateur général |
 | `POST /api/auth/mailer/trial`, `POST …/unsent/retry` | S'envoyer un e-mail d'essai, réessayer ceux qui ne sont pas partis |
+| `GET /api/auth/legal` | Les textes légaux publiés (`terms`, `notice` : `number`, `published_at`, ou rien), sans jeton |
+| `GET /api/auth/legal/{terms\|notice}?version=&language=` | Lire un texte, sans jeton : `body`, sa `language`, et toutes ses `versions`. Sans `version`, la dernière |
+| `POST /api/auth/legal/terms/acceptance` | Accepter les conditions : `version`, `language`. Répond comme `GET /api/auth/me` |
+| `GET /api/auth/legal/settings` | Les brouillons, les versions, les informations de l'éditeur et celles qui manquent (`missing`). Réservé à l'administrateur général, comme les trois suivants |
+| `PUT /api/auth/legal/settings/publisher` | Les informations de l'éditeur : `company`, `address`, `registration`, `director`, `contact`, `host`, `host_address`, `data_country`, `jurisdiction` |
+| `PUT`, `DELETE /api/auth/legal/settings/{terms\|notice}/{language}` | Le brouillon d'une langue : `body`, et `before`, le texte qu'on avait sous les yeux. Supprimer revient au texte du CRM en français, et retire le texte dans une autre langue |
+| `POST /api/auth/legal/{terms\|notice}/publication` | Publier le brouillon : `revision`, celle qu'on a lue, et `asks` pour demander à chacun d'accepter |
 | `GET`, `PUT /api/auth/backups` | Les sauvegardes de la nuit : `hour`, `timezone`, `days` (combien de jours elles sont gardées). `last` décrit la dernière nuit, `failed` les bases qui n'ont pas pu être sauvegardées. Réservé à l'administrateur général |
 | `PUT`, `DELETE /api/auth/backups/storage` | Leur second emplacement, au format S3 : `address`, `bucket`, `region`, `key_id`, `secret`. Il est essayé avant d'être gardé, et le secret n'est jamais rendu. `waiting` dit combien de sauvegardes restent à y envoyer |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
@@ -239,6 +246,18 @@ Le CRM envoie les invitations et les liens de mot de passe oublié avec un [List
 - **Mot de passe oublié** : l'écran répond la même chose que l'adresse soit connue ou non. Qui n'a pas de mot de passe reçoit un e-mail qui le renvoie vers son service de connexion. Les textes d'une entreprise ne servent que pour ses membres.
 - **Une copie** n'envoie rien.
 - **Un e-mail de plus** : l'ajouter à `Message` et à `standard.rs`, dans `crates/kernel/src/emails/`, puis donner un `Outgoing` à la file dans la transaction de ce qu'il annonce.
+
+### Textes légaux
+
+Les conditions d'utilisation et les mentions légales valent pour tout le CRM. L'administrateur général les écrit dans **Administration > Textes légaux**, à partir d'un texte fourni, à faire relire par un juriste. Tant que rien n'est publié, rien n'apparaît nulle part.
+
+- **Écrire** : du texte simple, jamais du HTML. Une ligne qui commence par `#` est un titre. Le nom de la société, l'hébergeur et les autres informations se remplissent une fois et sont repris dans les deux textes. S'il en manque une, le texte ne se publie pas.
+- **Langues** : le français est obligatoire. Une langue sans texte montre le français. Rien n'est traduit tout seul.
+- **Publier** crée une version qui ne change plus, avec les informations du moment. La base le garantit. Les anciennes versions restent lisibles par tous.
+- **Accepter** : on coche une case pour créer son compte. Qui avait déjà un compte, ou entre par un service de connexion, accepte à sa prochaine ouverture. En publiant, on choisit de redemander à chacun ou non ; la première version le demande toujours. Les mentions légales se lisent, elles ne s'acceptent pas.
+- **Tant qu'une personne n'a pas accepté**, le serveur refuse tout à sa session (403, `terms_to_accept`), sauf lire, accepter, se déconnecter, et corriger ces textes pour l'administrateur général. Les clés d'API, les agents, les messages reçus et les tâches de fond continuent.
+- **Preuve** : qui, quelle version, dans quelle langue, quand (`system.legal_acceptances`). Elle ne se modifie pas et ne s'efface pas, même quand la personne perd ses accès.
+- **Adresses** : `/conditions-utilisation` et `/mentions-legales`, que `?version=` ouvre sur une ancienne version. Aucune entreprise ne peut prendre ces noms courts.
 
 ### Connexion avec un service externe (OpenID Connect)
 
@@ -717,6 +736,8 @@ Un compte donne ses valeurs dans `extended` :
 - **Une règle de dédoublonnage** refuse deux fiches identiques : mêmes valeurs dans un ou plusieurs champs d'une table, d'un objet ou d'une table liée. Un champ vide n'est jamais comparé, une fiche archivée non plus. C'est PostgreSQL qui refuse : ni l'API, ni un workflow, ni deux personnes au même moment ne passent à côté.
   - La fiche est refusée avec `duplicate`, qui nomme l'autre fiche à qui la voit. Par l'API des vues, c'est une erreur `wrong_values` dont une ligne a cette raison.
   - Une fiche archivée identique ne bloque rien. `POST` d'une fiche avec `?ask=true` répond `archived_twins` sans rien enregistrer, pour que l'écran propose de la restaurer ou de la copier (`?rows_of={id}` copie aussi ses lignes liées). Un programme et un workflow créent la fiche, et la réponse ou l'historique le dit (`archived_duplicates`).
+  - **Retrouver une fiche** : ce qui en apporte de l'extérieur (formulaire public, message reçu, workflow) lit la fiche et ses lignes liées ensemble, puis applique les règles exactes de toutes ces tables. Un contact est ainsi retrouvé par un de ses e-mails. C'est écrit une seule fois, dans `crates/modules/transactions/src/same.rs`. Un e-mail vide ne retrouve personne. Si deux règles désignent deux fiches, rien n'est écrit.
+  - Avec une règle sur l'e-mail, deux contacts ne peuvent plus partager une adresse comme `contact@entreprise.fr` : l'écran le dit.
   - Une règle qui part en production est vérifiée avec les fiches de la production. S'il y a des doublons, la page les montre et rien ne change.
   - Ajouter une table à comparer : rien à faire, toutes celles des modules le sont. Le code : `crates/modules/schemas/src/duplicates.rs`.
 - **Une règle dont un champ est « Ressemblant »** ne refuse jamais : elle prévient. Trois niveaux : `strict` (une lettre), `normal` (aussi un petit mot), `flexible` (aussi l'ordre des mots et les pluriels). Majuscules, accents et ponctuation ne comptent jamais, ni les mots de la liste choisie (« Formes juridiques » est fournie). Un texte de deux lettres doit être identique.
@@ -1381,6 +1402,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
   - On peut demander tous les champs d'une fiche, sauf ce que seules certaines fiches ont, et les liens du CRM vers une autre fiche (le compte principal d'un contact).
 - **« Retrouver ou créer »** (`find_first` d'une action « Créer une fiche », aussi dans un automatisme) : les règles de doublon de l'objet disent si la fiche existe déjà (`workflows/src/finding.rs`).
   - Même fiche, pour une règle exacte : elle est utilisée sans question, et la suite du workflow travaille sur elle. Seuls ses champs vides sont remplis ; un lien à plusieurs réponses en reçoit une de plus.
+  - L'action remplit aussi une ligne de chaque table liée (`emails.value`, `visits.extended.city`), et les règles de ces tables comptent : un contact est retrouvé par son e-mail. Une ligne qui manque est ajoutée, jamais deux fois. Si deux règles désignent deux fiches, l'action est refusée (`several_records`).
   - Fiche qui ressemble seulement, ou fiche archivée : la personne qui clique choisit. L'écran envoie `ask: true` ; le serveur répond `records_to_settle` sans rien enregistrer, puis reçoit `settled` (par clé d'action : `create` ou `use`). Sans personne (évènement, échéance, API), une nouvelle fiche est créée et signale celles qui lui ressemblent.
   - Une fiche que la personne ne voit pas est annoncée sans son nom si elle est la même, et n'est pas annoncée si elle ressemble seulement.
   - La fiche est toujours créée d'abord, puis annulée si elle existait : les règles comparent ainsi ce qui est vraiment enregistré, même quand deux passages arrivent en même temps.
@@ -1541,7 +1563,8 @@ Un formulaire que n'importe qui remplit, sans compte, par un lien, un QR code ou
 | `GET /api/public_forms/forms/{id}/address`, `/preview`, `/deposits` | Son adresse ici, son aperçu, et ce qui est arrivé |
 | `GET` et `POST /api/incoming/public_forms/{adresse}` | Ce que la page d'un visiteur lit et envoie. Sans connexion |
 
-- **Retrouver** : par une règle de doublon exacte. Sans règle, chaque envoi crée une fiche. Une fiche retrouvée n'a que ses champs vides remplis (`crm_transactions::complete`) : rien n'est jamais remplacé, ni par une réponse, ni par une valeur remplie d'office. Une fiche archivée n'est pas touchée : une nouvelle est créée, et c'est signalé. Si plusieurs fiches répondent à la règle, l'envoi attend dans « Ce qui est arrivé ».
+- **Retrouver** : par une règle de doublon exacte. Sans règle, chaque envoi crée une fiche. Une fiche retrouvée n'a que ses champs vides remplis (`crm_transactions::complete`) : rien n'est jamais remplacé, ni par une réponse, ni par une valeur remplie d'office. Une fiche archivée n'est pas touchée : une nouvelle est créée, et c'est signalé. Si plusieurs fiches répondent, l'envoi attend dans « Ce qui est arrivé » : par exemple, le nom en trouve une et l'e-mail une autre.
+- **Les tables liées** : un formulaire demande aussi leurs champs, pour une ligne au plus de chacune (`emails.value`, `visits.extended.city`), et se sert de leurs règles (`emails.<clé de la règle>`). Une nouvelle fiche est créée avec ses lignes, en une seule fois. Une fiche retrouvée reçoit la ligne qu'elle n'a pas ; un e-mail ou un téléphone déjà là n'est pas ajouté. Sans type demandé, la ligne a le premier de la liste. Le code : `crates/modules/transactions/src/rows.rs`.
 - **Un envoi est un message reçu**, comme ceux des services webhook : il est gardé, rangé ensuite, mis en attente s'il ne peut pas l'être, puis corrigé et rejoué. Un lot ouvert ne l'arrête pas.
 - **Le visiteur n'apprend rien** : la réponse part avant qu'une fiche soit cherchée. Elle est la même, aussi vite, que la fiche existe ou non. Les liens, les champs masqués, calculés et automatiques ne se demandent pas.
 - **Les robots** : une case invisible, un sceau qui dit quand la page a été ouverte, et des limites par adresse et par formulaire. Un robot reçoit le même merci, et rien n'est gardé, sauf un compte.
@@ -1674,7 +1697,8 @@ Les lire demande d'être membre. Les changer demande `schemas.create_modules`, h
 - **Comme à l'écran** : mêmes normes, mêmes listes, mêmes évènements, même historique. L'auteur est l'expéditeur du service (`sender:<expéditeur>`), et chaque évènement a le message pour cause.
 - **Rien n'est supprimé en silence** : une table, un champ, un service ou une méthode qu'une transaction utilise reste tant qu'elle s'en sert (`Module::uses`, `webhook_method_used`). Les champs cités par un script comptent aussi.
 - **Une transaction copiée pour une nouvelle version** est relue sans être exécutée (`review.rs`, `crm_scripts::Places`). Elle est « à revoir » si son script lit un champ retiré, tant qu'il le lit, ou un champ dont le type a changé. Elle est « à vérifier » si le CRM ne peut pas savoir ce qu'il lit. Une méthode identique donne une transaction prête. Un lot ne se termine pas tant qu'il en reste une « à revoir » (`transactions_to_review`, par `Module::check_closing`).
-- **Les comptes et les contacts** (`base.rs`) sont proposés si le module dit qu'il en a besoin (`needs` : `base`), avec leurs adresses, e-mails, téléphones et liens, chacun dans une étape. Ils passent par les mêmes fonctions que les écrans. Sans clé, les règles de doublons de l'objet retrouvent la fiche : il en faut au moins une. Une règle sur un e-mail ne sert pas ici, parce que l'étape du contact passe avant celle de ses e-mails.
+- **Les comptes et les contacts** (`base.rs`) sont proposés si le module dit qu'il en a besoin (`needs` : `base`), avec leurs adresses, e-mails, téléphones et liens, chacun dans une étape. Ils passent par les mêmes fonctions que les écrans.
+- **Sans clé**, les règles de doublons retrouvent la fiche, pour un compte, un contact ou un objet de l'entreprise : celles de son objet, et celles des tables liées que les étapes suivantes remplissent. Un contact est ainsi retrouvé par son e-mail, même si l'étape de ses e-mails vient après : le CRM lit d'avance ce qu'elle donnera. Il faut au moins une de ces règles. Cela vaut pour une étape qui rend une fiche, pas une liste.
 - **20 étapes au plus**, et 1 000 fiches par étape.
 
 **Faire un message** (`processing.rs` dans le noyau, `playing.rs` dans le module)
@@ -2007,30 +2031,52 @@ Chaque nuit, le CRM sauvegarde toutes les entreprises et la base système, penda
 
 - **Au départ** : à 2 h, heure de Paris, gardées 30 jours. La dernière sauvegarde d'une entreprise n'est jamais effacée, même trop vieille. Si le CRM était arrêté à cette heure-là, il sauvegarde en redémarrant.
 - **Une entreprise qui échoue** n'arrête pas les autres. L'écran dit laquelle et pourquoi, et le CRM réessaie chaque heure.
-- **Le second emplacement** est un stockage en ligne au format S3. Chaque sauvegarde y part aussi, puis y est effacée en même temps que sur la machine. S'il ne répond pas, elles attendent et partent plus tard. Il en faut un par CRM : un espace déjà utilisé par un autre est refusé. Quand on en change, les sauvegardes encore sur la machine partent vers le nouveau ; celles de l'ancien y restent, à effacer chez l'hébergeur.
+- **Le second emplacement** est un stockage en ligne au format S3. Chaque sauvegarde y part aussi, puis y est effacée en même temps que sur la machine. S'il ne répond pas, ou si le CRM ne sait plus lire son secret, elles sont quand même faites sur la machine, base système comprise. L'écran dit pourquoi, et elles partent dès que c'est réparé. Il en faut un par CRM : un espace déjà utilisé par un autre est refusé. Quand on en change, les sauvegardes encore sur la machine partent vers le nouveau ; celles de l'ancien y restent, à effacer chez l'hébergeur.
 - **Elles ne sont pas chiffrées par le CRM** et contiennent de vraies données personnelles : choisir un espace privé, dans un pays qui convient, et activer le chiffrement chez l'hébergeur. Elles ne se téléchargent jamais depuis le CRM.
 - **`CRM_SECRET_KEY` n'est dans aucune sauvegarde.** En garder une copie ailleurs : sans elle, il faudra saisir de nouveau les mots de passe et les clés des services reliés.
 
 ### Remettre le CRM sur une machine neuve
 
-Il faut l'adresse du second emplacement, sa clé, et la même `CRM_SECRET_KEY` qu'avant.
+Il faut la même `CRM_SECRET_KEY` qu'avant, et cinq valeurs du second emplacement : son adresse, le nom de son espace, sa région, l'identifiant de sa clé et le secret de cette clé. **Les noter ailleurs à l'avance** : sans l'ancienne machine, l'écran « Sauvegardes » ne peut plus les montrer, et le secret n'y est jamais montré.
 
-1. Installer le CRM sans le démarrer, et lancer seulement sa base :
+Si l'ancienne machine marche encore, y arrêter le CRM d'abord : les deux écriraient dans le même espace.
+
+1. Installer le CRM sans le démarrer. Prendre le dépôt, et poser à côté de `docker-compose.yml` un fichier `.env` avec les mêmes noms que dans `deploy/komodo/uat.toml` :
+
+   | Nom | Valeur |
+   |---|---|
+   | `IMAGE_TAG` | `uat` |
+   | `APP_PORT` | Le port du CRM sur la machine |
+   | `PUBLIC_URL` | L'adresse du CRM, la même qu'avant si elle ne change pas |
+   | `SECRET_KEY` | La `CRM_SECRET_KEY` d'avant, 64 caractères hexadécimaux |
+   | `POSTGRES_PASSWORD`, `CRM_DATABASE_PASSWORD` | En hexadécimal. Ils peuvent être nouveaux : `openssl rand -hex 24` |
+   | `COMPOSE_PROFILES`, `REPORTS_PORT`, `REPORTS_URL`, `REPORTS_SECRET` | Seulement si Superset servait avant : voir « Superset ». Ses rapports reviennent avec la base système |
+
+   Puis lancer seulement sa base :
 
    ```bash
-   docker compose up -d postgres
+   docker compose up -d --wait postgres
    ```
-2. Remettre les sauvegardes. Le secret du stockage se donne par la variable `CRM_STORAGE_SECRET`, pour ne pas rester dans l'historique du terminal :
+2. Donner le secret du stockage par la variable `CRM_STORAGE_SECRET`, pour qu'il ne reste pas dans l'historique du terminal. Cette commande attend qu'on le colle, sans l'afficher :
+
+   ```bash
+   read -rs CRM_STORAGE_SECRET && export CRM_STORAGE_SECRET
+   ```
+3. Remettre les sauvegardes. Si le stockage est sur le réseau interne, ajouter `--allow-private-network` à la fin :
 
    ```bash
    docker compose run --rm -e CRM_STORAGE_SECRET app rebuild --storage https://s3.exemple.eu --bucket sauvegardes --region eu-west --key-id ma-cle
    ```
-3. La commande dit ce qu'est devenue chaque entreprise. Elle peut être relancée : une base déjà remise n'est pas touchée. Si une entreprise était sur un autre serveur de bases, il doit être joignable.
-4. Démarrer le CRM :
+4. La commande dit ce qu'est devenue chaque entreprise. Elle peut être relancée : une base déjà remise n'est pas touchée. Si une entreprise était sur un autre serveur de bases, il doit être joignable.
+5. Démarrer le CRM :
 
    ```bash
    docker compose up -d
    ```
+
+**Si la commande s'arrête**, elle dit la cause probable. La corriger et relancer la même commande.
+
+**La clé est vérifiée** avant de remettre la première entreprise. Si `SECRET_KEY` n'est pas celle d'avant, la commande s'arrête : mettre la bonne dans `.env`, puis relancer. Si elle est vraiment perdue, ajouter `--secret-key-lost` : les données reviennent, et la commande donne la liste de ce qu'il faut saisir de nouveau, à commencer par le secret du second emplacement. Une entreprise placée sur un autre serveur de bases attend alors que le mot de passe de ce serveur soit saisi de nouveau.
 
 Chacun se reconnecte comme avant et retrouve les données de la dernière nuit. Les copies d'environnement sont perdues, mais leurs versions restent. **Une personne anonymisée depuis cette nuit-là est à anonymiser de nouveau** : la base système vient de la même nuit et ne le sait pas.
 

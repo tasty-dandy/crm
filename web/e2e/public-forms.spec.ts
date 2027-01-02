@@ -301,4 +301,79 @@ test.describe("a visitor fills in a form of the company", () => {
     await expect.poll(() => said.join()).toContain("frame-ancestors");
     await expect(visitor.frameLocator("iframe").getByRole("button")).toHaveCount(0);
   });
+
+  test("a contact that is known is found by its e-mail, and never told so", async ({ browser }) => {
+    test.setTimeout(240_000);
+    const needs = { labels: labels("Ventes"), descriptions: {}, needs: ["base"] };
+    await ask("PUT", "/schemas/modules/sales", needs);
+    const page = await pageOf(browser, all.token);
+    const failures: string[] = [];
+    page.on("pageerror", (error) => failures.push(error.message));
+
+    // The rule says what it costs before someone chooses it.
+    await page.goto(`${HOME}/${all.copy.slug}/objets/contact/tables/contacts.emails/nouvelle-regle`);
+    const grid = page.locator(".pg");
+    await expect(grid).toContainText("Deux contacts ne pourront plus partager un e-mail, comme contact@entreprise.fr.");
+    await shot(page, "regle-e-mail");
+    await ask("POST", "/schemas/tables/contacts.emails/duplicate_rules", {
+      key: "email",
+      labels: labels("Même e-mail"),
+      fields: ["value"],
+      loose: true,
+    });
+
+    // A form offers the e-mail of a contact among its fields, and finds by it.
+    await page.goto(`${HOME}/${all.copy.slug}/objets/nos-modules/sales`);
+    const its = await opened(page, "Formulaires publics");
+    await its.getByRole("link", { name: /Créer un formulaire/ }).click();
+    await page.getByLabel(/^Nom \(français\)/).fill("Nous écrire");
+    await page.getByLabel(/^Nom \(anglais\)/).fill("Write to us");
+    await page.getByLabel("Fiche visée").selectOption("Contact");
+    await page.getByLabel("Retrouvée par").selectOption("E-mail – Même e-mail");
+    for (const name of ["Prénom", "E-mail"]) {
+      await page.getByLabel("Ajouter une question").selectOption(name);
+    }
+    await question(page, "E-mail").getByLabel("Obligatoire").check();
+    await shot(page, "formulaire-contact");
+    await page.getByRole("button", { name: "Créer un formulaire", exact: true }).click();
+    await expect(page.getByText("Le formulaire est créé.", { exact: false })).toBeVisible();
+    const here = part(page, "Ici");
+    await here.getByRole("button", { name: "Ouvrir" }).click();
+    const address = await here.getByLabel("Lien", { exact: true }).inputValue();
+    await ask("POST", "/environments/batch/close", { name: "Nous écrire" });
+    const emails = ["ada@example.com", "ada.l@example.com"];
+    const known = await ask<{ id: string }>("POST", "/contacts", {
+      contact: { last_name: "Lovelace" },
+      emails: emails.map((value) => ({ kind: "work", value })),
+    });
+
+    // Someone known, then someone new: they read the same words.
+    const visitors = await browser.newContext({ ...VISITOR, locale: "fr-FR", viewport: { width: 390, height: 800 } });
+    const visitor = await visitors.newPage();
+    visitor.on("pageerror", (error) => failures.push(error.message));
+    const said: string[] = [];
+    for (const [name, first, email] of [
+      ["Byron", "Ada", "ADA.L@Example.com"],
+      ["Riou", "Paul", "paul@example.com"],
+    ] as const) {
+      await visitor.goto(address);
+      await expect(visitor.getByLabel(/^E-mail/)).toHaveAttribute("type", "email");
+      await answer(visitor, { Nom: name, Prénom: first, "E-mail": email });
+      await expect(visitor.getByText("Merci, votre message est bien envoyé.")).toBeVisible();
+      said.push(await visitor.locator("body").innerText());
+    }
+    expect(said[0]).toBe(said[1]);
+    await shot(visitor, "visiteur-contact");
+    type Person = { id: string; last_name: string; first_name: string | null };
+    const people = async () => (await ask<{ items: Person[] }>("GET", "/contacts")).items;
+    await expect.poll(async () => (await people()).map((one) => one.last_name).sort()).toEqual(["Lovelace", "Riou"]);
+    const found = (await people()).find(({ id }) => id === known.id)!;
+    expect(found).toMatchObject({ last_name: "Lovelace", first_name: "Ada" });
+    await page.reload();
+    const came = page.getByRole("table", { name: "Ce qui est arrivé" });
+    await expect(came.getByRole("row").nth(1)).toContainText("Fiche créée");
+    await expect(came.getByRole("row").nth(2)).toContainText("Fiche retrouvée, 1 champ rempli");
+    await shot(page, "contact-retrouve");
+    expect(failures).toEqual([]);
+  });
 });

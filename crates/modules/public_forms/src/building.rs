@@ -188,8 +188,9 @@ async fn parameters(
     let objects = objects.collect();
     let (mut rules, mut fields, mut listed) = (Vec::new(), Vec::new(), Vec::new());
     if let Some(record) = Record::find(tx, object).await? {
+        let record = record.within(module, &needs);
         let all = store::rules(tx, &record).await?.into_iter();
-        rules.extend(all.map(|one| ParameterChoice::new(one.key, one.labels)));
+        rules.extend(all.map(|(key, labels)| ParameterChoice::new(key, labels)));
         for field in record.asked() {
             fields.push(ParameterChoice::new(&field.key, field.labels.clone()));
         }

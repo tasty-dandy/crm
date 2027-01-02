@@ -8,7 +8,7 @@ use crm_guards::{Catalogue, Information, Kind, Place, Property, Via};
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::measures;
 use crm_kernel::records::Way;
-use crm_kernel::structure::Choices;
+use crm_kernel::structure::{Choices, PartLook};
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -411,7 +411,8 @@ pub struct ObjectView {
     names: Labels,
     information: Vec<OfferView>,
     relations: Vec<RelationView>,
-    /// An exact duplicate rule tells when two of them are the same one.
+    /// An exact duplicate rule tells when two of them are the same one, by what they have or
+    /// by the rows that go with them.
     told_apart: bool,
 }
 
@@ -448,7 +449,13 @@ pub async fn views(
     let seen = records.filter(|record| ctx.allows(crm_guards::read(record)));
     let all = seen.map(|record| {
         let object = record.object.name;
-        let target = record.object.properties.map(|one| one.target);
+        let of_rows = record.table.parts.iter().filter_map(|shown| {
+            let mut parts = record.object.parts.iter();
+            let part = parts.find(|part| part.field == shown.field)?;
+            matches!(shown.look, PartLook::Table(_)).then_some(part.properties?.target)
+        });
+        let own = record.object.properties.map(|one| one.target);
+        let mut targets = own.into_iter().chain(of_rows);
         let offers = of(catalogue, object).into_iter();
         let links = catalogue.ways(object);
         ObjectView {
@@ -476,7 +483,7 @@ pub async fn views(
                     _ => None,
                 })
                 .collect(),
-            told_apart: target.is_some_and(|target| compared.contains(target)),
+            told_apart: targets.any(|target| compared.contains(target)),
         }
     });
     Ok(all.collect())

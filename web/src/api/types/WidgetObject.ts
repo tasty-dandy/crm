@@ -16,6 +16,7 @@ one: Labels,
  */
 names: Labels, information: Array<WidgetInformation>, relations: Array<WidgetRelation>, 
 /**
- * An exact duplicate rule tells when two of them are the same one.
+ * An exact duplicate rule tells when two of them are the same one, by what they have or
+ * by the rows that go with them.
  */
 told_apart: boolean, };

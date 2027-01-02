@@ -32,8 +32,7 @@ const BASE = "base";
 
 /** A table of the accounts and the contacts that a step can write in, if it is one. */
 export function writable(table: string) {
-  const found = Object.entries(WRITABLE).find(([name]) => name === table)?.[1];
-  return found && { ...found, byRules: found.parent === null };
+  return Object.entries(WRITABLE).find(([name]) => name === table)?.[1];
 }
 
 /**

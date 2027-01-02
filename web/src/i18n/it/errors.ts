@@ -8,6 +8,7 @@ import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
 import formulas from "./formulas.ts";
+import legal from "./legal.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -259,6 +260,12 @@ export const reasons: ReasonTexts = {
   account_exists: "Esiste già un accesso con questa e-mail. Inserisca la relativa password.",
   no_password: "Questa e-mail accede senza password. Ne chieda una al supporto del CRM, poi riapra questo link.",
   not_installed: "Il CRM non è ancora installato. Prima il suo amministratore deve creare il proprio accesso.",
+  terms_not_accepted: "Accetti le condizioni generali d'uso per creare il Suo account.",
+  terms_outdated: "Le condizioni sono appena cambiate. Legga la nuova versione, poi la accetti.",
+  terms_to_accept: "Accetti le condizioni d'uso per continuare.",
+  legal_information_missing: ({ fields }) =>
+    `In questo testo manca: ${list(fields.map((field) => legal.fields[field]))}.`,
+  legal_text_changed: "Qualcuno ha appena modificato questo testo. Ricarichi la pagina per vedere la sua versione.",
   email_taken: "Esiste già un accesso con questa e-mail. Acceda.",
   customer_exists: "Ha già un account cliente.",
   no_resources: "Il Suo account cliente non ha ancora risorse. L'amministratore del CRM deve assegnargliene.",
@@ -769,6 +776,8 @@ export const reasons: ReasonTexts = {
       : `Il modulo con chiave «${by}» non ha spuntato quello con chiave «${module}» in «Ha bisogno di».`,
   unknown_fill_target: "Un servizio non può compilare questa tabella.",
   field_filled_twice: "Questo campo riceve già qualcosa.",
+  storage_secret_unreadable: "Il CRM non riesce più a leggere il segreto di questo archivio: la sua chiave CRM_SECRET_KEY è cambiata. Rimetta la chiave precedente o inserisca di nuovo il segreto qui sotto.",
+  storage_unexpected: "Si è verificato un errore sulla macchina del CRM. I dettagli sono nel registro del server.",
   service_silent: "Il servizio non risponde, o troppo lentamente.",
   service_not_public: "L'indirizzo del servizio non porta più a un sito pubblico.",
   service_key_missing: "In questo ambiente manca la chiave di accesso.",
@@ -1016,6 +1025,7 @@ export const reasons: ReasonTexts = {
     ].join(" "),
   service_result_unknown: "Il CRM si è fermato o non ha avuto risposta durante la chiamata: non si sa se il servizio abbia agito. Verifichi presso il servizio.",
   run_ended: "Questo automatismo non è più in corso.",
+  several_records: "Più schede corrispondono. Non è stato scritto nulla.",
   run_archived: "La scheda è archiviata: l'automatismo si è fermato.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0

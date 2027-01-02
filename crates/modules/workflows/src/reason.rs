@@ -178,6 +178,8 @@ pub enum Reason {
     ServiceResultUnknown,
     /// The automation is no longer in progress.
     RunEnded,
+    /// The duplicate rules find several records: none of them could be chosen.
+    SeveralRecords,
     /// The record was archived meanwhile.
     RunArchived,
     /// Another automation of the module has this key.

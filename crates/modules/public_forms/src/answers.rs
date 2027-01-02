@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use crm_kernel::fields::{Field, Kind};
 use crm_kernel::text::optional;
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, countries};
-use crm_schemas::property_key;
-use crm_transactions::Base;
+use crm_schemas::{Definition, property_key};
+use crm_transactions::{Base, apart};
 use serde_json::{Map, Value};
 
 use crate::Reason;
@@ -26,8 +26,17 @@ pub async fn checked(
     for (key, value) in values {
         let field = record.field(key);
         let field = field.ok_or_else(|| Error::invalid(Reason::FieldNotAsked).on(key))?;
-        let value = match property_key(key) {
-            Some(own) => property(record, own, value)?,
+        let (definition, name) = match record.linked_of(key) {
+            Some((linked, name)) => (&linked.definition, name),
+            None => (&record.definition, key.as_str()),
+        };
+        let value = match property_key(name) {
+            Some(own) => {
+                property(definition.as_ref(), own, value).map_err(|error| match name == key {
+                    true => error,
+                    false => error.on(key),
+                })?
+            }
             None => standard(tx, field, value).await?,
         };
         all.extend(value.map(|value| (key.clone(), value)));
@@ -38,11 +47,25 @@ pub async fn checked(
         own.retain(|key, _| base.is_own(key));
         base.kept(&own)?;
     }
+    // So do an e-mail, and an address.
+    let (_, rows) = apart(&all);
+    for (table, values) in &rows {
+        let linked = record.linked.iter().find(|one| one.table.key == table);
+        if let Some(base) = linked.and_then(|one| Base::of(one.table.table.target)) {
+            let mut own = values.clone();
+            own.retain(|key, _| base.is_own(key));
+            let kept = base.kept(&own);
+            kept.map_err(|error| {
+                let field = error.field().unwrap_or_default().to_owned();
+                error.on(format!("{table}.{field}"))
+            })?;
+        }
+    }
     Ok(all)
 }
 
-fn property(record: &Record, key: &str, value: &Value) -> Result<Option<Value>> {
-    let Some(definition) = &record.definition else {
+fn property(definition: Option<&Definition>, key: &str, value: &Value) -> Result<Option<Value>> {
+    let Some(definition) = definition else {
         return Ok(None);
     };
     let one = Map::from_iter([(key.to_owned(), value.clone())]);

@@ -8,6 +8,7 @@ import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
 import formulas from "./formulas.ts";
+import legal from "./legal.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -259,6 +260,12 @@ export const reasons: ReasonTexts = {
   account_exists: "Someone already signs in with this email. Enter its password.",
   no_password: "This email signs in without a password. Ask the CRM support for one, then open this link again.",
   not_installed: "The CRM is not installed yet. Its administrator must create their account first.",
+  terms_not_accepted: "Accept the terms of use to create your account.",
+  terms_outdated: "The terms have just changed. Read the new version, then accept it.",
+  terms_to_accept: "Accept the terms of use to continue.",
+  legal_information_missing: ({ fields }) =>
+    `Missing in this text: ${list(fields.map((field) => legal.fields[field]))}.`,
+  legal_text_changed: "Someone has just changed this text. Reload the page to see their version.",
   email_taken: "Someone already signs in with this email. Sign in.",
   customer_exists: "You already have a customer account.",
   no_resources: "Your customer account has no resources yet. The administrator of the CRM must give it some.",
@@ -773,6 +780,8 @@ export const reasons: ReasonTexts = {
       : `The module with the key “${by}” has not ticked the one with the key “${module}” in “Needs”.`,
   unknown_fill_target: "A service cannot fill in this table.",
   field_filled_twice: "This field already receives something.",
+  storage_secret_unreadable: "The CRM can no longer read the secret of this storage: its key CRM_SECRET_KEY has changed. Put the former key back, or type the secret again below.",
+  storage_unexpected: "An error occurred on the machine of the CRM. The details are in the server log.",
   service_silent: "The service does not answer, or too slowly.",
   service_not_public: "The address of the service no longer leads to a public site.",
   service_key_missing: "The access key is missing in this environment.",
@@ -1020,6 +1029,7 @@ export const reasons: ReasonTexts = {
     ].join(" "),
   service_result_unknown: "The CRM stopped or got no answer during the call: nobody knows whether the service acted. Check with the service.",
   run_ended: "This automation is no longer in progress.",
+  several_records: "Several records match. Nothing was written.",
   run_archived: "The record is archived: the automation stopped.",
   workflow_loop: ({ to, with: others = [] }) =>
     others.length > 0

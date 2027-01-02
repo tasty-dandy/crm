@@ -69,11 +69,17 @@ export function NightlyBackups() {
   );
 }
 
-function State({ settings: { last, failed } }: { settings: BackupSettings }) {
+function State({ settings: { last, failed, storage } }: { settings: BackupSettings }) {
   const texts = t.backups;
   const night = last && texts.last(moment(last.made_at), last.companies, size(last.bytes));
   if (failed.length === 0) {
-    return last ? (
+    return last && storage?.failure ? (
+      <output className="banner warm">
+        <span>
+          <strong>{texts.onlyHere}</strong> {night}
+        </span>
+      </output>
+    ) : last ? (
       <output className="banner good">
         <span>
           <strong>{texts.allGood}</strong> {night}

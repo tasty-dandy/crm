@@ -22,6 +22,7 @@ export function SignUp() {
           path="/auth/sign-up"
           passwordLabel={t.core.password}
           action={t.core.signUpAction}
+          asksTerms
         />
         <Link to="/">{t.core.alreadySignedUp}</Link>
       </div>

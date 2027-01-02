@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crm_kernel::culture;
+use crm_kernel::culture::{self, Labels};
 use crm_kernel::events;
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
@@ -10,6 +10,7 @@ use crm_kernel::{Error, Reason as Common, Result, SettingsState, TenantTx, Whole
 use crm_schemas::{
     BusinessEventInput, DUPLICATE_RULE, HEARD, SENT, Table, block_of, is_key, property_key,
 };
+use crm_transactions::{LinkedTable, row_field};
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
@@ -191,6 +192,7 @@ async fn checked(tx: &mut TenantTx, module: &str, input: FormInput) -> Result<(F
     let mut input = input.validated(reference)?;
     let record = Record::find(tx, &input.object).await?.ok_or_else(gone)?;
     let needs = crm_schemas::needs_of(tx, module).await?;
+    let record = record.within(module, &needs);
     if !is_in_reach(module, &needs, &input.object) {
         let module = block_of(&input.object).to_owned();
         return Err(Error::invalid(Reason::RecordsOutOfReach { module }).on("object"));
@@ -217,15 +219,31 @@ pub fn is_in_reach(module: &str, needs: &[String], object: &str) -> bool {
 async fn finds(tx: &mut TenantTx, record: &Record, rule: Option<&str>) -> Result<bool> {
     let Some(rule) = rule else { return Ok(true) };
     let rules = rules(tx, record).await?;
-    Ok(rules.iter().any(|one| one.key == rule))
+    Ok(rules.iter().any(|(key, _)| key == rule))
 }
 
-/// The exact duplicate rules of some records.
-pub async fn rules(tx: &mut TenantTx, record: &Record) -> Result<Vec<crm_schemas::DuplicateRule>> {
-    match target(record) {
-        Some(target) => crm_schemas::duplicate_rules_of(tx, target).await,
-        None => Ok(Vec::new()),
+/// The exact duplicate rules of some records, then those of the tables linked to them, each
+/// with its name: `emails.email` is the rule `email` of the table `emails`.
+pub async fn rules(tx: &mut TenantTx, record: &Record) -> Result<Vec<(String, Labels)>> {
+    let mut all = Vec::new();
+    if let Some(target) = target(record) {
+        let own = crm_schemas::duplicate_rules_of(tx, target).await?;
+        all.extend(own.into_iter().map(|rule| (rule.key, rule.labels)));
     }
+    for linked in &record.linked {
+        let LinkedTable { key, table, .. } = linked.table;
+        for rule in crm_schemas::duplicate_rules_of(tx, table.target).await? {
+            let labels = Labels::in_each(|language| {
+                let rule = rule.labels.get(language).or_else(|| {
+                    let mut any = rule.labels.iter();
+                    any.next().map(|(_, name)| name)
+                });
+                format!("{} – {}", table.one.get(language), rule.unwrap_or_default())
+            });
+            all.push((format!("{key}.{}", rule.key), labels));
+        }
+    }
+    Ok(all)
 }
 
 /// Name in the schemas of the table of these records.
@@ -253,11 +271,24 @@ async fn given(
 }
 
 impl Form {
-    /// The properties that it asks or gives, with the name of their table in the schemas.
-    fn has_property(&self, target: Option<&str>, within: &str, key: &str) -> bool {
+    /// The properties that it asks or gives. `linked`: the key of the table that they are of
+    /// among those of its records, `None` for the records themselves.
+    fn has_property(&self, linked: Option<&str>, key: &str) -> bool {
         let fields = self.questions.iter().map(|one| &one.field);
         let mut fields = fields.chain(self.presets.keys());
-        target == Some(within) && fields.any(|field| property_key(field) == Some(key))
+        fields.any(|field| match row_field(field) {
+            Some((table, field)) => linked == Some(table) && property_key(field) == Some(key),
+            None => linked.is_none() && property_key(field) == Some(key),
+        })
+    }
+
+    /// The same for the rule that finds its records.
+    fn has_rule(&self, linked: Option<&str>, key: &str) -> bool {
+        let rule = self.rule.as_deref();
+        match linked {
+            Some(table) => rule.and_then(|rule| rule.split_once('.')) == Some((table, key)),
+            None => rule == Some(key),
+        }
     }
 
     fn usage(self) -> Usage {
@@ -279,20 +310,31 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         return Ok(Vec::new());
     }
     let records = tx.records().await?;
-    let target = |form: &Form| {
+    // Whether a table of the schemas is that of its records, or the key of this one among those
+    // linked to them.
+    let place = |form: &Form, within: &str| {
         let mut records = records.iter();
         let record = records.find(|one| one.object.name == form.object)?;
-        Some(record.object.properties.as_ref()?.target)
+        let is_it = |own: &Option<crm_kernel::events::Properties>| {
+            own.as_ref().is_some_and(|own| own.target == within)
+        };
+        if is_it(&record.object.properties) {
+            return Some(None);
+        }
+        let mut parts = record.object.parts.iter();
+        Some(Some(parts.find(|part| is_it(&part.properties))?.field))
     };
     // The fields of its event are in a schema of their own.
     let event = crm_schemas::event_in(setting.within);
     forms.retain(|form| match setting.kind {
         PROPERTY => match event {
             Some(event) => form.event == event,
-            None => form.has_property(target(form), setting.within, setting.key),
+            None => place(form, setting.within)
+                .is_some_and(|linked| form.has_property(linked, setting.key)),
         },
         DUPLICATE_RULE => {
-            target(form) == Some(setting.within) && form.rule.as_deref() == Some(setting.key)
+            let place = place(form, setting.within);
+            place.is_some_and(|linked| form.has_rule(linked, setting.key))
         }
         SENT => form.event == setting.key,
         _ => form.module == setting.within && block_of(&form.object) == setting.key,

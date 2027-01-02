@@ -29,6 +29,7 @@ import formulas from "./formulas.ts";
 import guards from "./guards.ts";
 import imports from "./imports.ts";
 import journal from "./journal.ts";
+import legal from "./legal.ts";
 import linked from "./linked.ts";
 import links from "./links.ts";
 import members from "./members.ts";
@@ -65,4 +66,4 @@ import webhooks from "./webhooks.ts";
 import widgets from "./widgets.ts";
 import workflows from "./workflows.ts";
 
-export default { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, feed, formats, forms, formulas, guards, imports, journal, linked, links, members, merging, modules, norms, numbers, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, publicForms, readers, reasons, records, reference, refusals, registries, relations, removal, reports, roles, rust, schemas, search, servers, services, teams, territories, transactions, translation, webhooks, widgets, workflows };
+export default { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, feed, formats, forms, formulas, guards, imports, journal, legal, linked, links, members, merging, modules, norms, numbers, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, publicForms, readers, reasons, records, reference, refusals, registries, relations, removal, reports, roles, rust, schemas, search, servers, services, teams, territories, transactions, translation, webhooks, widgets, workflows };

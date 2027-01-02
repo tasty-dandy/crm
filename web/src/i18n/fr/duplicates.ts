@@ -20,6 +20,9 @@ export default {
   comparison: "Comparaison",
   ifDuplicate: "Si c'est un doublon",
   refused: "La fiche est refusée",
+  /** Of a rule about the rows of a linked table. */
+  shared: "Deux fiches ne pourront plus partager la même valeur.",
+  sharedEmail: "Deux contacts ne pourront plus partager un e-mail, comme contact@entreprise.fr.",
   /** What the rule finds among the records there are. */
   today: "Aujourd'hui",
   found: "Doublons",
