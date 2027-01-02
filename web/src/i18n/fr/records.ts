@@ -62,6 +62,8 @@ export default {
   created: "a créé la fiche",
   archived: "a archivé la fiche",
   restored: "a restauré la fiche",
+  anonymised: "a anonymisé la fiche",
+  kept: "a gardé la fiche plus longtemps",
   updated: "a modifié la fiche",
   otherChange: "a fait un changement",
   byUpdate: "Une mise à jour du CRM",

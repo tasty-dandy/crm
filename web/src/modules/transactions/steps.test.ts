@@ -5,7 +5,7 @@ import type { TransactionStep } from "../../api/types/TransactionStep.ts";
 import { draftsOf, gives, nextTarget, parentStep, starter, targetsOf, toSend, writable } from "./steps.ts";
 
 const labels = { fr: "Commande" };
-const order = { id: "1", module: "sales", key: "order", labels, plurals: labels };
+const order = { id: "1", module: "sales", key: "order", labels, plurals: labels, retention_years: null, retention_from: null };
 const table = (module: string, object: string, key: string) => ({
   module,
   object,

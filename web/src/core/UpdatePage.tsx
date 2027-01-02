@@ -36,6 +36,7 @@ import {
   pageOf,
   versionName,
 } from "./environments.ts";
+import { Sooner } from "./Sooner.tsx";
 import { TouchedCard } from "./Touched.tsx";
 import { BrokenViews } from "./ViewReaders.tsx";
 import { useRefreshAccess } from "./queries.ts";
@@ -196,6 +197,7 @@ function Update({ copy }: { copy: Environment }) {
           <Deliveries deliveries={preview.data.deliveries} copy={environmentName(copy)} />
           <WidgetDeliveries deliveries={preview.data.widgets} />
           <BrokenViews views={preview.data.views} />
+          <Sooner sooner={preview.data.sooner} />
           <TouchedCard messages={preview.data.messages} />
           {code.map((one) =>
             one.sends ? (

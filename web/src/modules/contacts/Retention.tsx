@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Action } from "../../api/types/Action.ts";
 import type { ContactLeaving } from "../../api/types/ContactLeaving.ts";
-import type { ContactRetention } from "../../api/types/ContactRetention.ts";
+import type { ContactRetention as Kept } from "../../api/types/ContactRetention.ts";
 import type { RetentionAction } from "../../api/types/RetentionAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
@@ -17,17 +17,14 @@ import {
   Loading,
   SaveButton,
   Select,
-  usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { dayAndYearOf, list } from "../../ui/format.ts";
+import { PAGE, Pages } from "../records/Pages.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { CONTACTS, fullName } from "./kind.ts";
 
-export const RETENTION_PAGE = "reglages/donnees-personnelles";
 const ADDRESS = "/contacts/retention";
-/** Of contacts shown at once. */
-const PAGE = 50;
 const YEARS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 /** Those of today, or those that another duration would add. */
@@ -37,7 +34,7 @@ function useLeaving(page: number, years?: number) {
   if (years) query.set("years", `${years}`);
   return useQuery({
     queryKey: [tenant.id, CONTACTS.name, "retention", `${query}`],
-    queryFn: () => api<ContactRetention>("GET", `${ADDRESS}?${query}`),
+    queryFn: () => api<Kept>("GET", `${ADDRESS}?${query}`),
     // Each page follows the one before, without a blank between them.
     placeholderData: (before) => before,
   });
@@ -46,15 +43,8 @@ function useLeaving(page: number, years?: number) {
 const actionOf = (actions: Action<RetentionAction>[], key: RetentionAction) =>
   actions.find((action) => action.key === key);
 
-export function RetentionPage() {
-  usePageTitle(t.contacts.retention.title);
-  const { tenant, production } = useTenant();
-  // The frame of the settings says whom they are for. A copy has nobody to recognise.
-  if (!tenant.is_admin) return null;
-  return production ? <p className="banner info">{t.contacts.retention.copy}</p> : <Loaded />;
-}
-
-function Loaded() {
+/** Only for administrators, in production: see the page that shows it. */
+export function ContactRetention() {
   const [page, setPage] = useState(0);
   const shown = useLeaving(page);
   if (shown.error) return <LoadFailure error={shown.error} retry={() => void shown.refetch()} />;
@@ -69,7 +59,7 @@ function Loaded() {
   );
 }
 
-function Duration({ years, actions }: ContactRetention) {
+function Duration({ years, actions }: Kept) {
   const texts = t.contacts.retention;
   const { perform } = useTenant();
   const [wanted, setWanted] = useState(years);
@@ -211,7 +201,7 @@ function Soon({
   actions,
   page,
   onPage,
-}: ContactRetention & { page: number; onPage: (page: number) => void }) {
+}: Kept & { page: number; onPage: (page: number) => void }) {
   const texts = t.contacts.retention;
   const { perform } = useTenant();
   const all = actionOf(actions, "keep_all");
@@ -282,29 +272,5 @@ function Person({ id, accounts, last_at, due_at, actions, ...names }: ContactLea
       </div>
       <ErrorNote error={keeping.error} />
     </li>
-  );
-}
-
-function Pages({
-  total,
-  page,
-  onPage,
-}: {
-  total: number;
-  page: number;
-  onPage: (page: number) => void;
-}) {
-  const pages = Math.ceil(total / PAGE);
-  if (pages <= 1) return null;
-  return (
-    <div className="row">
-      <Button idle={page === 0} onClick={() => onPage(page - 1)}>
-        {t.records.previous}
-      </Button>
-      <span className="muted">{t.records.page(page + 1, pages)}</span>
-      <Button idle={page + 1 >= pages} onClick={() => onPage(page + 1)}>
-        {t.records.next}
-      </Button>
-    </div>
   );
 }

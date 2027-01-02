@@ -53,6 +53,7 @@ import registries from "./registries.ts";
 import relations from "./relations.ts";
 import removal from "./removal.ts";
 import reports from "./reports.ts";
+import retention from "./retention.ts";
 import roles from "./roles.ts";
 import rust from "./rust.ts";
 import schemas from "./schemas.ts";
@@ -67,5 +68,5 @@ import webhooks from "./webhooks.ts";
 import widgets from "./widgets.ts";
 import workflows from "./workflows.ts";
 
-const texts: Texts = { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, feed, formats, forms, formulas, guards, imports, journal, legal, linked, links, members, merging, modules, norms, numbers, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, publicForms, readers, reasons, records, reference, refusals, registries, relations, removal, reports, roles, rust, schemas, search, servers, services, teams, territories, transactions, translation, webhooks, widgets, workflows };
+const texts: Texts = { access, accounts, agents, arrange, automations, backups, blockages, building, buttons, categories, coming, common, connections, contacts, contracts, core, customers, dates, duplicates, emails, entrance, environments, events, failures, feed, formats, forms, formulas, guards, imports, journal, legal, linked, links, members, merging, modules, norms, numbers, objects, own, pages, permissionHelp, permissions, presets, profiles, providers, publicForms, readers, reasons, records, reference, refusals, registries, relations, removal, reports, retention, roles, rust, schemas, search, servers, services, teams, territories, transactions, translation, webhooks, widgets, workflows };
 export default texts;

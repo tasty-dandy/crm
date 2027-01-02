@@ -20,6 +20,7 @@ use crate::list_building::{built, kept_in};
 use crate::own::{self, OBJECTS, Object};
 use crate::own_routes::{self, ObjectInput, ObjectUpdate};
 use crate::reach::block_of;
+use crate::retention::{self, Chosen};
 use crate::{Table, keys, linked_routes, modules, structure};
 
 const ADD_TABLE: &str = "add_table";
@@ -174,7 +175,7 @@ pub async fn form(
     let mut start = Given::new();
     let (mut parameters, place, row) = if let (ADD_TABLE, Site::Module { key, .. }) = (key, site) {
         let place = Place::within(key);
-        (asked::for_object(&languages, true), place, None)
+        (asked::for_object(tx, &languages, None).await?, place, None)
     } else if let Some(linking) = linking(tx, known, site, key, given).await? {
         let about = linking.host.as_ref().or(linking.object.as_ref());
         let guards = match (linking.kind, about) {
@@ -201,7 +202,8 @@ pub async fn form(
                     (format!("{PLURALS}.{}", language.code()), json!(name))
                 }));
                 start.insert(KEY.to_owned(), json!(one.key));
-                let parameters = asked::for_object(&languages, false);
+                start.extend(retention::told(&Chosen::of(one)));
+                let parameters = asked::for_object(tx, &languages, Some(one)).await?;
                 (&one.labels, parameters, target, (OBJECTS, one.id))
             }
             Made::Linked(one, target) => {
@@ -306,9 +308,16 @@ pub async fn build(
     let (id, target) = match made {
         Made::Object(one, target) => {
             let plurals = texts(values, PLURALS, &Language::ALL);
-            if (&labels, &plurals) != (&one.labels, &one.plurals) {
+            let was = Chosen::of(&one);
+            let chosen = retention::given(values, was.clone())?;
+            if (&labels, &plurals, &chosen) != (&one.labels, &one.plurals, &was) {
                 modules::enter(tx).await?;
-                let input = ObjectUpdate { labels, plurals };
+                let input = ObjectUpdate {
+                    labels,
+                    plurals,
+                    retention_years: Some(chosen.years),
+                    retention_from: Some(chosen.from),
+                };
                 let done = own_routes::change(tx, &one, input).await;
                 kept_in(&mut wrong, done.map(drop))?;
             }

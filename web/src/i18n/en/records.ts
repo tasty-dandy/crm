@@ -61,6 +61,8 @@ const records: Texts["records"] = {
   created: "created the record",
   archived: "archived the record",
   restored: "restored the record",
+  anonymised: "anonymised the record",
+  kept: "kept the record for longer",
   updated: "edited the record",
   otherChange: "made a change",
   byUpdate: "An update of the CRM",

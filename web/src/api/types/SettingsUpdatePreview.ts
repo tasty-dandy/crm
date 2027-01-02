@@ -5,6 +5,7 @@ import type { MissingKey } from "./MissingKey";
 import type { NewCode } from "./NewCode";
 import type { PlannedChange } from "./PlannedChange";
 import type { ReadView } from "./ReadView";
+import type { RecordsSooner } from "./RecordsSooner";
 import type { SettingsVersion } from "./SettingsVersion";
 import type { WidgetDelivery } from "./WidgetDelivery";
 
@@ -43,4 +44,8 @@ views: Array<ReadView>,
 /**
  * The messages received by the production that it concerns.
  */
-messages: MessagesTouched, };
+messages: MessagesTouched, 
+/**
+ * The records of the production that leave sooner.
+ */
+sooner: Array<RecordsSooner>, };

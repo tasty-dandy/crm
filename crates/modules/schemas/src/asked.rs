@@ -19,7 +19,9 @@ use crate::menus::{Locks, ModuleAction, Told};
 use crate::modules::{self, Needable};
 use crate::reach::block_of;
 use crate::routes::Tables;
-use crate::{field_building, formulas, gathered, linked, lists, number_routes, own, unseen};
+use crate::{
+    field_building, formulas, gathered, linked, lists, number_routes, own, retention, unseen,
+};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -152,7 +154,7 @@ async fn new_object(
 ) -> Result<Json<ActionForm>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     modules::check_exists(&mut tx, &module).await?;
-    of_object(&mut tx, ModuleAction::AddTable).await
+    of_object(&mut tx, ModuleAction::AddTable, None).await
 }
 
 async fn object(
@@ -162,27 +164,40 @@ async fn object(
 ) -> Result<Json<ActionForm>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let all = own::find_all(&mut tx).await?;
-    if !all.iter().any(|one| one.module == module && one.key == key) {
-        return Err(Error::NotFound);
-    }
-    of_object(&mut tx, ModuleAction::Update).await
+    let is = |one: &&own::Object| one.module == module && one.key == key;
+    let object = all.iter().find(is).ok_or(Error::NotFound)?;
+    of_object(&mut tx, ModuleAction::Update, Some(object)).await
 }
 
-async fn of_object(tx: &mut TenantTx, action: ModuleAction) -> Result<Json<ActionForm>> {
+async fn of_object(
+    tx: &mut TenantTx,
+    action: ModuleAction,
+    object: Option<&own::Object>,
+) -> Result<Json<ActionForm>> {
     let locks = Locks::of(tx).await?;
     let languages = culture::languages(tx).await?;
-    let new = action != ModuleAction::Update;
+    let parameters = for_object(tx, &languages, object).await?;
     Ok(ActionForm::new(
         action.told(locks.modules.as_ref()),
-        for_object(&languages, new),
+        parameters,
     ))
 }
 
-/// What an object is made with, but its fields.
-pub fn for_object(languages: &[Language], new: bool) -> Vec<Parameter> {
+/// What an object is made with, but its fields. `object`: none for a new one, which has no date
+/// to count from yet.
+pub async fn for_object(
+    tx: &mut TenantTx,
+    languages: &[Language],
+    object: Option<&own::Object>,
+) -> Result<Vec<Parameter>> {
+    let new = object.is_none();
     let mut parameters = with_plurals(names(languages, new), languages);
     parameters.push(key(new));
-    parameters
+    if let Some(table) = object.and_then(own::Object::table) {
+        let dates = retention::choices(tx, &table).await?;
+        parameters.extend(retention::parameters(dates));
+    }
+    Ok(parameters)
 }
 
 async fn linked_table(
@@ -386,6 +401,11 @@ pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
                 "Sie können nur die Objekte, Listen und Formen der angekreuzten Module verwenden.",
                 "Potrà usare solo gli oggetti, le liste e le forme dei moduli selezionati.",
             )),
+        },
+        ParameterGroup {
+            key: retention::RETENTION,
+            names: retention::GROUP,
+            help: Some(retention::HELP),
         },
         ParameterGroup {
             key: TRANSLATIONS,

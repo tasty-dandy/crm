@@ -195,7 +195,7 @@ pub async fn records(client: &Client, path: &str) -> Vec<Value> {
 }
 
 /// What the history of a record says of the event of a form, the last one first.
-async fn submitted(client: &Client, lead: &Value) -> Vec<Value> {
+pub async fn submitted(client: &Client, lead: &Value) -> Vec<Value> {
     let path = format!("{LEADS}/{}/history", id(lead));
     let history = client.ok("GET", &path, Value::Null).await;
     let events = history.as_array().unwrap().iter();

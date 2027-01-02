@@ -904,15 +904,8 @@ impl Plan {
             .collect()
     }
 
-    /// Nothing changes for someone who is anonymised.
     fn changeable(&self, row: &str) -> String {
-        match self.owner {
-            None => format!("to_jsonb({row}) ->> 'anonymised_at' IS NULL"),
-            Some((column, table)) => format!(
-                "NOT EXISTS (SELECT FROM {table} o WHERE o.id = {row}.\"{column}\"
-                     AND to_jsonb(o) ->> 'anonymised_at' IS NOT NULL)"
-            ),
-        }
+        changeable(self.owner, row)
     }
 
     /// Works out these rows. Only what is different is written, in the columns alone: the
@@ -1357,6 +1350,18 @@ async fn tell_all(
     }
     events::follow_nothing(tx).await?;
     act_as(tx, NOBODY).await
+}
+
+/// Nothing changes for someone who is anonymised. `owner`: for the rows of a record, the column
+/// that has its id, and its table.
+pub fn changeable(owner: Option<(&str, &str)>, row: &str) -> String {
+    match owner {
+        None => format!("to_jsonb({row}) ->> 'anonymised_at' IS NULL"),
+        Some((column, table)) => format!(
+            "NOT EXISTS (SELECT FROM {table} o WHERE o.id = {row}.\"{column}\"
+                 AND to_jsonb(o) ->> 'anonymised_at' IS NOT NULL)"
+        ),
+    }
 }
 
 /// Nobody did it: it is neither told in the journal, nor kept from what is anonymised.

@@ -92,21 +92,25 @@ pub async fn leading_to(tx: &mut TenantTx, target: &str) -> Result<Vec<(&'static
     .bind(target)
     .fetch_all(tx.conn())
     .await?;
-    let mut tables = HashMap::new();
-    for record in tx.records().await?.iter() {
-        let object = record.object;
-        let own = object
-            .properties
-            .as_ref()
-            .map(|own| (own.target, object.table));
-        let parts = object.parts.iter();
-        let parts = parts.filter_map(|part| Some((part.properties.as_ref()?.target, part.table)));
-        tables.extend(own.into_iter().chain(parts));
-    }
+    let tables = tables_by_target(&tx.records().await?);
     let found = fields.into_iter();
     Ok(found
         .filter_map(|(of, column)| Some((*tables.get(of.as_str())?, column)))
         .collect())
+}
+
+/// The tables of the records, and of their parts, by the names of their properties.
+pub fn tables_by_target(records: &[RecordType]) -> HashMap<&'static str, &'static str> {
+    let mut tables = HashMap::new();
+    for record in records {
+        let object = record.object;
+        let own = object.properties.as_ref();
+        let own = own.map(|own| (own.target, object.table));
+        let parts = object.parts.iter();
+        let parts = parts.filter_map(|part| Some((part.properties.as_ref()?.target, part.table)));
+        tables.extend(own.into_iter().chain(parts));
+    }
+    tables
 }
 
 /// Full name of the table of the records, or of the linked rows, that have these properties.

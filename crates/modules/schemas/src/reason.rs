@@ -292,6 +292,10 @@ pub enum Reason {
     RuleFieldMissing {
         rule: Labels,
     },
+    /// The records of an object are kept for a time counted from a date that it does not have.
+    RetentionDateMissing {
+        object: Labels,
+    },
     /// The settings have a rule without the list of the words that it ignores.
     RuleListMissing {
         rule: Labels,

@@ -16,12 +16,6 @@ pub const HOLDINGS: &[Holding] = &[
     Holding::follows(PHONE_TABLE.name, OWNER),
     Holding::follows(LINKS.name, OWNER),
     Holding::follows(LINKS.name, "account_id"),
-    Holding::stays("contacts.activity", OWNER, "a merge counts as an activity"),
-    Holding::stays(
-        "contacts.announced",
-        OWNER,
-        "nobody who was merged goes alone",
-    ),
 ];
 
 pub async fn merge(tx: &mut TenantTx, merge: &Merge<'_>) -> Result<Vec<Moved>> {

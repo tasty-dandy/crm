@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crm_kernel::people::Person;
+use crm_kernel::people::{Person, texts};
 use crm_kernel::{Result, TenantTx};
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
@@ -12,7 +12,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::structure::Storage;
-use crate::{Field, Table, business, personal, store};
+use crate::{Field, FieldType, Table, business, personal, store};
 
 /// The properties of a table, archived ones included, each with whether it tells who
 /// someone is. A group is emptied as a whole: one field inside it is enough.
@@ -109,6 +109,74 @@ impl Table {
     }
 }
 
+/// What the rows of a record ever said of the person whom it is about.
+#[derive(Debug, Default)]
+pub struct Said {
+    /// Every value, as a text.
+    pub texts: Vec<String>,
+    /// Those that could be a name.
+    pub names: Vec<String>,
+}
+
+/// Longer than any name.
+const LONGEST: usize = 60;
+
+fn is_name(text: &str) -> bool {
+    text.chars().any(char::is_alphabetic)
+        && text.chars().count() <= LONGEST
+        && !text.chars().any(|one| one.is_numeric() || one == '@')
+}
+
+impl Table {
+    /// Adds what the properties that tell who someone is ever had in the rows of this record,
+    /// today included, and these columns, that the table has of its own. What nobody knows any
+    /// more, such as a property deleted since, could too. `never`: the other columns.
+    pub async fn said(
+        &self,
+        tx: &mut TenantTx,
+        record: Uuid,
+        (own, never): (&[&str], &[&str]),
+        said: &mut Said,
+    ) -> Result<()> {
+        let fields = fields(tx, self).await?;
+        let place = match self.owner {
+            None => "row_id = $1::uuid".to_owned(),
+            Some(_) => format!("data ->> '{}' = $1", self.owner_key()),
+        };
+        let past: Vec<Json<Map<String, Value>>> = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT data FROM {}_history WHERE {place}",
+            self.name
+        )))
+        .bind(record.to_string())
+        .fetch_all(tx.conn())
+        .await?;
+        for (key, value) in past.iter().flat_map(|Json(row)| row) {
+            let key = key.as_str();
+            let mut known = fields.iter();
+            let known = known.find(|(field, _)| field.column_name.as_deref() == Some(key));
+            let (personal, called) = match known {
+                Some((field, personal)) => (*personal, field.field_type == FieldType::Text),
+                None if own.contains(&key) => (true, true),
+                None => (!never.contains(&key), false),
+            };
+            if !personal {
+                continue;
+            }
+            let start = said.texts.len();
+            texts(value, &mut said.texts);
+            if called {
+                let names = said.texts[start..].iter().filter(|text| is_name(text));
+                said.names.extend(names.cloned());
+            }
+        }
+        for all in [&mut said.texts, &mut said.names] {
+            all.sort();
+            all.dedup();
+        }
+        Ok(())
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct Sent {
     uid: Uuid,
@@ -183,7 +251,6 @@ fn emptied(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FieldType;
     use crm_kernel::culture::Labels;
     use serde_json::json;
 

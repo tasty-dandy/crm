@@ -22,6 +22,8 @@ pub struct Record {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
+    /// When its personal data was emptied, for good.
+    pub anonymised_at: Option<DateTime<Utc>>,
 }
 
 /// A record with the values of the properties of its object.

@@ -79,9 +79,6 @@ export default {
     final: "C'est définitif.",
     finalHelp: "Personne ne pourra revenir en arrière.",
     inactive: "Désactivée",
-    by: (when: string, person: string | null) =>
-      person ? `Anonymisée le ${when} par ${person}.` : `Anonymisée le ${when}.`,
-    closed: "Cette fiche ne se modifie plus.",
     told: "a anonymisé la personne",
   },
   retention: {

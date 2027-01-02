@@ -61,6 +61,8 @@ const records: Texts["records"] = {
   created: "ha creato la scheda",
   archived: "ha archiviato la scheda",
   restored: "ha ripristinato la scheda",
+  anonymised: "ha anonimizzato la scheda",
+  kept: "ha conservato la scheda più a lungo",
   updated: "ha modificato la scheda",
   otherChange: "ha fatto una modifica",
   byUpdate: "Un aggiornamento del CRM",

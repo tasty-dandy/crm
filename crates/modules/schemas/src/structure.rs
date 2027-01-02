@@ -23,7 +23,7 @@ use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::reference::REFERENCE;
 use crate::table::Inner;
-use crate::{Table, duplicates, linked, lists, named, norms, numbers, one, own, wholes};
+use crate::{Table, duplicates, linked, lists, named, norms, numbers, one, own, retention, wholes};
 
 pub const SCHEMAS: &str = "schemas.schemas";
 pub const FIELDS: &str = "schemas.fields";
@@ -88,6 +88,33 @@ impl Properties {
         holders
             .filter(|holder| holder.schema == field.schema_id)
             .filter_map(|holder| holder.place(field))
+            .collect()
+    }
+
+    /// Queries for every text that the rows of this table have, `v`, each with the id of the
+    /// record, `record_id`.
+    pub fn texts(&self, table: &Table) -> Vec<String> {
+        let owner = table.owner.as_ref().map(|owner| owner.key);
+        let holders = self.holders(table).into_iter();
+        let places = holders.flat_map(|holder| {
+            let fields = self.fields_of(holder.schema).into_iter();
+            let texts = fields.filter(|field| field.field_type == FieldType::Text);
+            let places: Vec<_> = texts.filter_map(|field| holder.place(field)).collect();
+            places
+        });
+        places
+            .map(|place| {
+                let column = place.column.as_deref().unwrap_or("value");
+                let texts = place.select(&format!(", t0.\"{column}\""), &place.filled("t0"));
+                match owner {
+                    None => format!("SELECT id AS record_id, v FROM ({texts}) said (id, v)"),
+                    Some(owner) => format!(
+                        "SELECT r.\"{owner}\" AS record_id, v FROM ({texts}) said (id, v)
+                         JOIN {} r ON r.id = said.id",
+                        table.name
+                    ),
+                }
+            })
             .collect()
     }
 
@@ -998,6 +1025,12 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
             linked.entry("kind").or_insert("lines".into());
             linked.entry("guard").or_insert(Value::Null);
             linked.entry("host").or_insert(Value::Null);
+        }
+    }
+    for row in state.get_mut(own::OBJECTS).into_iter().flatten() {
+        if let Some(object) = row.as_object_mut() {
+            object.entry(retention::YEARS_KEY).or_insert(Value::Null);
+            object.entry(retention::FROM_KEY).or_insert(Value::Null);
         }
     }
     for row in state.get_mut(REFERENCE).into_iter().flatten() {

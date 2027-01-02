@@ -76,8 +76,6 @@ const contacts: Texts["contacts"] = {
     final: "This is permanent.",
     finalHelp: "Nobody will be able to undo it.",
     inactive: "Deactivated",
-    by: (when, person) => (person ? `Anonymised on ${when} by ${person}.` : `Anonymised on ${when}.`),
-    closed: "This record can no longer be changed.",
     told: "anonymised the person",
   },
   retention: {

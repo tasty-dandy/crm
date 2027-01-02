@@ -1,5 +1,5 @@
 import { FEED_PAGE } from "../modules/feed/exposure.ts";
-import { RETENTION_PAGE } from "../modules/contacts/Retention.tsx";
+import { RETENTION_PAGE } from "../modules/records/Retention.tsx";
 import { PAGE as WEBHOOKS_PAGE } from "../modules/webhooks/queries.ts";
 import { t } from "../i18n/index.ts";
 import { COMPANY_CONNECTIONS_PAGE, MANAGE_CONNECTIONS } from "./apiAccess.ts";
@@ -23,8 +23,8 @@ interface Asking {
 export function settingsTabs({ isAdmin, isCopy, can }: Asking): SettingsTab[] {
   const connections = { path: COMPANY_CONNECTIONS_PAGE, label: t.connections.title };
   if (!isAdmin) return can(MANAGE_CONNECTIONS) ? [connections] : [];
-  // A copy is entered with the services of its production, it sends no e-mail, and nobody can
-  // be recognised there.
+  // A copy is entered with the services of its production, it sends no e-mail, and nobody
+  // leaves there.
   const ofProduction = [
     { path: `${SETTINGS_PAGE}/connexion`, label: t.providers.title },
     { path: EMAILS_PAGE, label: t.emails.companyTitle },

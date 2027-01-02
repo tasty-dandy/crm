@@ -26,7 +26,7 @@ use crate::alike::{self, Alike, AlikeFields};
 use crate::lists::LISTS;
 use crate::model::Field;
 use crate::structure::{Holder, Properties, Storage};
-use crate::{Reason, Table, copying, links, own, store, unseen, wholes};
+use crate::{Reason, Table, copying, links, own, retention, store, unseen, wholes};
 
 /// Full name of the table.
 pub const RULES: &str = "schemas.duplicate_rules";
@@ -440,7 +440,8 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     Ok(rules.into_iter().map(usage).collect())
 }
 
-/// Refuses to archive a field that a rule compares, or to give it several values.
+/// Refuses to archive a field that a rule compares, or that a duration is counted from, or to
+/// give it several values.
 pub async fn check_free(tx: &mut TenantTx, field: &Field) -> Result<()> {
     let Some(target) = store::target_of(tx, field.schema_id).await? else {
         return Ok(());
@@ -450,7 +451,8 @@ pub async fn check_free(tx: &mut TenantTx, field: &Field) -> Result<()> {
         within: &target,
         key: &field.key,
     };
-    let used_by = relying_on(tx, &setting).await?;
+    let mut used_by = relying_on(tx, &setting).await?;
+    used_by.extend(retention::relying_on(tx, &setting).await?);
     if used_by.is_empty() {
         return Ok(());
     }

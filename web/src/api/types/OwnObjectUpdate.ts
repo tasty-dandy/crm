@@ -4,4 +4,12 @@ import type { Labels } from "./Labels";
 /**
  * What may change once it exists: its key may not.
  */
-export type OwnObjectUpdate = { labels: Labels, plurals: Labels, };
+export type OwnObjectUpdate = { labels: Labels, plurals: Labels, 
+/**
+ * How many years its records are kept. Null: for ever. Left out, it stays as it is.
+ */
+retention_years?: number | null, 
+/**
+ * `extended.` then the key of the date that it is counted from. Null: their last activity.
+ */
+retention_from?: string | null, };

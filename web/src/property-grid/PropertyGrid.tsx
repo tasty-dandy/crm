@@ -149,7 +149,7 @@ export function PropertyGrid({
 }
 
 function Section({
-  group: { label, help, rows },
+  group: { label, help, note, rows },
   open,
   onToggle,
   children,
@@ -170,6 +170,9 @@ function Section({
       <div id={id} hidden={!open}>
         {help && <p className="pg-help pg-about">{help}</p>}
         {children}
+        {note !== undefined && (
+          <output className={`pg-notice pg-note pg-${note.tone}`}>{note.text}</output>
+        )}
         {rows?.items.length === 0 && <p className="pg-empty">{rows.empty}</p>}
         {rows && rows.items.length > 0 && (
           <ul className="pg-rows">

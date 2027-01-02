@@ -41,6 +41,7 @@ use crate::duplicates::Duplicates;
 use crate::events::MessagesTouched;
 use crate::files;
 use crate::http::{Json, Path};
+use crate::retention::Sooner;
 use crate::view_reads::{self, ReadView};
 use crate::{
     Context, Db, Error, Permission, Reason, Result, TenantTx, events, people, receivers, services,
@@ -160,6 +161,8 @@ pub(super) struct SettingsUpdatePreview {
     views: Vec<ReadView>,
     /// The messages received by the production that it concerns.
     messages: MessagesTouched,
+    /// The records of the production that leave sooner.
+    sooner: Vec<Sooner>,
 }
 
 #[derive(Serialize, TS)]
@@ -434,6 +437,10 @@ pub(super) async fn preview(
         messages.count += touched.count;
         messages.at_once += touched.at_once;
     }
+    let mut sooner = Vec::new();
+    for module in db.settings().modules() {
+        sooner.extend(module.sooner(&mut company, before, after).await?);
+    }
     let mut back = wholes::back(before, after);
     let mut versions = versions::all(&mut system).await?;
     let mut changes = changes::describe(db.settings(), before, after)?;
@@ -479,6 +486,7 @@ pub(super) async fn preview(
         widgets,
         views,
         messages,
+        sooner,
         from: versions.remove(&source.current),
         to: versions.remove(&source.version).ok_or(Error::NotFound)?,
     }))

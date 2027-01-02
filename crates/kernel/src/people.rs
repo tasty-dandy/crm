@@ -14,6 +14,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::events::{self, FIELDS, Personal};
+use crate::retention::leaving;
 use crate::{Context, Db, Permission, Result, TenantTx, files};
 
 /// What tells who a member is: the table, and the field. Their e-mail is in the system
@@ -69,6 +70,26 @@ pub fn phone_mark(phone: &str) -> Option<String> {
     let digits: Vec<char> = phone.chars().filter(char::is_ascii_digit).collect();
     let start = digits.len().saturating_sub(9);
     (digits.len() >= 6).then(|| digits[start..].iter().collect())
+}
+
+/// Each value of some JSON, as a text.
+pub fn texts(content: &Value, found: &mut Vec<String>) {
+    match content {
+        Value::String(text) => found.push(text.clone()),
+        Value::Number(number) => found.push(number.to_string()),
+        Value::Array(values) => values.iter().for_each(|value| texts(value, found)),
+        Value::Object(fields) => fields.values().for_each(|value| texts(value, found)),
+        Value::Null | Value::Bool(_) => {}
+    }
+}
+
+/// The e-mails of a text, in small letters.
+pub fn emails_in(text: &str) -> Vec<String> {
+    let apart = |c: char| !(c.is_alphanumeric() || "._%+-@".contains(c));
+    let words = text.split(apart).filter(|word| word.contains('@'));
+    words
+        .map(|word| word.trim_matches('.').to_lowercase())
+        .collect()
 }
 
 /// Has every module empty what it keeps of someone.
@@ -203,9 +224,7 @@ pub(crate) async fn redo(db: &Db, tx: &mut TenantTx) -> Result<()> {
     .await?;
     drop(system);
     let settings = tx.settings();
-    for module in settings.modules() {
-        module.brought_back(tx).await?;
-    }
+    leaving::brought_back(tx).await?;
     for done in &all {
         for module in settings.modules() {
             module.anonymise_again(tx, done).await?;
@@ -237,5 +256,15 @@ mod tests {
         assert_eq!(person.names, ["Julie"]);
         assert_eq!(person.emails, ["julie@example.com"]);
         assert_eq!(person.phones, ["612345678"]);
+    }
+
+    #[test]
+    fn the_emails_of_a_text_are_found() {
+        let text = "Pour Julie <Julie.Lambert@Example.com>, copie à paul@example.com.";
+        assert_eq!(
+            emails_in(text),
+            ["julie.lambert@example.com", "paul@example.com"]
+        );
+        assert!(emails_in("rien ici").is_empty());
     }
 }

@@ -14,30 +14,40 @@ use crate::updates::{change, prepared};
 const RETENTION: &str = "/contacts/retention";
 
 /// Makes everything older, as if this time had gone by.
-async fn wait(own: &PgPool, time: &str) {
+pub async fn wait(own: &PgPool, time: &str) {
+    wait_with(own, time, &["contacts.contacts"]).await;
+}
+
+/// The same with other tables of records.
+pub async fn wait_with(own: &PgPool, time: &str, records: &[&str]) {
     // The history refuses to change, and a change would be one more activity.
     let held = |what: &str| {
-        let tables = [
-            "kernel.events",
-            "kernel.tracking",
-            "kernel.incoming",
-            "contacts.contacts",
-        ];
+        let tables = ["kernel.events", "kernel.tracking", "kernel.incoming"];
+        let tables = tables.iter().chain(records);
         tables
             .map(|table| format!("ALTER TABLE {table} {what} TRIGGER USER;"))
-            .concat()
+            .collect::<String>()
     };
+    let older: String = records
+        .iter()
+        .map(|table| {
+            format!(
+                "UPDATE {table} SET created_at = created_at - interval '{time}',
+                     updated_at = updated_at - interval '{time}';"
+            )
+        })
+        .collect();
     let (off, on) = (held("DISABLE"), held("ENABLE"));
     let sql = format!(
         "{off}
          UPDATE kernel.events SET occurred_at = occurred_at - interval '{time}';
          UPDATE kernel.tracking SET occurred_at = occurred_at - interval '{time}';
          UPDATE kernel.incoming SET received_at = received_at - interval '{time}';
-         UPDATE contacts.contacts SET created_at = created_at - interval '{time}',
-             updated_at = updated_at - interval '{time}';
-         UPDATE contacts.activity SET last_at = last_at - interval '{time}';
-         UPDATE contacts.activity_read SET upto = upto - interval '{time}';
-         UPDATE contacts.announced SET announced_at = announced_at - interval '{time}';
+         {older}
+         UPDATE kernel.activity SET last_at = last_at - interval '{time}',
+             kept_at = kept_at - interval '{time}';
+         UPDATE kernel.activity_read SET upto = upto - interval '{time}';
+         UPDATE kernel.announced SET announced_at = announced_at - interval '{time}';
          {on}"
     );
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
@@ -46,7 +56,7 @@ async fn wait(own: &PgPool, time: &str) {
         .unwrap();
 }
 
-async fn contact(client: &Client, name: &str, more: Value) -> Value {
+pub async fn contact(client: &Client, name: &str, more: Value) -> Value {
     let mut input = json!({ "contact": { "last_name": name } });
     for (key, value) in more.as_object().unwrap() {
         input[key] = value.clone();
@@ -79,7 +89,7 @@ async fn name(client: &Client, contact: &Value) -> Value {
 }
 
 /// In how many days something is.
-fn days(at: &Value) -> i64 {
+pub fn days(at: &Value) -> i64 {
     let at: chrono::DateTime<chrono::Utc> = at.as_str().unwrap().parse().unwrap();
     (at - chrono::Utc::now()).num_hours().div_euclid(24)
 }

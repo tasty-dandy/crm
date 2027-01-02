@@ -24,7 +24,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::calculated::{Book, Place};
+use crate::calculated::{Book, Place, changeable};
 use crate::duplicates::{self, EXTENDED};
 use crate::model::{Field, FieldFormat, FieldType, is_key};
 use crate::structure::{Properties, stays};
@@ -879,9 +879,10 @@ pub async fn go_on(db: &Db, ctx: &Context) -> Result<CalledOut> {
             continue;
         };
         let ids: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT r.id FROM {} r WHERE r.\"{column}\" IS NULL
+            "SELECT r.id FROM {} r WHERE r.\"{column}\" IS NULL AND {}
              ORDER BY to_jsonb(r) ->> 'created_at', r.id LIMIT {CHUNK}",
-            place.table
+            place.table,
+            changeable(place.owner, "r")
         )))
         .fetch_all(tx.conn())
         .await?;

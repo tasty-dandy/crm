@@ -14,7 +14,7 @@ use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
 use crate::personal::{self, PERSONAL};
 use crate::searchable::{self, SEARCHABLE};
-use crate::{alike, business, duplicates, linked, reference};
+use crate::{alike, business, duplicates, linked, reference, retention};
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -124,7 +124,7 @@ crm_kernel::declare_events! { OBJECT_EVENTS:
 }
 
 /// One that the tenant made in a module.
-const OBJECT: ObjectType = ObjectType {
+pub const OBJECT: ObjectType = ObjectType {
     name: "object",
     names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
     table: OWN_OBJECTS,
@@ -148,6 +148,14 @@ const OBJECT: ObjectType = ObjectType {
         Column {
             key: "plurals",
             names: Names::new("Au pluriel", "Plural", "En plural", "Plural", "Al plurale"),
+        },
+        Column {
+            key: retention::YEARS_KEY,
+            names: retention::KEEP_YEARS,
+        },
+        Column {
+            key: retention::FROM_KEY,
+            names: retention::FROM,
         },
     ],
     archivable: true,

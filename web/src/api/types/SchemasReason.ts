@@ -32,7 +32,7 @@ fields: Array<Labels>,
 /**
  * None if the person does not see it.
  */
-record: DuplicateRecord | null, } | { "reason": "archived_twins", twins: Array<ArchivedTwin>, } | { "reason": "similar_records" } & Similar | { "reason": "duplicates_exist", duplicates: Duplicates, } | { "reason": "not_comparable" } | { "reason": "duplicate_rule_exists", name: string, } | { "reason": "rule_field_missing", rule: Labels, } | { "reason": "rule_list_missing", rule: Labels, } | { "reason": "list_out_of_reach", name: Labels, 
+record: DuplicateRecord | null, } | { "reason": "archived_twins", twins: Array<ArchivedTwin>, } | { "reason": "similar_records" } & Similar | { "reason": "duplicates_exist", duplicates: Duplicates, } | { "reason": "not_comparable" } | { "reason": "duplicate_rule_exists", name: string, } | { "reason": "rule_field_missing", rule: Labels, } | { "reason": "retention_date_missing", object: Labels, } | { "reason": "rule_list_missing", rule: Labels, } | { "reason": "list_out_of_reach", name: Labels, 
 /**
  * Key of the module of the list.
  */
