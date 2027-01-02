@@ -165,12 +165,12 @@ export default {
   cases: {
     always: "toujours",
     if: (guard: string) => `si « ${guard} »`,
-    ifNone: "si : à choisir",
+    ifNone: "guard à choisir",
     otherwise: "sinon",
     /** `what`: what is expected of them. */
     ready: (what: string) => `une fois les fiches prêtes (${what})`,
     leadsTo: (step: string) => `→ ${step}`,
-    condition: "Si",
+    condition: "Guard",
     chooseGuard: "Choisir un guard",
     last: "Dans tous les autres cas",
   },
@@ -194,6 +194,14 @@ export default {
     anEvent: "Un évènement",
     nothing: "Choisissez un évènement.",
     choose: "Choisir l'évènement",
+    /** The same event, for a second arrow. */
+    twice: (event: string, step: string) =>
+      `« ${event} » mène déjà à « ${step} ». Un guard décide laquelle des deux flèches suivre.`,
+    guarded: "Quelle flèche a le guard ?",
+    newArrow: (step: string) => `La nouvelle, vers « ${step} »`,
+    arrowThere: (step: string) => `Celle qui est là, vers « ${step} »`,
+    otherwiseTo: (step: string) => `S'il n'est pas rempli, la fiche va à « ${step} ».`,
+    guardMissing: "Choisissez un guard : sans lui, rien ne distingue les deux flèches.",
     submit: "Ajouter la flèche",
     itself: (step: string) => `${step} (la même étape)`,
     create: "Créer un évènement",

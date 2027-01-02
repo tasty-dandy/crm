@@ -9,11 +9,12 @@ import { named } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button, Dialog } from "../../../ui/controls.tsx";
 import { Composer } from "../formula/Composer.tsx";
-import { type Filling, formulaOf, isFormula, isGathered, sourceOf } from "../formula/pieces.ts";
+import { type Filling, formulaOf, isFormula, isGathered, isNumbered, sourceOf } from "../formula/pieces.ts";
 import { useFormulaChoices } from "../formula/queries.ts";
 import { formulaText } from "../formula/text.ts";
 import { NO_APPROVAL } from "./approval.ts";
 import { errorsOf } from "./Grid.tsx";
+import { numberingToSend } from "./numbering.tsx";
 import { NO_ONE_ROW } from "./oneRow.ts";
 
 /** In the words of the server. */
@@ -114,9 +115,10 @@ function among(asked: Property, those: { key: string }[] = []): Property {
 
 /** What to send of it: nobody types the value, so nothing is asked of whoever would. */
 export const asCalculated = (draft: Draft) =>
-  isFormula(draft)
+  isFormula(draft) || isNumbered(draft)
     ? {
         formula: formulaOf(draft),
+        ...numberingToSend(draft),
         multiple: false,
         required: false,
         norm: null,
@@ -126,7 +128,7 @@ export const asCalculated = (draft: Draft) =>
         only_one: NO_ONE_ROW.only_one,
         always_one: NO_ONE_ROW.always_one,
       }
-    : { formula: [] };
+    : { formula: [], numbered: false };
 
 /** How many values typed by hand a formula would replace. `null`: nothing to confirm. */
 export function replacedBy(error: unknown): number | null {

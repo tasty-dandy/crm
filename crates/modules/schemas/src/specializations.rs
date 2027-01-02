@@ -137,7 +137,7 @@ pub(crate) fn key(own: &OwnTable) -> &'static str {
 }
 
 /// Its column that leads to what has it.
-const fn column(own: &OwnTable) -> &'static str {
+pub(crate) const fn column(own: &OwnTable) -> &'static str {
     match own.host {
         Some(_) => ROW,
         None => OWNER,

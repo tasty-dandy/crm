@@ -27,6 +27,13 @@ export function givenTo(inputs: RustField[], typed: TypedValues): Record<string,
 export const lacking = (inputs: RustField[], typed: TypedValues) =>
   inputs.filter(({ key, required }) => required && !typed[key]?.trim());
 
+/** Whether one text is enough for it, as the server says it: only then can it fill in a table. */
+export function isTyped(inputs: RustField[]): boolean {
+  const required = inputs.filter((input) => input.required);
+  if (required.length === 0) return inputs.filter(({ type }) => type === "text").length === 1;
+  return required.length === 1 && required[0]!.type === "text";
+}
+
 /** An amount always has its cents. */
 export function shownValue({ type, choices }: Pick<RustField, "type" | "choices">, value: string): string {
   switch (type) {

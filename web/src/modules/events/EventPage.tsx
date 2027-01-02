@@ -71,7 +71,8 @@ import { lastModule } from "../schemas/objects/lastModule.ts";
 import { roleProperties, roleValues, rolesWith } from "../buttons/rights.ts";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { useGuards } from "../guards/queries.ts";
-import { type EventTrip, eventTripOf, type MadeEvent } from "./roundTrip.ts";
+import { useWorkflows } from "../workflows/queries.ts";
+import { type EventTrip, eventTripOf, fullKey, type MadeEvent } from "./roundTrip.ts";
 import { eventPath, EVENTS, eventsPath, NEW_DATE, withoutDate } from "./address.ts";
 import { Around, DatePanel, useDateRules } from "./DateRules.tsx";
 import { DeparturesOf } from "./Departures.tsx";
@@ -163,18 +164,23 @@ function Making({
   const empty = {
     labels: (trip?.name ? { [own]: trip.name } : {}) as Labels,
     module: modules.some(({ key }) => key === first) ? first : only,
+    workflow: trip?.workflow || null,
   };
   const [typed, setTyped] = useState<typeof empty | null>(null);
   const draft = typed ?? empty;
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   // Without another in place of one that is taken: the server says which module has it.
-  const key = keyOf(draft.labels, [], objectKeyFor);
+  const ownKey = keyOf(draft.labels, [], objectKeyFor);
+  const key = fullKey(draft.module, draft.workflow, ownKey);
+  const workflows = useWorkflows();
+  const itsWorkflows = (workflows.data ?? []).filter(({ module }) => module === draft.module);
   const add = useSchemaChange(
     () => {
       const input: BusinessEventInput = {
         module: draft.module,
-        key,
+        ...(draft.workflow && { workflow: draft.workflow }),
+        key: ownKey,
         labels: namesToSend(tenant, draft.labels, LABELS),
       };
       return perform<BusinessEvent>(adding, "POST", EVENTS_API, input);
@@ -205,6 +211,18 @@ function Making({
         .toSorted((a, b) => a.label.localeCompare(b.label, culture)),
       help: t.events.moduleHelp,
     },
+    {
+      key: "workflow",
+      label: t.events.workflow,
+      group: "general",
+      type: "choice",
+      readOnly,
+      none: t.events.noWorkflow,
+      choices: itsWorkflows
+        .map((one) => ({ value: one.key, label: named(one.labels) }))
+        .toSorted((a, b) => a.label.localeCompare(b.label, culture)),
+      help: t.events.workflowHelp,
+    },
   ];
   const page = (
     <div className="building stack">
@@ -229,12 +247,17 @@ function Making({
               ...newTranslations(tenant),
             ]}
             properties={properties}
-            values={{ ...nameValues(draft.labels), key: key || null, module: draft.module || null }}
+            values={{ ...nameValues(draft.labels), key: key || null, module: draft.module || null, workflow: draft.workflow }}
             errors={errorsOf(add.error, properties)}
             onChange={(property, value) => {
               const labels = renamed(draft.labels, property, value);
               if (labels) setTyped({ ...draft, labels });
-              else if (property === "module") setTyped({ ...draft, module: String(value ?? "") });
+              else if (property === "module") {
+                // Its workflows are not those of another module.
+                setTyped({ ...draft, module: String(value ?? ""), workflow: null });
+              } else if (property === "workflow") {
+                setTyped({ ...draft, workflow: value ? String(value) : null });
+              }
               if (add.error) add.reset();
             }}
             {...(!readOnly && { onSubmit: () => !add.isPending && add.mutate(undefined) })}

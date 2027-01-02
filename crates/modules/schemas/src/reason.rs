@@ -315,6 +315,10 @@ pub enum Reason {
         module: Labels,
         archived: bool,
     },
+    /// The module of an event has no such workflow.
+    UnknownWorkflow {
+        key: String,
+    },
     /// No event has this key.
     UnknownBusinessEvent,
     /// What sends an event is in a module that does not need the one that brings it.
@@ -406,6 +410,48 @@ pub enum Reason {
     },
     /// So many values typed by hand would be replaced: whoever asks says that they know.
     ValuesReplaced {
+        #[ts(type = "number")]
+        count: i64,
+    },
+    /// Only a field right in an object or in one of its linked tables can be numbered.
+    NumberNotHere,
+    /// Nobody types a number that the CRM gives: this cannot be asked of it.
+    NotWithNumber,
+    /// The rules name the counter: its key does not change.
+    CounterFixed,
+    /// No field has this counter.
+    CounterUnknown {
+        counter: String,
+    },
+    /// The rule of this other field counts with it.
+    CounterUsed {
+        of: Labels,
+    },
+    /// The rule is badly written.
+    NumberRuleWrong {
+        line: Option<usize>,
+        column: Option<usize>,
+        detail: Option<String>,
+    },
+    /// It gives nothing for this record: whoever makes the modules corrects it.
+    NumberRuleFailed {
+        of: Labels,
+        detail: Option<String>,
+    },
+    /// The CRM gave it: nobody changes it.
+    NumberGiven,
+    /// Another record has it, maybe an archived one. None if whoever asks does not see it.
+    NumberTaken {
+        number: String,
+        record: Option<DuplicateRecord>,
+    },
+    /// So many in a row are taken: the counter has to go further.
+    NumbersTaken {
+        count: usize,
+        last: String,
+    },
+    /// So many records get a number: whoever asks says that they know.
+    RecordsNumbered {
         #[ts(type = "number")]
         count: i64,
     },

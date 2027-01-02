@@ -213,7 +213,7 @@ async fn event(client: &Client) -> String {
     ] {
         client.ok("POST", &fields, input).await;
     }
-    "m_support.event:visit_requested".to_owned()
+    "m_support.event:support.visit_requested".to_owned()
 }
 
 /// Makes one of each form, opens it, changes it, and deletes it.

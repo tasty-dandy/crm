@@ -14,7 +14,7 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::acts::Acts;
-use crate::auth::Calls;
+use crate::auth::{Calls, ReportTool};
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::{self, Settings};
 use crate::events::{self, Catalogue, Listener, Looks};
@@ -26,10 +26,18 @@ use crate::screens::ScreenType;
 use crate::structure::{self, Block};
 use crate::timezone::Located;
 use crate::view_reads::{self, Noted};
-use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, files, migrate};
+use crate::{
+    Context, Error, Permission, Reason, RegistryError, Result, SecretKey, files, migrate, numbers,
+};
 
 /// An unused connection is closed after this time.
 const IDLE: Duration = Duration::from_secs(10);
+/// Those that run next to this one.
+pub(crate) struct Programs {
+    pub scripts: Arc<Runner>,
+    pub report_tool: Option<ReportTool>,
+}
+
 /// How the databases of tenants are entered.
 #[derive(Clone, Copy)]
 pub(crate) struct Sharing {
@@ -80,6 +88,7 @@ struct Inner {
     creations: Semaphore,
     folders: Folders,
     scripts: Arc<Runner>,
+    report_tool: Option<ReportTool>,
 }
 
 /// What the installed modules put in the database of each tenant.
@@ -180,7 +189,7 @@ impl Db {
         folders: Folders,
         sharing: Sharing,
         calls: Calls,
-        scripts: Arc<Runner>,
+        programs: Programs,
         content: Content,
     ) -> Self {
         Self(Arc::new(Inner {
@@ -195,13 +204,19 @@ impl Db {
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
             folders,
-            scripts,
+            scripts: programs.scripts,
+            report_tool: programs.report_tool,
         }))
     }
 
     /// The system database, without any tenant.
     pub(crate) fn system(&self) -> &PgPool {
         &self.0.system
+    }
+
+    /// What people make reports with, if it is there.
+    pub(crate) fn report_tool(&self) -> Option<&ReportTool> {
+        self.0.report_tool.as_ref()
     }
 
     /// The views that programs read lately.
@@ -316,6 +331,7 @@ impl Db {
         let sender = Context::unrestricted(ctx.tenant_id, format!("sender:{sender}"));
         let mut tx = self.begin(&sender, Permission::Admin).await?;
         tx.trial = true;
+        tx.numbers = false;
         sqlx::query(
             "SELECT set_config('lock_timeout', '2s', true),
                     set_config('statement_timeout', '5s', true)",
@@ -378,6 +394,7 @@ impl Db {
             looks: self.0.looks.clone(),
             db: self.clone(),
             trial: false,
+            numbers: true,
             anonymised: Vec::new(),
             erased_files: Vec::new(),
             acts: Acts::default(),
@@ -512,6 +529,12 @@ impl Db {
         // On its own, for it to finish even if the one who asked leaves.
         (tokio::spawn(opening).await)
             .unwrap_or_else(|error| Err(Error::Internal(error.to_string())))
+    }
+
+    /// Where the database of a tenant that can be entered is.
+    pub(crate) async fn address_of(&self, tenant_id: Uuid) -> Result<Address> {
+        let place = self.place(tenant_id).await?;
+        Ok(place.ok_or(Error::NotFound)?.address)
     }
 
     /// The only one that reads where the database of a tenant is.
@@ -705,6 +728,8 @@ pub struct TenantTx {
     db: Db,
     /// See [`Db::begin_trial`].
     trial: bool,
+    /// Whether new records get their numbers: see [`crate::numbers`].
+    numbers: bool,
     /// Who is anonymised here: see [`Self::note_anonymised`].
     anonymised: Vec<Anonymised>,
     /// Those that go from the disk once this is saved: see [`crate::files`].
@@ -864,6 +889,15 @@ impl TenantTx {
         self.ctx.is_asked = false;
     }
 
+    /// What is done is only tried: no record gets a number.
+    pub fn without_numbers(&mut self) {
+        self.numbers = false;
+    }
+
+    pub fn gives_numbers(&self) -> bool {
+        self.numbers
+    }
+
     /// What these files hold goes once this is saved.
     pub(crate) fn erase_files(&mut self, ids: Vec<Uuid>) {
         self.erased_files.extend(ids);
@@ -873,6 +907,8 @@ impl TenantTx {
         if self.trial {
             return Err(Error::Internal("a trial is never saved".to_owned()));
         }
+        // All that can lack a number did by now.
+        numbers::check()?;
         for module in self.settings().modules() {
             module.settle(&mut self).await?;
         }

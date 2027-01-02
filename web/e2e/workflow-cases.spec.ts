@@ -94,18 +94,18 @@ test("a button leads to one step or another, and says so when it leads nowhere",
   // One more case comes before « otherwise », and a guard is asked for.
   await close.click();
   await button(page, "Ajouter un cas").click();
-  await expect(button(page, "1. Si")).toBeVisible();
+  await expect(button(page, "1. Guard")).toBeVisible();
   await expect(button(page, "2. Sinon")).toBeVisible();
   await typed(page, "Aller à").first().selectOption("Résolu");
   await save(page);
   await expect(gridOf(page).getByText("Choisissez un guard : sans lui")).toBeVisible();
-  await typed(page, "Si").first().selectOption("Client");
+  await typed(page, "Guard").first().selectOption("Client");
   await expect(close).toContainText("si « Client » → Résolu sinon → En attente");
   await expect(button(page, "Plus tard, Cas 1")).toHaveAttribute("aria-disabled", "true");
 
   // Another one, tried first.
   await button(page, "Ajouter un cas").click();
-  await typed(page, "Si").nth(1).selectOption("Grand compte");
+  await typed(page, "Guard").nth(1).selectOption("Grand compte");
   await typed(page, "Aller à").nth(1).selectOption("En attente");
   await button(page, "Plus tôt, Cas 2").click();
   await expect(close).toContainText("si « Grand compte » → En attente si « Client » → Résolu sinon");

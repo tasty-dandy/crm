@@ -520,3 +520,37 @@ async fn a_program_adds_a_service_and_changes_its_version(pool: PgPool) {
     let there = shop.recette.ok("GET", RUST, Value::Null).await;
     assert_eq!(there["services"][0]["definition"]["version"], "1.5.0");
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_service_fills_a_table_with_one_text(pool: PgPool) {
+    const FILL: &str = "/services/fills/accounts.addresses";
+    let shop = Shop::open(&pool).await;
+    let Shop {
+        recette, registry, ..
+    } = &shop;
+    shop.add().await;
+    let plugged = |service: &str, output: &str| json!({ "service": service, "fields": [{ "output": output, "field": "city" }] });
+    // This one also needs a quantity, that nobody types there.
+    let answer = recette.send("PUT", FILL, plugged(PRICE, "told")).await;
+    assert_eq!(answer.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", answer.1);
+
+    let text = |key: &str, label: &str, required: bool| json!({ "key": key, "label": { "fr": label }, "type": "text", "required": required });
+    let town = json!({ "format": 1, "services": [{
+        "key": "town", "label": { "fr": "Trouver une ville" }, "refusals": [],
+        "inputs": [text("text", "Adresse", true)], "outputs": [text("city", "Ville", false)],
+    }] });
+    let town = file(&town, &json!({ "ok": { "city": "Lyon" } }), "", "");
+    registry.publish("example/town", "1.0.0", &town);
+    let input = json!({ "module": "support", "registry": registry.site(),
+                        "package": "example/town", "version": "1.0.0" });
+    let service = recette.ok("POST", RUST, input).await;
+    let town = "m_support.rust:town";
+    recette.ok("PUT", FILL, plugged(town, "city")).await;
+    let found = recette
+        .ok("POST", &format!("{FILL}/search"), json!({ "text": "rue" }))
+        .await;
+    assert!(found.to_string().contains("Lyon"), "{found}");
+    let path = format!("{RUST}/{}", id(&service));
+    let answer = recette.send("DELETE", &path, Value::Null).await;
+    assert_eq!(answer.0, StatusCode::CONFLICT, "{}", answer.1);
+}

@@ -53,6 +53,8 @@ mod modules;
 mod named;
 mod norm_building;
 mod norms;
+mod number_routes;
+mod numbers;
 mod objects;
 mod one;
 mod own;
@@ -90,15 +92,16 @@ use crm_kernel::culture::Labels;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::duplicates::Duplicates;
 use crm_kernel::elements::{Detail, Element};
-use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::events::{BoxFuture, CalledOut, ObjectType};
 use crm_kernel::masks::MaskedColumn;
 use crm_kernel::merging::{Holding, Merge, Moved};
+use crm_kernel::numbers::Wanted;
 use crm_kernel::people::Person;
 use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
-    Adjusted, CopiedTable, Correction, Db, Delivery, Follower, Migration, Module, Naming,
+    Adjusted, Context, CopiedTable, Correction, Db, Delivery, Follower, Migration, Module, Naming,
     OwnObject, OwnPart, Permission, Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 use uuid::Uuid;
@@ -148,7 +151,7 @@ pub use links::{
 };
 pub use list_building::sorted as in_given_order;
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
-pub use masked::{REVEAL, masked_keys, note as note_shown, with_masked};
+pub use masked::{REVEAL, found_by_value, masked_keys, note as note_shown};
 pub use menus::{ModuleAction, Told as ToldAction, lock_of};
 pub use merging::{Same as SameRows, hand_over as hand_ticks_over, move_rows};
 pub use mirrored::{MirroredField, keep_mirrored, make_mirrored, remove_mirrored};
@@ -163,6 +166,7 @@ pub use named::{
     named as names_people, naming_all, offered as people_filters, still as still_named,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
+pub use numbers::{Numbering, NumberingInput};
 pub use one::{Heirs, Leaving, asks as taking_over, hand_over, hold as hold_rows, leaving};
 pub use own::{
     MAX_LENGTH as MAX_OBJECT_KEY, Own, add_text, all as own_objects, in_all_languages, lasting,
@@ -186,6 +190,7 @@ pub use specializations::{
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use stored::{Stored, StoredFields, StoredIn};
 pub use table::{Inner, Table};
+pub use unseen::rights_apart;
 pub use values::{definition_of, is_empty, told, validate, values_of, values_with_masked};
 pub use views::{
     columns, named_values, property_name, specialized_columns, specialized_values, tracked,
@@ -404,6 +409,18 @@ impl Module for Schemas {
                 version: 37,
                 sql: include_str!("../migrations/0037_searchable.sql"),
             },
+            Migration {
+                version: 38,
+                sql: include_str!("../migrations/0038_values_for_reports.sql"),
+            },
+            Migration {
+                version: 39,
+                sql: include_str!("../migrations/0039_event_names.sql"),
+            },
+            Migration {
+                version: 40,
+                sql: include_str!("../migrations/0040_numbers.sql"),
+            },
         ]
     }
 
@@ -559,6 +576,19 @@ impl Module for Schemas {
         })
     }
 
+    fn number<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        wanted: &'a mut Wanted,
+    ) -> BoxFuture<'a, Result<Option<String>>> {
+        Box::pin(numbers::number(db, ctx, wanted))
+    }
+
+    fn go_on<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, Result<CalledOut>> {
+        Box::pin(numbers::go_on(db, ctx))
+    }
+
     fn settle<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
         Box::pin(calculated::after(tx))
     }
@@ -586,6 +616,8 @@ impl Module for Schemas {
         let mut tables = own::copied(settings, &objects);
         tables.extend(linked::copied(settings, &objects));
         tables.push(CopiedTable::new(layouts::LAYOUTS));
+        // The records keep their numbers there: the next ones come after.
+        tables.push(CopiedTable::new(numbers::COUNTERS));
         tables
     }
 
@@ -642,6 +674,10 @@ impl Module for Schemas {
             "schemas.computed",
             "schemas.calculation",
             "schemas.to_compute",
+            // And the numbers kept for the records that have none yet. How far each counter
+            // is goes into the copies, but nobody is told of each step.
+            "schemas.kept_numbers",
+            numbers::COUNTERS,
         ]
     }
 
@@ -651,7 +687,11 @@ impl Module for Schemas {
         before: &'a SettingsState,
         after: &'a SettingsState,
     ) -> BoxFuture<'a, Result<Vec<(Uuid, Duplicates)>>> {
-        Box::pin(duplicates::between(tx, self.tables, before, after))
+        Box::pin(async {
+            let mut all = duplicates::between(tx, self.tables, before, after).await?;
+            all.extend(numbers::refused_by(tx, self.tables, before, after).await?);
+            Ok(all)
+        })
     }
 
     fn adjusted<'a>(
@@ -660,7 +700,11 @@ impl Module for Schemas {
         before: &'a SettingsState,
         after: &'a SettingsState,
     ) -> BoxFuture<'a, Result<Vec<(Uuid, Adjusted)>>> {
-        Box::pin(one::between(tx, self.tables, before, after))
+        Box::pin(async {
+            let mut all = one::between(tx, self.tables, before, after).await?;
+            all.extend(numbers::between(tx, self.tables, before, after).await?);
+            Ok(all)
+        })
     }
 
     fn ask<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {

@@ -52,6 +52,7 @@ export const permissions: PermissionTexts = {
   "api.connect_agent": "connect an agent",
   "api.create_key": "create an API key",
   "api.manage_connections": "manage API connections",
+  "reports.create": "create reports",
   admin: "administer the company",
   member: "be a member of the company",
   manage_site: "administer the CRM",
@@ -77,6 +78,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "They can give other software a key that works for them, never beyond their own permissions. A key can be copied and passed on.",
   "api.manage_connections":
     "They can see the API connections of the whole company, and cut them off.",
+  "reports.create":
+    "They create their reports in Superset. There, they only see the records and the fields that they see in the CRM.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -179,6 +182,10 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Another view is already called “${name}”.`,
   view_guard_about_me:
     "This guard contains “is me”: what comes out would change with the owner of the key. Choose another one.",
+  report_tool_stopped:
+    "Superset does not answer. The rest of the CRM works: try again in a few minutes.",
+  no_report_readers:
+    "The server of this database does not let the CRM create the accounts that read the reports. Ask the administrator of the CRM.",
   snowflake_account_format: "Give the name of the account, for example “myorg-myaccount”, or its address in snowflakecomputing.com.",
   snowflake_name_format: "Use letters without accents, digits and “_”, starting with a letter.",
   snowflake_not_linked: "No Snowflake account is linked.",
@@ -387,6 +394,7 @@ export const reasons: ReasonTexts = {
   group_not_here: "An event has no group of fields.",
   event_key_taken: ({ key, name, module, archived }) =>
     `The key “${key}” is already that of the event “${named(name)}”, in the module “${named(module)}”${archived ? ", which is archived" : ""}. Choose another name in English.`,
+  unknown_workflow: ({ key }) => `The workflow “${key}” no longer exists in this module.`,
   unknown_business_event: "This event no longer exists.",
   event_out_of_reach: ({ module }) =>
     `This module does not say that it needs the module “${module}”, which brings this event.`,
@@ -537,6 +545,17 @@ export const reasons: ReasonTexts = {
   formula_loop: ({ path }) => `This calculation depends on itself: ${path.map(named).join(" → ")}.`,
   formula_personal: ({ field }) => `The field “${named(field)}” tells who someone is: it can only be used in the calculations of its own record.`,
   formula_broken: ({ field, why }) => `The calculation of “${named(field)}” would no longer work: ${why}`,
+  number_not_here: "Only a field right in a record or in a linked table can have an automatic number.",
+  not_with_number: "This setting does not go with an automatic number.",
+  counter_fixed: "The name of a counter never changes: rules use it.",
+  counter_unknown: ({ counter }) => `No counter is called “${counter}”.`,
+  counter_used: ({ of }) => `The rule of “${named(of)}” counts with this counter: correct it first.`,
+  number_rule_wrong: ({ line, detail }) => `The rule is badly written${line ? `, line ${line}` : ""}${detail ? `: ${detail}` : "."}`,
+  number_rule_failed: ({ of, detail }) => `The rule of “${named(of)}” gives no number for this record${detail ? `: ${detail}` : "."} An administrator has to correct the rule.`,
+  number_given: "The CRM gave this number: it never changes.",
+  number_taken: ({ number, record }) => `“${number}” already exists${record ? `: ${record.name}` : ""}.`,
+  numbers_taken: ({ count, last }) => `${count} numbers in a row are taken, up to ${last}. The record is not saved. An administrator moves “Next number” on, or corrects the rule if it always gives the same value.`,
+  records_numbered: ({ count }) => plural(count, "record already exists and will get a number: to be confirmed.", "records already exist and will get a number: to be confirmed."),
   values_replaced: ({ count }) => plural(count, "value typed by hand would be replaced: to be confirmed.", "values typed by hand would be replaced: to be confirmed."),
   not_maskable: "Only a text field added to a record, with a single value, can be masked.",
   masked_in_reference: "A masked field cannot be in reference data.",

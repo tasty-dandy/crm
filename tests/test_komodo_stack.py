@@ -30,6 +30,8 @@ class KomodoStack(unittest.TestCase):
                 provided = set(environment(channel))
                 self.assertLessEqual(set(re.findall(r"\$\{([A-Z0-9_]+):\?", COMPOSE)), provided)
                 # Une clé mal orthographiée serait ignorée en silence par compose.
+                # COMPOSE_PROFILES est lue par compose lui-même.
+                provided.discard("COMPOSE_PROFILES")
                 self.assertLessEqual(provided, set(re.findall(r"\$\{([A-Z0-9_]+)", COMPOSE)))
 
     def test_only_dev_builds_its_image(self) -> None:
@@ -43,6 +45,17 @@ class KomodoStack(unittest.TestCase):
             self.assertFalse(dev[key], key)
         build = (ROOT / "docker-compose.build.yml").read_text(encoding="utf-8")
         self.assertNotIn("ghcr.io", build)
+
+    def test_superset_only_starts_when_asked(self) -> None:
+        service = COMPOSE.split("\n  superset:\n")[1].split("\nconfigs:")[0]
+        self.assertIn("profiles: [reports]", service)
+        # Une installation d'avant n'a pas ces variables : elles ne doivent rien bloquer.
+        self.assertNotRegex(COMPOSE, r"\$\{(REPORTS_\w+|COMPOSE_PROFILES):\?")
+
+    def test_a_new_installation_gives_superset_its_rights(self) -> None:
+        # Sinon, il faudrait demander une commande d'administrateur à qui installe.
+        self.assertRegex(COMPOSE, r"CREATE ROLE crm LOGIN .*\bCREATEROLE;")
+        self.assertIn("REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;", COMPOSE)
 
     def test_secrets_are_references(self) -> None:
         for channel, prefix in PREFIXES.items():

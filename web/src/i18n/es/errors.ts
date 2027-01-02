@@ -52,6 +52,7 @@ export const permissions: PermissionTexts = {
   "api.connect_agent": "conectar un agente",
   "api.create_key": "crear una clave de API",
   "api.manage_connections": "gestionar las conexiones API",
+  "reports.create": "crear informes",
   admin: "administrar la empresa",
   member: "ser miembro de la empresa",
   manage_site: "administrar el CRM",
@@ -77,6 +78,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Puede dar a otro programa una clave que trabaja en su lugar, sin superar sus propios permisos. Una clave se copia y se transmite.",
   "api.manage_connections":
     "Puede ver las conexiones API de toda la empresa, y cortarlas.",
+  "reports.create":
+    "Crea sus informes en Superset. Allí solo ve las fichas y los campos que ve en el CRM.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -180,6 +183,10 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Otra vista ya se llama «${name}».`,
   view_guard_about_me:
     "Este guard contiene «soy yo»: lo que sale cambiaría según el propietario de la clave. Elija otro.",
+  report_tool_stopped:
+    "Superset no responde. El resto del CRM funciona: inténtelo de nuevo en unos minutos.",
+  no_report_readers:
+    "El servidor de esta base no permite que el CRM cree las cuentas de lectura de los informes. Pregunte al administrador del CRM.",
   snowflake_account_format: "Indique el nombre de la cuenta, por ejemplo «miorg-micuenta», o su dirección en snowflakecomputing.com.",
   snowflake_name_format: "Use letras sin acentos, cifras y «_», empezando por una letra.",
   snowflake_not_linked: "No hay ninguna cuenta de Snowflake vinculada.",
@@ -385,6 +392,7 @@ export const reasons: ReasonTexts = {
   group_not_here: "Un evento no contiene grupos de campos.",
   event_key_taken: ({ key, name, module, archived }) =>
     `La clave «${key}» ya es la del evento «${named(name)}», en el módulo «${named(module)}»${archived ? ", que está archivado" : ""}. Elija otro nombre en inglés.`,
+  unknown_workflow: ({ key }) => `El workflow «${key}» ya no existe en este módulo.`,
   unknown_business_event: "Este evento ya no existe.",
   event_out_of_reach: ({ module }) =>
     `Este módulo no dice que necesita el módulo «${module}», que aporta este evento.`,
@@ -535,6 +543,17 @@ export const reasons: ReasonTexts = {
   formula_loop: ({ path }) => `Este cálculo depende de sí mismo: ${path.map(named).join(" → ")}.`,
   formula_personal: ({ field }) => `El campo «${named(field)}» dice quién es alguien: solo sirve en los cálculos de su propia ficha.`,
   formula_broken: ({ field, why }) => `El cálculo de «${named(field)}» dejaría de funcionar: ${why}`,
+  number_not_here: "Solo un campo situado directamente en una ficha o una tabla vinculada puede recibir un número automático.",
+  not_with_number: "Este ajuste no es compatible con un número automático.",
+  counter_fixed: "El nombre de un contador ya no cambia: hay reglas que lo usan.",
+  counter_unknown: ({ counter }) => `Ningún contador se llama «${counter}».`,
+  counter_used: ({ of }) => `La regla de «${named(of)}» cuenta con este contador: corríjala primero.`,
+  number_rule_wrong: ({ line, detail }) => `La regla está mal escrita${line ? `, línea ${line}` : ""}${detail ? `: ${detail}` : "."}`,
+  number_rule_failed: ({ of, detail }) => `La regla de «${named(of)}» no da ningún número para esta ficha${detail ? `: ${detail}` : "."} Un administrador debe corregir la regla.`,
+  number_given: "Este número lo da el CRM: ya no cambia.",
+  number_taken: ({ number, record }) => `«${number}» ya existe${record ? `: ${record.name}` : ""}.`,
+  numbers_taken: ({ count, last }) => `${count} números seguidos ya están ocupados, hasta ${last}. La ficha no se ha guardado. Un administrador avanza «Próximo número», o corrige la regla si siempre da el mismo valor.`,
+  records_numbered: ({ count }) => plural(count, "ficha ya existe y recibirá un número: hay que confirmarlo.", "fichas ya existen y recibirán un número: hay que confirmarlo."),
   values_replaced: ({ count }) => plural(count, "valor escrito a mano se sustituiría: hay que confirmarlo.", "valores escritos a mano se sustituirían: hay que confirmarlo."),
   not_maskable: "Solo se puede ocultar un campo de texto añadido a una ficha, con un único valor.",
   masked_in_reference: "Un campo oculto no puede estar en los datos de referencia.",

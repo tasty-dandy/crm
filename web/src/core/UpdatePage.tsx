@@ -171,6 +171,9 @@ function Update({ copy }: { copy: Environment }) {
                   {adjusted && adjusted.none > 0 && (
                     <p className="banner info">{texts.noneTicked(adjusted.none)}</p>
                   )}
+                  {adjusted && adjusted.numbered > 0 && (
+                    <p className="banner info">{texts.numbered(adjusted.numbered)}</p>
+                  )}
                   {back.length > 0 && (
                     <p className="banner info">
                       <span>{t.removal.comesBack(heldText(back))}</span>

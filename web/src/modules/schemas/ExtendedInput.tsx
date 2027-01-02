@@ -6,7 +6,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { DiagramPreview } from "./diagrams/Diagram.tsx";
 import { expected } from "./expected.ts";
 import { FilesInput } from "./files/FilesInput.tsx";
-import { CalculatedField } from "./formula/Live.tsx";
+import { CalculatedField, NumberField } from "./formula/Live.tsx";
 import { isCalculated } from "./formula/pieces.ts";
 import { LinkInput, LinksInput } from "./LinkInput.tsx";
 import { MaskedRow } from "./Masked.tsx";
@@ -68,6 +68,7 @@ function Property({ field: whole, draft, onChange, path, ...common }: PropertyPr
   const field = pending ? { ...whole, required: false } : whole;
   const problem = problemOf(common.error, path);
   if (isCalculated(field)) return <CalculatedField {...{ field, draft }} schemas={common.schemas} />;
+  if (field.numbering) return <NumberField {...{ field, draft }} />;
   if (field.type === "file") {
     const { schemas } = common;
     return (

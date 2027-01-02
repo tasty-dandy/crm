@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { RustChange } from "../../../api/types/RustChange.ts";
 import type { RustField } from "../../../api/types/RustField.ts";
-import { changeText, givenTo, lacking, shownValue } from "./values.ts";
+import { changeText, givenTo, isTyped, lacking, shownValue } from "./values.ts";
 
 const field = (key: string, type: RustField["type"], required = false): RustField => ({
   key,
@@ -51,4 +51,12 @@ it("says what another version changes", () => {
   expect(told({})).toBe("Il reçoit aussi « Pays », facultatif");
   expect(told({ side: "output", what: "removed" })).toBe("Il ne rend plus « Pays »");
   expect(told({ what: "now_required" })).toBe("« Pays » devient obligatoire");
+});
+
+it("fills in a table when one text is enough for it", () => {
+  const [text, quantity] = [field("text", "text"), field("quantity", "number")];
+  expect(isTyped([text, quantity])).toBe(true);
+  expect(isTyped([{ ...text, required: true }, quantity])).toBe(true);
+  expect(isTyped([text, { ...quantity, required: true }])).toBe(false);
+  expect(isTyped([text, field("other", "text")])).toBe(false);
 });

@@ -12,11 +12,11 @@ use uuid::Uuid;
 
 use crate::Adjusted;
 use crate::acts::Act;
-use crate::auth::{self, Calls, Oidc};
+use crate::auth::{self, Calls, Oidc, ReportTool};
 use crate::building::{Ahead, Built, Came, Form, Site};
 use crate::conditions::{Asked, Condition};
 use crate::culture::Labels;
-use crate::db::{Content, Folders, Sharing};
+use crate::db::{Content, Folders, Programs, Sharing};
 use crate::deeds::{Asks, Deed, Done, Place};
 use crate::duplicates::Duplicates;
 use crate::elements::{Detail, Element};
@@ -34,7 +34,7 @@ use crate::{
     Migration, Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Tried,
     Whole, WidgetDelivery, countries, environments, events,
     http::Json,
-    migrate,
+    migrate, numbers,
     own::{self, OwnObject, OwnPage, OwnPart},
     people::{Anonymised, Person},
     processes::Process,
@@ -610,7 +610,8 @@ pub trait Module: Send + Sync {
     /// their full names: [`Module::work`] would make them again. The same goes for what
     /// waits to be called by [`Module::call_out`], that no copy may call too, and for the
     /// detail of what it does by itself, that only a page tells. They are never emptied by
-    /// the kernel. Neither tracked, nor locked, nor copied, and no event tells their changes.
+    /// the kernel. Neither tracked, nor locked, and no event tells their changes. Nor are they copied,
+    /// but for those that [`Module::copied`] names.
     fn derived(&self) -> &'static [&'static str] {
         &[]
     }
@@ -660,6 +661,18 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<CalledOut>> {
         let _ = (db, caller, ctx);
         Box::pin(async { Ok(CalledOut::Nothing) })
+    }
+
+    /// The next number of a record for a field of this module, with no transaction open. None
+    /// if the field is not one of its own. Counts what it tries: see [`numbers::MAX_TRIES`].
+    fn number<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        wanted: &'a mut numbers::Wanted,
+    ) -> BoxFuture<'a, crate::Result<Option<String>>> {
+        let _ = (db, ctx, wanted);
+        Box::pin(async { Ok(None) })
     }
 
     /// Goes on with a long work that someone asked for and may have left, by small parts, and
@@ -1059,7 +1072,7 @@ pub(crate) fn is_reserved(name: &str) -> bool {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 20] = [
+const RESERVED: [&str; 21] = [
     "access-profiles",
     "api",
     "auth",
@@ -1073,6 +1086,7 @@ const RESERVED: [&str; 20] = [
     "profiles",
     "public",
     "reference",
+    "report",
     "roles",
     "structure",
     "system",
@@ -1184,6 +1198,7 @@ pub struct Registry {
     sharing: Sharing,
     calls: u32,
     scripts: Arc<Runner>,
+    report_tool: Option<ReportTool>,
 }
 
 impl std::fmt::Debug for Registry {
@@ -1289,6 +1304,7 @@ impl Registry {
             sharing: Sharing::default(),
             calls: 600,
             scripts: Arc::default(),
+            report_tool: None,
         })
     }
 
@@ -1326,6 +1342,12 @@ impl Registry {
     /// Most calls in a minute that a tenant may allow to each API connection.
     pub fn with_calls(mut self, most: u32) -> Self {
         self.calls = most;
+        self
+    }
+
+    /// What people make reports with. Nobody is offered to otherwise.
+    pub fn with_report_tool(mut self, tool: ReportTool) -> Self {
+        self.report_tool = Some(tool);
         self
     }
 
@@ -1392,7 +1414,10 @@ impl Registry {
             },
             self.sharing,
             Calls::new(self.calls),
-            self.scripts.clone(),
+            Programs {
+                scripts: self.scripts.clone(),
+                report_tool: self.report_tool.clone(),
+            },
             Content {
                 settings: Settings::new(self.modules.clone()),
                 records: self.records.clone(),
@@ -1444,7 +1469,7 @@ impl Registry {
         for routes in self.modules.iter().filter_map(|module| module.contract()) {
             contract = contract.nest(&format!("/api{}", auth::PUBLISHED), routes);
         }
-        let mut incoming = Router::new();
+        let mut incoming = Router::new().nest("/report-tool", auth::report_tool_routes());
         for module in &self.modules {
             if let Some(routes) = module.public_routes() {
                 incoming = incoming.nest(&format!("/{}", module.name()), routes);
@@ -1452,6 +1477,7 @@ impl Registry {
         }
         // What the modules call other sites with.
         let api = api.layer(Extension(caller));
+        let api = api.layer(middleware::from_fn_with_state(db.clone(), numbers::replay));
         let api = api.layer(middleware::from_fn_with_state(
             db.clone(),
             auth::authenticate,

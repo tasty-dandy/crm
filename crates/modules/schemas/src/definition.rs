@@ -86,11 +86,11 @@ impl Definition {
         self
     }
 
-    /// What comes with a module never has a value for a masked field, nor for one that is
-    /// worked out.
+    /// What comes with a module never has a value for a masked field, nor for one that the
+    /// CRM fills in.
     pub(crate) fn without_masked(mut self) -> Self {
         for fields in self.fields.values_mut() {
-            fields.retain(|field| !field.masked && !field.is_calculated());
+            fields.retain(|field| !field.masked && !field.is_given());
         }
         self
     }
@@ -127,7 +127,7 @@ impl Definition {
         let nothing = Map::new();
         let mut checks = self.checks(&nothing);
         let (mut kept, mut left) = (Map::new(), Vec::new());
-        for field in self.active_fields().filter(|field| !field.is_calculated()) {
+        for field in self.active_fields().filter(|field| !field.is_given()) {
             let Some(value) = values.get(&field.key) else {
                 continue;
             };
@@ -166,7 +166,7 @@ impl Definition {
     ///
     /// A value equal to its `current` one is accepted as is, so that changing
     /// a schema never prevents from editing the rest of an existing record. One that is worked
-    /// out stays as it is, and can be left out.
+    /// out, or that is a number of the CRM, stays as it is, and can be left out.
     pub fn validate(
         &self,
         values: &Map<String, Value>,
@@ -193,9 +193,7 @@ impl Definition {
             let value = values.get(&field.key);
             let value = match value {
                 Some(value) if current.get(&field.key) == Some(value) => Some(value.clone()),
-                None | Some(Value::Null) if field.is_calculated() => {
-                    current.get(&field.key).cloned()
-                }
+                None | Some(Value::Null) if field.is_given() => current.get(&field.key).cloned(),
                 // 20 and 20.0 are the same.
                 Some(Value::Number(number))
                     if field.is_calculated()

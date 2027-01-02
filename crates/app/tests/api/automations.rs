@@ -212,7 +212,7 @@ async fn what_an_automation_uses_stays(pool: PgPool) {
     let event = recette.ok("POST", "/schemas/events", event).await;
     let mut automation = welcome();
     let starts = automation["definition"]["starts"].as_array_mut().unwrap();
-    starts.push(json!({ "event": "event.signed" }));
+    starts.push(json!({ "event": "event.support.signed" }));
     recette.ok("POST", SUPPORT, automation).await;
 
     let fields = schema_of(&recette, "m_support.ticket").await;
@@ -409,7 +409,7 @@ async fn it_sends_an_event_and_what_waits_for_it_is_known(pool: PgPool) {
         (
             "context",
             "event",
-            json!("m_follow_up.event:gone"),
+            json!("m_follow_up.event:follow_up.gone"),
             "context_unknown",
         ),
         ("values", "extended.folder", empty, "required"),
@@ -433,11 +433,13 @@ async fn it_sends_an_event_and_what_waits_for_it_is_known(pool: PgPool) {
     (waits["key"], waits["labels"]) = (json!("follow"), labels("Suivre"));
     waits["definition"] = json!({
         "boxes": [create("ticket", TICKET, "Appeler", json!({ "extended.folder": constant(json!("D-1")) }))],
-        "starts": [{ "event": "event.installation_done" }] });
+        "starts": [{ "event": "event.follow_up.installation_done" }] });
     recette.ok("POST", SUPPORT, waits).await;
     let all = recette.ok("GET", "/schemas/events", Value::Null).await;
     let mut own = all["own"].as_array().unwrap().iter();
-    let known = own.find(|one| one["key"] == "installation_done").unwrap();
+    let known = own
+        .find(|one| one["key"] == "follow_up.installation_done")
+        .unwrap();
     for (side, name) in [("sent_by", "Finir"), ("heard_by", "Suivre")] {
         let uses = known[side].as_array().unwrap();
         assert_eq!(uses.len(), 1, "{side}");

@@ -33,8 +33,8 @@ use crate::masked::WholeValue;
 use crate::model::Settled;
 use crate::routes::Tables;
 use crate::{
-    Definition, Field, FieldType, Reason, Table, held, links, masked, named, own, store, unseen,
-    values,
+    Definition, Field, FieldType, Reason, Table, held, links, masked, named, numbers, own, store,
+    unseen, values,
 };
 use crate::{building::point, specializations};
 
@@ -381,6 +381,7 @@ impl Table {
         given: &Given,
         current: &Map<String, Value>,
     ) -> Result<()> {
+        numbers::check(tx, self, row, definition, &given.now, current).await?;
         if given.waits() {
             point(tx, "SAVEPOINT proposed_values").await?;
             let tried = self.put(tx, row, definition, &given.all(), current).await;
@@ -390,6 +391,7 @@ impl Table {
             tried?;
         }
         self.put(tx, row, definition, &given.now, current).await?;
+        numbers::give(tx, self, row, definition, &given.now).await?;
         match definition.filter(|_| given.waits()) {
             Some(definition) => ask(tx, self, row, definition, &given.waits).await,
             None => Ok(()),

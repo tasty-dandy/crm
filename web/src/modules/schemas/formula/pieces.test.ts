@@ -6,18 +6,20 @@ import {
   BY_HAND,
   changedFilling,
   choicePiece,
-  type Cursor,
+  fillingFor,
   fillingOf,
   formulaOf,
   functionPiece,
   gatheringOf,
   isFormula,
+  isNumbered,
   moved,
   numberTyped,
   pathText,
   piecesAt,
   removed,
   sameFilling,
+  type Cursor,
 } from "./pieces.ts";
 
 const field = (key: string): FormulaPiece => ({ kind: "field", link: null, key, empty_is_zero: false });
@@ -69,6 +71,18 @@ describe("a formula made with buttons", () => {
     expect(sameFilling(formula, { ...formula, formula: [times] })).toBe(false);
     expect(isFormula({ type: "link", filled_by: "formula" })).toBe(false);
   });
+
+  test("only a text is numbered, and what it counts from is kept as typed", () => {
+    const numbered = { ...BY_HAND, ...changedFilling(BY_HAND, "filled_by", "number"), type: "text" } as const;
+    expect(isNumbered(numbered)).toBe(true);
+    expect(isNumbered({ ...numbered, type: "date" })).toBe(false);
+    expect(fillingFor("date", numbered)).toEqual({ filled_by: "hand" });
+    expect(fillingFor("text", numbered)).toEqual({});
+    const from = { ...numbered, ...changedFilling(numbered, "numbering.start", 4000) };
+    expect(from.numbering).toMatchObject({ start: 4000, counter: null });
+    expect(sameFilling(numbered, from)).toBe(false);
+    expect(changedFilling(numbered, "required", true)).toBeNull();
+  });
 });
 
 describe("what comes from the records that lead there", () => {
@@ -82,14 +96,14 @@ describe("what comes from the records that lead there", () => {
   };
 
   test("the lines of the grid tell the same formula", () => {
-    const draft = { ...fillingOf({ formula: [related] }), type: "number" } as const;
+    const draft = { ...fillingOf({ formula: [related], numbering: null }), type: "number" } as const;
     expect(draft.gathered_from).toBe("m_sales.order:extended.account");
     expect(formulaOf(draft)).toEqual([related]);
     expect(formulaOf({ ...draft, gathering: "count" })).toEqual([{ ...related, gathering: "count", of: null }]);
   });
 
   test("other records have other guards and other fields", () => {
-    expect(changedFilling("gathered_from", "contacts:extended.account")).toEqual({
+    expect(changedFilling(BY_HAND, "gathered_from", "contacts:extended.account")).toEqual({
       gathered_from: "contacts:extended.account",
       gathered_guard: "",
       gathered_of: "",

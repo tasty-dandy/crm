@@ -20,7 +20,17 @@ import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 import { reachOf } from "../schemas/objects/needs.ts";
 import { useObject } from "../schemas/objects/scope.ts";
 import { takesOneText } from "./draft.ts";
-import { fillAddress, fullName, useFills, useNativeFillers, useServiceChange, useServices } from "./queries.ts";
+import {
+  fillAddress,
+  fullName,
+  rustName,
+  useFills,
+  useNativeFillers,
+  useServiceChange,
+  useServices,
+} from "./queries.ts";
+import { useRustServices } from "./rust/queries.ts";
+import { isTyped } from "./rust/values.ts";
 import "./services.css";
 
 /** What can fill the table: a service of a module, or of the CRM. */
@@ -55,12 +65,13 @@ export function useFillGroup(table: StructureTable): { groups: Group[]; properti
   const reads = can("schemas.write");
   const locked = useModuleLock() !== null;
   const services = useServices(reads).data;
+  const inRust = useRustServices(reads).data?.services;
   const fillers = useNativeFillers(reads).data;
   const fills = useFills().data;
   const objects = usePresetObjects().data;
   const modules = useOwnModules().data;
   const native = objects?.find(({ target }) => target === table.target);
-  if (!reads || !services || !fillers || !fills || !modules || !native || isElsewhere(scope, table)) {
+  if (!reads || !services || !inRust || !fillers || !fills || !modules || !native || isElsewhere(scope, table)) {
     return { groups: [], properties: [] };
   }
   const fill = fills.find(({ target }) => target === native.target) ?? null;
@@ -80,6 +91,19 @@ export function useFillGroup(table: StructureTable): { groups: Group[]; properti
       label: named(service.labels),
       gives: service.definition.gives,
     }));
+  suited.push(
+    ...inRust
+      .filter(
+        (service) =>
+          rustName(service) === fill?.service ||
+          (isTyped(service.definition.inputs) && (!own || reach.includes(service.module))),
+      )
+      .map((service) => ({
+        name: rustName(service),
+        label: named(service.labels),
+        gives: service.definition.outputs.map(({ key }) => key),
+      })),
+  );
   // That of the CRM finds addresses: it is for the table that keeps what it says of them.
   const isForIt = native.fields.some(({ found }) => found);
   suited.unshift(

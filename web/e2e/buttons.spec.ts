@@ -153,7 +153,7 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   const { definition, ...workflow } = INSTALLATION;
   await inCopy("POST", "/workflows/sales", {
     ...workflow,
-    definition: { ...definition, starts: [{ event: "event.installation_requested" }] },
+    definition: { ...definition, starts: [{ event: "event.sales.installation_requested" }] },
   });
   await page.reload();
   await expect(effect).toContainText("Workflow « Installation » : démarrage", SLOW);
@@ -221,7 +221,7 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   type Told = { event: string }[];
   const sent = async () => {
     const all = await inCopy<Told>("GET", "/events?limit=100");
-    return all.filter((one) => one.event === "event.installation_requested").length;
+    return all.filter((one) => one.event === "event.sales.installation_requested").length;
   };
   expect(await sent()).toBe(0);
   await request.click();

@@ -5,7 +5,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import { leftBy, type RowValues, singlesOf, withTick } from "./onlyOne.ts";
 
 const field = (key: string, more: Partial<Field> = {}) =>
-  ({ id: key, key, labels: { fr: key }, type: "boolean", multiple: false, formula: null, archived_at: null, ...more }) as Field;
+  ({ id: key, key, labels: { fr: key }, type: "boolean", multiple: false, formula: null, numbering: null, archived_at: null, ...more }) as Field;
 const schema = (target: string, fields: Field[]) => ({ id: target, target, fields, lists: [], norms: [] }) as unknown as ExtendedSchema;
 const one = { only_one: true };
 const schemas = [

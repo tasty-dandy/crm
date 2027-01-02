@@ -4,10 +4,13 @@
 //!
 //! It can be done again until it is over: a database that is there is never touched.
 
+use std::path::{Path, PathBuf};
+
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 
+use super::report_tool;
 use super::storage::{Storage, StorageLogin};
 use crate::auth;
 use crate::environments::{close_copy, tools, versions};
@@ -43,7 +46,8 @@ pub async fn rebuild(
     let http = Http::within(allow_private, super::LIMITS)
         .map_err(|error| Error::Internal(error.to_string()))?;
     let storage = Storage::new(login)?;
-    if is_empty(&system).await? {
+    let new = is_empty(&system).await?;
+    if new {
         restore_system(registry, &system, &storage, &http).await?;
     }
     let db = registry
@@ -57,6 +61,12 @@ pub async fn rebuild(
         return Err(Error::Internal(
             "these backups are those of another CRM".to_owned(),
         ));
+    }
+    // That of a new CRM may be there, with nothing in it.
+    if new || report_tool::is_missing(&db).await? {
+        let folder = registry.backups().join(super::place(None));
+        let place = last_of_system(&folder, &storage, &http).await?;
+        report_tool::restore(&db, &place).await?;
     }
     let tenants: Vec<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
         "SELECT id, name, production_id FROM system.tenants
@@ -91,21 +101,25 @@ async fn is_empty(system: &PgPool) -> Result<bool> {
         .try_get::<bool, _>(0)?)
 }
 
+/// Brings the last backup of the system database here, in this folder, and says where.
+async fn last_of_system(folder: &Path, storage: &Storage, http: &Http) -> Result<PathBuf> {
+    let latest = storage.latest(http, "system/").await?;
+    let id = latest.ok_or_else(|| super::unexpected("no backup of the system database there"))?;
+    let place = folder.join(id.to_string());
+    if !place.is_dir() {
+        storage.fetch(http, &super::name(None, id), &place).await?;
+    }
+    Ok(place)
+}
+
 async fn restore_system(
     registry: &Registry,
     system: &PgPool,
     storage: &Storage,
     http: &Http,
 ) -> Result<()> {
-    let latest = storage.latest(http, "system/").await?;
-    let id = latest.ok_or_else(|| super::unexpected("no backup of the system database there"))?;
-    let place = registry
-        .backups()
-        .join(super::place(None))
-        .join(id.to_string());
-    if !place.is_dir() {
-        storage.fetch(http, &super::name(None, id), &place).await?;
-    }
+    let folder = registry.backups().join(super::place(None));
+    let place = last_of_system(&folder, storage, http).await?;
     let clear = "DROP SCHEMA IF EXISTS system CASCADE";
     sqlx::raw_sql(clear).execute(system).await?;
     let options = PgConnectOptions::clone(&system.connect_options());

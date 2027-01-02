@@ -120,6 +120,7 @@ import {
   settledIn,
   type Subject,
   subjectOf,
+  withGuardedWay,
   withoutExit,
   withoutStep,
   withWay,
@@ -127,7 +128,7 @@ import {
 } from "./draft.ts";
 import { actionPart, type CaseGuard, eventPart, guardOfCase, type Part, stepPart, textProperties } from "./grids.tsx";
 import type { ArrivalChoice } from "./eventTree.ts";
-import { type Link, LinkDialog } from "./LinkDialog.tsx";
+import { type Link, LinkDialog, type LinkGuard } from "./LinkDialog.tsx";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import {
   addressOf,
@@ -558,8 +559,11 @@ function Editing({
   );
   query.set(RESUMED, "1");
   const back = addressWith(workflow ? workflowPath(workflow.id) : `${WORKFLOWS_PATH}/nouveau`, query);
-  const toMake = (to: string, target: GuardPlace) => {
-    const stash: Kept = { first, draft, version, object, subject, target, view, changes: undoing.changes };
+  /** `more`: what was changed just before, that is still to be shown. */
+  const toMake = (to: string, target: GuardPlace, more?: { draft: WorkflowDraft; subject: Subject }) => {
+    const changes = more ? recorded(undoing.changes, { draft, object, subject }) : undoing.changes;
+    const now = more ?? { draft, subject };
+    const stash: Kept = { first, version, object, target, view, changes, ...now };
     keep(tenant.id, stashOf(workflow?.id ?? null), stash);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", addressWith(location.pathname, query));
@@ -731,14 +735,34 @@ function Editing({
         .filter(({ key }) => key !== "records" || to !== step.id)
         .map((item) => ({ ...item, group })),
     );
+  /** One more arrow for what already leads somewhere: a guard tells them apart. */
+  const guardedLink = (step: DraftStep, to: number, by: string, { key, which }: LinkGuard) => {
+    const { event, guarded } = withGuardedWay(eventLike(step, { by: "event", event: by })!, to, key, which);
+    return {
+      draft: changedEvent(draft, step, event.id, event),
+      subject: { type: "event", step: step.id, event: event.id } satisfies Subject,
+      guarded,
+    };
+  };
   /** Adds the arrow that someone asked for between two steps, and opens it. */
-  const addLink = (step: DraftStep, to: number, { event, expiration }: Link) => {
+  const addLink = (step: DraftStep, to: number, { event, expiration, guard }: Link) => {
+    if (event && guard) return open(guardedLink(step, to, event, guard));
     if (expiration) return open(linked(draft, step, to, { by: "expiration", after: expiration }, null));
     if (event) open(withArrival(draft, step.id, event, to));
   };
   /** Leaves to make an event of the company, that arrives at this step. */
   const makeArrival = (step: DraftStep, wanted: string, to?: number) =>
-    toMake(newEventPath({ module: module.key, name: wanted, back, from: name }), { arrival: step.id, to });
+    toMake(
+      newEventPath({
+        module: module.key,
+        // Only one that is saved has arrows.
+        workflow: workflow?.key ?? "",
+        name: wanted,
+        back,
+        from: name,
+      }),
+      { arrival: step.id, to },
+    );
 
   function grid(): ReactNode {
     if (subject.type === "new step" && workflow) {
@@ -1316,6 +1340,12 @@ function Editing({
           onLink={(asked) => {
             addLink(linking, link.to, asked);
             setLink(null);
+          }}
+          guards={{ guards: data.guards, trip: { object, back, from: name }, also }}
+          onLeave={(path, { event, guard }) => {
+            const { guarded, ...next } = guardedLink(linking, link.to, event!, guard!);
+            const target = { step: linking.id, event: next.subject.event, case: guarded, which: "guard" } as const;
+            toMake(path, target, next);
           }}
           onCreate={(name) => makeArrival(linking, name, link.to)}
           onClose={() => setLink(null)}
