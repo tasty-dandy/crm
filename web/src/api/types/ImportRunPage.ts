@@ -19,6 +19,10 @@ newer: string | null,
  */
 kept_until: string | null, 
 /**
+ * Of a trial: how many of its records changed since.
+ */
+changed_since: number, 
+/**
  * Of a trial: what its records would start.
  */
 starts: Array<ImportStart>, 

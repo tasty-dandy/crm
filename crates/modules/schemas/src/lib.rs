@@ -89,7 +89,7 @@ use uuid::Uuid;
 
 pub use agreeing::{check_confirmed, confirmed, naming, together};
 pub use alike::{similar_of, written_alike};
-pub use approvals::{Given, cancel_asked_by, coming, just_asked, rows_removed};
+pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed, rows_removed};
 pub use asked::{
     ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
     texts as asked_texts,
@@ -123,7 +123,7 @@ pub use links::{
 };
 pub use list_building::sorted as in_given_order;
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
-pub use masked::{REVEAL, hidden_from, note as note_shown, with_masked};
+pub use masked::{REVEAL, masked_keys, note as note_shown, with_masked};
 pub use menus::{ModuleAction, Told as ToldAction, lock_of};
 pub use model::{Field, FieldType, Schema, is_key};
 pub use modules::{
@@ -132,8 +132,8 @@ pub use modules::{
     needs_in, needs_of,
 };
 pub use named::{
-    Asked as AskedPeople, ME, filters as people_asked, find as people, naming_all,
-    offered as people_filters, still as still_named,
+    Asked as AskedPeople, ME, check_new as check_named, filters as people_asked, find as people,
+    naming_all, offered as people_filters, still as still_named,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
 pub use own::{

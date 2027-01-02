@@ -47,6 +47,16 @@ pub fn masked(value: &Value, shown: usize) -> Value {
     }
 }
 
+/// What is told of a masked value that changed. Two values that end the same way would look
+/// like one that did not change: only the last one tells its end then.
+pub fn change(before: &Value, after: &Value, shown: usize) -> (Value, Value) {
+    let (was, now) = (masked(before, shown), masked(after, shown));
+    match was == now && before != after {
+        true => (HIDDEN.into(), now),
+        false => (was, now),
+    }
+}
+
 /// A column whose values are masked, past ones included. Its name is that of no other.
 #[derive(Clone, Debug)]
 pub struct MaskedColumn {
@@ -119,9 +129,7 @@ impl Masks {
         }
     }
 
-    /// What is told of a masked value that changed. `None` if the column is not masked. Two
-    /// values that end the same way would look like one that did not change: only the last
-    /// one tells its end then.
+    /// The same as [`change`], or `None` if the column is not masked.
     pub fn change(
         &self,
         table: &str,
@@ -129,12 +137,7 @@ impl Masks {
         before: &Value,
         after: &Value,
     ) -> Option<(Value, Value)> {
-        let shown = self.shown(table, column)?;
-        let (was, now) = (masked(before, shown), masked(after, shown));
-        Some(match was == now && before != after {
-            true => (HIDDEN.into(), now),
-            false => (was, now),
-        })
+        Some(change(before, after, self.shown(table, column)?))
     }
 }
 

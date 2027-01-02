@@ -3,7 +3,7 @@
 
 use axum::routing::get;
 use axum::{Json, Router};
-use crm_imports::published::{Followed, MOST, Refusals};
+use crm_imports::published::{Followed, MOST, Refusals, TriedRows};
 use crm_kernel::Db;
 use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
@@ -14,7 +14,7 @@ use crate::listing::MAX_LINES;
 
 /// Of the contract. The first number is the one of the address: it changes the day when
 /// something has to go away, and the old address stays.
-const VERSION: &str = "1.16.0";
+const VERSION: &str = "1.17.0";
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/openapi.json", get(async || Json(contract())))
@@ -49,7 +49,8 @@ of the parameter. `/files/{key}` gives what a file holds to those who see its re
 An **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a \
 file to its address, or ask for a trial first. The answer comes at once, with the `id` of the \
 run: ask for it until its `state` is no longer `running`, then read the rows that were \
-refused.
+refused. Of a trial, read what each row would make of its record too, without waiting for \
+the end.
 
 The key of the API sees what its owner sees, within its access profile. What they do not see \
 is not there, as if it did not exist.
@@ -317,25 +318,32 @@ fn imports(schemas: &mut SchemaGenerator, paths: &mut Value) {
         "How far it is, then what it did.",
         &[&import, &run],
     );
+    let limit = option(
+        "limit",
+        "How many rows to read at most.",
+        json!({ "type": "integer", "minimum": 1, "maximum": MOST, "default": 50 }),
+    );
+    let offset = option(
+        "offset",
+        "How many rows to leave out first: those that were already read.",
+        json!({ "type": "integer", "minimum": 0, "default": 0 }),
+    );
+    let mut tried = call::<TriedRows>(
+        schemas,
+        "listTriedRows",
+        "Read what a trial would do",
+        "In the order of the file, the record that each row would make: every field, now and \
+            after. Only of a trial, until it is imported. While it is `running`, the rows that \
+            it went through are already there, and `total` grows.",
+        &[&import, &run, &limit, &offset],
+    );
+    tried["responses"]["409"] = json!({ "$ref": "#/components/responses/Conflict" });
     let refused = call::<Refusals>(
         schemas,
         "listRefusedRows",
         "Read the refused rows",
         "In the order of the file, with all that is wrong with each of them.",
-        &[
-            &import,
-            &run,
-            &option(
-                "limit",
-                "How many rows to read at most.",
-                json!({ "type": "integer", "minimum": 1, "maximum": MOST, "default": 50 }),
-            ),
-            &option(
-                "offset",
-                "How many rows to leave out first: those that were already read.",
-                json!({ "type": "integer", "minimum": 0, "default": 0 }),
-            ),
-        ],
+        &[&import, &run, &limit, &offset],
     );
     let mut file = call::<Refusals>(
         schemas,
@@ -353,6 +361,7 @@ fn imports(schemas: &mut SchemaGenerator, paths: &mut Value) {
     for (path, method, mut call) in [
         ("/imports/{import}", "post", sent),
         ("/imports/{import}/runs/{run}", "get", followed),
+        ("/imports/{import}/runs/{run}/rows", "get", tried),
         ("/imports/{import}/runs/{run}/refusals", "get", refused),
         ("/imports/{import}/runs/{run}/refusals/file", "get", file),
     ] {

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crm_kernel::events::{self, CalledOut, StepFailure};
 use crm_kernel::people::Person;
-use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, auth};
+use crm_kernel::{Context, Db, Error, IN_CHARGE, Permission, Result, TenantTx, auth};
 use crm_schemas::Table;
 use crm_transactions::Unwritten;
 use sqlx::types::Json;
@@ -18,6 +18,7 @@ use crate::RUN;
 use crate::cell::Cell;
 use crate::model::{NAME, Object, OnExisting, Settings};
 use crate::plan::{Plan, Values};
+use crate::preview::{self, Tried};
 use crate::problem::{FORGET, Problem, Record, Wrong};
 
 /// Rows of a part, and how long it takes at most, more or less: others wait for its records.
@@ -192,10 +193,11 @@ async fn forget(tx: &mut TenantTx) -> Result<CalledOut> {
 pub async fn forget_person(tx: &mut TenantTx, person: &Person) -> Result<()> {
     let query = format!(
         "UPDATE imports.rows r SET cells = NULL, problems = {FORGET}, before = NULL,
-             state = CASE state WHEN 'retrying' THEN 'refused' ELSE state END
+             after = NULL, state = CASE state WHEN 'retrying' THEN 'refused' ELSE state END
          WHERE EXISTS (SELECT FROM unnest($1::text[]) e
                        WHERE strpos(lower(r.cells::text), e) > 0
-                           OR strpos(lower(r.before::text), e) > 0)
+                           OR strpos(lower(r.before::text), e) > 0
+                           OR strpos(lower(r.after::text), e) > 0)
              AND r.state <> 'waiting'"
     );
     sqlx::query(sqlx::AssertSqlSafe(query))
@@ -271,9 +273,10 @@ async fn part(db: &Db, tables: &'static [Table], tenant: Uuid, due: &Due) -> Par
         .bind(due.retrying)
         .fetch_optional(tx.conn())
         .await?;
-    if still.is_none() {
+    // As it is now: a trial can start again with other settings meanwhile.
+    let Some(due) = &still else {
         return Err(Halt::Later);
-    }
+    };
     if let Some(cause) = cause {
         events::follow(&mut tx, cause).await?;
     }
@@ -377,9 +380,13 @@ async fn write(tx: &mut TenantTx, tables: &'static [Table], due: &Due) -> Part<(
         if start.elapsed() > LONGEST_PART {
             break;
         }
-        let outcome = row(tx, &mut plan, &pass, number, &cells).await?;
+        let mut tried = None;
+        let outcome = row(tx, &mut plan, &pass, number, &cells, &mut tried).await?;
         counts.add(&outcome);
         save(tx, &pass, number, outcome).await?;
+        if let Some(tried) = tried {
+            preview::save(tx, due.id, number, tried).await?;
+        }
     }
     let over = match due.retrying {
         true => retried(tx, due.id, counts).await?,
@@ -504,7 +511,7 @@ async fn settled(
         events::follow(tx, again.cause).await?;
     }
     crm_transactions::take_turn(tx, plan.object.own.table.name).await?;
-    let outcome = row(tx, plan, pass, number, cells).await?;
+    let outcome = row(tx, plan, pass, number, cells, &mut None).await?;
     sqlx::query("DELETE FROM imports.keys WHERE run_id = $1")
         .bind(pass.run)
         .execute(tx.conn())
@@ -548,12 +555,14 @@ async fn written_by(
     .await
 }
 
+/// `tried`: what the record would have, for a trial.
 async fn row(
     tx: &mut TenantTx,
     plan: &mut Plan,
     pass: &Pass,
     number: i32,
     cells: &[Cell],
+    tried: &mut Option<Tried>,
 ) -> Part<Outcome> {
     let (values, mut problems) = plan.read(tx, cells).await?;
     let identities = plan.identities(tx, &values).await?;
@@ -600,7 +609,19 @@ async fn row(
             problems.push(Problem::new(None, Wrong::SameRow { number }));
             return Ok(Outcome::Refused(problems));
         }
+        // Read first: what comes next is a change since the trial.
+        let last_event = match existing.filter(|_| pass.trial) {
+            Some(id) => preview::last_event(tx, id).await?,
+            None => None,
+        };
         if let (Some(id), OnExisting::Keep) = (existing, plan.on_existing) {
+            if pass.trial && problems.is_empty() {
+                let now = seen(read(tx, &plan.object, id).await)?;
+                *tried = now.map(|now| {
+                    let one = Tried::of(&plan.object, Some(&now), now.clone(), Values::new());
+                    one.since(last_event)
+                });
+            }
             return Ok(match problems.is_empty() {
                 true => Outcome::Unchanged(id),
                 false => Outcome::Refused(problems),
@@ -619,7 +640,8 @@ async fn row(
         };
         // A cell that could not be read was told already.
         let told: Vec<_> = problems.iter().map(|one| one.column.clone()).collect();
-        let others = plan.check(&values, before.as_ref())?;
+        let mut others = plan.check(&values, before.as_ref())?;
+        others.extend(plan.check_people(tx, &values, before.as_ref()).await?);
         problems.extend(others.into_iter().filter(|one| !told.contains(&one.column)));
         if !problems.is_empty() {
             return Ok(Outcome::Refused(problems));
@@ -651,10 +673,22 @@ async fn row(
         let put = crm_transactions::put(tx, plan.object.own, existing, given).await;
         let outcome = match put {
             Ok(id) => match before {
-                None => Outcome::Created(id),
+                None => {
+                    if pass.trial {
+                        let after = seen(read(tx, &plan.object, id).await)?;
+                        let waits = proposed(tx, &plan.object, id).await?;
+                        *tried = after.map(|after| Tried::of(&plan.object, None, after, waits));
+                    }
+                    Outcome::Created(id)
+                }
                 Some(before) => {
                     let after = read(tx, &plan.object, id).await?;
                     let changed = changed(&before, &after);
+                    if pass.trial {
+                        let waits = proposed(tx, &plan.object, id).await?;
+                        let one = Tried::of(&plan.object, Some(&before), after, waits);
+                        *tried = Some(one.since(last_event));
+                    }
                     // What someone else has to accept is not in the record yet.
                     match changed.is_empty() && !crm_schemas::just_asked(tx, id).await? {
                         true => Outcome::Unchanged(id),
@@ -681,7 +715,29 @@ async fn row(
     Err(Halt::Later)
 }
 
-/// What a record has, its name beside its fields. Masked values are whole.
+/// What was just asked for a record, and that someone else has to accept. By key, null to
+/// empty the field.
+async fn proposed(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Values> {
+    let mut fields = object
+        .definition
+        .iter()
+        .flat_map(crm_schemas::Definition::active_fields);
+    match fields.any(|field| field.needs_approval) {
+        true => crm_schemas::just_proposed(tx, id).await,
+        false => Ok(Values::new()),
+    }
+}
+
+/// `None` for a record that the person does not see.
+fn seen(read: Result<Values>) -> Result<Option<Values>> {
+    match read {
+        Ok(values) => Ok(Some(values)),
+        Err(Error::NotFound) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// What a record has, its name and who is in charge beside its fields. Masked values are whole.
 async fn read(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Values> {
     let record = crm_records::get(tx, object.own, id).await?;
     let table = &object.own.table;
@@ -695,11 +751,14 @@ async fn read(tx: &mut TenantTx, object: &Object, id: Uuid) -> Result<Values> {
         values.extend(whole.into_iter().map(|(key, (_, value))| (key, value)));
     }
     values.insert(NAME.to_owned(), record.name.into());
+    if let Some(member) = record.assigned_user_id {
+        values.insert(IN_CHARGE.key.to_owned(), member.to_string().into());
+    }
     Ok(values)
 }
 
 /// What the fields that are not the same had before: `null` for those that were empty.
-fn changed(before: &Values, after: &Values) -> Values {
+pub fn changed(before: &Values, after: &Values) -> Values {
     let keys = before.keys().chain(after.keys());
     let keys = keys.filter(|key| before.get(*key) != after.get(*key));
     keys.map(|key| (key.clone(), before.get(key).cloned().unwrap_or_default()))

@@ -18,11 +18,12 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
-import { importPath, settingsPath } from "./address.ts";
+import { importPath, settingsPath, settingsWith } from "./address.ts";
 import "./imports.css";
+import { Preview, usePreview } from "./Preview.tsx";
 import { IMPORTS, isUnderway, useRefreshImports, useRun } from "./queries.ts";
 import { Download, NOTHING_KEPT, Refusals } from "./Refusals.tsx";
-import { doneOf, senderOf, toDoOf } from "./told.ts";
+import { doneOf, type Previewed, senderOf, toDoOf } from "./told.ts";
 import { Undo } from "./Undo.tsx";
 
 /** A file that was sent: what it would do, then what it did. */
@@ -41,6 +42,7 @@ function Run({ run }: { run: ImportRunPage }) {
   const texts = t.imports;
   const { path } = useTenant();
   const underway = isUnderway(run);
+  const { shown } = usePreview();
   const [kept, setKept] = useState(NOTHING_KEPT);
   const leaving = useUnsavedChanges(Object.keys(kept.drafts).length > 0, null);
   return (
@@ -57,6 +59,8 @@ function Run({ run }: { run: ImportRunPage }) {
         <div aria-live="polite" className="stack tight">
           {underway ? <Progress run={run} /> : <Counts run={run} />}
         </div>
+        {/* As soon as some rows were tried: outside of what is read aloud at each change. */}
+        {underway && run.trial && doneOf(run) > 0 && <Counts run={run} />}
         {run.stopped && (
           <p className="banner alert">
             {texts.whyStopped} {textOf(run.stopped as Reason)}
@@ -65,8 +69,9 @@ function Run({ run }: { run: ImportRunPage }) {
         {run.ignored.length > 0 && <p className="banner plain">{texts.ignored(run.ignored)}</p>}
         {!underway && <Starts run={run} />}
         {!underway && run.retried > 0 && <Retried run={run} />}
-        {!underway && <Actions run={run} />}
+        {!underway ? <Actions run={run} /> : run.trial && <ToSettings run={run} />}
       </section>
+      {run.trial && shown && <Preview run={run} shown={shown} />}
       <output className={kept.told ? "banner good" : "visually-hidden"}>{kept.told}</output>
       {!underway && run.refused + run.abandoned > 0 && (
         <Refusals run={run} kept={kept} onKeep={setKept} />
@@ -89,10 +94,21 @@ function Progress({ run }: { run: ImportRunPage }) {
   );
 }
 
+interface Count {
+  count: number;
+  look: string;
+  text: string;
+  /** Of a trial: the records that this number opens. */
+  opens?: Previewed;
+}
+
+/** Each number of a trial opens the records that it counts. */
 function Counts({ run }: { run: ImportRunPage }) {
-  const { trial: toDo, counts, undoneCounts } = t.imports;
+  const { counts, trial: toDo, undoneCounts, preview } = t.imports;
+  const { shown, look: lookAt } = usePreview();
   const said = run.trial ? toDo : counts;
-  const chips =
+  const opens = (one: Previewed) => (run.trial ? { opens: one } : {});
+  const chips: Count[] =
     run.state === "undone"
       ? [
           { count: run.archived, look: "prospect", text: undoneCounts.archived(run.archived) },
@@ -101,22 +117,44 @@ function Counts({ run }: { run: ImportRunPage }) {
           { count: run.abandoned, look: "to-change", text: counts.abandoned(run.abandoned) },
         ]
       : [
-          { count: run.created, look: "customer", text: said.created(run.created) },
-          { count: run.updated, look: "primary", text: said.updated(run.updated) },
-          { count: run.unchanged, look: "inactive", text: said.unchanged(run.unchanged) },
-          { count: run.refused, look: "grave", text: said.refused(run.refused) },
+          { count: run.created, look: "customer", text: said.created(run.created), ...opens("created") },
+          { count: run.updated, look: "primary", text: said.updated(run.updated), ...opens("updated") },
+          {
+            count: run.unchanged,
+            look: "inactive",
+            text: said.unchanged(run.unchanged),
+            ...opens("unchanged"),
+          },
+          { count: run.refused, look: "grave", text: counts.refused(run.refused) },
           { count: run.abandoned, look: "to-change", text: counts.abandoned(run.abandoned) },
         ];
-  const shown = chips.filter(({ count }) => count > 0);
+  const some = chips.filter(({ count }) => count > 0);
   return (
-    <ul className="chips">
-      {shown.map(({ look, text }) => (
-        <li key={look} className={`chip ${look}`}>
-          {text}
-        </li>
-      ))}
-      {shown.length === 0 && <li className="muted">{t.imports.nothingDone}</li>}
-    </ul>
+    <>
+      <ul className="chips">
+        {some.map(({ look, text, opens: one }) => (
+          <li key={look} className={one ? undefined : `chip ${look}`}>
+            {one ? (
+              <button
+                type="button"
+                className={`chip import-open ${look}`}
+                aria-expanded={shown === one}
+                aria-label={preview.open(text)}
+                onClick={() =>
+                  lookAt({ apercu: shown === one ? null : one, champ: null, mot: null })
+                }
+              >
+                {text}
+              </button>
+            ) : (
+              text
+            )}
+          </li>
+        ))}
+        {some.length === 0 && <li className="muted">{t.imports.nothingDone}</li>}
+      </ul>
+      {some.some((one) => one.opens) && <p className="muted">{preview.help}</p>}
+    </>
   );
 }
 
@@ -159,30 +197,63 @@ function Starts({ run }: { run: ImportRunPage }) {
   );
 }
 
+/** With the file of the trial, for whoever sent it. */
+function BackToSettings({ run }: { run: ImportRunPage }) {
+  const { path } = useTenant();
+  const again = run.actions.find(({ key }) => key === "again");
+  const to = again && !again.off ? settingsWith(run.import_id, run.id) : settingsPath(run.import_id);
+  return (
+    <Link className="button" to={path(to)}>
+      {t.imports.backToSettings}
+    </Link>
+  );
+}
+
+/** A column that is wrong shows from the first rows: no need to wait for the others. */
+const ToSettings = ({ run }: { run: ImportRunPage }) => (
+  <div className="row end">
+    <BackToSettings run={run} />
+  </div>
+);
+
 function Actions({ run }: { run: ImportRunPage }) {
   const texts = t.imports;
-  const { path, perform } = useTenant();
+  const { perform } = useTenant();
   const refresh = useRefreshImports();
   const [undoing, setUndoing] = useState(false);
   const actionOf = (key: ImportRunAction) => run.actions.find((one) => one.key === key);
   // Once it is imported, that of its refused rows is beside them.
   const download = run.trial ? actionOf("download") : undefined;
-  const [start, undo] = [actionOf("import"), actionOf("undo")];
+  const [start, undo, again] = [actionOf("import"), actionOf("undo"), actionOf("again")];
   const importing = useAction({
     mutationFn: () => perform<ImportRunPage>(start!, "POST", `${IMPORTS}/runs/${run.id}/import`),
     onSuccess: refresh,
   });
+  const trying = useAction({
+    mutationFn: () => perform<ImportRunPage>(again!, "POST", `${IMPORTS}/runs/${run.id}/again`),
+    onSuccess: refresh,
+  });
+  const isOld = (start?.off as Reason | null)?.reason === "import_changed";
   const offText = (off: object | null | undefined) => off && textOf(off as Reason);
   const why = offText(start?.off) ?? offText(download?.off);
   return (
     <>
-      <ErrorNote error={importing.error} />
+      <ErrorNote error={importing.error ?? trying.error} />
+      {run.changed_since > 0 && (
+        <p className="banner warm">{texts.preview.changedCount(run.changed_since)}</p>
+      )}
       {why && <p className="muted">{why}</p>}
       <div className="row end">
-        {run.trial && (
-          <Link className="button" to={path(settingsPath(run.import_id))}>
-            {texts.backToSettings}
-          </Link>
+        {run.trial && <BackToSettings run={run} />}
+        {again && (isOld || run.changed_since > 0 || run.stopped) && (
+          <Button
+            writes
+            idle={Boolean(again.off)}
+            busy={trying.isPending}
+            onClick={() => trying.mutate()}
+          >
+            {ownName(again.names)}
+          </Button>
         )}
         {download && <Download run={run} action={download} />}
         {undo && !undo.off && (

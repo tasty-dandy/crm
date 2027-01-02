@@ -9,9 +9,14 @@ import type { ImportRun } from "../../api/types/ImportRun.ts";
 import type { ImportRunPage } from "../../api/types/ImportRunPage.ts";
 import type { Imports } from "../../api/types/Imports.ts";
 import type { ImportSummary } from "../../api/types/ImportSummary.ts";
+import type { ImportFileAgain } from "../../api/types/ImportFileAgain.ts";
+import type { ImportTriedChange } from "../../api/types/ImportTriedChange.ts";
+import type { ImportTriedRow } from "../../api/types/ImportTriedRow.ts";
+import type { ImportTriedRows } from "../../api/types/ImportTriedRows.ts";
 import type { ImportUndoing } from "../../api/types/ImportUndoing.ts";
 import { useTenant } from "../../core/tenant.ts";
 import type { Reason } from "../../i18n/words.ts";
+import type { Previewed } from "./told.ts";
 
 export const IMPORTS = "/imports";
 /** Where programs send their files, and the screens too. */
@@ -93,6 +98,68 @@ export function useRefusals(run: ImportRun, { group, search, abandoned, page }: 
     queryKey: [tenant.id, ...keyOf(run), "rows", query.toString()],
     queryFn: () => api<ImportRefusals>("GET", `${refusalsOf(run)}?${query}`),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** The same file tried again has others. */
+const triedOf = ({ id, at }: ImportRun) => [KEY, "run", id, "preview", at];
+/** While the file is tried, its first rows can already be looked at. */
+const grows = (run: ImportRun) => ({ refetchInterval: isUnderway(run) ? 2 * SOON : false }) as const;
+const previewOf = ({ id }: ImportRun) => `${IMPORTS}/runs/${id}/preview`;
+
+/** Which of the rows that were tried are looked at. */
+interface LookedTried {
+  shown: Previewed;
+  /** Key of a field that changes. */
+  field: string | null;
+  search: string;
+  page: number;
+}
+
+/** What a trial would make of the records. */
+export function useTriedRows(run: ImportRun, { shown, field, search, page }: LookedTried) {
+  const { tenant, api } = useTenant();
+  const query = new URLSearchParams({ limit: String(PAGE), offset: String(page * PAGE) });
+  if (shown !== "all") query.set("state", shown);
+  if (field) query.set("field", field);
+  if (search) query.set("search", search);
+  return useQuery({
+    queryKey: [tenant.id, ...triedOf(run), "rows", run.state, query.toString()],
+    queryFn: () => api<ImportTriedRows>("GET", `${previewOf(run)}?${query}`),
+    placeholderData: keepPreviousData,
+    ...grows(run),
+  });
+}
+
+/** The fields that it would change. */
+export function useTriedChanges(run: ImportRun) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, ...triedOf(run), "changes", run.state],
+    queryFn: () => api<ImportTriedChange[]>("GET", `${previewOf(run)}/changes`),
+    placeholderData: keepPreviousData,
+    ...grows(run),
+  });
+}
+
+export function useTriedRow(run: ImportRun, number: number) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, ...triedOf(run), "row", number],
+    queryFn: () => api<ImportTriedRow>("GET", `${previewOf(run)}/rows/${number}`),
+  });
+}
+
+/** The file of a trial, to settle its import again without sending it. */
+export function useFileAgain(run: string | null) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "file", run],
+    queryFn: () => api<ImportFileAgain>("GET", `${IMPORTS}/runs/${run}/file`),
+    enabled: run !== null,
+    // Read when the page opens: what is being settled does not move.
+    gcTime: 0,
+    staleTime: Infinity,
   });
 }
 
