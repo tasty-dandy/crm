@@ -60,6 +60,12 @@ test("two accounts become one", async ({ page, company }) => {
   await page.getByText(/autre champ est identique/).click();
   await expect(page.getByText("Prospect", { exact: true })).toBeVisible();
   await shot(page, "merge-1");
+  // On a phone, nothing goes past the edge.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const beyond = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  await expect.poll(beyond).toBeLessThanOrEqual(0);
+  await shot(page, "merge-phone");
+  await page.setViewportSize({ width: 1400, height: 1000 });
 
   // Someone changes one of the two meanwhile.
   await page.getByRole("button", { name: "Continuer" }).click();
