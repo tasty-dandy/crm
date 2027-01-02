@@ -9,7 +9,7 @@ import { capital, type PermissionTexts } from "../i18n/words.ts";
 import { Modules, type ScreenModule } from "./module.ts";
 
 /** What can be done with every type of record, in the order of the columns. */
-export const ACTIONS = ["read", "write", "archive"] as const;
+export const ACTIONS = ["read", "write", "archive", "merge"] as const;
 type Action = (typeof ACTIONS)[number];
 
 export interface Rights {

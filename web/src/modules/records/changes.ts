@@ -17,7 +17,7 @@ import type { Color } from "../../ui/tiles.tsx";
 import { activeOnly, type Values, valueText } from "../schemas/values.ts";
 import { toldAction } from "../workflows/actions.ts";
 import { placeOf, whyOf } from "../workflows/calls.ts";
-import { type AnyRecord, fieldsOf, labelOf, type RecordKind, type Words } from "./kind.ts";
+import { type AnyRecord, fieldsOf, labelOf, type RecordKind, targetOf, type Words } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
 import { whyText } from "../workflows/refused.ts";
@@ -329,6 +329,29 @@ export function addedChanges(
   return [...own.map(({ label, text }) => `${label}${t.common.colon}${text}`), ...theirs];
 }
 
+/** The values of the record that changed, one line each. */
+function valuesChanged<Key extends string>(
+  kind: RecordKind<Key>,
+  event: Event,
+  words: Words<Key>,
+): string[] {
+  const own = changedFields(kind, event, words).map(
+    ({ label, text }) => `${label}${t.common.colon}${text}`,
+  );
+  const some = onlySomeChanges(event, null, words as unknown as Words<never>);
+  return [...own, ...some.flatMap(({ details }) => details)];
+}
+
+/** Without what a merge tells by itself: that the record that was kept changed. */
+export function toldOnce(events: Event[]): Event[] {
+  const merges = new Set(
+    events.filter(({ merged_with }) => merged_with).map(({ operation_id }) => operation_id),
+  );
+  return events.filter(
+    ({ kind, operation_id }) => !(kind.endsWith(".updated") && merges.has(operation_id)),
+  );
+}
+
 /** An event all types of record have, in plain words. */
 export function describeCommon<Key extends string>(
   kind: RecordKind<Key>,
@@ -343,11 +366,7 @@ export function describeCommon<Key extends string>(
     case `${kind.one}.restored`:
       return { icon: "undo", color: "green", verb: t.records.restored, details: [] };
     case `${kind.one}.updated`: {
-      const details = changedFields(kind, event, words).map(
-        ({ label, text }) => `${label}${t.common.colon}${text}`,
-      );
-      const own = onlySomeChanges(event, null, words as unknown as Words<never>);
-      details.push(...own.flatMap(({ details }) => details));
+      const details = valuesChanged(kind, event, words);
       const rows = linkedChanges(event, words as unknown as Words<never>);
       const [only] = rows;
       if (only && rows.length === 1 && details.length === 0) {
@@ -363,6 +382,16 @@ export function describeCommon<Key extends string>(
       );
       return { icon: "pen", color: "purple", verb: t.records.updated, details };
     }
+    case `${kind.one}.merged`:
+      return {
+        icon: "box",
+        color: "purple",
+        verb: t.merging.told,
+        details: valuesChanged(kind, event, words),
+        ...(event.merged_with && {
+          records: [{ target: targetOf(kind), id: event.merged_with, object: t.merging.other }],
+        }),
+      };
     default:
       // The company made it, and it was sent from this record.
       if (event.labels) {
@@ -515,7 +544,9 @@ function passageLine(event: Event): Line | null {
               ? t.workflows.timed.told(by.after.amount ?? 0, by.after.unit, to)
               : by.kind === "launch"
               ? byText(by)
-              : told.reason(by.reason);
+              : by.kind === "merge"
+                ? t.merging.stoppedBy
+                : told.reason(by.reason);
   // Another workflow sent it, or this one did.
   const from = by.kind === "event" && by.from ? [senderText(by.from)] : [];
   const sent = (passage.sent_events ?? []).map(({ labels }) => told.sent(named(labels)));
@@ -560,6 +591,8 @@ function passageLine(event: Event): Line | null {
         details: [by.same_step ? told.sameStep(to) : told.otherStep(before, to), why, ...dropped],
       };
     }
+    case "workflow_instance.stopped":
+      return { ...look, color: "orange", verb: told.stopped(workflow, to), details: reasons };
     case "workflow_instance.acted":
       if (by.kind !== "timed") return null;
       return { ...look, verb: told.acted(toldAction(by.action), workflow), details: reasons };

@@ -812,3 +812,35 @@ async fn a_program_merges_as_a_person_does(pool: PgPool) {
         (&json!("Le Quai"), &json!("https://lequai.example"))
     );
 }
+
+/// What was merged is nothing by itself any more: nobody is asked about it again.
+#[sqlx::test(migrations = false)]
+async fn the_one_that_was_merged_looks_like_nothing(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "One", "ada@example.com").await;
+    let quai = account_named(&ada, "Brasserie du Quai").await;
+    let quais = account_named(&ada, "Brasserie des Quais").await;
+    let rule = json!({ "key": "near", "labels": { "fr": "Proches" }, "fields": ["name"],
+                       "loose": true, "alike": { "name": { "level": "normal", "ignored": null } } });
+    ada.ok("POST", "/schemas/tables/accounts/duplicate_rules", rule)
+        .await;
+    let renamed = |shown: &Value| {
+        json!({ "version": shown["version"],
+                "account": { "name": "Brasserie du Quais", "status": "prospect" } })
+    };
+    let path = format!("/accounts/{quai}?ask=true");
+    let shown = ada
+        .ok("GET", &format!("/accounts/{quai}"), Value::Null)
+        .await;
+    let (status, body) = ada.send("PUT", &path, renamed(&shown)).await;
+    assert_eq!(status.as_u16(), 409, "{body}");
+    assert_eq!(body["error"]["reason"], "similar_records", "{body}");
+
+    let (status, body) = merge(&ada, "account", &quai, &json!({ "with": quais })).await;
+    assert_eq!(status.as_u16(), 200, "{body}");
+    let shown = ada
+        .ok("GET", &format!("/accounts/{quai}"), Value::Null)
+        .await;
+    ada.ok("PUT", &path, renamed(&shown)).await;
+}

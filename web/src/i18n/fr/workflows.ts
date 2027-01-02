@@ -523,6 +523,7 @@ export default {
     sent: (event: string) => `A déclenché « ${event} »`,
     button: (button: string) => `Bouton « ${button} »`,
     forced: (workflow: string, from: string, to: string) => `a forcé « ${workflow} » : ${from} → ${to}`,
+    stopped: (workflow: string, step: string) => `a arrêté « ${workflow} » à l'étape « ${step} »`,
     reason: (reason: string) => `Raison : ${reason}`,
     unmet: (what: string) => `Condition non remplie : ${what}`,
     moved: (workflow: string, from: number, to: number) => `a déplacé « ${workflow} » de la version ${from} à la version ${to}`,

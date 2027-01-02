@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ApiError, isRefused } from "../../api/error.ts";
 import type { Field } from "../../api/types/Field.ts";
 import type { ListingColumn } from "../../api/types/ListingColumn.ts";
@@ -16,6 +16,7 @@ import {
 } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
+import { MenuButton, type MenuItem } from "../../ui/Menu.tsx";
 import { type Color, IconTile } from "../../ui/tiles.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
@@ -28,10 +29,15 @@ import { actionOf, useRecordActions } from "./actions.tsx";
 import { type AnyRecord, propertiesOf, type RecordKind, titleOf } from "./kind.ts";
 import { useListing } from "./listing.ts";
 import { RecordLockNote, usePause, useRecordLock } from "./lock.tsx";
+import { mergeAddress } from "./merging/address.ts";
+import { MergedNote } from "./merging/Merged.tsx";
+import { useMerged } from "./merging/queries.ts";
 import { useArchive, useRecord } from "./queries.ts";
 import { Refusal } from "./Refusal.tsx";
 import { t } from "../../i18n/index.ts";
+import { textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
+import type { Reason } from "../../i18n/words.ts";
 
 export interface RecordProps<Detail> {
   record: Detail;
@@ -106,7 +112,10 @@ export function useRecordState(kind: RecordKind<string>, record: AnyRecord, at: 
   const [justArchived, setJustArchived] = useState(false);
   const archived = record.archived_at !== null;
   const turning = actionOf(actions, archived ? "restore" : "archive");
+  const merged = useMerged(kind, record.id, archived).data;
   return {
+    /** The record that stands for this one, if it was merged. */
+    merged,
     /** Each one only if it is there, whatever the person may do. */
     actions: {
       turning,
@@ -139,7 +148,7 @@ export function RecordNotices({
   error,
 }: RecordProps<AnyRecord> & { kind: RecordKind<string>; state: State; error?: unknown }) {
   const { tenant, path } = useTenant();
-  const { archived, archiving, locked, paused, mayArchive } = state;
+  const { archived, archiving, locked, merged, paused, mayArchive } = state;
   const { turning } = state.actions;
   return (
     <>
@@ -152,6 +161,8 @@ export function RecordNotices({
           </span>
           <LinkButton to={path(`${kind.path}/${record.id}`)}>{t.records.backToToday}</LinkButton>
         </div>
+      ) : merged ? (
+        <MergedNote kind={kind} merged={merged} />
       ) : archived ? (
         <output className="banner warm">
           <Icon name="box" size={20} />
@@ -221,6 +232,48 @@ export function RecordActions({
         </LinkButton>
       )}
     </div>
+  );
+}
+
+/** « ⋯ »: what is rarely done with a record. `more`: what only some types have. */
+export function RecordMenu({
+  kind,
+  id,
+  name,
+  state,
+  more = [],
+  note,
+}: {
+  kind: RecordKind<string>;
+  id: string;
+  name: string;
+  state: State;
+  more?: MenuItem[];
+  note?: string | null;
+}) {
+  const { path } = useTenant();
+  const navigate = useNavigate();
+  const merge = state.actions.of("merge");
+  const why = merge?.off ? textOf(merge.off as Reason) : null;
+  return (
+    <MenuButton
+      title={name}
+      items={[
+        ...(merge
+          ? [
+              {
+                key: merge.key,
+                label: named(merge.names),
+                disabled: merge.off !== null,
+                onSelect: () => void navigate(path(mergeAddress(`${kind.path}/${id}`))),
+              },
+            ]
+          : []),
+        ...more,
+      ]}
+      // Both are off for the same reason, when they are.
+      note={why ?? note}
+    />
   );
 }
 

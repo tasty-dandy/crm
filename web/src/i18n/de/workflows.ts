@@ -503,6 +503,7 @@ const workflows: Texts["workflows"] = {
     sent: (event) => `Hat „${event}“ ausgelöst`,
     button: (button) => `Schaltfläche „${button}“`,
     forced: (workflow, from, to) => `hat „${workflow}“ erzwungen: ${from} → ${to}`,
+    stopped: (workflow, step) => `hat „${workflow}“ beim Schritt „${step}“ angehalten`,
     reason: (reason) => `Grund: ${reason}`,
     unmet: (what) => `Bedingung nicht erfüllt: ${what}`,
     moved: (workflow, from, to) => `hat „${workflow}“ von Version ${from} in Version ${to} verschoben`,

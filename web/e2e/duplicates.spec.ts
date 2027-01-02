@@ -37,7 +37,7 @@ test("a rule is added from the grid of an object, once there is no duplicate", a
   await expect(grid.getByText("Choisissez d'abord les champs.")).toBeVisible();
   await page.getByLabel("Champ 1", { exact: true }).selectOption("Nom");
   await expect(grid.getByText("2 fiches sont en double.")).toBeVisible();
-  await expect(grid.getByRole("link", { name: "Hôtel des Lilas" })).toBeVisible();
+  await expect(grid.getByRole("link", { name: "Hôtel des Lilas", exact: true })).toBeVisible();
   await shot(page, "rule-duplicates");
   await grid.getByRole("button", { name: "Créer la règle" }).click();
   await expect(grid.getByText("Ces réglages ne conviennent pas encore : 2 fiches sont en double.")).toBeVisible();
@@ -204,7 +204,7 @@ test("a rule looks for what is alike, and its trial follows the level", async ({
   await expect(grid.getByText("1 ressemblance sur 4 fiches.")).toBeVisible();
   await page.getByLabel("Comparaison", { exact: true }).selectOption("Ressemblant, souple");
   await expect(grid.getByText("2 ressemblances sur 4 fiches.")).toBeVisible();
-  await expect(grid.getByRole("link", { name: "Bruyère Atelier" })).toBeVisible();
+  await expect(grid.getByRole("link", { name: "Bruyère Atelier", exact: true })).toBeVisible();
   await shot(page, "alike-rule");
   // They look like each other already: that stops nothing.
   await grid.getByRole("button", { name: "Créer la règle" }).click();

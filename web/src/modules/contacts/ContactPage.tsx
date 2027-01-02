@@ -5,16 +5,18 @@ import { usePageTitle } from "../../ui/controls.tsx";
 import { Avatar } from "../../ui/tiles.tsx";
 import {
   RecordActions,
+  RecordMenu,
   RecordNotices,
   RecordPage,
   type RecordProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
 import { propertiesOf } from "../records/kind.ts";
+import { MergedChip } from "../records/merging/Merged.tsx";
 import { RecordImage } from "../schemas/files/Files.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
-import { Anonymised, AnonymiseMenu } from "./Anonymising.tsx";
+import { Anonymised, useAnonymising } from "./Anonymising.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
 import { ownWidgets } from "./supplied.tsx";
 
@@ -32,6 +34,7 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
   usePageTitle(name);
   const state = useRecordState(CONTACTS, contact, at);
   const { frozen } = state;
+  const anonymising = useAnonymising(id, name);
   const supplied = useSupplied({ object: CONTACTS.one, id, name, frozen, at });
   return (
     <>
@@ -48,6 +51,7 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
             </RecordImage>
             <div className="row">
               <h1>{name}</h1>
+              <MergedChip merged={state.merged} />
               {contact.anonymised && (
                 <span className="chip inactive">{t.contacts.anonymising.inactive}</span>
               )}
@@ -56,10 +60,18 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
           <div className="row">
             {at === null && <CustomizeButton screen={CONTACTS.one} record={id} />}
             <RecordActions kind={CONTACTS} id={id} state={state} />
-            {at === null && <AnonymiseMenu id={id} name={name} />}
+            {at === null && (
+              <RecordMenu
+                kind={CONTACTS}
+                {...{ id, name, state }}
+                more={anonymising.items}
+                note={anonymising.note}
+              />
+            )}
           </div>
         </div>
       </section>
+      {anonymising.asking}
       <Screen
         screen={CONTACTS.one}
         record={id}

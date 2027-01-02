@@ -803,6 +803,26 @@ l'API : `only_one`, et `always_one` pour « Toujours un ».
 - **Sur un champ qui existe**, l'écran dit combien de fiches ont plusieurs lignes cochées (`several_ticked`) et attend une confirmation (`confirmed`) : la plus récente reste cochée. « Toujours un » coche la plus ancienne là où aucune ne l'est. La mise en production le redit, avec le nombre de la production (`adjusted`).
 - **Widgets** : « Facturation – Ville » donne la ville de cette seule adresse (`addresses.extended.billing.city`). **Guards** et workflows : « a une adresse dont Facturation est oui et … ».
 
+### Fusionner deux fiches
+
+Deux fiches du même objet n'en font plus qu'une : « Fusionner avec… », dans le menu « ⋯ » d'une fiche, ou « Fusionner » dans la liste de doublons d'une règle. Il faut le droit `<objet>.merge`, et ceux de modifier et d'archiver. Le rôle « Membre » ne l'a pas.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/views/{object}/records/{id}/merge?given=` | Ce qui diffère, ce qui rejoint la fiche gardée, les questions sans réponse et ce qui empêche la fusion |
+| `POST /api/views/{object}/records/{id}/merge` | Fusionner : `given` et `version`, celle de l'aperçu |
+| `GET /api/views/{object}/records/{id}/merged` | La fiche gardée, quand, et par qui. `null` si la fiche n'a pas été fusionnée |
+| Action `merge` de l'API des programmes | La même chose |
+
+`given` contient `with` (l'autre fiche), `kept` (celle qui reste), `fields.<champ>` (`kept`, `other`, ou les valeurs à garder) et `answers.<question>`.
+
+- **Personne n'envoie de valeur**, seulement de quelle fiche elle vient. Une valeur masquée passe donc d'une fiche à l'autre sans être montrée.
+- **Tout ou rien.** L'aperçu fait la fusion puis l'annule : ce qu'il montre est ce qui arrivera. Si une des fiches a changé depuis, c'est refusé et l'écran montre de nouveau les différences.
+- **L'autre fiche est archivée**, en lecture seule, et mène à la fiche gardée (`kernel.merged`). Elle ne se restaure pas et ne ressemble plus à rien.
+- **Qui cherche l'ancienne fiche trouve la nouvelle** : recherche par numéro, API, message reçu, import.
+- **Une règle peut refuser** une fusion : action `merge` de « Refuser une action ». Son guard regarde les deux fiches, dans les deux sens.
+- **Dans un module** : `holdings()` dit, pour chaque colonne qui contient l'identifiant d'une fiche, si elle suit la fiche gardée ou reste, et `merge()` déplace ses lignes. Une colonne oubliée empêche le CRM de démarrer.
+
 ### Changements à valider
 
 Un champ comme un IBAN peut ne changer qu'une fois accepté par une autre personne. Cela se règle dans la grille du champ, groupe « Changements » : `needs_approval` et `approvers`, les rôles qui peuvent valider. Un administrateur le peut toujours, sauf pour son propre changement.

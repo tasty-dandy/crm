@@ -2,6 +2,8 @@ import type { Status } from "../../api/types/Status.ts";
 import type { ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { menuItemOf } from "../records/kind.ts";
+import { MERGE } from "../records/merging/address.ts";
+import { MergePage } from "../records/merging/MergePage.tsx";
 import { addressesOfList } from "../schemas/objects/place.ts";
 import { AccountList } from "./AccountList.tsx";
 import { AccountPage } from "./AccountPage.tsx";
@@ -18,6 +20,7 @@ export const accounts: ScreenModule = {
     { path: "comptes/nouveau", element: <NewAccount /> },
     { path: "comptes/:id", element: <AccountPage /> },
     { path: "comptes/:id/modifier", element: <EditAccount /> },
+    { path: `comptes/:id/${MERGE}`, element: <MergePage kind={ACCOUNTS} /> },
   ],
   successor: { account: (count) => t.accounts.list.count(count) },
   objects: {

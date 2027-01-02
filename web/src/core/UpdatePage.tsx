@@ -12,6 +12,7 @@ import { t } from "../i18n/index.ts";
 import { problemOf, textOf } from "../i18n/messages.ts";
 import { named } from "../i18n/names.ts";
 import type { Reason } from "../i18n/words.ts";
+import { MergeLink } from "../modules/records/merging/MergeLink.tsx";
 import { heldText } from "../modules/schemas/held.ts";
 import { KeyMissing, ServiceAcceptance } from "../modules/services/ServiceAcceptance.tsx";
 import {
@@ -156,7 +157,8 @@ function Update({ copy }: { copy: Environment }) {
                             {[
                               ...records.map(({ name }) => name),
                               ...(hidden > 0 ? [t.duplicates.hidden(hidden)] : []),
-                            ].join(", ")}
+                            ].join(", ")}{" "}
+                            <MergeLink records={records} />
                           </li>
                         ))}
                       </ul>

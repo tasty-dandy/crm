@@ -32,6 +32,8 @@ pub struct Event {
     /// Name of the event when the tenant made it, in the words of that day.
     #[sqlx(json(nullable))]
     pub labels: Option<Labels>,
+    /// The other record, when two were merged.
+    pub merged_with: Option<Uuid>,
     /// What brought the change, if it was not typed on the record.
     #[sqlx(skip)]
     pub brought: Option<Brought>,
@@ -203,6 +205,8 @@ async fn read(
                 e.entity_id,
                 CASE WHEN e.object_type = 'event' THEN e.payload -> 'labels' END AS labels,
                 e.root_actor AS origin, o.name AS origin_name,
+                CASE WHEN e.kind LIKE '%.merged' THEN (e.related -> 0 ->> 'id')::uuid END
+                    AS merged_with,
                 b.kind AS cause_kind, b.entity_id AS cause_of
          FROM kernel.events e
              LEFT JOIN kernel.events b ON b.uid = e.cause_id

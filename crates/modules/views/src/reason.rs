@@ -91,22 +91,25 @@ enum Refused {
 #[ts(export, rename = "MergeReason")]
 enum NotMerged {
     /// Twice the same one.
-    MergeSameRecord,
-    MergeArchived,
+    #[serde(rename = "merge_same_record")]
+    SameRecord,
+    #[serde(rename = "merge_archived")]
+    Archived,
     /// They differ where whoever asks may not see, or may not change anything.
-    MergeUnseen,
+    #[serde(rename = "merge_unseen")]
+    Unseen,
 }
 
 pub fn same_record() -> Error {
-    Error::invalid(NotMerged::MergeSameRecord)
+    Error::invalid(NotMerged::SameRecord)
 }
 
 pub fn merge_archived() -> Error {
-    Error::conflict(NotMerged::MergeArchived)
+    Error::conflict(NotMerged::Archived)
 }
 
 pub fn merge_unseen() -> Error {
-    Error::conflict(NotMerged::MergeUnseen)
+    Error::conflict(NotMerged::Unseen)
 }
 
 pub fn nothing_to_export() -> Error {

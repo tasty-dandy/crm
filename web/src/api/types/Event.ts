@@ -22,6 +22,10 @@ origin: string | null, origin_name: string | null, kind: string,
  */
 labels: Labels | null, 
 /**
+ * The other record, when two were merged.
+ */
+merged_with: string | null, 
+/**
  * What brought the change, if it was not typed on the record.
  */
 brought: EventBrought | null, 
