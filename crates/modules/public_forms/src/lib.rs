@@ -23,9 +23,14 @@ mod store;
 mod words;
 
 use axum::Router;
+use crm_kernel::building::{Built, Form, Site};
+use crm_kernel::culture::Labels;
+use crm_kernel::deeds::Deed;
+use crm_kernel::elements::{self, Detail, Element, Kind};
 use crm_kernel::events::{
     BoxFuture, Checked, Expected, Former, Known, ObjectType, Processing, Received,
 };
+use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -148,6 +153,60 @@ impl Module for PublicForms {
         let forms = settings.get(FORMS).into_iter().flatten();
         let ids = forms.filter_map(|form| form["id"].as_str()?.parse().ok());
         ids.collect()
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(elements::rows(
+            tx,
+            Kind::PublicForm,
+            FORMS,
+            elements::IN_A_MODULE,
+        ))
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(building::detail(tx, element))
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(building::deeds(tx, site))
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(building::form(tx, site, key, given))
+    }
+
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Labels>>> {
+        Box::pin(building::confirmation(tx, site, key))
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
+        Box::pin(building::build(tx, self.tables, site, key, values))
     }
 
     fn public_routes(&self) -> Option<Router<Db>> {

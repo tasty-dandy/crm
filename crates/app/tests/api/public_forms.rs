@@ -18,8 +18,14 @@ use crate::batches::open;
 use crate::common::{Client, app, db, inside};
 use crate::copies::Company;
 use crate::modules::{MODULES, module, refusal, why};
+use crate::modules_building::parameter;
+use crate::modules_fields::given;
+use crate::modules_lists::{act, wrongs};
+use crate::modules_menus::{element, menu};
+use crate::modules_view::{column, found, section, value};
 use crate::objects::{add, close, field, id, object, ready as with_deals, schema_of};
 use crate::removal::apply;
+use crate::views::program;
 use crate::workflow_actions::{constant, labels, link, settle};
 
 pub const FORMS: &str = "/public_forms/forms";
@@ -833,4 +839,67 @@ async fn whoever_insists_is_refused_for_a_while(pool: PgPool) {
         (&refused["lately"], &refused["last_reason"]),
         (&json!(5), &json!("too_many"))
     );
+}
+
+/// A program makes one, changes it and takes it away. It never opens it to the public.
+#[sqlx::test(migrations = false)]
+async fn a_program_makes_a_form(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = leads(&db).await;
+    let claude = program(&recette, &["schemas.write", "schemas.create_modules"]).await;
+    let sales = found(&claude, "", "Ventes").await["key"].clone();
+    let asked = given(
+        &claude,
+        &sales,
+        "add_public_form",
+        json!({ "object": LEAD, "labels.en": "Contact" }),
+    )
+    .await;
+    let rules = parameter(&asked, "rule").to_string();
+    assert!(rules.contains("E-mail identique"), "{rules}");
+    let values = json!({
+        "labels.fr": "Contact", "labels.en": "Contact", "object": LEAD, "rule": "email",
+        "questions": [{ "field": "name", "required": true },
+                      { "field": "extended.email", "labels.fr": "Votre e-mail", "required": true },
+                      { "field": "extended.size" }],
+        "presets": [{ "field": "extended.status", "value": "cold" }],
+        "thanks.fr": "À bientôt", "consent.fr": "J'accepte", "consent_required": true });
+    let mut wrong = values.clone();
+    wrong["presets"][0]["value"] = json!("other");
+    let answer = act(&claude, &sales, "add_public_form", wrong).await;
+    let wrong = ("presets[0].value".to_owned(), "unknown_value".to_owned());
+    assert_eq!(wrongs(&answer), [wrong]);
+    let (status, made) = act(&claude, &sales, "add_public_form", values).await;
+    assert_eq!(status, 200, "{made}");
+    let all = recette.ok("GET", FORMS, Value::Null).await;
+    assert_eq!(all[0]["open"], false);
+    assert_eq!(all[0]["key"], "contact");
+    assert_eq!(all[0]["questions"][1]["labels"]["fr"], "Votre e-mail");
+    assert_eq!(all[0]["presets"], json!({ "extended.status": "cold" }));
+    assert_eq!(all[0]["consent"]["required"], true);
+
+    let whole = element(&claude, "Ventes", "public_form", "Contact").await;
+    assert_eq!(menu(&whole), ["update", "delete"]);
+    assert_eq!(value(&whole, "event"), "event.contact_submitted");
+    assert_eq!(
+        column(section(&whole, "questions"), "field"),
+        "name extended.email extended.size"
+    );
+    // What is not said again stays.
+    let twice = json!({ "presets": [{ "field": "extended.size", "value": "3" }] });
+    let answer = act(&claude, &whole["key"], "update", twice).await;
+    let wrong = ("questions[2].field".to_owned(), "field_repeated".to_owned());
+    assert_eq!(wrongs(&answer), [wrong]);
+    let change = json!({ "campaign": true, "presets": [{ "field": "extended.status" },
+        { "field": "extended.city", "value": "Lyon" }] });
+    let (status, saved) = act(&claude, &whole["key"], "update", change).await;
+    assert_eq!(status, 200, "{saved}");
+    let all = recette.ok("GET", FORMS, Value::Null).await;
+    assert_eq!(all[0]["campaign"], true);
+    assert_eq!(all[0]["presets"], json!({ "extended.city": "Lyon" }));
+    assert_eq!(all[0]["thanks"]["fr"], "À bientôt");
+    assert_eq!(all[0]["questions"].as_array().unwrap().len(), 3);
+    let (status, gone) = act(&claude, &whole["key"], "delete", json!({})).await;
+    assert_eq!(status, 200, "{gone}");
+    assert_eq!(recette.ok("GET", FORMS, Value::Null).await, json!([]));
 }
