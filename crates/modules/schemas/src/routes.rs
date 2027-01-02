@@ -324,22 +324,25 @@ async fn reorder_fields(
 
 async fn archive_field(
     db: State<Db>,
+    tables: Tables,
     ctx: Context,
     ids: Path<(Uuid, Uuid)>,
 ) -> Result<Json<Field>> {
-    set_field_archived(db, ctx, ids, true).await
+    set_field_archived(db, tables, ctx, ids, true).await
 }
 
 async fn restore_field(
     db: State<Db>,
+    tables: Tables,
     ctx: Context,
     ids: Path<(Uuid, Uuid)>,
 ) -> Result<Json<Field>> {
-    set_field_archived(db, ctx, ids, false).await
+    set_field_archived(db, tables, ctx, ids, false).await
 }
 
 async fn set_field_archived(
     State(db): State<Db>,
+    Extension(tables): Tables,
     ctx: Context,
     Path((id, field_id)): Path<(Uuid, Uuid)>,
     archived: bool,
@@ -349,7 +352,8 @@ async fn set_field_archived(
         // Nothing has its values: it is there or it is not.
         return Err(Error::NotFound);
     }
-    let field = store::set_field_archived(&mut tx, id, field_id, archived).await?;
+    let tables = own::tables(&mut tx, tables).await?;
+    let field = store::set_field_archived(&mut tx, &tables, id, field_id, archived).await?;
     tx.commit().await?;
     Ok(Json(field))
 }

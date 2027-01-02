@@ -177,11 +177,25 @@ struct PlannedChange {
     /// The records of the production that are the same one twice for this rule. Nothing
     /// can be done either.
     duplicates: Option<Duplicates>,
+    /// What it writes by itself in the records of the production.
+    adjusted: Option<Adjusted>,
     /// What comes back to the production, for a module or an object that was
     /// archived.
     back: Vec<HeldRows>,
     /// It takes the place of what the production added by itself under the same name.
     replaces: bool,
+}
+
+/// The records where a single row is to have something from now on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Adjusted {
+    /// Those where several rows have it: only the most recent one keeps it.
+    #[ts(type = "number")]
+    pub several: i64,
+    /// Those where none has it while one always does: the oldest one gets it.
+    #[ts(type = "number")]
+    pub none: i64,
 }
 
 #[derive(Serialize, TS)]
@@ -397,6 +411,11 @@ pub(super) async fn preview(
     let mut used = used(&db, &mut system, &mut company, before, after).await?;
     let several = several(&db, &mut company, before, after).await?;
     let mut twice = duplicates(&db, &mut company, before, after).await?;
+    let mut adjusted = HashMap::new();
+    for module in db.settings().modules() {
+        let all = module.adjusted(&mut company, before, after).await?;
+        adjusted.extend(all.into_iter().map(|(id, one)| (id.to_string(), one)));
+    }
     let code = code::to_accept(&mut system, db.settings(), before, after).await?;
     let keys = code::missing_keys(&db, &mut system, after).await?;
     let deliveries = db
@@ -427,6 +446,7 @@ pub(super) async fn preview(
         PlannedChange {
             several: change.row.as_str().and_then(|id| several.get(id).copied()),
             duplicates: change.row.as_str().and_then(|id| twice.remove(id)),
+            adjusted: change.row.as_str().and_then(|id| adjusted.remove(id)),
             used: used.map(|used| UsedSetting {
                 id: used.removal.id,
                 count: used.count,

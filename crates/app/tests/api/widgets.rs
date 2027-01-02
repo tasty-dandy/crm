@@ -2005,3 +2005,36 @@ async fn a_section_shows_its_name(pool: PgPool) {
     let answer = try_save(&client, "account", named(json!({ "en": "Team" }))).await;
     assert_eq!(why(&answer), (422, "sections[0].labels.fr", "required"));
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_widget_shows_the_billing_address(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let fields = crate::objects::schema_of(&client, "accounts.addresses").await;
+    let billing = json!({ "key": "billing", "labels": { "fr": "Facturation" }, "type": "boolean",
+                          "only_one": true });
+    let billing = client.ok("POST", &fields, billing).await;
+    let places = json!({ "information": [
+        { "type": "information", "key": "name" },
+        { "type": "information", "key": "addresses.extended.billing.city" }] });
+    let details = widget("Facture", "details", "account", json!({ "places": places }));
+    add(&client, details).await;
+    let content = json!([placed("facture", &[])]);
+    save(&client, "account", json!([section("top", content)])).await;
+    let quai = account(&client, "Quai", json!({})).await;
+    let path = format!("/accounts/{}/addresses", quai["id"].as_str().unwrap());
+    for (city, billed) in [("Lyon", false), ("Paris", true), ("Brest", false)] {
+        let address = json!({ "kind": "billing", "line1": "1 rue X", "city": city,
+                              "country": "FR", "extended": { "billing": billed } });
+        client.ok("POST", &path, address).await;
+    }
+    let shown = data(&client, "account", "facture", Some(&quai)).await;
+    assert_eq!(rows(&shown), [json!(["Quai", "Paris"])]);
+    assert_eq!(shown["columns"][1]["labels"]["fr"], "Facturation – Ville");
+    // The field stays as long as the widget needs it.
+    let field = format!("{fields}/{}", billing["id"].as_str().unwrap());
+    let answer = client.send("DELETE", &field, Value::Null).await;
+    assert_eq!(why(&answer).0, 409, "{}", answer.1);
+    assert_eq!(answer.1["error"]["reason"], "setting_used", "{}", answer.1);
+}

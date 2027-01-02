@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crm_schemas::{Specialization, Specializations};
+use crm_schemas::{Heirs, Specialization, Specializations};
 
 use crate::anonymising::CONTACT;
 use crate::model::{
@@ -508,6 +508,7 @@ pub async fn update_link(
 ) -> Result<()> {
     let job_title = optional("job_title", input.job_title)?;
     check_link(tx, id, account_id).await?;
+    crm_schemas::hold_rows(tx, id).await?;
     let (link_id, before): (Uuid, Option<String>) = sqlx::query_as(
         "SELECT id, job_title FROM contacts.links WHERE contact_id = $1 AND account_id = $2 FOR UPDATE",
     )
@@ -550,9 +551,10 @@ pub async fn update_link(
     events::record_about(tx, objects::ACCOUNT_UPDATED, id, &[(ACCOUNT, account_id)]).await
 }
 
-pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()> {
+pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid, heirs: &Heirs) -> Result<()> {
     check_link(tx, id, account_id).await?;
     acts::check_rows(tx, CONTACT, id, LINKS_FIELD).await?;
+    crm_schemas::hold_rows(tx, id).await?;
     let links: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM contacts.links WHERE contact_id = $1 AND account_id = $2 FOR UPDATE",
     )
@@ -563,11 +565,11 @@ pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()>
     if links.is_empty() {
         return Err(Error::NotFound);
     }
-    let removed = crm_schemas::with_specializations(tx, &LINKS, &links).await?;
+    let leaving = crm_schemas::leaving(tx, &LINKS, (id, &links), heirs).await?;
     sqlx::query("DELETE FROM contacts.links WHERE id = ANY ($1)")
         .bind(&links)
         .execute(tx.conn())
         .await?;
-    crm_schemas::rows_removed(tx, &removed).await?;
+    leaving.gone(tx).await?;
     events::record_about(tx, objects::ACCOUNT_REMOVED, id, &[(ACCOUNT, account_id)]).await
 }

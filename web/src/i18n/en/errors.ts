@@ -145,6 +145,11 @@ export const reasons: ReasonTexts = {
   unknown_team: "This team does not exist.",
   team_named: "Records have this team: say which one replaces it, or none.",
   not_in_team: "This person is not in the team of this field.",
+  several_ticked: ({ count }) =>
+    `${plural(count, "record has", "records have")} several rows ticked: confirm that only the most recent one stays ticked.`,
+  always_one: "One row must always have it: tick another one.",
+  replacement_needed: "Say which row replaces it.",
+  unknown_replacement: "This row cannot replace it.",
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "record opens" : "records open"} to the people named: please confirm.`,
   unknown_member: "This person is not a member of the company.",

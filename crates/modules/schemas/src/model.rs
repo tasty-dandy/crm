@@ -106,6 +106,13 @@ pub struct Field {
     /// Whoever it names sees the record: see `named`.
     #[serde(default)]
     pub opens_record: bool,
+    /// For a yes or no of a linked table: a single row of each record has it at yes. See
+    /// [`crate::one`].
+    #[serde(default)]
+    pub only_one: bool,
+    /// And one of them always has it, as long as there is any row.
+    #[serde(default)]
+    pub always_one: bool,
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
@@ -233,6 +240,11 @@ pub struct FieldInput {
     pub among_team: Option<Uuid>,
     #[ts(optional = nullable)]
     pub opens_record: Option<bool>,
+    /// See [`Field`].
+    #[ts(optional = nullable)]
+    pub only_one: Option<bool>,
+    #[ts(optional = nullable)]
+    pub always_one: Option<bool>,
     #[serde(default)]
     pub multiple: bool,
     #[serde(default)]
@@ -487,6 +499,11 @@ pub struct FieldUpdate {
     pub among_team: Option<Uuid>,
     #[ts(optional = nullable)]
     pub opens_record: Option<bool>,
+    /// See [`Field`].
+    #[ts(optional = nullable)]
+    pub only_one: Option<bool>,
+    #[ts(optional = nullable)]
+    pub always_one: Option<bool>,
     /// What becomes of the changes that wait, once none has to be accepted any more.
     #[ts(optional = nullable)]
     pub waiting_changes: Option<Settled>,

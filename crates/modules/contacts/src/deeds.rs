@@ -10,7 +10,8 @@ use crm_kernel::fields::{Field, Kind};
 use crm_kernel::records::{EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Error, IN_CHARGE, Result, TenantTx, views};
 use crm_schemas::{
-    Doing, Line, Rows, edited, line_of, property_key, row_fields, row_input, specialization_key,
+    Doing, Heirs, Line, Rows, edited, line_of, property_key, row_fields, row_input,
+    specialization_key,
 };
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -253,12 +254,34 @@ fn link_start(link: ContactAccount) -> Values {
         .collect()
 }
 
+/// What is asked to remove the link of this contact with this account.
+async fn taking_over(tx: &mut TenantTx, (contact, account): (Uuid, Uuid)) -> Result<Vec<Field>> {
+    let mut all = store::accounts(tx, &[contact]).await?;
+    let (mut lines, mut chosen) = (Vec::new(), None);
+    for link in all.remove(&contact).unwrap_or_default() {
+        if link.account_id == account {
+            chosen = Some(lines.len());
+        }
+        lines.push(Line::new(link.link_id, link.name.clone(), &link)?);
+    }
+    match chosen {
+        Some(rank) => crm_schemas::taking_over(tx, &LINKS, &lines[rank], &lines).await,
+        None => Ok(Vec::new()),
+    }
+}
+
 async fn link_asks(tx: &mut TenantTx, side: &Side, doing: Doing, given: &Values) -> Result<Asks> {
     let other = side.other();
     let chosen = given.get(&other.key).and_then(Value::as_str);
     let chosen: Option<Uuid> = chosen.and_then(|id| id.parse().ok());
     match (doing, side) {
-        (Doing::Remove, _) => Ok(edited(other, Vec::new(), None)),
+        (Doing::Remove, _) => {
+            let fields = match chosen {
+                Some(chosen) => taking_over(tx, side.link(chosen)).await?,
+                None => Vec::new(),
+            };
+            Ok(edited(other, fields, Some(Values::new())))
+        }
         (Doing::Edit, _) => {
             let fields = link_fields(tx).await?;
             let now = match chosen {
@@ -332,7 +355,10 @@ pub async fn act(
                     let one = (id, line_of(values)?);
                     channel.change(tx, one, row_input(values)?).await?;
                 }
-                Some(Doing::Remove) => channel.remove(tx, (id, line_of(values)?)).await?,
+                Some(Doing::Remove) => {
+                    let (one, heirs) = ((id, line_of(values)?), Heirs::given(values)?);
+                    channel.remove(tx, one, &heirs).await?;
+                }
                 None => continue,
             }
             return contact(id);
@@ -376,7 +402,7 @@ pub async fn act(
             };
             store::update_link(tx, person, account, input).await
         }
-        Doing::Remove => store::unlink(tx, person, account).await,
+        Doing::Remove => store::unlink(tx, person, account, &Heirs::given(values)?).await,
     };
     done.map_err(|error| match error {
         Error::NotFound => Error::invalid(crm_schemas::Reason::UnknownRecord).on(field),

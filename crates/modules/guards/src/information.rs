@@ -86,6 +86,8 @@ pub struct Property {
     pub key: String,
     pub id: Uuid,
     pub masked: Option<Masked>,
+    /// A single row of each record has it at yes.
+    pub only_one: bool,
 }
 
 /// Only the last characters of a property are told.
@@ -669,6 +671,7 @@ impl Added<'_> {
                     shown,
                     table: table.to_owned(),
                 }),
+                only_one: field.only_one,
             }),
             of_link: false,
             place,
@@ -877,6 +880,7 @@ fn by_fields(
                     key: field.key.clone(),
                     id: field.id,
                     masked: None,
+                    only_one: false,
                 }),
                 archived: field.archived_at.is_some(),
             };

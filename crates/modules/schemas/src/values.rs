@@ -12,7 +12,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::structure::{Holder, Storage, type_of};
-use crate::{Definition, Field, Reason, Table, duplicates, held, links, store};
+use crate::{Definition, Field, Reason, Table, duplicates, held, links, one, store};
 
 async fn hold(tx: &mut TenantTx, table: &'static str) -> Result<()> {
     sqlx::query(AssertSqlSafe(format!(
@@ -248,7 +248,11 @@ impl Table {
     ) -> Result<()> {
         if let Some(definition) = definition {
             links::check_values(tx, definition, extended, current).await?;
+            let record = one::make_way(tx, self, id, definition, extended, current).await?;
             self.write(tx, id, definition, extended, current).await?;
+            if let Some(record) = record {
+                one::settle(tx, self, definition, record).await?;
+            }
             held::save(tx, self, id, definition, extended, current).await?;
         }
         // Its own columns are written first, and count too.
@@ -382,7 +386,7 @@ fn told_at(row: &Map<String, Value>, keys: &HashMap<String, String>) -> Map<Stri
 }
 
 /// The active properties, with the name of their column or of their table.
-fn named(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
+pub(crate) fn named(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
     definition
         .into_iter()
         .flat_map(Definition::active_fields)

@@ -16,6 +16,8 @@ import { useRowActions } from "../records/actions.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { rowText } from "../records/changes.ts";
 import { fieldsOf, type RecordKind } from "../records/kind.ts";
+import { isSingle } from "../records/onlyOne.ts";
+import { Badges, type NamedRow, UseFor, useReplacements } from "../records/OnlyOne.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { RemoveRow, RowsCard } from "../records/Rows.tsx";
 import { RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
@@ -42,7 +44,7 @@ export function LinkedTables({ kind, ...props }: SuppliedProps & { kind: RecordK
 
 /** The rows of a table that the tenant linked to an object, in the page of a record. */
 export function LinkedRows({ table, object, id, frozen, at }: Props) {
-  const { tenant, api, path } = useTenant();
+  const { tenant, api, path, perform } = useTenant();
   // The properties and the events of an object that the tenant made have not quite the same name.
   const kind: Kind = { name: ownObjectOf(table.object) };
   const actions = useRowActions({ ...kind, one: object }, id, table.table);
@@ -59,6 +61,9 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
   const known = schemas.data;
   const fields = known ? fieldsOf(table.table, known) : [];
   const active = activeOnly(fields);
+  /** What can name a row: a badge does not. */
+  const naming = fields.filter((field) => !isSingle(field));
+  const nameOf = ({ extended }: LinkedRow) => rowText(naming, extended, known ?? []);
   /** Of each row. */
   const told = useBlockFields(fields);
   if (!rows.data || !known) {
@@ -94,10 +99,15 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
       }}
       actions={actions}
       frozen={frozen}
-      look={({ id, extended, specializations }) => {
+      look={(line) => {
+        const { id, extended, specializations } = line;
         // It is known by its first value, that is not told twice.
         const first = told.find(
-          ({ key, type, archived_at }) => !archived_at && type !== "object" && (extended[key] ?? null) !== null,
+          (field) =>
+            !field.archived_at &&
+            field.type !== "object" &&
+            !isSingle(field) &&
+            (extended[field.key] ?? null) !== null,
         );
         const { [first?.key ?? ""]: _, ...rest } = extended;
         // Unless it can be opened or shown, as the name opens the row, or is to be changed.
@@ -108,6 +118,18 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
         const others = again ? extended : rest;
         return {
           name: rowText(first ? [first] : [], extended, known),
+          above: <Badges target={table.table} schemas={known} row={line} />,
+          actions: (
+            <UseFor
+              target={table.table}
+              schemas={known}
+              row={line}
+              name={nameOf(line)}
+              kind={kind}
+              edit={actions.edit}
+              save={(action, body: LinkedRowInput) => perform(action, "PUT", `${address}/${id}`, body)}
+            />
+          ),
           toChange: hasWithdrawn(table.table, extended, known),
           below: (
             <>
@@ -125,7 +147,16 @@ export function LinkedRows({ table, object, id, frozen, at }: Props) {
         </WithPresets>
       )}
       removal={(action, line, close) => (
-        <Remove {...row} action={action} line={line} name={rowText(fields, line.extended, known)} onClose={close} />
+        <Remove
+          {...row}
+          action={action}
+          line={line}
+          name={nameOf(line)}
+          others={rows.data
+            .filter((one) => one.id !== line.id)
+            .map((one) => ({ ...one, name: nameOf(one) }))}
+          onClose={close}
+        />
       )}
     />
   );
@@ -197,6 +228,7 @@ function RowForm({
           onChange={start.setExtended}
           schemas={schemas}
           error={save.error}
+          saved={line?.extended}
         />
         <RowSpecializationParts of={specialized} refused={save.error} />
         {!isAboutAdded(save.error) && <ErrorNote error={save.error} />}
@@ -216,14 +248,18 @@ function Remove({
   kind,
   address,
   title,
+  table,
+  schemas,
   line,
   name,
+  others,
   onClose,
-}: RowProps & { line: LinkedRow; name: string }) {
+}: RowProps & { line: LinkedRow; name: string; others: NamedRow[] }) {
   const { perform } = useTenant();
+  const replacements = useReplacements({ target: table, schemas, row: line, others });
   const remove = useRecordChange<void, unknown>(
     kind,
-    () => perform(action, "DELETE", `${address}/${line.id}`),
+    () => perform(action, "DELETE", `${address}/${line.id}${replacements.query}`),
     onClose,
   );
   return (
@@ -231,6 +267,7 @@ function Remove({
       title={t.linked.removing(title)}
       confirm={t.linked.remove}
       remove={{ ...remove, mutate: () => remove.mutate() }}
+      replacements={replacements}
       onClose={onClose}
     >
       {name}

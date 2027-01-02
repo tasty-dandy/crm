@@ -43,8 +43,8 @@ export function useLinks(action: ScreenAction, onDone: () => void) {
     ),
     remove: useRecordChange(
       CONTACTS,
-      ({ contactId, accountId }: { contactId: string; accountId: string }) =>
-        perform(action, "DELETE", path(contactId, accountId)),
+      ({ contactId, accountId, query }: { contactId: string; accountId: string; query: string }) =>
+        perform(action, "DELETE", path(contactId, accountId) + query),
       onDone,
       onSaved,
     ),

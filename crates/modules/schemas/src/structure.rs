@@ -23,7 +23,7 @@ use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::reference::REFERENCE;
 use crate::table::Inner;
-use crate::{Table, duplicates, linked, lists, named, norms, own, wholes};
+use crate::{Table, duplicates, linked, lists, named, norms, one, own, wholes};
 
 pub const SCHEMAS: &str = "schemas.schemas";
 pub const FIELDS: &str = "schemas.fields";
@@ -393,8 +393,17 @@ pub fn changes(tables: &[&Table], before: &Properties, after: &Properties) -> Ve
             gone,
             tied,
         } = steps;
+        let fields = |all: &'_ Properties, schema: Option<Uuid>| -> Vec<Field> {
+            let fields = schema.map_or(Vec::new(), |schema| all.fields_of(schema));
+            fields.into_iter().cloned().collect()
+        };
+        let was = fields(before, schema(&old));
+        let (off, on) = one::changes(table, &was, &fields(after, schema(&new)));
         // Nothing else comes alone.
-        if [&room, &added, &gone].iter().all(|s| s.is_empty()) {
+        if [&room, &added, &gone, &off, &on]
+            .iter()
+            .all(|s| s.is_empty())
+        {
             continue;
         }
         let name = table.name;
@@ -403,6 +412,7 @@ pub fn changes(tables: &[&Table], before: &Properties, after: &Properties) -> Ve
         all.push(format!(
             "DO 'BEGIN LOCK TABLE {name} IN ACCESS EXCLUSIVE MODE; END';"
         ));
+        all.extend(off);
         all.extend(room);
         all.extend(added);
         let values = quoted(&values(holder, schema(&new), after));
@@ -412,6 +422,7 @@ pub fn changes(tables: &[&Table], before: &Properties, after: &Properties) -> Ve
         ));
         all.extend(moved);
         all.extend(gone);
+        all.extend(on);
         all.extend(tied);
     }
     // Once all the tables of the records are there.
@@ -459,7 +470,7 @@ pub fn restructure(
 }
 
 /// Whether a property is there on both sides, with the same values.
-fn stays(was: &Field, now: &Field) -> bool {
+pub fn stays(was: &Field, now: &Field) -> bool {
     was.id == now.id && was.keeps_values(now)
 }
 
@@ -939,6 +950,8 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
         field.entry("approvers").or_insert(nobody);
         field.entry("among_team").or_insert(Value::Null);
         field.entry("opens_record").or_insert(false.into());
+        field.entry("only_one").or_insert(false.into());
+        field.entry("always_one").or_insert(false.into());
     }
     for row in state.get_mut(linked::LINKED).into_iter().flatten() {
         if let Some(linked) = row.as_object_mut() {

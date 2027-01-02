@@ -136,6 +136,10 @@ export default {
   eraseProfile: "Supprimer le profil",
   eraseProfileHelp: (profile: string) => `Ces personnes reçoivent le profil ${profile}.`,
   cannotKeep: "Un nouveau réglage a pris sa place.",
+  severalTicked: (count: number) =>
+    `${plural(count, "fiche a", "fiches ont")} plusieurs lignes cochées : seule la plus récente le restera.`,
+  noneTicked: (count: number) =>
+    `${plural(count, "fiche n'a", "fiches n'ont")} aucune ligne cochée : la plus ancienne sera cochée.`,
   keptVersion: "Ce que vous gardez fait une version de plus, donnée aussi à la copie.",
   putting: (number: number) => `Mise en production de la version ${number}`,
   puttingSteps: { waiting: "Elle commence dans un instant.", backup: "La base est en cours de sauvegarde. La saisie continue.", apply: "Les changements sont en cours d'application. La consultation reste possible." },

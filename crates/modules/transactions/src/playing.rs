@@ -25,7 +25,7 @@ use crm_kernel::events::{
 use crm_kernel::records::{EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Db, Error, Reason as Common, Result, TenantTx};
 use crm_linked::Place;
-use crm_schemas::{Definition, Own, Reason as Schemas, Table};
+use crm_schemas::{Definition, Heirs, Own, Reason as Schemas, Table};
 use crm_scripts::Failure;
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -841,7 +841,7 @@ async fn remove_missing(
     if missing.is_empty() {
         return Ok(false);
     }
-    crm_linked::take_out(tx, place, parent, missing).await?;
+    crm_linked::take_out(tx, place, (parent, missing), &Heirs::Oldest).await?;
     Ok(true)
 }
 
@@ -898,7 +898,7 @@ async fn write_row(
                 }
                 Does::Change => Ok(crm_linked::change(tx, place, at, &row.values).await?),
                 Does::Delete => {
-                    crm_linked::take_out(tx, place, parent, &[id]).await?;
+                    crm_linked::take_out(tx, place, (parent, &[id]), &Heirs::Oldest).await?;
                     Ok(true)
                 }
                 Does::Nothing => Ok(false),

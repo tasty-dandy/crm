@@ -92,7 +92,7 @@ pub(crate) async fn all(tx: &mut TenantTx, table: &Table) -> Result<Vec<&'static
     Ok(all)
 }
 
-fn key(own: &OwnTable) -> &'static str {
+pub(crate) fn key(own: &OwnTable) -> &'static str {
     own.part.part.field
 }
 
@@ -347,8 +347,12 @@ pub async fn read_rows_at(
 }
 
 /// These rows of a linked table, with the ones that say what only some of them have: to call
-/// before they are removed, for [`crate::rows_removed`].
-pub async fn with_theirs(tx: &mut TenantTx, table: &Table, ids: &[Uuid]) -> Result<Vec<Uuid>> {
+/// before they are removed, for [`approvals::rows_removed`](crate::approvals::rows_removed).
+pub(crate) async fn with_theirs(
+    tx: &mut TenantTx,
+    table: &Table,
+    ids: &[Uuid],
+) -> Result<Vec<Uuid>> {
     let mut every = ids.to_vec();
     for own in linked::find_every(tx).await? {
         let Some(name) = own

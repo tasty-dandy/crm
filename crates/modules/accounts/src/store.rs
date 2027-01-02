@@ -6,8 +6,8 @@ use crm_kernel::{
     Charged, Context, Error, Reason as Common, Result, TenantTx, acts, check_in_charge, countries,
     events, history,
 };
-use crm_schemas::Specializations;
 use crm_schemas::formats::{Kind, Written};
+use crm_schemas::{Heirs, Specializations};
 use serde_json::Map;
 use uuid::Uuid;
 
@@ -535,7 +535,7 @@ pub async fn add_address(
         .await?;
     specializations.save(tx, id).await?;
     events::record(tx, objects::ADDRESS_ADDED, account_id).await?;
-    let extended = crm_schemas::told(definition.as_ref(), given.into_now());
+    let extended = ADDRESSES.read(tx, id, definition.as_ref()).await?;
     let specializations = crm_schemas::specializations(tx, &ADDRESSES, id).await?;
     Ok(ExtendedAddress::new(address, extended, specializations))
 }
@@ -551,6 +551,7 @@ pub async fn update_address(
     if input.is_primary {
         hold(tx, account_id).await?;
     }
+    crm_schemas::hold_rows(tx, account_id).await?;
     let before: Address = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ADDRESS_COLUMNS} FROM accounts.addresses
          WHERE id = $1 AND account_id = $2 FOR UPDATE"
@@ -617,10 +618,15 @@ pub async fn update_address(
     Ok(ExtendedAddress::new(address, extended, specializations))
 }
 
-pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Result<()> {
+pub async fn remove_address(
+    tx: &mut TenantTx,
+    account_id: Uuid,
+    id: Uuid,
+    heirs: &Heirs,
+) -> Result<()> {
     get(tx, account_id).await?;
     acts::check_rows(tx, OBJECT, account_id, ADDRESSES_FIELD).await?;
-    let rows = crm_schemas::with_specializations(tx, &ADDRESSES, &[id]).await?;
+    let leaving = crm_schemas::leaving(tx, &ADDRESSES, (account_id, &[id]), heirs).await?;
     let removed = sqlx::query("DELETE FROM accounts.addresses WHERE id = $1 AND account_id = $2")
         .bind(id)
         .bind(account_id)
@@ -630,6 +636,6 @@ pub async fn remove_address(tx: &mut TenantTx, account_id: Uuid, id: Uuid) -> Re
     if removed == 0 {
         return Err(Error::NotFound);
     }
-    crm_schemas::rows_removed(tx, &rows).await?;
+    leaving.gone(tx).await?;
     events::record(tx, objects::ADDRESS_REMOVED, account_id).await
 }

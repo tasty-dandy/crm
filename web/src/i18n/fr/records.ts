@@ -70,6 +70,13 @@ export default {
   mergeFirst: "Reprenez d'abord les changements signalés en haut de la page.",
 
   items: (count: number) => plural(count, "élément", "éléments"),
+  /** What a single row of each record has: the billing address. */
+  useFor: (field: string) => `Utiliser pour : ${field}`,
+  useThisFor: (row: string, field: string) => `${row} : utiliser pour ${field}`,
+  goesTo: (field: string) => `« ${field} » passe à`,
+  onlyOne: "Une seule ligne par fiche : si une autre l'a, elle le perd.",
+  alwaysOne: "Pour l'enlever, cochez une autre ligne.",
+
   staysInHistory: "L'historique en garde la trace.",
 
   /** On a value withdrawn from its list since. */

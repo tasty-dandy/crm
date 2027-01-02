@@ -55,11 +55,11 @@ pub use assignment::{
 pub use auth::{Context, Permission, actor_name, program_name};
 pub use db::{Db, TenantTx};
 pub use environments::{
-    Batch, CHANGE_SETTINGS, Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField,
-    DeliveredWidget, Delivery, Emptied, Held, HeldRows, Kept, Mask, Removal, Sends, SettingAction,
-    SettingChange, SettingsLock, SettingsState, SettingsTable, Whole, WidgetDelivery, batch,
-    change_settings, check_batch, check_code, check_held, check_settings, come_back,
-    describe_settings, finish_deletions, finish_updates, grant_permissions_again,
+    Adjusted, Batch, CHANGE_SETTINGS, Code, CodeRight, CopiedTable, Correction, Delivered,
+    DeliveredField, DeliveredWidget, Delivery, Emptied, Held, HeldRows, Kept, Mask, Removal, Sends,
+    SettingAction, SettingChange, SettingsLock, SettingsState, SettingsTable, Whole,
+    WidgetDelivery, batch, change_settings, check_batch, check_code, check_held, check_settings,
+    come_back, describe_settings, finish_deletions, finish_updates, grant_permissions_again,
     keep_finishing_deletions, keep_finishing_updates, keep_sending_branches, module_with, quoted,
     read_production, revoke_permissions, send_branches, settings_lock, settings_now,
     settings_since, settings_without, start_batch,
