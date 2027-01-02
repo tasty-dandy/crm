@@ -135,7 +135,7 @@ fn takes(field: &Field) -> bool {
         field.field_type,
         FieldType::Link | FieldType::File | FieldType::Object
     );
-    is_simple && !field.is_calculated()
+    is_simple && !field.is_given()
 }
 
 pub async fn save(

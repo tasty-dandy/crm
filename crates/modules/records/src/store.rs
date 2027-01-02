@@ -143,7 +143,8 @@ pub async fn list(
     let (guard, first) = (filter.narrowing)
         .sql(tx, ctx, own.object.object.name, "r", 6)
         .await?;
-    let masked = crm_schemas::with_masked(tx, &own.table, "r.id", filter.search.as_deref()).await?;
+    let masked =
+        crm_schemas::found_by_value(tx, &own.table, "r.id", filter.search.as_deref()).await?;
     let matches = format!(
         "FROM {} r
          WHERE ($1::text IS NULL OR strpos(lower(r.name), lower($1)) > 0 OR {masked})

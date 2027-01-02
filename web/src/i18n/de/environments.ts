@@ -142,6 +142,8 @@ const environments: Texts["environments"] = {
     `${plural(count, "Eintrag hat", "Einträge haben")} mehrere angekreuzte Zeilen: Nur die neueste bleibt angekreuzt.`,
   noneTicked: (count) =>
     `${plural(count, "Eintrag hat", "Einträge haben")} keine angekreuzte Zeile: Die älteste wird angekreuzt.`,
+  numbered: (count) =>
+    `${plural(count, "Eintrag erhält", "Einträge erhalten")} eine Nummer, in der Reihenfolge ihrer Erstellung.`,
   keptVersion: "Was Sie behalten, ergibt eine weitere Version, die auch die Kopie erhält.",
   putting: (number) => `Version ${number} wird in Produktion genommen`,
   puttingSteps: { waiting: "Es beginnt gleich.", backup: "Die Datenbank wird gesichert. Die Eingabe läuft weiter.", apply: "Die Änderungen werden übernommen. Alles bleibt lesbar." },
