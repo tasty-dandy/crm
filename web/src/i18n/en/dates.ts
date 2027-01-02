@@ -17,7 +17,6 @@ export default {
   heardBy: "What listens to it",
   person: "A person",
   date: "A date",
-  add: "Add a date",
   create: "New date",
   delay,
   rule: (amount, unit, side, date) =>
@@ -54,10 +53,8 @@ export default {
   others: "Others",
   valueOf: (field) => `Value of “${field}”`,
   gone: "No longer exists",
-  submit: "Add the date",
   created: "The date is added. It also applies to the records that already exist.",
   saved: "Changes saved. The next departures are being worked out again.",
-  delete: "Delete this date",
   deleteHelp: "All its next departures are cancelled.",
   departures: "Next departures",
   record: "Record",

@@ -67,6 +67,8 @@ pub enum Kind {
     Box,
     /// What leads from a box of an automation to another one.
     Arrow,
+    /// In an event: a date of some records that has it leave.
+    DateRule,
 }
 
 /// In the order of the screen.
@@ -118,7 +120,7 @@ pub const REFUSAL_RULES: Names = Names::new(
 );
 
 /// The same order as [`Kind::ALL`], then those that are inside others.
-pub static KINDS: [Choice; 29] = [
+pub static KINDS: [Choice; 30] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -301,6 +303,16 @@ pub static KINDS: [Choice; 29] = [
         key: "arrow",
         names: Names::new("Flèche", "Arrow", "Flecha", "Pfeil", "Freccia"),
     },
+    Choice {
+        key: "date_rule",
+        names: Names::new(
+            "Date qui déclenche",
+            "Date that triggers",
+            "Fecha que activa",
+            "Auslösendes Datum",
+            "Data che attiva",
+        ),
+    },
 ];
 
 impl Group {
@@ -448,6 +460,13 @@ impl Kind {
             Self::Action => Names::new("Actions", "Actions", "Acciones", "Aktionen", "Azioni"),
             Self::Box => Names::new("Cases", "Boxes", "Casillas", "Kästchen", "Caselle"),
             Self::Arrow => Names::new("Flèches", "Arrows", "Flechas", "Pfeile", "Frecce"),
+            Self::DateRule => Names::new(
+                "Dates qui déclenchent",
+                "Dates that trigger",
+                "Fechas que activan",
+                "Auslösende Daten",
+                "Date che attivano",
+            ),
         }
     }
 
@@ -474,7 +493,8 @@ impl Kind {
             | Self::Case
             | Self::Action
             | Self::Box
-            | Self::Arrow => Group::Automation,
+            | Self::Arrow
+            | Self::DateRule => Group::Automation,
             Self::Guard | Self::Preset | Self::Norm | Self::ServiceCategory => Group::Company,
         }
     }

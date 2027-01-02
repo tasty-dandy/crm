@@ -19,7 +19,6 @@ export default {
   heardBy: "Was darauf reagiert",
   person: "Eine Person",
   date: "Ein Datum",
-  add: "Datum hinzufügen",
   create: "Neues Datum",
   delay,
   rule: (amount, unit, side, date) =>
@@ -58,10 +57,8 @@ export default {
   others: "Andere",
   valueOf: (field) => `Wert von „${field}“`,
   gone: "Gibt es nicht mehr",
-  submit: "Datum hinzufügen",
   created: "Das Datum ist hinzugefügt. Es gilt auch für die vorhandenen Datensätze.",
   saved: "Änderungen gespeichert. Die nächsten Auslösungen werden neu berechnet.",
-  delete: "Dieses Datum löschen",
   deleteHelp: "Alle nächsten Auslösungen werden abgesagt.",
   departures: "Nächste Auslösungen",
   record: "Datensatz",

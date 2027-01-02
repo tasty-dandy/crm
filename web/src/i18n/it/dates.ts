@@ -17,7 +17,6 @@ export default {
   heardBy: "Che cosa lo ascolta",
   person: "Una persona",
   date: "Una data",
-  add: "Aggiungere una data",
   create: "Nuova data",
   delay,
   rule: (amount, unit, side, date) =>
@@ -54,10 +53,8 @@ export default {
   others: "Altri",
   valueOf: (field) => `Valore di «${field}»`,
   gone: "Non esiste più",
-  submit: "Aggiungere la data",
   created: "La data è stata aggiunta. Vale anche per le schede già esistenti.",
   saved: "Modifiche salvate. Le prossime partenze vengono ricalcolate.",
-  delete: "Eliminare questa data",
   deleteHelp: "Tutte le sue prossime partenze vengono annullate.",
   departures: "Prossime partenze",
   record: "Scheda",

@@ -18,6 +18,7 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::agreeing::CONFIRMED;
 use crate::asked::{self, ActionForm, CHANGES, ENTRY, GENERAL, PRIVACY};
 use crate::building::{LABELS, labels_told, texts};
 use crate::menus::{AddedField, Locks, ModuleAction, Told};
@@ -30,8 +31,8 @@ use crate::routes::Tables;
 use crate::rules::Norm;
 use crate::structure::FIELDS;
 use crate::{
-    Reason, Table, approvals, business, elements as own_elements, held, keys, masked, modules,
-    named, own, reach, store,
+    Reason, Table, approvals, business, elements as own_elements, event_building, held, keys,
+    masked, modules, named, own, reach, store,
 };
 
 const ADD_FIELD: &str = "add_field";
@@ -147,7 +148,7 @@ pub struct Place {
     pub schema: Option<Uuid>,
     /// The table, unless it is in a group.
     table: Option<&'static Table>,
-    is_event: bool,
+    pub is_event: bool,
     /// One of its fields can lead to an object.
     takes_links: bool,
     /// The modules of the records that have it.
@@ -186,6 +187,15 @@ impl Place {
             takes_links: true,
             modules: BTreeSet::from([module.to_owned()]),
             beside: Vec::new(),
+        }
+    }
+
+    /// For those of an event that is not made yet.
+    pub fn of_new_event(module: &str) -> Self {
+        Self {
+            is_event: true,
+            takes_links: false,
+            ..Self::within(module)
         }
     }
 
@@ -1270,6 +1280,9 @@ pub async fn form(
             _ => one.help.take(),
         };
     }
+    if place.is_event {
+        parameters.push(event_building::agreed());
+    }
     let version = match &of {
         Some(of) => {
             let dates = elements::dates(tx, &[(FIELDS, of.field.id)]).await?;
@@ -1307,6 +1320,10 @@ async fn at(
             Some((place, Some(field)))
         }
         (ADD_FIELD, Kind::Field) => Some((Place::at(tx, known, "", Some(element.id)).await?, None)),
+        (ADD_FIELD, Kind::Event) if element.table.is_some() => {
+            let target = business::find(tx, element.id).await?.target();
+            Some((Place::at(tx, known, &target, None).await?, None))
+        }
         (ADD_FIELD, Kind::Object | Kind::LinkedTable) => {
             let target = target_of(tx, known, element).await?;
             Some((Place::at(tx, known, &target, None).await?, None))
@@ -1422,7 +1439,7 @@ pub async fn write(
                 among_team,
                 opens_record,
                 waiting_changes: read(values.get(approvals::SETTLED)),
-                confirmed: is(OPENS_KNOWN),
+                confirmed: is(OPENS_KNOWN) || is(CONFIRMED),
             };
             store::update_field(tx, tables, field.schema_id, field.id, input).await?;
             (field.schema_id, field.id)
@@ -1463,7 +1480,7 @@ pub async fn write(
                 approvers,
                 among_team,
                 opens_record,
-                confirmed: false,
+                confirmed: is(CONFIRMED),
             };
             let field = store::add_field(tx, tables, schema, input).await?;
             (schema, field.id)
@@ -1481,6 +1498,9 @@ pub async fn build(
     let Some((place, of)) = at(tx, known, site, key).await? else {
         return Ok(None);
     };
+    if place.is_event {
+        modules::enter(tx).await?;
+    }
     let tables = own::tables(tx, known).await?;
     let languages = culture::languages(tx).await?;
     let (schema, id) = write(tx, &tables, &languages, &place, of.as_ref(), values).await?;
