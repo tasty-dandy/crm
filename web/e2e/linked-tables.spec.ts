@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, nameIt, test, act } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
+import { putInProduction } from "./production.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
@@ -244,9 +245,7 @@ test("tables are linked to an object of a module and to the accounts, then fille
   const wide = await pageOf(browser, all.token);
   await wide.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
   await expect(wide.getByText("Table liée : Contrats")).toBeVisible(SLOW);
-  const put = wide.getByRole("button", { name: "Mettre en production", exact: true });
-  await put.click();
-  await expect(put).toHaveCount(0, { timeout: 60_000 });
+  await putInProduction(wide);
   const live = await claire<{ table: string }[]>(production.id, "GET", "/schemas/linked_tables");
   expect(live.map(({ table }) => table)).toContain(CONTRACTS);
   await wide.close();

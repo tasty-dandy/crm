@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, nameIt, test, adding, addIn } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
+import { putInProduction } from "./production.ts";
 import { startEmpty } from "./server.ts";
 import { opened } from "./families.ts";
 
@@ -308,11 +309,7 @@ test("a page is made in a module, composed, then seen by the roles that are tick
   const wide = await pageOf(browser, all.token);
   await wide.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
   await expect(wide.getByText("Page : Suivi des ventes").first()).toBeVisible(SLOW);
-  await wide.getByRole("button", { name: "Mettre en production", exact: true }).click();
-  await expect(wide.getByRole("button", { name: "Mettre en production", exact: true })).toHaveCount(
-    0,
-    { timeout: 60_000 },
-  );
+  await putInProduction(wide);
   await wide.goto(`${HOME}/${production.slug}/objets/nos-modules/sales/pages/sales_follow_up`);
   await shows(wide, "Suivi des ventes");
   await expect(

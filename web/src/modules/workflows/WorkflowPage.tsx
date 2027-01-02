@@ -1,10 +1,12 @@
 /** Setting a workflow in « Modules »: what starts it, its steps, and what can happen at each. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import type { Action } from "../../api/types/Action.ts";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { ServiceOffer } from "../../api/types/ServiceOffer.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
+import type { WorkflowDeed } from "../../api/types/WorkflowDeed.ts";
 import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import type { WorkflowInput } from "../../api/types/WorkflowInput.ts";
@@ -112,6 +114,7 @@ import {
   addressOf,
   useRelations,
   useSingles,
+  useWorkflowActions,
   useWorkflowChange,
   useWorkflowEvents,
   useWorkflows,
@@ -175,17 +178,27 @@ interface Loaded {
   workflows: WorkflowDetail[];
   events: WorkflowEvent[];
   values: Values;
+  actions: Act[];
   again: () => Promise<unknown>;
 }
 
+type Act = Action<WorkflowDeed>;
+
 function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
   const [building, workflows, events] = [useBuilding(), useWorkflows(), useWorkflowEvents()];
-  const values = useKnown();
+  const [values, actions] = [useKnown(), useWorkflowActions()];
   const again = () =>
-    Promise.all([building.refetch(), workflows.refetch(), events.refetch(), values.refetch()]);
+    Promise.all([
+      building.refetch(),
+      workflows.refetch(),
+      events.refetch(),
+      values.refetch(),
+      actions.refetch(),
+    ]);
   // Someone may have changed a workflow since they were last read.
-  if (!building.data || !workflows.data || !workflows.isFetchedAfterMount || !events.data || !values.data) {
-    const error = building.error ?? workflows.error ?? events.error ?? values.error;
+  if (!building.data || !workflows.data || !workflows.isFetchedAfterMount || !events.data || !values.data || !actions.data) {
+    const error =
+      building.error ?? workflows.error ?? events.error ?? values.error ?? actions.error;
     return error ? <LoadFailure error={error} retry={() => void again()} /> : <Loading />;
   }
   return children({
@@ -193,6 +206,7 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
     workflows: workflows.data,
     events: events.data,
     values: values.data,
+    actions: actions.data,
     again,
   });
 }
@@ -292,6 +306,7 @@ function Editing({
   data,
   events: allEvents,
   values,
+  actions: deeds,
   module,
   workflow,
   again,
@@ -402,19 +417,22 @@ function Editing({
   const stepsBut = (step: DraftStep) =>
     draft.steps.filter(({ id }) => id !== step.id).map(({ id }) => ({ id, name: nameOf(id) }));
 
+  const [adding, changing, deleting] = (["add", "change", "delete"] as const).map(
+    (key) => deeds.find((one) => one.key === key)!,
+  ) as [Act, Act, Act];
   const save = useWorkflowChange<void, Workflow>(
-    (api) => {
+    ({ perform }) => {
       if (workflow) {
         const { labels, places } = draft;
         const update: WorkflowUpdate = { version, labels, definition: definitionOf(draft), places };
-        return api("PUT", addressOf(workflow), update);
+        return perform(changing, "PUT", addressOf(workflow), update);
       }
       const labels = namesToSend(tenant, draft.labels, LABELS);
       const step = draft.steps[0]!;
       const named = { labels: namesToSend(tenant, step.labels, FIRST_LABELS) };
       const definition = definitionOf(changedStep(draft, step.id, named));
       const input: WorkflowInput = { key, labels, object, definition, places: {} };
-      return api("POST", `${WORKFLOWS}/${module.key}`, input);
+      return perform(adding, "POST", `${WORKFLOWS}/${module.key}`, input);
     },
     {
       onSaved: () => {
@@ -435,10 +453,13 @@ function Editing({
       },
     },
   );
-  const remove = useWorkflowChange<void>((api) => api("DELETE", addressOf(workflow!)), {
-    onSaved: unsaved.release,
-    onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
-  });
+  const remove = useWorkflowChange<void>(
+    ({ perform }) => perform(deleting, "DELETE", addressOf(workflow!)),
+    {
+      onSaved: unsaved.release,
+      onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
+    },
+  );
   const send = () => {
     if (save.isPending) return;
     save.mutate(undefined, {
@@ -561,7 +582,7 @@ function Editing({
           <SaveButton changed={changed} busy={save.isPending} />
         ) : (
           <Button type="submit" primary busy={save.isPending}>
-            {texts.submit}
+            {ownName(adding.names)}
           </Button>
         )}
         {more}
@@ -1031,7 +1052,7 @@ function Editing({
         footer={footer(
           others,
           workflow ? (
-            <Button danger onClick={() => setQuestion("delete")}>{texts.delete}</Button>
+            <Button danger onClick={() => setQuestion("delete")}>{ownName(deleting.names)}</Button>
           ) : (
             <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
           ),
@@ -1231,7 +1252,8 @@ function Editing({
       {question === "delete" && (
         <Deletion
           name={name}
-          what={texts.delete}
+          what={ownName(deleting.names)}
+          off={deleting.off}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}

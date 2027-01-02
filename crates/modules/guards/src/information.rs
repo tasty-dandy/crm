@@ -260,6 +260,7 @@ pub struct SentType {
 }
 
 /// Everything that conditions can be about in the database of a tenant.
+#[derive(Default)]
 pub struct Catalogue {
     types: Arc<[RecordType]>,
     rows: Vec<RowType>,

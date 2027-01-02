@@ -10,12 +10,10 @@ export default {
   none: "Aucun workflow.",
   intro: "Un workflow fait avancer une fiche étape par étape : il démarre quand quelque chose arrive, puis un bouton ou un évènement la fait passer à l'étape suivante.",
   create: "Nouveau workflow",
-  submit: "Créer le workflow",
   kind: (module: string) => `Workflow du module « ${module} »`,
   workflow: "Workflow",
   created: "Le workflow est créé. Ajoutez ses autres étapes.",
   saved: "Modifications enregistrées.",
-  delete: "Supprimer le workflow",
   deleteHelp: "Plus aucune fiche ne le démarrera. Celles qui sont en cours le finissent.",
 
   about: "Porte sur",

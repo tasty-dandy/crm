@@ -744,6 +744,9 @@ export const reasons: ReasonTexts = {
   start_missing: "Ajoutez au moins un départ.",
   step_missing: "Ajoutez au moins une étape.",
   step_key_taken: ({ key }) => `La clé « ${key} » est déjà celle d'une autre étape.`,
+  first_step: "Le workflow commence ici : cette étape ne se supprime pas.",
+  unknown_line: ({ key }) =>
+    `Rien n'a la clé « ${key} » ici. Reprenez une clé qui a été lue, ou laissez-la vide pour un ajout.`,
   trigger_missing: "Choisissez ce qui fait passer à cette étape.",
   condition_missing: "Choisissez un guard : sans lui, les cas suivants ne seraient jamais essayés.",
   no_such_step: "Choisissez l'étape où aller.",
