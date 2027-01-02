@@ -320,6 +320,7 @@ pub async fn press(
         by: crm_schemas::module_of(object).unwrap_or(&event.module),
         record: from,
         values: &values,
+        shown: false,
     };
     let sent = crm_schemas::send_as(tx, press.id, sending).await;
     sent.map_err(|error| {

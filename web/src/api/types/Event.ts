@@ -2,6 +2,7 @@
 import type { Change } from "./Change";
 import type { EventBrought } from "./EventBrought";
 import type { Labels } from "./Labels";
+import type { SentEvent } from "./SentEvent";
 
 export type Event = { id: number, operation_id: string, occurred_at: string, actor: string, 
 /**
@@ -21,6 +22,10 @@ origin: string | null, origin_name: string | null, kind: string,
  * Name of the event when the tenant made it, in the words of that day.
  */
 labels: Labels | null, 
+/**
+ * What it held, if it is one that the history tells.
+ */
+sent: SentEvent | null, 
 /**
  * What brought the change, if it was not typed on the record.
  */

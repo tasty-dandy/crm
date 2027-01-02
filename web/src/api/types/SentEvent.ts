@@ -24,4 +24,8 @@ fields: Array<SentField>,
 /**
  * By key of field. Those without a value are not there.
  */
-values: { [key in string]: JsonValue }, };
+values: { [key in string]: JsonValue }, 
+/**
+ * Whether the history of its record tells what it holds, and not only that it was sent.
+ */
+shown?: boolean, };

@@ -141,6 +141,7 @@ pub async fn run(tx: &mut TenantTx, departure: Departure) -> Result<Found> {
         by,
         record: Some((object, *record)),
         values,
+        shown: false,
     };
     let sent = crm_schemas::send(tx, sending).await;
     let id = sent.map_err(|error| error.within("inputs"))?;

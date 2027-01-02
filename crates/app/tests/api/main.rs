@@ -99,6 +99,7 @@ mod people;
 mod personal_fields;
 mod presets;
 mod primary_address;
+mod public_forms;
 mod reference;
 mod refusals;
 mod relations;
