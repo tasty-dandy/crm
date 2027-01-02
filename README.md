@@ -1855,24 +1855,58 @@ Chaque nuit, le CRM sauvegarde toutes les entreprises et la base système, penda
 
 ### Remettre le CRM sur une machine neuve
 
-Il faut l'adresse du second emplacement, sa clé, et la même `CRM_SECRET_KEY` qu'avant.
+Il faut la même `CRM_SECRET_KEY` qu'avant, et cinq valeurs du second emplacement : son adresse, le nom de son espace, sa région, l'identifiant de sa clé et le secret de cette clé. **Les noter ailleurs à l'avance** : sans l'ancienne machine, l'écran « Sauvegardes » ne peut plus les montrer, et le secret n'y est jamais montré.
 
-1. Installer le CRM sans le démarrer, et lancer seulement sa base :
+Si l'ancienne machine marche encore, y arrêter le CRM d'abord : les deux écriraient dans le même espace.
+
+1. Installer le CRM sans le démarrer. Prendre le dépôt, et poser à côté de `docker-compose.yml` un fichier `.env` avec les mêmes noms que dans `deploy/komodo/uat.toml` :
+
+   | Nom | Valeur |
+   |---|---|
+   | `IMAGE_TAG` | `uat` |
+   | `APP_PORT` | Le port du CRM sur la machine |
+   | `PUBLIC_URL` | L'adresse du CRM, la même qu'avant si elle ne change pas |
+   | `SECRET_KEY` | La `CRM_SECRET_KEY` d'avant, 64 caractères hexadécimaux |
+   | `POSTGRES_PASSWORD`, `CRM_DATABASE_PASSWORD` | En hexadécimal. Ils peuvent être nouveaux : `openssl rand -hex 24` |
+
+   Puis lancer seulement sa base :
 
    ```bash
-   docker compose up -d postgres
+   docker compose up -d --wait postgres
    ```
-2. Remettre les sauvegardes. Le secret du stockage se donne par la variable `CRM_STORAGE_SECRET`, pour ne pas rester dans l'historique du terminal :
+2. Donner le secret du stockage par la variable `CRM_STORAGE_SECRET`, pour qu'il ne reste pas dans l'historique du terminal. Cette commande attend qu'on le colle, sans l'afficher :
+
+   ```bash
+   read -rs CRM_STORAGE_SECRET && export CRM_STORAGE_SECRET
+   ```
+3. Remettre les sauvegardes. Si le stockage est sur le réseau interne, ajouter `--allow-private-network` à la fin :
 
    ```bash
    docker compose run --rm -e CRM_STORAGE_SECRET app rebuild --storage https://s3.exemple.eu --bucket sauvegardes --region eu-west --key-id ma-cle
    ```
-3. La commande dit ce qu'est devenue chaque entreprise. Elle peut être relancée : une base déjà remise n'est pas touchée. Si une entreprise était sur un autre serveur de bases, il doit être joignable.
-4. Démarrer le CRM :
+4. La commande dit ce qu'est devenue chaque entreprise. Elle peut être relancée : une base déjà remise n'est pas touchée. Si une entreprise était sur un autre serveur de bases, il doit être joignable.
+5. Démarrer le CRM :
 
    ```bash
    docker compose up -d
    ```
+6. **Vérifier la clé.** La commande ne dit rien si `SECRET_KEY` n'est pas celle d'avant : les données reviennent, mais plus aucune sauvegarde ne part au second emplacement, et l'écran « Sauvegardes » reste vert. Deux minutes après le démarrage, cette commande ne doit rien afficher :
+
+   ```bash
+   docker compose logs --since 2m app | grep 'wrong key'
+   ```
+
+   Sinon, remettre la bonne clé dans `.env` et relancer `docker compose up -d`. Si elle est perdue, saisir de nouveau le secret du stockage dans « Administration › Sauvegardes », puis ceux des services reliés.
+
+Si la commande s'arrête sur une erreur, corriger la cause et la relancer :
+
+| Message | Cause |
+|---|---|
+| `service_key_refused` | L'identifiant ou le secret de la clé du stockage est faux |
+| `service_refuses, status = 404` | Le nom de l'espace est faux |
+| `service_silent` | L'adresse est fausse ou ne répond pas, ou le stockage est sur le réseau interne sans `--allow-private-network` |
+| `erreur interne` | Souvent : aucune sauvegarde de la base système dans cet espace |
+| `CRM_SECRET_KEY invalide` | La clé n'a pas 64 caractères hexadécimaux |
 
 Chacun se reconnecte comme avant et retrouve les données de la dernière nuit. Les copies d'environnement sont perdues, mais leurs versions restent. **Une personne anonymisée depuis cette nuit-là est à anonymiser de nouveau** : la base système vient de la même nuit et ne le sait pas.
 
