@@ -440,6 +440,16 @@ pub async fn take_off(tx: &mut TenantTx, row: Uuid, ids: &[Uuid]) -> Result<()> 
     Ok(())
 }
 
+/// These rows are those of another record from now on, and so are their files.
+pub async fn follow(tx: &mut TenantTx, rows: &[Uuid], record: Uuid) -> Result<()> {
+    sqlx::query("UPDATE kernel.files SET record_id = $2 WHERE row_id = ANY ($1)")
+        .bind(rows)
+        .bind(record)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
 /// The same for all those of rows that are no more.
 pub async fn rows_removed(tx: &mut TenantTx, rows: &[Uuid]) -> Result<()> {
     sqlx::query(

@@ -14,7 +14,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::actions::Action;
 use crm_kernel::culture::Names;
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::people::{Anonymised, phone_mark};
+use crm_kernel::people::phone_mark;
 use crm_kernel::{
     Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events, retention,
 };
@@ -24,7 +24,7 @@ use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::anonymising::{self, CONTACT, emails_in, texts};
+use crate::anonymising::{self, emails_in, texts};
 use crate::{TABLE, objects, store};
 
 /// Of messages read at once.
@@ -34,7 +34,8 @@ const MAX: i64 = 200;
 
 /// Who will be anonymised, with the last time that something happened about them (`last_at`)
 /// and when it will be (`due_at`). $1 is how many years the company keeps them. It is told 30
-/// days before: nobody goes sooner, whatever was chosen since.
+/// days before: nobody goes sooner, whatever was chosen since. Whoever was merged goes with the
+/// contact that was kept.
 const LEAVING: &str = "
     FROM contacts.contacts c
     LEFT JOIN contacts.activity a ON a.contact_id = c.id
@@ -43,6 +44,7 @@ const LEAVING: &str = "
     LATERAL (SELECT greatest(l.last_at + make_interval(years => $1),
                              COALESCE(n.announced_at, now()) + interval '30 days') AS due_at) d
     WHERE c.anonymised_at IS NULL
+        AND NOT EXISTS (SELECT FROM kernel.merged m WHERE m.record_id = c.id)
         AND l.last_at + make_interval(years => $1) <= now() + interval '30 days'";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -301,9 +303,7 @@ async fn leave(db: &Db, ctx: &Context, id: Uuid) -> Result<()> {
     if !still {
         return tx.commit().await;
     }
-    let done = Anonymised::now(&tx, CONTACT, id);
-    anonymising::empty(&mut tx, &done).await?;
-    tx.note_anonymised(done);
+    anonymising::for_good(&mut tx, id).await?;
     tx.commit().await
 }
 

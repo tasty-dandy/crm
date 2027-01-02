@@ -12,34 +12,29 @@ import { named } from "../../i18n/names.ts";
 import type { Reason } from "../../i18n/words.ts";
 import { Button, Dialog, ErrorNote } from "../../ui/controls.tsx";
 import { dayAndYearOf, list, moment } from "../../ui/format.ts";
-import { MenuButton } from "../../ui/Menu.tsx";
+import type { MenuItem } from "../../ui/Menu.tsx";
 import { useCopies } from "../feed/queries.ts";
 import { actionOf, useRecordActions } from "../records/actions.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { CONTACTS } from "./kind.ts";
 
-/** What the server lets do with a contact, besides the usual. */
-export function AnonymiseMenu({ id, name }: { id: string; name: string }) {
+/** In the menu of a contact: what the server lets do besides the usual, and what it then asks. */
+export function useAnonymising(id: string, name: string) {
   const [asked, setAsked] = useState<ScreenAction | null>(null);
   const anonymise = actionOf(useRecordActions(CONTACTS, id).data, "anonymise");
-  const actions = anonymise ? [anonymise] : [];
+  const items: MenuItem[] = (anonymise ? [anonymise] : []).map((action) => ({
+    key: action.key,
+    label: named(action.names),
+    danger: true,
+    disabled: action.off !== null,
+    onSelect: () => setAsked(action),
+  }));
   const off = anonymise?.off;
-  return (
-    <>
-      <MenuButton
-        title={name}
-        items={actions.map((action) => ({
-          key: action.key,
-          label: named(action.names),
-          danger: true,
-          disabled: action.off !== null,
-          onSelect: () => setAsked(action),
-        }))}
-        note={off && textOf(off as Reason)}
-      />
-      {asked && <Asking {...{ id, name }} action={asked} onClose={() => setAsked(null)} />}
-    </>
-  );
+  return {
+    items,
+    note: off ? textOf(off as Reason) : null,
+    asking: asked && <Asking {...{ id, name }} action={asked} onClose={() => setAsked(null)} />,
+  };
 }
 
 function Asking({

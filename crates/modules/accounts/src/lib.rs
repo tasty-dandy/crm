@@ -8,6 +8,7 @@
 //! own.
 
 mod deeds;
+mod merging;
 mod model;
 mod objects;
 mod reason;
@@ -20,6 +21,7 @@ use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::events::{BoxFuture, Column, ObjectType};
+use crm_kernel::merging::{Holding, Merge, Moved};
 use crm_kernel::records::{Relation, Values};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
@@ -44,6 +46,7 @@ pub use structure::BASE;
 pub const READ: Permission = Permission::new("accounts.read");
 pub const WRITE: Permission = Permission::needing("accounts.write", READ);
 pub const ARCHIVE: Permission = Permission::needing("accounts.archive", READ);
+pub const MERGE: Permission = Permission::needing("accounts.merge", READ);
 
 /// What addresses are used for.
 static ADDRESS_TYPES: ValueList = ValueList {
@@ -323,7 +326,7 @@ impl Module for Accounts {
     }
 
     fn permissions(&self) -> &'static [Permission] {
-        &[READ, WRITE, ARCHIVE]
+        &[READ, WRITE, ARCHIVE, MERGE]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -348,6 +351,23 @@ impl Module for Accounts {
             postal_code: "postal_code",
             is_main: "is_primary",
         }]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        merging::HOLDINGS
+    }
+
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Moved>>> {
+        Box::pin(async move {
+            match merge.object() {
+                "account" => merging::merge(tx, merge).await,
+                _ => Ok(Vec::new()),
+            }
+        })
     }
 
     fn write_record<'a>(

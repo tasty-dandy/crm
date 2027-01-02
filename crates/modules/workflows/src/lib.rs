@@ -49,6 +49,7 @@ mod engine;
 mod finding;
 mod following;
 mod forcing;
+mod merging;
 mod model;
 mod moving;
 mod objects;
@@ -73,6 +74,7 @@ use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::elements::{self, Detail, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Together, Told};
+use crm_kernel::merging::{Holding, Merge, Moved, Question};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
 use crm_kernel::records::Values;
@@ -247,6 +249,26 @@ impl Module for Workflows {
                 to: &[TO],
             },
         ]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        merging::HOLDINGS
+    }
+
+    fn merge_questions<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Question>>> {
+        Box::pin(merging::questions(tx, merge))
+    }
+
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Moved>>> {
+        Box::pin(merging::merge(tx, merge))
     }
 
     /// How a call went is saved even if the settings started to change while the service

@@ -138,27 +138,32 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await expect(asked(page)).toHaveCount(0);
   await pull(page, "En cours", box(page, "Clos"));
   await expect(asked(page)).toContainText("De « En cours » à « Clos »");
-  await expect(asked(page).getByRole("radio")).toHaveCount(4);
+  await expect(asked(page).getByRole("radio")).toHaveCount(2);
   await shot(page, "schema-fleche");
   await asked(page).getByRole("button", { name: "Annuler" }).click();
   await expect(schema(page).locator(".schema-label")).toHaveCount(5);
   await expect(page.getByRole("button", { name: "Enregistré", exact: true })).toBeVisible();
 
-  // A new button, whose text is asked for.
+  // A new button.
   await pull(page, "En cours", box(page, "Clos"));
-  await asked(page).getByRole("radio", { name: "Un nouveau bouton" }).check();
+  // Nothing is chosen: it says so. A button is enough, and bears the name of the step.
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
-  await expect(asked(page).getByLabel("Texte du bouton")).toHaveAttribute("aria-invalid", "true");
-  await asked(page).getByLabel("Texte du bouton").fill("Abandonner");
+  await expect(asked(page).getByRole("alert")).toContainText("Choisissez un évènement, ou cochez");
+  const byButton = asked(page).getByRole("checkbox", { name: "Accessible par un bouton" });
+  await byButton.check();
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
-  await expect(typed(page, "Texte du bouton")).toHaveValue("Abandonner");
+  await expect(typed(page, "Texte du bouton")).toHaveValue("Clos");
+  await typed(page, "Texte du bouton").fill("Abandonner");
   await expect(arrow(page, "En cours, Bouton « Abandonner », toujours, vers Clos")).toBeVisible();
 
   // To the same step: what happens there can, the time cannot.
   await pull(page, "Résolu", box(page, "Résolu"));
   await expect(asked(page)).toContainText("De « Résolu » à « Résolu »");
   await expect(asked(page).getByRole("radio", { name: "L'étape expire" })).toHaveCount(0);
-  await asked(page).getByRole("radio", { name: "Un évènement déjà là : Bouton « Rouvrir »" }).check();
+  const event = (name: string) => asked(page).getByRole("treeitem", { name, exact: true });
+  await event("Bouton « Rouvrir » Déjà là").click();
+  await expect(byButton).toBeDisabled();
+  await expect(byButton).toBeChecked();
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
   // One more case: its guard is asked for.
   await expect(schema(page).getByRole("button", { name: /^Résolu, .*vers Résolu$/ })).toBeVisible();
@@ -171,20 +176,32 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await expect(schema(page).locator(".schema-label.expires")).toHaveCount(2);
   // Something else, chosen there too.
   await pull(page, "Clos", box(page, "En cours"));
-  await asked(page).getByRole("radio", { name: "Un autre évènement" }).check();
-  await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
-  const events = asked(page).getByLabel("Choisir l'évènement");
-  await expect(events).toHaveAttribute("aria-invalid", "true");
-  await events.selectOption("Compte · Modification");
+  const looked = asked(page).getByRole("searchbox", { name: "Chercher un évènement" });
+  // What is about the record is open. A folder opens and closes.
+  await expect(event("Archivage")).toBeVisible();
+  await event("Compte").click();
+  await expect(event("Archivage")).toHaveCount(0);
+  await shot(page, "schema-arbre");
+  await looked.fill("compte modif");
+  await expect(event("Création")).toHaveCount(0);
+  await looked.press("Enter");
+  await expect(asked(page)).toBeVisible();
+  await event("Modification").click();
+  await expect(asked(page)).toContainText("Choisi : Compte · Modification");
+  await byButton.check();
   await shot(page, "schema-autre-evenement");
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
+  const clicked = arrow(page, "Clos, Bouton « En cours », toujours, vers En cours");
+  await expect(clicked).toBeVisible();
   const updated = arrow(page, "Clos, Compte · Modification, toujours, vers En cours");
   await expect(updated).toHaveAttribute("aria-pressed", "true");
 
   // An arrow goes with a key, or with the cross beside it.
   await pull(page, "Clos", box(page, "En attente"));
-  await asked(page).getByRole("radio", { name: "Un autre évènement" }).check();
-  await events.selectOption("Compte · Archivage");
+  // With the keyboard only.
+  await looked.fill("archiv");
+  for (const key of ["ArrowDown", "End", "Enter"]) await page.keyboard.press(key);
+  await expect(asked(page)).toContainText("Choisi : Compte · Archivage");
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
   const archived = arrow(page, "Clos, Compte · Archivage, toujours, vers En attente");
   await archived.click();
@@ -206,18 +223,18 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await expect(typed(page, "Cette étape expire après")).toHaveValue("");
 
   // An event that does not exist yet is made on the way: the arrow is there on the way back.
-  const makingOne = async () => {
+  const makingOne = async (name: string) => {
     await pull(page, "Clos", box(page, "En attente"));
-    await asked(page).getByRole("radio", { name: "Un autre évènement" }).check();
-    await events.selectOption("+ Créer un évènement");
-    await asked(page).getByRole("button", { name: "Créer un évènement" }).click();
+    await looked.fill(name);
+    await shot(page, "schema-arbre-cherche");
+    await asked(page).getByRole("button", { name: name ? `Créer « ${name} »` : "Créer un évènement" }).click();
     await expect(page.getByRole("heading", { name: "Nouvel évènement", level: 2 })).toBeVisible();
   };
-  await makingOne();
+  await makingOne("");
   await page.getByRole("link", { name: "Annuler" }).click();
   await expect(updated).toBeVisible();
-  await makingOne();
-  await page.getByRole("textbox", { name: "Nom", exact: true }).fill("Pièce reçue");
+  await makingOne("Pièce reçue");
+  await expect(page.getByRole("textbox", { name: "Nom", exact: true })).toHaveValue("Pièce reçue");
   await page.getByRole("textbox", { name: "Nom en anglais" }).fill("Part received");
   await page.getByRole("button", { name: "Créer et revenir" }).click();
   const received = arrow(page, "Clos, Ventes · Pièce reçue, toujours, vers En attente");

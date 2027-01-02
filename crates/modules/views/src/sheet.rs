@@ -64,6 +64,7 @@ pub async fn open(
     Ok(Record {
         view: view.summary.name.clone(),
         key: id,
+        merged_key: None,
         name: sheet.name,
         version: sheet.version,
         created_at: sheet.created_at,

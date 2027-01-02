@@ -91,6 +91,19 @@ pub struct Identity {
     pub rule: Uuid,
     pub hash: Vec<u8>,
     records: Vec<(Uuid, bool)>,
+    /// They stand for records that were merged: see [`crm_schemas::Same::merged`].
+    merged: bool,
+}
+
+/// Those that say something: a record that has the values itself is the right one, whatever
+/// those that were merged had.
+fn telling<'a>(
+    identities: &'a [(Identity, &'a DuplicateRule)],
+) -> impl Iterator<Item = &'a (Identity, &'a DuplicateRule)> {
+    let direct = |(one, _): &(Identity, _)| !one.merged && !one.records.is_empty();
+    let has = identities.iter().any(direct);
+    let found = identities.iter();
+    found.filter(move |(one, _)| !has || !one.merged)
 }
 
 impl Plan {
@@ -262,6 +275,7 @@ impl Plan {
                         rule: rule.id,
                         hash: same.hash,
                         records: same.records,
+                        merged: same.merged,
                     };
                     all.push((identity, rule));
                 }
@@ -585,6 +599,19 @@ impl Plan {
         all
     }
 
+    /// The fields that a record keeps as they are: they only tell which one it is, for a row
+    /// about one that was merged into it.
+    pub fn stays<'a>(
+        &self,
+        identities: &'a [(Identity, &'a DuplicateRule)],
+    ) -> impl Iterator<Item = &'a str> {
+        let target = self.object.table().target;
+        let found =
+            telling(identities).filter(move |(one, rule)| one.merged && rule.target == target);
+        let fields = found.flat_map(|(_, rule)| rule.fields.iter());
+        fields.map(|field| model::extended(field).unwrap_or(field))
+    }
+
     /// The record that a row is already, or why nobody can say.
     pub async fn existing(
         &self,
@@ -592,7 +619,7 @@ impl Plan {
         identities: &[(Identity, &DuplicateRule)],
     ) -> Result<std::result::Result<Option<Uuid>, Problem>> {
         let mut found: Vec<(Uuid, bool, &DuplicateRule)> = Vec::new();
-        for (identity, rule) in identities {
+        for (identity, rule) in telling(identities) {
             // An active one is the record, whatever those that were archived before.
             let mut records = identity.records.iter();
             let active = records.find(|(_, active)| *active);
