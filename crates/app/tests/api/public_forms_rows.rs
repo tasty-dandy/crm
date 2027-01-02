@@ -154,7 +154,7 @@ async fn someone_new_is_made_with_their_e_mail_or_not_at_all(pool: PgPool) {
     let history = recette.ok("GET", &history, Value::Null).await;
     let history = history.as_array().unwrap().iter();
     let kinds: Vec<_> = history.map(|one| one["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["event.letter_submitted", "contact.created"]);
+    assert_eq!(kinds, ["event.site.letter_submitted", "contact.created"]);
 
     // What is no e-mail is told at once.
     let wrong = ada(&json!({ "emails.value": "ada" }));
