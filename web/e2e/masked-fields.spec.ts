@@ -73,6 +73,8 @@ test("a masked field only tells its end, and the whole value on demand", async (
   await shot(page, "masked-unmasking");
   await dialog.getByRole("button", { name: "Ne plus masquer" }).click();
   await expect(dialog).toHaveCount(0);
+  // Leaving before it is saved would stop it.
+  await expect(grid.getByText("Enregistré")).toBeVisible(SLOW);
   await admin.open(page, `comptes/${account.id}`);
   await expect(page.getByText(OTHER, { exact: true })).toBeVisible(SLOW);
 });
