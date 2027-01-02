@@ -50,6 +50,7 @@ export function ActionFields({
   step,
   example,
   readOnly,
+  warning,
   problem,
   onChange,
   onLeave,
@@ -66,6 +67,8 @@ export function ActionFields({
   /** To try the texts on. `null` if there is none to choose. */
   example: ExampleRecord | null;
   readOnly: boolean;
+  /** What may not go as foreseen, without keeping it from being saved. */
+  warning: string | null;
   /** Why the server refuses the value of a field, or a part of it: « name.text[1] ». */
   problem: (field: string) => string | null;
   onChange: (values: DraftAction["values"]) => void;
@@ -117,6 +120,7 @@ export function ActionFields({
       {missing.length > 0 && !readOnly && (
         <p className="error">{texts.missing(missing.map(({ labels }) => named(labels)))}</p>
       )}
+      {warning && <p className="warning">{warning}</p>}
       <fieldset disabled={readOnly} className="stack tight">
         {shown.map((field) => (
           <FieldFill

@@ -803,6 +803,8 @@ export const reasons: ReasonTexts = {
   not_single: ({ name }) => `Two records can have the same value in “${named(name)}”: nothing would tell which one to move forward.`,
   unlike_fields: "These two fields are not of the same type.",
   no_fixed_record: "A setting never names a given record or person. Choose where it comes from.",
+  nobody_there:
+    "This field receives the person who makes the passage. Nobody did, and this field is required.",
   too_many_days: ({ max }) => `${number(max)} days at most.`,
   action_failed: (details) =>
     actionFailed(details, {

@@ -73,6 +73,18 @@ export const isChanged = (draft: Draft, first: Draft) =>
   !same(draft.removed.toSorted(), first.removed.toSorted()) ||
   Object.keys(draft.widgets ?? {}).length > 0;
 
+/** Without the widgets that were saved as they are. `saved`: all of them, as they are now. */
+export function withoutSaved(now: Draft, sent: Draft, saved: WidgetDetail[]): Draft {
+  const { widgets, ...draft } = now;
+  const left = Object.entries(widgets ?? {}).flatMap(([key, widget]) => {
+    if (same(widget, sent.widgets?.[key])) return [];
+    // Changed again since: from what was just saved.
+    const version = saved.find((one) => one.key === key)?.version ?? widget.version;
+    return [[key, { ...widget, version }] as const];
+  });
+  return left.length > 0 ? { ...draft, widgets: Object.fromEntries(left) } : draft;
+}
+
 /** The keys of the widgets to send, in this order. One that left the page is not changed. */
 export const changedIn = ({ sections, widgets = {} }: Draft) => {
   const there = new Set(placedIn(sections).map(({ widget }) => widget));

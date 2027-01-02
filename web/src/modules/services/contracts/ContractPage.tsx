@@ -32,6 +32,7 @@ import {
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { moment } from "../../../ui/format.ts";
+import { useTyping } from "../../../ui/typing.ts";
 import { Deletion, Grid } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
@@ -293,8 +294,10 @@ function Seeing({
   const unsaved = useUnsavedChanges(changed, toSave);
   usePageTitle(contract.name);
 
+  const { sends, keeps } = useTyping(settings, setSettings, setFirst);
   const save = useContractChange<ExternalContractReread | null, ExternalContractView>(
     ({ perform }, read) => {
+      sends(settings);
       const { name, category } = settings;
       // The other program may not name its former site any more.
       const site = !read || read.sites.includes(settings.site) ? settings.site : read.sites[0]!;
@@ -309,11 +312,10 @@ function Seeing({
     },
     {
       onDone: (saved) => {
-        const next = settingsOf(saved);
-        setFirst(next);
-        setSettings(next);
+        const whole = keeps(settingsOf(saved));
         setVersion(saved.version);
-        setDone(question === null ? t.services.saved : texts.moved(saved.contract_version));
+        const told = question === null ? t.services.saved : texts.moved(saved.contract_version);
+        setDone(whole ? told : null);
         setQuestion(null);
       },
     },

@@ -115,6 +115,7 @@ const automations: Texts["automations"] = {
     field: (field, why) => `Campo «${field}»: ${why}`,
     sent: (event) => `Ha activado «${event}»`,
     launched: (name) => `Ha lanzado «${name}»`,
+    kept: (field) => `No había nadie: «${field}» conserva su valor`,
     byAdministrator: "Un administrador lo ha detenido.",
     stop: "Detener",
     stopThis: (name) => `Detener «${name}»`,

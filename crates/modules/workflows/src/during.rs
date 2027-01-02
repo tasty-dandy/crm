@@ -125,6 +125,7 @@ pub async fn act(
         at,
         made: None,
         sent_events: None,
+        kept: None,
         dropped: 0,
     };
     sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")
@@ -155,6 +156,8 @@ pub async fn act(
         at,
         about: &[],
         sent: sent.as_ref(),
+        // Whoever had the record enter the step, even if it was a while ago.
+        person: one.person_id,
     };
     let moved = Move {
         to: step.key.clone(),

@@ -806,6 +806,8 @@ export const reasons: ReasonTexts = {
   not_single: ({ name }) => `Zwei Einträge können denselben Wert in „${named(name)}“ haben: Es wäre unklar, welcher weitergehen soll.`,
   unlike_fields: "Diese beiden Felder sind nicht vom selben Typ.",
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
+  nobody_there:
+    "Dieses Feld erhält die Person, die den Schritt ausführt. Niemand hat es getan, und dieses Feld ist ein Pflichtfeld.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>
     actionFailed(details, {

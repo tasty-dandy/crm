@@ -49,6 +49,7 @@ mod model;
 mod moving;
 mod objects;
 mod origin;
+mod person;
 mod reason;
 mod routes;
 mod sending;
@@ -192,6 +193,10 @@ impl Module for Workflows {
             Migration {
                 version: 13,
                 sql: include_str!("../migrations/0013_places.sql"),
+            },
+            Migration {
+                version: 14,
+                sql: include_str!("../migrations/0014_person.sql"),
             },
         ]
     }

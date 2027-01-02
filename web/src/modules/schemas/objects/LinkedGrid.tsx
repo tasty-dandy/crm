@@ -16,6 +16,7 @@ import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button, Dialog, ErrorNote, LinkButton, useUnsavedChanges, SaveButton } from "../../../ui/controls.tsx";
+import { useTyped } from "../../../ui/typing.ts";
 import { useFillGroup } from "../../services/FillGroup.tsx";
 import { useGuards } from "../../guards/queries.ts";
 import { objectKeyFor } from "../keys.ts";
@@ -77,7 +78,11 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
   const locked = lock !== null;
   const place: Place = { kind: "table", table: table.key };
   const resumed = useResumed<Draft>(place);
-  const [typed, setTyped] = useState(resumed);
+  const { labels: savedLabels, guard: known, own_rights } = linked;
+  const { typed, draft, setTyped, sends, keeps } = useTyped<Draft>(
+    { labels: savedLabels, guard: known, own_rights },
+    resumed,
+  );
   /** How many records would no longer have it, once it is told. */
   const [asking, setAsking] = useState<{ input: LinkedTableUpdate; records: number } | null>(null);
   /** What was refused until someone agrees. */
@@ -86,15 +91,13 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const specialized = linked.kind === "specialization";
-  const { guard: known, own_rights } = linked;
-  const draft = typed ?? { labels: linked.labels, guard: known, own_rights };
   const { labels } = draft;
   function change(changes: Partial<Draft>) {
     setTyped({ ...draft, ...changes });
     setDone(null);
   }
   useNamedElsewhere(linked.labels, (labels) =>
-    setTyped((now) => now && { ...now, labels: { ...now.labels, ...labels } }),
+    setTyped((now) => now && { ...now, labels: labels(now.labels) }),
   );
   const owner = ownerOf(scope, table) ?? scope.main;
   const host = hostOf(scope, table);
@@ -102,6 +105,8 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
   const save = useSchemaChange(
     (input: LinkedTableUpdate) => {
       sent.current = input;
+      const { confirmed: _, ...draft } = input;
+      sends({ ...draft, own_rights: draft.own_rights ?? own_rights });
       return perform(
         form.action,
         "PUT",
@@ -110,9 +115,8 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
       );
     },
     () => {
-      setTyped(null);
       setAsking(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   /** With another guard, some records may no longer have it: someone agrees first. */

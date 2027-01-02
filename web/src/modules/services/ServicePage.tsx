@@ -35,6 +35,7 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
+import { useTyping } from "../../ui/typing.ts";
 import { objectKeyFor } from "../schemas/keys.ts";
 import {
   Deletion,
@@ -200,8 +201,12 @@ function Editing({
   const changing = service && actionOf(service, "change");
   const deleting = service && actionOf(service, "delete");
   const settingLive = service && actionOf(service, "set_live");
+  const { sends, keeps } = useTyping(settings, setSettings, setFirst);
+  const keyTyping = useTyping(accessKey, setAccessKey);
   const save = useServiceChange<boolean, { saved: ServiceView; refused: boolean }>(
     async ({ api, perform }, confirmed) => {
+      sends(settings);
+      keyTyping.sends(accessKey);
       const input: ServiceInput = {
         module: module.key,
         key,
@@ -236,13 +241,11 @@ function Editing({
           const arrival: Arrival = { notice: told ?? t.services.created };
           return unsaved.leave(path(servicePath(saved.id)), { replace: true, state: arrival });
         }
-        const next = settingsOf(saved);
-        setFirst(next);
-        setSettings(next);
+        // One that was typed since is still to be given.
+        const whole = [keeps(settingsOf(saved)), keyTyping.keeps(null)].every(Boolean);
         setVersion(saved.version);
-        setAccessKey(null);
         setQuestion(null);
-        setDone(told ?? t.services.saved);
+        setDone(told ?? (whole ? t.services.saved : null));
       },
     },
   );
@@ -269,11 +272,13 @@ function Editing({
     },
   );
   const giveKey = useServiceChange<string>(
-    ({ api }, access_key) => api("PUT", `${serviceAddress(service!.id)}/key`, { access_key }),
+    ({ api }, access_key) => {
+      keyTyping.sends(access_key);
+      return api("PUT", `${serviceAddress(service!.id)}/key`, { access_key });
+    },
     {
       onDone: () => {
-        setAccessKey(null);
-        setDone(t.services.keySaved);
+        setDone(keyTyping.keeps(null) ? t.services.keySaved : null);
       },
     },
   );

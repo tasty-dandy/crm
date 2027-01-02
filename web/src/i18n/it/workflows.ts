@@ -299,6 +299,9 @@ const workflows: Texts["workflows"] = {
   followedOne: (object) => `${object} del workflow`,
   actionNumber: (rank, what) => `Azione ${rank} · ${what}`,
   eventRecord: (object) => `La scheda dell'evento (${object})`,
+  person: "La persona che fa il passaggio",
+  nobody:
+    "Questa fase può essere raggiunta anche senza nessuno: un termine, un evento o un avvio. Il campo conserva allora il suo valore, e un testo prende ciò che è previsto per uno spazio vuoto.",
 
   texts: {
     text: "Testo",
@@ -486,6 +489,7 @@ const workflows: Texts["workflows"] = {
     passedOver: (action, workflow) => `ha saltato un'azione di «${workflow}»: ${action}`,
     notActed: (action, workflow) => `non ha potuto fare un'azione di «${workflow}»: ${action}`,
     dropped: (count) => plural(count, "azione programmata eliminata", "azioni programmate eliminate"),
+    kept: (field) => `Nessuno ha fatto questo passaggio: «${field}» conserva il suo valore`,
     guard: (guard) => `Guard soddisfatto: «${guard}»`,
     made: (workflow, step) => `ha creato questa scheda dal workflow «${workflow}», alla fase «${step}»`,
     stayed: (workflow) => `non ha fatto avanzare niente in «${workflow}»`,

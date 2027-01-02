@@ -7,7 +7,7 @@ use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::Labels;
 use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::records::RecordType;
-use crm_kernel::{Context, Permission, Result, TenantTx, text};
+use crm_kernel::{Context, Permission, Result, TenantTx, auth, text};
 use crm_kernel::{Error, Reason as Common};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -283,6 +283,7 @@ pub async fn force(tx: &mut TenantTx, id: Uuid, force: Force) -> Result<()> {
         operation: None,
         sent: None,
         event: None,
+        person: auth::someone(tx).await?,
     };
     let has = Has::Forced(force.transition);
     advance(tx, &ctx, &catalogue, one, has, &cause).await?;

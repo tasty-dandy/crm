@@ -35,6 +35,7 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { useTyping } from "../../ui/typing.ts";
 import { ButtonRules } from "../buttons/ButtonRules.tsx";
 import { insertablesOn } from "../buttons/sources.ts";
 import type { Known as Values } from "../guards/definition.ts";
@@ -69,7 +70,17 @@ import { Others } from "../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../widgets/arrange/queries.ts";
 import { MODULE } from "../widgets/roundTrip.ts";
 import { workflowPath, WORKFLOWS_PATH } from "./address.ts";
-import { actionText, called, CREATE, objectText, placesAt, SEND, START } from "./actions.ts";
+import {
+  actionText,
+  called,
+  CREATE,
+  maybeNobody,
+  objectText,
+  placesAt,
+  readsPerson,
+  SEND,
+  START,
+} from "./actions.ts";
 import { useAutomations } from "./automations/queries.ts";
 import { startablesOf } from "./automations/starting.ts";
 import { ActionFields } from "./ActionFields.tsx";
@@ -101,6 +112,7 @@ import {
   newStart,
   newStep,
   rankOf,
+  savedDraft,
   type Subject,
   subjectOf,
   withoutStep,
@@ -112,6 +124,7 @@ import { LinkDialog } from "./LinkDialog.tsx";
 import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import {
   addressOf,
+  usePersonFields,
   useRelations,
   useSingles,
   useWorkflowActions,
@@ -420,8 +433,10 @@ function Editing({
   const [adding, changing, deleting] = (["add", "change", "delete"] as const).map(
     (key) => deeds.find((one) => one.key === key)!,
   ) as [Act, Act, Act];
+  const { sends, keeps } = useTyping(draft, setDraft, setFirst);
   const save = useWorkflowChange<void, Workflow>(
     ({ perform }) => {
+      sends(draft);
       if (workflow) {
         const { labels, places } = draft;
         const update: WorkflowUpdate = { version, labels, definition: definitionOf(draft), places };
@@ -443,13 +458,8 @@ function Editing({
           const arrival: Arrival = { notice: texts.created };
           return unsaved.leave(path(workflowPath(saved.id)), { replace: true, state: arrival });
         }
-        const next = draftOf(saved);
-        // Those that were just made have other numbers now.
-        setSubject(movedTo(subject, draft, next));
-        setFirst(next);
-        setDraft(next);
         setVersion(saved.version);
-        setDone(texts.saved);
+        setDone(keeps((sent) => savedDraft(sent, saved)) ? texts.saved : null);
       },
     },
   );
@@ -533,6 +543,7 @@ function Editing({
   const reads = can("schemas.write");
   const offers = useOffers(module.key, reads && workflow !== null);
   const relations = useRelations(object, action !== undefined);
+  const person = usePersonFields();
   const services = Object.fromEntries((offers.data ?? []).map((one) => [one.name, one.labels]));
   // Even those out of reach: an action keeps the name of its event.
   const sent = Object.fromEntries(sendablesOf(allEvents).map((one) => [one.target, one.labels]));
@@ -1098,7 +1109,11 @@ function Editing({
             relations.data,
             allEvents,
             data.objects,
+            person.data,
           )}
+          warning={
+            readsPerson(action.values) && maybeNobody(draft, step, moment) ? texts.nobody : null
+          }
           objects={data.objects}
           guards={{ guards: data.guards, trip: { object, back, from: name }, also }}
           step={step.labels}
@@ -1278,26 +1293,6 @@ function Editing({
 
 /** Stands for what is told elsewhere on the page. */
 const hidden = (key: string): Property => ({ key, label: "", group: "general", type: "text" });
-
-/** The same thing once it is saved: things are found by their place, as their numbers change. */
-function movedTo(subject: Subject, before: WorkflowDraft, after: WorkflowDraft): Subject {
-  if (!("step" in subject)) return subject;
-  const place = before.steps.findIndex(({ id }) => id === subject.step);
-  const step = after.steps[place];
-  if (!step) return { type: "workflow" };
-  if (subject.type === "action") {
-    const { moment } = subject;
-    const rank = before.steps[place]!.actions[moment].findIndex(({ id }) => id === subject.action);
-    const action = step.actions[moment][rank];
-    if (action) return { type: "action", step: step.id, moment, action: action.id };
-  }
-  if (subject.type !== "event") return { type: "step", step: step.id };
-  const rank = before.steps[place]!.events.findIndex(({ id }) => id === subject.event);
-  const event = step.events[rank];
-  return event
-    ? { type: "event", step: step.id, event: event.id }
-    : { type: "step", step: step.id };
-}
 
 type GridProps = Parameters<typeof Grid>[0];
 

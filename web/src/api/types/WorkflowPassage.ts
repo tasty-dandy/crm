@@ -34,6 +34,11 @@ made?: Array<WorkflowRecord>,
  */
 sent_events?: Array<WorkflowSentEvent>, 
 /**
+ * Names of the fields that were to have the person who makes the passage, and stay as
+ * they were: nobody did.
+ */
+kept?: Array<Labels>, 
+/**
  * How many actions of the step that it left were still to come, and never will.
  */
 dropped?: number, };

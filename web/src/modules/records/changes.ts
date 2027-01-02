@@ -522,7 +522,8 @@ function passageLine(event: Event): Line | null {
   const guard = passage.guard ? [told.guard(named(passage.guard))] : [];
   // What the step that it left had still to do.
   const dropped = passage.dropped ? [told.dropped(passage.dropped)] : [];
-  const reasons = [why, ...guard, ...from, ...sent, ...dropped];
+  const kept = (passage.kept ?? []).map((field) => told.kept(named(field)));
+  const reasons = [why, ...guard, ...from, ...sent, ...kept, ...dropped];
   const look = {
     icon: "tree",
     color: "blue",

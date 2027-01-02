@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::members::{check_admin_left, check_role, has_admin, lock_invitations, lock_members};
+use super::members::{
+    check_admin_left, check_role, has_admin, is_active_member, lock_invitations, lock_members,
+};
 use super::teams::check_team;
 use super::{Context, Permission, objects};
 use crate::db::SystemTx;
@@ -234,9 +236,36 @@ pub struct Person {
 
 /// `None` for an access token.
 pub async fn person(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Person>> {
+    named(tx, ctx.user_id()).await
+}
+
+/// The same for someone else, as long as they can come here. `None` once they left.
+pub async fn member(tx: &mut TenantTx, id: Uuid) -> Result<Option<Person>> {
+    match is_active_member(tx, id).await? {
+        true => named(tx, Some(id)).await,
+        false => Ok(None),
+    }
+}
+
+/// Who does what this request asks: the person, even through an agent that acts for them.
+/// `None` when a program does, with a key or a token: nobody is there.
+pub async fn someone(tx: &mut TenantTx) -> Result<Option<Uuid>> {
+    let (person, connection) = (tx.context().user_id(), tx.context().connection());
+    let Some(connection) = connection else {
+        return Ok(person);
+    };
+    let sql = "SELECT kind = 'agent' FROM kernel.connections WHERE id = $1";
+    let is_agent: Option<bool> = sqlx::query_scalar(sql)
+        .bind(connection)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(person.filter(|_| is_agent == Some(true)))
+}
+
+async fn named(tx: &mut TenantTx, id: Option<Uuid>) -> Result<Option<Person>> {
     let user: Option<(Uuid, String, String)> =
         sqlx::query_as("SELECT id, name, email FROM system.users WHERE id = $1")
-            .bind(ctx.user_id())
+            .bind(id)
             .fetch_optional(&tx.system)
             .await?;
     let Some((id, name, email)) = user else {
@@ -248,7 +277,7 @@ pub async fn person(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Person>> 
          JOIN kernel.teams t ON t.id = p.team_id
          WHERE m.user_id = $1",
     )
-    .bind(ctx.user_id())
+    .bind(id)
     .fetch_optional(tx.conn())
     .await?;
     let (team_id, team) = team.unzip();
