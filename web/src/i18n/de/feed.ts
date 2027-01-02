@@ -79,6 +79,38 @@ export default {
       ? `Diese Verbindung liest die Kontakte für Berichte: ${names}. Lassen Sie die Daten dort aktualisieren.`
       : `Diese Verbindungen lesen die Kontakte für Berichte: ${names}. Lassen Sie die Daten dort aktualisieren.`,
 
+  /** The same data, sent each night. */
+  snowflake: {
+    title: "Übertragung an Snowflake",
+    intro: "Das CRM kann dieselben Daten jede Nacht an das Snowflake-Konto Ihres Unternehmens senden. Jede Übertragung ersetzt die vorherige.",
+    seenByAll: "Alle Datensätze werden gesendet, unabhängig von den Rechten der einzelnen Personen. Danach entscheidet Snowflake, wer sie liest, und berechnet die Rechenzeit.",
+    account: "Snowflake-Konto",
+    accountHelp: "Zum Beispiel „meineorg-meinkonto“ oder die Adresse Ihres Kontos.",
+    hour: "Jede Nacht um",
+    hourHelp: (timezone: string) => `Uhrzeit in ${timezone}.`,
+    names: "In Snowflake verwendete Namen",
+    username: "Benutzer",
+    role: "Rolle",
+    warehouse: "Warehouse",
+    database: "Datenbank",
+    schema: "Schema",
+    toDo: "Der Zugang muss noch in Snowflake geöffnet werden",
+    toDoHelp: "Ein Snowflake-Administrator führt dieses Skript einmal aus, danach testen Sie die Verbindung. Vorher wird nichts gesendet.",
+    script: "In Snowflake auszuführendes Skript",
+    scriptHelp: (role: string) =>
+      `Das CRM weist sich mit einem Schlüssel aus: Es gibt kein Passwort. Geben Sie die Rolle ${role}_READER allen, die die Daten lesen sollen. Die letzte Zeile gilt für das ganze Konto: Sie verhindert, dass die gesendeten Daten im Abfrageverlauf gelesen werden.`,
+    ready: "Die Übertragung ist eingerichtet.",
+    waiting: (hour: string) => `Die erste Übertragung startet um ${hour}.`,
+    sent: (moment: string, tables: number, rows: number) =>
+      `Letzte Übertragung: ${moment}, ${plural(tables, "Tabelle", "Tabellen")}, ${plural(rows, "Zeile", "Zeilen")}.`,
+    sending: "Übertragung läuft…",
+    failed: (moment: string) => `Die Übertragung vom ${moment} ist fehlgeschlagen.`,
+    retry: "Die Daten der letzten erfolgreichen Übertragung bleiben bestehen. Das CRM versucht es jede Stunde erneut.",
+    tried: "Die Verbindung funktioniert.",
+    stopping: "Übertragung an Snowflake beenden?",
+    stoppingHelp: "Das CRM vergisst seinen Schlüssel und sendet nichts mehr. Die Tabellen in Snowflake bleiben bestehen: Löschen Sie sie dort bei Bedarf.",
+  },
+
   /** What an administrator prepares: some records of an object, and some columns. */
   prepared: {
     views: "Vorbereitete Ansichten",

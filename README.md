@@ -482,6 +482,8 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
 | `GET` et `PUT /api/feed/exposure` | Pour les administrateurs : ce qui est exposé |
 | `GET` et `POST /api/feed/views`, `PUT` et `DELETE /api/feed/views/{id}` | Pour les administrateurs : les vues préparées |
 | `GET /api/feed/views/preview` | Leurs premières lignes, et leur nombre de fiches, avant de publier |
+| `GET`, `PUT` et `DELETE /api/feed/snowflake` | Pour les administrateurs : l'envoi vers Snowflake, et comment il se passe |
+| `POST /api/feed/snowflake/try` et `/send` | Tester la connexion, et envoyer sans attendre la nuit |
 | `GET /api/feed/copies/{objet}` | Les connexions qui lisent cet objet, pour le rappel affiché avant d'anonymiser |
 
 - **Rien ne sort au départ.** Cocher un objet fait sortir ses lignes liées (adresses, e-mails…), ses tables liées et ses listes de valeurs. Une colonne « RGPD » reste décochée tant que personne ne l'a choisie. Une autre colonne ajoutée plus tard sort d'elle-même.
@@ -492,6 +494,13 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
   - Les fiches archivées n'y sont pas.
   - Un guard qui contient « est moi » est refusé (`view_guard_about_me`) : le résultat changerait avec la clé. S'il le devient après coup, la vue ne sort plus et la page la montre « À corriger ».
   - Un guard ou un champ dont une vue a besoin ne se supprime pas : le refus dit laquelle.
+- **L'envoi vers Snowflake** (`snowflake/`) remplit chaque nuit le compte Snowflake de l'entreprise avec ces mêmes tables et ces mêmes noms, en capitales. Il se règle en bas de la même page, seulement en production.
+  - Le CRM fabrique une paire de clés : il n'y a aucun mot de passe. La clé secrète reste chiffrée dans la base système (`system.snowflake_keys`), l'autre est dans le script que l'administrateur de Snowflake exécute une fois. Rien ne part avant un essai réussi.
+  - Tout est renvoyé à chaque fois, et remplace le précédent : ce qui a été supprimé ou anonymisé ici disparaît là-bas à l'envoi suivant. Une table qui n'est plus exposée y est supprimée. Ailleurs qu'en `~`, aucune table n'est jamais à moitié remplie.
+  - Toutes les fiches partent, sans les droits de personne. Donner le rôle `CRM_SENDER_READER` à qui doit les lire.
+  - Après un échec, le CRM réessaie chaque heure, et la page dit pourquoi. « Envoyer maintenant » n'attend pas la nuit.
+  - Arrêter l'envoi oublie la clé. Les tables déjà dans Snowflake y restent.
+  - Les tests utilisent un faux Snowflake (`tests/api/snowflake.rs`) : l'envoi n'a pas encore été essayé avec un vrai compte.
 - **Ce sont des réglages** : ils vont en production avec les autres. Une clé, elle, reste dans son environnement.
 - **Limites** : 3 lectures à la fois par entreprise, 20 secondes chacune. Une page commence après la dernière ligne de la précédente : une fiche ajoutée entre-temps ne décale rien.
 

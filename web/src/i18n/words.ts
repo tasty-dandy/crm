@@ -18,6 +18,7 @@ import type { PresetsReason } from "../api/types/PresetsReason.ts";
 import type { RefusalsReason } from "../api/types/RefusalsReason.ts";
 import type { RelationsReason } from "../api/types/RelationsReason.ts";
 import type { SchemasReason } from "../api/types/SchemasReason.ts";
+import type { SnowflakeFailure } from "../api/types/SnowflakeFailure.ts";
 import type { ServiceFailure } from "../api/types/ServiceFailure.ts";
 import type { ServicesReason } from "../api/types/ServicesReason.ts";
 import type { TransactionReason } from "../api/types/TransactionReason.ts";
@@ -40,7 +41,7 @@ export function plural(count: number, one: string, several: string): string {
 }
 
 /** Why the server refuses something. */
-export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ContractReason | WebhookReason | TransactionReason | WorkflowsReason | RefusalsReason | RelationsReason | AgendaReason | FillingReason | ExportReason | FeedReason | ImportsReason | ServiceFailure;
+export type Reason = KernelReason | SchemasReason | GuardsReason | PresetsReason | AccountsReason | ContactsReason | WidgetsReason | ServicesReason | ContractReason | WebhookReason | TransactionReason | WorkflowsReason | RefusalsReason | RelationsReason | AgendaReason | FillingReason | ExportReason | FeedReason | ImportsReason | ServiceFailure | SnowflakeFailure;
 
 type Details<Name> = Omit<Extract<Reason, { reason: Name }>, "reason">;
 
