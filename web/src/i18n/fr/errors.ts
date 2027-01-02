@@ -53,6 +53,7 @@ export const permissions: PermissionTexts = {
   "api.connect_agent": "connecter un agent",
   "api.create_key": "créer une clé d'API",
   "api.manage_connections": "gérer les connexions API",
+  "reports.create": "créer des rapports",
   admin: "administrer l'entreprise",
   member: "être membre de l'entreprise",
   manage_site: "administrer le CRM",
@@ -78,6 +79,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Il peut donner à un autre logiciel une clé qui travaille à sa place, sans dépasser ses propres droits. Une clé se copie et se transmet.",
   "api.manage_connections":
     "Il peut voir les connexions API de toute l'entreprise, et les couper.",
+  "reports.create":
+    "Il crée ses rapports dans Superset. Il n'y voit que les fiches et les champs qu'il voit dans le CRM.",
 };
 
 /** What is wrong in a regular expression. */
@@ -181,6 +184,10 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Une autre vue s'appelle déjà « ${name} ».`,
   view_guard_about_me:
     "Ce guard contient « est moi » : ce qui sort changerait selon le propriétaire de la clé. Choisissez-en un autre.",
+  report_tool_stopped:
+    "Superset ne répond pas. Le reste du CRM fonctionne : réessayez dans quelques minutes.",
+  no_report_readers:
+    "Le serveur de cette base ne laisse pas le CRM créer les comptes de lecture des rapports. Demandez à l'administrateur du CRM.",
   snowflake_account_format: "Indiquez le nom du compte, par exemple « monorg-moncompte », ou son adresse en snowflakecomputing.com.",
   snowflake_name_format: "Utilisez des lettres sans accent, des chiffres et « _ », en commençant par une lettre.",
   snowflake_not_linked: "Aucun compte Snowflake n'est relié.",

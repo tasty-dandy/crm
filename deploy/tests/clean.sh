@@ -9,6 +9,25 @@
 # effaceraient les données d'une application arrêtée.
 set -u
 
+# Les comptes des rapports dont la base n'existe plus.
+accounts() {
+  psql "$DATABASE_URL" -qAt -c "SELECT format('DROP ROLE IF EXISTS %I;', rolname)
+      FROM pg_roles WHERE rolname ~ '^crm_(g|r_[0-9a-f]{32})_[0-9a-f]{16}$'
+        AND NOT EXISTS (SELECT FROM pg_database
+                        WHERE left(md5(datname), 16) = right(rolname, 16))" \
+    | psql "$DATABASE_URL" -q
+}
+
+# Celles de Superset, que les tests lui font : elles ont le début du nom de celle du test.
+superset_bases() {
+  psql "$DATABASE_URL" -qAt -c "SELECT format('DROP DATABASE IF EXISTS %1$I WITH (FORCE); DROP ROLE IF EXISTS %1$I;', datname)
+      FROM pg_database AS made WHERE datname ~ '^_sqlx_test_.*_superset$'
+        AND NOT EXISTS (SELECT FROM pg_database
+                        WHERE datname <> made.datname
+                          AND left(datname, 50) || '_superset' = made.datname)" \
+    | sed 's/; DROP ROLE/;\nDROP ROLE/' | psql "$DATABASE_URL" -q
+}
+
 case "${1:-}" in
   conteneurs)
     docker ps -aq --filter label=com.docker.compose.project=crm-tests \
@@ -27,6 +46,8 @@ case "${1:-}" in
         FROM pg_database JOIN pg_roles ON pg_roles.oid = datdba
         WHERE rolname = current_user AND datname <> current_database()" \
       | psql "$DATABASE_URL" -q
+    accounts
+    superset_bases
     ;;
   finies)
     # Un test réussi supprime sa base, mais pas celles de ses sociétés, dont le
@@ -37,6 +58,8 @@ case "${1:-}" in
         WHERE starts_with(mark, 'crm _sqlx_test_')
           AND NOT EXISTS (SELECT FROM pg_database WHERE datname = split_part(mark, ' ', 2))" \
       | psql "$DATABASE_URL" -q
+    accounts
+    superset_bases
     ;;
   compilation)
     # Chaque version du CRM s'ajoutait aux autres : 3 Go par passage. Les

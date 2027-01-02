@@ -10,6 +10,7 @@
 
 mod night;
 mod rebuild;
+mod report_tool;
 mod settings;
 mod storage;
 
@@ -31,6 +32,7 @@ use crate::{Context, Db, Error, Permission, Result};
 
 pub use night::{back_up as back_up_all, keep_backing_up};
 pub use rebuild::{Outcome, Rebuilt, rebuild};
+pub use report_tool::{keep_report_tool_ready, make as make_report_tool_database};
 pub use storage::StorageLogin;
 pub(crate) use storage::{LIMITS, Problem, Storage};
 

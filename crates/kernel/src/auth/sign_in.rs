@@ -28,7 +28,8 @@ use super::space::{self, TenantSpace};
 use super::tenant::{Identity, identity};
 use super::{
     Context, Permission, agents, connections, customer_admins, customers, external, forgotten,
-    handoff, hash_secret, new_secret, new_tenant, objects, password, servers, sign_up, site,
+    handoff, hash_secret, new_secret, new_tenant, objects, password, report_tool, servers, sign_up,
+    site,
 };
 use crate::culture::Culture;
 use crate::db::SystemTx;
@@ -72,6 +73,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
             "/site/settings",
             get(site::settings).put(site::update_settings),
         )
+        .route("/report-tool", post(report_tool::open))
         .route("/handoff", post(handoff::give))
         .route("/handoff/open", post(handoff::receive))
         .merge(servers::routes())
@@ -129,6 +131,10 @@ impl SignedIn {
     /// The only one reachable, with the copies of it, if a provider opened the session.
     pub fn only_tenant(&self) -> Option<Uuid> {
         self.opening.tenant_id
+    }
+
+    pub fn opening(&self) -> &Opening {
+        &self.opening
     }
 
     pub fn group_id(&self) -> Uuid {

@@ -154,8 +154,8 @@ impl<'a> Order<'a> {
 
 impl Reader<'_> {
     /// Only the rows that the owner of the key sees, and those of a prepared view.
-    fn conditions(&self, table: &Table, prefix: &str) -> Result<Vec<String>> {
-        let mut all = Vec::new();
+    pub fn conditions(&self, table: &Table, prefix: &str) -> Result<Vec<String>> {
+        let mut all: Vec<_> = self.catalogue.allowed(table.read).into_iter().collect();
         if let Some(record) = table.record {
             let row = table.record_row.replace('#', prefix);
             all.extend(self.catalogue.seen(record, &row));

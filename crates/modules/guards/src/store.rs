@@ -451,6 +451,14 @@ impl<'a> Conditions<'a> {
     pub fn input(&self) -> Json<Value> {
         self.query.input(None, None)
     }
+
+    /// The same SQL with the values in it, for a view: nothing is bound there. Only once all
+    /// of it is made.
+    pub fn with_values(&self, sql: &str) -> String {
+        // No value is in the text, nor anything else that looks like a parameter.
+        let values = quoted(&self.input().0.to_string());
+        sql.replace(self.query.parameter(), &format!("{values}::jsonb"))
+    }
 }
 
 /// Whether the person sees this record: one that they do not see does not exist

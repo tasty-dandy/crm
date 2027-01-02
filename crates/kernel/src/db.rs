@@ -14,7 +14,7 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::acts::Acts;
-use crate::auth::Calls;
+use crate::auth::{Calls, ReportTool};
 use crate::connections::{Door, PER_TENANT, Room, Seat};
 use crate::environments::{self, Settings};
 use crate::events::{self, Catalogue, Listener, Looks};
@@ -80,6 +80,7 @@ struct Inner {
     creations: Semaphore,
     folders: Folders,
     scripts: Arc<Runner>,
+    report_tool: Option<ReportTool>,
 }
 
 /// What the installed modules put in the database of each tenant.
@@ -181,6 +182,7 @@ impl Db {
         sharing: Sharing,
         calls: Calls,
         scripts: Arc<Runner>,
+        report_tool: Option<ReportTool>,
         content: Content,
     ) -> Self {
         Self(Arc::new(Inner {
@@ -196,12 +198,18 @@ impl Db {
             creations: Semaphore::new(MAX_CREATIONS),
             folders,
             scripts,
+            report_tool,
         }))
     }
 
     /// The system database, without any tenant.
     pub(crate) fn system(&self) -> &PgPool {
         &self.0.system
+    }
+
+    /// What people make reports with, if it is there.
+    pub(crate) fn report_tool(&self) -> Option<&ReportTool> {
+        self.0.report_tool.as_ref()
     }
 
     /// The views that programs read lately.
@@ -512,6 +520,12 @@ impl Db {
         // On its own, for it to finish even if the one who asked leaves.
         (tokio::spawn(opening).await)
             .unwrap_or_else(|error| Err(Error::Internal(error.to_string())))
+    }
+
+    /// Where the database of a tenant that can be entered is.
+    pub(crate) async fn address_of(&self, tenant_id: Uuid) -> Result<Address> {
+        let place = self.place(tenant_id).await?;
+        Ok(place.ok_or(Error::NotFound)?.address)
     }
 
     /// The only one that reads where the database of a tenant is.

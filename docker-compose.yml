@@ -44,12 +44,15 @@ services:
 configs:
   # Joué une seule fois, à la création de la base. Le CRM a son propre compte :
   # un superutilisateur passerait outre la séparation entre les entreprises.
-  # CREATEDB : il crée une base pour chacune.
+  # CREATEDB : il crée une base pour chacune. CREATEROLE : il crée un compte à chaque
+  # personne qui fait des rapports, qui n'entre que dans la base de son entreprise.
   create_database:
     content: |
       psql -v ON_ERROR_STOP=1 -v password="$$CRM_DATABASE_PASSWORD" -U postgres <<'SQL'
-      CREATE ROLE crm LOGIN PASSWORD :'password' CREATEDB;
+      CREATE ROLE crm LOGIN PASSWORD :'password' CREATEDB CREATEROLE;
       CREATE DATABASE crm OWNER crm;
+      REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;
+      GRANT CONNECT ON DATABASE postgres TO crm;
       SQL
 
 volumes:

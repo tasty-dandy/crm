@@ -197,6 +197,10 @@ const SYSTEM: &[Migration] = &[
         version: 46,
         sql: include_str!("../migrations/system/0046_first_country.sql"),
     },
+    Migration {
+        version: 47,
+        sql: include_str!("../migrations/system/0047_report_visits.sql"),
+    },
 ];
 
 /// Longest wait for a table that someone else is using, so that nobody waits
@@ -364,6 +368,10 @@ const TENANT: &[Migration] = &[
         version: 40,
         sql: include_str!("../migrations/company/0040_first_change.sql"),
     },
+    Migration {
+        version: 41,
+        sql: include_str!("../migrations/company/0041_report_readers.sql"),
+    },
 ];
 
 /// Last step of the schema that the kernel has in the database of a tenant.
@@ -464,6 +472,13 @@ async fn apply(
                 });
             }
             None => {}
+        }
+        if schema == "kernel" {
+            // The views for reports would keep the tables as they are. They are made again
+            // once all is done.
+            sqlx::raw_sql("DROP SCHEMA IF EXISTS report CASCADE")
+                .execute(&mut *tx)
+                .await?;
         }
         sqlx::raw_sql(*sql).execute(&mut *tx).await?;
         sqlx::query(AssertSqlSafe(format!(

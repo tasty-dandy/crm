@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use axum::http::HeaderName;
 use clap::{Parser, Subcommand};
-use crm_kernel::auth::{self, Oidc, OidcConfig};
+use crm_kernel::auth::{self, Oidc, OidcConfig, ReportTool};
 use crm_kernel::backups::{self, Outcome, StorageLogin};
 use crm_kernel::culture::Culture;
 use crm_kernel::services::{Secret, Url};
@@ -25,6 +25,50 @@ struct Cli {
     secret_key: Option<String>,
     #[command(subcommand)]
     command: Command,
+}
+
+/// Superset, l'outil où l'on crée des rapports. Sans ces réglages, le CRM s'en passe.
+#[derive(clap::Args)]
+struct Reports {
+    /// Adresse publique de Superset, par exemple https://rapports.exemple.fr
+    #[arg(long, env = "CRM_REPORTS_URL", value_parser = url_if_any,
+          requires = "reports_secret")]
+    reports_url: Option<OptionalUrl>,
+    /// Adresse de Superset sur le réseau du serveur
+    #[arg(
+        long,
+        env = "CRM_REPORTS_INTERNAL_URL",
+        default_value = "http://superset:8088"
+    )]
+    reports_internal_url: Url,
+    /// Secret partagé avec Superset : 32 caractères au moins
+    #[arg(long, env = "CRM_REPORTS_SECRET", hide_env_values = true)]
+    reports_secret: Option<String>,
+}
+
+/// Empty is the same as nothing: a file for Docker Compose always has all the variables.
+#[derive(Clone)]
+struct OptionalUrl(Option<Url>);
+
+fn url_if_any(text: &str) -> Result<OptionalUrl, String> {
+    match text.trim() {
+        "" => Ok(OptionalUrl(None)),
+        text => text
+            .parse()
+            .map(|url| OptionalUrl(Some(url)))
+            .map_err(|error: <Url as std::str::FromStr>::Err| error.to_string()),
+    }
+}
+
+impl Reports {
+    fn tool(&self) -> anyhow::Result<Option<ReportTool>> {
+        let Some(OptionalUrl(Some(url))) = &self.reports_url else {
+            return Ok(None);
+        };
+        let secret = self.reports_secret.clone().unwrap_or_default();
+        let tool = ReportTool::new(url.clone(), self.reports_internal_url.clone(), secret);
+        Ok(Some(tool.context("CRM_REPORTS_SECRET invalide")?))
+    }
 }
 
 #[derive(Subcommand)]
@@ -63,6 +107,8 @@ enum Command {
         #[arg(long, env = "CRM_API_CALLS", default_value_t = 600,
               value_parser = clap::value_parser!(u32).range(1..=1_000_000))]
         api_calls: u32,
+        #[command(flatten)]
+        reports: Reports,
     },
     /// Remet le CRM entier sur une machine neuve, à partir du second emplacement des
     /// sauvegardes. À lancer quand le CRM est arrêté. Peut être relancé : une base déjà là
@@ -91,6 +137,8 @@ enum Command {
         /// Dossier des fichiers déposés dans les fiches
         #[arg(long, env = "CRM_FILES", default_value = "files")]
         files: PathBuf,
+        #[command(flatten)]
+        reports: Reports,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -157,6 +205,11 @@ async fn start() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
     let mut registry = crm_app::registry()?;
+    if let Command::Serve { reports, .. } | Command::Rebuild { reports, .. } = &cli.command
+        && let Some(tool) = reports.tool()?
+    {
+        registry = registry.with_report_tool(tool);
+    }
     if let Command::Serve {
         backups,
         files,
@@ -185,6 +238,7 @@ async fn start() -> anyhow::Result<()> {
         allow_private_network,
         backups,
         files,
+        reports: _,
     } = cli.command
     {
         let login = StorageLogin {
@@ -217,6 +271,7 @@ async fn start() -> anyhow::Result<()> {
             files: _,
             connections: _,
             api_calls: _,
+            reports: _,
         } => {
             let oidc = match public_url {
                 Some(public_url) => Oidc::new(OidcConfig {
@@ -252,6 +307,7 @@ async fn start() -> anyhow::Result<()> {
                 oidc.caller(),
             ));
             let retention = tokio::spawn(crm_kernel::retention::keep_retiring(db.clone()));
+            let report_tool = tokio::spawn(backups::keep_report_tool_ready(db.clone()));
             let files = tokio::spawn(crm_kernel::files::keep_sweeping(db.clone()));
             let router = crm_app::router(&registry, db, oidc);
             let router = auth::with_client_address(router, client_address_header);
@@ -270,6 +326,7 @@ async fn start() -> anyhow::Result<()> {
             nights.abort();
             snowflake.abort();
             retention.abort();
+            report_tool.abort();
             files.abort();
             events.stop().await;
         }

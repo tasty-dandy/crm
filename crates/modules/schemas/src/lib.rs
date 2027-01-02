@@ -177,6 +177,7 @@ pub use specializations::{
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use stored::{Stored, StoredFields, StoredIn};
 pub use table::{Inner, Table};
+pub use unseen::rights_apart;
 pub use values::{definition_of, is_empty, told, validate, values_of, values_with_masked};
 pub use views::{
     columns, named_values, property_name, specialized_columns, specialized_values, tracked,
@@ -377,6 +378,10 @@ impl Module for Schemas {
             Migration {
                 version: 34,
                 sql: include_str!("../migrations/0034_event_roles.sql"),
+            },
+            Migration {
+                version: 35,
+                sql: include_str!("../migrations/0035_values_for_reports.sql"),
             },
         ]
     }

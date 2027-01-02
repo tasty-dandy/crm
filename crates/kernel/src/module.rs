@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::Adjusted;
 use crate::acts::Act;
-use crate::auth::{self, Calls, Oidc};
+use crate::auth::{self, Calls, Oidc, ReportTool};
 use crate::building::{Ahead, Built, Came, Form, Site};
 use crate::conditions::{Asked, Condition};
 use crate::culture::Labels;
@@ -1033,7 +1033,7 @@ pub(crate) fn is_reserved(name: &str) -> bool {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 20] = [
+const RESERVED: [&str; 21] = [
     "access-profiles",
     "api",
     "auth",
@@ -1047,6 +1047,7 @@ const RESERVED: [&str; 20] = [
     "profiles",
     "public",
     "reference",
+    "report",
     "roles",
     "structure",
     "system",
@@ -1158,6 +1159,7 @@ pub struct Registry {
     sharing: Sharing,
     calls: u32,
     scripts: Arc<Runner>,
+    report_tool: Option<ReportTool>,
 }
 
 impl std::fmt::Debug for Registry {
@@ -1263,6 +1265,7 @@ impl Registry {
             sharing: Sharing::default(),
             calls: 600,
             scripts: Arc::default(),
+            report_tool: None,
         })
     }
 
@@ -1300,6 +1303,12 @@ impl Registry {
     /// Most calls in a minute that a tenant may allow to each API connection.
     pub fn with_calls(mut self, most: u32) -> Self {
         self.calls = most;
+        self
+    }
+
+    /// What people make reports with. Nobody is offered to otherwise.
+    pub fn with_report_tool(mut self, tool: ReportTool) -> Self {
+        self.report_tool = Some(tool);
         self
     }
 
@@ -1367,6 +1376,7 @@ impl Registry {
             self.sharing,
             Calls::new(self.calls),
             self.scripts.clone(),
+            self.report_tool.clone(),
             Content {
                 settings: Settings::new(self.modules.clone()),
                 records: self.records.clone(),
@@ -1418,7 +1428,7 @@ impl Registry {
         for routes in self.modules.iter().filter_map(|module| module.contract()) {
             contract = contract.nest(&format!("/api{}", auth::PUBLISHED), routes);
         }
-        let mut incoming = Router::new();
+        let mut incoming = Router::new().nest("/report-tool", auth::report_tool_routes());
         for module in &self.modules {
             if let Some(routes) = module.public_routes() {
                 incoming = incoming.nest(&format!("/{}", module.name()), routes);
