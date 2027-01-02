@@ -404,6 +404,10 @@ impl Module for Schemas {
                 version: 37,
                 sql: include_str!("../migrations/0037_searchable.sql"),
             },
+            Migration {
+                version: 38,
+                sql: include_str!("../migrations/0038_event_names.sql"),
+            },
         ]
     }
 

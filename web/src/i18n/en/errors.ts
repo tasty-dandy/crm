@@ -348,6 +348,7 @@ export const reasons: ReasonTexts = {
   group_not_here: "An event has no group of fields.",
   event_key_taken: ({ key, name, module, archived }) =>
     `The key “${key}” is already that of the event “${named(name)}”, in the module “${named(module)}”${archived ? ", which is archived" : ""}. Choose another name in English.`,
+  unknown_workflow: ({ key }) => `The workflow “${key}” no longer exists in this module.`,
   unknown_business_event: "This event no longer exists.",
   event_out_of_reach: ({ module }) =>
     `This module does not say that it needs the module “${module}”, which brings this event.`,

@@ -348,6 +348,7 @@ export const reasons: ReasonTexts = {
   group_not_here: "Un evento no contiene grupos de campos.",
   event_key_taken: ({ key, name, module, archived }) =>
     `La clave «${key}» ya es la del evento «${named(name)}», en el módulo «${named(module)}»${archived ? ", que está archivado" : ""}. Elija otro nombre en inglés.`,
+  unknown_workflow: ({ key }) => `El workflow «${key}» ya no existe en este módulo.`,
   unknown_business_event: "Este evento ya no existe.",
   event_out_of_reach: ({ module }) =>
     `Este módulo no dice que necesita el módulo «${module}», que aporta este evento.`,

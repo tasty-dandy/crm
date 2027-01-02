@@ -349,6 +349,7 @@ export const reasons: ReasonTexts = {
   group_not_here: "Ein Ereignis enthält keine Feldgruppe.",
   event_key_taken: ({ key, name, module, archived }) =>
     `Den Schlüssel „${key}“ hat bereits das Ereignis „${named(name)}“ im Modul „${named(module)}“${archived ? ", das archiviert ist" : ""}. Wählen Sie einen anderen englischen Namen.`,
+  unknown_workflow: ({ key }) => `Den Workflow „${key}“ gibt es in diesem Modul nicht mehr.`,
   unknown_business_event: "Dieses Ereignis gibt es nicht mehr.",
   event_out_of_reach: ({ module }) =>
     `Dieses Modul gibt nicht an, dass es das Modul „${module}“ benötigt, das dieses Ereignis mitbringt.`,

@@ -284,6 +284,8 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await makingOne("Pièce reçue");
   await expect(page.getByRole("textbox", { name: "Nom", exact: true })).toHaveValue("Pièce reçue");
   await page.getByRole("textbox", { name: "Nom en anglais" }).fill("Part received");
+  // The workflow that asked for it is chosen already.
+  await expect(page.getByText(/^[a-z_]+\.[a-z_]+\.part_received$/)).toBeVisible();
   await page.getByRole("button", { name: "Créer et revenir" }).click();
   const received = arrow(page, "Clos, Ventes · Pièce reçue, toujours, vers En attente");
   await expect(received).toHaveAttribute("aria-pressed", "true");

@@ -258,22 +258,24 @@ async fn an_event_is_made_in_a_module(pool: PgPool) {
     assert!(!names.iter().any(|name| *name == "account.created"));
 
     let made = requested(recette).await;
-    assert_eq!(made["key"], "installation_requested");
+    assert_eq!(made["key"], "installation.installation_requested");
     assert_eq!(
         (&made["sent_by"], &made["heard_by"]),
         (&json!([]), &json!([]))
     );
     assert_eq!(own(recette).await, json!([made]));
 
-    // One key for the whole application, even that of a module put aside.
+    // Each module has its own names: only the same one twice is refused.
     let same = |module| event(module, "installation_requested", "Autre");
-    let answer = recette.send("POST", EVENTS, same("sales")).await;
+    let answer = recette.send("POST", EVENTS, same("installation")).await;
     assert_eq!(why(&answer), refusal(409, "key", "event_key_taken"));
     assert_eq!(answer.1["error"]["module"]["fr"], "Installation");
     for (key, reason) in [
         ("", "required"),
         ("Demandée", "key_format"),
         ("1st", "key_format"),
+        // What comes before is added to it.
+        ("sales.done", "key_format"),
     ] {
         let answer = recette
             .send("POST", EVENTS, event("sales", key, "Autre"))
@@ -337,7 +339,7 @@ async fn an_event_is_made_in_a_module(pool: PgPool) {
         assert_eq!(why(&answer).2, "settings_locked", "{method} {path}");
     }
 
-    // The key of a module that is put aside is still taken.
+    // That of a module that is put aside prevents nothing in another one.
     release(&pool, "Recette").await;
     open(recette).await;
     let sales = format!("{MODULES}/sales");
@@ -352,9 +354,8 @@ async fn an_event_is_made_in_a_module(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(own(recette).await, json!([]));
-    let answer = recette.send("POST", EVENTS, same("sales")).await;
-    assert_eq!(why(&answer), refusal(409, "key", "event_key_taken"));
-    assert_eq!(answer.1["error"]["archived"], true);
+    let other = recette.ok("POST", EVENTS, same("sales")).await;
+    assert_eq!(other["key"], "sales.installation_requested");
 }
 
 #[sqlx::test(migrations = false)]
@@ -368,7 +369,8 @@ async fn only_a_right_one_is_sent(pool: PgPool) {
     close(recette).await;
     let deal = json!({ "name": "Usine", "assigned_user_id": null });
     let deal = recette.ok("POST", DEALS, deal).await;
-    let asked = |values: Value| json!({ "event": "installation_requested", "values": values });
+    let asked =
+        |values: Value| json!({ "event": "installation.installation_requested", "values": values });
 
     for (values, field, reason) in [
         (json!({}), "extended.wished_date", "required"),
@@ -413,7 +415,7 @@ async fn only_a_right_one_is_sent(pool: PgPool) {
         refusal(422, "event", "unknown_business_event")
     );
     let answer = recette
-        .send("POST", SEND, sending("deal_won", "installation"))
+        .send("POST", SEND, sending("sales.deal_won", "installation"))
         .await;
     assert_eq!(why(&answer), refusal(422, "event", "event_out_of_reach"));
     let mut lost = asked(json!({ "wished_date": "2027-02-01" }));
@@ -433,16 +435,18 @@ async fn only_a_right_one_is_sent(pool: PgPool) {
     right["record"] = deal["id"].clone();
     let sent = recette.ok("POST", SEND, right).await;
     // The other is about nothing.
-    recette.ok("POST", SEND, sending("deal_won", "sales")).await;
+    recette
+        .ok("POST", SEND, sending("sales.deal_won", "sales"))
+        .await;
     let seen = place.settle().await;
     let [first, second] = &seen[..] else {
         panic!("{seen:?}")
     };
     let (first, second) = match first.name.as_str() {
-        "event.deal_won" => (second, first),
+        "event.sales.deal_won" => (second, first),
         _ => (first, second),
     };
-    assert_eq!(first.name, "event.installation_requested");
+    assert_eq!(first.name, "event.installation.installation_requested");
     assert_eq!(first.object_type, DEAL);
     assert_eq!(first.object_id.unwrap().to_string(), id(&deal));
     assert_eq!(first.state["name"], "Usine");
@@ -469,7 +473,7 @@ async fn only_a_right_one_is_sent(pool: PgPool) {
     assert_eq!(told["fields"][2]["chosen"], json!([{ "fr": "Forte" }]));
     let of_deals = journal(recette, &format!("?object={DEAL}")).await;
     assert_eq!(of_deals[0]["id"], sent);
-    let named = journal(recette, "?event=event.installation_requested").await;
+    let named = journal(recette, "?event=event.installation.installation_requested").await;
     assert_eq!(named.len(), 1);
     let history = recette
         .ok(
@@ -496,7 +500,7 @@ async fn only_a_right_one_is_sent(pool: PgPool) {
         refusal(422, "event", "unknown_business_event")
     );
     // Its key can be taken again.
-    let again = event("sales", "installation_requested", "Pose");
+    let again = event("installation", "installation_requested", "Pose");
     recette.ok("POST", EVENTS, again).await;
 }
 
@@ -508,8 +512,11 @@ async fn what_uses_an_event_keeps_it(pool: PgPool) {
     let one = &own(recette).await[0];
     let its_fields = fields(one);
     place.senders(&[
-        ("installation_requested", &["wished_date", "email"]),
-        ("installation_requested", &["wished_date"]),
+        (
+            "installation.installation_requested",
+            &["wished_date", "email"],
+        ),
+        ("installation.installation_requested", &["wished_date"]),
     ]);
     let shown = own(recette).await;
     assert_eq!(shown[0]["sent_by"].as_array().unwrap().len(), 2);
@@ -595,7 +602,7 @@ async fn a_version_still_followed_keeps_its_event(pool: PgPool) {
         assert_eq!(fact["heard_by"][0]["labels"]["fr"], "Signature", "{fact}");
     }
     assert_eq!(all["standard"][2]["heard_by"], json!([]));
-    let mut hears = waits("event.installation_requested");
+    let mut hears = waits("event.installation.installation_requested");
     hears["version"] = json!(1);
     for key in ["key", "object"] {
         hears.as_object_mut().unwrap().remove(key);
@@ -672,7 +679,7 @@ async fn events_go_to_the_other_environments(pool: PgPool) {
         assert_eq!(why(&answer).2, "settings_locked", "{method} {path}");
     }
     // It is sent there too.
-    let sent = json!({ "event": "installation_requested",
+    let sent = json!({ "event": "installation.installation_requested",
                        "values": { "wished_date": "2027-02-01" } });
     let sent = claire.ok("POST", SEND, sent).await;
 

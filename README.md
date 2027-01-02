@@ -1373,10 +1373,11 @@ Une société crée ses propres évènements, comme « Installation demandée »
 | Appel | Effet |
 |---|---|
 | `GET /api/schemas/events` | Ceux de la société (`own`), puis ceux du CRM (`standard`), avec ce qui déclenche (`sent_by`) et ce qui écoute (`heard_by`). Ouvert à chaque membre |
-| `POST /api/schemas/events` | En créer un : `module`, `key`, `labels`. Dans une copie, avec le droit `schemas.create_modules`, comme les deux suivants. Clé déjà prise dans l'application : `event_key_taken`, avec le module |
+| `POST /api/schemas/events` | En créer un : `module`, `workflow` (facultatif, la clé d'un workflow du module), `key`, `labels`. Dans une copie, avec le droit `schemas.create_modules`, comme les deux suivants. Clé déjà prise : `event_key_taken`, avec le module. Workflow absent du module : `unknown_workflow` |
 | `PUT /api/schemas/events/{id}` | Changer ses noms. Ni la clé ni le module ne changent |
 | `DELETE /api/schemas/events/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose s'en sert, même une ancienne version d'un workflow encore suivie |
 
+- **Sa clé dit d'où il vient** : `<module>.<évènement>`, ou `<module>.<workflow>.<évènement>` s'il est prévu pour un workflow. On envoie dans `key` la dernière partie, le serveur ajoute le reste. Deux modules peuvent donc avoir chacun leur `standby`. L'évènement d'un formulaire public suit la même règle. Ceux créés avant gardent leur clé, sans préfixe.
 - **Ses champs** passent par `/api/schemas/{schema_id}/fields`. En rendre un obligatoire est refusé (`event_not_filled`) avec la liste de ce qui ne le remplit pas, sauf avec `confirmed: true`.
 - **Pour en déclencher un**, un module du programme appelle `crm_schemas::send` : les valeurs sont vérifiées, puis l'évènement `event.<clé>` est écrit avec elles, le module d'origine, la personne, et la fiche s'il y en a une. Ce module déclare dans `uses` ce qui le déclenche (`event.sent`) ou l'écoute (`event.heard`).
 - **Le journal garde les valeurs telles quelles**, avec les noms du jour, même si l'évènement est supprimé ensuite.
@@ -1396,7 +1397,7 @@ Un bouton est un widget : il déclenche un évènement de la société depuis un
 - **Qui peut cliquer** : pour le widget, ceux qui peuvent déclencher son évènement ; pour une étape, les `roles` du bouton. Il faut toujours pouvoir voir la fiche. Les autres ne voient pas le bouton, et le serveur refuse (`role_not_allowed`).
 - **Un rôle utilisé** par un évènement, un widget placé ou un bouton ne se supprime pas (`setting_used`, avec ce qui l'utilise). Les rôles suivent les versions des réglages, comme les boutons. Si un rôle manque quand même à l'arrivée, le bouton reste fermé à tous sauf aux administrateurs, et son réglage le signale.
 
-Le widget « Bouton » a dans sa `definition` un `button` : `event` (`m_installation.event:installation_requested`), `values` par champ de l'évènement (`constant`, `copy`, `text` ou `ask`), `guard` et `otherwise`, `confirm`, `question`.
+Le widget « Bouton » a dans sa `definition` un `button` : `event` (`m_installation.event:installation.installation_requested`), `values` par champ de l'évènement (`constant`, `copy`, `text` ou `ask`), `guard` et `otherwise`, `confirm`, `question`.
 
 | Appel | Effet |
 |---|---|

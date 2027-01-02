@@ -78,9 +78,9 @@ test("what will leave by itself is listed, with its reasons", async ({ browser }
   await event("to_call", "Contact à rappeler");
   const rule = { object, unit: "day", side: "before", at: "08:00", timezone: null, when_past: "nothing", values: {} };
   const before = { ...rule, field: "extended.installed_on", amount: 3, guard: null };
-  await on("POST", "/agenda/events/to_prepare/rules", before);
+  await on("POST", "/agenda/events/support.to_prepare/rules", before);
   const sameDay = { ...rule, field: "extended.next_call", amount: 0, guard: "named" };
-  await on("POST", "/agenda/events/to_call/rules", sameDay);
+  await on("POST", "/agenda/events/support.to_call/rules", sameDay);
   const automations = "/workflows/module-automations/support";
   const wait = (amount: number, unit: string) => ({
     key: "pause",
@@ -92,7 +92,7 @@ test("what will leave by itself is listed, with its reasons", async ({ browser }
     key: "again",
     labels: labels("Relance"),
     object,
-    definition: { starts: [{ event: "event.to_call" }], boxes: [wait(1, "hours")] },
+    definition: { starts: [{ event: "event.support.to_call" }], boxes: [wait(1, "hours")] },
   });
   const message = {
     key: "message",

@@ -62,7 +62,7 @@ const answering = (key: string, name: string, starts: string[], sends: string) =
           {
             key: "action_1",
             service: "crm:send_event",
-            context: { object: "contact", event: `m_support.event:${sends}` },
+            context: { object: "contact", event: `m_support.event:support.${sends}` },
             values: { record: { mode: "link", source: "record" } },
           },
         ],
@@ -113,9 +113,9 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
   });
   await event("support", "ping", "À relancer");
   await event("support", "pong", "Relance faite");
-  const first = answering("reminder", "Relance", ["contact.created", "event.ping"], "pong");
+  const first = answering("reminder", "Relance", ["contact.created", "event.support.ping"], "pong");
   await inCopy("POST", "/workflows/support", first);
-  await inCopy("POST", "/workflows/support", answering("check", "Contrôle", ["event.pong"], "ping"));
+  await inCopy("POST", "/workflows/support", answering("check", "Contrôle", ["event.support.pong"], "ping"));
   const seller = await member(all, "Hugo", ["accounts.write", "contacts.write"]);
 
   // The service is with the others of the CRM. Its event gives the fields.
@@ -162,7 +162,7 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
     object: "account",
     definition: {
       multiple: false,
-      starts: [{ event: "event.installation_done" }],
+      starts: [{ event: "event.follow_up.installation_done" }],
       steps: [{ key: "call", labels: labels("À appeler"), transitions: [] }],
     },
   });
@@ -170,7 +170,7 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
   const known = { type: "field", field: "extended.client", is: "is", value: "ACME" };
   await inCopy("POST", "/guards", {
     labels: labels("Client ACME"),
-    object: "m_follow_up.event:installation_done",
+    object: "m_follow_up.event:follow_up.installation_done",
     definition: { matching: "all", conditions: [known] },
   });
   await page.reload();
@@ -220,7 +220,7 @@ test("the end of a workflow starts another one, and a loop stops", async ({ brow
     object: "account",
     definition: {
       multiple: false,
-      starts: [{ event: "event.installation_done" }],
+      starts: [{ event: "event.follow_up.installation_done" }],
       steps: [
         {
           key: "thanked",
