@@ -74,7 +74,7 @@ pub use operator::{
     NewToken, create_tenant, create_token, invite_administrator, remove_code, reset_password,
     revoke_token, set_crm_administrator, set_slug,
 };
-pub use profiles::{Person, actor_name, check_profile, own_profile, person};
+pub use profiles::{Person, actor_name, check_profile, own_profile, person, program_name};
 pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
 pub use reports::{CalledAt, READ_FOR_REPORTS, Reader, check_reader, readers};

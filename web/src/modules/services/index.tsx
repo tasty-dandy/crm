@@ -49,7 +49,7 @@ export const services: ScreenModule = {
     { path: `${CATEGORIES_PATH}/:id`, element: shown(CategoriesPage) },
     { path: `${FILLS_PATH}/:id`, element: <ToTable /> },
   ],
-  objects: { service, service_category: category, service_contract: contract, service_fill: fill, service_access: { icon: "key", color: "purple", path: (id) => servicePath(id) } },
+  objects: { service, service_category: category, service_contract: contract, service_fill: fill, approved_site: { icon: "check", color: "purple" }, service_access: { icon: "key", color: "purple", path: (id) => servicePath(id) } },
   useObjects: () => {
     const modules = useOwnModules().data;
     const structure = useStructure().data;

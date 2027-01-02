@@ -296,6 +296,8 @@ pub enum Reason {
     SettingsLocked,
     /// This is only changed in a copy, even by a tenant that has none yet.
     OnlyInCopy,
+    /// No program does this, whatever the person that it works for can.
+    OnlyPeople,
     /// The settings are being changed in this copy: its records wait.
     RecordsLocked,
     /// A version of the settings is being applied: the records wait a moment.

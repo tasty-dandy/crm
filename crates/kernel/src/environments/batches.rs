@@ -18,7 +18,7 @@ use super::changes::{self, Change};
 use super::settings::SettingsState;
 use super::{copies, objects, repository, versions};
 use crate::actions::Action;
-use crate::auth::Oidc;
+use crate::auth::{Oidc, program_name};
 use crate::culture::Names;
 use crate::db::SystemTx;
 use crate::http::Json;
@@ -284,7 +284,7 @@ pub async fn start(db: &Db, ctx: &Context) -> Result<Uuid> {
         let id = match find(&mut system, copy.tenant_id).await? {
             Some(batch) => batch.id,
             None => {
-                let program = program(&mut company, &copy).await?;
+                let program = program_name(&mut company).await?;
                 create(&mut system, copy.tenant_id, program).await?
             }
         };
@@ -334,16 +334,6 @@ async fn check_start(tx: &mut SystemTx, copy: Uuid) -> Result<(String, Uuid)> {
         return Err(Error::conflict(Reason::CopyBehind { version: last }));
     }
     Ok((name, base_id))
-}
-
-/// Name of the one that works for the person, if it is not them.
-async fn program(company: &mut TenantTx, ctx: &Context) -> Result<Option<String>> {
-    Ok(
-        sqlx::query_scalar("SELECT name FROM kernel.connections WHERE id = $1")
-            .bind(ctx.connection)
-            .fetch_optional(company.conn())
-            .await?,
-    )
 }
 
 async fn create(tx: &mut SystemTx, copy: Uuid, program: Option<String>) -> Result<Uuid> {

@@ -13,7 +13,9 @@ use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterGroup, Paramet
 use crm_kernel::uses::{self, Usage};
 use crm_kernel::views::{Column, Kind as Told, Line, Lines, Table};
 use crm_kernel::{Error, Reason as Common, Result, TenantTx};
-use crm_schemas::{GENERAL, ModuleAction, ToldAction, block_of};
+use crm_schemas::{
+    GENERAL, ModuleAction, ToldAction, block_of, check_confirmed, confirmed, naming, together,
+};
 use crm_services::Service;
 use serde_json::{Map, Value, json};
 use sqlx::types::Json;
@@ -25,7 +27,6 @@ use super::rights::{ALL, Right};
 use super::store;
 use super::words::*;
 use crate::model::{Definition, Plug, Widget, WidgetDraft};
-use crate::widget_building::{check_confirmed, confirmed, together};
 use crate::{Reason, check, offer, page, reading};
 
 const ADD: &str = "add_form";
@@ -416,13 +417,6 @@ fn told_at(error: Error, input: &[FormPlace], places: &[String], files: &[String
     }
 }
 
-fn names_in(sentence: Names, all: &[Labels]) -> Labels {
-    Labels::in_each(|language| {
-        let all: Vec<_> = all.iter().filter_map(|one| one.get(language)).collect();
-        sentence.get(language).replace("{names}", &all.join(", "))
-    })
-}
-
 /// What the person has to agree with: what the widgets that have it lose.
 async fn concerned(tx: &mut TenantTx, draft: &Draft, places: &[FormPlace]) -> Result<Vec<Labels>> {
     let Some(form) = &draft.form else {
@@ -435,7 +429,7 @@ async fn concerned(tx: &mut TenantTx, draft: &Draft, places: &[FormPlace]) -> Re
     let widgets: Vec<Widget> = store::unsuited(tx, &form.component()).await?;
     let names: Vec<_> = widgets.into_iter().map(|one| one.labels).collect();
     Ok((!names.is_empty())
-        .then(|| names_in(CONCERNED, &names))
+        .then(|| naming(CONCERNED, &names))
         .into_iter()
         .collect())
 }
@@ -735,7 +729,7 @@ async fn note(tx: &mut TenantTx, draft: &Draft, input: &FormInput) -> Result<Opt
         } else {
             ASKS_MORE
         };
-        all.push(names_in(sentence, &more));
+        all.push(naming(sentence, &more));
     }
     let is_same_code = draft.form.is_some() && draft.files == input.files;
     if !is_same_code {

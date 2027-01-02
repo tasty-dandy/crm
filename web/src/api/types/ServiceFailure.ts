@@ -6,4 +6,8 @@ import type { ServiceScriptTrouble } from "./ServiceScriptTrouble";
 /**
  * Why a call gives nothing. None of them says anything of the key.
  */
-export type ServiceFailure = { "reason": "service_silent" } | { "reason": "service_not_public" } | { "reason": "service_key_missing" } | { "reason": "service_key_refused" } | { "reason": "service_refuses", status: number, } | { "reason": "service_too_large" } | { "reason": "service_unreadable" } | { "reason": "service_too_many_calls" } | { "reason": "service_script", script: ServiceScript, why: ServiceScriptTrouble, line: number | null, column: number | null, } | { "reason": "service_unfit", faults: Array<IncomingFault>, } | { "reason": "service_method_gone", method: string, };
+export type ServiceFailure = { "reason": "service_silent" } | { "reason": "service_not_public" } | { "reason": "service_site_to_approve", site: string, 
+/**
+ * Where a person does it.
+ */
+contract: string, } | { "reason": "service_key_missing" } | { "reason": "service_key_refused" } | { "reason": "service_refuses", status: number, } | { "reason": "service_too_large" } | { "reason": "service_unreadable" } | { "reason": "service_too_many_calls" } | { "reason": "service_script", script: ServiceScript, why: ServiceScriptTrouble, line: number | null, column: number | null, } | { "reason": "service_unfit", faults: Array<IncomingFault>, } | { "reason": "service_method_gone", method: string, };

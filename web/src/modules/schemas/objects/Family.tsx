@@ -25,6 +25,8 @@ export interface FamilyItem extends Omit<Leading, "to"> {
   under?: boolean;
   /** In small, beside its name. */
   detail?: string | undefined;
+  /** Someone has something to do there: what. */
+  waits?: string;
 }
 
 interface Props {
@@ -128,7 +130,7 @@ export function Family({
         {items?.length === 0 && <p className="muted">{intro}</p>}
         <ul>
           {items?.map((item) => {
-            const { key, label, detail, to, state } = item;
+            const { key, label, detail, waits, to, state } = item;
             const told = (
               <>
                 {label}
@@ -136,6 +138,14 @@ export function Family({
                   <>
                     {" "}
                     <small>{detail}</small>
+                  </>
+                )}
+                {waits && (
+                  <>
+                    {" "}
+                    <span className="family-waits" title={waits}>
+                      <span className="visually-hidden">{waits}</span>
+                    </span>
                   </>
                 )}
               </>
