@@ -97,6 +97,34 @@ const texts: Texts["contracts"] = {
   moved: (version: string | null) =>
     version === null ? "Sie verwenden jetzt den neuen Vertrag." : `Sie verwenden jetzt die Version ${version}.`,
   deleteHelp: "Kein Dienst verwendet ihn.",
+
+  /** Where a program makes it lead: a person lets it call there. */
+  approval: {
+    title: "Freigabe",
+    added: "Hinzugefügt von",
+    changedBy: "Geändert von",
+    agent: "Dieser Vertrag wurde von einem Agenten hinzugefügt.",
+    none: (sites: string) => `Kein Dienst kann ${sites} aufrufen, solange keine Person die Website freigegeben hat.`,
+    moved: (version: string | null, sites: string) =>
+      `${version === null ? "Dieser Vertrag" : `Die Version ${version}`} ruft eine andere Website auf: ${sites}. Sie muss freigegeben werden. Bis dahin rufen die Dienste dieses Vertrags nichts mehr auf.`,
+    open: "Diese Website freigeben…",
+    who: "Eine Person mit der Berechtigung „Module erstellen“ kann sie freigeben.",
+    waits: "Freizugeben",
+    done: "Freigegeben",
+    ask: (sites: string) => `${sites} freigeben?`,
+    means: "Die Dienste dieses Vertrags können diese Website dann aus dieser Umgebung aufrufen. Der Agent kann weitere Dienste für dieselbe Website erstellen, ohne Sie erneut zu fragen.",
+    waiting: "Dienste, die darauf warten",
+    noService: "Derzeit keine",
+    would: "Was er senden würde",
+    production: "Für die Übernahme in die Produktion ist zusätzlich die Zustimmung eines Administrators nötig.",
+    approvedBy: (name: string) => `Von ${name}`,
+    withdraw: "Freigabe zurückziehen…",
+    askWithdraw: (sites: string) => `Freigabe von ${sites} zurückziehen?`,
+    withdrawHelp: "Damit enden die Aufrufe dieser Website aus dieser Umgebung sofort.",
+    stops: "Dienste, die nichts mehr aufrufen",
+    forSomeone: (program: string, name: string) => `${program}, für ${name}`,
+    openContract: "Vertrag öffnen",
+  },
 };
 
 export default texts;

@@ -50,7 +50,7 @@ pub use deletions::{finish_all as finish_deletions, keep_finishing as keep_finis
 pub use deliveries::{Delivered, DeliveredField, DeliveredWidget, Delivery, WidgetDelivery};
 pub(crate) use objects::{
     OBJECTS, RECEIVER_CREATED, RECEIVER_FORGOTTEN, RECEIVER_SECRET_GIVEN, SERVICE_CHANGED,
-    SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN,
+    SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN, SITE_APPROVED, SITE_WITHDRAWN,
 };
 pub use removed::{Correction, Emptied, Held, Kept, Removal, quoted};
 pub(crate) use settings::Settings;

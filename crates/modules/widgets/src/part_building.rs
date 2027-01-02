@@ -12,7 +12,7 @@ use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterKind};
 use crm_kernel::screens::ScreenType;
 use crm_kernel::views::{Column, Kind as Told, Line, Lines, Table};
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, settings_lock, uses};
-use crm_schemas::{GENERAL, ModuleAction, WRITE, block_of};
+use crm_schemas::{GENERAL, ModuleAction, WRITE, block_of, check_confirmed, confirmed, together};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -23,7 +23,7 @@ use crate::part_board::{Board, Called, NEW_CODE, sheet_of};
 use crate::part_settings::{self as settings, ARRANGEMENT, POSITION};
 use crate::part_words::*;
 use crate::sheet::{Node, Piece, Sheet};
-use crate::widget_building::{self, check_confirmed, confirmed};
+use crate::widget_building;
 use crate::widget_settings::{Given, said, text};
 use crate::{LAYOUTS, Reason, check, layout, store};
 
@@ -702,7 +702,7 @@ fn note(board: &Board<'_>, merged: &Merged) -> Option<Labels> {
     let all = [(KEPT_ONES, left), (EMPTY_ONES, empty)];
     let all = all.into_iter().filter(|(_, names)| !names.is_empty());
     let all: Vec<Labels> = all.map(|(one, names)| naming(one, &names)).collect();
-    (!all.is_empty()).then(|| widget_building::together(&all))
+    (!all.is_empty()).then(|| together(&all))
 }
 
 /// Everything that saving refuses: once something is refused, the page is looked at again

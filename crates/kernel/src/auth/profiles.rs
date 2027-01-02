@@ -275,6 +275,17 @@ pub async fn actor_name(tx: &mut TenantTx, actor: &str) -> Result<Option<String>
     )
 }
 
+/// Name of the program that works for the person, if it is not them.
+pub async fn program_name(tx: &mut TenantTx) -> Result<Option<String>> {
+    let connection = tx.context().connection;
+    Ok(
+        sqlx::query_scalar("SELECT name FROM kernel.connections WHERE id = $1")
+            .bind(connection)
+            .fetch_optional(tx.conn())
+            .await?,
+    )
+}
+
 /// How many invitations wait with a profile.
 pub(crate) async fn waiting_invitations(tx: &mut SystemTx, profile: Uuid) -> Result<i64> {
     Ok(sqlx::query_scalar(

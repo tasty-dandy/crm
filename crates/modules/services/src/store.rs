@@ -66,7 +66,7 @@ pub async fn version(tx: &mut TenantTx, id: Uuid) -> Result<String> {
     .await?)
 }
 
-fn setting<'a>(module: &'a str, key: &'a str) -> Setting<'a> {
+pub fn setting<'a>(module: &'a str, key: &'a str) -> Setting<'a> {
     Setting {
         kind: SERVICE,
         within: module,
@@ -80,10 +80,15 @@ pub async fn opening(db: &Db, ctx: &Context, definition: &Definition) -> Result<
     let mut tx = db.begin(ctx, Permission::Member).await?;
     let stored = contracts::named(&mut tx, &definition.contract).await?;
     drop(tx);
-    match stored {
-        Some(stored) => way::open(stored.site, stored.files.0, definition.method.clone()).await,
-        None => Ok(None),
-    }
+    let Some(stored) = stored else {
+        return Ok(None);
+    };
+    let by_program = stored.program.is_some().then_some(stored.id);
+    let opening = way::open(stored.site, stored.files.0, definition.method.clone()).await?;
+    Ok(opening.map(|opening| Opening {
+        by_program,
+        ..opening
+    }))
 }
 
 /// Everything there is of one for a screen.

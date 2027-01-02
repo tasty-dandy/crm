@@ -114,6 +114,16 @@ pub static OBJECTS: [ObjectType; 4] = [
                 ),
             },
             Column {
+                key: "program",
+                names: Names::new(
+                    "Agent qui l'a ajouté",
+                    "Agent that added it",
+                    "Agente que lo añadió",
+                    "Agent, der ihn hinzugefügt hat",
+                    "Agente che lo ha aggiunto",
+                ),
+            },
+            Column {
                 key: "read_at",
                 names: Names::new("Lu le", "Read on", "Leído el", "Gelesen am", "Letto il"),
             },

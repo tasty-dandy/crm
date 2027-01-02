@@ -4,6 +4,7 @@ use axum::http::HeaderMap;
 use axum::routing::{any, get, post};
 use crm_kernel::deeds::{Place, ScreenAction};
 use crm_kernel::http::{Json, Path, Query};
+use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Permission, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -196,6 +197,7 @@ async fn of_view(
 async fn do_of_view(
     State(db): State<Db>,
     axum::Extension(program): axum::Extension<Program>,
+    axum::Extension(caller): axum::Extension<Caller>,
     ctx: Context,
     headers: HeaderMap,
     Path((view, action)): Path<(String, String)>,
@@ -207,7 +209,7 @@ async fn do_of_view(
         action: &action,
     };
     Ok(Json(
-        calls::act(&db, &ctx, &headers, program, chosen, doing).await?,
+        calls::act((&db, &ctx, &caller), &headers, program, chosen, doing).await?,
     ))
 }
 
@@ -232,6 +234,7 @@ async fn of_record(
 async fn do_of_record(
     State(db): State<Db>,
     axum::Extension(program): axum::Extension<Program>,
+    axum::Extension(caller): axum::Extension<Caller>,
     ctx: Context,
     headers: HeaderMap,
     Path((view, key, action)): Path<(String, String, String)>,
@@ -243,6 +246,6 @@ async fn do_of_record(
         action: &action,
     };
     Ok(Json(
-        calls::act(&db, &ctx, &headers, program, chosen, doing).await?,
+        calls::act((&db, &ctx, &caller), &headers, program, chosen, doing).await?,
     ))
 }

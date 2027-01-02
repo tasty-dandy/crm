@@ -320,6 +320,34 @@ pub async fn origins(tx: &mut TenantTx, objects: &[Uuid]) -> Result<Vec<Origin>>
     .await?)
 }
 
+/// What a program made, or changed if it did not make it, for someone.
+#[derive(Clone, Debug, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+pub struct ByProgram {
+    /// Name of the person. `null` once nobody knows it.
+    pub name: Option<String>,
+    /// Name of the program.
+    pub program: String,
+    /// It made it.
+    pub made: bool,
+    pub at: DateTime<Utc>,
+}
+
+/// Who made this object with a program, or else who changed it last with one, if it was here.
+pub async fn by_program(tx: &mut TenantTx, object: Uuid) -> Result<Option<ByProgram>> {
+    Ok(sqlx::query_as(
+        "SELECT m.name, c.name AS program, e.kind LIKE '%.created' AS made,
+                e.occurred_at AS at
+         FROM kernel.events e
+             JOIN kernel.connections c ON c.id = e.connection_id
+             LEFT JOIN kernel.members m ON m.user_id = c.user_id
+         WHERE e.entity_id = $1 ORDER BY made DESC, e.id DESC LIMIT 1",
+    )
+    .bind(object)
+    .fetch_optional(tx.conn())
+    .await?)
+}
+
 /// All that an operation, such as the one of an event, changed, in order. The values are
 /// whole: they are there to be compared, and never told.
 pub async fn changes(tx: &mut TenantTx, operation: Uuid) -> Result<Vec<Change>> {

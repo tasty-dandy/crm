@@ -97,6 +97,34 @@ const texts: Texts["contracts"] = {
   moved: (version: string | null) =>
     version === null ? "You now use the new contract." : `You now use version ${version}.`,
   deleteHelp: "No service uses it.",
+
+  /** Where a program makes it lead: a person lets it call there. */
+  approval: {
+    title: "Approval",
+    added: "Added by",
+    changedBy: "Changed by",
+    agent: "This contract was added by an agent.",
+    none: (sites: string) => `No service can call ${sites} until a person approves it.`,
+    moved: (version: string | null, sites: string) =>
+      `${version === null ? "This contract" : `Version ${version}`} calls another site: ${sites}. It has to be approved. Meanwhile, the services of this contract call nothing.`,
+    open: "Approve this site…",
+    who: "Someone with the permission “Create modules” can approve it.",
+    waits: "To approve",
+    done: "Approved",
+    ask: (sites: string) => `Approve ${sites}?`,
+    means: "The services of this contract will be able to call this site from this environment. The agent can create more on this same site without asking you again.",
+    waiting: "Services waiting for it",
+    noService: "None for now",
+    would: "What it would send",
+    production: "Going to production will also need the agreement of an administrator.",
+    approvedBy: (name: string) => `By ${name}`,
+    withdraw: "Withdraw the approval…",
+    askWithdraw: (sites: string) => `Withdraw the approval of ${sites}?`,
+    withdrawHelp: "Withdrawing it stops the calls to this site at once, from this environment.",
+    stops: "Services that will call nothing any more",
+    forSomeone: (program: string, name: string) => `${program}, for ${name}`,
+    openContract: "Open the contract",
+  },
 };
 
 export default texts;
