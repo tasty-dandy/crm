@@ -1342,7 +1342,7 @@ Un formulaire que n'importe qui remplit, sans compte, par un lien, un QR code ou
 |---|---|
 | `GET /api/public_forms/forms` | Tous les formulaires, avec ce qui écoute leur évènement (`heard_by`), ce qui manque à une nouvelle fiche (`lacks`) et leurs `actions` |
 | `GET /api/public_forms/modules/{module}/objects` | Les objets à portée du module, avec les champs qu'on peut demander et leurs règles de doublon exactes |
-| `POST /api/public_forms/forms` | En créer un : `module`, `key`, `form`. Demande le droit `schemas.create_modules` et un lot ouvert, comme les deux suivants. Il est créé fermé |
+| `POST /api/public_forms/forms` | En créer un : `module`, `key`, `form`. Demande le droit `schemas.create_modules`, dans une copie, comme les deux suivants. Il est créé fermé |
 | `PUT /api/public_forms/forms/{id}` | Le modifier : `version`, `form`. Refusé (`public_form_changed`) si quelqu'un l'a changé depuis |
 | `DELETE /api/public_forms/forms/{id}` | Le supprimer, avec son évènement. Refusé (`setting_used`) si quelque chose l'écoute |
 | `PUT /api/public_forms/forms/{id}/opening` et `/sites` | L'ouvrir ou le fermer, et choisir les sites qui l'affichent. Propre à chaque environnement, réservé aux administrateurs, sans lot |
