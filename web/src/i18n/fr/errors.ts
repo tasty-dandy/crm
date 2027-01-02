@@ -9,6 +9,7 @@ import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
 import formulas from "./formulas.ts";
+import legal from "./legal.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -262,6 +263,12 @@ export const reasons: ReasonTexts = {
   account_exists: "Un compte existe déjà avec cet e-mail. Entrez son mot de passe.",
   no_password: "Cet e-mail se connecte sans mot de passe. Demandez-en un au support du CRM, puis rouvrez ce lien.",
   not_installed: "Le CRM n'est pas encore installé. Son administrateur doit d'abord créer son compte.",
+  terms_not_accepted: "Acceptez les conditions générales d'utilisation pour créer votre compte.",
+  terms_outdated: "Les conditions viennent de changer. Lisez la nouvelle version, puis acceptez-la.",
+  terms_to_accept: "Acceptez les conditions d'utilisation pour continuer.",
+  legal_information_missing: ({ fields }) =>
+    `Il manque dans ce texte : ${list(fields.map((field) => legal.fields[field]))}.`,
+  legal_text_changed: "Quelqu'un vient de modifier ce texte. Rechargez la page pour voir sa version.",
   email_taken: "Un accès existe déjà avec cet e-mail. Connectez-vous.",
   customer_exists: "Vous avez déjà un compte client.",
   no_resources: "Votre compte client n'a pas encore de ressources. L'administrateur du CRM doit lui en attribuer.",

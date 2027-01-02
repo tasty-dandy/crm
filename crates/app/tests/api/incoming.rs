@@ -161,7 +161,7 @@ pub async fn received(client: &Client, filter: &str) -> Vec<Value> {
 }
 
 /// Norelia, and a copy of it where the settings are being changed.
-async fn ready(pool: &PgPool) -> (Company, Value, Client) {
+pub async fn ready(pool: &PgPool) -> (Company, Value, Client) {
     let db = db(pool).await;
     let norelia = norelia(&db).await;
     let copy = norelia.copy(norelia.input("Recette")).await;

@@ -18,6 +18,7 @@ use super::sign_in::{
 };
 use super::space::{Share, SpaceLevel, use_of};
 use crate::http::Json;
+use crate::legal::Terms;
 use crate::text::required;
 use crate::{Db, Error, Reason, Result};
 
@@ -40,7 +41,7 @@ async fn sign_up(
     if setup::is_needed(db.system()).await? {
         return Err(Error::conflict(Reason::NotInstalled));
     }
-    let (user, password) = input.check()?;
+    let (user, password, terms) = input.check()?;
     let address = address.map_or(ClientAddress::UNKNOWN, |Extension(address)| address);
     count(db.system(), &address.place(), MAX_SIGN_UPS).await?;
     let validate: bool = sqlx::query_scalar("SELECT validate_emails FROM system.site")
@@ -51,14 +52,17 @@ async fn sign_up(
         return Err(Error::Unavailable);
     }
     let hash = password::hash(&password).await?;
-    let mut connection = db.system().acquire().await?;
-    insert_user(&mut connection, &user, Some(hash))
+    let mut tx = db.system().begin().await?;
+    insert_user(&mut tx, &user, Some(hash), Terms::Now(terms))
         .await
-        .map_err(|error| match error {
-            Error::Conflict(_) => Error::conflict(Reason::EmailTaken).on("email"),
-            error => error,
+        .map_err(|error| match &error {
+            // Without a field, unlike terms that another version replaced.
+            Error::Conflict(_) if error.field().is_none() => {
+                Error::conflict(Reason::EmailTaken).on("email")
+            }
+            _ => error,
         })?;
-    drop(connection);
+    tx.commit().await?;
     Ok(Json(open_session(&db, user, Way::new_password()).await?))
 }
 

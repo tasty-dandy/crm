@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::password;
 use super::sign_in::{NewSession, User, Way, insert_user, open_session};
 use crate::http::Json;
+use crate::legal::{AcceptedTerms, Terms};
 use crate::text::normalized_email;
 use crate::text::required;
 use crate::{Db, Error, Reason, Result};
@@ -54,18 +55,20 @@ pub struct NewAccount {
     name: String,
     email: String,
     password: String,
+    /// Asked once terms of use are published: never to the first account.
+    terms: Option<AcceptedTerms>,
 }
 
 impl NewAccount {
-    /// Returns the person and their password.
-    pub fn check(self) -> Result<(User, String)> {
+    /// Returns the person, their password and the terms of use that they accepted.
+    pub fn check(self) -> Result<(User, String, Option<AcceptedTerms>)> {
         let user = User {
             id: Uuid::now_v7(),
             name: required("name", self.name)?,
             email: normalized_email(&self.email)?,
         };
         password::check_strength(&self.password)?;
-        Ok((user, self.password))
+        Ok((user, self.password, self.terms))
     }
 }
 
@@ -74,7 +77,7 @@ async fn install(State(db): State<Db>, Json(input): Json<NewAccount>) -> Result<
     if !is_needed(db.system()).await? {
         return Err(already_installed());
     }
-    let (user, password) = input.check()?;
+    let (user, password, _) = input.check()?;
     let hash = password::hash(&password).await?;
 
     let mut tx = db.system().begin().await?;
@@ -86,7 +89,8 @@ async fn install(State(db): State<Db>, Json(input): Json<NewAccount>) -> Result<
     if !is_needed(&mut *tx).await? {
         return Err(already_installed());
     }
-    insert_user(&mut tx, &user, Some(hash)).await?;
+    // Nobody could publish any before this account.
+    insert_user(&mut tx, &user, Some(hash), Terms::AtOpening).await?;
     sqlx::query("UPDATE system.users SET administers_crm = true WHERE id = $1")
         .bind(user.id)
         .execute(&mut *tx)
