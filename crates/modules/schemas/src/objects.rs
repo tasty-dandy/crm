@@ -227,6 +227,16 @@ const LINKED: ObjectType = ObjectType {
             names: Names::new("Guard", "Guard", "Guard", "Guard", "Guard"),
         },
         Column {
+            key: "host",
+            names: Names::new(
+                "Table spécialisée",
+                "Specialized table",
+                "Tabla especializada",
+                "Spezialisierte Tabelle",
+                "Tabella specializzata",
+            ),
+        },
+        Column {
             key: "module",
             names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
         },

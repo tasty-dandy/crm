@@ -63,6 +63,8 @@ pub struct ContactAccount {
     pub job_title: Option<String>,
     /// Values of the custom properties of the link.
     pub extended: Map<String, Value>,
+    /// What only some links have.
+    pub specializations: Vec<Specialization>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -124,6 +126,10 @@ pub struct LinkInput {
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations of its rows, by key then by property. Those that are not
+    /// there stay as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }
 
 /// What can be changed in the link with an account.
@@ -134,4 +140,8 @@ pub struct LinkUpdate {
     pub job_title: Option<String>,
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations of its rows, by key then by property. Those that are not
+    /// there stay as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }

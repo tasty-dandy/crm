@@ -28,6 +28,7 @@ import { type AnyRecord, apiOf, labelOf, propertiesOf, type RecordKind, type Wor
 import { RecordLockNote, useRecordLock } from "./lock.tsx";
 import { useRecord, useSave } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
+import { targetOf } from "./kind.ts";
 import { useSpecializations } from "./specializations.tsx";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -159,7 +160,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
   });
   useFocusOnRefusal(save.error, form);
   const specialized = useSpecializations({
-    kind,
+    target: targetOf(kind),
     schemas,
     record: { ...base, ...inputOf(kind, draft, fields, schemas) },
     drafts: draft.specializations,

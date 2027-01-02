@@ -24,7 +24,7 @@ import { Splitter, useWidth } from "../../../ui/Splitter.tsx";
 import { useArchives } from "../queries.ts";
 import { pathToArchive } from "./archives.ts";
 import { Family } from "./Family.tsx";
-import { objectsOf } from "./model.ts";
+import { objectsOf, specializationsIn } from "./model.ts";
 import { NEW_OBJECT, newModulePath, pathTo, pathToModule, pathToNewObject } from "./place.ts";
 import type { Arrival } from "./scope.ts";
 import "./objects.css";
@@ -181,6 +181,7 @@ export function ItsObjects({
   const archives = (useArchives().data ?? []).filter(
     (one) => one.kind !== "module" && one.module === module,
   );
+  const specialized = specializationsIn(structure);
   return (
     <Family
       id="objects"
@@ -197,14 +198,15 @@ export function ItsObjects({
             state: OPENING,
             current: object === current,
           },
-          ...structure.links
-            .filter(({ kind, to }) => kind === "specialization" && to === key)
-            .map(({ from }) => ({
-              key: from,
-              label: ownName(structure.tables.find((table) => table.key === from)!.names),
-              to: pathTo(object, { kind: "table", table: from }),
+          // Those of its linked tables too.
+          ...structure.tables
+            .filter((table) => table.object === object && specialized.has(table.key))
+            .map(({ key: table, names }) => ({
+              key: table,
+              label: ownName(names),
+              to: pathTo(object, { kind: "table", table }),
               state: OPENING,
-              current: from === current,
+              current: table === current,
               under: true,
             })),
         ])}

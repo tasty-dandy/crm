@@ -5,6 +5,7 @@ import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import type { ContactInput } from "../../api/types/ContactInput.ts";
 import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
 import type { NewContact as Body } from "../../api/types/NewContact.ts";
+import type { ReachInput } from "../../api/types/ReachInput.ts";
 import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -30,7 +31,13 @@ import { useOwnerOptions } from "../records/owner.tsx";
 import type { Choice } from "../records/Picker.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
-import { SpecializationParts, useNewSpecializations } from "../records/specializations.tsx";
+import {
+  RowSpecializationParts,
+  SpecializationParts,
+  useNewSpecializations,
+  useRowSpecializations,
+  useSent,
+} from "../records/specializations.tsx";
 import { useIndustryNames } from "../accounts/industries.ts";
 import { useAvailable } from "../presets/queries.ts";
 import { presetsFor, useStart } from "../presets/useStart.tsx";
@@ -45,10 +52,11 @@ import {
   CHANNELS,
   completedRows,
   EMAILS,
+  filledRows,
   isTyped,
   newRow,
   PHONES,
-  reachesOf,
+  reachOf,
   type RowKind,
 } from "./channels.ts";
 import { ReachInputs } from "./ReachInputs.tsx";
@@ -174,6 +182,31 @@ function Form({
     specializations: {},
   };
   const specialized = useNewSpecializations({ kind: CONTACTS, schemas, record: input });
+  const linkInput = {
+    job_title: link.draft.job_title || null,
+    extended: valuesOf(link.asked, link.extended, schemas),
+  };
+  const ofLink = useRowSpecializations({
+    target: LINKS,
+    schemas,
+    record: { ...linkInput, account_id: account?.id, record: input },
+    isAsked: (_, field) => field.required,
+    at: "account.",
+  });
+  const given = useSent();
+  const sentRows = (channel: Channel) => {
+    const of = rowKinds[channel.name];
+    return Promise.all(
+      filledRows(reaches[channel.name]).map(async (row): Promise<ReachInput> => {
+        const reach = reachOf(row, of);
+        const typed = { ...reach, record: input };
+        return {
+          ...reach,
+          specializations: await given(channel.table, typed, row.specializations, schemas),
+        };
+      }),
+    );
+  };
   const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(
     start.typed ||
@@ -193,15 +226,12 @@ function Form({
     (asked: string) =>
       adding.create(async () => {
         const contact = await specialized.sent(input);
+        const [emails, phones] = await Promise.all([sentRows(EMAILS), sentRows(PHONES)]);
         const body: Body = {
           contact,
-          emails: reachesOf(reaches.emails, rowKinds.emails),
-          phones: reachesOf(reaches.phones, rowKinds.phones),
-          account: account && {
-            account_id: account.id,
-            job_title: link.draft.job_title || null,
-            extended: valuesOf(link.asked, link.extended, schemas),
-          },
+          emails,
+          phones,
+          account: account && { account_id: account.id, ...(await ofLink.sent(linkInput)) },
         };
         return perform<ExtendedContact>(action, "POST", `/contacts${asked}`, body);
       }),
@@ -267,6 +297,7 @@ function Form({
           onChange={(rows) => setReaches({ ...reaches, [channel.name]: rows })}
           error={create.error}
           of={rowKinds[channel.name]}
+          contact={input}
         />
       ))}
       {can(readOf(ACCOUNTS)) && (
@@ -297,6 +328,7 @@ function Form({
             error={create.error}
             path="account.extended"
           />
+          <RowSpecializationParts of={ofLink} refused={create.error} />
         </>
       )}
       <ExtendedInput

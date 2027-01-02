@@ -7,11 +7,9 @@ use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Permission, Result, TenantTx};
 use crm_schemas::Table;
 use serde::Deserialize;
-use serde_json::{Map, Value};
-use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::store::{self, Place, Row};
+use crate::store::{self, Input, Place, Row};
 
 type Tables = Extension<&'static [Table]>;
 
@@ -65,15 +63,6 @@ async fn all(
     Ok(Json(store::all(&mut tx, &place, record, query.at).await?))
 }
 
-#[derive(Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, rename = "LinkedRowInput")]
-struct Input {
-    /// Values of the fields, by key.
-    #[serde(default)]
-    extended: Map<String, Value>,
-}
-
 async fn add(
     State(db): State<Db>,
     Extension(tables): Tables,
@@ -82,7 +71,7 @@ async fn add(
     Json(input): Json<Input>,
 ) -> Result<(StatusCode, Json<Row>)> {
     let (mut tx, place) = change(&db, &ctx, tables, (&table, record)).await?;
-    let row = store::add(&mut tx, &place, record, &input.extended).await?;
+    let row = store::add(&mut tx, &place, record, &input).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(row)))
 }
@@ -95,7 +84,7 @@ async fn update(
     Json(input): Json<Input>,
 ) -> Result<Json<Row>> {
     let (mut tx, place) = change(&db, &ctx, tables, (&table, record)).await?;
-    let row = store::update(&mut tx, &place, (record, id), &input.extended).await?;
+    let row = store::update(&mut tx, &place, (record, id), input).await?;
     tx.commit().await?;
     Ok(Json(row))
 }

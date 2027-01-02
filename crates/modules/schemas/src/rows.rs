@@ -4,7 +4,7 @@
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{Asks, Deed, Place};
 use crm_kernel::fields::{Choice, Field, Kind};
-use crm_kernel::records::{EXTENDED, Values};
+use crm_kernel::records::{EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Error, Permission, Result, TenantTx};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -72,7 +72,8 @@ impl Rows {
 }
 
 impl Line {
-    /// `row` holds its fields, with those of the company under `extended`.
+    /// `row` holds its fields, with those of the company under `extended`, and what only some
+    /// rows have under `specializations`.
     pub fn new(id: Uuid, name: String, row: &impl Serialize) -> Result<Self> {
         let Value::Object(mut row) = serde_json::to_value(row)? else {
             return Err(Error::Internal("a row without fields".to_owned()));
@@ -81,6 +82,17 @@ impl Line {
         let extended = extended.and_then(|all| all.as_object().cloned());
         let extended = extended.unwrap_or_default().into_iter();
         row.extend(extended.map(|(key, value)| (format!("{EXTENDED}.{key}"), value)));
+        let theirs = row.remove(SPECIALIZATIONS).unwrap_or_default();
+        let theirs = theirs.as_array().cloned().unwrap_or_default();
+        for one in theirs {
+            let (Some(key), Some(values)) = (one["key"].as_str(), one[EXTENDED].as_object()) else {
+                continue;
+            };
+            row.extend(values.iter().map(|(field, value)| {
+                let key = format!("{SPECIALIZATIONS}.{key}.{field}");
+                (key, value.clone())
+            }));
+        }
         Ok(Self {
             id,
             name,
@@ -153,10 +165,13 @@ pub fn line_of(values: &Values) -> Result<Uuid> {
     id.ok_or_else(|| Error::Internal("a row that nothing tells".to_owned()))
 }
 
-/// What a row takes, from the values of its fields: the empty ones are not there.
+/// What a row takes, from the values of its fields: the empty ones are not there, but for
+/// those of a specialization, which would stay as it is.
 pub fn row_input<T: DeserializeOwned>(values: &Values) -> Result<T> {
     let given = values.iter();
-    let given = given.filter(|(key, value)| *key != LINE && !value.is_null());
+    let given = given.filter(|(key, value)| {
+        *key != LINE && (!value.is_null() || forms::specialization_key(key).is_some())
+    });
     let given: Map<_, _> = given.map(|(k, v)| (k.clone(), v.clone())).collect();
     Ok(serde_json::from_value(Value::Object(
         forms::record_values(&given),
@@ -195,5 +210,22 @@ mod tests {
         let values = json!({ "line": "x", "city": "Lyon", "line2": null, "extended.floor": 2 });
         let input: Value = row_input(values.as_object().unwrap()).unwrap();
         assert_eq!(input, json!({ "city": "Lyon", "extended": { "floor": 2 } }));
+    }
+
+    #[test]
+    fn what_only_some_rows_have_is_told_then_taken_back() {
+        let row = json!({
+            "city": "Lyon", "extended": {},
+            "specializations": [{ "key": "site", "extended": { "siret": "1" } }],
+        });
+        let line = Line::new(Uuid::nil(), "Lyon".to_owned(), &row).unwrap();
+        let told = json!({ "city": "Lyon", "specializations.site.siret": "1" });
+        assert_eq!(Value::Object(line.values), told);
+        let emptied = json!({ "specializations.site.siret": null });
+        let input: Value = row_input(emptied.as_object().unwrap()).unwrap();
+        assert_eq!(
+            input["specializations"],
+            json!({ "site": { "siret": null } })
+        );
     }
 }

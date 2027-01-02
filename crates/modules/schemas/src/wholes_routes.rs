@@ -372,6 +372,9 @@ struct Archive {
     module: String,
     /// Name in the schemas of the object that a table is linked to.
     object: Option<String>,
+    /// Name in the schemas of the linked table whose rows have it, for a specialization that
+    /// is not about the records.
+    host: Option<String>,
     key: String,
     labels: Labels,
     archived_at: DateTime<Utc>,
@@ -400,7 +403,8 @@ struct ArchivedTable {
     table: String,
     /// Several of its records or rows.
     labels: Labels,
-    /// Name in the schemas of the object that it is linked to, if it is.
+    /// Name in the schemas of the object that it is linked to, or of the linked table whose
+    /// rows have it, if there is one.
     to: Option<String>,
     /// Names of its fields, those of the standard left out.
     fields: Vec<Labels>,
@@ -431,6 +435,7 @@ async fn archives(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Archive
                 specialization: row["kind"] == "specialization",
                 module: text("module").unwrap_or_else(|| key.clone()),
                 object: text("object"),
+                host: text("host"),
                 key,
                 labels: labels(row),
                 archived_at: DateTime::deserialize(&row["archived_at"])?,
@@ -464,7 +469,11 @@ fn tables(state: &SettingsState, whole: &Whole) -> Vec<ArchivedTable> {
     let linked = rows(state, LINKED).iter();
     let linked = linked.filter_map(|row| {
         let linked = Linked::deserialize(row).ok()?;
-        Some((linked.table()?, linked.labels, Some(linked.object)))
+        Some((
+            linked.table()?,
+            linked.labels,
+            Some(linked.host.unwrap_or(linked.object)),
+        ))
     });
     let all = objects.chain(linked).filter(|(table, ..)| whole.has(table));
     all.map(|(table, labels, to)| ArchivedTable {

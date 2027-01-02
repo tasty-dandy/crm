@@ -892,7 +892,7 @@ pub async fn parameters_with(
             let all = match asked::guards(tx, target).await {
                 // One that nobody knows is refused on its own.
                 Err(Error::NotFound) => Vec::new(),
-                all => all?,
+                guards => guards?.all,
             };
             for (key, names) in all {
                 if !guards.iter().any(|one| one.value == key) {

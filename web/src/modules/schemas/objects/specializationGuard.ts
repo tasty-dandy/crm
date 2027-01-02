@@ -5,6 +5,7 @@ import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import { number } from "../../../i18n/words.ts";
+import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import type { useUnsavedChanges } from "../../../ui/controls.tsx";
 import { NOTHING_KNOWN, sentence, typeOf } from "../../guards/definition.ts";
@@ -20,6 +21,8 @@ interface Options<Draft extends { guard: string | null }> {
   place: Place;
   /** Name of this place. */
   from: string;
+  /** The object that it is about, or the linked table whose rows have it. */
+  of: StructureTable;
   /** Key of the specialization, `null` for one to come, and `undefined` for a linked table. */
   specialization: string | null | undefined;
   /** As the server tells it: everything but how it is chosen. */
@@ -35,6 +38,7 @@ interface Options<Draft extends { guard: string | null }> {
 export function useSpecializationGuard<Draft extends { guard: string | null }>({
   place,
   from,
+  of,
   specialization,
   asked,
   draft,
@@ -50,24 +54,28 @@ export function useSpecializationGuard<Draft extends { guard: string | null }>({
   const known = useKnown().data ?? NOTHING_KNOWN;
   const counted = specialization !== undefined && can("schemas.write");
   const concerned = useConcerned(
-    counted ? main.target : null,
+    counted ? of.target : null,
     specialization ?? null,
     draft.guard,
   );
   const guard = guards.find(({ key }) => key === draft.guard);
   const name = guard ? named(guard.labels) : draft.guard;
   const here = pathTo(main.object, place);
+  const isRow = of.kind !== "object";
+  /** What the guard is about: linked tables have the name that they have in the schemas. */
+  const about = isRow ? of.target! : of.object;
+  const every = isRow ? t.linked.everyRow : t.linked.everyRecord;
 
   /** « Catégorie est « Matériel ». 42 tickets sur 310. » */
   function help(): string | undefined {
-    const type = typeOf(known, main.object);
+    const type = typeOf(known, about);
     const told = [];
     if (guard && type) told.push(`${sentence(known, type, guard.definition)}.`);
     if (draft.guard === null && asked?.help) told.push(asked.help);
     // Not the number of another guard, while it is counted.
     if (concerned.data && !concerned.isPlaceholderData) {
       const { total, concerned: some } = concerned.data;
-      told.push(t.linked.activeFor(countOf(some, main), number(total)));
+      told.push(t.linked.activeFor(countOf(some, of), number(total)));
     }
     return told.length > 0 ? told.join(" ") : undefined;
   }
@@ -103,12 +111,12 @@ export function useSpecializationGuard<Draft extends { guard: string | null }>({
         property: key,
         group,
         label,
-        object: main.object,
+        object: about,
         value: draft.guard ?? undefined,
-        none: t.linked.everyRecord,
+        none: every,
         ...(told && { help: told }),
       },
     );
   }
-  return { property: property(), value: name ?? t.linked.everyRecord };
+  return { property: property(), value: name ?? every };
 }

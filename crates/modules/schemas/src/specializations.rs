@@ -2,6 +2,11 @@
 //! that a guard gives to those that meet it. Its values are saved with the record, or
 //! nothing is. Those of a record that no longer meets the guard stay as they are, and
 //! nobody changes them until it does again. See [`linked::Kind`].
+//!
+//! The rows of a linked table, such as the addresses of an account, have theirs in the same
+//! way: all that is said here of a record is then about one of these rows.
+
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::State;
 use axum::routing::{get, post};
@@ -18,7 +23,7 @@ use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::linked::{self, Kind, OWNER, OwnTable};
+use crate::linked::{self, Kind, OWNER, OwnTable, ROW};
 use crate::routes::Tables;
 use crate::{Definition, Reason, Table, WRITE, links, own};
 
@@ -39,19 +44,64 @@ pub struct Specialization {
     pub table: String,
     /// The record meets its guard: its values can change.
     pub active: bool,
+    /// Id of what the record has there, to ask for one of its masked values. None if it never
+    /// had anything.
+    pub row: Option<Uuid>,
     pub extended: Map<String, Value>,
 }
 
-/// Those of an object, the oldest first.
-async fn all(tx: &mut TenantTx, object: &Table) -> Result<Vec<&'static OwnTable>> {
+/// What has them: the records of an object, or the rows of one of its linked tables.
+#[derive(Clone, Copy)]
+struct Holders {
+    /// What their guards are about, and the table where they are.
+    name: &'static str,
+    table: &'static str,
+    /// The column of a row that leads to its record, for those of a linked table.
+    owner: Option<&'static str>,
+    /// The table of the records.
+    object: &'static str,
+}
+
+impl Holders {
+    async fn of(tx: &mut TenantTx, table: &Table) -> Result<Self> {
+        let owner = table.owner.as_ref().map(|owner| owner.key);
+        let name = match owner {
+            Some(_) => table.target,
+            None => record_type(tx, table.name).await?.object.name,
+        };
+        Ok(Self {
+            name,
+            table: table.name,
+            owner,
+            object: table.object,
+        })
+    }
+}
+
+/// Those of an object or of a linked table, the oldest first.
+pub(crate) async fn all(tx: &mut TenantTx, table: &Table) -> Result<Vec<&'static OwnTable>> {
     let linked = linked::find_all(tx).await?;
-    let mut all = linked::tell(&linked, &[object], Language::En);
-    all.retain(|own| own.kind == Kind::Specialization);
+    let mut all = match &table.owner {
+        Some(_) => linked::about_rows_of(&linked, table),
+        None => linked::tell(&linked, &[table], Language::En),
+    };
+    all.retain(|own| {
+        let about_rows = own.host.is_some();
+        own.kind == Kind::Specialization && about_rows == table.owner.is_some()
+    });
     Ok(all)
 }
 
 fn key(own: &OwnTable) -> &'static str {
     own.part.part.field
+}
+
+/// Its column that leads to what has it.
+const fn column(own: &OwnTable) -> &'static str {
+    match own.host {
+        Some(_) => ROW,
+        None => OWNER,
+    }
 }
 
 async fn record_type(tx: &mut TenantTx, table: &str) -> Result<RecordType> {
@@ -95,7 +145,7 @@ enum Subject<'a> {
 
 async fn is_active(
     tx: &mut TenantTx,
-    record: &RecordType,
+    of: Holders,
     own: &OwnTable,
     subject: Subject<'_>,
 ) -> Result<bool> {
@@ -106,10 +156,10 @@ async fn is_active(
         Subject::Draft(draft) => Some(draft),
         _ => None,
     };
-    let Some(guard) = guard(tx, record.object.name, key, 1, draft).await? else {
+    let Some(guard) = guard(tx, of.name, key, 1, draft).await? else {
         return Ok(false);
     };
-    let (table, sql) = (record.object.table, &guard.sql);
+    let (table, sql) = (of.table, &guard.sql);
     // Names only come from the code, or were checked: see `Object::table`.
     let sql = match subject {
         Subject::Saved(_) => {
@@ -129,39 +179,99 @@ async fn is_active(
     Ok(met.fetch_one(tx.conn()).await?)
 }
 
+/// Those that have it, among these.
+async fn active_among(
+    tx: &mut TenantTx,
+    of: Holders,
+    own: &OwnTable,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>> {
+    let Some(key) = own.guard else {
+        return Ok(ids.iter().copied().collect());
+    };
+    let Some(guard) = guard(tx, of.name, key, 1, None).await? else {
+        return Ok(HashSet::new());
+    };
+    let found: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT t.id FROM {} t WHERE ({}) AND t.id = ANY ($2)",
+        of.table, guard.sql
+    )))
+    .bind(guard.input)
+    .bind(ids)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(found.into_iter().collect())
+}
+
 /// The row of a record there, if it has one.
 async fn row(tx: &mut TenantTx, own: &OwnTable, id: Uuid) -> Result<Option<Uuid>> {
     Ok(sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT id FROM {} WHERE {OWNER} = $1",
-        own.table.name
+        "SELECT id FROM {} WHERE {} = $1",
+        own.table.name,
+        column(own)
     )))
     .bind(id)
     .fetch_optional(tx.conn())
     .await?)
 }
 
-fn shown(own: &OwnTable, active: bool, extended: Map<String, Value>) -> Specialization {
+fn shown(
+    own: &OwnTable,
+    active: bool,
+    (row, extended): (Option<Uuid>, Map<String, Value>),
+) -> Specialization {
     Specialization {
         key: key(own).to_owned(),
         labels: own.part.part.names.into(),
         table: own.table.target.to_owned(),
         active,
+        row,
         extended,
     }
 }
 
 /// Those of a record, even if it has nothing there.
-pub async fn read(tx: &mut TenantTx, object: &Table, id: Uuid) -> Result<Vec<Specialization>> {
-    let all = all(tx, object).await?;
-    if all.is_empty() {
-        return Ok(Vec::new());
+pub async fn read(tx: &mut TenantTx, table: &Table, id: Uuid) -> Result<Vec<Specialization>> {
+    let mut all = read_all(tx, table, &[id]).await?;
+    Ok(all.remove(&id).unwrap_or_default())
+}
+
+/// The same for several ones, by id.
+pub async fn read_all(
+    tx: &mut TenantTx,
+    table: &Table,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<Specialization>>> {
+    let mut found: HashMap<Uuid, Vec<Specialization>> = HashMap::new();
+    if ids.is_empty() {
+        return Ok(found);
     }
-    let record = record_type(tx, object.name).await?;
-    let mut found = Vec::new();
+    let all = all(tx, table).await?;
+    if all.is_empty() {
+        return Ok(found);
+    }
+    let of = Holders::of(tx, table).await?;
     for own in all {
-        let (_, _, extended) = now(tx, own, Some(id)).await?;
-        let active = is_active(tx, &record, own, Subject::Saved(id)).await?;
-        found.push(shown(own, active, extended));
+        let active = active_among(tx, of, own, ids).await?;
+        let definition = own.table.definition(tx).await?;
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT {0}, id FROM {1} WHERE {0} = ANY ($1)",
+            column(own),
+            own.table.name
+        )))
+        .bind(ids)
+        .fetch_all(tx.conn())
+        .await?;
+        let rows: HashMap<Uuid, Uuid> = rows.into_iter().collect();
+        let ids_there: Vec<Uuid> = rows.values().copied().collect();
+        let values = own.table.read_all(tx, &ids_there, definition.as_ref());
+        let mut values = values.await?;
+        for id in ids {
+            let row = rows.get(id).copied();
+            let its = row.and_then(|row| values.remove(&row)).unwrap_or_default();
+            let one = shown(own, active.contains(id), (row, its));
+            found.entry(*id).or_default().push(one);
+        }
     }
     Ok(found)
 }
@@ -178,18 +288,84 @@ pub async fn read_at(
     if all.is_empty() {
         return Ok(Vec::new());
     }
-    let record = record_type(tx, object.name).await?;
+    let of = Holders::of(tx, object).await?;
     // Whole: it is only compared.
     let then = history::whole_row_at(tx, object.name, id, at).await?;
     let then = then.ok_or(Error::NotFound)?;
     let mut found = Vec::new();
     for own in all {
-        let rows: Vec<(Value, Map<String, Value>)> = own.table.rows_at(tx, id, at).await?;
-        let extended = rows.into_iter().next().map(|(_, extended)| extended);
-        let active = is_active(tx, &record, own, Subject::Past(&then)).await?;
-        found.push(shown(own, active, extended.unwrap_or_default()));
+        let rows: Vec<(There, _)> = own.table.rows_at(tx, id, at).await?;
+        let its = rows.into_iter().next();
+        let its = its.map(|(there, extended)| (Some(there.id), extended));
+        let active = is_active(tx, of, own, Subject::Past(&then)).await?;
+        found.push(shown(own, active, its.unwrap_or_default()));
     }
     Ok(found)
+}
+
+/// A row that says what only some records, or some rows, have.
+#[derive(Deserialize)]
+struct There {
+    id: Uuid,
+    /// The one that has it, when it is a row.
+    row_id: Option<Uuid>,
+}
+
+/// The same for the rows that a record had in a linked table, by id.
+pub async fn read_rows_at(
+    tx: &mut TenantTx,
+    table: &Table,
+    record: Uuid,
+    at: DateTime<Utc>,
+) -> Result<HashMap<Uuid, Vec<Specialization>>> {
+    let mut found: HashMap<Uuid, Vec<Specialization>> = HashMap::new();
+    let (all, Some(owner)) = (all(tx, table).await?, &table.owner) else {
+        return Ok(found);
+    };
+    if all.is_empty() {
+        return Ok(found);
+    }
+    let of = Holders::of(tx, table).await?;
+    // Whole: they are only compared.
+    let then = history::whole_children_at(tx, table.name, owner.key, record, at).await?;
+    let then: Vec<(Uuid, Value)> = (then.into_iter())
+        .filter_map(|row| Some((row["id"].as_str()?.parse().ok()?, row)))
+        .collect();
+    for own in all {
+        let rows: Vec<(There, _)> = own.table.rows_at(tx, record, at).await?;
+        let rows = rows.into_iter();
+        let rows =
+            rows.filter_map(|(there, values)| Some((there.row_id?, (Some(there.id), values))));
+        let mut rows: HashMap<Uuid, _> = rows.collect();
+        for (id, row) in &then {
+            let active = is_active(tx, of, own, Subject::Past(row)).await?;
+            let one = shown(own, active, rows.remove(id).unwrap_or_default());
+            found.entry(*id).or_default().push(one);
+        }
+    }
+    Ok(found)
+}
+
+/// These rows of a linked table, with the ones that say what only some of them have: to call
+/// before they are removed, for [`crate::rows_removed`].
+pub async fn with_theirs(tx: &mut TenantTx, table: &Table, ids: &[Uuid]) -> Result<Vec<Uuid>> {
+    let mut every = ids.to_vec();
+    for own in linked::find_every(tx).await? {
+        let Some(name) = own
+            .table()
+            .filter(|_| own.host.as_deref() == Some(table.target))
+        else {
+            continue;
+        };
+        let theirs: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT id FROM {name} WHERE {ROW} = ANY ($1)"
+        )))
+        .bind(ids)
+        .fetch_all(tx.conn())
+        .await?;
+        every.extend(theirs);
+    }
+    Ok(every)
 }
 
 /// What a record has in one of them.
@@ -230,6 +406,55 @@ pub async fn given(
     Ok(found)
 }
 
+/// The empty row of a record there.
+async fn make(tx: &mut TenantTx, of: Holders, own: &OwnTable, id: Uuid) -> Result<Uuid> {
+    let row = Uuid::now_v7();
+    let table = own.table.name;
+    let new = match of.owner {
+        None => format!("INSERT INTO {table} (id, {OWNER}) VALUES ($1, $2)"),
+        Some(owner) => format!(
+            "INSERT INTO {table} (id, {ROW}, {OWNER})
+             SELECT $1, id, \"{owner}\" FROM {} WHERE id = $2",
+            of.table
+        ),
+    };
+    sqlx::query(AssertSqlSafe(new))
+        .bind(row)
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    Ok(row)
+}
+
+/// Gives to a row that was just copied what the first one had there, by key. What it requires
+/// is not asked: the first one may not have it either.
+pub(crate) async fn copied(
+    tx: &mut TenantTx,
+    table: &Table,
+    id: Uuid,
+    mut values: HashMap<String, Map<String, Value>>,
+) -> Result<()> {
+    if values.is_empty() {
+        return Ok(());
+    }
+    let of = Holders::of(tx, table).await?;
+    for own in all(tx, table).await? {
+        let Some(values) = values.remove(key(own)) else {
+            continue;
+        };
+        if !is_active(tx, of, own, Subject::Saved(id)).await? {
+            continue;
+        }
+        let definition = own.table.definition(tx).await?;
+        let (definition, none) = (definition.as_ref(), Map::new());
+        let given = own.table.sorted(tx, None, definition, values, &none);
+        let given = given.await?;
+        let row = make(tx, of, own, id).await?;
+        own.table.save(tx, row, definition, &given, &none).await?;
+    }
+    Ok(())
+}
+
 struct One {
     own: &'static OwnTable,
     definition: Option<Definition>,
@@ -257,7 +482,8 @@ impl One {
 
 /// What someone wants a record to have there, to save with it.
 pub struct Specializations {
-    object: &'static str,
+    /// None when there is none at all.
+    of: Option<Holders>,
     all: Vec<One>,
 }
 
@@ -289,6 +515,10 @@ impl Specializations {
             let refused = Error::invalid(Reason::UnknownProperty);
             return Err(refused.on(format!("{SPECIALIZATIONS}.{unknown}")));
         }
+        let of = match known.is_empty() {
+            true => None,
+            false => Some(Holders::of(tx, object).await?),
+        };
         let mut all = Vec::new();
         for own in known {
             let (definition, row, current) = now(tx, own, id).await?;
@@ -312,10 +542,7 @@ impl Specializations {
                 given,
             });
         }
-        Ok(Self {
-            object: object.name,
-            all,
-        })
+        Ok(Self { of, all })
     }
 
     /// Saving them would change something at once.
@@ -336,16 +563,15 @@ impl Specializations {
 
     /// To call once the record itself is written, before its event.
     pub async fn save(self, tx: &mut TenantTx, id: Uuid) -> Result<()> {
-        if self.all.is_empty() {
+        let Some(of) = self.of else {
             return Ok(());
-        }
-        let record = record_type(tx, self.object).await?;
+        };
         for one in self.all {
             let own = one.own;
             let at = format!("{SPECIALIZATIONS}.{}", key(own));
-            if !is_active(tx, &record, own, Subject::Saved(id)).await? {
+            if !is_active(tx, of, own, Subject::Saved(id)).await? {
                 if one.changes().next().is_some() {
-                    return Err(inactive(tx, &record, own).await?.on(at));
+                    return Err(inactive(tx, of, own).await?.on(at));
                 }
                 continue;
             }
@@ -361,18 +587,7 @@ impl Specializations {
             }
             let row = match one.row {
                 Some(row) => row,
-                None => {
-                    let row = Uuid::now_v7();
-                    sqlx::query(AssertSqlSafe(format!(
-                        "INSERT INTO {} (id, {OWNER}) VALUES ($1, $2)",
-                        own.table.name
-                    )))
-                    .bind(row)
-                    .bind(id)
-                    .execute(tx.conn())
-                    .await?;
-                    row
-                }
+                None => make(tx, of, own, id).await?,
             };
             let saved = own.table.save(tx, row, definition, &given, &one.current);
             saved.await.map_err(|error| inside(error, &at))?;
@@ -381,23 +596,42 @@ impl Specializations {
     }
 }
 
-/// Refuses to change what a record has in one of them, if it no longer meets its guard. Any
-/// other table is fine.
+/// Refuses to change this row, that says what only some records have, if its record no longer
+/// meets the guard. That of any other table is fine.
 pub(crate) async fn check_active(
     tx: &mut TenantTx,
-    object: &Table,
+    tables: &[&Table],
     table: &Table,
-    id: Uuid,
+    row: Uuid,
 ) -> Result<()> {
-    let all = all(tx, object).await?;
-    let Some(own) = all.iter().find(|own| own.table.target == table.target) else {
+    let linked = linked::find_all(tx).await?.into_iter();
+    let mut linked = linked.filter(|one| one.kind == Kind::Specialization);
+    let Some(one) = linked.find(|one| one.table().as_deref() == Some(table.target)) else {
         return Ok(());
     };
-    let record = record_type(tx, object.name).await?;
-    match is_active(tx, &record, own, Subject::Saved(id)).await? {
-        true => Ok(()),
-        false => Err(inactive(tx, &record, own).await?),
+    let (holder, about_rows) = (one.host.as_ref().unwrap_or(&one.object), one.host.is_some());
+    let mut tables = tables.iter();
+    let of = tables.find(|of| of.target == holder && of.owner.is_some() == about_rows);
+    let of = of.ok_or(Error::NotFound)?;
+    let all = all(tx, of).await?;
+    let mut all = all.iter();
+    if let Some(own) = all.find(|own| own.table.target == table.target) {
+        let id = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT {} FROM {} WHERE id = $1",
+            column(own),
+            own.table.name
+        )))
+        .bind(row)
+        .fetch_optional(tx.conn())
+        .await?;
+        let id = id.ok_or(Error::NotFound)?;
+        let of = Holders::of(tx, of).await?;
+        return match is_active(tx, of, own, Subject::Saved(id)).await? {
+            true => Ok(()),
+            false => Err(inactive(tx, of, own).await?),
+        };
     }
+    Ok(())
 }
 
 /// An error about `extended.size` of one of them, told for the whole record.
@@ -412,9 +646,9 @@ fn inside(error: Error, at: &str) -> Error {
     }
 }
 
-async fn inactive(tx: &mut TenantTx, record: &RecordType, own: &OwnTable) -> Result<Error> {
+async fn inactive(tx: &mut TenantTx, of: Holders, own: &OwnTable) -> Result<Error> {
     let guard = match own.guard {
-        Some(key) => guard(tx, record.object.name, key, 1, None).await?,
+        Some(key) => guard(tx, of.name, key, 1, None).await?,
         None => None,
     };
     Ok(Error::conflict(Reason::SpecializationInactive {
@@ -423,14 +657,14 @@ async fn inactive(tx: &mut TenantTx, record: &RecordType, own: &OwnTable) -> Res
     }))
 }
 
-/// Refuses a guard that is not about this object. It is not deleted until the end of the
+/// Refuses a guard that is not about this object, or the rows of this linked table. It is not deleted until the end of the
 /// transaction.
 pub async fn check_guard(tx: &mut TenantTx, object: &Table, key: &str) -> Result<()> {
     uses::lock(tx).await?;
-    let record = record_type(tx, object.name).await?;
+    let of = Holders::of(tx, object).await?;
     let asked = Asked {
         key,
-        object: record.object.name,
+        object: of.name,
         row: "t",
         parameter: 1,
         draft: None,
@@ -440,13 +674,54 @@ pub async fn check_guard(tx: &mut TenantTx, object: &Table, key: &str) -> Result
     Ok(())
 }
 
-/// The object with this name in the schemas.
-async fn object(tx: &mut TenantTx, known: &'static [Table], name: &str) -> Result<&'static Table> {
-    let tables = own::tables(tx, known).await?;
-    let mut objects = tables.into_iter().filter(|table| table.owner.is_none());
-    objects
+/// The object or the linked table with this name in the schemas.
+async fn table(tx: &mut TenantTx, known: &'static [Table], name: &str) -> Result<&'static Table> {
+    let mut tables = own::tables(tx, known).await?.into_iter();
+    tables
         .find(|table| table.target == name)
         .ok_or(Error::NotFound)
+}
+
+/// What a row that is being typed has under this name, for the record that it belongs to.
+const RECORD: &str = "record";
+
+/// Refuses what is typed about a record that the person does not see.
+async fn check_seen(tx: &mut TenantTx, of: Holders, typed: &Map<String, Value>) -> Result<()> {
+    let id = |value: &Value| -> Result<Option<Uuid>> {
+        let id = value.as_str().filter(|id| !id.is_empty());
+        let id = id.map(|id| id.parse().map_err(|_| Error::NotFound));
+        id.transpose()
+    };
+    let own = id(typed.get("id").unwrap_or(&Value::Null))?;
+    let mut records = HashSet::new();
+    match of.owner {
+        None => records.extend(own),
+        Some(owner) => {
+            records.extend(id(typed.get(owner).unwrap_or(&Value::Null))?);
+            records.extend(id(typed
+                .get(RECORD)
+                .map_or(&Value::Null, |record| &record["id"]))?);
+            if let Some(row) = own {
+                let record: Option<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
+                    "SELECT \"{owner}\" FROM {} WHERE id = $1",
+                    of.table
+                )))
+                .bind(row)
+                .fetch_optional(tx.conn())
+                .await?;
+                records.insert(record.ok_or(Error::NotFound)?);
+            }
+        }
+    }
+    if records.is_empty() {
+        return Ok(());
+    }
+    let record = record_type(tx, of.object).await?;
+    let records: Vec<Uuid> = records.into_iter().collect();
+    match links::names(tx, &record, &records).await?.len() == records.len() {
+        true => Ok(()),
+        false => Err(Error::NotFound),
+    }
 }
 
 /// A record as someone is typing it.
@@ -454,7 +729,8 @@ async fn object(tx: &mut TenantTx, known: &'static [Table], name: &str) -> Resul
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "SpecializationsAsked")]
 struct Typed {
-    /// As the API has it, with its id if it is saved already.
+    /// As the API has it, with its id if it is saved already. A row of a linked table also
+    /// has the id of its record, or the record itself as `record` while it is being typed.
     #[ts(type = "Record<string, unknown>")]
     record: Map<String, Value>,
 }
@@ -468,19 +744,16 @@ async fn active(
     Json(Typed { record: typed }): Json<Typed>,
 ) -> Result<Json<Vec<&'static str>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let object = object(&mut tx, known, &name).await?;
-    let record = record_type(&mut tx, object.name).await?;
-    ctx.require(record.table.read)?;
-    if let Some(id) = typed.get("id").and_then(Value::as_str) {
-        let id = id.parse().map_err(|_| Error::NotFound)?;
-        if links::names(&mut tx, &record, &[id]).await?.is_empty() {
-            return Err(Error::NotFound);
-        }
-    }
+    let table = table(&mut tx, known, &name).await?;
+    ctx.require(table.read)?;
+    let of = Holders::of(&mut tx, table).await?;
     let draft = Value::Object(typed);
+    if let Value::Object(typed) = &draft {
+        check_seen(&mut tx, of, typed).await?;
+    }
     let mut active = Vec::new();
-    for own in all(&mut tx, object).await? {
-        if is_active(&mut tx, &record, own, Subject::Draft(&draft)).await? {
+    for own in all(&mut tx, table).await? {
+        if is_active(&mut tx, of, own, Subject::Draft(&draft)).await? {
             active.push(key(own));
         }
     }
@@ -516,8 +789,8 @@ async fn concerned(
     Query(change): Query<Change>,
 ) -> Result<Json<Concerned>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let object = object(&mut tx, known, &name).await?;
-    let record = record_type(&mut tx, object.name).await?;
+    let object = table(&mut tx, known, &name).await?;
+    let of = Holders::of(&mut tx, object).await?;
     let own = match &change.key {
         Some(wanted) => {
             let mut all = all(&mut tx, object).await?.into_iter();
@@ -538,7 +811,7 @@ async fn concerned(
         met.push(match key {
             None => none(),
             Some(key) => {
-                let found = guard(&mut tx, record.object.name, key, i + 1, None).await?;
+                let found = guard(&mut tx, of.name, key, i + 1, None).await?;
                 found.unwrap_or_else(|| Condition {
                     sql: "false".to_owned(),
                     ..none()
@@ -551,10 +824,17 @@ async fn concerned(
         Some(_) => format!("({}) AND NOT ({})", now.sql, after.sql),
         None => "false".to_owned(),
     };
+    let open = match of.owner {
+        None => "t.archived_at IS NULL".to_owned(),
+        Some(owner) => format!(
+            "EXISTS (SELECT FROM {} o WHERE o.id = t.\"{owner}\" AND o.archived_at IS NULL)",
+            of.object
+        ),
+    };
     let (total, concerned, leaving) = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT count(*), count(*) FILTER (WHERE {}), count(*) FILTER (WHERE {leaving})
-         FROM {} t WHERE archived_at IS NULL AND ($1::jsonb, $2::jsonb) IS DISTINCT FROM NULL",
-        after.sql, record.object.table
+         FROM {} t WHERE {open} AND ($1::jsonb, $2::jsonb) IS DISTINCT FROM NULL",
+        after.sql, of.table
     )))
     .bind(&after.input)
     .bind(&now.input)

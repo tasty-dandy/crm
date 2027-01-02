@@ -62,6 +62,10 @@ pub struct Input {
     pub guard: Option<String>,
     /// Name of the object in the schemas.
     pub object: String,
+    /// Name in the schemas of a table linked to it, for a specialization of its rows. The
+    /// guard is then about them.
+    #[serde(default)]
+    pub host: Option<String>,
     /// Made from its name in English. It never changes.
     pub key: String,
     pub labels: Labels,
@@ -82,17 +86,39 @@ fn lines() -> Kind {
     Kind::Lines
 }
 
-/// Only a specialization has a guard, about the records of its object.
-async fn check_guard(
-    tx: &mut TenantTx,
-    object: &Table,
-    kind: Kind,
-    guard: Option<&str>,
-) -> Result<()> {
+/// Only a specialization has a guard, about the records of its object or the rows of `of`.
+async fn check_guard(tx: &mut TenantTx, of: &Table, kind: Kind, guard: Option<&str>) -> Result<()> {
     match (kind, guard) {
         (_, None) => Ok(()),
         (Kind::Lines, Some(_)) => Err(Error::invalid(Reason::OnlyForSpecialization).on("guard")),
-        (Kind::Specialization, Some(key)) => specializations::check_guard(tx, object, key).await,
+        (Kind::Specialization, Some(key)) => specializations::check_guard(tx, of, key).await,
+    }
+}
+
+/// The linked table of this object whose rows a specialization of this module can be about:
+/// not another specialization, nor one of another module of the tenant.
+async fn host(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    module: &str,
+    object: &Table,
+    target: &str,
+) -> Result<&'static Table> {
+    let refused = |reason| Error::invalid(reason).on("host");
+    let of_object = |table: &&Table| table.owner.is_some() && table.object == object.name;
+    let mut tables = own::tables(tx, known).await?.into_iter().filter(of_object);
+    let host = tables
+        .find(|table| table.target == target)
+        .ok_or_else(|| refused(Reason::UnknownObject))?;
+    if linked::is_specialization(tx, target).await? {
+        return Err(refused(Reason::UnknownObject));
+    }
+    match own::module_of(target) {
+        Some(of) if of != module => {
+            let module = of.to_owned();
+            Err(refused(Reason::ObjectOutOfReach { module }))
+        }
+        _ => Ok(host),
     }
 }
 
@@ -157,7 +183,14 @@ pub async fn make(
     check_key(&record, &input.key)?;
     let others = linked::find_every(tx).await?;
     check_name(tx, &record, &labels, None).await?;
-    check_guard(tx, object, input.kind, input.guard.as_deref()).await?;
+    let about = match (&input.host, input.kind) {
+        (None, _) => object,
+        (Some(_), Kind::Lines) => {
+            return Err(Error::invalid(Reason::OnlyForSpecialization).on("host"));
+        }
+        (Some(target), _) => host(tx, tables, &module, object, target).await?,
+    };
+    check_guard(tx, about, input.kind, input.guard.as_deref()).await?;
     let one = Linked {
         id: Uuid::now_v7(),
         module,
@@ -166,6 +199,7 @@ pub async fn make(
         labels,
         kind: input.kind,
         guard: input.guard,
+        host: input.host,
     };
     let own = own::find_every(tx).await?;
     let table = one.table().filter(|table| {
@@ -178,8 +212,8 @@ pub async fn make(
         return Err(Error::conflict(Reason::ObjectKeyReserved { key }).on("key"));
     };
     let made: Linked = sqlx::query_as(
-        "INSERT INTO schemas.linked_tables (id, module, object, key, labels, kind, guard)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
+        "INSERT INTO schemas.linked_tables (id, module, object, key, labels, kind, guard, host)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *",
     )
     .bind(one.id)
     .bind(one.module)
@@ -188,9 +222,10 @@ pub async fn make(
     .bind(Jsonb(one.labels))
     .bind(one.kind)
     .bind(one.guard)
+    .bind(one.host)
     .fetch_one(tx.conn())
     .await?;
-    store::run(tx, &linked::create(&table, object.name, made.kind)).await?;
+    store::run(tx, &linked::create(&table, object.name, &made)).await?;
     events::record(tx, objects::LINKED_CREATED, made.id).await?;
     Ok(made)
 }
@@ -224,7 +259,11 @@ pub async fn change(
     let record = record(tx, object).await?;
     let changed = labels.changed_from(&before.labels);
     check_name(tx, &record, &changed, Some(&before.key)).await?;
-    check_guard(tx, object, before.kind, input.guard.as_deref()).await?;
+    let about = match &before.host {
+        Some(target) => host(tx, tables, &before.module, object, target).await?,
+        None => object,
+    };
+    check_guard(tx, about, before.kind, input.guard.as_deref()).await?;
     let table: Linked = sqlx::query_as(
         "UPDATE schemas.linked_tables SET labels = $2, guard = $3 WHERE id = $1 RETURNING *",
     )

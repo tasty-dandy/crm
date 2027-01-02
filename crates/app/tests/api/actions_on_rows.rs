@@ -235,7 +235,7 @@ async fn the_people_of_an_account(pool: PgPool) {
     let link_id = made[0]["link_id"].as_str().unwrap();
     assert!(link_id.parse::<uuid::Uuid>().is_ok(), "{link_id}");
     let expected = json!([{ "link_id": link_id, "account_id": key, "name": "Durand",
-        "job_title": "DG", "extended": { "level": 2 } }]);
+        "job_title": "DG", "extended": { "level": 2 }, "specializations": [] }]);
     assert_eq!(made, expected);
 
     // Then the link, from the account.

@@ -54,6 +54,21 @@ fn linked_to<'a>(state: &'a SettingsState, table: &'a str) -> impl Iterator<Item
     linked.filter(move |row| text(row, "object") == table)
 }
 
+/// Those that are about the rows of this linked table.
+fn about_rows_of<'a>(state: &'a SettingsState, table: &'a str) -> impl Iterator<Item = &'a Value> {
+    let linked = rows(state, LINKED).iter();
+    linked.filter(move |row| text(row, "host") == table)
+}
+
+/// The linked table of this row, with what is about its rows.
+fn linked(state: &SettingsState, row: &Value) -> Option<Whole> {
+    let table = table_of_linked(row)?;
+    let about = about_rows_of(state, &table);
+    let mut tables: Vec<_> = about.filter_map(table_of_linked).collect();
+    tables.push(table);
+    Some(Whole::tables(text(row, "module"), tables))
+}
+
 /// The object of this row, with the tables linked to it.
 fn object(state: &SettingsState, row: &Value) -> Option<Whole> {
     let table = table_of_object(row)?;
@@ -69,7 +84,7 @@ pub fn whole(state: &SettingsState, table: &str, row: &Value) -> Option<Whole> {
     match table {
         MODULES => Some(Whole::module(text(row, "key"))),
         OBJECTS => object(state, row),
-        _ => Some(Whole::tables(text(row, "module"), [table_of_linked(row)?])),
+        _ => linked(state, row),
     }
 }
 
@@ -254,8 +269,11 @@ fn emptied(state: &SettingsState, whole: &Whole) -> Vec<Emptied> {
         }
         add(table, &row["plurals"], &row["labels"], is_archived(row));
     }
+    for row in rows(state, LINKED).iter().filter(|row| is_archived(row)) {
+        apart.extend(table_of_linked(row));
+    }
     for row in rows(state, LINKED) {
-        let with_object = apart.contains(text(row, "object"));
+        let with_object = apart.contains(text(row, "object")) || apart.contains(text(row, "host"));
         add(
             table_of_linked(row),
             &row["labels"],
@@ -421,6 +439,12 @@ fn needs_back(state: &SettingsState, table: &str, row: &Value) -> Vec<Root> {
     needed.extend(found(OBJECTS, &|other| {
         table_of_object(other).is_some_and(|table| targets.contains(table.as_str()))
     }));
+    if table == LINKED {
+        let host = text(row, "host");
+        needed.extend(found(LINKED, &|other| {
+            table_of_linked(other).is_some_and(|table| table == host)
+        }));
+    }
     needed
 }
 

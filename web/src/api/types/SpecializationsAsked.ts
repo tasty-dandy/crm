@@ -5,6 +5,7 @@
  */
 export type SpecializationsAsked = { 
 /**
- * As the API has it, with its id if it is saved already.
+ * As the API has it, with its id if it is saved already. A row of a linked table also
+ * has the id of its record, or the record itself as `record` while it is being typed.
  */
 record: Record<string, unknown>, };

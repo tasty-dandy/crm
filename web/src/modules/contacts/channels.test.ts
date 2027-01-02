@@ -2,7 +2,12 @@ import { expect, test } from "vitest";
 import { completedRows, newRow, type RowKind } from "./channels.ts";
 
 const rows: RowKind = { type: "work", presets: [], properties: [], schemas: [] };
-const other = (value: string, kind = "work") => ({ kind, value, extended: {} });
+const other = (value: string, kind = "work") => ({
+  kind,
+  value,
+  extended: {},
+  specializations: [],
+});
 const told = (typed: string[], others: ReturnType<typeof other>[]) =>
   completedRows(
     rows,

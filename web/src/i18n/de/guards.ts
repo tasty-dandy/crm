@@ -93,6 +93,8 @@ const guards: Texts["guards"] = {
   seeThem: "Anzeigen",
   incomplete: "Vervollständigen Sie die Bedingungen, um zu sehen, wer sie erfüllt.",
   noTrialWithOther: "Diese Bedingungen hängen von einem anderen Datensatz ab und können hier nicht gezählt werden.",
+  noTrialOfRow:
+    "Diese Bedingung betrifft eine Zeile einer verknüpften Tabelle: Sie wird im Eintrag ausprobiert, indem man eine Zeile ausfüllt.",
   noTrialOfEvent: "Ein Ereignis lässt sich hier nicht ausprobieren: Diese Bedingungen betreffen, was beim Klick eingegeben wurde.",
   whatCounts: "Es zählen nur die Datensätze, die jede Person sehen darf. Archivierte Datensätze zählen nicht.",
   tryOn: (one) => `An: ${one}`,

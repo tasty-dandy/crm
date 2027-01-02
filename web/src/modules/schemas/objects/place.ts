@@ -22,6 +22,8 @@ export type Place =
   | { kind: "newTable" }
   /** What only some records of the object will have. */
   | { kind: "newSpecialization" }
+  /** What only some rows of a table linked to it, or some of its links, will have. */
+  | { kind: "newRowSpecialization"; table: string }
   /** A list of values that no field has yet. */
   | { kind: "newList" }
   /** Of an object that the tenant made: what comes with its module. */
@@ -79,6 +81,8 @@ function partsOf(place: Place): string[] {
       return [...table, "regles", place.rule];
     case "newRule":
       return [...table, "nouvelle-regle"];
+    case "newRowSpecialization":
+      return [...table, "nouvelle-specialisation"];
     case "value":
       return [...table, "valeurs", place.value];
     case "newValue":
@@ -110,6 +114,7 @@ export function placeOf(rest: string, main: string): Place | null {
   if (next === "nouveau-champ" && !id) return { kind: "newField", table: key, group: null };
   if (next === "nouvelle-valeur" && !id) return { kind: "newValue", table: key, parent: null };
   if (next === "nouvelle-regle" && !id) return { kind: "newRule", table: key };
+  if (next === "nouvelle-specialisation" && !id) return { kind: "newRowSpecialization", table: key };
   if (next === "regles" && id && !last) return { kind: "rule", table: key, rule: id };
   if (next === "champs" && id) {
     if (!last) return { kind: "field", table: key, field: id };

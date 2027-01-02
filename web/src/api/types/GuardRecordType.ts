@@ -12,6 +12,11 @@ export type GuardRecordType = { object: string,
  */
 is_event: boolean, 
 /**
+ * They are about the rows of a linked table, that have no name of their own to choose
+ * one to try them on.
+ */
+is_row: boolean, 
+/**
  * One of them.
  */
 one: Labels, 

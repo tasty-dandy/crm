@@ -50,6 +50,18 @@ pub async fn children_at<T: DeserializeOwned>(
     told(tx, table, rows).await
 }
 
+/// The same with their whole values, for what compares them and never tells them.
+pub async fn whole_children_at(
+    tx: &mut TenantTx,
+    table: &'static str,
+    column: &'static str,
+    parent_id: Uuid,
+    at: DateTime<Utc>,
+) -> Result<Vec<Value>> {
+    let filter = format!("h.data ->> '{column}' = $1");
+    select(tx, table, &filter, parent_id, at).await
+}
+
 async fn told<T: DeserializeOwned>(
     tx: &mut TenantTx,
     table: &str,

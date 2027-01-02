@@ -3,7 +3,7 @@
  * typed, before anything is saved.
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { RecordCopy } from "../../api/types/RecordCopy.ts";
@@ -18,19 +18,49 @@ import { useSettled } from "../../ui/useSettled.ts";
 import { completed } from "../presets/start.ts";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
+import { MaskedRow } from "../schemas/Masked.tsx";
 import { useLinkedTables } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, type Values, valuesOf } from "../schemas/values.ts";
-import { type SpecializationDrafts, type SpecializationOf, specializationsOf } from "./form.ts";
+import { AddedLines } from "./Added.tsx";
+import { draftsIn, type SpecializationDrafts, type SpecializationOf, specializationsOf } from "./form.ts";
 import { fieldsOf, type RecordKind, targetOf } from "./kind.ts";
 
 type Kind = RecordKind<string>;
 
 const NONE: LinkedTable[] = [];
 
-/** Those of a type of record, the oldest first. */
-const specializationsIn = (tables: LinkedTable[], kind: Kind) =>
-  tables.filter((one) => one.kind === "specialization" && one.object === targetOf(kind));
+/** Those of a type of record, or of the rows of a linked table, the oldest first. */
+const specializationsIn = (tables: LinkedTable[], target: string) =>
+  tables.filter((one) => one.kind === "specialization" && (one.host ?? one.object) === target);
+
+/** Whether what is typed has it, once the server told which ones it would have. */
+const isMet = (keys: string[], { guard, key }: LinkedTable) => guard === null || keys.includes(key);
+
+/** Asks which ones a record would have. `typed`: as the API has it. */
+function useAsk() {
+  const { api } = useTenant();
+  return (target: string, typed: object) => {
+    const body: SpecializationsAsked = { record: typed as SpecializationsAsked["record"] };
+    return api<string[]>("POST", `/schemas/specializations/${target}/active`, body);
+  };
+}
+
+/** What to send of those of a record or of a row: the screen may be late. */
+export function useSent() {
+  const ask = useAsk();
+  const { data = NONE } = useLinkedTables();
+  return async (
+    target: string,
+    typed: object,
+    drafts: SpecializationDrafts,
+    schemas: ExtendedSchema[],
+  ) => {
+    const tables = specializationsIn(data, target);
+    const keys = tables.some(({ guard }) => guard !== null) ? await ask(target, typed) : [];
+    return specializationsOf(tables.filter((one) => isMet(keys, one)), drafts, schemas);
+  };
+}
 
 interface Known extends SpecializationOf {
   labels: Labels;
@@ -39,67 +69,79 @@ interface Known extends SpecializationOf {
 }
 
 interface Options {
-  kind: Kind;
+  /** Name in the schemas of the type of record, or of the linked table. */
+  target: string;
   schemas: ExtendedSchema[];
-  /** The record as it would be sent, with its id if it is saved already. */
+  /**
+   * The record as it would be sent, with its id if it is saved already. A row also has the id
+   * of its record, or this one as `record` while it is being typed.
+   */
   record: object;
   drafts: SpecializationDrafts;
   onChange: (drafts: SpecializationDrafts) => void;
   /** What the record has there. */
   saved?: Specialization[] | undefined;
+  /** In a row, under its own fields. */
+  inRow?: boolean;
+  /** Of those that it has, the fields to ask for: all of them if it is not told. */
+  isAsked?: (key: string, field: Field) => boolean;
+  /** Where it is, among what is sent. */
+  at?: string;
 }
 
+const all = () => true;
+
 export function useSpecializations({
-  kind,
+  target,
   schemas,
   record,
   drafts,
   onChange,
   saved = [],
+  inRow = false,
+  isAsked = all,
+  at = "",
 }: Options) {
-  const { tenant, api } = useTenant();
-  const target = targetOf(kind);
+  const { tenant } = useTenant();
+  const ask = useAsk();
+  const sent = useSent();
   const { data = NONE } = useLinkedTables();
-  const tables = specializationsIn(data, kind);
+  const tables = specializationsIn(data, target);
   const guarded = tables.some(({ guard }) => guard !== null);
-  const ask = (record: string) => {
-    const body: SpecializationsAsked = { record: JSON.parse(record) };
-    return api<string[]>("POST", `/schemas/specializations/${target}/active`, body);
-  };
   const typed = JSON.stringify(record);
   const settled = useSettled(typed);
   const met = useQuery({
     queryKey: [tenant.id, "specializations", target, settled],
-    queryFn: () => ask(settled),
+    queryFn: () => ask(target, JSON.parse(settled) as object),
     enabled: guarded,
     // What is on the screen stays there until the answer comes.
     placeholderData: keepPreviousData,
     gcTime: 0,
   });
-  const meets = (keys: string[] | undefined) => (one: LinkedTable) =>
-    one.guard === null ||
-    (keys ? keys.includes(one.key) : saved.some(({ key, active }) => active && key === one.key));
-  const isActive = meets(met.data);
-  const all: Known[] = tables.map(({ key, table, labels }) => ({
+  const known = met.data ?? saved.filter(({ active }) => active).map(({ key }) => key);
+  const isActive = (one: LinkedTable) => isMet(known, one);
+  const Heading = inRow ? "h3" : "h2";
+  const every: Known[] = tables.map(({ key, table, labels }) => ({
     key,
     table,
     labels,
     fields: fieldsOf(table, schemas),
   }));
-  const parts = all.flatMap((one, index): { key: string; part: (error: unknown) => ReactNode }[] => {
+  const parts = every.flatMap((one, index): { key: string; part: (error: unknown) => ReactNode }[] => {
     const { key, labels, fields } = one;
     if (isActive(tables[index]!)) {
-      if (activeOnly(fields).length === 0) return [];
+      const asked = activeOnly(fields).filter((field) => isAsked(key, field));
+      if (asked.length === 0) return [];
       const part = (error: unknown) => (
         <>
-          <h2>{named(labels)}</h2>
+          <Heading>{named(labels)}</Heading>
           <ExtendedInput
-            fields={fields}
+            fields={asked}
             drafts={drafts[key] ?? {}}
             onChange={(typed) => onChange({ ...drafts, [key]: typed })}
             schemas={schemas}
             error={error}
-            path={`specializations.${key}`}
+            path={`${at}specializations.${key}`}
           />
         </>
       );
@@ -108,34 +150,37 @@ export function useSpecializations({
     const values = saved.find((one) => one.key === key)?.extended ?? {};
     if (Object.keys(values).length === 0) return [];
     const part = () => (
-      <NoLonger labels={labels}>
+      <NoLonger labels={labels} inRow={inRow}>
         <ExtendedValues fields={fields} values={values} schemas={schemas} />
       </NoLonger>
     );
     return [{ key, part }];
   });
+  const given = () => sent(target, record, drafts, schemas);
   return {
-    all,
+    all: every,
     /** Those that the record would have, as far as is known now. */
-    active: all.filter((_, index) => isActive(tables[index]!)),
+    active: every.filter((_, index) => isActive(tables[index]!)),
     /** Each one that has something to show. */
     parts,
     /** Why the server could not tell which ones. */
     error: met.error,
-    /** The record to send with what was typed in those that it has: the screen may be late. */
-    sent: async <Input extends object>(input: Input) => {
-      const keys = guarded ? await ask(typed) : [];
-      const active = tables.filter(meets(keys));
-      return { ...input, specializations: specializationsOf(active, drafts, schemas) };
-    },
+    /** What to send of what was typed in those that it has. */
+    given,
+    /** The record to send with it. */
+    sent: async <Input extends object>(input: Input) => ({ ...input, specializations: await given() }),
   };
 }
 
 /** The same for a record to come, which starts with nothing there. */
-export function useNewSpecializations(options: Pick<Options, "kind" | "schemas" | "record">) {
+export function useNewSpecializations({
+  kind,
+  ...options
+}: Pick<Options, "schemas" | "record"> & { kind: Kind }) {
   const { schemas } = options;
   const [drafts, setDrafts] = useState<SpecializationDrafts>({});
-  const its = useSpecializations({ ...options, drafts, onChange: setDrafts });
+  const target = targetOf(kind);
+  const its = useSpecializations({ ...options, target, drafts, onChange: setDrafts });
   const isTyped = ({ key, fields }: Known) =>
     Object.keys(valuesOf(activeOnly(fields), drafts[key] ?? {}, schemas)).length > 0;
   return {
@@ -182,16 +227,72 @@ export function SpecializationParts({
 export const NoLonger = ({
   labels,
   title = named(labels),
+  inRow = false,
   children,
 }: {
   labels: Labels;
   title?: string;
+  inRow?: boolean;
   children: ReactNode;
+}) => {
+  const Heading = inRow ? "h3" : "h2";
+  return (
+    <div className="stack no-longer">
+      <Heading>
+        {title} · <span className="muted">{t.linked.noLonger}</span>
+      </Heading>
+      {children}
+    </div>
+  );
+};
+
+/** The same as `useSpecializations` for a row, in its own form. */
+export function useRowSpecializations({
+  saved = [],
+  ...options
+}: Pick<Options, "target" | "schemas" | "record" | "saved" | "isAsked" | "at">) {
+  const [drafts, setDrafts] = useState(() => draftsIn(saved, options.schemas));
+  return useSpecializations({ ...options, saved, drafts, onChange: setDrafts, inRow: true });
+}
+
+/** In the form of a row, after its other fields. */
+export const RowSpecializationParts = ({
+  of: { parts, error },
+  refused,
+}: {
+  of: Pick<ReturnType<typeof useSpecializations>, "parts" | "error">;
+  refused: unknown;
 }) => (
-  <div className="stack no-longer">
-    <h2>
-      {title} · <span className="muted">{t.linked.noLonger}</span>
-    </h2>
-    {children}
-  </div>
+  // What waits for another row, or is masked there, is not about this one.
+  <MaskedRow value={null}>
+    {parts.map(({ key, part }) => (
+      <section key={key} className="added stack tight">
+        {part(refused)}
+      </section>
+    ))}
+    <ErrorNote error={error} />
+  </MaskedRow>
 );
+
+/** Under a row: what it has there, and what it keeps although it no longer applies. */
+export const SpecializedLines = ({
+  all,
+  schemas,
+}: {
+  all: Specialization[];
+  schemas: ExtendedSchema[];
+}) =>
+  all
+    .filter(({ active, extended, row }) => Object.keys(extended).length > 0 || (active && row))
+    .map(({ key, table, labels, active, row, extended }) => {
+      const lines = <AddedLines target={table} values={extended} schemas={schemas} row={row} />;
+      if (active) return <Fragment key={key}>{lines}</Fragment>;
+      return (
+        <span key={key} className="lines no-longer">
+          <span className="muted">
+            {named(labels)} · {t.linked.noLonger}
+          </span>
+          {lines}
+        </span>
+      );
+    });

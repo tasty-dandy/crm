@@ -3,7 +3,6 @@
 //! program, each one under `extended.` and its key.
 
 use crm_kernel::auth::identity;
-use crm_kernel::culture::Labels;
 use crm_kernel::deeds::Asks;
 use crm_kernel::events::Column;
 use crm_kernel::fields::{Choice, Field, Kind};
@@ -12,6 +11,7 @@ use crm_kernel::structure::{FieldKind, PartLook, Shown};
 use crm_kernel::{IN_CHARGE, Named, Result, TenantTx};
 use serde_json::{Map, Value, json};
 
+use crate::views::specialized_name;
 use crate::{Definition, FieldType, Table, definition_of, store};
 
 /// Type of object of the people of the company.
@@ -25,7 +25,7 @@ pub async fn record_fields(
     let definition = definition_of(tx, record).await?;
     let records = tx.records().await?;
     let mut fields = fields_of(&records, record, definition.as_ref());
-    fields.extend(of_specializations(tx, &records, record).await?);
+    fields.extend(of_specializations(tx, &records, record, None).await?);
     Ok((fields, definition))
 }
 
@@ -63,17 +63,22 @@ pub fn specialization_key(key: &str) -> Option<(&str, &str)> {
     key.split_once('.')
 }
 
-/// The fields of the specializations of a type of record. Which ones a record has is only
-/// known once it is there: none is required.
+/// The fields of the specializations of a type of record, or of the rows of its linked table
+/// `host`. Which ones a record has is only known once it is there: none is required.
 async fn of_specializations(
     tx: &mut TenantTx,
     records: &[RecordType],
     record: &RecordType,
+    host: Option<&str>,
 ) -> Result<Vec<Field>> {
     let mut all = Vec::new();
     for shown in record.table.parts {
-        let PartLook::Specialization(names) = shown.look else {
-            continue;
+        let names = match shown.look {
+            PartLook::Specialization(names) if host.is_none() => names,
+            PartLook::RowSpecialization {
+                host: of, names, ..
+            } if host == Some(of) => names,
+            _ => continue,
         };
         let mut parts = record.object.parts.iter();
         let part = parts.find(|part| part.field == shown.field);
@@ -88,10 +93,7 @@ async fn of_specializations(
             else {
                 continue;
             };
-            let labels = Labels::in_each(|language| {
-                let name = told.labels.get(language).unwrap_or(&field.key);
-                format!("{} – {name}", names.get(language))
-            });
+            let labels = specialized_name(names, &told.labels);
             all.push(Field {
                 key: format!("{SPECIALIZATIONS}.{}.{}", shown.field, field.key),
                 labels,
@@ -154,6 +156,10 @@ pub async fn row_fields(tx: &mut TenantTx, table: &Table) -> Result<Vec<Field>> 
     let records = tx.records().await?;
     let mut all = records.iter();
     let record = all.find(|record| record.object.table == table.object);
+    let theirs = match record {
+        Some(record) => of_specializations(tx, &records, record, Some(table.target)).await?,
+        None => Vec::new(),
+    };
     let own = record.into_iter().flat_map(|record| {
         let mut parts = record.object.parts.iter();
         let part = parts.find(|part| part.table == table.name);
@@ -170,6 +176,7 @@ pub async fn row_fields(tx: &mut TenantTx, table: &Table) -> Result<Vec<Field>> 
     });
     Ok(own
         .chain(properties(&records, definition.as_ref()))
+        .chain(theirs)
         .collect())
 }
 

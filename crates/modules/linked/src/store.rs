@@ -1,6 +1,9 @@
 use chrono::{DateTime, Utc};
+use crm_kernel::records::{self, EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Assignment, Error, Result, TenantTx, acts, events, seen};
-use crm_schemas::{LINKED_OWNER as OWNER, LinkedKind, OwnTable, Reason, Table};
+use crm_schemas::{
+    LINKED_OWNER as OWNER, LinkedKind, OwnTable, Reason, Specialization, Specializations, Table,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
@@ -14,6 +17,39 @@ pub struct Row {
     pub id: Uuid,
     /// Values of the fields, by key.
     pub extended: Map<String, Value>,
+    /// What only some rows have.
+    pub specializations: Vec<Specialization>,
+}
+
+/// What a row takes.
+#[derive(Debug, Default, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "LinkedRowInput")]
+pub struct Input {
+    /// Values of the fields, by key.
+    #[serde(default)]
+    pub extended: Map<String, Value>,
+    /// Values of the specializations of its rows, by key then by property. Those that are not
+    /// there stay as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
+}
+
+impl Input {
+    /// From values that are all side by side: those of the specializations are together, as
+    /// in an [`Input`].
+    fn of(values: &Map<String, Value>) -> Result<Self> {
+        records::input(&beside(values))
+    }
+}
+
+/// The same values, as an [`Input`] has them.
+fn beside(values: &Map<String, Value>) -> Values {
+    let mut extended = values.clone();
+    let specializations = extended.remove(SPECIALIZATIONS);
+    let specializations = specializations.map(|all| (SPECIALIZATIONS.to_owned(), all));
+    let extended = (EXTENDED.to_owned(), Value::Object(extended));
+    std::iter::once(extended).chain(specializations).collect()
 }
 
 /// A linked table, with what its object says of its records.
@@ -109,15 +145,22 @@ pub async fn all(
     archived(tx, place, record).await?;
     if let Some(at) = at {
         let rows = table.rows_at(tx, record, at).await?.into_iter();
-        let rows = rows.map(|(Past { id }, extended)| Row { id, extended });
+        let mut theirs = crm_schemas::specializations_of_rows_at(tx, table, record, at).await?;
+        let rows = rows.map(|(Past { id }, extended)| Row {
+            id,
+            extended,
+            specializations: theirs.remove(&id).unwrap_or_default(),
+        });
         return Ok(rows.collect());
     }
     let definition = table.definition(tx).await?;
     let ids = ids(tx, place, record).await?;
     let mut values = table.read_all(tx, &ids, definition.as_ref()).await?;
+    let mut theirs = crm_schemas::specializations_of_rows(tx, table, &ids).await?;
     let rows = ids.into_iter().map(|id| Row {
         id,
         extended: values.remove(&id).unwrap_or_default(),
+        specializations: theirs.remove(&id).unwrap_or_default(),
     });
     Ok(rows.collect())
 }
@@ -139,30 +182,50 @@ pub async fn tell(tx: &mut TenantTx, place: &Place, record: Uuid) -> Result<()> 
     events::record(tx, place.assignment.changed, record).await
 }
 
-pub async fn add(
-    tx: &mut TenantTx,
-    place: &Place,
-    record: Uuid,
-    extended: &Map<String, Value>,
-) -> Result<Row> {
+pub async fn add(tx: &mut TenantTx, place: &Place, record: Uuid, input: &Input) -> Result<Row> {
     let id = Uuid::now_v7();
-    let extended = put(tx, place, (record, id), extended).await?;
+    let extended = insert(tx, place, (record, id), input).await?;
     tell(tx, place, record).await?;
-    Ok(Row { id, extended })
+    row(tx, place, id, extended).await
 }
 
-/// Adds a row with this id, made by [`Uuid::now_v7`], without telling it: see [`tell`].
+async fn row(
+    tx: &mut TenantTx,
+    place: &Place,
+    id: Uuid,
+    extended: Map<String, Value>,
+) -> Result<Row> {
+    Ok(Row {
+        id,
+        extended,
+        specializations: crm_schemas::specializations(tx, place.table, id).await?,
+    })
+}
+
+/// Adds a row with this id, made by [`Uuid::now_v7`], without telling it: see [`tell`]. Its
+/// values are side by side, with those of its specializations under `specializations`.
 pub async fn put(
     tx: &mut TenantTx,
     place: &Place,
+    row: (Uuid, Uuid),
+    values: &Map<String, Value>,
+) -> Result<()> {
+    insert(tx, place, row, &Input::of(values)?).await?;
+    Ok(())
+}
+
+async fn insert(
+    tx: &mut TenantTx,
+    place: &Place,
     (record, id): (Uuid, Uuid),
-    extended: &Map<String, Value>,
+    input: &Input,
 ) -> Result<Map<String, Value>> {
     let table = place.table;
     let definition = table.definition(tx).await?;
     let given = table
-        .given(tx, None, definition.as_ref(), extended, &Map::new())
+        .given(tx, None, definition.as_ref(), &input.extended, &Map::new())
         .await?;
+    let specializations = Specializations::of(tx, table, None, &input.specializations).await?;
     check(tx, place, record).await?;
     sqlx::query(AssertSqlSafe(format!(
         "INSERT INTO {} (id, {OWNER}) VALUES ($1, $2)",
@@ -175,44 +238,50 @@ pub async fn put(
     table
         .save(tx, id, definition.as_ref(), &given, &Map::new())
         .await?;
+    specializations.save(tx, id).await?;
     Ok(crm_schemas::told(definition.as_ref(), given.into_now()))
 }
 
 pub async fn update(
     tx: &mut TenantTx,
     place: &Place,
-    row: (Uuid, Uuid),
-    extended: &Map<String, Value>,
+    (record, id): (Uuid, Uuid),
+    input: Input,
 ) -> Result<Row> {
-    let (extended, changed) = replace(tx, place, row, |_| extended.clone()).await?;
-    let (record, id) = row;
+    let (extended, changed) = replace(tx, place, (record, id), |_| Ok(input)).await?;
     if changed {
         tell(tx, place, record).await?;
     }
-    Ok(Row { id, extended })
+    row(tx, place, id, extended).await
 }
 
 /// Changes these fields of a row, without telling it: see [`tell`]. Returns whether
-/// anything did.
+/// anything did. The values are told as for [`put`].
 pub async fn change(
     tx: &mut TenantTx,
     place: &Place,
     row: (Uuid, Uuid),
     values: &Map<String, Value>,
 ) -> Result<bool> {
-    let over = |mut current: Map<String, Value>| {
-        current.extend(values.clone());
-        current
+    let values = beside(values);
+    let specializations =
+        crm_schemas::specializations_given(tx, place.table, row.1, &values).await?;
+    let over = |extended| {
+        let current = Input {
+            extended,
+            specializations,
+        };
+        records::input_over(&current, &values)
     };
     Ok(replace(tx, place, row, over).await?.1)
 }
 
-/// `input` gives all its values, from those that it has.
+/// `input` gives all that it takes, from the values that it has.
 async fn replace(
     tx: &mut TenantTx,
     place: &Place,
     (record, id): (Uuid, Uuid),
-    input: impl FnOnce(Map<String, Value>) -> Map<String, Value>,
+    input: impl FnOnce(Map<String, Value>) -> Result<Input>,
 ) -> Result<(Map<String, Value>, bool)> {
     let table = place.table;
     let known = sqlx::query(AssertSqlSafe(format!(
@@ -226,18 +295,20 @@ async fn replace(
     known.ok_or(Error::NotFound)?;
     let definition = table.definition(tx).await?;
     let current = table.read(tx, id, definition.as_ref()).await?;
-    let input = input(current.clone());
+    let input = input(current.clone())?;
     let given = table
-        .given(tx, Some(id), definition.as_ref(), &input, &current)
+        .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
         .await?;
-    let same = *given.now() == current;
-    if same && !given.waits() {
+    let specializations = Specializations::of(tx, table, Some(id), &input.specializations).await?;
+    let same = *given.now() == current && !specializations.change();
+    if same && !given.waits() && !specializations.waits() {
         return Ok((current, false));
     }
     check(tx, place, record).await?;
     table
         .save(tx, id, definition.as_ref(), &given, &current)
         .await?;
+    specializations.save(tx, id).await?;
     Ok((
         crm_schemas::told(definition.as_ref(), given.into_now()),
         !same,
@@ -253,6 +324,7 @@ pub async fn remove(tx: &mut TenantTx, place: &Place, (record, id): (Uuid, Uuid)
 /// keeps what they held. Not found if one of them is not there.
 pub async fn take_out(tx: &mut TenantTx, place: &Place, record: Uuid, rows: &[Uuid]) -> Result<()> {
     check(tx, place, record).await?;
+    let all = crm_schemas::with_specializations(tx, place.table, rows).await?;
     let removed = sqlx::query(AssertSqlSafe(format!(
         "DELETE FROM {} WHERE id = ANY ($1) AND {OWNER} = $2",
         place.table.name
@@ -263,7 +335,7 @@ pub async fn take_out(tx: &mut TenantTx, place: &Place, record: Uuid, rows: &[Uu
     .await?
     .rows_affected();
     match usize::try_from(removed) == Ok(rows.len()) {
-        true => crm_schemas::rows_removed(tx, rows).await,
+        true => crm_schemas::rows_removed(tx, &all).await,
         false => Err(Error::NotFound),
     }
 }

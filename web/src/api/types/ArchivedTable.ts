@@ -11,7 +11,8 @@ table: string,
  */
 labels: Labels, 
 /**
- * Name in the schemas of the object that it is linked to, if it is.
+ * Name in the schemas of the object that it is linked to, or of the linked table whose
+ * rows have it, if there is one.
  */
 to: string | null, 
 /**

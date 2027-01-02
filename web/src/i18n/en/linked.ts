@@ -63,6 +63,7 @@ const linked: typeof fr = {
   onlyIf: (guard) => `if “${guard}”`,
   dashed: "Dashed line: the specialization only exists for some records.",
   everyRecord: "All records",
+  everyRow: "All the rows",
   /** « 42 tickets sur 310. » */
   activeFor: (records, total) => `${records} out of ${total}.`,
   changingGuard: (guard) => `Change the guard “${guard}”?`,
