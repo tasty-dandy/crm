@@ -475,6 +475,7 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
 | `GET /api/v1/data/$metadata` | Leurs colonnes et leurs liens, en XML |
 | `GET /api/v1/data/{table}` | Ses lignes, 5 000 par page au plus. `@odata.nextLink` mène à la suite. Options : `$select`, `$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$expand` |
 | `GET /api/v1/data/{table}({id})`, `GET /api/v1/data/{table}/$count` | Une ligne, et le nombre de lignes |
+| `GET /api/v1/data/{table}({id})/{lien}`, et `…/{lien}/$count` | Ce qui est relié à cette ligne, avec les mêmes options qu'une table. Excel et Power BI l'appellent ligne par ligne quand on déplie une colonne liée : avec beaucoup de lignes, mieux vaut charger les deux tables, leur lien est déjà connu |
 | `GET` et `PUT /api/feed/exposure` | Pour les administrateurs : ce qui est exposé |
 | `GET` et `POST /api/feed/views`, `PUT` et `DELETE /api/feed/views/{id}` | Pour les administrateurs : les vues préparées |
 | `GET /api/feed/views/preview` | Leurs premières lignes, et leur nombre de fiches, avant de publier |
