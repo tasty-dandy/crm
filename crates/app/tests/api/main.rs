@@ -75,6 +75,7 @@ mod modules_building;
 mod modules_events;
 mod modules_fields;
 mod modules_forms;
+mod modules_guards;
 mod modules_lists;
 mod modules_menus;
 mod modules_pages;

@@ -25,8 +25,8 @@ use crate::own::{self, OBJECTS, Object};
 use crate::personal::{self, Personal};
 use crate::structure::{FIELDS, SCHEMAS};
 use crate::{
-    Table, alike, approvals, business, event_building, field_building, held, masked, named, one,
-    reference_building, store,
+    Table, alike, approvals, business, event_building, field_building, held, masked, named,
+    norm_building, one, reference_building, store,
 };
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
@@ -291,6 +291,7 @@ pub async fn detail(
         Of::List => Some(of_list(tx, element).await?),
         Of::Value => Some(of_value(tx, element).await?),
         Of::Reference => Some(reference_building::detail(tx, element).await?),
+        Of::Norm => Some(norm_building::detail(tx, known, element).await?),
         Of::Event => Some(event_building::detail(tx, element).await?),
         Of::Field => inner_field(tx, known, element.id)
             .await?

@@ -151,8 +151,22 @@ fn text_of(reason: &str) -> Option<Names> {
             "Es steht auf einer Seite und behält deshalb sein Objekt.",
             "È su una scheda: mantiene il suo oggetto.",
         ),
+        "setting_used" => Names::new(
+            "Encore utilisé par : {used_by}.",
+            "Still used by: {used_by}.",
+            "Todavía lo usa: {used_by}.",
+            "Wird noch verwendet von: {used_by}.",
+            "Ancora usato da: {used_by}.",
+        ),
         _ => return None,
     })
+}
+
+/// The names of what uses it, whose reason gives them in every language.
+fn used_by(words: &Words, all: &[Value]) -> String {
+    let labels = all.iter().map(|one| Labels::deserialize(&one["labels"]));
+    let names = labels.flatten().map(|labels| words.text(&labels));
+    names.collect::<Vec<_>>().join(", ")
 }
 
 pub fn unavailable(words: &Words, error: &Error) -> Unavailable {
@@ -165,9 +179,11 @@ pub fn unavailable(words: &Words, error: &Error) -> Unavailable {
         let text = names.get(words.language).to_owned();
         let told = error.reason().into_iter().flatten();
         told.fold(text, |text, (key, value)| {
-            let value = value
-                .as_str()
-                .map_or_else(|| value.to_string(), str::to_owned);
+            let value = match value {
+                Value::String(text) => text.clone(),
+                Value::Array(all) if key == "used_by" => used_by(words, all),
+                value => value.to_string(),
+            };
             text.replace(&format!("{{{key}}}"), &value)
         })
     });

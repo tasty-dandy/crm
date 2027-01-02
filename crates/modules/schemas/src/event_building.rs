@@ -74,6 +74,13 @@ const HEARD_BY: Names = Names::new(
     "Was darauf reagiert",
     "Che cosa lo ascolta",
 );
+pub const USED_BY: Names = Names::new(
+    "Utilisé par",
+    "Used by",
+    "Usado por",
+    "Verwendet von",
+    "Usato da",
+);
 const NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
 const TYPE: Names = Names::new("Type", "Type", "Tipo", "Typ", "Tipo");
 
@@ -140,22 +147,42 @@ pub async fn of_program(tx: &mut TenantTx) -> Result<Vec<Element>> {
 
 // ---- Opening one
 
-/// Each leads to what it is, when it is something of « Modules ».
-async fn users(
-    tx: &mut TenantTx,
-    (key, names): (&str, Names),
-    used_by: Vec<Usage>,
-) -> Result<Section> {
-    let all = match used_by.is_empty() {
-        true => Vec::new(),
-        false => elements::all(tx).await?,
-    };
-    let mut lines = Vec::new();
+/// What each of them is, when it is something of « Modules ».
+async fn known_as(tx: &mut TenantTx, used_by: Vec<Usage>) -> Result<Vec<(Usage, Option<Element>)>> {
+    if used_by.is_empty() {
+        return Ok(Vec::new());
+    }
+    let all = elements::all(tx).await?;
+    let mut known = Vec::with_capacity(used_by.len());
     for one in used_by {
         let found = match all.iter().find(|element| element.id == one.id) {
             Some(element) => Some(element.clone()),
             None => elements::inner(tx, one.id).await?,
         };
+        known.push((one, found));
+    }
+    Ok(known)
+}
+
+/// The same, each with the name that it has in « Modules »: two dates of the same field are
+/// told apart.
+pub async fn fully_named(tx: &mut TenantTx, used_by: Vec<Usage>) -> Result<Vec<Usage>> {
+    let known = known_as(tx, used_by).await?.into_iter();
+    let named = known.map(|(one, found)| Usage {
+        labels: found.map_or(one.labels, |element| element.labels),
+        ..one
+    });
+    Ok(named.collect())
+}
+
+/// What uses something. Each leads to what it is, when it is something of « Modules ».
+pub async fn users(
+    tx: &mut TenantTx,
+    (key, names): (&str, Names),
+    used_by: Vec<Usage>,
+) -> Result<Section> {
+    let mut lines = Vec::new();
+    for (one, found) in known_as(tx, used_by).await? {
         let kind = found.as_ref().map(|element| element.kind.told().key);
         let id = found.as_ref().map(|element| element.id);
         let name = found.map_or(one.labels, |element| element.labels);

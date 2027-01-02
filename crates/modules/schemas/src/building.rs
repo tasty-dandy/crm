@@ -20,7 +20,7 @@ use crate::reach::{BASE, block_of};
 use crate::wholes::Root;
 use crate::{
     Reason, Table, asked, business, elements, event_building, field_building, keys, list_building,
-    lists, own, reference_building, store, table_building, wholes_routes,
+    lists, norm_building, own, reference_building, store, table_building, wholes_routes,
 };
 
 const ADD_MODULE: &str = "add_module";
@@ -43,6 +43,16 @@ async fn module_at(tx: &mut TenantTx, site: &Site) -> Result<Option<Module>> {
     Ok(all.find(|one| one.id == *id))
 }
 
+/// Whether this is a module that is not archived: what the whole company shares is added from
+/// any of them.
+pub async fn is_open(tx: &mut TenantTx, site: &Site) -> Result<bool> {
+    let Site::Module { key, .. } = site else {
+        return Ok(false);
+    };
+    let supplied = tx.blocks().iter().any(|block| block.key == key);
+    Ok(supplied || module_at(tx, site).await?.is_some())
+}
+
 /// What opens with the right button in the diagram, and nothing else.
 pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> Result<Vec<Deed>> {
     if let Some(all) = event_building::deeds(tx, site).await? {
@@ -54,8 +64,7 @@ pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> R
             vec![ModuleAction::AddModule.told(lock.as_ref())]
         }
         Site::Module { key, .. } => {
-            let supplied = tx.blocks().iter().any(|block| block.key == key);
-            if !supplied && module_at(tx, site).await?.is_none() {
+            if !is_open(tx, site).await? {
                 return Ok(Vec::new());
             }
             menus::all(tx, known, key).await?.module
@@ -75,6 +84,7 @@ pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> R
     if module_at(tx, site).await?.is_some() {
         all.push(event_building::of_module(tx).await?);
     }
+    all.extend(norm_building::deeds(tx, known, site).await?);
     Ok(all)
 }
 
@@ -228,6 +238,9 @@ pub async fn form(
             if let Some(form) = event_building::form(tx, known, site, key, given).await? {
                 return Ok(Some(form));
             }
+            if let Some(form) = norm_building::form(tx, known, site, key, given).await? {
+                return Ok(Some(form));
+            }
             if let Some(form) = reference_building::form(tx, site, key).await? {
                 return Ok(Some(form));
             }
@@ -273,6 +286,9 @@ pub async fn build(
     values: &Map<String, Value>,
 ) -> Result<Option<Built>> {
     if let Some(built) = event_building::build(tx, known, site, key, values).await? {
+        return Ok(Some(built));
+    }
+    if let Some(built) = norm_building::build(tx, known, site, key, values).await? {
         return Ok(Some(built));
     }
     if let Some(built) = reference_building::build(tx, site, key, values).await? {
@@ -407,6 +423,9 @@ pub async fn confirmation(
     key: &str,
 ) -> Result<Option<Labels>> {
     if let Some(asked) = event_building::confirmation(tx, site, key).await? {
+        return Ok(Some(asked));
+    }
+    if let Some(asked) = norm_building::confirmation(tx, site, key).await? {
         return Ok(Some(asked));
     }
     if let Some(asked) = reference_building::confirmation(tx, site, key).await? {

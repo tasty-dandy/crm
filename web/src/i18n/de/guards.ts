@@ -6,9 +6,7 @@ const guards: Texts["guards"] = {
   title: "Guards",
   intro: "Ein Guard ist eine Bedingung mit einem Namen. Man schreibt sie einmal und verwendet sie überall.",
   create: "Neuer Guard",
-  submit: "Guard erstellen",
   createAndReturn: "Erstellen und zurück",
-  delete: "Guard löschen",
   /** After a guard made on the way. `from`: the page that asked for it. */
   comeBack: (from) => `Nach dem Erstellen kehren Sie zu „${from}“ zurück, und dieser Guard ist ausgewählt.`,
   /** The same for one that is only looked at. */
@@ -116,7 +114,6 @@ const guards: Texts["guards"] = {
   trial: "Ausprobieren",
   beforeAfter: (before, after) =>
     `Bisher erfüllt von ${plural(before, "Datensatz", "Datensätzen")}, künftig von ${number(after)}.`,
-  change: "Guard ändern",
   kept: (name) => `„${name}“ kann nicht gelöscht werden`,
   reliedOn: "Wird verwendet von:",
   chooseAnother: "Wählen Sie dort einen anderen Guard und löschen Sie dann diesen.",

@@ -74,7 +74,7 @@ use crm_kernel::records::Values;
 use crm_kernel::screens::Supplied;
 use crm_kernel::services::Caller;
 use crm_kernel::structure::Block;
-use crm_kernel::uses::{Setting, Usage};
+use crm_kernel::uses::{Following, Setting, Usage};
 use crm_kernel::views::{Page, Part, Shows};
 use crm_kernel::{
     Context, CopiedTable, Db, Error, Follower, Migration, Module, Permission, Result,
@@ -396,6 +396,20 @@ impl Module for Workflows {
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(store::relying_on(tx, setting))
+    }
+
+    fn following<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Following>>> {
+        Box::pin(async move {
+            if setting.kind != crm_guards::GUARD {
+                return Ok(Vec::new());
+            }
+            let all = following::with_guard(tx, setting.key).await?;
+            Ok(all.into_iter().map(Following::from).collect())
+        })
     }
 
     fn deeds<'a>(

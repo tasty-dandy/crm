@@ -27,10 +27,8 @@ export default {
   refused: "✕ Refusée",
 
   add: "Nouvelle norme",
-  create: "Créer la norme",
   created: (name: string) => `La norme « ${name} » est créée et choisie. Enregistrez maintenant le champ.`,
   createdAlone: (name: string) => `La norme « ${name} » est créée. Choisissez-la dans un champ « Texte ».`,
-  delete: "Supprimer la norme",
   deleted: (name: string) => `La norme « ${name} » est supprimée.`,
   unused: "Aucun champ ne l'utilise.",
   stays: (fields: number): string =>

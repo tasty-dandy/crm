@@ -265,7 +265,7 @@ fn suited(definition: &Definition, mut extended: Values) -> Values {
 
 /// What it fills, checked and cleaned up. What it relies on stays until the end of
 /// the transaction. `before`: what it filled already, that stays accepted.
-async fn checked(
+pub async fn checked(
     tx: &mut TenantTx,
     tables: &[&'static Table],
     target: &Target,

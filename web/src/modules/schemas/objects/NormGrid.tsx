@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError } from "../../../api/error.ts";
+import type { Action } from "../../../api/types/Action.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { Language } from "../../../api/types/Language.ts";
 import type { Norm } from "../../../api/types/Norm.ts";
+import type { NormDeed } from "../../../api/types/NormDeed.ts";
 import type { NormInput } from "../../../api/types/NormInput.ts";
 import type { NormUpdate } from "../../../api/types/NormUpdate.ts";
 import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
@@ -11,7 +13,7 @@ import { languagesOf } from "../../../core/languages.ts";
 import { useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
-import { named } from "../../../i18n/names.ts";
+import { named, ownName } from "../../../i18n/names.ts";
 import { languageName } from "../../../i18n/words.ts";
 import type { Group, Property, Value } from "../../../property-grid/index.ts";
 import { Button, SaveButton, useUnsavedChanges } from "../../../ui/controls.tsx";
@@ -43,6 +45,9 @@ import { useTry } from "./useTry.ts";
 type Draft = NormUpdate;
 
 const MESSAGES = "messages.";
+
+const deedOf = (actions: Action<NormDeed>[], key: NormDeed) =>
+  actions.find((one) => one.key === key)!;
 
 /** The expression, its example, and the message in the language of the company. */
 function ruleProperties(tenant: TenantAccess, readOnly: boolean, patternHelp: string): Property[] {
@@ -105,8 +110,9 @@ const groupsWith = (translated: Group[], tried: Group[]): Group[] => [
 ];
 
 /** A norm that the tenant made: it can go once no field has it. */
-export function NormGrid({ norm }: { norm: Norm }) {
-  const { tenant, production, path, api } = useTenant();
+export function NormGrid({ norm, actions }: { norm: Norm; actions: Action<NormDeed>[] }) {
+  const [changing, deletion] = [deedOf(actions, "change"), deedOf(actions, "delete")];
+  const { tenant, production, path, perform } = useTenant();
   const { scope, arrival } = useObject();
   const navigate = useNavigate();
   const lock = useFieldLock();
@@ -125,14 +131,14 @@ export function NormGrid({ norm }: { norm: Norm }) {
   const tried = useTry(locked ? null : { pattern: draft.pattern });
   const url = `/schemas/norms/${norm.key}`;
   const save = useSchemaChange(
-    (input: NormUpdate) => api("PUT", url, input),
+    (input: NormUpdate) => perform(changing, "PUT", url, input),
     () => {
       setTyped(null);
       setDone(t.objects.saved);
     },
   );
   const remove = useSchemaChange(async () => {
-    await api("DELETE", url);
+    await perform(deletion, "DELETE", url);
     // Before the norms are read again: this one is not there any more.
     leaving.release();
     goTo(pathTo(scope.main.object), { notice: t.norms.deleted(named(norm.labels)) });
@@ -212,7 +218,7 @@ export function NormGrid({ norm }: { norm: Norm }) {
       {deleting && (
         <Deletion
           name={named(norm.labels)}
-          what={t.norms.delete}
+          what={ownName(deletion.names)}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate(undefined)}
@@ -227,8 +233,9 @@ export function NormGrid({ norm }: { norm: Norm }) {
 }
 
 /** Asked for by a field most often: goes back to it, with what was typed there. */
-export function NewNormGrid() {
-  const { tenant, production, path, api } = useTenant();
+export function NewNormGrid({ actions }: { actions: Action<NormDeed>[] }) {
+  const adding = deedOf(actions, "add");
+  const { tenant, production, path, perform } = useTenant();
   const { scope, arrival } = useObject();
   const { typing } = arrival;
   const origin = useOrigin();
@@ -255,7 +262,7 @@ export function NewNormGrid() {
         labels: namesToSend(tenant, labels, LABELS),
         ...rest,
       };
-      return api<Norm>("POST", "/schemas/norms", input);
+      return perform<Norm>(adding, "POST", "/schemas/norms", input);
     },
     ({ key: norm, labels }) => {
       leaving.release();
@@ -302,7 +309,7 @@ export function NewNormGrid() {
           <>
             <OtherError error={add.error} properties={properties} />
             <Button type="submit" primary locked={locked} busy={add.isPending}>
-              {t.norms.create}
+              {ownName(adding.names)}
             </Button>
             <Button
               onClick={() => {

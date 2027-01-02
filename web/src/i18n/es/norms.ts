@@ -26,10 +26,8 @@ const norms: Texts["norms"] = {
   refused: "✕ Rechazado",
 
   add: "Nueva norma",
-  create: "Crear la norma",
   created: (name) => `La norma «${name}» se ha creado y elegido. Guarde ahora el campo.`,
   createdAlone: (name) => `La norma «${name}» se ha creado. Elíjala en un campo «Texto».`,
-  delete: "Eliminar la norma",
   deleted: (name) => `La norma «${name}» se ha eliminado.`,
   unused: "Ningún campo la usa.",
   stays: (fields) =>
