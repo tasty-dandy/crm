@@ -266,6 +266,31 @@ export const reasons: ReasonTexts = {
   site_name_used: ({ name, tenant }) => `“${name}” is already the address of ${tenant}.`,
   no_secret_key:
     "The CRM cannot keep a password: it started without an encryption key (CRM_SECRET_KEY).",
+  registry_name_taken: "A registry already has this name.",
+  registry_exists: ({ name }) => `This address is already allowed under the name “${name}”.`,
+  registry_address_format: "The address of a registry is expected, such as ghcr.io/example.",
+  registry_not_https: "The address must be in https: what comes from it must be protected.",
+  registry_not_there: "No registry at this address.",
+  registry_silent: "The registry does not answer.",
+  registry_not_public:
+    "This address leads to an internal network. Only a setting of the server can allow it (CRM_REGISTRY_ALLOW_PRIVATE_NETWORK).",
+  registry_key_refused: "The registry refuses the key.",
+  registry_refuses: ({ status }) => `The registry refuses the request (code ${status}).`,
+  registry_unreadable:
+    "The registry sends an answer that is incomplete or that the CRM cannot read.",
+  registry_in_use: ({ count }) =>
+    `${plural(count, "service comes", "services come")} from this registry: nothing can change.`,
+  registry_uses_unknown: ({ count }) =>
+    `${plural(count, "company does not answer", "companies do not answer")}: nobody can tell whether they use this registry. Try again later.`,
+  registry_gone: "This registry is no longer allowed.",
+  package_format: "The name of a package is expected: lowercase letters, digits, hyphens and /.",
+  package_outside: ({ address }) => `This package is not in what is allowed (${address}).`,
+  package_missing: "This package or this version does not exist in the registry.",
+  package_private:
+    "The registry does not let this package be read: it does not exist, or it asks for a key.",
+  package_not_service: "This package does not hold a service of the CRM.",
+  package_too_big: ({ max }) => `This file is too big: ${number(max)} MB at most.`,
+  version_format: "A version number is expected, such as 1.4.0.",
   server_name_taken: "A connection already has this name.",
   server_exists: ({ name }) =>
     `This server is already connected under the name “${name}”.`,

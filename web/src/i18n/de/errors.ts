@@ -267,6 +267,35 @@ export const reasons: ReasonTexts = {
   site_name_used: ({ name, tenant }) => `„${name}“ ist bereits die Adresse von ${tenant}.`,
   no_secret_key:
     "Das CRM kann kein Passwort speichern: Es wurde ohne Schlüssel (CRM_SECRET_KEY) gestartet.",
+  registry_name_taken: "Eine Registry hat diesen Namen schon.",
+  registry_exists: ({ name }) => `Diese Adresse ist schon unter dem Namen „${name}“ zugelassen.`,
+  registry_address_format:
+    "Die Adresse einer Registry wird erwartet, zum Beispiel ghcr.io/beispiel.",
+  registry_not_https:
+    "Die Adresse muss mit https beginnen: Was von dort kommt, muss geschützt sein.",
+  registry_not_there: "Keine Registry unter dieser Adresse.",
+  registry_silent: "Die Registry antwortet nicht.",
+  registry_not_public:
+    "Diese Adresse führt in ein internes Netz. Nur eine Einstellung des Servers kann das zulassen (CRM_REGISTRY_ALLOW_PRIVATE_NETWORK).",
+  registry_key_refused: "Die Registry lehnt den Schlüssel ab.",
+  registry_refuses: ({ status }) => `Die Registry lehnt die Anfrage ab (Code ${status}).`,
+  registry_unreadable:
+    "Die Registry sendet eine Antwort, die unvollständig ist oder die das CRM nicht lesen kann.",
+  registry_in_use: ({ count }) =>
+    `${plural(count, "Dienst kommt", "Dienste kommen")} aus dieser Registry: Es kann nichts geändert werden.`,
+  registry_uses_unknown: ({ count }) =>
+    `${plural(count, "Unternehmen antwortet nicht", "Unternehmen antworten nicht")}: Ob sie diese Registry nutzen, ist unbekannt. Versuchen Sie es später noch einmal.`,
+  registry_gone: "Diese Registry ist nicht mehr zugelassen.",
+  package_format:
+    "Der Name eines Pakets wird erwartet: Kleinbuchstaben, Ziffern, Bindestriche und /.",
+  package_outside: ({ address }) =>
+    `Dieses Paket gehört nicht zu dem, was zugelassen ist (${address}).`,
+  package_missing: "Dieses Paket oder diese Version gibt es in der Registry nicht.",
+  package_private:
+    "Die Registry lässt dieses Paket nicht lesen: Es existiert nicht oder verlangt einen Schlüssel.",
+  package_not_service: "Dieses Paket enthält keinen Dienst des CRM.",
+  package_too_big: ({ max }) => `Diese Datei ist zu groß: höchstens ${number(max)} MB.`,
+  version_format: "Eine Versionsnummer wird erwartet, zum Beispiel 1.4.0.",
   server_name_taken: "Eine Verbindung trägt bereits diesen Namen.",
   server_exists: ({ name }) =>
     `Dieser Server ist bereits unter dem Namen „${name}“ verbunden.`,
