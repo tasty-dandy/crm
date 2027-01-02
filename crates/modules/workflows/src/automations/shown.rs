@@ -90,6 +90,9 @@ struct Passage {
     sent: Option<EventSent>,
     #[sqlx(json(nullable))]
     launched: Option<Launched>,
+    /// The field that stays as it was: it goes to whoever had this start, and nobody did.
+    #[sqlx(json(nullable))]
+    kept: Option<Labels>,
     /// Nothing really left.
     example: bool,
 }
@@ -122,7 +125,7 @@ pub async fn of_record(tx: &mut TenantTx, object: &str, record: Uuid, ended: u32
     let ids: Vec<Uuid> = runs.iter().map(|run| run.id).collect();
     let passages: Vec<Passage> = sqlx::query_as(
         "SELECT id, run_id, service, turn, asked_at, due_at, ended_at, outcome, reason, field,
-                made, sent, launched, example
+                made, sent, launched, kept, example
          FROM workflows.passages WHERE run_id = ANY ($1) ORDER BY rank",
     )
     .bind(&ids)

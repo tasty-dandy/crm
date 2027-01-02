@@ -189,6 +189,10 @@ test("what a step did later is told, and what it will never do", () => {
   expect(passage("advanced", { ...left, by: button, dropped: 2 }).at(-1)).toBe(
     "2 actions programmées supprimées",
   );
+  const kept = [{ fr: "Responsable" }];
+  expect(passage("advanced", { ...left, by: button, kept }).at(-1)).toBe(
+    "Personne n'a fait ce passage : « Responsable » garde sa valeur",
+  );
 });
 
 test("the event that a workflow sends links it to the one that it starts", () => {

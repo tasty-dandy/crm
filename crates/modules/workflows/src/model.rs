@@ -251,6 +251,11 @@ impl Action {
         }
     }
 
+    /// Whether it writes in a record that is there already.
+    pub fn changes(&self) -> bool {
+        self.service == ASSIGN || (self.makes().is_none() && !self.filled().is_empty())
+    }
+
     /// The places that its values come from, and the field that is read there.
     pub fn sources(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
         let read = |source| {
@@ -350,6 +355,8 @@ const SEND: &str = "crm:send_event";
 /// The one that starts an automation.
 const START: &str = "crm:start_automation";
 const WAIT: &str = "crm:wait";
+/// The one that puts someone in charge.
+const ASSIGN: &str = "crm:assign_owner";
 
 fn is_empty(fill: &Fill) -> bool {
     match fill {

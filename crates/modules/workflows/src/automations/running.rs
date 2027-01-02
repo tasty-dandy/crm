@@ -59,6 +59,7 @@ struct From<'a> {
     about: &'a [Named],
     event: Option<Uuid>,
     at: DateTime<Utc>,
+    person: Option<Uuid>,
 }
 
 /// An event has an automation start on a record. If it comes back without end, it is
@@ -74,6 +75,7 @@ pub async fn begin(
         about: &cause.about,
         event: cause.event,
         at: cause.at,
+        person: cause.person,
     };
     let looped = rounds(tx, automation.id, |_| true).await?;
     let looped = looped.map(|with| Reason::AutomationLoop {
@@ -89,7 +91,7 @@ pub async fn launch(
     catalogue: &Catalogue,
     name: &str,
     record: Uuid,
-    by: By,
+    (by, person): (By, Option<Uuid>),
 ) -> Result<Launched> {
     let found = store::named(tx, name).await?;
     let automation = found.ok_or_else(|| Error::invalid(Reason::UnknownAutomation))?;
@@ -111,6 +113,7 @@ pub async fn launch(
         about: &[],
         event: None,
         at: now(tx).await?,
+        person,
     };
     let id = start(tx, &automation, record, &from, None).await?;
     let id = id.ok_or_else(|| Error::Internal("no event comes twice here".to_owned()))?;
@@ -133,10 +136,10 @@ async fn start(
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO workflows.runs
              (id, automation_id, version_id, object, record_id, labels, by, about, event_id,
-              started_at, ended_at, outcome, reason)
+              started_at, ended_at, outcome, reason, person_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
                  CASE WHEN $11::jsonb IS NOT NULL THEN $10 END,
-                 CASE WHEN $11::jsonb IS NOT NULL THEN 'stopped' END, $11)
+                 CASE WHEN $11::jsonb IS NOT NULL THEN 'stopped' END, $11, $12)
          ON CONFLICT (automation_id, record_id, event_id) DO NOTHING
          RETURNING id",
     )
@@ -151,6 +154,7 @@ async fn start(
     .bind(from.event)
     .bind(from.at)
     .bind(reason)
+    .bind(from.person)
     .fetch_optional(tx.conn())
     .await?;
     let Some(id) = id else {
@@ -288,6 +292,8 @@ struct Run {
     #[sqlx(json)]
     about: Vec<Named>,
     event_id: Option<Uuid>,
+    /// Who had it start: its boxes are done for them.
+    person_id: Option<Uuid>,
     #[sqlx(json)]
     made: AllMade,
     #[sqlx(json)]
@@ -300,7 +306,8 @@ struct Run {
 impl Run {
     async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Self> {
         Ok(sqlx::query_as(
-            "SELECT r.id, r.object, r.record_id, r.labels, r.about, r.event_id, r.made,
+            "SELECT r.id, r.object, r.record_id, r.labels, r.about, r.event_id, r.person_id,
+                    r.made,
                     COALESCE(p.taken, '{}') AS taken, v.module, v.definition
              FROM workflows.runs r JOIN workflows.automation_versions v ON v.id = r.version_id
                  LEFT JOIN workflows.progress p ON p.run_id = r.id
@@ -365,6 +372,9 @@ pub struct Answer {
     pub(super) sent: Option<EventSent>,
     #[serde(skip)]
     pub(super) launched: Option<Launched>,
+    /// The field that stays as it was: it goes to the person, and nobody was there.
+    #[serde(skip)]
+    pub(super) kept: Option<Labels>,
 }
 
 impl Answer {
@@ -483,6 +493,7 @@ async fn perform(
         at: now(tx).await?,
         about: &run.about,
         sent: sent.as_ref(),
+        person: run.person_id,
     };
     let mut doing = Doing {
         step,
@@ -507,6 +518,7 @@ async fn perform(
             }
         }
         Ok(Done::Sent(event)) => answer.sent = Some(event),
+        Ok(Done::Kept(field)) => answer.kept = Some(field),
         Ok(Done::Launched(launched)) => answer.launched = Some(launched),
         Ok(Done::Wait(time)) => {
             wait(tx, run, pending, going.at, time).await?;
@@ -611,7 +623,7 @@ async fn finish(
     sqlx::query(
         "UPDATE workflows.passages
          SET ended_at = now(), outcome = $2, reason = $3, field = $4, made = $5, sent = $6,
-             launched = $7, example = $8
+             launched = $7, example = $8, kept = $9
          WHERE id = $1",
     )
     .bind(pending.passage_id)
@@ -622,6 +634,7 @@ async fn finish(
     .bind(answer.sent.as_ref().map(Json))
     .bind(answer.launched.as_ref().map(Json))
     .bind(answer.example)
+    .bind(answer.kept.as_ref().map(Json))
     .execute(tx.conn())
     .await?;
     sqlx::query("DELETE FROM workflows.pending WHERE passage_id = $1")

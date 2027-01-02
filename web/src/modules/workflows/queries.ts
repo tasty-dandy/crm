@@ -73,6 +73,15 @@ export function useRelations(object: string, enabled: boolean) {
   });
 }
 
+/** What an action can be given of the person who makes the passage. */
+export function usePersonFields() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "workflow person"],
+    queryFn: () => api<ServiceField[]>("GET", `${WORKFLOWS}/person`),
+  });
+}
+
 /** What no two records of a type can have the same of. */
 export function useSingles(object: string, enabled: boolean) {
   const { tenant, api } = useTenant();

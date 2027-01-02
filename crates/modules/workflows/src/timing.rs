@@ -180,7 +180,11 @@ pub async fn wake(tx: &mut TenantTx, due: &Due) -> Result<bool> {
             action: during::name_of(tx, &catalogue, action).await?,
         };
         let refused = Failure::during(&one, action);
-        let cause = itself(by, at);
+        let person = one.person_id;
+        let cause = Cause {
+            person,
+            ..itself(by, at)
+        };
         point(tx, "SAVEPOINT advancing").await?;
         let done = during::act(tx, &ctx, &catalogue, &one, rank, cause.by.clone(), at).await;
         refused.told(tx, done, &cause).await?;
@@ -207,6 +211,7 @@ fn itself(by: By, at: DateTime<Utc>) -> Cause {
         operation: None,
         sent: None,
         event: None,
+        person: None,
     }
 }
 

@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::Reason;
 use crate::model::copied;
+use crate::person::PERSON;
 use crate::sources::{self, Target};
 
 /// What a step says.
@@ -159,7 +160,7 @@ pub async fn compose(
             Some(Origin::Field(place, key)) => (place, key),
         };
         let later = ["made.", "event.", "origin.", "started."];
-        if later.iter().any(|start| place.starts_with(start)) {
+        if place == PERSON || later.iter().any(|start| place.starts_with(start)) {
             pieces.push(unknown(Why::Later));
             continue;
         }

@@ -20,9 +20,10 @@ use uuid::Uuid;
 
 use crate::description;
 use crate::exposure::{self, Exposed};
+use crate::links::ways;
 use crate::options::{Options, Wishes};
-use crate::reading::Reader;
-use crate::refused::{Refused, Result, invalid, no_table, read_only, unsupported};
+use crate::reading::{Origin, Reader};
+use crate::refused::{Refused, Result, invalid, no_table, no_way, read_only, unsupported};
 use crate::tables::{self, Table, Type};
 use crate::views;
 
@@ -147,26 +148,59 @@ async fn answer(db: &Db, ctx: &Context, asked: &Asked<'_>) -> Result<Response> {
     let place = Place::read(&path)?;
     let table = tables.iter().find(|table| table.name == place.table);
     let table = table.ok_or_else(|| no_table(place.table))?;
+    let no_row = || Refused::Told {
+        status: StatusCode::NOT_FOUND,
+        code: "NotFound",
+        message: "There is no such row for this key.".to_owned(),
+    };
+    // From a row to those linked to it.
+    let (table, origin, what) = match place.what {
+        What::Linked(key, name, what) => {
+            let key = key_of(table, key)?;
+            let way = ways(&tables, table)
+                .into_iter()
+                .find(|way| way.name == name);
+            let way = way.ok_or_else(|| no_way(&table.name, name))?;
+            let row = reader.one(table, &key, &Options::default())?;
+            row.row(&mut tx).await?.ok_or_else(no_row)?;
+            (way.to, Some(Origin { table, key, way }), *what)
+        }
+        what => (table, None, what),
+    };
+    let origin = origin.as_ref();
     let context = format!("{}/$metadata#{}", asked.base, table.name);
-    match place.what {
+    if let Some(origin) = origin.filter(|origin| !origin.way.many) {
+        if what == What::Count {
+            return Err(invalid("There is one row at most there: it has no $count."));
+        }
+        let row = reader.one_linked(origin, &options)?.row(&mut tx).await?;
+        return Ok(match row {
+            Some(row) => sent(
+                json,
+                with_first(&row, "@odata.context", &(context + "/$entity")),
+            ),
+            // Linked to nothing, or to what this key does not read.
+            None => nothing(),
+        });
+    }
+    match what {
         What::Count => {
-            let count = reader.count(table, &options)?.count(&mut tx).await?;
+            let count = reader
+                .count(table, origin, &options)?
+                .count(&mut tx)
+                .await?;
             Ok(sent("text/plain", count.to_string()))
         }
         What::One(key) => {
             let key = key_of(table, key)?;
             let row = reader.one(table, &key, &options)?.row(&mut tx).await?;
-            let row = row.ok_or_else(|| Refused::Told {
-                status: StatusCode::NOT_FOUND,
-                code: "NotFound",
-                message: "There is no such row for this key.".to_owned(),
-            })?;
+            let row = row.ok_or_else(no_row)?;
             let context = context + "/$entity";
             let body = with_first(&row, "@odata.context", &context);
             Ok(sent(json, body))
         }
         What::All => {
-            let page = reader.page(table, &options)?.read(&mut tx).await?;
+            let page = reader.page(table, origin, &options)?.read(&mut tx).await?;
             drop(tx);
             let mut body = format!("{{\"@odata.context\":{}", quoted(&context));
             if let Some(count) = page.count {
@@ -182,13 +216,22 @@ async fn answer(db: &Db, ctx: &Context, asked: &Asked<'_>) -> Result<Response> {
             body.push(']');
             if let Some(after) = page.next {
                 let left = options.top.map(|top| top - page.rows.len());
-                let next = next(&asked.base, &table.name, &parameters, left, &after.token());
+                let next = next(&asked.base, asked.path, &parameters, left, &after.token());
                 body.push_str(&format!(",\"@odata.nextLink\":{}", quoted(&next)));
             }
             body.push('}');
             Ok(sent(json, body))
         }
+        // Followed above: it never leads to another.
+        What::Linked(..) => Err(unsupported("More than one link in an address")),
     }
+}
+
+fn nothing() -> Response {
+    let mut response = sent("application/json", String::new());
+    response.headers_mut().remove(CONTENT_TYPE);
+    *response.status_mut() = StatusCode::NO_CONTENT;
+    response
 }
 
 fn quoted(text: &str) -> String {
@@ -204,7 +247,7 @@ fn with_first(row: &str, name: &str, value: &str) -> String {
 /// The address of the next page: the same one, further.
 fn next(
     base: &str,
-    table: &str,
+    path: &str,
     parameters: &[(String, String)],
     left: Option<usize>,
     token: &str,
@@ -221,7 +264,7 @@ fn next(
         .collect();
     all.extend(left.map(|left| format!("$top={left}")));
     all.push(format!("$skiptoken={token}"));
-    format!("{base}/{table}?{}", all.join("&"))
+    format!("{base}/{path}?{}", all.join("&"))
 }
 
 fn decoded(text: &str, spaces: bool) -> Result<String> {
@@ -256,6 +299,8 @@ enum What<'a> {
     Count,
     /// What is between parentheses.
     One(&'a str),
+    /// The rows linked to that one: the name of the link, then all of them or their number.
+    Linked(&'a str, &'a str, Box<What<'a>>),
 }
 
 impl<'a> Place<'a> {
@@ -263,19 +308,33 @@ impl<'a> Place<'a> {
         if path == "$batch" {
             return Err(unsupported("$batch"));
         }
-        if let Some(table) = path.strip_suffix("/$count") {
-            let what = What::Count;
-            return Ok(Self { table, what });
-        }
-        if let Some((table, rest)) = path.split_once('(') {
-            let key = rest.strip_suffix(')');
-            let key = key.ok_or_else(|| unsupported("What follows the key of a row"))?;
-            let what = What::One(key);
-            return Ok(Self { table, what });
-        }
-        let what = What::All;
-        Ok(Self { table: path, what })
+        let (path, what) = match path.strip_suffix("/$count") {
+            Some(path) => (path, What::Count),
+            None => (path, What::All),
+        };
+        let Some((table, rest)) = path.split_once('(') else {
+            return Ok(Self { table: path, what });
+        };
+        let (key, rest) = key_in(rest).ok_or_else(|| invalid("The key of a row has no end."))?;
+        let what = match (rest.strip_prefix('/'), what) {
+            (None, What::All) if rest.is_empty() => What::One(key),
+            (Some(name), what) if !name.contains(['/', '(']) => {
+                What::Linked(key, name, Box::new(what))
+            }
+            _ => return Err(unsupported("What follows the key of a row")),
+        };
+        Ok(Self { table, what })
     }
+}
+
+/// What is before the end of a key, and after it. A text can have parentheses of its own.
+fn key_in(text: &str) -> Option<(&str, &str)> {
+    let mut quoted = false;
+    let end = text.find(|one| {
+        quoted ^= one == '\'';
+        one == ')' && !quoted
+    })?;
+    Some((&text[..end], &text[end + 1..]))
 }
 
 /// The values of a key, in the order of its columns: `(…)`, or `(a=…,b=…)`.
@@ -328,7 +387,21 @@ mod tests {
         assert_eq!((all.table, all.what), ("account", What::All));
         assert_eq!(Place::read("account/$count").unwrap().what, What::Count);
         assert_eq!(Place::read("account(x)").unwrap().what, What::One("x"));
-        assert!(Place::read("account(x)/name").is_err() && Place::read("$batch").is_err());
+        assert!(Place::read("account(x").is_err() && Place::read("$batch").is_err());
+    }
+
+    #[test]
+    fn a_path_goes_on_to_the_rows_linked_to_one() {
+        let linked = |path| Place::read(path).map(|place| place.what);
+        let all = What::Linked("x", "emails", Box::new(What::All));
+        assert_eq!(linked("account(x)/emails").unwrap(), all);
+        let count = What::Linked("x", "emails", Box::new(What::Count));
+        assert_eq!(linked("account(x)/emails/$count").unwrap(), count);
+        let text = What::Linked("'a)/''b'", "emails", Box::new(What::All));
+        assert_eq!(linked("value('a)/''b')/emails").unwrap(), text);
+        for path in ["a(x)/b/c", "a(x)/b(y)", "a(x)b", "a(x)/$count/b"] {
+            assert!(linked(path).is_err(), "{path}");
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ import { messageOf } from "../../i18n/messages.ts";
 import { named, ownName } from "../../i18n/names.ts";
 import type { Control, Group, Property } from "../../property-grid/index.ts";
 import { Button } from "../../ui/controls.tsx";
+import { useTyped } from "../../ui/typing.ts";
 import { usePresetObjects } from "../presets/queries.ts";
 import { propertyKey } from "../presets/start.ts";
 import { useOwnModules } from "../schemas/queries.ts";
@@ -27,6 +28,13 @@ import "./services.css";
 interface Target {
   key: string;
   name: string;
+}
+
+interface Choice {
+  /** Full name of the service. */
+  chosen: string;
+  /** What each field receives. */
+  plugs: Record<string, string>;
 }
 
 /** To add to the grid of a table. Nothing for one that no service can fill in. */
@@ -73,8 +81,6 @@ export function useFillGroup(table: StructureTable): { groups: Group[]; properti
         type: "custom",
         render: (control) => (
           <Fill
-            // What someone else saved is shown at once.
-            key={JSON.stringify(fill)}
             target={native.target}
             fill={fill}
             services={suited}
@@ -111,8 +117,12 @@ function Fill({
 }) {
   const id = useId();
   const { "aria-labelledby": _, ...tied } = control;
-  const [chosen, setChosen] = useState(fill?.service ?? "");
-  const [plugs, setPlugs] = useState<Record<string, string>>(() => plugsOf(fill?.fields ?? []));
+  // What someone else saved is shown at once, unless something else is being chosen.
+  const { draft, setTyped, sends, keeps } = useTyped<Choice>({
+    chosen: fill?.service ?? "",
+    plugs: plugsOf(fill?.fields ?? []),
+  });
+  const { chosen, plugs } = draft;
   const service = services.find((one) => fullName(one) === chosen);
   const outputs = service?.definition.gives ?? [];
   const fields: FilledField[] = targets.flatMap(({ key }) => {
@@ -120,11 +130,13 @@ function Fill({
     return output && outputs.includes(output) ? [{ output, field: key }] : [];
   });
   const save = useServiceChange<void>(
-    ({ api }) =>
-      chosen
+    ({ api }) => {
+      sends(draft);
+      return chosen
         ? api("PUT", fillAddress(target), { service: chosen, fields })
-        : api("DELETE", fillAddress(target)),
-    { onSaved: () => onSaved(true) },
+        : api("DELETE", fillAddress(target));
+    },
+    { onSaved: () => onSaved(true), onDone: () => keeps() },
   );
   const { error } = save;
   const wrong = error instanceof ApiError ? (error.field ?? "") : "";
@@ -152,7 +164,7 @@ function Fill({
         className="pg-input"
         value={chosen}
         onChange={({ target: { value } }) => {
-          setChosen(value);
+          setTyped({ ...draft, chosen: value });
           if (error) save.reset();
         }}
       >
@@ -173,7 +185,7 @@ function Fill({
               value={outputs.includes(plugs[key] ?? "") ? plugs[key] : ""}
               aria-invalid={wrong === `fields.${key}` || undefined}
               onChange={({ target: { value } }) => {
-                setPlugs({ ...plugs, [key]: value });
+                setTyped({ ...draft, plugs: { ...plugs, [key]: value } });
                 if (error) save.reset();
               }}
             >
@@ -203,7 +215,7 @@ function Fill({
   );
 }
 
-const plugsOf = (fields: FilledField[]) =>
+const plugsOf = (fields: FilledField[]): Choice["plugs"] =>
   Object.fromEntries(fields.map(({ field, output }) => [field, output]));
 
 /** In the order of the table, to tell whether something changed. */

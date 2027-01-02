@@ -29,6 +29,7 @@ import {
   SaveButton,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
+import { useTyped } from "../../ui/typing.ts";
 import { guardProperty } from "../guards/guardProperty.tsx";
 import type { Returned } from "../guards/roundTrip.ts";
 import { Deletion, errorsOf, Grid, OtherError } from "../schemas/objects/Grid.tsx";
@@ -242,7 +243,8 @@ function Panel({
   const [resumed] = useState(() =>
     params.has(RESUMED) ? kept<Kept>(tenant.id, stash) : null,
   );
-  const [typed, setTyped] = useState<DateRuleInput | null>(() => {
+  const start = rule ? inputOf(rule) : newRule(objects);
+  const { typed, draft, setTyped, sends, keeps } = useTyped<DateRuleInput>(start, () => {
     if (!resumed) return null;
     const guard = (location.state as Returned | null)?.guard;
     return guard ? { ...resumed.draft, guard } : resumed.draft;
@@ -251,7 +253,6 @@ function Panel({
   const [version, setVersion] = useState(resumed?.version ?? rule?.version ?? 0);
   const [done, setDone] = useState((location.state as Arrival | null)?.notice ?? null);
   const [deleting, setDeleting] = useState(false);
-  const draft = typed ?? (rule ? inputOf(rule) : newRule(objects));
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const here = eventPath(event.id);
@@ -270,7 +271,9 @@ function Panel({
   }, [resumed, tenant.id, stash]);
 
   const save = useSchemaChange(
-    ({ amount, ...rest }: DateRuleInput) => {
+    (entered: DateRuleInput) => {
+      sends(entered);
+      const { amount, ...rest } = entered;
       // Without any, the server says what it can be.
       const input = { ...rest, amount: Number.isNaN(amount) ? -1 : amount };
       if (!rule) {
@@ -281,9 +284,8 @@ function Panel({
     },
     (saved) => {
       if (rule) {
-        setTyped(null);
         setVersion(saved.version);
-        setDone(texts.saved);
+        setDone(keeps() ? texts.saved : null);
         return;
       }
       leaving.release();

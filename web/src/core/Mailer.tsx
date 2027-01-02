@@ -23,6 +23,7 @@ import {
 } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
 import { IconTile } from "../ui/tiles.tsx";
+import { useStartAgain, useTyping } from "../ui/typing.ts";
 import { profileQuery } from "./queries.ts";
 import { usePlace } from "./site.ts";
 
@@ -76,7 +77,7 @@ function Content({ settings: { mailer, has_address, unsent } }: { settings: Mail
         ) : (
           <output className="banner info">{texts.off}</output>
         )}
-        <MailerForm key={mailer ? "linked" : "none"} known={mailer} />
+        <MailerForm known={mailer} />
       </section>
     </>
   );
@@ -109,11 +110,16 @@ function MailerForm({ known }: { known: LinkedMailer | null }) {
   const fields = Object.keys(saved) as (keyof typeof saved)[];
   const changed = fields.some((field) => typed[field].trim() !== saved[field]);
   const { dialog } = useUnsavedChanges(changed, toSave);
+  const { sends, keeps } = useTyping(typed, setTyped);
+  useStartAgain(known === null, () => setTyped(saved));
   const save = useAction({
-    mutationFn: (body: MailerInput) => request<MailerSettings>("PUT", PATH, { body }),
+    mutationFn: (body: MailerInput) => {
+      sends(typed);
+      return request<MailerSettings>("PUT", PATH, { body });
+    },
     onSuccess: (settings) => {
       keep(settings);
-      setTyped(typedOf(settings.mailer));
+      keeps(typedOf(settings.mailer));
     },
   });
   const input = (field: keyof typeof saved) => ({

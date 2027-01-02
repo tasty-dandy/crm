@@ -31,6 +31,7 @@ import {
 } from "../ui/controls.tsx";
 import { list } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { useTyping } from "../ui/typing.ts";
 import { kept, same, shown } from "./emailTexts.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -177,16 +178,23 @@ function Editor({
     const text = email?.texts.find((one) => one.language === language);
     return text?.own ?? standard;
   };
+  const { sends, keeps } = useTyping(draft, setDraft);
   const onKept = (emails: TenantEmails) => {
     keep(emails);
-    setDraft(shown(textOf(emails), names));
+    keeps(shown(textOf(emails), names));
   };
   const save = useAction({
-    mutationFn: (body: EmailDraft) => api<TenantEmails>("PUT", address, body),
+    mutationFn: (body: EmailDraft) => {
+      sends(draft);
+      return api<TenantEmails>("PUT", address, body);
+    },
     onSuccess: onKept,
   });
   const back = useAction({
-    mutationFn: () => api<TenantEmails>("DELETE", address),
+    mutationFn: () => {
+      sends(draft);
+      return api<TenantEmails>("DELETE", address);
+    },
     onSuccess: onKept,
     onDone: () => setLeaving(false),
   });
@@ -196,7 +204,7 @@ function Editor({
   const failed = save.error ?? trial.error;
   const change = (part: Partial<EmailDraft>) => {
     setDraft((draft) => ({ ...draft, ...part }));
-    save.reset();
+    if (!save.isPending) save.reset();
     trial.reset();
   };
   const insert = (variable: EmailVariable) => {
@@ -408,18 +416,24 @@ function LookForm({ emails: { look, languages, messages } }: { emails: TenantEma
   const toSave = useRef<HTMLFormElement>(null);
   const changed = color.trim().toLowerCase() !== look.color || logo !== undefined;
   const { dialog } = useUnsavedChanges(changed, toSave);
+  const colors = useTyping(color, setColor);
+  const logos = useTyping(logo, setLogo);
   const save = useAction({
-    mutationFn: (body: EmailLookInput) => api<TenantEmails>("PUT", "/emails/look", body),
+    mutationFn: (body: EmailLookInput) => {
+      colors.sends(color);
+      logos.sends(logo);
+      return api<TenantEmails>("PUT", "/emails/look", body);
+    },
     onSuccess: (emails) => {
       keep(emails);
-      setColor(emails.look.color);
-      setLogo(undefined);
+      colors.keeps(emails.look.color);
+      logos.keeps(undefined);
     },
   });
   const isColor = /^#[0-9a-f]{6}$/i.test(color.trim());
   const shownLogo = logo === undefined ? look.logo : logo;
   const choose = (chosen: File) => {
-    save.reset();
+    if (!save.isPending) save.reset();
     // Not even sent: the server would not say more.
     if (chosen.size > MAX_LOGO) return setRefused(t.reasons.file_too_large({ max: MAX_LOGO }));
     if (!["image/png", "image/jpeg"].includes(chosen.type)) {
@@ -502,7 +516,7 @@ function LookForm({ emails: { look, languages, messages } }: { emails: TenantEma
             value={color}
             onChange={(typed) => {
               setColor(typed);
-              save.reset();
+              if (!save.isPending) save.reset();
             }}
             error={colorProblem}
           />
@@ -514,7 +528,7 @@ function LookForm({ emails: { look, languages, messages } }: { emails: TenantEma
               value={isColor ? color.trim().toLowerCase() : look.color}
               onChange={(event) => {
                 setColor(event.target.value);
-                save.reset();
+                if (!save.isPending) save.reset();
               }}
             />
             {color !== look.standard_color && (

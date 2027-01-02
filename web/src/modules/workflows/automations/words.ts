@@ -5,11 +5,12 @@ import type { AutomationWay } from "../../../api/types/AutomationWay.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { ServiceOffer } from "../../../api/types/ServiceOffer.ts";
 import type { WidgetObject } from "../../../api/types/WidgetObject.ts";
+import type { ServiceField } from "../../../api/types/ServiceField.ts";
 import type { WorkflowEvent } from "../../../api/types/WorkflowEvent.ts";
 import type { WorkflowRelation } from "../../../api/types/WorkflowRelation.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
-import { CREATE, FILL, FOLLOWED, madeText, objectText, type Place, SEND, START, WAIT } from "../actions.ts";
+import { CREATE, FILL, FOLLOWED, madeText, objectText, personPlace, type Place, SEND, START, WAIT } from "../actions.ts";
 import type { DraftAction, DraftStart } from "../draft.ts";
 import { originPlaces } from "../origins.ts";
 import type { Sendable } from "../sending.ts";
@@ -147,6 +148,8 @@ export function placesFor(
   relations: WorkflowRelation[],
   starts: DraftStart[],
   events: WorkflowEvent[],
+  /** What is known of whoever has it start. */
+  person: ServiceField[] = [],
 ): Place[] {
   const name = objectText(names.objects, object);
   const places: Place[] = [
@@ -174,5 +177,6 @@ export function placesFor(
     places.push({ key: `event.${other}`, object: other, label });
   }
   places.push(...originPlaces(starts, events, names.objects));
+  if (person.length > 0) places.push(personPlace(person));
   return places;
 }

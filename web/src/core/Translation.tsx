@@ -18,6 +18,7 @@ import {
 } from "../ui/controls.tsx";
 import { moment } from "../ui/format.ts";
 import { IconTile } from "../ui/tiles.tsx";
+import { useTyping } from "../ui/typing.ts";
 
 const PATH = "/auth/translation";
 const KEY = ["translation-settings"];
@@ -84,11 +85,15 @@ function KeyForm({ known }: { known: boolean }) {
   const toSave = useRef<HTMLFormElement>(null);
   const changed = key.trim() !== "";
   const { dialog } = useUnsavedChanges(changed, toSave);
+  const { sends, keeps } = useTyping(key, setKey);
   const save = useAction({
-    mutationFn: (body: TranslationKey) => request<TranslationSettings>("PUT", PATH, { body }),
+    mutationFn: (body: TranslationKey) => {
+      sends(key);
+      return request<TranslationSettings>("PUT", PATH, { body });
+    },
     onSuccess: (kept) => {
       queryClient.setQueryData(KEY, kept);
-      setKey("");
+      keeps("");
     },
   });
   const remove = useAction({

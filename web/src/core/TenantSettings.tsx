@@ -13,6 +13,7 @@ import {
   usePageTitle,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
+import { useTyping } from "../ui/typing.ts";
 import { useCountries } from "./countries.ts";
 import { countryOptions } from "./countryList.ts";
 import { accessQuery, profileQuery } from "./queries.ts";
@@ -83,12 +84,18 @@ function SettingsForm({
   const changed = name !== tenant.name || slug !== tenant.slug || country !== tenant.country;
   useEffect(() => onChanged(changed), [changed, onChanged]);
   const locked = !tenant.is_admin;
+  const names = useTyping(name, setName);
+  const slugs = useTyping(slug, setSlug);
   const save = useAction({
-    mutationFn: (body: Settings) => api<Settings>("PUT", "/tenant", body),
+    mutationFn: (body: Settings) => {
+      names.sends(name);
+      slugs.sends(slug);
+      return api<Settings>("PUT", "/tenant", body);
+    },
     onSuccess: async (saved) => {
       const kept = { name: saved.name, slug: saved.slug };
-      setName(kept.name);
-      setSlug(kept.slug);
+      names.keeps(kept.name);
+      slugs.keeps(kept.slug);
       const origin = place.slug && tenantOrigin(place.site, kept.slug);
       if (origin && kept.slug !== tenant.slug) {
         release();
