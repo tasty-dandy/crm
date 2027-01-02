@@ -531,6 +531,11 @@ export const reasons: ReasonTexts = {
   element_twice: ({ key }) => `La clé « ${key} » est utilisée deux fois sur cette page.`,
   too_many_elements: ({ max }) => `${number(max)} éléments au maximum sur une page.`,
   tabs_or_content: "Une section a des onglets, ou un contenu, pas les deux.",
+  unknown_container: ({ key }) =>
+    `Aucune section ni aucun onglet de cette page n'a la clé « ${key} ».`,
+  unsuited_container:
+    "Un onglet va dans une section en onglets, une section sur la page, dans un onglet ou dans une autre section, et le reste dans une section sans onglets.",
+  widget_kept_away: ({ otherwise }) => named(otherwise),
   unknown_supplied: ({ key }) => `Aucun module ne fournit « ${key} » à cette page.`,
   unknown_tab: ({ key }) => `L'onglet « ${key} » n'existe pas sur cette page.`,
   unknown_step: ({ key }) => `L'étape « ${key} » n'existe pas.`,

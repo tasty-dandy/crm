@@ -5,7 +5,7 @@
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::culture::{Labels, Names};
+use crate::culture::Labels;
 use crate::deeds::Deed;
 use crate::elements::Element;
 use crate::fields::Field;
@@ -100,7 +100,7 @@ pub enum Built {
         /// What became of what is inside it, when lines were given.
         parts: Option<Parts>,
         /// What the person should know about it.
-        note: Option<Names>,
+        note: Option<Labels>,
     },
     /// Everything that is refused. Whoever calls undoes the transaction.
     Wrong(Vec<Wrong>),

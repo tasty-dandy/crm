@@ -326,6 +326,10 @@ pub struct FilterValue {
     /// finds what those below it have.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// Why it cannot be given now, such as a widget that cannot go on a page. Not there when it
+    /// can.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<Unavailable>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

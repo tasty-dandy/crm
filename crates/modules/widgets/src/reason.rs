@@ -93,6 +93,18 @@ pub enum Reason {
     },
     /// Either tabs, or something else.
     TabsOrContent,
+    /// Neither a section nor a tab of this page.
+    UnknownContainer {
+        key: String,
+    },
+    /// Tabs go in a section in tabs, sections on the page, in a tab or in another section, and
+    /// the rest in a section without tabs.
+    UnsuitedContainer,
+    /// The widget cannot go on this page.
+    WidgetKeptAway {
+        /// Says what keeps it away, and what to do.
+        otherwise: Labels,
+    },
     /// Another module supplies it to another screen, or nobody does.
     UnknownSupplied {
         key: String,

@@ -60,6 +60,7 @@ mod menus;
 mod messages_kept;
 mod module_widgets;
 mod modules;
+mod modules_arranging;
 mod modules_batch;
 mod modules_building;
 mod modules_fields;

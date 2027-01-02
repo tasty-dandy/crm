@@ -528,6 +528,11 @@ export const reasons: ReasonTexts = {
   element_twice: ({ key }) => `The key “${key}” is used twice on this page.`,
   too_many_elements: ({ max }) => `${number(max)} elements at most on a page.`,
   tabs_or_content: "A section has either tabs or content, not both.",
+  unknown_container: ({ key }) =>
+    `No section nor tab of this page has the key “${key}”.`,
+  unsuited_container:
+    "A tab goes in a section in tabs, a section on the page, in a tab or in another section, and the rest in a section without tabs.",
+  widget_kept_away: ({ otherwise }) => named(otherwise),
   unknown_supplied: ({ key }) => `No module supplies “${key}” to this page.`,
   unknown_tab: ({ key }) => `The tab “${key}” does not exist on this page.`,
   unknown_step: ({ key }) => `The step “${key}” does not exist.`,

@@ -528,6 +528,11 @@ export const reasons: ReasonTexts = {
   element_twice: ({ key }) => `La clave «${key}» se usa dos veces en esta página.`,
   too_many_elements: ({ max }) => `${number(max)} elementos como máximo en una página.`,
   tabs_or_content: "Una sección tiene pestañas o contenido, no ambos.",
+  unknown_container: ({ key }) =>
+    `Ninguna sección ni pestaña de esta página tiene la clave «${key}».`,
+  unsuited_container:
+    "Una pestaña va en una sección en pestañas, una sección en la página, en una pestaña o en otra sección, y lo demás en una sección sin pestañas.",
+  widget_kept_away: ({ otherwise }) => named(otherwise),
   unknown_supplied: ({ key }) => `Ningún módulo proporciona «${key}» a esta página.`,
   unknown_tab: ({ key }) => `La pestaña «${key}» no existe en esta página.`,
   unknown_step: ({ key }) => `El paso «${key}» no existe.`,

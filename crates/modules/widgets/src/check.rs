@@ -20,7 +20,7 @@ use crate::reports::{self, REPORTS};
 
 pub const MAX_LEVELS: usize = 4;
 /// Sections, tabs and widgets of a screen.
-const MAX_ELEMENTS: usize = 200;
+pub const MAX_ELEMENTS: usize = 200;
 pub const MAX_RECORDS: u32 = 50;
 /// What a list can tell of any record, besides its name and its properties. The key
 /// of a property has no dot.
@@ -248,7 +248,7 @@ pub fn path<'a>(
 }
 
 /// Whether what it shows only means something for a single record.
-fn needs_one(component: &Component, definition: &Definition) -> bool {
+pub fn needs_one(component: &Component, definition: &Definition) -> bool {
     let of_record = |plug: &Plug| matches!(plug, Plug::Information { .. });
     match component.reading {
         Reading::Steps | Reading::Button => true,

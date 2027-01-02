@@ -453,7 +453,7 @@ pub async fn check_all(
 
 /// Key of the module of the tenant that a screen comes with: it only shows what
 /// this one needs.
-fn module_of(screen: &ScreenType) -> Option<&'static str> {
+pub fn module_of(screen: &ScreenType) -> Option<&'static str> {
     let page = screen.page.map(|page| page.module);
     page.or_else(|| crm_schemas::module_of(screen.screen.object?))
 }

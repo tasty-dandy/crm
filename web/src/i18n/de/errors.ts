@@ -531,6 +531,11 @@ export const reasons: ReasonTexts = {
   element_twice: ({ key }) => `Der Schlüssel „${key}“ wird auf dieser Seite zweimal verwendet.`,
   too_many_elements: ({ max }) => `Höchstens ${number(max)} Elemente auf einer Seite.`,
   tabs_or_content: "Ein Abschnitt hat entweder Reiter oder Inhalt, nicht beides.",
+  unknown_container: ({ key }) =>
+    `Kein Abschnitt und kein Reiter dieser Seite hat den Schlüssel „${key}“.`,
+  unsuited_container:
+    "Ein Reiter gehört in einen Abschnitt mit Reitern, ein Abschnitt auf die Seite, in einen Reiter oder in einen anderen Abschnitt, und der Rest in einen Abschnitt ohne Reiter.",
+  widget_kept_away: ({ otherwise }) => named(otherwise),
   unknown_supplied: ({ key }) => `Kein Modul liefert „${key}“ für diese Seite.`,
   unknown_tab: ({ key }) => `Den Reiter „${key}“ gibt es auf dieser Seite nicht.`,
   unknown_step: ({ key }) => `Den Schritt „${key}“ gibt es nicht.`,
