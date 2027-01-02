@@ -12,12 +12,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
-use axum::http::{Method, StatusCode, header};
+use axum::http::{Method, header};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use crm_scripts::{Failure, Reads};
+use futures_util::{StreamExt, stream};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -250,12 +251,11 @@ pub(crate) async fn replay(
     if head.method == Method::GET || is_file || size.is_some_and(|size| size > MAX_BODY) {
         return next.run(Request::from_parts(head, body)).await;
     }
-    let Ok(body) = to_bytes(body, MAX_BODY).await else {
-        let refused = Error::BadRequest {
-            status: StatusCode::PAYLOAD_TOO_LARGE,
-            detail: "the request is too large".to_owned(),
-        };
-        return refused.into_response();
+    let body = match whole(body).await {
+        Ok(body) => body,
+        // A file that does not say so, or more than what is kept: whoever reads it has their
+        // own limit.
+        Err(body) => return next.run(Request::from_parts(head, body)).await,
     };
     let work = || {
         let request = Request::from_parts(head.clone(), Body::from(body.clone()));
@@ -264,8 +264,25 @@ pub(crate) async fn replay(
     again(&db, ctx.tenant_id(), work).await
 }
 
+/// All of a body, or the same one if it is too long or if it stops before its end.
+async fn whole(body: Body) -> std::result::Result<Bytes, Body> {
+    let mut left = body.into_data_stream();
+    let (mut parts, mut size) = (Vec::new(), 0);
+    while let Some(part) = left.next().await {
+        size += part.as_ref().map_or(0, Bytes::len);
+        let stops = part.is_err() || size > MAX_BODY;
+        parts.push(part);
+        if stops {
+            return Err(Body::from_stream(stream::iter(parts).chain(left)));
+        }
+    }
+    let parts = parts.into_iter().flatten().collect::<Vec<_>>();
+    Ok(parts.concat().into())
+}
+
 #[cfg(test)]
 mod tests {
+    use axum::body::to_bytes;
     use serde_json::json;
 
     use super::*;
@@ -305,6 +322,23 @@ mod tests {
         ready(&mut scope, &["1", "2"]);
         scope.times = PATIENCE;
         assert!(scope.take(field, &json!({ "at": 3 })).unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn what_is_too_long_to_be_kept_goes_through_as_it_is() {
+        for (size, kept) in [(0, true), (MAX_BODY, true), (MAX_BODY + 1, false)] {
+            let sent: Vec<u8> = (0..=u8::MAX).cycle().take(size).collect();
+            let parts = sent.chunks(65_536).map(Bytes::copy_from_slice);
+            let parts: Vec<_> = parts.map(Ok::<_, std::io::Error>).collect();
+            let got = match whole(Body::from_stream(stream::iter(parts))).await {
+                Ok(body) => body,
+                Err(body) => {
+                    assert!(!kept);
+                    to_bytes(body, usize::MAX).await.unwrap()
+                }
+            };
+            assert!(got == sent, "{size}");
+        }
     }
 
     #[test]
