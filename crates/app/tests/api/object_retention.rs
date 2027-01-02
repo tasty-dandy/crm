@@ -22,6 +22,7 @@ use crate::removal::{SALES, apply, delete, ended_batch, get};
 use crate::retention::{contact, days, wait_with};
 use crate::updates::{ended, update_of};
 use crate::views::program;
+use crate::widgets::{add, information, placed, save, section, widget};
 
 const OBJECT: &str = "/schemas/modules/sales/objects/lead";
 const LEADS: &str = "/records/sales/lead";
@@ -850,4 +851,77 @@ async fn without_anything_about_people_it_is_only_archived(pool: PgPool) {
     wait(&own, "9 years").await;
     retire(&db).await.unwrap();
     assert_eq!(leaving(claire).await, ["Ancien"]);
+}
+
+/// A group is emptied whole, and what leads to the record or lists it still works.
+#[sqlx::test(migrations = false)]
+async fn an_emptied_record_is_still_read_everywhere(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy, recette) = ready(&db).await;
+    let fields = schema_of(&recette, TABLE).await;
+    let mut home = field("home", "Domicile", "object");
+    home["personal"] = json!(true);
+    let home = recette.ok("POST", &fields, home).await;
+    let nested = format!(
+        "/schemas/{}/fields",
+        home["nested_schema_id"].as_str().unwrap()
+    );
+    for (key, label) in [("street", "Rue"), ("floor", "Étage")] {
+        recette.ok("POST", &nested, field(key, label, "text")).await;
+    }
+    let mut link = field("lead", "Lead", "link");
+    link["target"] = json!(TABLE);
+    let deals = schema_of(&recette, "m_sales.deal").await;
+    let link = recette.ok("POST", &deals, link).await;
+    let places = ["name", "extended.email", "extended.city"];
+    let places: Vec<_> = places
+        .iter()
+        .map(|key| information(key)[0].clone())
+        .collect();
+    let definition = json!({ "opens": true, "places": { "columns": places } });
+    let table = add(&recette, widget("Leads", "table", LEAD, definition)).await;
+    let mut report = placed(table["key"].as_str().unwrap(), &[]);
+    report["key"] = json!("leads");
+    report["from"] = json!(LEAD);
+    let content = json!([section("main", json!([report]))]);
+    save(&recette, "reports", content).await;
+    assert_eq!(keep_for(&recette, json!(3), Value::Null).await.0, 200);
+    apply(&norelia, &copy, &recette, "erase").await;
+
+    let claire = &norelia.client;
+    let own = inside(&pool, "Norélia").await;
+    let home = json!({ "home": { "street": "12 rue Secrète", "floor": "3e" } });
+    let julie = lead(claire, "Lambert", home).await;
+    let deal =
+        json!({ "name": "Toiture", "assigned_user_id": null, "extended": { "lead": julie } });
+    let deal = claire.ok("POST", "/records/sales/deal", deal).await;
+    for time in ["2 years 340 days", "31 days"] {
+        wait(&own, time).await;
+        retire(&db).await.unwrap();
+    }
+    assert!(is_gone(claire, &julie).await);
+    assert_eq!(all_that_says(&own, "Secrète").await, Vec::<String>::new());
+    let shown = get(claire, &format!("{LEADS}/{julie}")).await;
+    assert!(shown["extended"]["home"].is_null(), "{shown}");
+
+    // What leads to it still has its name, and can be changed.
+    let path = format!("/records/sales/deal/{}", id(&deal));
+    let shown = get(claire, &path).await;
+    assert_eq!(shown["extended"]["lead"], json!(julie));
+    let names = format!("/schemas/links/{TABLE}?ids={julie}&field={}", id(&link));
+    let names = get(claire, &names).await.to_string();
+    assert!(names.contains("Lambert"), "{names}");
+    let record =
+        json!({ "name": "Toiture 2", "assigned_user_id": null, "extended": shown["extended"] });
+    let input = json!({ "version": shown["version"], "record": record });
+    claire.ok("PUT", &path, input).await;
+    for path in [
+        "/widgets/screens/reports/data/leads".to_owned(),
+        "/widgets/screens/reports/page".to_owned(),
+        format!("/views/{LEAD}?columns=email,city"),
+        format!("{LEADS}?archived=true"),
+        format!("{LEADS}/{julie}/history"),
+    ] {
+        get(claire, &path).await;
+    }
 }
