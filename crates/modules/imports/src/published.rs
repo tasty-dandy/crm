@@ -21,10 +21,11 @@ use uuid::Uuid;
 
 use crate::cell::Cell;
 use crate::model::Object;
+use crate::preview::{self, Preview, Tested};
 use crate::refusals::{Asked, Refused, Sight};
 use crate::runs::{self, Run, State as RunState};
 use crate::store::Import;
-use crate::{RUN, receive, routes, store};
+use crate::{RUN, receive, routes, settling, store};
 
 /// Of a page of refused rows.
 pub const MOST: i64 = 500;
@@ -35,6 +36,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
     Router::new()
         .route("/imports/{import}", post(send))
         .route("/imports/{import}/runs/{run}", get(follow))
+        .route("/imports/{import}/runs/{run}/rows", get(tried))
         .route("/imports/{import}/runs/{run}/refusals", get(refused))
         .route("/imports/{import}/runs/{run}/refusals/file", get(file))
         .layer(Extension(tables))
@@ -81,6 +83,13 @@ pub struct Followed {
     pub ignored_columns: Vec<String>,
     pub at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
+}
+
+/// The rows that a trial went through, until now.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TriedRows {
+    pub total: i32,
+    pub rows: Vec<Tested>,
 }
 
 #[derive(Debug, Serialize, JsonSchema, TS)]
@@ -249,6 +258,27 @@ async fn follow(
     let mut tx = db.begin(&ctx, RUN).await?;
     let (run, ..) = run_of(&mut tx, tables, &key, run).await?;
     Ok(Json(Followed::of(key, run)))
+}
+
+async fn tried(
+    State(db): State<Db>,
+    Extension(tables): Tables,
+    ctx: Context,
+    Path((key, run)): Path<(String, Uuid)>,
+    Query(page): Query<Page>,
+) -> Result<Json<TriedRows>> {
+    let mut tx = db.begin(&ctx, RUN).await?;
+    let (run, import, object) = run_of(&mut tx, tables, &key, run).await?;
+    let sight = settling::sight(&mut tx, &run, &import, object.as_ref()).await?;
+    let preview = Preview::of(&run, object.as_ref(), &sight)?;
+    let (total, mut rows) = preview
+        .page(&mut tx, &preview::Asked::default(), true, page.part())
+        .await?;
+    for field in rows.iter_mut().flat_map(|row| &mut row.fields) {
+        // For people: a program reads names that never change.
+        field.labels = None;
+    }
+    Ok(Json(TriedRows { total, rows }))
 }
 
 async fn refused(

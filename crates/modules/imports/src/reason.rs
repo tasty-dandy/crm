@@ -102,8 +102,8 @@ pub enum Reason {
     ColumnNotUsed {
         name: String,
     },
-    /// These columns have masked values that whoever asks does not see whole, and go elsewhere
-    /// now: their values would show.
+    /// These columns have masked values, and go elsewhere now: their values would show to
+    /// someone who did not send them.
     MaskedColumnMoved {
         columns: Vec<String>,
     },

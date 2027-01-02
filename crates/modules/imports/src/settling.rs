@@ -227,14 +227,17 @@ impl Settling<'_> {
         let settings = self.import.settings();
         let object = &self.import.object;
         let plan = Plan::of(tx, self.tables, object, &settings, &self.run.headers).await?;
+        if self.run.is_sent_by(tx.context()) {
+            return Ok(plan);
+        }
         let sight = self.sight(tx).await?;
         let columns = sight
             .moved(tx, &plan.object, &self.run.headers, &settings.columns)
             .await?;
-        if !columns.is_empty() {
-            return Err(Error::conflict(Reason::MaskedColumnMoved { columns }));
+        match columns.is_empty() {
+            true => Ok(plan),
+            false => Err(Error::conflict(Reason::MaskedColumnMoved { columns })),
         }
-        Ok(plan)
     }
 
     /// Nothing else is done with the files of this import until the end of the transaction.

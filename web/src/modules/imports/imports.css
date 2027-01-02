@@ -189,3 +189,46 @@
     flex: 1 1 100%;
   }
 }
+
+/* A number that opens what it counts. */
+.import-open {
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.import-open[aria-expanded="true"] {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.import-tried :is(th, td) {
+  padding-inline: 10px;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+@media (min-width: 801px) {
+  .import-tried table {
+    table-layout: fixed;
+  }
+}
+.import-refusals .chip {
+  white-space: nowrap;
+}
+.import-tried .chip {
+  border-radius: 14px;
+  white-space: normal;
+}
+.import-tried small {
+  display: inline-block;
+}
+.import-tried tbody th {
+  font-weight: normal;
+}
+.import-tried tr.changed :is(th, td:last-child) {
+  font-weight: 600;
+}
+.import-tried tr.changed {
+  background: var(--blue-soft);
+}

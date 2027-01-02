@@ -47,6 +47,16 @@ pub enum Wrong {
     SeveralRecords {
         value: String,
     },
+    /// An e-mail that is of no active member of the company.
+    UnknownMember {
+        value: String,
+    },
+    UnknownTeam {
+        value: String,
+    },
+    SeveralTeams {
+        value: String,
+    },
     /// The spreadsheet could not calculate it.
     FormulaFailed {
         value: String,
@@ -266,6 +276,34 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "mehrere Datensätze gefunden",
             "più schede trovate",
         ],
+        "unknown_member" if !has("value") => [
+            "personne inconnue, ou sans accès à l'entreprise",
+            "unknown person, or without access to the company",
+            "persona desconocida, o sin acceso a la empresa",
+            "unbekannte Person, oder ohne Zugang zum Unternehmen",
+            "persona sconosciuta, o senza accesso all'azienda",
+        ],
+        "unknown_team" if !has("value") => [
+            "équipe inconnue",
+            "unknown team",
+            "equipo desconocido",
+            "unbekanntes Team",
+            "team sconosciuto",
+        ],
+        "several_teams" if !has("value") => [
+            "plusieurs équipes trouvées",
+            "several teams found",
+            "varios equipos encontrados",
+            "mehrere Teams gefunden",
+            "più team trovati",
+        ],
+        "not_in_team" => [
+            "cette personne n'est pas dans l'équipe de ce champ",
+            "this person is not in the team of this field",
+            "esta persona no está en el equipo de este campo",
+            "diese Person ist nicht im Team dieses Feldes",
+            "questa persona non è nel team di questo campo",
+        ],
         "formula_failed" if !has("value") => [
             "formule en erreur",
             "failed formula",
@@ -370,6 +408,27 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "varias fichas encontradas para «{value}»",
             "mehrere Datensätze für „{value}“ gefunden",
             "più schede trovate per «{value}»",
+        ],
+        "unknown_member" => [
+            "aucun membre actif de l'entreprise n'a l'adresse e-mail « {value} »",
+            "no active member of the company has the e-mail address “{value}”",
+            "ningún miembro activo de la empresa tiene el correo electrónico «{value}»",
+            "kein aktives Mitglied des Unternehmens hat die E-Mail-Adresse „{value}“",
+            "nessun membro attivo dell'azienda ha l'indirizzo e-mail «{value}»",
+        ],
+        "unknown_team" => [
+            "aucune équipe ne s'appelle « {value} »",
+            "no team is called “{value}”",
+            "ningún equipo se llama «{value}»",
+            "kein Team heißt „{value}“",
+            "nessun team si chiama «{value}»",
+        ],
+        "several_teams" => [
+            "plusieurs équipes s'appellent « {value} »",
+            "several teams are called “{value}”",
+            "varios equipos se llaman «{value}»",
+            "mehrere Teams heißen „{value}“",
+            "più team si chiamano «{value}»",
         ],
         "formula_failed" => [
             "la formule de cette case est en erreur ({value})",
@@ -695,6 +754,10 @@ mod tests {
             "withdrawn_word",
             "no_record",
             "several_records",
+            "unknown_member",
+            "unknown_team",
+            "several_teams",
+            "not_in_team",
             "formula_failed",
             "same_row",
             "two_records",

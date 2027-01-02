@@ -41,3 +41,9 @@ export function toDoOf(run: ImportRun): number {
   if (run.retrying) return run.retried;
   return run.state === "undoing" ? run.created + run.updated : run.total;
 }
+
+/** Which of the records of a trial are looked at. */
+const PREVIEWED = ["all", "created", "updated", "unchanged"] as const;
+export type Previewed = (typeof PREVIEWED)[number];
+export const isPreviewed = (shown: string | null): shown is Previewed =>
+  PREVIEWED.some((one) => one === shown);
