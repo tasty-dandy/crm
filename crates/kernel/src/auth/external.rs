@@ -25,6 +25,7 @@ use super::sign_up::count;
 use super::{Context, Permission, hash_secret, new_secret, objects, providers, site};
 use crate::db::SystemTx;
 use crate::http::{Json, Path};
+use crate::legal::Terms;
 use crate::text::{normalized_email, required};
 use crate::{Db, Error, Reason, Result, events};
 
@@ -635,6 +636,7 @@ async fn joining(
                 user,
                 Account::New {
                     password_hash: None,
+                    terms: Terms::AtOpening,
                 },
             )
         }

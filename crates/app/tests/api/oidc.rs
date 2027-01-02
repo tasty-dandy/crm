@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use crate::codes::{activate, later, login, reason, shown};
 use crate::common::{Client, app_with, db, secret_key};
+use crate::legal::publish_terms;
 
 /// What the provider remembers about a code it gave.
 #[derive(Clone)]
@@ -336,6 +337,33 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
     assert_eq!(removed, 204);
     let finish = provider.authorize(&tenant.start(None).await, "ada-1");
     assert_eq!(guest.status("POST", FINISH, finish).await, 403);
+}
+
+/// Nothing asks before the provider answers: the terms are for the first opening.
+#[sqlx::test(migrations = false)]
+async fn someone_new_by_a_provider_accepts_the_terms_when_they_open(pool: PgPool) {
+    let provider = Provider::start(false).await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let guest = guest(&app);
+    let tenant = tenant(&db, &app, "Tenant", &provider).await;
+    let boss = tenant.invite(&db, "boss@example.com").await;
+    let accept = json!({ "token": boss, "password": PASSWORD, "name": "Boss" });
+    let boss = guest.ok("POST", "/auth/invitation", accept).await;
+    let email = "boss@example.com";
+    auth::set_crm_administrator(&db, email, true).await.unwrap();
+    publish_terms(&signed_in(&app, &boss, tenant.id)).await;
+
+    let invitation = tenant.invite(&db, "ada@example.com").await;
+    let finish = provider.authorize(&tenant.start(Some(&invitation)).await, "ada-1");
+    let session = guest.ok("POST", FINISH, finish).await;
+    assert_eq!(session["terms_to_accept"]["again"], false);
+    let ada = signed_in(&app, &session, tenant.id);
+    assert_eq!(ada.get("/accounts").await.0, 403);
+    let accepted = json!({ "version": 1, "language": "fr" });
+    let profile = ada.ok("POST", "/auth/legal/terms/acceptance", accepted);
+    assert_eq!(profile.await["terms_to_accept"], Value::Null);
+    assert_eq!(ada.get("/accounts").await.0, 200);
 }
 
 #[sqlx::test(migrations = false)]

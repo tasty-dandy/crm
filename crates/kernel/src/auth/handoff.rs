@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::sign_in::{NewSession, Services, SignedIn, User, copy_session};
+use super::sign_in::{BeforeTerms, NewSession, Services, User, copy_session};
 use super::{hash_secret, new_secret, site};
 use crate::http::Json;
 use crate::{Error, Reason, Result};
@@ -34,7 +34,7 @@ pub struct Handoff {
 
 pub async fn give(
     State(Services { db, oidc }): State<Services>,
-    signed_in: SignedIn,
+    BeforeTerms(signed_in): BeforeTerms,
     Json(input): Json<HandoffInput>,
 ) -> Result<Json<Handoff>> {
     if input.challenge.len() != 64 {

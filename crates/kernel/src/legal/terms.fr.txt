@@ -1,0 +1,51 @@
+# 1. Objet
+Ces conditions fixent les règles d'utilisation du CRM, un service en ligne de gestion de la relation client édité par {company} (« nous »). Elles s'appliquent à toute personne qui a un compte (« vous »). En créant votre compte, vous les acceptez.
+
+# 2. Le service
+Le CRM permet à une entreprise d'enregistrer et de suivre ses clients, ses contacts et ses échanges. Nous pouvons le faire évoluer. Si un changement réduit nettement ce que vous utilisez, nous vous prévenons à l'avance.
+
+# 3. Votre compte
+Le service est réservé à un usage professionnel. Vous donnez des informations exactes et gardez votre mot de passe secret. Votre compte est personnel. Prévenez-nous sans attendre si vous pensez que quelqu'un d'autre l'utilise.
+L'administrateur de votre entreprise décide de vos droits et peut fermer votre accès.
+
+# 4. Ce qui est interdit
+Vous ne devez pas :
+- utiliser le service pour une activité illégale ou pour nuire à quelqu'un ;
+- enregistrer des données que vous n'avez pas le droit d'utiliser ;
+- essayer d'accéder aux données d'une autre entreprise ;
+- perturber le service ou contourner ses protections.
+
+# 5. Les données de votre entreprise
+Les données que votre entreprise enregistre lui appartiennent. Nous les utilisons seulement pour faire fonctionner le service, l'aider si elle le demande, et respecter la loi. Nous ne les vendons pas.
+
+# 6. Où sont les données
+Les données sont hébergées dans l'Union européenne ({data_country}), chez {host}. Les sauvegardes y restent aussi. Nous ne les transférons pas hors de l'Union européenne, sauf si votre entreprise le demande, par exemple en reliant le CRM à un autre service.
+
+# 7. Données personnelles
+Pour les personnes que votre entreprise enregistre dans le CRM, votre entreprise est responsable du traitement et nous sommes son sous-traitant, au sens du règlement européen sur la protection des données (RGPD). Un accord séparé entre elle et nous précise nos obligations. Votre entreprise informe ces personnes et répond à leurs demandes. Le CRM l'y aide.
+Pour votre compte, nous sommes responsables du traitement. Nous utilisons votre nom, votre e-mail et vos données de connexion pour vous donner accès au service et le protéger. Nous les gardons tant que votre compte existe, puis le temps demandé par la loi.
+Vous pouvez demander à consulter, corriger, effacer ou récupérer vos données, à limiter leur utilisation ou vous y opposer : {contact}. Vous pouvez aussi vous adresser à l'autorité de protection des données de votre pays, la CNIL en France.
+
+# 8. Sécurité
+Nous prenons des mesures adaptées pour protéger les données et nous les sauvegardons régulièrement. Si une fuite de données concerne votre entreprise, nous la prévenons sans attendre.
+
+# 9. Disponibilité
+Nous faisons notre possible pour que le service fonctionne en continu. Il peut être interrompu pour une mise à jour, une panne ou une raison de sécurité.
+
+# 10. Propriété
+Le CRM, son nom et son contenu nous appartiennent ou sont utilisés avec l'accord de leurs propriétaires. Vous avez le droit de l'utiliser tant que votre compte est ouvert.
+
+# 11. Responsabilité
+Chacun répond des dommages directs qu'il cause en ne respectant pas ces conditions. Nous ne répondons pas des données que vous enregistrez, ni d'une interruption due à un évènement que nous ne pouvions ni prévoir ni éviter. Rien ici ne limite une responsabilité que la loi interdit de limiter.
+
+# 12. Fin du service
+Votre entreprise peut arrêter d'utiliser le service. Elle peut demander une copie de ses données avant leur effacement. Nous pouvons suspendre un compte qui ne respecte pas ces conditions, après l'avoir prévenu, sauf urgence.
+
+# 13. Changement de ces conditions
+Nous pouvons modifier ces conditions. Si le changement est important, nous vous demandons de les accepter de nouveau. Les versions précédentes restent consultables.
+
+# 14. Droit applicable
+{jurisdiction}. Avant toute action, chacun cherche d'abord une solution amiable.
+
+# 15. Nous contacter
+{company}, {address}. {contact}

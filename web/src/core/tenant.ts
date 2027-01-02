@@ -2,13 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { request, sendFile } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
+import { checkOffered } from "../api/perform.ts";
 import type { Action } from "../api/types/Action.ts";
 import type { Production } from "../api/types/Production.ts";
 import type { ReadView } from "../api/types/ReadView.ts";
 import type { Similar } from "../api/types/Similar.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
-import type { Reason } from "../i18n/words.ts";
 import { profileName, roleName } from "./names.ts";
 
 export interface TenantContext {
@@ -112,8 +112,7 @@ export function useTenant() {
     /** `file`: the answer is one, as a `Blob`. */
     answer?: { file?: boolean },
   ) {
-    // As the server would refuse it: its reason is told the same way.
-    if (action.off) throw new ApiError(409, "conflict", null, action.off as Reason);
+    checkOffered(action);
     return api<T>(method, path, body, answer);
   }
   /** Sends a file, and tells how far it is. */

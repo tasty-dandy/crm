@@ -465,8 +465,12 @@ async fn accept(State(db): State<Db>, Json(input): Json<Acceptance>) -> Result<J
     }
     let (user, account, proof) = identify(&db, found.email, found.id, input).await?;
     let mut tx = db.system().begin().await?;
-    if let Account::New { password_hash } = account {
-        insert_user(&mut tx, &user, password_hash).await?;
+    if let Account::New {
+        password_hash,
+        terms,
+    } = account
+    {
+        insert_user(&mut tx, &user, password_hash, terms).await?;
     }
     // Checked again here: the same link may be used twice at once.
     let used = sqlx::query(
