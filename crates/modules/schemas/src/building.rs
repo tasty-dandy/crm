@@ -13,14 +13,14 @@ use uuid::Uuid;
 
 use crate::linked::LINKED;
 use crate::lists::Asked;
-use crate::menus::{self, ModuleAction, Told};
+use crate::menus::{self, AddedField, ModuleAction, Told};
 use crate::modules::{self, MODULES, Module, ModuleInput, ModuleUpdate};
 use crate::own::OBJECTS;
 use crate::reach::{BASE, block_of};
 use crate::wholes::Root;
 use crate::{
-    Reason, Table, asked, elements, field_building, keys, list_building, lists, own,
-    reference_building, store, table_building, wholes_routes,
+    Reason, Table, asked, business, elements, event_building, field_building, keys, list_building,
+    lists, own, reference_building, store, table_building, wholes_routes,
 };
 
 const ADD_MODULE: &str = "add_module";
@@ -45,6 +45,9 @@ async fn module_at(tx: &mut TenantTx, site: &Site) -> Result<Option<Module>> {
 
 /// What opens with the right button in the diagram, and nothing else.
 pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> Result<Vec<Deed>> {
+    if let Some(all) = event_building::deeds(tx, site).await? {
+        return Ok(all);
+    }
     let told = match site {
         Site::Modules => {
             let lock = modules::lock(tx).await?;
@@ -68,6 +71,9 @@ pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> R
             let only_here = || Error::conflict(Reason::OnlyOnScreen);
             deed.off = deed.off.take().or_else(|| Some(only_here()));
         }
+    }
+    if module_at(tx, site).await?.is_some() {
+        all.push(event_building::of_module(tx).await?);
     }
     Ok(all)
 }
@@ -93,6 +99,10 @@ async fn of_element(
     let Some(table) = elements::table_of(tx, known, element).await? else {
         return Ok(Vec::new());
     };
+    if business::is_event(Some(&table)) {
+        let locks = menus::Locks::of(tx).await?;
+        return Ok(AddedField::default().actions(locks.modules.as_ref()));
+    }
     let object = object_with(tx, &table).await?;
     if is_field && object.is_none() {
         // What it is in is archived.
@@ -215,6 +225,9 @@ pub async fn form(
             }))
         }
         _ => {
+            if let Some(form) = event_building::form(tx, known, site, key, given).await? {
+                return Ok(Some(form));
+            }
             if let Some(form) = reference_building::form(tx, site, key).await? {
                 return Ok(Some(form));
             }
@@ -259,6 +272,9 @@ pub async fn build(
     key: &str,
     values: &Map<String, Value>,
 ) -> Result<Option<Built>> {
+    if let Some(built) = event_building::build(tx, known, site, key, values).await? {
+        return Ok(Some(built));
+    }
     if let Some(built) = reference_building::build(tx, site, key, values).await? {
         return Ok(Some(built));
     }
@@ -346,16 +362,21 @@ async fn field_at(tx: &mut TenantTx, element: &Element) -> Result<(Uuid, bool)> 
 enum Lost {
     Whole(Vec<SettingChange>),
     List { values: usize },
-    Field { is_group: bool },
+    Field { is_group: bool, of_event: bool },
 }
 
 async fn delete(tx: &mut TenantTx, known: &'static [Table], element: &Element) -> Result<Lost> {
     Ok(match element.kind {
         Kind::Field => {
             let (schema, is_group) = field_at(tx, element).await?;
+            let target = store::target_of(tx, schema).await?;
+            let of_event = business::is_event(target.as_deref());
+            if of_event {
+                modules::enter(tx).await?;
+            }
             let tables = own::tables(tx, known).await?;
             store::delete_field(tx, &tables, schema, element.id).await?;
-            Lost::Field { is_group }
+            Lost::Field { is_group, of_event }
         }
         Kind::List => {
             let key = element.key.as_deref().unwrap_or_default();
@@ -384,6 +405,9 @@ pub async fn confirmation(
     site: &Site,
     key: &str,
 ) -> Result<Option<Labels>> {
+    if let Some(asked) = event_building::confirmation(tx, site, key).await? {
+        return Ok(Some(asked));
+    }
     if let Some(asked) = reference_building::confirmation(tx, site, key).await? {
         return Ok(Some(asked));
     }
@@ -403,8 +427,9 @@ pub async fn confirmation(
                     .replace("{count}", &values.to_string());
                 format!("{unused} {}", NO_WAY_BACK.get(*language))
             }
-            Lost::Field { is_group } => {
-                let mut texts = vec![FIELD_UNUSED.get(*language)];
+            Lost::Field { is_group, of_event } => {
+                let first = if *of_event { EVENTS_KEEP } else { FIELD_UNUSED };
+                let mut texts = vec![first.get(*language)];
                 texts.extend(is_group.then(|| GROUP_TOO.get(*language)));
                 texts.push(NO_WAY_BACK.get(*language));
                 texts.join(" ")
@@ -490,6 +515,13 @@ const FIELD_UNUSED: Names = Names::new(
     "Ninguna ficha lo usa.",
     "Kein Eintrag verwendet es.",
     "Nessuna scheda lo usa.",
+);
+const EVENTS_KEEP: Names = Names::new(
+    "Les évènements déjà partis gardent leur valeur dans le journal.",
+    "The events already sent keep their value in the journal.",
+    "Los eventos ya enviados conservan su valor en el diario.",
+    "Bereits ausgelöste Ereignisse behalten ihren Wert im Protokoll.",
+    "Gli eventi già partiti conservano il loro valore nel registro.",
 );
 const GROUP_TOO: Names = Names::new(
     "Les champs de ce groupe seront supprimés aussi.",

@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import type { Action } from "../../api/types/Action.ts";
 import type { ApplicationEvents } from "../../api/types/ApplicationEvents.ts";
+import type { DateDeed } from "../../api/types/DateDeed.ts";
+import type { EventDeed } from "../../api/types/EventDeed.ts";
 import { useTenant } from "../../core/tenant.ts";
 
 export const EVENTS_API = "/schemas/events";
@@ -14,5 +17,26 @@ export function useApplicationEvents(enabled = true) {
     enabled,
     // What uses them is set elsewhere.
     refetchOnMount: "always",
+  });
+}
+
+/** What can be done with each event that the company makes. */
+export function useEventActions() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "event actions"],
+    queryFn: () => api<Action<EventDeed>[]>("GET", `${EVENTS_API}/actions`),
+    // Someone else may have started to change the settings.
+    staleTime: 0,
+  });
+}
+
+/** What can be done with each date that has one leave. */
+export function useDateActions() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "dates", "actions"],
+    queryFn: () => api<Action<DateDeed>[]>("GET", "/agenda/rules/actions"),
+    staleTime: 0,
   });
 }

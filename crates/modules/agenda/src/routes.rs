@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, put};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use crm_guards::Catalogue;
+use crm_kernel::actions::Action;
 use crm_kernel::culture::Labels;
 use crm_kernel::http::{Json, Path};
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, timezone};
@@ -16,6 +17,7 @@ use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::building::DateDeed;
 use crate::choices::{self, Object};
 use crate::rule::{DateRuleInput, Fills, Place, Rule, Side, State as Departed, Unit, WhenPast};
 use crate::store;
@@ -26,6 +28,7 @@ const PAGE: i64 = 25;
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/rules", get(list))
+        .route("/rules/actions", get(actions))
         .route("/events/{event}/objects", get(objects))
         .route("/events/{event}/rules", axum::routing::post(create))
         .route("/rules/{id}", put(update).delete(delete))
@@ -87,6 +90,15 @@ async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<RuleView>>>
     let catalogue = Catalogue::load(&mut tx).await?;
     let views = rules.into_iter().map(|rule| view(&catalogue, rule));
     Ok(Json(views.collect()))
+}
+
+/// The same for each date.
+async fn actions(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Action<DateDeed>>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let lock = crm_schemas::module_lock(&mut tx).await?;
+    let all = [DateDeed::Add, DateDeed::Change, DateDeed::Delete];
+    let all = all.map(|one| Action::new(one, one.names(), lock.as_ref()));
+    Ok(Json(all.into()))
 }
 
 /// The records that can have an event leave, with all that a rule can use of them.

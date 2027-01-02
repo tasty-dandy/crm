@@ -108,16 +108,25 @@ pub struct DateRuleInput {
 }
 
 impl DateRuleInput {
-    /// Refuses what no rule can have, whatever the settings.
-    pub fn validated(self) -> Result<Self> {
+    /// What no rule can have, whatever the settings.
+    pub fn wrongs(&self) -> Vec<Error> {
+        let mut all = Vec::new();
         if !(0..=MAX_AMOUNT).contains(&self.amount) {
             let (min, max) = (0, MAX_AMOUNT.into());
-            return Err(Error::invalid(Common::OutOfRange { min, max }).on("amount"));
+            all.push(Error::invalid(Common::OutOfRange { min, max }).on("amount"));
         }
         if time(&self.at).is_none() {
-            return Err(Error::invalid(Reason::InvalidTime).on("at"));
+            all.push(Error::invalid(Reason::InvalidTime).on("at"));
         }
-        Ok(self)
+        all
+    }
+
+    /// Refuses it.
+    pub fn validated(self) -> Result<Self> {
+        match self.wrongs().into_iter().next() {
+            Some(error) => Err(error),
+            None => Ok(self),
+        }
     }
 }
 

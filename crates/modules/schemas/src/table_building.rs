@@ -243,7 +243,7 @@ pub async fn form(
 }
 
 /// It changes with the table and with each of its fields, one that is deleted included.
-async fn version(tx: &mut TenantTx, row: (&str, Uuid), place: &Place) -> Result<String> {
+pub async fn version(tx: &mut TenantTx, row: (&str, Uuid), place: &Place) -> Result<String> {
     let fields = place.beside.iter();
     let fields = fields.map(|field| (structure::FIELDS, field.id));
     let rows: Vec<_> = [row].into_iter().chain(fields).collect();
@@ -269,7 +269,8 @@ pub async fn build(
             plurals: texts(values, PLURALS, &languages),
         };
         let object = own_routes::make(tx, key, input).await?;
-        let merged = field_lines::merge(tx, known, &in_schemas(object.table())?, &lines).await?;
+        let merged =
+            field_lines::merge(tx, known, &in_schemas(object.table())?, &lines, false).await?;
         return Ok(Some(built(object.id, merged)));
     }
     if let Some(linking) = linking(tx, known, site, key, values).await? {
@@ -285,7 +286,8 @@ pub async fn build(
         };
         let module = linking.module.ok_or_else(|| missing(MODULE))?;
         let table = linked_routes::make(tx, known, module, input).await?;
-        let merged = field_lines::merge(tx, known, &in_schemas(table.table())?, &lines).await?;
+        let merged =
+            field_lines::merge(tx, known, &in_schemas(table.table())?, &lines, false).await?;
         return Ok(Some(built(table.id, merged)));
     }
     let Some(made) = made(tx, site, key).await? else {
@@ -315,7 +317,7 @@ pub async fn build(
             (one.id, target)
         }
     };
-    let (parts, more) = field_lines::merge(tx, known, &target, &lines).await?;
+    let (parts, more) = field_lines::merge(tx, known, &target, &lines, false).await?;
     wrong.extend(more);
     Ok(Some(built(id, (parts, wrong))))
 }

@@ -17,7 +17,6 @@ export default {
   heardBy: "Lo que lo escucha",
   person: "Una persona",
   date: "Una fecha",
-  add: "Añadir una fecha",
   create: "Nueva fecha",
   delay,
   rule: (amount, unit, side, date) =>
@@ -54,10 +53,8 @@ export default {
   others: "Otros",
   valueOf: (field) => `Valor de «${field}»`,
   gone: "Ya no existe",
-  submit: "Añadir la fecha",
   created: "La fecha se ha añadido. También vale para las fichas que ya existen.",
   saved: "Cambios guardados. Se están recalculando las próximas salidas.",
-  delete: "Eliminar esta fecha",
   deleteHelp: "Se cancelan todas sus próximas salidas.",
   departures: "Próximas salidas",
   record: "Ficha",

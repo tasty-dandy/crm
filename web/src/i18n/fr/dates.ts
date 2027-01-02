@@ -17,7 +17,6 @@ export default {
   heardBy: "Ce qui l'écoute",
   person: "Une personne",
   date: "Une date",
-  add: "Ajouter une date",
   create: "Nouvelle date",
   delay,
   rule: (amount: number, unit: DateRuleUnit, side: DateRuleSide, date: string) =>
@@ -54,10 +53,8 @@ export default {
   others: "Autres",
   valueOf: (field: string) => `Valeur de « ${field} »`,
   gone: "N'existe plus",
-  submit: "Ajouter la date",
   created: "La date est ajoutée. Elle vaut aussi pour les fiches qui existent déjà.",
   saved: "Modifications enregistrées. Les prochains départs sont recalculés.",
-  delete: "Supprimer cette date",
   deleteHelp: "Tous ses prochains départs sont annulés.",
   departures: "Prochains départs",
   record: "Fiche",

@@ -71,6 +71,7 @@ mod modules_arranging;
 mod modules_automations;
 mod modules_batch;
 mod modules_building;
+mod modules_events;
 mod modules_fields;
 mod modules_forms;
 mod modules_lists;
