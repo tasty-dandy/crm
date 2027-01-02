@@ -16,7 +16,8 @@ TAIL_LINES = 60
 
 COLORS = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 RUST_FAILURE = re.compile(r"^---- (.+?) stdout ----$", re.M)
-BROWSER_FAILURE = re.compile(r"^  \d+\) (.+?) ─+$", re.M)
+# Un titre plus large que l'écran n'est pas suivi de tirets.
+BROWSER_FAILURE = re.compile(r"^  \d+\) (\S+\.spec\.ts:\d+.*?)[ ─]*$", re.M)
 # Dans l'un et l'autre, ce qui suit le dernier échec.
 RUST_END = re.compile(r"^failures:$|^test result:", re.M)
 BROWSER_END = re.compile(r"^  \d+ (failed|flaky|passed|did not run|skipped)\b", re.M)

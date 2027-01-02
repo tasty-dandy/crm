@@ -59,6 +59,13 @@ class Report(unittest.TestCase):
         self.assertNotIn("attachment", written)
         self.assertNotIn("160 passed", written)
 
+    def test_a_title_wider_than_the_screen_is_found(self) -> None:
+        title = "e2e/imports.spec.ts:117:3 › a file fills the objects › " + "very long " * 8
+        log = f"  1) {title}\n\n    Error: late\n\n{BROWSER.replace('  1)', '  2)')}"
+        found = dict(report.failures(log))
+        self.assertEqual(len(found), 2)
+        self.assertEqual(found[title.strip()], "Error: late")
+
     def test_other_steps_show_the_end_of_their_log(self) -> None:
         log = "\n".join(f"line {i}" for i in range(200))
         written = report.step_report("clippy", log)
