@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/kernel", "crates/scripts", "crates/openapi", "crates/odata-params", "crates/app", "crates/modules/*"]
+members = ["crates/kernel", "crates/sandbox", "crates/scripts", "crates/openapi", "crates/odata-params", "crates/app", "crates/modules/*"]
+# What writes the services in Rust has its own workspace: it is not part of the CRM.
+exclude = ["sdk"]
 
 [workspace.package]
 version = "0.1.0"
@@ -24,6 +26,7 @@ crm-linked = { path = "crates/modules/linked" }
 crm-records = { path = "crates/modules/records" }
 crm-services = { path = "crates/modules/services" }
 crm-openapi = { path = "crates/openapi" }
+crm-sandbox = { path = "crates/sandbox" }
 crm-scripts = { path = "crates/scripts" }
 crm-search = { path = "crates/modules/search" }
 crm-schemas = { path = "crates/modules/schemas" }
@@ -93,6 +96,8 @@ urban-json = "0.9"
 urban-workflow = { version = "0.3", default-features = false }
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v7", "serde"] }
+wasmi = { version = "2", default-features = false, features = ["auto-dispatch", "deterministic", "extra-checks", "std", "validate"] }
+wat = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [workspace.lints.rust]

@@ -1,0 +1,19 @@
+[package]
+name = "crm-service-macros"
+description = "The attributes of crm-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "3", features = ["full"] }
+
+[lints.rust]
+unsafe_code = "forbid"

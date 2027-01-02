@@ -260,6 +260,28 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await page.keyboard.press("Delete");
   await asked(page).getByRole("button", { name: "Supprimer l'étape" }).click();
   await expect(box(page, "Archives")).toHaveCount(0);
+
+  // Each change is undone, the last one first, then put back. A name is a single one.
+  await page.keyboard.press("Control+z");
+  await expect(box(page, "Archives")).toHaveAttribute("aria-pressed", "true");
+  await typed(page, "Nom").press("End");
+  await typed(page, "Nom").pressSequentially(" mortes");
+  await expect(box(page, "Archives mortes")).toBeVisible();
+  await page.keyboard.press("Meta+z");
+  await expect(typed(page, "Nom")).toHaveValue("Archives");
+  await page.keyboard.press("Meta+r");
+  await expect(box(page, "Archives mortes")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect(box(page, "Archives")).toHaveCount(0);
+  // Nothing more to put back after that, and the page is not read again.
+  await page.keyboard.press("Control+r");
+  await expect(box(page, "Archives")).toBeVisible();
+  await page.keyboard.press("Control+r");
+  await page.keyboard.press("Control+r");
+  await expect(box(page, "Archives mortes")).toBeVisible();
+  for (let times = 0; times < 2; times++) await page.keyboard.press("Control+z");
+  await expect(box(page, "Archives")).toHaveCount(0);
   await pull(page, "Clos", box(page, "En attente"));
   await asked(page).getByRole("radio", { name: "L'étape expire" }).check();
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();

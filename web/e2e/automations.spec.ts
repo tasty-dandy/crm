@@ -280,6 +280,14 @@ test("an arrow is drawn from a box to another one", async ({ browser }) => {
   // It goes back: the same is asked.
   await expect(typed(page, "En erreur")).toHaveValue("box_1");
   await expect(typed(page, "Combien de fois au plus")).toBeVisible();
+
+  // It is undone, then put back.
+  await page.keyboard.press("Control+z");
+  await expect(typed(page, "En erreur")).not.toHaveValue("box_1");
+  await page.keyboard.press("Control+r");
+  await expect(page.locator(".chart")).toBeVisible();
+  await second.click(SLOW);
+  await expect(typed(page, "En erreur")).toHaveValue("box_1");
 });
 
 test("it starts from the button of a contact, for its account", async ({ browser }) => {
