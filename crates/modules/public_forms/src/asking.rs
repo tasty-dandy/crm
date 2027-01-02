@@ -43,15 +43,16 @@ impl Record {
 
     async fn of(tx: &mut TenantTx, record: RecordType) -> Result<Self> {
         let (mut fields, definition) = crm_schemas::record_fields(tx, &record).await?;
-        let masked: BTreeSet<String> = (definition.iter())
+        let left: BTreeSet<String> = (definition.iter())
             .flat_map(Definition::active_fields)
-            .filter(|field| field.masked)
+            .filter(|field| field.masked || field.is_given())
             .map(|field| field.key.clone())
             .collect();
         // Those of a specialization are for the records that have it already.
         fields.retain(|field| crm_schemas::specialization_key(&field.key).is_none());
-        // Nobody outside is asked for what most people of the company do not see.
-        fields.retain(|field| !property_key(&field.key).is_some_and(|key| masked.contains(key)));
+        // Nobody outside is asked for what most people of the company do not see, nor for what
+        // the CRM fills in.
+        fields.retain(|field| !property_key(&field.key).is_some_and(|key| left.contains(key)));
         Ok(Self {
             record,
             fields,

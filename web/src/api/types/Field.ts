@@ -4,6 +4,7 @@ import type { FieldFormat } from "./FieldFormat";
 import type { FieldType } from "./FieldType";
 import type { FormulaPiece } from "./FormulaPiece";
 import type { Labels } from "./Labels";
+import type { Numbering } from "./Numbering";
 import type { JsonValue } from "./serde_json/JsonValue";
 
 export type Field = { id: string, schema_id: string, 
@@ -112,4 +113,8 @@ accepts: AcceptedFiles | null, max_size: number | null,
 /**
  * What its value is worked out from, if nobody types it: see [`crate::calculated`].
  */
-formula: Array<FormulaPiece> | null, nested_schema_id: string | null, position: number, archived_at: string | null, };
+formula: Array<FormulaPiece> | null, 
+/**
+ * For a text that the CRM fills in with a number: see [`crate::numbers`].
+ */
+numbering: Numbering | null, nested_schema_id: string | null, position: number, archived_at: string | null, };

@@ -134,7 +134,7 @@ pub async fn list(
     );
     let people = crm_schemas::naming_all(tx, &TABLE, "c", &filter.people).await?;
     let (guard, first) = (filter.narrowing).sql(tx, ctx, "contact", "c", 7).await?;
-    let masked = crm_schemas::with_masked(tx, &TABLE, "c.id", filter.search.as_deref()).await?;
+    let masked = crm_schemas::found_by_value(tx, &TABLE, "c.id", filter.search.as_deref()).await?;
     let matches = format!(
         "{} AND {people} AND {}",
         MATCHES.replace("{masked}", &masked),

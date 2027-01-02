@@ -819,6 +819,26 @@ Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce
 - **Donnée personnelle** : un tel champ ne sert que dans les calculs de sa propre fiche. Un champ masqué peut servir, et l'écran prévient que le résultat peut le laisser deviner.
 - **Limites** : une fiche ne lit pas les champs de ses spécialisations, mais l'inverse est possible. Pas dans un groupe de champs, ni dans un évènement.
 
+### Numéros automatiques
+
+Dans la grille d'un champ texte, « Se remplit » peut donner un numéro automatique : le CRM l'écrit à la création de la fiche, et il ne change plus (`crates/modules/schemas/src/numbers.rs`). Partout pareil : un objet du CRM ou d'un module, une table liée, une spécialisation.
+
+`numbered` marque le champ, et `numbering` le règle : `counter` (sa clé, fixe ensuite), `digits` (5), `start` (1) et `rule`. Ce qui manque prend la valeur habituelle : pour « Ticket », le compteur `ticket_number` et la règle `"T-" + autonum("ticket_number")`.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/counters` | Les compteurs de la société, avec leur prochain numéro ici |
+| `POST /api/schemas/counters/{champ}/next` | Avance un compteur, même en production. Jamais en arrière |
+| `POST /api/schemas/numbers/{table}/try` | Ce que donne une règle sur une vraie fiche, sans consommer de numéro |
+
+- **La règle est un script JSLT** : elle reçoit les champs de la fiche par leur clé, et `year` et `month`. `autonum` n'existe que là. Deux appels au même compteur dans une règle donnent le même numéro. Un champ masqué n'y arrive jamais.
+- **Un script ne tourne jamais dans une transaction** : ce qui crée une fiche sans numéro est annulé, le numéro est préparé à part, puis tout est refait (`crates/kernel/src/numbers.rs`). Une requête de l'API, un message, un évènement et une partie de fichier passent par là. Ce qui crée des fiches ailleurs doit être entouré de `numbers::again`, et n'enregistrer qu'une fois.
+- **Un numéro déjà pris est sauté**, 100 fois au plus : ensuite, la fiche est refusée (`numbers_taken`). Un index unique l'assure, fiches archivées comprises. Une suite peut donc avoir des trous.
+- **Une fiche peut arriver avec son numéro**, par l'API ou un fichier, à la création seulement. S'il est pris, le refus nomme la fiche qui le porte (`number_taken`).
+- **Marquer un champ qui existe** donne un numéro aux fiches qui n'en ont pas, dans l'ordre de leur création et en arrière-plan. L'écran et la mise en production disent combien. Les valeurs déjà là restent ; deux fiches qui ont la même empêchent de marquer le champ.
+- **Chaque environnement a ses compteurs** : une copie part de ceux de la production, et aucune version ne les ramène. Ce ne sont pas des réglages.
+- **La recherche d'une liste** trouve une fiche par une partie de son numéro.
+
 ### Champs qui désignent des personnes
 
 Un champ « Lien » peut mener à un membre de l'entreprise (`"target": "user"`) ou à une équipe (`"target": "team"`), avec une ou plusieurs réponses. Il a deux réglages : `among_team`, la seule équipe dont les personnes sont proposées, et `opens_record` : « Ces personnes voient la fiche ».

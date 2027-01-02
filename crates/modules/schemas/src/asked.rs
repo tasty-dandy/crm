@@ -19,7 +19,7 @@ use crate::menus::{Locks, ModuleAction, Told};
 use crate::modules::{self, Needable};
 use crate::reach::block_of;
 use crate::routes::Tables;
-use crate::{field_building, formulas, linked, lists, own, unseen};
+use crate::{field_building, formulas, linked, lists, number_routes, own, unseen};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -42,6 +42,7 @@ pub fn routes() -> Router<Db> {
         )
         .merge(field_building::routes())
         .merge(formulas::routes())
+        .merge(number_routes::routes())
         .route("/new-list/form", get(new_list))
         .route("/lists/{list}/form", get(list))
 }
@@ -84,6 +85,8 @@ const RULES: &str = "conditions";
 pub const NEEDS: &str = "needs";
 /// Who can see and change what only some records have.
 const RIGHTS: &str = "rights";
+/// What gives the numbers of a field.
+pub const COUNTER: &str = "counter";
 /// What can be typed in a field.
 pub const ENTRY: &str = "entry";
 /// What it asks of the rows of a record.
@@ -391,6 +394,17 @@ pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
                 "Traducciones",
                 "Übersetzungen",
                 "Traduzioni",
+            ),
+            help: None,
+        },
+        ParameterGroup {
+            key: COUNTER,
+            names: Names::new(
+                "Son compteur",
+                "Its counter",
+                "Su contador",
+                "Sein Zähler",
+                "Il suo contatore",
             ),
             help: None,
         },

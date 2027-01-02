@@ -19,6 +19,7 @@ export const SCREEN_ONLY: Calls = {
   ],
   "modules/schemas/objects/EditableDiagram.tsx": ['POST "/schemas/translation"'],
   "modules/schemas/objects/proposals.ts": ['POST "/schemas/translation"'],
+  "modules/schemas/objects/numbering.tsx": ["POST `/schemas/numbers/${target}/try`"],
   "modules/schemas/objects/queries.ts": [
     "PUT `/schemas/layouts/${object}`",
     "DELETE `/schemas/layouts/${object}`",

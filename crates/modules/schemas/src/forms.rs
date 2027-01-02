@@ -91,7 +91,7 @@ async fn of_specializations(
         };
         let definition = store::for_target(tx, target.target).await?;
         let fields = definition.iter().flat_map(Definition::active_fields);
-        for field in fields.filter(|one| !one.is_calculated()) {
+        for field in fields.filter(|one| !one.is_given()) {
             let Some(told) = definition
                 .as_ref()
                 .map(|definition| property_field(records, definition, field))
@@ -266,10 +266,8 @@ pub(crate) fn properties(
     definition: Option<&Definition>,
 ) -> impl Iterator<Item = Field> {
     definition.into_iter().flat_map(|definition| {
-        // Nobody gives those that are worked out.
-        let active = definition
-            .active_fields()
-            .filter(|one| !one.is_calculated());
+        // Nobody gives those that the CRM fills in.
+        let active = definition.active_fields().filter(|one| !one.is_given());
         active.map(|field| {
             let told = property_field(records, definition, field);
             Field {

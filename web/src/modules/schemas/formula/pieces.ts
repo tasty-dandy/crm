@@ -1,4 +1,5 @@
 /** A formula, made with buttons: what each of them changes in it. */
+import type { Numbering } from "../../../api/types/Numbering.ts";
 import type { Field } from "../../../api/types/Field.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
 import type { FormulaFunctionName } from "../../../api/types/FormulaFunctionName.ts";
@@ -8,16 +9,28 @@ import type { Value } from "../../../property-grid/index.ts";
 
 /** How a field is filled in, in the property grid. */
 export interface Filling {
-  filled_by: "hand" | "formula";
+  filled_by: "hand" | "formula" | "number";
   formula: FormulaPiece[];
+  numbering: NumberingDraft;
 }
 
-export const BY_HAND: Filling = { filled_by: "hand", formula: [] };
+/** What a field is numbered with, as typed. What is left empty is as usual. */
+export type NumberingDraft = { [Part in keyof Numbering]: Value };
+
+const USUAL: NumberingDraft = { counter: null, digits: null, start: null, rule: null };
+
+export const BY_HAND: Filling = { filled_by: "hand", formula: [], numbering: USUAL };
 
 export const isCalculated = ({ formula }: Pick<Field, "formula">) => formula !== null;
 
-export const fillingOf = ({ formula }: Pick<Field, "formula">): Filling =>
-  formula ? { filled_by: "formula", formula } : BY_HAND;
+/** Nobody types its value: the CRM gives it. */
+export const isGiven = (field: Pick<Field, "formula" | "numbering">) =>
+  isCalculated(field) || field.numbering !== null;
+
+export function fillingOf({ formula, numbering }: Pick<Field, "formula" | "numbering">): Filling {
+  if (formula) return { ...BY_HAND, filled_by: "formula", formula };
+  return numbering ? { ...BY_HAND, filled_by: "number", numbering } : BY_HAND;
+}
 
 const CALCULATED: FieldType[] = ["text", "number", "date", "boolean"];
 
@@ -25,14 +38,29 @@ const CALCULATED: FieldType[] = ["text", "number", "date", "boolean"];
 export const isFormula = ({ type, filled_by }: { type: FieldType; filled_by: Filling["filled_by"] }) =>
   filled_by === "formula" && CALCULATED.includes(type);
 
+/** Whether what is typed is a field that the CRM gives a number. */
+export const isNumbered = ({ type, filled_by }: { type: FieldType; filled_by: Filling["filled_by"] }) =>
+  filled_by === "number" && type === "text";
+
+const NUMBERING = "numbering.";
+
 /** What changes with this property. `null` when it is not about it. */
-export function changedFilling(key: string, value: Value): Partial<Filling> | null {
-  return key === "filled_by" ? { filled_by: value === "formula" ? "formula" : "hand" } : null;
+export function changedFilling(now: Filling, key: string, value: Value): Partial<Filling> | null {
+  if (key.startsWith(NUMBERING)) {
+    return { numbering: { ...now.numbering, [key.slice(NUMBERING.length)]: value } };
+  }
+  if (key !== "filled_by") return null;
+  return { filled_by: value === "formula" || value === "number" ? value : "hand" };
 }
+
+/** Only a text is a number of the CRM. */
+export const fillingFor = (type: FieldType, { filled_by }: Filling): Partial<Filling> =>
+  filled_by === "number" && type !== "text" ? { filled_by: "hand" } : {};
 
 export const sameFilling = (one: Filling, other: Filling) =>
   one.filled_by === other.filled_by &&
-  (one.filled_by === "hand" || JSON.stringify(one.formula) === JSON.stringify(other.formula));
+  (one.filled_by !== "formula" || JSON.stringify(one.formula) === JSON.stringify(other.formula)) &&
+  (one.filled_by !== "number" || JSON.stringify(one.numbering) === JSON.stringify(other.numbering));
 
 /** Where a sequence of pieces is, from the formula: `[0, "then"]`, `[2, "of", 1]`. */
 export type Path = (string | number)[];

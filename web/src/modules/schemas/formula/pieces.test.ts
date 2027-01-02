@@ -3,16 +3,20 @@ import type { FormulaPiece } from "../../../api/types/FormulaPiece.ts";
 import {
   added,
   after,
+  BY_HAND,
+  changedFilling,
   choicePiece,
-  type Cursor,
+  fillingFor,
   functionPiece,
   isFormula,
+  isNumbered,
   moved,
   numberTyped,
   pathText,
   piecesAt,
   removed,
   sameFilling,
+  type Cursor,
 } from "./pieces.ts";
 
 const field = (key: string): FormulaPiece => ({ kind: "field", link: null, key, empty_is_zero: false });
@@ -58,9 +62,21 @@ describe("a formula made with buttons", () => {
   });
 
   test("by hand, what the formula was does not count", () => {
-    const hand = { filled_by: "hand", formula: [field("price")] } as const;
+    const hand = { ...BY_HAND, formula: [field("price")] };
     expect(sameFilling({ ...hand, formula: [] }, { ...hand, formula: [field("price")] })).toBe(true);
-    expect(sameFilling({ filled_by: "formula", formula: [] }, { filled_by: "formula", formula: [times] })).toBe(false);
+    expect(sameFilling({ ...BY_HAND, filled_by: "formula" }, { ...BY_HAND, filled_by: "formula", formula: [times] })).toBe(false);
     expect(isFormula({ type: "link", filled_by: "formula" })).toBe(false);
+  });
+
+  test("only a text is numbered, and what it counts from is kept as typed", () => {
+    const numbered = { ...BY_HAND, ...changedFilling(BY_HAND, "filled_by", "number") };
+    expect(isNumbered({ type: "text", ...numbered })).toBe(true);
+    expect(isNumbered({ type: "date", ...numbered })).toBe(false);
+    expect(fillingFor("date", numbered)).toEqual({ filled_by: "hand" });
+    expect(fillingFor("text", numbered)).toEqual({});
+    const from = { ...numbered, ...changedFilling(numbered, "numbering.start", 4000) };
+    expect(from.numbering).toMatchObject({ start: 4000, counter: null });
+    expect(sameFilling(numbered, from)).toBe(false);
+    expect(changedFilling(numbered, "required", true)).toBeNull();
   });
 });

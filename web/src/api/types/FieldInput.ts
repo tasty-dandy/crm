@@ -4,6 +4,7 @@ import type { FieldFormat } from "./FieldFormat";
 import type { FieldType } from "./FieldType";
 import type { FormulaPiece } from "./FormulaPiece";
 import type { Labels } from "./Labels";
+import type { NumberingInput } from "./NumberingInput";
 import type { ValueListInput } from "./ValueListInput";
 import type { JsonValue } from "./serde_json/JsonValue";
 
@@ -64,6 +65,14 @@ accepts?: AcceptedFiles | null, max_size?: number | null,
  * For a field that is worked out from others. Typed by hand by default.
  */
 formula?: Array<FormulaPiece>, 
+/**
+ * The CRM fills it in with a number, that nobody types. So it is if `numbering` is there.
+ */
+numbered?: boolean | null, 
+/**
+ * With what: as usual by default.
+ */
+numbering?: NumberingInput | null, 
 /**
  * For an object. A new empty structure by default.
  */
