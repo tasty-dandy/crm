@@ -207,7 +207,7 @@ pub async fn act(
                     requests::note(&mut tx, request.id, &deeds::Done::new(object, id)).await?;
                 }
                 let done = Done {
-                    note: note.map(|note| note.get(teller.words.language).to_owned()),
+                    note: note.map(|note| teller.words.text(&note)),
                     parts: parts.map(|parts| DoneParts {
                         added: parts.added,
                         changed: parts.changed,
@@ -446,6 +446,8 @@ fn parameter(
         key: choice.value.clone(),
         text: words.text(&choice.names),
         parent: None,
+        unavailable: (choice.off.as_ref())
+            .map(|off| telling::unavailable(words, &Error::conflict(off))),
     });
     // It is not there in a language where it would say nothing new.
     let help = one.help.as_ref().and_then(|help| help.get(words.language));

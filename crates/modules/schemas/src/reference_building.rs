@@ -355,7 +355,7 @@ pub async fn build(
     Ok(Some(Built::Done {
         id: element.id,
         parts: None,
-        note: Some(note),
+        note: Some(note.into()),
     }))
 }
 

@@ -268,6 +268,7 @@ async fn values_of(
         key: key.to_owned(),
         text: text.to_owned(),
         parent: None,
+        unavailable: None,
     };
     Ok(Some(match &filter.kind {
         Kind::Choice(choices) => choices

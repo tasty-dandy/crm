@@ -66,8 +66,8 @@ async fn a_program_makes_a_page_and_sets_it(pool: PgPool) {
     let test = element(&claude, "Ventes", "page", "Test").await;
     assert_eq!(test["key"], key);
     assert_eq!(section(&test, "content")["total"], 0);
-    assert_eq!(menu(&test), ["update", "delete"]);
-    assert_eq!(test["actions"][1]["label"], "Supprimer la page");
+    assert_eq!(menu(&test), ["update", "add_section", "arrange", "delete"]);
+    assert_eq!(test["actions"][3]["label"], "Supprimer la page");
 
     // Another of the same name, and one that no one named.
     let answer = make(json!({ "labels.fr": "Test", "labels.en": "Other" })).await;
@@ -184,7 +184,7 @@ async fn a_program_reads_what_is_on_a_page(pool: PgPool) {
     // That of the records: nobody made it, and nobody deletes it.
     let name = "Fiche « Opportunité »";
     let deal = element(&claude, "Ventes", "page", name).await;
-    assert!(menu(&deal).is_empty(), "{deal}");
+    assert_eq!(menu(&deal), ["add_section", "arrange"]);
     assert_eq!(value(&deal, "arranged"), false);
     let content = section(&deal, "content");
     let kinds: Vec<_> = content["lines"].as_array().unwrap().iter().collect();
@@ -220,7 +220,7 @@ async fn a_program_reads_what_is_on_a_page(pool: PgPool) {
     // What nobody placed is at the end.
     assert!(column(content, "name").contains("Historique"), "{content}");
 
-    assert_eq!(menu(&deal), ["reset_layout"]);
+    assert_eq!(menu(&deal), ["add_section", "arrange", "reset_layout"]);
     let told = confirmation(&claude, &deal["key"], "reset_layout").await;
     assert!(told.contains("Aucun widget n'est supprimé"), "{told}");
     let before = asked(&claude, Some(&deal["key"]), "reset_layout").await;
@@ -228,7 +228,8 @@ async fn a_program_reads_what_is_on_a_page(pool: PgPool) {
     assert_eq!(done.0, 200, "{done:?}");
     let layout = recette.ok("GET", path, Value::Null).await;
     assert_eq!(layout["version"], Value::Null);
-    assert!(menu(&opened(&claude, &deal).await).is_empty());
+    let as_it_came = opened(&claude, &deal).await;
+    assert_eq!(menu(&as_it_came), ["add_section", "arrange"]);
     // There is nothing left to take back.
     let late = json!({ "values": {}, "request": before["request"] });
     let again = claude
@@ -247,7 +248,7 @@ async fn a_program_reads_what_is_on_a_page(pool: PgPool) {
     assert_eq!(value(&test, "in_menu"), true);
     assert_eq!(
         menu(&test),
-        ["update: settings_locked", "delete: settings_locked"]
+        ["update", "add_section", "arrange", "delete"].map(|one| format!("{one}: settings_locked"))
     );
     let sales = opened(&claude, &sales).await;
     assert!(menu(&sales).contains(&"add_page: settings_locked".to_owned()));

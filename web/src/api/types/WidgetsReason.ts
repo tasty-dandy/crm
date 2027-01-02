@@ -10,7 +10,11 @@ export type WidgetsReason = { "reason": "element_key_format" } | { "reason": "wi
 /**
  * Says which ones.
  */
-otherwise: Labels, } | { "reason": "confirmation_needed" } | { "reason": "path_not_from_central" } | { "reason": "path_start_needed" } | { "reason": "path_too_long", max: number, } | { "reason": "path_leads_elsewhere" } | { "reason": "single_record_needed" } | { "reason": "report_is_table" } | { "reason": "too_many_section_levels", max: number, } | { "reason": "section_inside_itself", key: string, } | { "reason": "element_twice", key: string, } | { "reason": "too_many_elements", max: number, } | { "reason": "tabs_or_content" } | { "reason": "unknown_supplied", key: string, } | { "reason": "unknown_tab", key: string, } | { "reason": "unknown_step", key: string, } | { "reason": "no_central_record" } | { "reason": "page_key_taken", key: string, name: Labels, } | { "reason": "page_exists", name: string, } | { "reason": "unknown_menu_entry" } | { "reason": "menu_one_level" } | { "reason": "unknown_page", key: string, } | { "reason": "page_lacks_object", name: Labels, } | { "reason": "widget_out_of_reach", 
+otherwise: Labels, } | { "reason": "confirmation_needed" } | { "reason": "path_not_from_central" } | { "reason": "path_start_needed" } | { "reason": "path_too_long", max: number, } | { "reason": "path_leads_elsewhere" } | { "reason": "single_record_needed" } | { "reason": "report_is_table" } | { "reason": "too_many_section_levels", max: number, } | { "reason": "section_inside_itself", key: string, } | { "reason": "element_twice", key: string, } | { "reason": "too_many_elements", max: number, } | { "reason": "tabs_or_content" } | { "reason": "unknown_container", key: string, } | { "reason": "unsuited_container" } | { "reason": "widget_kept_away", 
+/**
+ * Says what keeps it away, and what to do.
+ */
+otherwise: Labels, } | { "reason": "unknown_supplied", key: string, } | { "reason": "unknown_tab", key: string, } | { "reason": "unknown_step", key: string, } | { "reason": "no_central_record" } | { "reason": "page_key_taken", key: string, name: Labels, } | { "reason": "page_exists", name: string, } | { "reason": "unknown_menu_entry" } | { "reason": "menu_one_level" } | { "reason": "unknown_page", key: string, } | { "reason": "page_lacks_object", name: Labels, } | { "reason": "widget_out_of_reach", 
 /**
  * Its key.
  */
