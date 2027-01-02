@@ -62,6 +62,7 @@
 }
 .chart-box:focus-visible,
 .chart-label:focus-visible,
+.schema-remove:focus-visible,
 .chart-way:focus-visible,
 .chart-views button:focus-visible {
   outline: 3px solid var(--ink);
@@ -235,7 +236,34 @@
   stroke: #e08a00;
   stroke-width: 3;
 }
+.schema-tag {
+  position: absolute;
+  pointer-events: all;
+}
+.schema-remove {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 4px);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid #8a4b00;
+  border-radius: 50%;
+  background: #fff;
+  color: #8a4b00;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.schema-remove:hover {
+  background: #8a4b00;
+  color: #fff;
+}
 .chart-label.schema-label {
+  position: relative;
   display: grid;
   padding: 1px 8px;
   background: #fff;

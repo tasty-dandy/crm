@@ -169,7 +169,7 @@ const workflows: Texts["workflows"] = {
   schema: {
     of: (name) => `Diagram of the workflow “${name}”`,
     help: "Enter to set it. Alt and the arrow keys to move the box. Arrows of the diagram are added from the panel of the step.",
-    drag: "Drag a dot from the edge of a box to another box to add an arrow.",
+    drag: "Drag a dot from the edge of a box to another box to add an arrow. To delete one, click its name, then press Delete.",
     tidy: "Tidy the boxes",
     does: {
       enter: (count) => `${plural(count, "action", "actions")} on entering`,
@@ -187,7 +187,9 @@ const workflows: Texts["workflows"] = {
     choose: "Choose the event",
     submit: "Add the arrow",
     itself: (step) => `${step} (the same step)`,
-    towards: (step) => `Add something that can happen, to “${step}”`,
+    create: "Create an event",
+    remove: (arrow) => `Delete the arrow: ${arrow}`,
+    removeHelp: "Delete the arrow (Delete)",
   },
   deleteStepSure: (step) => `Delete “${step}”?`,
   deleteStepHelp: "Its settings are lost, and all its arrows go away: those that leave it and those that lead to it.",

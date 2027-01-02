@@ -54,7 +54,7 @@ export function Diagram({
           <button
             type="button"
             className="workflow-step"
-            aria-pressed={"step" in subject && subject.type !== "event" && subject.step === step.id}
+            aria-pressed={"step" in subject && subject.type !== "event" && subject.type !== "expiration" && subject.step === step.id}
             onClick={() => onOpen({ type: "step", step: step.id })}
           >
             <strong>{nameOf(step.id)}</strong>

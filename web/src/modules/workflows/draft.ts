@@ -636,7 +636,7 @@ export function linked(
   if (cause.by === "expiration") {
     return {
       draft: changedStep(draft, step.id, { expiration: { ...cause.after, to } }),
-      subject: { type: "step", step: step.id },
+      subject: { type: "expiration", step: step.id },
     };
   }
   const subjectAt = (event: number): Subject => ({ type: "event", step: step.id, event });
@@ -655,13 +655,31 @@ export function linked(
   };
 }
 
+/** One way out of a step: a case of something that happens there, or its expiration. */
+export type Exit = { event: number; case: number } | "expiration";
+
+/** Without an arrow. What happens goes with the last of its own. */
+export function withoutExit(draft: WorkflowDraft, id: number, exit: Exit): WorkflowDraft {
+  const step = draft.steps.find((one) => one.id === id);
+  if (!step) return draft;
+  if (exit === "expiration") return changedStep(draft, id, { expiration: NEVER });
+  return changedStep(draft, id, {
+    events: step.events.flatMap((event) => {
+      if (event.id !== exit.event) return [event];
+      const cases = event.cases.filter((one) => one.id !== exit.case);
+      return cases.length > 0 ? [{ ...event, cases }] : [];
+    }),
+  });
+}
+
 /** What is on the right. */
 export type Subject =
   | { type: "workflow" }
   | { type: "step"; step: number }
   | { type: "event"; step: number; event: number }
-  /** `to`: where it will lead, when an arrow was drawn there. */
-  | { type: "new event"; step: number; to?: number }
+  /** Set with the rest of the step. */
+  | { type: "expiration"; step: number }
+  | { type: "new event"; step: number }
   | { type: "action"; step: number; moment: WorkflowMoment; action: number }
   | { type: "new action"; step: number; moment: WorkflowMoment }
   | { type: "new step" };
