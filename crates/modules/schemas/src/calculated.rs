@@ -392,7 +392,13 @@ fn of_measure(one: Measure) -> Option<Operand> {
         measures::Kind::Duration => Kind::Number,
         measures::Kind::Flag => Kind::YesNo,
         measures::Kind::Step(_) => return None,
+        // A new file or new levels move the zones without a word: what was worked out would
+        // not follow.
+        measures::Kind::Text | measures::Kind::Number => return None,
     };
+    if one.key.starts_with(measures::ZONE) {
+        return None;
+    }
     let named = |language| {
         let any = || one.labels.iter().next().map(|(_, name)| name);
         let name = one.labels.get(language).or_else(any).unwrap_or_default();

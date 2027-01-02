@@ -3,10 +3,10 @@
 use axum::Extension;
 use axum::extract::State;
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS,
-    X_DNS_PREFETCH_CONTROL,
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, RANGE,
+    REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
 };
-use axum::http::{Method, StatusCode, Uri};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -99,6 +99,7 @@ pub async fn serve(
     client: Option<Extension<ClientAddress>>,
     method: Method,
     uri: Uri,
+    headers: HeaderMap,
 ) -> Response {
     let path = uri.path().trim_start_matches('/');
     if path == "api" || path.starts_with("api/") {
@@ -113,6 +114,10 @@ pub async fn serve(
         return public_form(&db, client, token).await;
     }
     if let Some(file) = Files::get(path) {
+        if path.ends_with(MAP) {
+            let asked = headers.get(RANGE).and_then(|range| range.to_str().ok());
+            return respond_part(&file, asked);
+        }
         // The name of a built asset changes with its content.
         let cache = if path.starts_with("assets/") {
             "public, max-age=31536000, immutable"
@@ -147,6 +152,39 @@ fn respond(file: rust_embed::EmbeddedFile, cache: &'static str) -> Response {
     (headers, file.data).into_response()
 }
 
+/// The base map: a large file, that the screens read by parts.
+const MAP: &str = ".pmtiles";
+
+/// The first and the last byte of « bytes=0-99 », that are in the file. `None` for anything
+/// else: the whole file is then a good answer.
+fn part(asked: &str, length: usize) -> Option<(usize, usize)> {
+    let (first, last) = asked.strip_prefix("bytes=")?.split_once('-')?;
+    let first: usize = first.parse().ok()?;
+    let last = match last {
+        "" => length.checked_sub(1)?,
+        last => last.parse::<usize>().ok()?.min(length.checked_sub(1)?),
+    };
+    (first <= last).then_some((first, last))
+}
+
+fn respond_part(file: &rust_embed::EmbeddedFile, asked: Option<&str>) -> Response {
+    let headers = [
+        (CONTENT_TYPE, "application/octet-stream"),
+        (CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        (ACCEPT_RANGES, "bytes"),
+        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (REFERRER_POLICY, "same-origin"),
+    ];
+    let length = file.data.len();
+    let asked = asked.and_then(|asked| part(asked, length));
+    let Some((first, last)) = asked else {
+        return (headers, file.data.to_vec()).into_response();
+    };
+    let range = [(CONTENT_RANGE, format!("bytes {first}-{last}/{length}"))];
+    let bytes = file.data[first..=last].to_vec();
+    (StatusCode::PARTIAL_CONTENT, headers, range, bytes).into_response()
+}
+
 fn respond_form(file: rust_embed::EmbeddedFile) -> Response {
     let Some(policies) = form_policies(&file.data) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -179,6 +217,17 @@ mod tests {
             assert!(!shown.contains(open), "{shown}");
         }
         assert!(POLICY.ends_with("frame-ancestors 'none'"));
+    }
+
+    #[test]
+    fn the_map_is_read_by_parts() {
+        assert_eq!(part("bytes=0-99", 500), Some((0, 99)));
+        assert_eq!(part("bytes=450-999", 500), Some((450, 499)));
+        assert_eq!(part("bytes=450-", 500), Some((450, 499)));
+        for asked in ["bytes=500-600", "bytes=9-3", "bytes=-5", "0-9", "bytes=a-b"] {
+            assert_eq!(part(asked, 500), None, "{asked}");
+        }
+        assert_eq!(part("bytes=0-", 0), None);
     }
 
     #[test]

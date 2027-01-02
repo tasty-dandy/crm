@@ -31,11 +31,13 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
 | `crates/modules/accounts` | Les comptes clients : fiche, propriétés personnalisées, adresses, groupes, archivage, historique |
 | `crates/modules/contacts` | Les contacts : fiche, e-mails et téléphones avec leur type, propriétés personnalisées, comptes où chacun travaille et sa fonction dans chacun, archivage, historique |
+| `crates/modules/territories` | Le territoire de l'entreprise, découpé en cases (H3), et la case de chaque adresse |
 | `crates/modules/views` | L'API des programmes : les vues du menu, leurs fiches, et le contrat qui les décrit. Il ne garde rien |
 | `crates/modules/feed` | Les données pour les rapports : ce qu'Excel, Power BI ou un autre logiciel lit dans le CRM, par OData V4. Un administrateur choisit ce qui sort |
 | `crates/odata-params` | La lecture des filtres OData. Notre copie d'une bibliothèque qui n'est plus suivie, que nous maintenons. Pas un module. Voir son `README.md` |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
+| `web/src/map` | La carte, commune à tous les écrans, et son fond servi par le CRM |
 | `web/src/property-grid` | La grille de propriétés, qui ne connaît rien du CRM et en sortira. Voir son `README.md` |
 | `web/src/diagram` | Le diagramme de tables et de liens, qui ne connaît rien du CRM non plus |
 
@@ -147,6 +149,9 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Réservé à l'administrateur général |
 | `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
 | `GET`, `PUT`, `DELETE /api/auth/translation` | La clé DeepL qui sert à proposer les noms dans les autres langues : `key`. Elle est essayée avant d'être gardée, et n'est jamais rendue. `usage` donne les caractères utilisés, `failure` ce qui ne va pas. Réservé à l'administrateur général |
+| `GET`, `POST /api/auth/registries` | Les registres où les modules prennent des services en Rust : `name`, `address` et `access` (`username` et `key`, ou `null`). Chacun est essayé avant d'être gardé, et sa clé n'est jamais rendue. Avec le nombre de services qui s'en servent et la trace de ce qui a été fait. Réservé à l'administrateur général |
+| `POST /api/auth/registries/test` | Essayer un registre sans rien garder |
+| `GET`, `PUT`, `DELETE /api/auth/registries/{id}` | Un registre et les services qui en viennent. Sans `key`, celle qui est gardée reste. Le retirer, ou changer son adresse, est refusé tant qu'un service en vient |
 | `GET`, `PUT`, `DELETE /api/auth/mailer` | Le Listmonk qui envoie les e-mails : `address`, `api_user`, `key`, `sender_name`, `sender_email`. Il est essayé avant d'être gardé, et la clé n'est jamais rendue. `unsent` donne les e-mails qui ne sont pas partis. Réservé à l'administrateur général |
 | `POST /api/auth/mailer/trial`, `POST …/unsent/retry` | S'envoyer un e-mail d'essai, réessayer ceux qui ne sont pas partis |
 | `GET`, `PUT /api/auth/backups` | Les sauvegardes de la nuit : `hour`, `timezone`, `days` (combien de jours elles sont gardées). `last` décrit la dernière nuit, `failed` les bases qui n'ont pas pu être sauvegardées. Réservé à l'administrateur général |
@@ -242,6 +247,7 @@ Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak…
 |---|---|
 | `CRM_PUBLIC_URL` | Adresse du CRM, par exemple `https://crm.exemple.fr` |
 | `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services, les mots de passe des serveurs de bases et la clé de Listmonk. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut les ressaisir |
+| `CRM_REGISTRY_ALLOW_PRIVATE_NETWORK` | `true` autorise aussi les registres de services en Rust situés sur le réseau interne. Sans elle, ils sont refusés |
 
 Appels réservés aux administrateurs de l'entreprise :
 
@@ -1199,7 +1205,7 @@ Le CRM propose un service qui redresse une adresse, vérifie qu'elle existe et d
 - **« Non vérifiée »** s'affiche sur une adresse que le service n'a pas reconnue, dans un pays qu'il connaît. « Vérifier » ouvre l'adresse pour la contrôler. Les adresses d'avant, celles des imports et celles reçues par l'API commencent ainsi. Un autre service, qui ne dit pas les pays qu'il connaît, vaut pour tous.
 - **Une rue sans le numéro tapé** est proposée, mais reste « Non vérifiée », sans position.
 - **Seule l'adresse part** : ni le nom du client, ni celui de l'entreprise, ni celui de la personne.
-- **La position** (`latitude`, `longitude`) est gardée avec l'adresse, sans être affichée. Elle s'efface dès que l'adresse change.
+- **La position** (`latitude`, `longitude`) est gardée avec l'adresse. Elle s'efface dès que l'adresse change, sauf si quelqu'un l'a donnée à la main (voir « Territoire et cases »).
 - `CRM_ADDRESS_URL` remplace l'adresse du service public, pour une installation qui a le sien. Il doit répondre comme lui à `/search?q=…&limit=…`.
 
 ### Contrats externes
@@ -1715,6 +1721,46 @@ Le journal réunit la base de l'entreprise et ce que la base système garde sur 
 - **En cas d'échec** : nouvel essai après 10 secondes, 1 minute, 5 minutes, 30 minutes, puis 2 heures. Ensuite, l'évènement est mis de côté. Seuls ceux du même objet attendent.
 - **Chaîne** : un évènement causé par le traitement d'un autre garde sa cause et la personne à l'origine. Après 20 évènements à la suite, la chaîne est mise de côté : deux traitements se répondent sans doute sans fin.
 - **Évènement précédent** : chaque évènement d'une fiche porte l'identifiant de celui qui le précède sur cette fiche (`previous_id`, `None` pour le premier). La base l'écrit à l'enregistrement, pendant que la fiche est tenue : deux changements en même temps se suivent, et un rappel prend sa place quand il part. Les évènements plus anciens que cette colonne le retrouvent par leur ordre. Le journal propose « Voir le précédent » ; il reste réservé aux administrateurs.
+
+### Territoire et cases
+
+Le globe est découpé en cases par [H3](https://h3geo.org), un standard libre. Un niveau plus grand a des cases plus petites. Code : `crates/modules/territories` et `web/src/map`.
+
+- **Les niveaux** se choisissent dans « Réglages » (« Taille des cases ») : la plus grande et la plus petite case, de 3 à 9. Tant que personne n'a choisi, c'est de 4 à 9. Ce sont des réglages : ils suivent les versions, et les copies les reprennent.
+- **Une seule case est calculée**, la plus petite. Les autres se trouvent en remontant par son code (`territories.parent` dans la base, `up` dans le programme, `cellAt` à l'écran). Ne jamais calculer chaque niveau depuis la position : les cases ne s'emboîtent pas parfaitement, et un lieu tomberait dans deux cases qui ne se contiennent pas.
+- **N'importe quelle adresse compte** : son module la déclare dans `located()`, avec ses colonnes de position (`position`). `settle()` donne sa case avec l'enregistrement. Un changement de niveau recalcule tout dans `work()`, par morceaux de 1 000.
+- **La carte** (`WorldMap`) ne charge rien d'un autre site. Le fond est un seul fichier, `web/src/map/world.pmtiles` (14 Mo), que l'écran lit par morceaux (`Range`, dans `crates/app/src/web.rs`). Il montre les pays, les régions, les routes principales et les villes, pas les rues. Données : [Natural Earth](https://www.naturalearthdata.com) (domaine public) et [GeoNames](https://www.geonames.org) (CC BY 4.0, mention obligatoire, affichée sur la carte). `web/map/build.sh` le refait.
+- **Une position donnée à la main** reste quand l'adresse change, et devient « à revoir » (`is_position_outdated`) jusqu'à ce que quelqu'un la déplace, la confirme ou la retire. Celle que le service d'adresses a trouvée est effacée : il la retrouvera.
+- **Le bord d'une grande case** est celui des plus petites qu'elle contient (`outline`) : vue de près, ce n'est pas un hexagone parfait.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/territories/grid` | Les niveaux choisis (`chosen`), ceux qu'on peut choisir avec leur surface moyenne en km² (`levels`), ce qui permet de les changer (`save`), et où en est le recalcul (`computing` : `done`, `total`, ou `null`) |
+| `PUT /api/territories/grid` | Change les niveaux : `largest`, `smallest`. Réservé aux administrateurs |
+| `GET /api/territories/place?latitude&longitude` | Les cases d'un lieu, de la plus grande à la plus petite, et sa zone dans chaque référentiel |
+| `GET /api/territories/records/{objet}/{id}` | La même chose pour chaque adresse d'une fiche |
+
+#### Référentiels de zones
+
+Un référentiel est une liste de zones : les codes postaux d'un pays, ou les zones de l'entreprise. Une zone est un ensemble de cases, avec des propriétés. Un administrateur apporte un fichier de contours (GeoJSON) dans « Territoire ». Code : `crates/modules/territories/src/zones`.
+
+- **Le fichier attend** (`draft`) tant qu'il n'est pas enregistré : rien ne change pour les zones d'aujourd'hui. Ses cases se calculent derrière, dans `work()`.
+- **Chaque case va à la zone où tombe son centre.** Les cases d'une zone sont regroupées quand elles remplissent la case au-dessus. La plus petite case l'emporte.
+- **Rien n'est perdu en silence** : une zone sans case, sans identifiant, ou qui en chevauche une autre reste de côté, et l'écran dit pourquoi.
+- **Une nouvelle version** retrouve les zones par leur identifiant : elles gardent leur `id`.
+- **Le fichier d'origine est gardé** : un changement de niveau recalcule les cases depuis les contours.
+- **Listes, guards, rapports, widgets et API** lisent la zone de l'adresse principale d'une fiche par les clés `zone.{référentiel}` et `zone.{référentiel}.{propriété}` (`crm_kernel::measures`). Un champ calculé ne peut pas les lire.
+- **Ce ne sont pas des réglages** : trop gros pour git. Une copie les reprend, et recalcule leurs cases.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/territories/zone-sets`, `GET …/{id}` | Les référentiels, avec leur source et leur mention obligatoire |
+| `GET /api/territories/zone-sets/{id}/zones?search&limit&offset` | Ses zones et leurs propriétés |
+| `PUT`, `DELETE /api/territories/zone-sets/{id}` | Change son nom, sa source ou sa mention, ou le supprime. Refusé si un guard, une liste ou un rapport s'en sert |
+| `POST /api/territories/zone-files?name=&set=` | Apporte un fichier, 200 Mo au plus. `set` : le référentiel dont il remplace les zones |
+| `GET`, `PUT`, `DELETE /api/territories/zone-files/{id}` | Ce que donne le fichier, ce qu'on choisit, ou l'abandonner |
+| `POST /api/territories/zone-files/{id}/save` | Enregistre ses zones prêtes |
+| `GET /api/territories/zone-files/{id}/cells`, `…/contours` | Ce qu'on voit sur la carte entre `west`, `south`, `east` et `north` |
 
 ## Les objets de l'entreprise
 
