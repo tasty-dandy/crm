@@ -336,6 +336,14 @@ const TENANT: &[Migration] = &[
         version: 35,
         sql: include_str!("../migrations/company/0035_files.sql"),
     },
+    Migration {
+        version: 36,
+        sql: include_str!("../migrations/company/0036_open_records.sql"),
+    },
+    Migration {
+        version: 37,
+        sql: include_str!("../migrations/company/0037_merged.sql"),
+    },
 ];
 
 /// Last step of the schema that the kernel has in the database of a tenant.
@@ -385,6 +393,7 @@ pub(crate) async fn tenant(
         let unlocked = [module.unlocked(), module.derived()].concat();
         check_guards(&mut tx, name, &unlocked).await?;
         standard::check_tables(&mut tx, module.as_ref()).await?;
+        standard::check_holdings(&mut tx, module.as_ref(), modules).await?;
     }
     Ok(tx.commit().await?)
 }

@@ -273,6 +273,15 @@ export default {
     gone: "Valeur qui n'existe plus",
     add: "Remplir un autre champ",
     choose: "Choisir un champ",
+    /** Of a preset. */
+    presetHelp: "Complète les fiches créées, là où le fichier n'a pas de colonne.",
+    presetFills: "Ce que ce preset remplit",
+    presetEmpty: "Ce preset ne remplit aucun champ.",
+    byColumn: (column: string) => `La colonne « ${column} » l'emporte`,
+    byChoice: "La valeur choisie plus bas l'emporte",
+    copied: "Relu pour la personne qui importe",
+    withdrawn: "Cette valeur n'existe plus",
+    asPreset: "Comme le preset",
   },
   duplicates: {
     title: "Doublons.",

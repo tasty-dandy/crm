@@ -2,6 +2,7 @@
 import type { WidgetObject } from "../../../api/types/WidgetObject.ts";
 import type { WidgetRelation } from "../../../api/types/WidgetRelation.ts";
 import { named } from "../../../i18n/names.ts";
+import { matchIn, plain } from "../../../ui/matching.ts";
 
 /** Relations of a path at most. The same on the server: `path.rs`. */
 export const MAX_RELATIONS = 3;
@@ -25,9 +26,6 @@ export interface Node extends Way {
 
 export const keyOf = ({ from, path }: Way) => [from, ...path].join("/");
 export const sameWay = (a: Way, b: Way) => keyOf(a) === keyOf(b);
-
-const plain = (text: string) =>
-  text.normalize("NFD").replace(/\p{Mn}/gu, "").trim().toLocaleLowerCase();
 
 const objectOf = (objects: WidgetObject[], name: string) =>
   objects.find(({ object }) => object === name);
@@ -91,22 +89,6 @@ export function reached(objects: WidgetObject[], roots: Node[]): Node[] {
     found.push(...childrenOf(objects, node).filter(({ archived }) => !archived));
   }
   return found;
-}
-
-/** Where a text has what is searched, whatever the accents and the case. `null` if nowhere. */
-export function matchIn(label: string, search: string): [start: number, end: number] | null {
-  const letters = [...label];
-  const wanted = plain(search);
-  if (!wanted) return null;
-  const plains = letters.map((letter) => plain(letter) || letter);
-  for (let start = 0; start < letters.length; start++) {
-    let text = "";
-    for (let end = start; end < letters.length && text.length < wanted.length; end++) {
-      text += plains[end];
-      if (text === wanted) return [start, end + 1];
-    }
-  }
-  return null;
 }
 
 /** Those whose name has what is searched, even in branches that nobody opened. */

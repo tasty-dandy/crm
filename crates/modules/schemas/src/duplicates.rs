@@ -11,6 +11,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::duplicates::{DuplicateGroup, DuplicateRecord, Duplicates};
 use crm_kernel::masks::Masks;
+use crm_kernel::merging;
 use crm_kernel::records::RecordType;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Error, Reason as Common, Result, SettingsState, TenantTx, actor_name, quoted};
@@ -528,6 +529,9 @@ pub struct Same {
     pub hash: Vec<u8>,
     /// The records that already have it, with whether each one is active.
     pub records: Vec<(Uuid, bool)>,
+    /// None has it: some that were merged did, and these stand for them. They keep their own
+    /// values for the fields of the rule.
+    pub merged: bool,
 }
 
 /// Looks for the records of this object that are the same one as these values, by the key of
@@ -554,11 +558,26 @@ pub async fn same_as(
     let Some(hash) = rows.first().and_then(|(hash, ..)| hash.clone()) else {
         return Ok(None);
     };
-    let records = rows.into_iter();
-    let records = records.filter_map(|(_, record, active)| record.zip(active));
+    let (mut records, mut stand) = (Vec::new(), Vec::new());
+    for (_, record, active) in rows {
+        let Some((record, active)) = record.zip(active) else {
+            continue;
+        };
+        let standing = match active {
+            true => None,
+            false => merging::standing(tx, record).await?,
+        };
+        match standing {
+            Some(one) if !stand.contains(&one) => stand.push(one),
+            Some(_) => {}
+            None => records.push((record, active)),
+        }
+    }
+    let merged = !stand.is_empty() && !records.iter().any(|(_, active)| *active);
     Ok(Some(Same {
         hash,
-        records: records.collect(),
+        records: if merged { stand } else { records },
+        merged,
     }))
 }
 
@@ -586,6 +605,7 @@ pub async fn twins(tx: &mut TenantTx, object: &str, id: Uuid) -> Result<Vec<Twin
          JOIN schemas.compared o ON o.rule = c.rule AND o.hash = c.hash AND o.owner <> c.owner
          JOIN schemas.duplicate_rules r ON r.id = c.rule
          WHERE c.owner = $1 AND NOT o.active
+             AND NOT EXISTS (SELECT FROM kernel.merged m WHERE m.record_id = o.owner)
          ORDER BY o.owner, r.key",
     )
     .bind(id)

@@ -44,7 +44,7 @@ pub const SEEN_BY: Names = Names::new(
 const FIELD: Names = Names::new("Champ", "Field", "Campo", "Feld", "Campo");
 
 const SHOWN: &str = "shown_value";
-const TABLE: &str = "schemas.shown_values";
+pub const TABLE: &str = "schemas.shown_values";
 
 /// Key of the action that gives a whole value.
 pub const REVEAL: &str = "reveal";

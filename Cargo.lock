@@ -848,6 +848,7 @@ dependencies = [
  "crm-accounts",
  "crm-contacts",
  "crm-kernel",
+ "crm-presets",
  "crm-records",
  "crm-schemas",
  "crm-transactions",

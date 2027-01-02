@@ -571,12 +571,9 @@ async fn one_in_progress_ends_on_its_version(pool: PgPool) {
     let mut changed = input;
     changed["definition"]["boxes"][1] = ticket("ticket", "Après");
     recette.ok("PUT", WELCOME, update(1, &changed)).await;
-    // Nothing goes on while the settings change.
-    later(&company).await;
-    settle(&db).await;
-    assert_eq!(made(&recette, TICKETS).await.len(), 0);
     recette.ok("DELETE", WELCOME, Value::Null).await;
-    close(&recette).await;
+    // It goes on while the settings change.
+    later(&company).await;
     settle(&db).await;
     assert_eq!(names(&made(&recette, TICKETS).await), ["Avant"]);
     assert_eq!(only(&recette, &acme).await["outcome"], "done");

@@ -5,7 +5,7 @@ import { SentValues } from "../../core/SentValues.tsx";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { IconTile } from "../../ui/tiles.tsx";
-import { authorOf, type Line, originOf } from "./changes.ts";
+import { authorOf, type Line, originOf, toldOnce } from "./changes.ts";
 import { overrideLine } from "../refusals/told.ts";
 import { changeLine, shownLine } from "../schemas/told.ts";
 import { useRelationLine } from "../relations/useRelationLine.ts";
@@ -24,7 +24,7 @@ interface Props {
 
 export function History({ kind, id, at, describe }: Props) {
   const history = useHistory(kind, id);
-  const events = history.data?.pages.flat();
+  const events = history.data && toldOnce(history.data.pages.flat());
   const relationLine = useRelationLine(id, events);
   const title = useBlockTitle(t.records.history);
   return (

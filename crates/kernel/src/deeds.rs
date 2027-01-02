@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::culture::Labels;
 use crate::fields::Field;
 use crate::records::{RecordType, Values};
-use crate::{Error, Permission, Reason, Result, TenantTx, environments, views};
+use crate::{Error, Permission, Reason, Result, TenantTx, environments, merging, views};
 
 /// Where someone is: on the list of some records, or on the page of one that they see.
 #[derive(Clone, Debug)]
@@ -32,7 +32,8 @@ pub struct Standing {
     pub id: Uuid,
     pub version: i32,
     pub archived: bool,
-    /// Nothing can be done with it any more: see [`crate::Module::is_closed`].
+    /// Nothing can be done with it any more: it was merged into another one, or its module
+    /// says so ([`crate::Module::is_closed`]).
     pub closed: bool,
 }
 
@@ -146,7 +147,7 @@ impl Place {
         let on = match id {
             Some(id) => {
                 let sheet = views::sheet(tx, object, id).await?;
-                let mut closed = false;
+                let mut closed = merging::merged(tx, id).await?.is_some();
                 for module in tx.settings().modules() {
                     closed |= module.is_closed(tx, object, id).await?;
                 }

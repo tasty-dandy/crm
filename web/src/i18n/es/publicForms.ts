@@ -62,7 +62,6 @@ export default {
   openHelp: "Cualquiera puede rellenarlo.",
   closedHelp: "Su dirección solo muestra el mensaje de cierre.",
   opensLacking: "Falta un campo que una ficha nueva necesita: vea las preguntas.",
-  waitsForBatch: "Hay cambios en curso en este entorno: los envíos esperan a que terminen.",
   adminOnly: "Un administrador ve aquí su dirección y lo que ha llegado.",
   inCopy: "Esta dirección es la de este entorno de prueba. La producción tiene la suya.",
   link: "Enlace",

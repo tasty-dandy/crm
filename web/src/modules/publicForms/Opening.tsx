@@ -21,7 +21,7 @@ const deed = (form: PublicFormView, ...keys: FormDeed[]) =>
 
 export function Opening({ form }: { form: PublicFormView }) {
   const texts = t.publicForms;
-  const { tenant, production, perform } = useTenant();
+  const { tenant, perform } = useTenant();
   const turn = deed(form, "open", "close")!;
   const change = useFormChange((input: PublicFormOpening) =>
     perform(turn, "PUT", `${addressOf(form.id)}/opening`, input),
@@ -41,8 +41,6 @@ export function Opening({ form }: { form: PublicFormView }) {
       </div>
       <p className="muted">{form.open ? texts.openHelp : texts.closedHelp}</p>
       {!form.open && form.lacks.length > 0 && <p className="banner warm">{texts.opensLacking}</p>}
-      {/* In a copy, what comes from outside waits while its settings change. */}
-      {production && !tenant.settings_locked && <p className="banner warm">{texts.waitsForBatch}</p>}
       <ErrorNote error={change.error} />
       {tenant.is_admin ? <Where form={form} /> : <p className="muted">{texts.adminOnly}</p>}
     </section>

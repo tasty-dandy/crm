@@ -33,27 +33,27 @@ pub struct Here {
 }
 
 #[derive(Clone, Debug, Deserialize, sqlx::FromRow)]
-struct Row {
-    id: Uuid,
-    type_id: Uuid,
+pub(crate) struct Row {
+    pub id: Uuid,
+    pub type_id: Uuid,
     source_id: Uuid,
     target_object: String,
     target_id: Uuid,
     source_object: String,
-    middle_object: Option<String>,
-    middle_id: Option<Uuid>,
+    pub middle_object: Option<String>,
+    pub middle_id: Option<Uuid>,
 }
 
 impl Row {
     /// Which way a record sees it.
-    fn side(&self, here: Uuid) -> Side {
+    pub fn side(&self, here: Uuid) -> Side {
         match self.source_id == here {
             true => Side::Forward,
             false => Side::Inverse,
         }
     }
 
-    fn other(&self, here: Uuid) -> (&str, Uuid) {
+    pub fn other(&self, here: Uuid) -> (&str, Uuid) {
         match self.side(here) {
             Side::Forward => (&self.target_object, self.target_id),
             Side::Inverse => (&self.source_object, self.source_id),
@@ -121,7 +121,7 @@ pub fn in_charge(record: &RecordType) -> Result<&'static Assignment> {
     record.in_charge.ok_or_else(missing)
 }
 
-async fn known(tx: &mut TenantTx, object: &str) -> Result<Option<RecordType>> {
+pub(crate) async fn known(tx: &mut TenantTx, object: &str) -> Result<Option<RecordType>> {
     let records = tx.records().await?;
     let mut records = records.iter();
     Ok(records.find(|one| one.object.name == object).cloned())
@@ -150,12 +150,20 @@ impl Here {
 }
 
 /// Any of a type, if the person sees it.
-async fn one(tx: &mut TenantTx, record: &RecordType, id: Uuid) -> Result<Option<LinkedRecord>> {
+pub(crate) async fn one(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    id: Uuid,
+) -> Result<Option<LinkedRecord>> {
     let found = crm_schemas::records_seen(tx, record, AskedRecords::Ids(&[id])).await?;
     Ok(found.into_iter().next())
 }
 
-async fn rows(tx: &mut TenantTx, id: Uuid, at: Option<DateTime<Utc>>) -> Result<Vec<Row>> {
+pub(crate) async fn rows(
+    tx: &mut TenantTx,
+    id: Uuid,
+    at: Option<DateTime<Utc>>,
+) -> Result<Vec<Row>> {
     let Some(at) = at else {
         let all = sqlx::query_as(
             "SELECT * FROM relations.relations WHERE source_id = $1 OR target_id = $1 ORDER BY id",
@@ -411,7 +419,7 @@ pub async fn offered(tx: &mut TenantTx, here: &Here) -> Result<Vec<Offered>> {
     Ok(all)
 }
 
-fn key_of(one: &Type, side: Side) -> String {
+pub fn key_of(one: &Type, side: Side) -> String {
     let Type { module, key, .. } = one;
     match side {
         Side::Forward => format!("{module}.{key}"),
@@ -649,7 +657,11 @@ async fn to_change(tx: &mut TenantTx, here: &Here, id: Uuid) -> Result<Row> {
     Ok(row)
 }
 
-async fn tell(tx: &mut TenantTx, event: crm_kernel::events::EventType, row: &Row) -> Result<()> {
+pub(crate) async fn tell(
+    tx: &mut TenantTx,
+    event: crm_kernel::events::EventType,
+    row: &Row,
+) -> Result<()> {
     let about = [
         (&*row.source_object, row.source_id),
         (&*row.target_object, row.target_id),

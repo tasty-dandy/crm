@@ -268,6 +268,15 @@ const imports: Texts["imports"] = {
     gone: "Wert, den es nicht mehr gibt",
     add: "Ein weiteres Feld ausfüllen",
     choose: "Feld wählen",
+    /** Of a preset. */
+    presetHelp: "Ergänzt die erstellten Datensätze dort, wo die Datei keine Spalte hat.",
+    presetFills: "Was dieses Preset ausfüllt",
+    presetEmpty: "Dieses Preset füllt kein Feld aus.",
+    byColumn: (column) => `Die Spalte „${column}“ hat Vorrang`,
+    byChoice: "Der unten gewählte Wert hat Vorrang",
+    copied: "Wird für die importierende Person neu gelesen",
+    withdrawn: "Diesen Wert gibt es nicht mehr",
+    asPreset: "Wie das Preset",
   },
   duplicates: {
     title: "Dubletten.",

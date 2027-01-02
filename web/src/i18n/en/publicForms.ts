@@ -62,7 +62,6 @@ export default {
   openHelp: "Anyone can fill it in.",
   closedHelp: "Its address only shows the closing message.",
   opensLacking: "A field that a new record needs is missing: see the questions.",
-  waitsForBatch: "Changes are in progress in this environment: submissions wait until they are finished.",
   adminOnly: "An administrator sees its address and what came in here.",
   inCopy: "This address is that of this test environment. Production has its own.",
   link: "Link",

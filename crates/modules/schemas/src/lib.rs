@@ -41,6 +41,7 @@ mod list_building;
 mod lists;
 mod masked;
 mod menus;
+mod merging;
 mod mirrored;
 mod model;
 mod modules;
@@ -83,6 +84,7 @@ use crm_kernel::duplicates::Duplicates;
 use crm_kernel::elements::{Detail, Element};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::masks::MaskedColumn;
+use crm_kernel::merging::{Holding, Merge, Moved};
 use crm_kernel::people::Person;
 use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
@@ -138,6 +140,7 @@ pub use list_building::sorted as in_given_order;
 pub use lists::{Listed, VALUES, ValueEvents, ValueList, WITHDRAWN_ON, listed, trees, value_keys};
 pub use masked::{REVEAL, masked_keys, note as note_shown, with_masked};
 pub use menus::{ModuleAction, Told as ToldAction, lock_of};
+pub use merging::{Same as SameRows, hand_over as hand_ticks_over, move_rows};
 pub use mirrored::{MirroredField, keep_mirrored, make_mirrored, remove_mirrored};
 pub use model::{Field, FieldFormat, FieldType, Schema, is_key};
 pub use modules::{
@@ -162,9 +165,10 @@ pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input, writable};
 pub use rules::{Norm, date};
 pub use specializations::{
-    Specialization, Specializations, edit_needs, given as specializations_given,
-    read as specializations, read_all as specializations_of_rows, read_at as specializations_at,
-    read_rows_at as specializations_of_rows_at,
+    Specialization, Specializations, Whole as WholeSpecialization, active_in, edit_needs,
+    given as specializations_given, read as specializations, read_all as specializations_of_rows,
+    read_at as specializations_at, read_rows_at as specializations_of_rows_at,
+    whole as whole_specializations,
 };
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use stored::{Stored, StoredFields, StoredIn};
@@ -399,6 +403,36 @@ impl Module for Schemas {
 
     fn followers(&self) -> &'static [Follower] {
         &[masked::FOLLOWER, approvals::FOLLOWER]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        const {
+            &[
+                Holding::stays(
+                    masked::TABLE,
+                    linked::OWNER,
+                    "it tells who saw a value of this record",
+                ),
+                Holding::stays(
+                    approvals::TABLE,
+                    linked::OWNER,
+                    "it tells what was asked for it",
+                ),
+                Holding::stays(
+                    reference::REFERENCE,
+                    linked::OWNER,
+                    "the module brings this one",
+                ),
+            ]
+        }
+    }
+
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Moved>>> {
+        Box::pin(merging::merge(tx, self.tables, merge))
     }
 
     fn hidden_followers<'a>(

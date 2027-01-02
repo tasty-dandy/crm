@@ -439,25 +439,29 @@ async fn check_parent(
     if current != Some(parent_id) && find(tx, parent_id).await?.is_none() {
         return Err(Error::invalid(Reason::UnknownAccount).on("parent_id"));
     }
+    if with_those_above(tx, parent_id).await?.contains(&id) {
+        return Err(Error::invalid(Reason::GroupInItself).on("parent_id"));
+    }
+    Ok(())
+}
+
+/// This account and all those that it is under.
+pub async fn with_those_above(tx: &mut TenantTx, id: Uuid) -> Result<Vec<Uuid>> {
     // Two simultaneous changes could each be valid and form a loop together,
     // so group changes run one at a time within a tenant.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('accounts.parent', 0))")
         .execute(tx.conn())
         .await?;
-    let ancestors: Vec<Uuid> = sqlx::query_scalar(
+    Ok(sqlx::query_scalar(
         "WITH RECURSIVE ancestors AS (
              SELECT id, parent_id FROM accounts.accounts WHERE id = $1
              UNION
              SELECT a.id, a.parent_id FROM accounts.accounts a JOIN ancestors c ON a.id = c.parent_id
          ) SELECT id FROM ancestors",
     )
-    .bind(parent_id)
+    .bind(id)
     .fetch_all(tx.conn())
-    .await?;
-    if ancestors.contains(&id) {
-        return Err(Error::invalid(Reason::GroupInItself).on("parent_id"));
-    }
-    Ok(())
+    .await?)
 }
 
 const ADDRESS_COLUMNS: &str = "id, kind, line1, line2, postal_code, city, country, is_primary";

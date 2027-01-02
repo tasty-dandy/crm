@@ -478,18 +478,15 @@ async fn a_message_that_nothing_is_for_stays_in_the_journal(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn nothing_is_done_while_the_settings_change(pool: PgPool) {
+async fn a_message_is_processed_while_the_settings_change(pool: PgPool) {
     let sales = Sales::ready(&pool).await;
     sales.saved(&both()).await;
     let kept = sales.shop.kept(&order("C-1", &[]).to_string()).await;
     sales.work.run_pending().await.unwrap();
     let shown = event(&sales.recette, &kept).await;
-    assert_eq!(shown["incoming"]["processing"], true, "{shown}");
-    assert_eq!(shown["incoming"]["error"], Value::Null);
-    ended_batch(&sales.recette).await;
-    sales.work.run_pending().await.unwrap();
-    let shown = event(&sales.recette, &kept).await;
     assert_eq!(shown["incoming"]["processed"], true, "{shown}");
+    assert_eq!(sales.orders().await.len(), 1);
+    ended_batch(&sales.recette).await;
     assert_eq!(sales.orders().await.len(), 1);
 }
 

@@ -26,6 +26,7 @@ import {
   SaveButton,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
+import { MergeLink } from "../../records/merging/MergeLink.tsx";
 import { useTyped } from "../../../ui/typing.ts";
 import { ToRecord } from "../FieldText.tsx";
 import { ruleKeyFor } from "../keys.ts";
@@ -124,6 +125,8 @@ function propertiesOf(
   draft: Draft,
   table: StructureTable,
   locked: boolean,
+  /** Who changes these settings also sees what they find, even when nobody can change them now. */
+  tells: boolean,
   add: () => void,
 ): Property[] {
   const { fields, loose, alike } = draft;
@@ -171,7 +174,7 @@ function propertiesOf(
       group: "comparison",
       ...(isAlike(draft) && { help: t.duplicates.alike.warnedHelp }),
     },
-    ...(locked
+    ...(!tells
       ? []
       : [
           {
@@ -277,7 +280,8 @@ function LooksLike({ found, records }: { found: AlikeToday; records: number }) {
                 <td data-label={texts.looksLike}>
                   <ToRecord target={other.target} id={other.id}>
                     {other.name}
-                  </ToRecord>
+                  </ToRecord>{" "}
+                  <MergeLink records={[one, other]} />
                 </td>
               </tr>
             ))}
@@ -321,7 +325,8 @@ function Same({
           </ToRecord>
         </span>
       ))}
-      {hidden > 0 && (records.length > 0 ? ", " : "") + t.duplicates.hidden(hidden)}
+      {hidden > 0 && (records.length > 0 ? ", " : "") + t.duplicates.hidden(hidden)}{" "}
+      <MergeLink records={records} />
     </li>
   );
 }
@@ -377,7 +382,7 @@ export function RuleGrid({ table, rule }: Props & { rule: DuplicateRule }) {
 }
 
 function Known({ table, rule, form }: Props & { rule: DuplicateRule; form: DuplicateRuleForm }) {
-  const { perform } = useTenant();
+  const { perform, can } = useTenant();
   const { scope, arrival } = useObject();
   const lock = useFieldLock();
   const locked = Boolean(lock);
@@ -409,7 +414,7 @@ function Known({ table, rule, form }: Props & { rule: DuplicateRule; form: Dupli
     setTyped(next);
     setDone(null);
   };
-  const properties = propertiesOf(form, draft, table, locked, () =>
+  const properties = propertiesOf(form, draft, table, locked, can("schemas.write"), () =>
     change({ ...draft, fields: [...draft.fields, NO_FIELD] }),
   );
   return (
@@ -477,7 +482,7 @@ export function NewRuleGrid({ table }: Props) {
 }
 
 function New({ table, form, taken }: Props & { form: DuplicateRuleForm; taken: string[] }) {
-  const { tenant, perform } = useTenant();
+  const { tenant, perform, can } = useTenant();
   const { scope } = useObject();
   const lock = useFieldLock();
   const locked = Boolean(lock);
@@ -514,7 +519,7 @@ function New({ table, form, taken }: Props & { form: DuplicateRuleForm; taken: s
     setDraft(next);
     setTouched(true);
   };
-  const properties = propertiesOf(form, draft, table, locked, () =>
+  const properties = propertiesOf(form, draft, table, locked, can("schemas.write"), () =>
     change({ ...draft, fields: [...draft.fields, NO_FIELD] }),
   );
   return (

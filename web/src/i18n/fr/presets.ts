@@ -1,4 +1,5 @@
 /** Values to start with, that the profiles give to people. */
+import { list } from "../../ui/format.ts";
 import { number, plural } from "../words.ts";
 
 export default {
@@ -29,12 +30,19 @@ export default {
       : count === 1
         ? "Un profil l'utilise et ne le proposera plus."
         : `${number(count)} profils l'utilisent et ne le proposeront plus.`,
+  imports: (count: number) => plural(count, "import", "imports"),
+  /** The imports that have it. */
+  deletionFor: (imports: string[]) =>
+    imports.length === 1
+      ? `Un import l'utilise et attendra un autre choix : ${imports[0]}.`
+      : `${number(imports.length)} imports l'utilisent et attendront un autre choix : ${list(imports)}.`,
   /** In a profile. */
   ofProfile: "Cochez ceux que ces personnes peuvent choisir quand elles créent quelque chose.",
   noneYet: "Il n'y a pas encore de preset.",
   build: "Construire un preset",
   byDefault: "Appliqué par défaut",
   without: "Aucun preset",
+  gone: "Preset supprimé",
   /** Where something is created. */
   chooseHelp: "En changer garde ce que vous avez saisi.",
 };

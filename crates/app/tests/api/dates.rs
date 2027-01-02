@@ -1031,7 +1031,8 @@ async fn what_will_leave_is_shown_with_its_reasons(pool: PgPool) {
                 "unit": { "mode": "constant", "value": "days" } } }] } });
     let automations = "/workflows/module-automations/sales";
     let after = recette.ok("POST", automations, after).await;
-    assert_eq!(coming(recette, "").await["held"], true);
+    // Dates leave while the settings change too.
+    assert_eq!(coming(recette, "").await["held"], false);
     close(recette).await;
 
     let none = coming(recette, "").await;

@@ -307,6 +307,8 @@ async fn near(tx: &mut TenantTx, of: Option<Uuid>) -> Result<Vec<Near>> {
                             ELSE owner = $1 END
                ORDER BY record LIMIT $2) a,
               LATERAL schemas.records_alike(a.rule, a.record) n
+         -- What was merged is nothing by itself any more: the record that was kept is.
+         WHERE NOT EXISTS (SELECT FROM kernel.merged m WHERE m.record_id = n.owner)
          ORDER BY n.far, n.owner LIMIT $3",
     )
     .bind(of)

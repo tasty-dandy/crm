@@ -83,6 +83,7 @@ const records: Texts["records"] = {
   noLongerOffered: (names, count) =>
     `${names} ${count === 1 ? "steht" : "stehen"} nicht mehr zur Auswahl.`,
   quoted: (name) => `„${name}“`,
+  fieldRemoved: (name) => `Das Feld „${name}“ wurde gerade entfernt. Ihr Eintrag ist nicht gespeichert.`,
   chooseAnother: "Anderen Wert wählen",
   chooseAnotherFor: (name) => `Anderen Wert wählen: ${name}`,
   mayStillSave: (fields, count) =>

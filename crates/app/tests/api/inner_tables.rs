@@ -10,6 +10,7 @@ use sqlx::PgPool;
 use crate::batches::{BATCH, CLOSE, open};
 use crate::common::{Client, app, client, db, fill, inside};
 use crate::copies::{ENVIRONMENTS, count, reason};
+use crate::going_back::BACK;
 use crate::updates::{ended, update_of};
 
 /// Every type, and a group with a group.
@@ -364,21 +365,27 @@ async fn a_version_waits_for_several_values_to_be_corrected(pool: PgPool) {
     // What is given up leaves nothing, and the records keep their values.
     let before = structure(&pool, "Recette").await;
     open(&recette).await;
-    let tables = inside(&pool, "Recette").await;
-    let locked = sqlx::query("INSERT INTO accounts.x_tag VALUES (gen_random_uuid(), 1, 'a')")
-        .execute(&tables)
-        .await
-        .unwrap_err();
-    let code = locked.as_database_error().unwrap().code().unwrap();
-    assert_eq!(code, "CRM02");
     let answer = switch(&recette, &note, &note_field, true).await;
     assert_eq!(answer.0, StatusCode::OK, "{}", answer.1);
     let found = recette.ok("GET", &copied, Value::Null).await;
     assert_eq!(found["extended"], json!({ "tag": ["a"], "note": [3] }));
+    // Several are tried: only the first one stays.
+    let tried = json!({ "tag": ["a"], "note": [7, 3, 5] });
+    let tried = recette.ok("POST", "/accounts", account(&tried)).await;
+    let tried = format!("/accounts/{}", tried["id"].as_str().unwrap());
+    let shown = recette.ok("GET", BACK, Value::Null).await;
+    let lost = &shown["lost"][0];
+    assert_eq!(
+        (&lost["loss"], &lost["count"], &lost["title"]["fr"]),
+        (&json!("several"), &json!(1), &json!("Le note")),
+        "{shown}"
+    );
     recette.ok("DELETE", BATCH, Value::Null).await;
     pretty(&structure(&pool, "Recette").await, &before);
     let found = recette.ok("GET", &copied, Value::Null).await;
     assert_eq!(found["extended"], json!({ "tag": ["a"], "note": 3 }));
+    let found = recette.ok("GET", &tried, Value::Null).await;
+    assert_eq!(found["extended"], json!({ "tag": ["a"], "note": 7 }));
 
     open(&recette).await;
     for (path, field, multiple) in [(&tag, &tag_field, false), (&note, &note_field, true)] {

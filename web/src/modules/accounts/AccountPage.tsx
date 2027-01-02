@@ -11,10 +11,12 @@ import { Icon } from "../../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ChooseAnother } from "../records/ChooseAnother.tsx";
 import { propertiesOf } from "../records/kind.ts";
+import { MergedChip } from "../records/merging/Merged.tsx";
 import { useSave } from "../records/queries.ts";
 import {
   Fact,
   RecordActions,
+  RecordMenu,
   RecordNotices,
   RecordPage,
   type PageProps,
@@ -168,10 +170,12 @@ function Account({ record: account, at, schemas, head }: PageProps<AccountDetail
               />
             </RecordImage>
             <h1>{account.name}</h1>
+            <MergedChip merged={state.merged} />
           </div>
           <div className="row">
             {at === null && <CustomizeButton screen={ACCOUNTS.one} record={account.id} />}
             <RecordActions kind={ACCOUNTS} id={account.id} state={state} />
+            {at === null && <RecordMenu kind={ACCOUNTS} id={account.id} name={account.name} state={state} />}
           </div>
         </div>
         <dl className="facts">

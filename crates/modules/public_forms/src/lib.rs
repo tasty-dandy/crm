@@ -30,6 +30,7 @@ use crm_kernel::elements::{self, Detail, Element, Kind};
 use crm_kernel::events::{
     BoxFuture, Checked, Expected, Former, Known, ObjectType, Processing, Received,
 };
+use crm_kernel::merging::{Holding, Merge, Moved};
 use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
@@ -48,6 +49,8 @@ const OPENING: &str = "public_form_opening";
 
 const FORMS: &str = "public_forms.forms";
 const OPENINGS: &str = "public_forms.openings";
+const DEPOSITS: &str = "public_forms.deposits";
+const RECORD: &str = "record_id";
 
 pub struct PublicForms {
     /// The tables that tenants can extend.
@@ -88,7 +91,23 @@ impl Module for PublicForms {
 
     /// What came is told by the page of its form.
     fn derived(&self) -> &'static [&'static str] {
-        &["public_forms.deposits", "public_forms.pages"]
+        &[DEPOSITS, "public_forms.pages"]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        const { &[Holding::follows(DEPOSITS, RECORD)] }
+    }
+
+    /// Nothing is told: the history of the record already has what each form brought.
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Moved>>> {
+        Box::pin(async {
+            merge.follow(tx, DEPOSITS, RECORD).await?;
+            Ok(Vec::new())
+        })
     }
 
     fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<bool>> {

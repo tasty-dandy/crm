@@ -60,13 +60,14 @@ pub(crate) async fn check_production(db: &Db, id: Uuid) -> Result<()> {
 #[derive(sqlx::FromRow)]
 pub(crate) struct Locks {
     pub settings: bool,
-    pub records: bool,
+    /// Someone is changing the settings of this copy.
+    pub changing: bool,
     /// Only for a moment.
     pub updating: bool,
 }
 
 pub(crate) async fn locks(tx: &mut TenantTx) -> Result<Locks> {
-    let query = "SELECT locked AS settings, batch IS NOT NULL AS records,
+    let query = "SELECT locked AS settings, batch IS NOT NULL AS changing,
                         update_id IS NOT NULL AS updating
                  FROM kernel.settings_lock";
     Ok(sqlx::query_as(query).fetch_one(tx.conn()).await?)
@@ -74,12 +75,8 @@ pub(crate) async fn locks(tx: &mut TenantTx) -> Result<Locks> {
 
 /// Why nobody can change a record for now. `None` the rest of the time.
 pub(crate) async fn pause(tx: &mut TenantTx) -> Result<Option<Reason>> {
-    let locks = locks(tx).await?;
-    Ok(match locks {
-        Locks { updating: true, .. } => Some(Reason::RecordsPaused),
-        Locks { records: true, .. } => Some(Reason::RecordsLocked),
-        _ => None,
-    })
+    let updating = locks(tx).await?.updating;
+    Ok(updating.then_some(Reason::RecordsPaused))
 }
 
 #[derive(Serialize, TS)]

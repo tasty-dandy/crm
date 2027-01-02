@@ -14,9 +14,9 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::batches::open;
 use crate::common::{Client, app, db, inside};
 use crate::copies::Company;
+use crate::merging::merge;
 use crate::modules::{MODULES, module, refusal, why};
 use crate::modules_building::parameter;
 use crate::modules_fields::given;
@@ -477,11 +477,8 @@ async fn what_cannot_be_done_waits_and_is_asked_again(pool: PgPool) {
     let source = recette.ok("POST", &fields, source).await;
     let all = recette.ok("GET", FORMS, Value::Null).await;
     assert_eq!(all[0]["lacks"], json!([{ "fr": "Origine" }]));
-    // While the settings change, what comes is kept and waits.
+    // Changing the settings holds nothing: what comes is told with those of the moment.
     visitor.sends(claire()).await;
-    assert_eq!(deposits(&recette, &form).await[0]["state"], "coming");
-    close(&recette).await;
-    settle(&db).await;
     assert_eq!(records(&recette, LEADS).await.len(), 0);
     let came = deposits(&recette, &form).await;
     assert_eq!(came[0]["state"], "waiting");
@@ -491,7 +488,6 @@ async fn what_cannot_be_done_waits_and_is_asked_again(pool: PgPool) {
     let blockages = recette.ok("GET", "/events/blockages", Value::Null).await;
     assert_eq!(blockages["blockages"][0]["id"], came[0]["id"]);
 
-    open(&recette).await;
     source_optional(&recette, &fields, &source).await;
     close(&recette).await;
     let again = json!({ "ids": [came[0]["id"]] });
@@ -510,6 +506,28 @@ async fn what_cannot_be_done_waits_and_is_asked_again(pool: PgPool) {
         (&came[0]["state"], &came[0]["alike"]),
         (&json!("created"), &json!(1))
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_came_follows_a_record_that_is_merged(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = leads(&db).await;
+    let form = make(&recette, contact(json!({}))).await;
+    set_open(&recette, &form, true).await;
+    close(&recette).await;
+    let visitor = Visitor::of(&db, &recette, &form).await;
+    visitor.sends(claire()).await;
+    let other = json!({ "name": "C. Morvan", "extended.email": "c.morvan@example.com" });
+    visitor.sends(other).await;
+    let came = deposits(&recette, &form).await;
+    let (other, kept) = (&came[0]["record"]["id"], &came[1]["record"]["id"]);
+    assert_ne!(other, kept);
+    let given = json!({ "with": other, "kept": kept });
+    let answer = merge(&recette, LEAD, kept.as_str().unwrap(), &given).await;
+    assert!(answer.0.is_success(), "{}", answer.1);
+    for one in deposits(&recette, &form).await {
+        assert_eq!(one["record"]["id"], *kept);
+    }
 }
 
 async fn source_optional(client: &Client, fields: &str, source: &Value) {

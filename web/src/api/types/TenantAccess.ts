@@ -23,9 +23,9 @@ changes_settings: boolean,
  */
 change_settings: Action<string> | null, 
 /**
- * The settings are being changed: the records wait until it is over.
+ * Someone is changing the settings of this copy: a version is still to be made.
  */
-records_locked: boolean, 
+changing_settings: boolean, 
 /**
  * A version of the settings is being applied: the records wait a moment.
  */

@@ -389,6 +389,16 @@ pub async fn settle(
     Ok(())
 }
 
+/// The same in the table and in what only some of its rows have.
+pub(crate) async fn settle_all(tx: &mut TenantTx, table: &Table, record: Uuid) -> Result<()> {
+    for (place, _) in places(tx, table).await? {
+        if let Some(definition) = place.definition(tx).await? {
+            settle(tx, place, &definition, record).await?;
+        }
+    }
+    Ok(())
+}
+
 /// For a message, which nobody is there to correct: what it takes away from a row goes to the
 /// oldest of the others, or stays if there is none.
 pub async fn hand_over(

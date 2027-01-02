@@ -62,7 +62,6 @@ export default {
   openHelp: "Jeder kann es ausfüllen.",
   closedHelp: "Seine Adresse zeigt nur die Schließungsnachricht.",
   opensLacking: "Es fehlt ein Feld, das ein neuer Datensatz benötigt: siehe Fragen.",
-  waitsForBatch: "In dieser Umgebung laufen Änderungen: Die Einsendungen warten, bis sie abgeschlossen sind.",
   adminOnly: "Ein Administrator sieht hier seine Adresse und was eingegangen ist.",
   inCopy: "Diese Adresse gehört zu dieser Testumgebung. Die Produktion hat ihre eigene.",
   link: "Link",

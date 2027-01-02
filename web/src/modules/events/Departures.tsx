@@ -30,7 +30,7 @@ export function DeparturesOf({ rule, guards }: { rule: DateRule; guards: GuardDe
       api<Departures>("GET", `/agenda/rules/${rule.id}/departures?offset=${offset}`),
     placeholderData: keepPreviousData,
     refetchOnMount: "always",
-    refetchInterval: ({ state }) => (state.data?.filling && !tenant.records_locked ? SOON : false),
+    refetchInterval: ({ state }) => (state.data?.filling ? SOON : false),
   });
   const texts = t.dates;
   const labels = guards.find(({ key }) => key === rule.guard)?.labels;

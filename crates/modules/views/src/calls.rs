@@ -7,16 +7,19 @@ use axum::http::HeaderMap;
 use crm_kernel::auth::check_change;
 use crm_kernel::building::Wrong;
 use crm_kernel::deeds::{Deed, Place};
+use crm_kernel::merging as joined;
 use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, note_view_read, views};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::contract::{
     Action, ArchivedDuplicate, Doing, Done, Record, Records, SimilarRecord, View, Views,
 };
 use crate::deeds::{self, Outcome, wrongs_told};
 use crate::menu::{self, Listed, Shows};
+use crate::merging::{self, MERGE};
 use crate::requests::{self, Request};
 use crate::sheet::{self, Wanted};
 use crate::teller::{self, Teller, Words};
@@ -147,11 +150,13 @@ pub async fn open(
         return batch::open(db, ctx, headers, id, &wanted).await;
     }
     let view = menu::find(tx, ctx, &teller.words, views, view).await?;
-    let id = teller::id(key)?;
+    let asked = teller::id(key)?;
+    let id = joined::kept(tx, asked).await?;
     let components = program.components;
     let mut opened = sheet::open(tx, ctx, teller, components, &view, id, &wanted).await?;
     let place = Place::of(tx, view.record.object.name, Some(id)).await?;
     let deeds = deeds::at(tx, &place).await?;
+    opened.merged_key = (id != asked).then_some(asked);
     opened.actions = telling::summaries(&teller.words, &deeds);
     note_view_read(db, ctx, &view.summary.name);
     Ok(opened)
@@ -166,8 +171,16 @@ pub struct Chosen<'a> {
 
 impl Chosen<'_> {
     async fn place(&self, tx: &mut TenantTx, view: &Listed) -> Result<Place> {
-        let id = self.key.map(teller::id).transpose()?;
+        let id = self.id(tx).await?;
         Place::of(tx, view.record.object.name, id).await
+    }
+
+    /// The record that stands for it today, if it was merged.
+    async fn id(&self, tx: &mut TenantTx) -> Result<Option<Uuid>> {
+        match self.key {
+            Some(key) => Ok(Some(joined::kept(tx, teller::id(key)?).await?)),
+            None => Ok(None),
+        }
     }
 
     /// One that the person does not see is refused as if it did not exist.
@@ -243,11 +256,19 @@ pub async fn act(
     if let Some(request) = &request {
         let asked = json!([object, chosen.key, chosen.action, values]);
         if let Some(done) = requests::already_done(&mut tx, ctx, request.id, &asked).await? {
-            return told(&mut tx, &view, &teller, chosen.key, done).await;
+            let on = chosen.id(&mut tx).await?;
+            return told(&mut tx, &view, &teller, on, done).await;
         }
     }
-    if let Some(key) = chosen.key {
-        deeds::hold(&mut tx, &view.record, teller::id(key)?).await?;
+    let on = chosen.id(&mut tx).await?;
+    if let Some(id) = on {
+        match chosen.action {
+            MERGE => {
+                let place = chosen.place(&mut tx, &view).await?;
+                merging::hold(&mut tx, &place, &values).await?;
+            }
+            _ => deeds::hold(&mut tx, &view.record, id).await?,
+        }
     }
     let place = chosen.place(&mut tx, &view).await?;
     let mut deed = chosen.deed(&mut tx, &place).await?;
@@ -271,7 +292,7 @@ pub async fn act(
             error: reason::unknown_parameter(&known),
         });
     }
-    let done = match deeds::run(&mut tx, &place, &deed.key, &asks, &values).await? {
+    let done = match deeds::run(&mut tx, program.tables, &place, &deed.key, &asks, &values).await? {
         Outcome::Done(done) => Some(done),
         Outcome::Wrong(others) => {
             wrong.extend(others);
@@ -286,7 +307,7 @@ pub async fn act(
     if let Some(request) = request {
         requests::note(&mut tx, request.id, &done).await?;
     }
-    let told = told(&mut tx, &view, &teller, chosen.key, done).await?;
+    let told = told(&mut tx, &view, &teller, on, done).await?;
     tx.commit().await?;
     Ok(told)
 }
@@ -310,14 +331,13 @@ async fn told(
     tx: &mut TenantTx,
     view: &Listed,
     teller: &Teller,
-    on: Option<&str>,
+    on: Option<Uuid>,
     done: crm_kernel::deeds::Done,
 ) -> Result<Done> {
     let view = match view.record.object.name == done.object {
         true => Some(view.summary.name.clone()),
         false => teller.view_of(&done.object),
     };
-    let on = on.map(teller::id).transpose()?;
     let twins = match on == Some(done.id) {
         true => Vec::new(),
         false => crm_schemas::twins_of(tx, &done.object, done.id).await?,

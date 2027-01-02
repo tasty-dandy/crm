@@ -59,9 +59,8 @@ pub enum Error {
 
 /// Raised by the triggers of `kernel.guard_settings`.
 const SETTINGS_LOCKED: &str = "CRM01";
-/// The same for `kernel.guard_records`.
-const RECORDS_LOCKED: &str = "CRM02";
-/// Then only for a moment: a version of the settings is being applied.
+/// By those of `kernel.guard_records`, for a moment: a version of the settings is being
+/// applied.
 const RECORDS_PAUSED: &str = "CRM03";
 /// By those of `kernel.refuse_anonymised`.
 const ANONYMISED: &str = "CRM04";
@@ -81,7 +80,6 @@ impl From<sqlx::Error> for Error {
         let code = refused.and_then(|error| error.code());
         match code.as_deref() {
             Some(SETTINGS_LOCKED) => Self::conflict(Reason::SettingsLocked),
-            Some(RECORDS_LOCKED) => Self::conflict(Reason::RecordsLocked),
             Some(RECORDS_PAUSED) => Self::conflict(Reason::RecordsPaused),
             Some(ANONYMISED) => Self::conflict(Reason::Anonymised),
             Some(STOPPED) => Self::TooSlow,

@@ -58,6 +58,15 @@ pub enum Reason {
     FixedGone {
         name: Labels,
     },
+    /// The preset that completes the new records was deleted.
+    PresetGone,
+    /// The profile of the person does not give this preset.
+    PresetNotOffered,
+    /// The preset has a value that this field does not take any more.
+    PresetValueGone {
+        preset: Labels,
+        name: Labels,
+    },
     NoColumnUsed,
     /// The person can write in no object of the tenant.
     NothingToFill,

@@ -218,12 +218,12 @@ struct UsedSetting {
 }
 
 /// A setting that goes away while something has it.
-struct Used {
-    removal: Removal,
+pub(super) struct Used {
+    pub removal: Removal,
     /// How many records.
-    count: i64,
+    pub count: i64,
     /// Of each of its tables, those that are empty left out.
-    tables: Vec<HeldRows>,
+    pub tables: Vec<HeldRows>,
     can_keep: bool,
 }
 
@@ -283,7 +283,7 @@ async fn source(db: &Db, tx: &mut SystemTx, ctx: &Context, copy: Uuid) -> Result
 }
 
 /// The settings that go away while something has them, with how many.
-async fn used(
+pub(super) async fn used(
     db: &Db,
     system: &mut SystemTx,
     company: &mut TenantTx,
@@ -348,7 +348,7 @@ async fn several(
 
 /// The records of the production that are the same one twice for what the changes ask, by the
 /// id of the setting.
-async fn duplicates(
+pub(super) async fn duplicates(
     db: &Db,
     company: &mut TenantTx,
     before: &SettingsState,
@@ -922,7 +922,7 @@ fn changed_since(error: Error) -> Failed {
     }
 }
 
-fn is_busy(error: &sqlx::Error) -> bool {
+pub(super) fn is_busy(error: &sqlx::Error) -> bool {
     let code = error.as_database_error().and_then(|error| error.code());
     code.is_some_and(|code| code == BUSY)
 }
@@ -1167,17 +1167,7 @@ impl Running {
         // Those who started before may not have seen it.
         let mut tx = db.begin(ctx, Permission::Admin).await?;
         sqlx::query(patience).execute(tx.conn()).await?;
-        let tables: Option<String> = sqlx::query_scalar(
-            "SELECT string_agg(tgrelid::regclass::text, ', ' ORDER BY tgrelid)
-             FROM pg_trigger WHERE tgfoid IN ('kernel.refuse_locked_records'::regproc,
-                                              'kernel.refuse_locked_live_settings'::regproc)",
-        )
-        .fetch_one(tx.conn())
-        .await?;
-        if let Some(tables) = tables {
-            let query = format!("LOCK TABLE {tables} IN SHARE MODE");
-            sqlx::query(AssertSqlSafe(query)).execute(tx.conn()).await?;
-        }
+        hold_records(&mut tx).await?;
         tx.commit().await
     }
 
@@ -1286,8 +1276,25 @@ async fn settle(
     Ok((before, after))
 }
 
+/// Until the end of the transaction, nobody changes the records, nor the settings that change
+/// in the production too. Waits for those who are doing so.
+pub(super) async fn hold_records(tx: &mut TenantTx) -> Result<()> {
+    let tables: Option<String> = sqlx::query_scalar(
+        "SELECT string_agg(tgrelid::regclass::text, ', ' ORDER BY tgrelid)
+         FROM pg_trigger WHERE tgfoid IN ('kernel.refuse_locked_records'::regproc,
+                                          'kernel.refuse_locked_live_settings'::regproc)",
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if let Some(tables) = tables {
+        let query = format!("LOCK TABLE {tables} IN SHARE MODE");
+        sqlx::query(AssertSqlSafe(query)).execute(tx.conn()).await?;
+    }
+    Ok(())
+}
+
 /// Those who are invited with a profile that goes away get the default one.
-async fn move_invitations(
+pub(super) async fn move_invitations(
     db: &Db,
     system: &mut SystemTx,
     before: &SettingsState,

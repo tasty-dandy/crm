@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use crm_guards::{GUARD, Guard};
-use crm_kernel::acts::{self, ARCHIVE, CREATE, EDIT, RESTORE};
+use crm_kernel::acts::{self, ARCHIVE, CREATE, EDIT, MERGE, RESTORE};
 use crm_kernel::auth::{self, ROLE};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::records::RecordType;
@@ -153,7 +153,7 @@ async fn wanted(
     if input.guard.is_empty() {
         return Err(missing("guard"));
     }
-    let checked = crm_guards::check(tx, &input.guard, &object, None).await;
+    let checked = crm_guards::check(tx, &input.guard, &object, other(&input.action, &object)).await;
     checked.map_err(|error| error.on("guard"))?;
     let message = input.message.validated("message", language)?;
     let mut roles = input.roles;
@@ -251,7 +251,10 @@ pub fn is_sound(rule: &Rule, guards: &[Guard], offer: &Offer) -> bool {
     offer.has_action(&rule.action)
         && rule.fields.iter().all(|field| offer.has_field(field))
         && guards.any(|guard| {
-            guard.key == rule.guard && guard.object == rule.object && guard.other.is_none()
+            let other = other(&rule.action, &rule.object);
+            guard.key == rule.guard
+                && guard.object == rule.object
+                && (guard.other.is_none() || guard.other.as_deref() == other)
         })
 }
 
@@ -298,7 +301,12 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
 }
 
 /// Every record has these.
-pub const OF_ALL: [&str; 4] = [CREATE, EDIT, ARCHIVE, RESTORE];
+pub const OF_ALL: [&str; 5] = [CREATE, EDIT, ARCHIVE, RESTORE, MERGE];
+
+/// The type of the other record that an action is about: its rules can compare them.
+pub fn other<'a>(action: &str, object: &'a str) -> Option<&'a str> {
+    (action == MERGE).then_some(object)
+}
 
 /// Keys and names of its buttons.
 pub async fn buttons(tx: &mut TenantTx, object: &str) -> Result<Vec<(String, Labels)>> {

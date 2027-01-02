@@ -6,6 +6,7 @@
 
 mod anonymising;
 mod deeds;
+mod merging;
 mod model;
 mod objects;
 mod reach;
@@ -20,6 +21,7 @@ use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::events::{BoxFuture, Column, ObjectType};
+use crm_kernel::merging::{Holding, Merge, Moved};
 use crm_kernel::people::Anonymised;
 use crm_kernel::records::{Relation, Values};
 use crm_kernel::screens::{Screen, Supplied};
@@ -41,6 +43,7 @@ pub use store::{create_as, get, link_as, set_archived, unlink, update_link, writ
 pub const READ: Permission = Permission::new("contacts.read");
 pub const WRITE: Permission = Permission::needing("contacts.write", READ);
 pub const ARCHIVE: Permission = Permission::needing("contacts.archive", READ);
+pub const MERGE: Permission = Permission::needing("contacts.merge", READ);
 
 /// What tenants can extend with their own properties.
 pub const TABLE: Table = Table {
@@ -278,7 +281,7 @@ impl Module for Contacts {
     }
 
     fn permissions(&self) -> &'static [Permission] {
-        &[READ, WRITE, ARCHIVE]
+        &[READ, WRITE, ARCHIVE, MERGE]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -291,6 +294,18 @@ impl Module for Contacts {
 
     fn relations(&self) -> &'static [Relation] {
         structure::RELATIONS
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        merging::HOLDINGS
+    }
+
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Moved>>> {
+        Box::pin(merging::merge(tx, merge))
     }
 
     fn write_record<'a>(

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
-import { authorOf, differences, originOf } from "../records/changes.ts";
+import { authorOf, differences, originOf, toldOnce } from "../records/changes.ts";
 import { draftOf, inputOf, isTouched, merge } from "../records/form.ts";
 import { labelOf, type Words } from "../records/kind.ts";
 import { describe, ownWords } from "./changes.ts";
@@ -56,6 +56,7 @@ function event(kind: string, changes: Partial<Event["changes"][number]>[]): Even
     origin: null,
     origin_name: null,
     brought: null,
+    merged_with: null,
     labels: null,
     sent: null,
     kind,
@@ -121,6 +122,14 @@ test("events are told in plain words", () => {
     verb: "a modifié la fiche",
     details: ["Statut : Prospect → Client", "Effectif : 10 → 12"],
   });
+  const merged = { ...event("account.merged", [status]), merged_with: "b" };
+  expect(describe(merged, words, names)).toMatchObject({
+    details: ["Statut : Prospect → Client"],
+    records: [{ target: "accounts", id: "b", object: "L'autre fiche" }],
+  });
+  // What changed is told once.
+  const other = { ...event("account.updated", []), operation_id: "before" };
+  expect(toldOnce([merged, event("account.updated", []), other])).toEqual([merged, other]);
   const gone = {
     table_name: "accounts.addresses",
     before: { kind: "billing", city: "Nantes" },

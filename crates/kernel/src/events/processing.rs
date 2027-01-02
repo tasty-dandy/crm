@@ -93,7 +93,7 @@ pub(super) async fn process_next(db: &Db, tenant: Uuid) -> Result<CalledOut> {
     let ctx = Context::unrestricted(tenant, SYSTEM);
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     // The records cannot be written. The end of it is noticed as anything that is saved.
-    if reminders::is_changing(&mut tx).await? {
+    if reminders::is_paused(&mut tx).await? {
         return Ok(CalledOut::Nothing);
     }
     let all = AllExpected::read(&mut tx).await?;

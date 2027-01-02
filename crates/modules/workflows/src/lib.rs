@@ -49,6 +49,7 @@ mod engine;
 mod finding;
 mod following;
 mod forcing;
+mod merging;
 mod model;
 mod moving;
 mod objects;
@@ -73,6 +74,7 @@ use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::elements::{self, Detail, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Together, Told};
+use crm_kernel::merging::{Holding, Merge, Moved, Question};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
 use crm_kernel::records::Values;
@@ -83,7 +85,7 @@ use crm_kernel::uses::{Following, Setting, Usage};
 use crm_kernel::views::{Page, Part, Shows};
 use crm_kernel::{
     Context, CopiedTable, Db, Error, Follower, Migration, Module, Permission, Result,
-    SettingsState, SettingsTable, TenantTx, Whole,
+    SettingsState, SettingsTable, TenantTx, Tried, Whole,
 };
 use uuid::Uuid;
 
@@ -101,6 +103,7 @@ const AUTOMATIONS: &str = "workflows.automations";
 const FAILURES: &str = "workflows.failures";
 const RECORDS: &str = "workflows.records";
 const RUNS: &str = "workflows.runs";
+const AUTOMATION_VERSIONS: &str = "workflows.automation_versions";
 const REFUSALS: &str = "workflows.refusals";
 const CALLS: &str = "workflows.calls";
 
@@ -248,6 +251,26 @@ impl Module for Workflows {
         ]
     }
 
+    fn holdings(&self) -> &'static [Holding] {
+        merging::HOLDINGS
+    }
+
+    fn merge_questions<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Question>>> {
+        Box::pin(merging::questions(tx, merge))
+    }
+
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Moved>>> {
+        Box::pin(merging::merge(tx, merge))
+    }
+
     /// How a call went is saved even if the settings started to change while the service
     /// was answering: otherwise it would be made again.
     fn unlocked(&self) -> &'static [&'static str] {
@@ -380,6 +403,10 @@ impl Module for Workflows {
 
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
         following::restructure(before, after)
+    }
+
+    fn followed(&self, before: &SettingsState, after: &SettingsState) -> Vec<Tried> {
+        following::given_up(before, after)
     }
 
     /// The records of a copy stay where they are. No version says anything of them. The

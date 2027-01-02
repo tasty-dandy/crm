@@ -292,6 +292,7 @@ pub async fn press(
         record: id,
         key: act,
         fields: &[],
+        other: None,
     };
     acts::check(tx, pressing).await?;
     let event = crm_schemas::event_with_fields(tx, key).await?;

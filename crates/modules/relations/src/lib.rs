@@ -12,6 +12,7 @@
 
 mod asked;
 mod deeds;
+mod merging;
 mod model;
 mod objects;
 mod reason;
@@ -25,6 +26,7 @@ use crm_kernel::culture::Names;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::elements::{self, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::merging::{Holding, Merge, Moved, Question};
 use crm_kernel::records::Values;
 use crm_kernel::screens::Supplied;
 use crm_kernel::structure::Block;
@@ -107,6 +109,32 @@ impl Module for Relations {
             table: RELATIONS,
             to: &[SOURCE, TARGET],
         }]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        const {
+            &[
+                Holding::follows(RELATIONS, SOURCE.1),
+                Holding::follows(RELATIONS, TARGET.1),
+                Holding::follows(RELATIONS, MIDDLE.1),
+            ]
+        }
+    }
+
+    fn merge_questions<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Question>>> {
+        Box::pin(merging::questions(tx, merge))
+    }
+
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Moved>>> {
+        Box::pin(merging::merge(tx, merge))
     }
 
     fn hidden_followers<'a>(

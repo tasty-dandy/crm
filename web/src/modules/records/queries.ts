@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError } from "../../api/error.ts";
+import { ApiError, isRefused } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -73,6 +73,12 @@ export function useHistory(kind: Kind, id: string) {
   });
 }
 
+/** Whether the fields are not those of the form any more: the settings changed meanwhile. */
+const hasOtherFields = (error: unknown) =>
+  isRefused(error, "unknown_property") ||
+  (isRefused(error, "required") &&
+    /^(extended|specializations)\./.test((error as ApiError).field ?? ""));
+
 /**
  * A change of a record, after which everything about its type is read again.
  * `onSaved` does not wait for that: leaving no longer loses anything.
@@ -96,6 +102,11 @@ export function useRecordChange<Input, Output>(
         queryClient.getQueryData<LinkNames>([tenant.id, ...key])?.expire();
       }
       return queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
+    },
+    onError: (error) => {
+      if (hasOtherFields(error)) {
+        void queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] });
+      }
     },
     onDone,
   });

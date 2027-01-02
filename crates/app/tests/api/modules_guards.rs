@@ -14,7 +14,7 @@ use crate::modules_menus::{element, menu};
 use crate::modules_pages::confirmation;
 use crate::modules_view::{column, found, line, opened, section, value};
 use crate::objects::close;
-use crate::presets::give;
+use crate::presets::{give, make, preset};
 use crate::views::program;
 use crate::workflow_actions::{TICKET, TICKETS, account, ready, save, settle};
 
@@ -150,15 +150,12 @@ async fn a_program_writes_a_guard_with_its_conditions(pool: PgPool) {
     assert_eq!(column(conditions, "key"), "1 2 3 3.1");
     assert_eq!(whole["name"], "À suivre");
 
-    // Nobody writes a record while the settings change.
-    close(&recette).await;
     let mother = account(&recette, "Brasserie", None).await;
     save(&recette, &mother, "customer", None).await;
     let daughter = json!({ "name": "Brasserie de Lyon", "status": "prospect",
                            "parent_id": mother, "extended": {} });
     let daughter = recette.ok("POST", "/accounts", daughter).await;
     account(&recette, "Garage", None).await;
-    open(&recette).await;
     let tried = done(&claude, &made["key"], "try", json!({})).await;
     let note = tried["note"].as_str().unwrap();
     assert!(note.starts_with("1 sur 3"), "{note}");
@@ -374,6 +371,47 @@ async fn a_program_writes_a_preset(pool: PgPool) {
     );
     let yes = json!({ "confirmed": true });
     done(&claude, &made["key"], "delete", yes).await;
+    assert_eq!(all(&recette, "/presets").await, json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_program_is_told_of_the_imports_that_a_preset_completes(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, recette) = ready(&db).await;
+    let rights = [
+        "schemas.write",
+        "schemas.create_modules",
+        "presets.write",
+        "imports.run",
+        "accounts.write",
+    ];
+    let claude = program(&recette, &rights).await;
+    let status = json!({ "status": "customer" });
+    let customer = make(&recette, preset("accounts", "Client", status)).await;
+    let profiles = all(&recette, PROFILES).await;
+    give(&recette, &profiles[0], &[(&customer, false)]).await;
+    let import = json!({
+        "name": "Salon de mars", "object": "account", "sheet": null, "on_existing": "keep",
+        "version": null, "fixed": {}, "preset": customer["id"],
+        "columns": [
+            { "name": "Nom", "field": "name", "by": null, "form": null, "words": {} },
+        ],
+    });
+    recette.ok("POST", "/imports", import).await;
+    give(&recette, &profiles[0], &[]).await;
+
+    let whole = element(&claude, "Support", "preset", "Client").await;
+    assert_eq!(column(section(&whole, "imports"), "name"), "Salon de mars");
+    let other = json!({ "values": [{ "field": "status", "value": "prospect" }] });
+    let answer = act(&claude, &whole["key"], "update", other).await;
+    assert_eq!(wrongs(&answer), [told("confirmed", "required")]);
+    assert!(consequences(&answer).contains("Salon de mars"));
+    assert_eq!(
+        confirmation(&claude, &whole["key"], "delete").await,
+        "Un import l'utilise et attendra un autre choix : Salon de mars."
+    );
+    let yes = json!({ "confirmed": true });
+    done(&claude, &whole["key"], "delete", yes).await;
     assert_eq!(all(&recette, "/presets").await, json!([]));
 }
 

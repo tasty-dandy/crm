@@ -107,8 +107,7 @@ async fn an_object_is_made_and_named(pool: PgPool) {
     // A word of SQL is a name like any other.
     add(&recette, "sales", object("order", "Commande", "Commandes")).await;
     let order = json!({ "name": "C-1", "assigned_user_id": null });
-    let refused = recette.send("POST", "/records/sales/order", order).await;
-    assert_eq!(why(&refused), refusal(409, "-", "records_locked"));
+    recette.ok("POST", "/records/sales/order", order).await;
     // The same key in another module is another object.
     let claims = module("claims", "Réclamations", &[]);
     recette.ok("POST", MODULES, claims).await;

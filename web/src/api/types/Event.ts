@@ -27,6 +27,10 @@ labels: Labels | null,
  */
 sent: SentEvent | null, 
 /**
+ * The other record, when two were merged.
+ */
+merged_with: string | null, 
+/**
  * What brought the change, if it was not typed on the record.
  */
 brought: EventBrought | null, 
