@@ -281,13 +281,13 @@ function Fields({
 }
 
 /** As on the record, but for a masked value: it is not shown whole from here. */
-function Value({
+export function Value({
   told: { hidden, words },
   field,
   value,
   schemas,
 }: {
-  told: ImportTriedField;
+  told: Pick<ImportTriedField, "hidden" | "words">;
   /** `undefined` for those that the CRM has by itself. */
   field: Field | undefined;
   value: JsonValue;

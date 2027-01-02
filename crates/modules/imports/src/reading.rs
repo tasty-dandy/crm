@@ -14,6 +14,7 @@ use crate::cell::Cell;
 use crate::convert::{Form, Words, guess, plain};
 use crate::file::{Sheet, same};
 use crate::model::{Column, Object, Settings};
+use crate::presets::{self, Offered};
 use crate::refusals::{Sight, is_reasons};
 use crate::slots;
 
@@ -28,11 +29,15 @@ const LONGEST_EXAMPLE: usize = 80;
 pub struct Fillable {
     /// Name of its type of record.
     pub name: &'static str,
+    /// What has the properties of its records.
+    pub target: &'static str,
     pub names: Names,
     pub plurals: Names,
     pub fields: Vec<Filled>,
     /// The ones that tell two records are the same.
     pub rules: Vec<Rule>,
+    /// Those that the person can choose to complete its new records.
+    pub presets: Vec<Offered>,
     /// Its records are people: nobody recognises someone who was anonymised.
     pub people: bool,
 }
@@ -154,8 +159,10 @@ async fn fillable(tx: &mut TenantTx, object: &Object) -> Result<Fillable> {
         }
     }
     Ok(Fillable {
+        presets: presets::offered(tx, object).await?,
         people: object.is_people(),
         name: object.name(),
+        target: object.table().target,
         names: object.written.object().names,
         plurals: object.table().names,
         fields,
