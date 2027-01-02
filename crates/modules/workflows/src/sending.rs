@@ -136,6 +136,7 @@ mod tests {
             module: "installation".to_owned(),
             key: "installation_done".to_owned(),
             labels: Labels::default(),
+            roles: Vec::new(),
         };
         let sends = action(
             "crm:send_event",

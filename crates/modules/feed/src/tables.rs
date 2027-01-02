@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use crm_kernel::culture::{Labels, Language, Names};
 use crm_kernel::events::{Column as Told, Links, Part};
+use crm_kernel::measures::{self, Measure};
 use crm_kernel::people::MEMBER;
 use crm_kernel::records::RecordType;
 use crm_kernel::structure::{FieldKind, PartLook, Shown};
@@ -112,6 +113,8 @@ pub struct Column {
     pub added: Vec<Uuid>,
     /// Otherwise, the full name of its table and its key there.
     pub supplied: Option<(String, &'static str)>,
+    /// Its key, if the modules work it out: see [`crm_kernel::measures`].
+    pub measured: Option<String>,
     pub link: Option<Link>,
 }
 
@@ -200,6 +203,7 @@ fn plain(name: &str, sql: impl Into<String>, kind: Type, names: Names) -> Column
         choice: None,
         added: Vec::new(),
         supplied: None,
+        measured: None,
         link: None,
     }
 }
@@ -236,6 +240,28 @@ fn dates(object: &str, row: &str) -> [Column; 3] {
     })
 }
 
+/// Where a record is in a workflow, and for how long. A time is in days.
+fn measured(table: &str, measure: &Measure) -> Column {
+    let steps: Vec<_> = measure.key.split('.').collect();
+    let name = joined(&steps);
+    Column {
+        choice: Some(format!("{table}.{name}")),
+        name,
+        sql: measures::of(&measure.sql, "#r.\"id\""),
+        kind: match measure.kind {
+            measures::Kind::Step(_) => Type::Text,
+            measures::Kind::Duration => Type::Number,
+            measures::Kind::Flag => Type::Boolean,
+        },
+        labels: measure.labels.clone(),
+        personal: false,
+        added: Vec::new(),
+        supplied: None,
+        measured: Some(measure.key.clone()),
+        link: None,
+    }
+}
+
 /// What the tables are made from.
 struct Maker<'a> {
     records: &'a [RecordType],
@@ -243,6 +269,8 @@ struct Maker<'a> {
     personal: Personal,
     /// Names of the lists of the company and of the modules, and whether each is a tree.
     lists: HashMap<String, (Labels, bool)>,
+    /// What the modules work out, by type of record.
+    measures: HashMap<String, Vec<Measure>>,
     made: Vec<Table>,
 }
 
@@ -274,6 +302,7 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Table>> {
             .into_iter()
             .map(|(key, labels, tree)| (key, (labels.0, tree)))
             .collect(),
+        measures: measures::all(tx).await?,
         made: Vec::new(),
     };
     for record in records.iter() {
@@ -330,6 +359,8 @@ impl Maker<'_> {
                 columns.push(date);
             }
         }
+        let measures = self.measures.get(object.name).into_iter().flatten();
+        columns.extend(measures.map(|measure| measured(&name, measure)));
         self.made.push(Table {
             name,
             labels: labels.clone(),
@@ -474,6 +505,7 @@ impl Maker<'_> {
                 choice: Some(format!("{name}.{}", one.key)),
                 added: Vec::new(),
                 supplied: Some((table.to_owned(), one.key)),
+                measured: None,
                 link: link.map(|(table, column)| Link {
                     table,
                     column,
@@ -669,6 +701,7 @@ impl Maker<'_> {
             choice: Some(choice),
             added,
             supplied: None,
+            measured: None,
             link: link.map(|(table, column)| Link {
                 table,
                 column,
@@ -727,6 +760,7 @@ impl Maker<'_> {
             Column {
                 personal: self.personal.has(table, key),
                 supplied: Some((table.to_owned(), key)),
+                measured: None,
                 choice: choice("name"),
                 ..plain("name", "#r.\"name\"", Type::Text, NAME)
             },

@@ -195,6 +195,10 @@ pub fn step_line(step: &Step) -> Given {
         set(&mut line, "expires_unit", Some(told(one.after.unit)));
         set(&mut line, "expires_to", Some(json!(one.to)));
     }
+    if let Some(normal) = &step.normal {
+        set(&mut line, "normal", Some(json!(normal.amount)));
+        set(&mut line, "normal_unit", Some(told(normal.unit)));
+    }
     line
 }
 
@@ -564,7 +568,20 @@ fn read_button(now: Option<&Button>, line: &Given) -> Result<Option<Button>> {
     if now.is_none() && !line.iter().any(|(name, value)| is_said(name, value)) {
         return Ok(None);
     }
-    let mut button = now.cloned().unwrap_or_default();
+    // Those that are there from before can still change, and none is added.
+    let Some(now) = now else {
+        let at = ["button", "confirm", "question", "roles", "asks"];
+        let at = at.into_iter().find(|name| says(line, &[name]));
+        let at = at.map(str::to_owned);
+        let name = || {
+            line.keys()
+                .find(|name| name.starts_with("labels."))
+                .cloned()
+        };
+        let error = Error::invalid(Reason::ButtonOfPage);
+        return Err(error.on(at.or_else(name).unwrap_or_default()));
+    };
+    let mut button = now.clone();
     relabel(&mut button.labels, line, "labels");
     if let Some(confirm) = line.get("confirm").and_then(Value::as_bool) {
         button.confirm = confirm;
@@ -754,6 +771,7 @@ impl Draft {
                     timed_actions: Vec::new(),
                     transitions: Vec::new(),
                     expiration: None,
+                    normal: None,
                 });
                 steps.len() - 1
             });
@@ -763,6 +781,10 @@ impl Draft {
                 step.fields = keys_in(line, "fields");
             }
             read_expiration(step, line);
+            if says(line, &["normal", "normal_unit"]) {
+                let normal = read_delay(step.normal, line, ("normal", "normal_unit"));
+                step.normal = normal.filter(|normal| normal.amount.is_some());
+            }
             order.push(step.key.clone());
             self.steps.insert(step.key.clone(), at);
         }
@@ -970,11 +992,6 @@ impl Draft {
                 to: String::new(),
                 ..first
             };
-        } else if let Ok(Some(new)) = read_button(None, line) {
-            way.button = Some(Button {
-                key: button.map(str::to_owned),
-                ..new
-            });
         } else {
             way.event = event.map(str::to_owned);
         }
@@ -1328,6 +1345,7 @@ impl Draft {
             "" => KEY,
             "expiration.after.amount" => "expires_after",
             "expiration.to" => "expires_to",
+            "normal.amount" => "normal",
             other if other.starts_with("fields") => "fields",
             other => other,
         };
@@ -1609,8 +1627,20 @@ mod tests {
         assert_eq!(sound(&before, &lines), before);
         assert_eq!(sound(&before, &json!({})), before);
 
-        // All of it can be said of a new one, whose starts and ways have no key yet.
-        let mut lines = lines;
+        // All of it can be said of a new one, whose starts and ways have no key yet. Only the
+        // buttons cannot: they are those of the pages.
+        let mut before = before;
+        for step in &mut before.steps {
+            for way in step
+                .transitions
+                .iter_mut()
+                .filter(|way| way.button.is_some())
+            {
+                way.button = None;
+                way.event = Some("account.archived".into());
+            }
+        }
+        let mut lines = Value::Object(told_as_lines(&before));
         for table in [STARTS, WAYS] {
             for line in lines[table].as_array_mut().unwrap() {
                 line.as_object_mut().unwrap().remove(KEY);
@@ -1689,13 +1719,13 @@ mod tests {
     }
 
     #[test]
-    fn a_button_is_not_a_case_of_what_waits() {
+    fn an_event_is_not_a_case_of_what_waits() {
         let after = sound(
             &workflow(),
-            &json!({ "ways": [{ "step": "running", "labels.en": "Stop", "to": "closed" }] }),
+            &json!({ "ways": [{ "step": "running", "event": "account.updated", "to": "closed" }] }),
         );
         let ways = &after.steps[1].transitions;
-        assert!(ways[0].is_automatic() && ways[1].button.is_some());
+        assert!(ways[0].is_automatic() && ways[1].event.is_some());
         // What a button tells is the same for all of its cases.
         let after = sound(
             &workflow(),

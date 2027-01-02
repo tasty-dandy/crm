@@ -234,7 +234,7 @@ type GuardPlace =
   | { step: number; event: number; case: number; which: CaseGuard }
   /** An event of the company is being made instead: what arrives at this step. */
   /** `button`: people can do it too. */
-  | { arrival: number; to?: number | undefined; button?: boolean }
+  | { arrival: number; to?: number | undefined }
   | { step: number; moment: WorkflowMoment; action: number }
   /** A case of the text of a field. */
   | { step: number; moment: WorkflowMoment; action: number; field: string; rank: number };
@@ -302,13 +302,6 @@ function withEvent(
   };
 }
 
-/** With a button from a step to another one, that bears the name of where it leads. */
-function withButton(draft: WorkflowDraft, from: number, to: number): WorkflowDraft {
-  const [step, end] = [from, to].map((id) => draft.steps.find((one) => one.id === id));
-  if (!step || !end) return draft;
-  return linked(draft, step, to, { by: "button", button: { ...end.labels } }, null).draft;
-}
-
 /** Where the server has the first step, and its names. */
 const FIRST = "definition.steps[0].";
 const FIRST_LABELS = `${FIRST}labels.`;
@@ -359,9 +352,7 @@ function Editing({
     const event = (state as Back | null)?.event;
     return resumed && event && "arrival" in resumed.target
       ? withEvent(
-          resumed.target.button && resumed.target.to !== undefined
-            ? withButton(resumed.draft, resumed.target.arrival, resumed.target.to)
-            : resumed.draft,
+          resumed.draft,
           resumed.target.arrival,
           { event },
           resumed.target.to,
@@ -650,7 +641,6 @@ function Editing({
       }));
     const crm = arrivals.filter((one) => one.module === null);
     const items: (Omit<ArrivalChoice, "group"> & { detail?: string })[] = [
-      { key: "button", label: texts.aButton },
       {
         key: "records",
         label: texts.recordsReady,
@@ -675,7 +665,6 @@ function Editing({
   /** With one of them more. `to`: where it leads, if that is known already. */
   const withArrival = (before: WorkflowDraft, step: number, by: string, to?: number) => {
     const moreOf = (): Partial<DraftEvent> => {
-      if (by === "button") return { by };
       if (by === "records") {
         const records = newRecords(possible[0]?.object ?? "");
         return { by, cases: [newCase([], { records })] };
@@ -691,39 +680,21 @@ function Editing({
     setSubject(next.subject);
     setSearch("");
   };
-  /** The buttons of a step, among what can arrive there. */
-  const BUTTON = "button ";
-  const choicesAt = (step: DraftStep, to: number): ArrivalChoice[] => [
-    ...step.events
-      .filter(({ by }) => by === "button")
-      .map((event) => ({
-        key: BUTTON + event.id,
-        label: happensText(known, event),
-        group: texts.onRecord,
-        detail: texts.alreadyThere,
-      })),
-    ...arrivalsAt(step).flatMap(({ label: group, items }) =>
+  const choicesAt = (step: DraftStep, to: number): ArrivalChoice[] =>
+    arrivalsAt(step).flatMap(({ label: group, items }) =>
       items
         // Waiting for records never leads to the same step: it would go round without end.
-        .filter(({ key }) => key !== "button" && (key !== "records" || to !== step.id))
+        .filter(({ key }) => key !== "records" || to !== step.id)
         .map((item) => ({ ...item, group })),
-    ),
-  ];
-  /** Adds the arrows that someone asked for between two steps, and opens the last one. */
-  const addLink = (from: DraftStep, to: number, { event, expiration, button }: Link) => {
-    const before = button ? withButton(draft, from.id, to) : draft;
-    const step = before.steps.find(({ id }) => id === from.id)!;
-    if (expiration) return open(linked(before, step, to, { by: "expiration", after: expiration }, null));
-    if (event?.startsWith(BUTTON)) {
-      const cause = { by: "event", event: Number(event.slice(BUTTON.length)) } as const;
-      return open(linked(before, step, to, cause, null));
-    }
-    if (event) return open(withArrival(before, step.id, event, to));
-    open({ draft: before, subject: { type: "event", step: step.id, event: step.events.at(-1)!.id } });
+    );
+  /** Adds the arrow that someone asked for between two steps, and opens it. */
+  const addLink = (step: DraftStep, to: number, { event, expiration }: Link) => {
+    if (expiration) return open(linked(draft, step, to, { by: "expiration", after: expiration }, null));
+    if (event) open(withArrival(draft, step.id, event, to));
   };
   /** Leaves to make an event of the company, that arrives at this step. */
-  const makeArrival = (step: DraftStep, wanted: string, to?: number, button = false) =>
-    toMake(newEventPath({ module: module.key, name: wanted, back, from: name }), { arrival: step.id, to, button });
+  const makeArrival = (step: DraftStep, wanted: string, to?: number) =>
+    toMake(newEventPath({ module: module.key, name: wanted, back, from: name }), { arrival: step.id, to });
 
   function grid(): ReactNode {
     if (subject.type === "new step" && workflow) {
@@ -1294,12 +1265,11 @@ function Editing({
           to={link.to}
           nameOf={nameOf}
           choices={choicesAt(linking, link.to)}
-          isButton={(key) => key.startsWith(BUTTON)}
           onLink={(asked) => {
             addLink(linking, link.to, asked);
             setLink(null);
           }}
-          onCreate={(name, button) => makeArrival(linking, name, link.to, button)}
+          onCreate={(name) => makeArrival(linking, name, link.to)}
           onClose={() => setLink(null)}
         />
       )}

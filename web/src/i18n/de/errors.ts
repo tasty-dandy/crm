@@ -624,6 +624,7 @@ export const reasons: ReasonTexts = {
   unsuited_setting: "Diese Einstellung gibt es für diese Komponente nicht.",
   button_needed: "Wählen Sie, was die Schaltfläche auslöst.",
   button_value_unsuited: "Dieser Wert passt nicht zu diesem Feld des Ereignisses.",
+  not_awaited: "Auf diesem Eintrag wartet nichts mehr auf dieses Ereignis: Er ist inzwischen weitergegangen. Laden Sie die Seite neu.",
   button_value_refused: ({ name }) =>
     `„${named(name)}“ hat keinen Wert, den das Ereignis annimmt. Korrigieren Sie den Eintrag, oder fragen Sie, wer diese Schaltfläche eingerichtet hat.`,
   role_not_allowed: "Nur bestimmte Rollen dürfen auf diese Schaltfläche klicken.",
@@ -803,6 +804,7 @@ export const reasons: ReasonTexts = {
     `Nichts hat hier den Schlüssel „${key}“. Verwenden Sie einen gelesenen Schlüssel, oder lassen Sie ihn leer, um etwas hinzuzufügen.`,
   trigger_missing: "Wählen Sie, was zu diesem Schritt führt.",
   condition_missing: "Wählen Sie einen Guard: Ohne ihn würden die folgenden Fälle nie geprüft.",
+  button_of_page: "Eine Schaltfläche wird nicht mehr in einem Workflow eingestellt: Setzen Sie ein Widget „Schaltfläche“, das das erwartete Ereignis auslöst, auf die Seite.",
   no_such_step: "Wählen Sie den Schritt, zu dem es weitergeht.",
   step_out_of_reach: ({ name }) => `Nichts führt je zum Schritt „${named(name)}“.`,
   change_of_nothing: "Nur eine Änderung des Datensatzes selbst kann ein Feld angeben.",
@@ -832,6 +834,8 @@ export const reasons: ReasonTexts = {
     return `Dieser Wert kommt aus Aktion ${rank} ${where}, die nach dieser ausgeführt wird. Setzen Sie sie davor.`;
   },
   after_expiration: "Der Schritt läuft vorher ab: Geben Sie eine kürzere Frist an oder entfernen Sie diese Aktion.",
+  normal_after_expiration: "Der Schritt läuft vorher ab: Geben Sie eine kürzere normale Dauer an.",
+  never_late: "Der Workflow endet in diesem Schritt: Dort ist kein Eintrag je verspätet.",
   nothing_later: "Dieser Schritt beendet den Workflow: Später kann dort nichts mehr geschehen. Entfernen Sie diese Aktion oder fügen Sie etwas hinzu, das beim Schritt geschehen kann.",
   unknown_source: "Dieser Wert kommt von etwas, das es hier nicht gibt. Wählen Sie einen anderen.",
   unsuited_source: "Diese Quelle passt nicht zu diesem Feld.",

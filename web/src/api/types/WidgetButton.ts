@@ -28,8 +28,4 @@ confirm?: boolean,
 /**
  * What it asks then, as a text with holes.
  */
-question?: Array<TextPart>, 
-/**
- * The roles that it is for, instead of those that can change the record.
- */
-roles?: Array<string>, };
+question?: Array<TextPart>, };

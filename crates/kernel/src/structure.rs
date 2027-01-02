@@ -4,10 +4,12 @@
 //! Modules only tell what [`ObjectType`] does not: names, columns and links
 //! come from there.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::culture::Names;
+use crate::culture::{Labels, Names};
 use crate::events::{Catalogue, Column, Links, ListKey, ObjectType, Part, link_of};
 use crate::records::RecordType;
 use crate::{OWN_PREFIX, OwnObject, OwnPart, Permission, RegistryError};
@@ -128,6 +130,59 @@ pub struct Shown {
 pub struct Choice {
     pub key: &'static str,
     pub names: Names,
+}
+
+/// What a value is among: those of the program, or some that the settings of the tenant make,
+/// such as the steps of a workflow.
+#[derive(Clone, Debug)]
+pub enum Choices {
+    Program(&'static [Choice]),
+    Tenant(Arc<[(String, Labels)]>),
+}
+
+impl Choices {
+    pub const NONE: Self = Self::Program(&[]);
+
+    /// The key and the name of each one, in order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, Labels)> {
+        let (program, tenant) = match self {
+            Self::Program(choices) => (*choices, &[][..]),
+            Self::Tenant(choices) => (&[][..], &**choices),
+        };
+        let program = program.iter().map(|one| (one.key, one.names.into()));
+        program.chain(
+            tenant
+                .iter()
+                .map(|(key, labels)| (key.as_str(), labels.clone())),
+        )
+    }
+
+    /// What the one with this key is called.
+    pub fn name(&self, key: &str) -> Option<Labels> {
+        self.iter()
+            .find(|(one, _)| *one == key)
+            .map(|(_, labels)| labels)
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.iter().map(|(key, _)| key)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys().next().is_none()
+    }
+}
+
+impl From<&'static [Choice]> for Choices {
+    fn from(choices: &'static [Choice]) -> Self {
+        Self::Program(choices)
+    }
+}
+
+impl<const N: usize> From<&'static [Choice; N]> for Choices {
+    fn from(choices: &'static [Choice; N]) -> Self {
+        Self::Program(choices)
+    }
 }
 
 impl Shown {

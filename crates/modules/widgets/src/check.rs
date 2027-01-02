@@ -139,7 +139,7 @@ pub fn plugged(
     match plug {
         Plug::Information { key } => {
             let offer = offer::find(offers, key).map_err(|r| Error::invalid(r).on("key"))?;
-            if !accepts.contains(&Accepted::Information(offer.kind)) {
+            if !Accepted::suits(accepts, offer) {
                 return Err(Error::invalid(Reason::UnsuitedInformation).on("key"));
             }
         }
@@ -150,7 +150,7 @@ pub fn plugged(
             let number = match of {
                 Some(key) => {
                     let offer = offer::find(offers, key).map_err(|r| Error::invalid(r).on("of"))?;
-                    offer.kind == Kind::Number && !offer.several()
+                    offer.is_counted()
                 }
                 None => false,
             };
@@ -253,7 +253,7 @@ pub fn needs_one(component: &Component, definition: &Definition) -> bool {
     match component.reading {
         Reading::Steps | Reading::Button => true,
         Reading::One => definition.places.values().flatten().any(of_record),
-        Reading::Many | Reading::Groups => false,
+        Reading::Many | Reading::Groups | Reading::Times => false,
     }
 }
 
@@ -375,7 +375,7 @@ impl Layout<'_> {
         Ok(())
     }
 
-    fn placed(&self, placed: &Placed, path: &str, seen: &mut Seen) -> Result<()> {
+    fn placed(&self, placed: &mut Placed, path: &str, seen: &mut Seen) -> Result<()> {
         key(&placed.key, &mut seen.keys).map_err(|error| error.within(path))?;
         seen.count()?;
         let Some(widget) = self.widgets.get(&placed.widget) else {
@@ -389,6 +389,27 @@ impl Layout<'_> {
         self::path(self.catalogue, self.components, central, placed, widget)
             .map_err(|error| error.within(path))?;
         self.guard(placed.guard.is_some(), path)?;
+        if placed.add_guard.is_some() && self.screen.screen.object.is_none() {
+            let error = Error::invalid(Reason::NoCentralRecord);
+            return Err(error.on(format!("{path}.add_guard")));
+        }
+        // Only a button waits for something, and only a button to add does nothing at times: what
+        // the widget is can change after it was placed.
+        placed.awaited &= widget.definition.button.is_some();
+        if widget.definition.adds.is_none() {
+            placed.add_guard = None;
+        }
+        placed.add_otherwise = match (&placed.add_guard, placed.add_otherwise.take()) {
+            (Some(_), said) => {
+                let said = said.unwrap_or_default();
+                let said = said.validated("add_otherwise", self.language);
+                Some(said.map_err(|error| error.within(path))?)
+            }
+            (None, _) => None,
+        };
+        if widget.definition.button.is_some() && !placed.roles.is_empty() {
+            return Err(Error::invalid(Reason::UnsuitedSetting).on(format!("{path}.roles")));
+        }
         for (step, tab) in &placed.tabs {
             let path = format!("{path}.tabs.{step}");
             let known = match &widget.definition.steps {
@@ -495,7 +516,13 @@ impl Layout<'_> {
         let target = record.object.properties.as_ref().map(|all| all.target);
         let properties = target.and_then(|target| self.properties.get(target));
         let columns = list.columns.as_deref().unwrap_or_default();
-        self.chosen(columns, properties, &LISTED, &format!("{path}.columns"))
+        let known = self.catalogue.known_of(&list.object).iter();
+        let measured = known.filter(|one| one.is_measure());
+        let others: Vec<&str> = LISTED
+            .into_iter()
+            .chain(measured.map(|one| one.key.as_str()))
+            .collect();
+        self.chosen(columns, properties, &others, &format!("{path}.columns"))
     }
 
     fn guard(&self, has_one: bool, path: &str) -> Result<()> {

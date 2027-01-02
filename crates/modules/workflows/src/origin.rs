@@ -188,7 +188,7 @@ pub async fn of(tx: &mut TenantTx, event: Option<Uuid>) -> Result<Option<Sent>> 
 
 /// The record that follows a workflow, whose records are of this type, for an event that
 /// comes from this one.
-async fn aim(
+pub async fn aim(
     tx: &mut TenantTx,
     catalogue: &Catalogue,
     object: &str,
@@ -241,9 +241,6 @@ async fn matched(
     one: &Match,
     sent: &Sent,
 ) -> Result<std::result::Result<Uuid, Why>> {
-    let unknown = |field: &str| Why::NoMatch {
-        field: Labels::from_iter([(Language::En, field.to_owned())]),
-    };
     let Ok(field) = crm_guards::find(catalogue.all_of(object), &one.to) else {
         return Ok(Err(unknown(&one.to)));
     };
@@ -284,6 +281,12 @@ async fn matched(
     })
 }
 
+fn unknown(field: &str) -> Why {
+    Why::NoMatch {
+        field: Labels::from_iter([(Language::En, field.to_owned())]),
+    }
+}
+
 /// Where an event leads from a step at which records are: see [`Transition::aims`].
 pub struct Reach {
     /// The workflow, and the type of the records that follow it.
@@ -304,6 +307,11 @@ impl Reach {
             && self.object == object
             && self.follows == way.follows
             && self.matches == way.matches
+    }
+
+    /// What it says tells which record, rather than the one that it comes from.
+    pub fn is_matched(&self) -> bool {
+        self.matches.is_some()
     }
 
     pub fn place(&self) -> Option<(String, Uuid)> {
@@ -358,7 +366,8 @@ pub async fn reached(
             };
             let to = match (&way.matches, arrival.sent) {
                 (Some(one), Some(sent)) => matched(tx, catalogue, &object, one, sent).await?,
-                (Some(_), None) => continue,
+                // Nobody knows yet what it says.
+                (Some(one), None) => Err(unknown(&one.to)),
                 (None, _) => aim(tx, catalogue, &object, &way.follows, arrival.from).await?,
             };
             all.push(Reach {

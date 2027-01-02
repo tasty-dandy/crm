@@ -106,6 +106,11 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub expiration: Option<Expiration>,
+    /// How long it is normal to stay there. Longer, the record is told as late, and nothing
+    /// else happens to it. Not kept when there is none, for the same reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub normal: Option<Delay>,
 }
 
 /// The only one of a step. It counts from when the record entered it.
@@ -717,6 +722,20 @@ impl Definition {
                     wrong.add(Error::invalid(Reason::AfterExpiration).on(path));
                 }
             }
+            if let Some(normal) = &step.normal {
+                let path = format!("steps[{place}].normal");
+                let expires = step.expiration.as_ref().map(|one| one.after);
+                let expires = expires.filter(|after| after.amount.is_some());
+                if step.is_end() {
+                    let path = format!("{path}.amount");
+                    wrong.add(Error::invalid(Reason::NeverLate).on(path));
+                } else if let Err(error) = normal.validate(&path) {
+                    wrong.add(error);
+                } else if expires.is_some_and(|after| normal.minutes() > after.minutes()) {
+                    let path = format!("{path}.amount");
+                    wrong.add(Error::invalid(Reason::NormalAfterExpiration).on(path));
+                }
+            }
         }
         if !astray {
             let reached = self.reached();
@@ -877,6 +896,20 @@ impl Definition {
         starts
             .map(|start| start.event.as_str())
             .chain(ways.filter_map(|way| way.event.as_deref()))
+    }
+
+    /// Keys of the events of the tenant that lead a record there, or out of it, when they have
+    /// the actions of a spot done.
+    pub fn arriving(&self, spot: Spot<'_>) -> impl Iterator<Item = &str> {
+        let ways = self.steps.iter().flat_map(move |from| {
+            let ways = from.transitions.iter();
+            ways.filter(move |way| match spot.moment {
+                Moment::Enter => way.to == spot.step.key,
+                Moment::During => false,
+                Moment::Exit => from.key == spot.step.key,
+            })
+        });
+        ways.filter_map(|way| crm_schemas::key_of(way.event.as_deref()?))
     }
 
     /// Every button, with where it is.

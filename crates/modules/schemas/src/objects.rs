@@ -161,8 +161,10 @@ crm_kernel::declare_events! { BUSINESS_EVENT_EVENTS:
 }
 
 /// The setting of one that the tenant made. One that is sent is an `event`.
+pub const BUSINESS_EVENT_NAME: &str = "business_event";
+
 const BUSINESS_EVENT: ObjectType = ObjectType {
-    name: "business_event",
+    name: BUSINESS_EVENT_NAME,
     names: Names::new(
         "Évènement fonctionnel",
         "Business event",
@@ -187,6 +189,16 @@ const BUSINESS_EVENT: ObjectType = ObjectType {
         Column {
             key: "labels",
             names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "roles",
+            names: Names::new(
+                "Qui peut le déclencher",
+                "Who can send it",
+                "Quién puede activarlo",
+                "Wer es auslösen kann",
+                "Chi può attivarlo",
+            ),
         },
     ],
     archivable: false,

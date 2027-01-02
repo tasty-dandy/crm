@@ -139,6 +139,7 @@ const workflows: Texts["workflows"] = {
   backToStep: (step) => `Volver a «${step}»`,
   onRecord: "En la ficha",
   aButton: "Un botón en la ficha",
+  aButtonHelp: "Los botones se configuran ahora en las páginas. Elija aquí el evento esperado y coloque en la página un widget «Botón» que lo active. Mientras tanto, este sigue funcionando.",
   ofCompany: "Un evento de la empresa",
   alreadyThere: "Ya está",
   recordsReady: "Las fichas están listas",
@@ -182,10 +183,7 @@ const workflows: Texts["workflows"] = {
     link: (from, to) => `De «${from}» a «${to}»`,
     cause: "¿Qué lo provoca?",
     anEvent: "Un evento",
-    byButton: "Accesible con un botón",
-    byButtonHelp: (step) => `También se puede hacer este paso desde la ficha, con un botón «${step}».`,
-    already: "Ya es un botón.",
-    nothing: "Elija un evento o marque «Accesible con un botón».",
+    nothing: "Elija un evento.",
     choose: "Elegir el evento",
     submit: "Añadir la flecha",
     itself: (step) => `${step} (la misma etapa)`,
@@ -208,6 +206,26 @@ const workflows: Texts["workflows"] = {
     on: (when, step) => `Esta etapa vence: ${when}. La ficha irá entonces a «${step}».`,
     fromNow: (when) => `El plazo vuelve a empezar desde ahora. Esta etapa vence: ${when}.`,
     told: (amount, unit) => `La etapa venció, después de ${time(amount, unit)}`,
+  },
+
+  /** How long it is normal to stay at a step. Longer, the record is told as late. */
+  normal: {
+    title: "Duración normal",
+    after: "Normal hasta",
+    help: "Más allá, la ficha se señala. No cambia de etapa: para que avance sola, existe «La etapa vence». Vacío: no se señala nunca.",
+    badge: (amount, unit) => `normal hasta ${time(amount, unit)}`,
+    told: (amount, unit) => `Más de ${time(amount, unit)} en esta etapa`,
+  },
+
+  /** How long a record was at each step. */
+  stays: {
+    title: "Tiempo en cada etapa",
+    step: "Etapa",
+    spent: "Tiempo",
+    times: "Pasos",
+    now: (total, now) => `${total}, de los cuales ${now} ahora`,
+    over: (time) => `${time} de más`,
+    short: "menos de un minuto",
   },
 
   /** What a step does some time after a record entered it. */
@@ -542,6 +560,8 @@ const workflows: Texts["workflows"] = {
     help: "Desde otro tipo de ficha, o sin ficha, no se inicia nada: el historial dice por qué.",
     /** What stays known of it all along the workflow. */
     sender: (object: string) => `${object} que envió el evento`,
+    /** The one that has something done. */
+    arrived: (event: string) => `Evento «${event}»`,
     click: (event: string) => `Evento de inicio «${event}»`,
   },
   /** Why such an event had nothing start. */
@@ -572,6 +592,7 @@ const workflows: Texts["workflows"] = {
 
   told: {
     acted: (action, workflow) => `ha hecho en «${workflow}»: ${action}`,
+    overdue: (workflow, step) => `lleva demasiado tiempo en la etapa «${step}» de «${workflow}»`,
     passedOver: (action, workflow) => `ha omitido una acción de «${workflow}»: ${action}`,
     notActed: (action, workflow) => `no ha podido hacer una acción de «${workflow}»: ${action}`,
     dropped: (count) => plural(count, "acción programada eliminada", "acciones programadas eliminadas"),

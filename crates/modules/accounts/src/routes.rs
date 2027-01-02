@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use chrono::{DateTime, Utc};
+use crm_guards::Narrowing;
 use crm_kernel::events::{self, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result};
@@ -81,7 +82,7 @@ async fn list(
         assigned_user_id: query.assigned_user_id,
         industry: query.industry,
         off_rule: query.off_rule,
-        guard: query.guard,
+        narrowing: Narrowing::read(query.guard, &all),
         people: crm_schemas::people_asked(&all),
         archived: query.archived,
         limit,

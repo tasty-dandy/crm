@@ -31,6 +31,8 @@ export default {
   itsFields: "Seine Felder",
   noField: "Kein Feld: Das Ereignis sagt nur, dass es geschehen ist.",
   fieldKind: (type: string, required: boolean) => `${type}, ${required ? "Pflichtfeld" : "freiwillig"}`,
+  who: "Wer es auslösen darf",
+  whoHelp: "Mit einer Schaltfläche, über die API oder durch einen Agenten. Ohne angekreuzte Rolle alle, die den Eintrag ändern dürfen. Mit angekreuzten Rollen nur diese, auch wenn sie ihn nicht ändern dürfen. Ein Administrator darf es immer. Eine Automatisierung, ein Datum oder ein Webhook braucht keine Rolle.",
   deleteHelp: "Nichts kann es dann noch auslösen. Das Protokoll behält die bereits ausgelösten.",
   deleteField: "Bereits ausgelöste Ereignisse behalten ihren Wert im Protokoll.",
   unfilledTitle: "Dieses Feld wird nicht überall ausgefüllt",

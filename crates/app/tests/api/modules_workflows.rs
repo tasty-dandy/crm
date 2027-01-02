@@ -45,7 +45,10 @@ async fn guards(recette: &Client) {
     }
 }
 
-/// « Résolution d'un ticket »: three steps, a button with two cases, an event and an action.
+const TAKEN: &str = "m_support:ticket.restored";
+const CLOSED: &str = "m_support:ticket.archived";
+
+/// « Résolution d'un ticket »: three steps, an event with two cases, two others and an action.
 fn resolution() -> Value {
     json!({
         "labels.fr": "Résolution d'un ticket", "labels.en": "Ticket resolution",
@@ -58,12 +61,11 @@ fn resolution() -> Value {
             { "labels.fr": "Clôturé", "labels.en": "Closed" },
         ],
         "ways": [
-            { "step": "to_sort", "labels.fr": "Prendre", "labels.en": "Take", "to": "running" },
+            { "step": "to_sort", "event": TAKEN, "to": "running" },
             { "step": "to_sort", "event": "m_support:ticket.updated",
               "change_field": "extended.gravity", "change_to": "5", "to": "running" },
-            { "step": "running", "button": "close", "labels.fr": "Clôturer",
-              "labels.en": "Close", "guard": "urgent", "to": "to_sort" },
-            { "step": "running", "button": "close", "to": "closed" },
+            { "step": "running", "event": CLOSED, "guard": "urgent", "to": "to_sort" },
+            { "step": "running", "event": CLOSED, "to": "closed" },
         ],
         "actions": [
             { "key": "delivery", "step": "running", "moment": "enter",
@@ -121,7 +123,10 @@ async fn a_program_makes_a_whole_workflow_at_once(pool: PgPool) {
     assert_eq!(names(steps, "key"), ["to_sort", "running", "closed"]);
     assert_eq!(steps[0]["transitions"][1]["change"]["to"], 5);
     let ways = &steps[1]["transitions"];
-    assert_eq!(ways[0]["button"], ways[1]["button"]);
+    assert_eq!(
+        (&ways[0]["event"], &ways[1]["event"]),
+        (&json!(CLOSED), &json!(CLOSED))
+    );
     assert_eq!(
         (&ways[0]["guard"], &ways[0]["to"]),
         (&json!("urgent"), &json!("to_sort"))
@@ -153,7 +158,9 @@ async fn a_program_makes_a_whole_workflow_at_once(pool: PgPool) {
     let ways = section(&told, "ways");
     assert_eq!(
         column(ways, "key"),
-        "to_sort/take/1 to_sort/m_support:ticket.updated/1 running/close/1 running/close/2"
+        format!(
+            "to_sort/{TAKEN}/1 to_sort/m_support:ticket.updated/1 running/{CLOSED}/1 running/{CLOSED}/2"
+        )
     );
     assert_eq!(
         column(section(&told, "values"), "action"),
@@ -193,6 +200,16 @@ async fn a_program_makes_a_whole_workflow_at_once(pool: PgPool) {
         ],
         "{all:?}"
     );
+    // A button is one of the page, that sends the event: a workflow without any has no such column.
+    let mut clicked = resolution();
+    clicked["labels.fr"] = json!("Autre");
+    clicked["labels.en"] = json!("Other");
+    clicked["ways"][0] = json!({ "step": "to_sort", "labels.fr": "Prendre", "to": "running" });
+    let answer = act(&claude, &support, "add_workflow", clicked).await;
+    assert_eq!(
+        wrongs(&answer),
+        [("ways[0].labels.fr".into(), "unknown_parameter".into())]
+    );
     let mut lost = resolution();
     lost["labels.en"] = json!("Other");
     lost["labels.fr"] = json!("Autre");
@@ -215,7 +232,7 @@ async fn a_program_changes_a_workflow_in_one_version(pool: PgPool) {
     let key = &made["key"];
 
     // One more case, before the one that is always met.
-    let close = inside(&claude, &made, "events", "running/close").await;
+    let close = inside(&claude, &made, "events", &format!("running/{CLOSED}")).await;
     let values = json!({ "awaits": DELIVERY, "awaits_quantity": "none", "awaits_guard": "nothing", "to": "closed" });
     let answer = act(&claude, &close, "add_case", values).await;
     assert_eq!(wrongs(&answer)[0].0, "awaits_guard");
@@ -240,9 +257,8 @@ async fn a_program_changes_a_workflow_in_one_version(pool: PgPool) {
     let values = json!({
         "steps": [{ "key": "to_sort" }, { "labels.fr": "En attente", "labels.en": "On hold" }],
         "ways": [
-            { "key": "to_sort/take/1", "to": "on_hold" },
-            { "step": "on_hold", "labels.fr": "Reprendre", "labels.en": "Resume",
-              "to": "running" },
+            { "key": format!("to_sort/{TAKEN}/1"), "to": "on_hold" },
+            { "step": "on_hold", "event": TAKEN, "to": "running" },
         ],
     });
     let all = done(&claude, key, "arrange", values).await;
@@ -252,9 +268,12 @@ async fn a_program_changes_a_workflow_in_one_version(pool: PgPool) {
     }
     assert_eq!(
         all["parts"]["added"],
-        json!(["steps.on_hold", "ways.on_hold/resume/1"])
+        json!(["steps.on_hold", format!("ways.on_hold/{TAKEN}/1")])
     );
-    assert_eq!(all["parts"]["changed"], json!(["ways.to_sort/take/1"]));
+    assert_eq!(
+        all["parts"]["changed"],
+        json!([format!("ways.to_sort/{TAKEN}/1")])
+    );
     assert_eq!(all["parts"]["removed"], Value::Null);
     let steps = saved(&recette).await["definition"]["steps"].clone();
     assert_eq!(

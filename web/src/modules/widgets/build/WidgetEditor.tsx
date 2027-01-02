@@ -391,7 +391,7 @@ function Editing({
   const { placed: errors, others } = sorted({ ...missing, ...refused }, [
     ...properties,
     // Told in the middle.
-    ...(isButton ? ["values", "question", "roles"] : []).map(
+    ...(isButton ? ["values", "question"] : []).map(
       (key): Property => ({ key: `definition.button.${key}`, label: "", group: "", type: "text" }),
     ),
   ]);

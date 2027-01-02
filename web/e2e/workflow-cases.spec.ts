@@ -129,8 +129,9 @@ test("a button leads to one step or another, and says so when it leads nowhere",
   await typed(page, "Phrase si aucun cas n'est rempli").fill("Ce compte n'est pas encore client.");
   await steps(page).getByRole("button", { name: /^En cours/ }).click();
   await button(page, "Ajouter ce qui peut arriver").click();
-  await button(page, "Un bouton sur la fiche").click();
-  await typed(page, "Texte du bouton").fill("Mettre en attente");
+  // A button is for the pages: none is added here.
+  await expect(button(page, "Un bouton sur la fiche")).toHaveCount(0);
+  await button(page, "Compte · Archivage").click();
   await typed(page, "Aller à").selectOption("En attente");
   await save(page);
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();

@@ -31,6 +31,8 @@ export default {
   itsFields: "I suoi campi",
   noField: "Nessun campo: l'evento dice solo che è successo.",
   fieldKind: (type: string, required: boolean) => `${type}, ${required ? "obbligatorio" : "facoltativo"}`,
+  who: "Chi può attivarlo",
+  whoHelp: "Con un pulsante, tramite l'API o un agente. Senza ruoli selezionati, tutti quelli che possono modificare la scheda. Con ruoli selezionati, solo loro, anche se non possono modificarla. Un amministratore può sempre. Un automatismo, una data o un webhook non ha bisogno di alcun ruolo.",
   deleteHelp: "Nulla potrà più attivarlo. Il registro conserva quelli già partiti.",
   deleteField: "Gli eventi già partiti conservano il loro valore nel registro.",
   unfilledTitle: "Questo campo non è compilato ovunque",

@@ -146,6 +146,7 @@ export default {
   backToStep: (step: string) => `Revenir à « ${step} »`,
   onRecord: "Sur la fiche",
   aButton: "Un bouton sur la fiche",
+  aButtonHelp: "Les boutons se règlent maintenant sur les pages. Choisissez ici l'évènement attendu, puis placez sur la page un widget « Bouton » qui le déclenche. En attendant, celui-ci marche encore.",
   ofCompany: "Un évènement de l'entreprise",
   alreadyThere: "Déjà là",
   recordsReady: "Les fiches sont prêtes",
@@ -191,10 +192,7 @@ export default {
     link: (from: string, to: string) => `De « ${from} » à « ${to} »`,
     cause: "Qu'est-ce qui le provoque ?",
     anEvent: "Un évènement",
-    byButton: "Accessible par un bouton",
-    byButtonHelp: (step: string) => `Une personne peut aussi faire ce passage depuis la fiche, avec un bouton « ${step} ».`,
-    already: "C'est déjà un bouton.",
-    nothing: "Choisissez un évènement, ou cochez « Accessible par un bouton ».",
+    nothing: "Choisissez un évènement.",
     choose: "Choisir l'évènement",
     submit: "Ajouter la flèche",
     itself: (step: string) => `${step} (la même étape)`,
@@ -218,6 +216,26 @@ export default {
     on: (when: string, step: string) => `Cette étape expire : ${when}. La fiche ira alors à « ${step} ».`,
     fromNow: (when: string) => `Le délai repart de maintenant. Cette étape expire : ${when}.`,
     told: (amount: number, unit: WorkflowDelayUnit) => `L'étape a expiré, après ${time(amount, unit)}`,
+  },
+
+  /** How long it is normal to stay at a step. Longer, the record is told as late. */
+  normal: {
+    title: "Durée normale",
+    after: "Normal jusqu'à",
+    help: "Au-delà, la fiche est signalée. Elle ne change pas d'étape : pour la faire avancer seule, il y a « L'étape expire ». Vide : elle n'est jamais signalée.",
+    badge: (amount: number, unit: WorkflowDelayUnit) => `normal jusqu'à ${time(amount, unit)}`,
+    told: (amount: number, unit: WorkflowDelayUnit) => `Plus de ${time(amount, unit)} à cette étape`,
+  },
+
+  /** How long a record was at each step. */
+  stays: {
+    title: "Temps passé à chaque étape",
+    step: "Étape",
+    spent: "Temps passé",
+    times: "Passages",
+    now: (total: string, now: string) => `${total}, dont ${now} en ce moment`,
+    over: (time: string) => `${time} de trop`,
+    short: "moins d'une minute",
   },
 
   /** What a step does some time after a record entered it. */
@@ -563,6 +581,8 @@ export default {
     help: "Depuis un autre type de fiche, ou sans fiche, rien ne démarre : l'historique dit pourquoi.",
     /** What stays known of it all along the workflow. */
     sender: (object: string) => `${object} qui a envoyé l'évènement`,
+    /** The one that has something done. */
+    arrived: (event: string) => `Évènement « ${event} »`,
     click: (event: string) => `Évènement de départ « ${event} »`,
   },
   /** Why such an event had nothing start. */
@@ -593,6 +613,7 @@ export default {
 
   told: {
     acted: (action: string, workflow: string) => `a fait dans « ${workflow} » : ${action}`,
+    overdue: (workflow: string, step: string) => `est depuis trop longtemps à l'étape « ${step} » de « ${workflow} »`,
     passedOver: (action: string, workflow: string) => `a passé une action de « ${workflow} » : ${action}`,
     notActed: (action: string, workflow: string) => `n'a pas pu faire une action de « ${workflow} » : ${action}`,
     dropped: (count: number) => plural(count, "action programmée supprimée", "actions programmées supprimées"),

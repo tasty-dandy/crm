@@ -19,6 +19,7 @@ use crate::composing::{self, ComposeInput, ComposedText};
 use crate::following::{self, Added, Followed, InProgress, Press, WithGuard};
 use crate::forcing::{self, Force};
 use crate::moving::{self, Choices, Move};
+use crate::objects::OVERDUE;
 use crate::person;
 use crate::sources::{self, Relation, Single};
 use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate};
@@ -186,21 +187,21 @@ struct WorkflowEvent {
 async fn all_events(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<WorkflowEvent>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let catalogue = Catalogue::load(&mut tx).await?;
-    let objects = catalogue.records().iter().map(|record| record.object);
-    let events = objects.flat_map(|object| {
-        let events = object.events.iter();
-        events.map(|event| WorkflowEvent {
-            name: event.name().to_owned(),
-            of: object.name.to_owned(),
-            object: object.names.into(),
-            labels: event.names().into(),
-            module: None,
-            about: [object.name]
-                .into_iter()
-                .chain(event.related().iter().copied())
-                .collect(),
-            fields: Vec::new(),
-        })
+    let records = || catalogue.records().iter().map(|record| record.object.name);
+    let events = store::heard(&catalogue).map(|(object, event)| WorkflowEvent {
+        name: event.name().to_owned(),
+        of: object.name.to_owned(),
+        object: object.names.into(),
+        labels: event.names().into(),
+        module: None,
+        about: match event.name() == OVERDUE.name() {
+            true => records().collect(),
+            false => {
+                let related = event.related().iter().copied();
+                [object.name].into_iter().chain(related).collect()
+            }
+        },
+        fields: Vec::new(),
     });
     let mut events: Vec<_> = events.collect();
     let modules = crm_schemas::module_names(&mut tx).await?;

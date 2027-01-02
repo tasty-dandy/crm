@@ -11,6 +11,10 @@ export type BusinessEvent = { id: string,
  */
 module: string, key: string, labels: Labels, 
 /**
+ * Ids of the roles that can send it. None: those that can change the record.
+ */
+roles: Array<string>, 
+/**
  * Its fields are in this schema.
  */
 schema_id: string, sent_by: Array<Usage>, heard_by: Array<Usage>, };

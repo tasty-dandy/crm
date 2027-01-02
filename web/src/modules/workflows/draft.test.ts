@@ -148,12 +148,6 @@ describe("a workflow that is being set", () => {
     const filled = linked(held, held.steps[0]!, ready.id, { by: "event", event: event.id }, null);
     expect(filled.draft.steps[0]!.events[0]!.cases.map(({ to }) => to)).toEqual([ready.id]);
 
-    const labels = { fr: "Annuler" };
-    const button = linked(draft, ready, closed.id, { by: "button", button: labels }, null);
-    expect(definitionOf(button.draft).steps[0]!.transitions[1]).toMatchObject({
-      button: { labels },
-      to: "closed",
-    });
     const after = { amount: 3, unit: "day" } as const;
     const late = linked(draft, ready, closed.id, { by: "expiration", after }, null).draft;
     expect(definitionOf(late).steps[0]!.expiration).toEqual({ after, to: "closed" });

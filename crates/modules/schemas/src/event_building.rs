@@ -5,11 +5,12 @@ use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::deeds::Deed;
 use crm_kernel::elements::{self, Detail, Element, KINDS, Kind as Of, Section, fixed_id};
-use crm_kernel::parameters::{Parameter, ParameterKind};
+use crm_kernel::parameters::{Parameter, ParameterGroup, ParameterKind};
 use crm_kernel::uses::Usage;
 use crm_kernel::views::{Column, Kind};
-use crm_kernel::{Error, Result, TenantTx};
+use crm_kernel::{Error, Result, TenantTx, auth};
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::agreeing::{CONFIRMED, CONFIRMED_NAMES};
 use crate::asked::{self, GENERAL};
@@ -27,6 +28,10 @@ const ADD_EVENT: &str = "add_event";
 const UPDATE: &str = "update";
 const ADD_FIELD: &str = "add_field";
 const DELETE: &str = "delete";
+
+/// Who can send it, and before the id of each role.
+const WHO: &str = "who";
+const ROLE: &str = "roles.";
 
 type Given = Map<String, Value>;
 
@@ -83,6 +88,21 @@ pub const USED_BY: Names = Names::new(
 );
 const NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
 const TYPE: Names = Names::new("Type", "Type", "Tipo", "Typ", "Tipo");
+
+const WHO_NAMES: Names = Names::new(
+    "Qui peut le déclencher",
+    "Who can send it",
+    "Quién puede activarlo",
+    "Wer es auslösen kann",
+    "Chi può attivarlo",
+);
+const WHO_HELP: Names = Names::new(
+    "Vaut pour les personnes, l'API et les agents, quel que soit le bouton. Sans rôle coché, tous ceux qui peuvent modifier la fiche. Avec des rôles cochés, eux seuls. Il faut toujours pouvoir voir la fiche. Un administrateur peut toujours. Un automatisme, une date ou un webhook n'a besoin d'aucun rôle.",
+    "For people, the API and agents, whatever the button. With no role ticked, everyone who can change the record. With roles ticked, only they can. One must always be able to see the record. An administrator always can. An automation, a date or a webhook needs no role.",
+    "Vale para las personas, la API y los agentes, sea cual sea el botón. Sin ningún rol marcado, todos los que pueden modificar la ficha. Con roles marcados, solo ellos. Siempre hay que poder ver la ficha. Un administrador siempre puede. Un automatismo, una fecha o un webhook no necesita ningún rol.",
+    "Gilt für Personen, die API und Agenten, unabhängig von der Schaltfläche. Ohne angekreuzte Rolle alle, die den Eintrag ändern dürfen. Mit angekreuzten Rollen nur diese. Man muss den Eintrag immer sehen dürfen. Ein Administrator darf immer. Eine Automatisierung, ein Datum oder ein Webhook braucht keine Rolle.",
+    "Vale per le persone, l'API e gli agenti, qualunque sia il pulsante. Senza ruoli selezionati, tutti quelli che possono modificare la scheda. Con ruoli selezionati, solo loro. Bisogna sempre poter vedere la scheda. Un amministratore può sempre. Un automatismo, una data o un webhook non ha bisogno di alcun ruolo.",
+);
 
 /// What happens to any record, in the order of [`business::FACTS`].
 const FACT_NAMES: [Names; 4] = [
@@ -190,7 +210,7 @@ pub async fn users(
     }
     let columns = vec![
         Column::new("name", NAME, Kind::Labels),
-        Column::new("type", TYPE, Kind::Choice(&KINDS)),
+        Column::new("type", TYPE, Kind::Choice((&KINDS).into())),
     ];
     Ok(section(key, names, columns, lines).opening())
 }
@@ -223,6 +243,7 @@ pub async fn detail(tx: &mut TenantTx, element: &Element) -> Result<Detail> {
         module,
         key: key.to_owned(),
         labels: element.labels.clone(),
+        roles: Vec::new(),
     };
     let (fields, rows) = fields_of_event(tx, &event.target()).await?;
     let sent_by = business::sending(tx, key).await?;
@@ -307,6 +328,7 @@ pub async fn form(
             parameters.push(asked::key(true));
             let made = text(given, "labels.en").map(keys::of_object);
             start.insert(KEY.to_owned(), json!(made));
+            parameters.extend(who(tx, &[], &mut start).await?);
             (parameters, Place::of_new_event(key), None)
         }
         (UPDATE, _, Some(event)) => {
@@ -315,6 +337,7 @@ pub async fn form(
             parameters.push(asked::key(false));
             start.extend(labels_told(&event.labels));
             start.insert(KEY.to_owned(), json!(event.key));
+            parameters.extend(who(tx, &event.roles, &mut start).await?);
             let place = Place::at(tx, known, &event.target(), None).await?;
             (parameters, place, Some((EVENTS, event.id)))
         }
@@ -333,12 +356,51 @@ pub async fn form(
     };
     start.retain(|key, _| parameters.iter().any(|one| one.key == *key));
     Ok(Some(Form {
-        groups: asked::groups(&parameters),
+        groups: groups(&parameters),
         parameters,
         start,
         version,
         ..Form::default()
     }))
+}
+
+/// A role each, without the administrators: they always can. `start`: where what each has is
+/// told. `roles`: those that can send it.
+async fn who(tx: &mut TenantTx, roles: &[Uuid], start: &mut Given) -> Result<Vec<Parameter>> {
+    let all = auth::role_names(tx).await?.into_iter();
+    let all = all.filter(|role| !role.is_admin).map(|role| {
+        let key = format!("{ROLE}{}", role.id);
+        start.insert(key.clone(), json!(roles.contains(&role.id)));
+        Parameter::new(key, role.labels(), WHO, ParameterKind::Check)
+    });
+    Ok(all.collect())
+}
+
+fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
+    let mut all = asked::groups(parameters);
+    if parameters.iter().any(|one| one.group == WHO) {
+        let who = ParameterGroup {
+            key: WHO,
+            names: WHO_NAMES,
+            help: Some(WHO_HELP),
+        };
+        all.push(who);
+    }
+    all
+}
+
+/// Those that are ticked. `now`: what it has. One that is not known here stays until someone
+/// unticks it on the screen.
+async fn ticked(tx: &mut TenantTx, now: &[Uuid], values: &Given) -> Result<Vec<Uuid>> {
+    let known = auth::role_names(tx).await?;
+    let known = |id: &Uuid| known.iter().any(|role| role.id == *id);
+    let ticked = values.iter().filter(|(_, value)| **value == json!(true));
+    let ticked = ticked.filter_map(|(key, _)| key.strip_prefix(ROLE)?.parse().ok());
+    let unknown = now.iter().filter(|id| !known(id)).copied();
+    let mut all: Vec<Uuid> = ticked.chain(unknown).collect();
+    all.sort_unstable();
+    all.dedup();
+    Ok(all)
 }
 
 /// What the screen asks before it deletes one. What refuses it is told now.
@@ -367,6 +429,7 @@ pub async fn build(
                 module: key.clone(),
                 key: keys::of_object(text(values, "labels.en").unwrap_or_default()),
                 labels: texts(values, LABELS, &languages),
+                roles: ticked(tx, &[], values).await?,
             };
             let event = business::make(tx, input).await?;
             let merged = field_lines::merge(tx, known, &event.target(), &lines, false).await?;
@@ -376,9 +439,10 @@ pub async fn build(
             modules::enter(tx).await?;
             let event = business::find(tx, event.id).await?;
             let labels = texts(values, LABELS, &Language::ALL);
+            let roles = ticked(tx, &event.roles, values).await?;
             let mut wrong = Vec::new();
-            if labels != event.labels {
-                let done = business::rename(tx, event.id, labels).await;
+            if labels != event.labels || roles != event.roles {
+                let done = business::change(tx, event.id, labels, Some(roles)).await;
                 kept_in(&mut wrong, done.map(drop))?;
             }
             let agreed = values.get(CONFIRMED) == Some(&json!(true));

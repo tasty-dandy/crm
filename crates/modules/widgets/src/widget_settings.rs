@@ -5,14 +5,12 @@
 use crm_filling::copies::{self, SourceView};
 use crm_filling::texts;
 use crm_guards::{Catalogue, Kind};
-use crm_kernel::auth::{self, RoleName};
 use crm_kernel::building::Parts;
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterGroup, ParameterKind};
 use crm_kernel::{Result, TenantTx, conditions, fields};
 use crm_schemas::{Field, FieldType};
 use serde_json::{Map, Value, json};
-use uuid::Uuid;
 
 use crate::button::{Button, Given as Sends};
 use crate::check::{self, MAX_STEPS, MIN_STEPS};
@@ -29,7 +27,6 @@ const WHAT: &str = "what";
 const STEPS: &str = "steps";
 const BUTTON: &str = "button";
 const VALUES: &str = "values";
-const ROLES: &str = "roles";
 
 const GUARD: &str = "definition.guard";
 const SORT: &str = "definition.sort";
@@ -49,8 +46,6 @@ const CONFIRM: &str = "definition.button.confirm";
 const QUESTION: &str = "definition.button.question";
 /// Before the key of each field of the event.
 const SENDS: &str = "definition.button.values.";
-/// Before the id of each role.
-const ROLE: &str = "definition.button.roles.";
 
 const ASCENDING: &str = "ascending";
 const DESCENDING: &str = "descending";
@@ -145,7 +140,7 @@ pub fn needs_one(component: &Component) -> bool {
     match component.reading {
         Reading::Steps | Reading::Button => true,
         Reading::One => !component.places.iter().any(counts),
-        Reading::Many | Reading::Groups => false,
+        Reading::Many | Reading::Groups | Reading::Times => false,
     }
 }
 
@@ -154,7 +149,7 @@ fn plugs_for(place: &Place, offers: &[Offer]) -> Vec<Plug> {
     let active = offers.iter().filter(|offer| !offer.archived);
     let suited = active
         .clone()
-        .filter(|offer| place.accepts.contains(&Accepted::Information(offer.kind)));
+        .filter(|offer| Accepted::suits(place.accepts, offer));
     let mut all: Vec<_> = suited
         .map(|offer| Plug::Information {
             key: offer.key.clone(),
@@ -162,7 +157,7 @@ fn plugs_for(place: &Place, offers: &[Offer]) -> Vec<Plug> {
         .collect();
     if place.accepts.contains(&Accepted::Calculation) {
         all.push(plug_of(COUNT_CODE));
-        let numbers = active.filter(|offer| offer.kind == Kind::Number && !offer.several());
+        let numbers = active.filter(|offer| offer.is_counted());
         all.extend(numbers.flat_map(|offer| {
             [Calculation::Sum, Calculation::Average].map(|calculation| Plug::Calculation {
                 calculation,
@@ -181,7 +176,7 @@ fn fits(place: &Place, offers: &[Offer], plug: &Plug) -> bool {
     match plug {
         Plug::Information { key } => {
             let offer = offer::find(offers, key);
-            offer.is_ok_and(|one| place.accepts.contains(&Accepted::Information(one.kind)))
+            offer.is_ok_and(|one| Accepted::suits(place.accepts, one))
         }
         Plug::Calculation { .. } => place.accepts.contains(&Accepted::Calculation),
         Plug::Text { .. } => place.accepts.contains(&Accepted::Text),
@@ -348,7 +343,6 @@ pub struct Setting<'a> {
     asked: Vec<fields::Field>,
     sources: Vec<SourceView>,
     holes: Vec<SourceView>,
-    roles: Vec<RoleName>,
 }
 
 impl<'a> Setting<'a> {
@@ -373,7 +367,6 @@ impl<'a> Setting<'a> {
             asked: Vec::new(),
             sources: Vec::new(),
             holes: Vec::new(),
-            roles: Vec::new(),
         };
         if component.reading == Reading::Button {
             one.load_button(tx, &catalogue, given).await?;
@@ -398,7 +391,6 @@ impl<'a> Setting<'a> {
                 });
             }
         }
-        self.roles = auth::role_names(tx).await?;
         let button = self.definition.button.get_or_insert_default();
         let other = text(given, EVENT).filter(|event| *event != button.event);
         if let Some(event) = other {
@@ -458,7 +450,9 @@ impl<'a> Setting<'a> {
                 }
                 None => {}
             },
-            Reading::One | Reading::Many | Reading::Groups => set(GUARD, json!(guard)),
+            Reading::One | Reading::Many | Reading::Groups | Reading::Times => {
+                set(GUARD, json!(guard))
+            }
         }
         for place in &self.component.places {
             let key = format!("{PLACES}{}", place.key);
@@ -528,12 +522,6 @@ impl<'a> Setting<'a> {
                 }
             };
             set(&key, json!(mode));
-        }
-        for role in &self.roles {
-            if !role.is_admin {
-                let ticked = button.roles.contains(&role.id);
-                set(&format!("{ROLE}{}", role.id), json!(ticked));
-            }
         }
     }
 
@@ -793,11 +781,6 @@ impl<'a> Setting<'a> {
                 Parameter::new(QUESTION, QUESTION_NAMES, BUTTON, ParameterKind::LongText);
             all.push(question.help(self.holes_help()));
         }
-        let roles = self.roles.iter().filter(|role| !role.is_admin);
-        all.extend(roles.map(|role| {
-            let key = format!("{ROLE}{}", role.id);
-            Parameter::new(key, role.labels(), ROLES, ParameterKind::Check)
-        }));
         all
     }
 
@@ -823,10 +806,8 @@ impl<'a> Setting<'a> {
         let modes = modes.into_iter().filter(|(_, _, possible)| *possible);
         let modes = modes.map(|(value, names, _)| ParameterChoice::new(value, names));
         let mode = Parameter::new(&key, field.labels.clone(), VALUES, ParameterKind::Choice);
-        let mut all = vec![Parameter {
-            required: field.required,
-            ..mode.choices(modes.collect())
-        }];
+        // One that the event cannot do without is asked for if nothing is chosen.
+        let mut all = vec![mode.choices(modes.collect())];
         let labels = || field.labels.clone();
         match text(so_far, &key) {
             Some("copy") => {
@@ -1077,13 +1058,6 @@ impl<'a> Setting<'a> {
         let guard = text(values, BUTTON_GUARD).map(str::to_owned);
         let otherwise = crm_schemas::given_texts(values, OTHERWISE, &Language::ALL);
         let confirm = is_on(values, CONFIRM);
-        let now = self.definition.button.as_ref();
-        // One that is not known here stays until someone unticks it on the screen.
-        let unknown = now.into_iter().flat_map(|now| &now.roles);
-        let unknown = unknown.filter(|id| !self.roles.iter().any(|role| role.id == **id));
-        let ticked = values.iter().filter(|(_, value)| **value == json!(true));
-        let ticked = ticked.filter_map(|(key, _)| key.strip_prefix(ROLE)?.parse().ok());
-        let roles: Vec<Uuid> = ticked.chain(unknown.copied()).collect();
         Ok(Button {
             event: text(values, EVENT).unwrap_or_default().to_owned(),
             values: sends,
@@ -1094,7 +1068,6 @@ impl<'a> Setting<'a> {
                 true => composed(QUESTION)?,
                 false => Vec::new(),
             },
-            roles,
         })
     }
 
@@ -1222,7 +1195,7 @@ fn line_of(step: &Step) -> Value {
 /// Both directions, in words.
 fn orders(kind: Kind) -> [Names; 2] {
     match kind {
-        Kind::Number => NUMBER_ORDERS,
+        Kind::Number | Kind::Duration => NUMBER_ORDERS,
         Kind::Date => DATE_ORDERS,
         Kind::Boolean => BOOLEAN_ORDERS,
         Kind::Choice | Kind::List => LISTED_ORDERS,
@@ -1238,7 +1211,6 @@ pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
         (STEPS, STEPS_NAMES, None),
         (BUTTON, DOES_NAMES, None),
         (VALUES, VALUES_NAMES, Some(VALUES_HELP)),
-        (ROLES, ROLES_NAMES, Some(ROLES_HELP)),
     ];
     let ours = ours.map(|(key, names, help)| ParameterGroup { key, names, help });
     let used = |group: &ParameterGroup| parameters.iter().any(|one| one.group == group.key);

@@ -404,9 +404,8 @@ impl Writer {
                 day.map(|day| self.day(day, look))
             }
             Kind::Choice => {
-                let mut choices = field.choices.iter();
-                let choice = choices.find(|choice| choice.key == text);
-                choice.map(|choice| choice.names.get(self.language()).to_owned())
+                let name = field.choices.name(text);
+                name.and_then(|name| Some(name.get(self.language())?.to_owned()))
             }
             Kind::Country => countries::name(tx, text, self.language()).await?,
             Kind::List | Kind::Tree => match &field.list {

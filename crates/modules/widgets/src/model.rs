@@ -348,6 +348,25 @@ pub struct Placed {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub hide_when_empty: bool,
+    /// A button is only shown when a step of a workflow waits for its event, or when a
+    /// workflow would start with it. One that no workflow listens to is always shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub awaited: bool,
+    /// The roles that see it, if it is not for everyone. Never for a button: the right is that
+    /// of its event.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<Uuid>>")]
+    pub roles: Vec<Uuid>,
+    /// Its button that makes one more record does nothing when the record of the screen does
+    /// not meet this guard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub add_guard: Option<String>,
+    /// What this button says then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub add_otherwise: Option<Labels>,
     /// The tab that a click on each step opens, by key of the step.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(optional, as = "Option<BTreeMap<String, String>>")]

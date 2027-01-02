@@ -41,6 +41,8 @@ pub enum Reason {
     TriggerMissing,
     /// A case that is always taken, before others that would never be.
     ConditionMissing,
+    /// A button is set on a page, and sends an event that the step waits for.
+    ButtonOfPage,
     /// Goes to a step that is not there, or by itself to the one it leaves.
     NoSuchStep,
     /// Nothing leads to this one.
@@ -105,6 +107,10 @@ pub enum Reason {
     },
     /// The step expires before this action would be done.
     AfterExpiration,
+    /// The step expires before a record could be late there.
+    NormalAfterExpiration,
+    /// The workflow is over at this step: no record is late there.
+    NeverLate,
     /// The workflow is over at this step: nothing is done there later.
     NothingLater,
     /// The value comes from something that is not there, at this step at least.

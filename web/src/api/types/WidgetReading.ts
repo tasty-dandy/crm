@@ -3,4 +3,4 @@
 /**
  * What it needs to be drawn.
  */
-export type WidgetReading = "one" | "many" | "groups" | "steps" | "button";
+export type WidgetReading = "one" | "many" | "groups" | "steps" | "times" | "button";

@@ -139,6 +139,7 @@ const workflows: Texts["workflows"] = {
   backToStep: (step) => `Back to “${step}”`,
   onRecord: "On the record",
   aButton: "A button on the record",
+  aButtonHelp: "Buttons are now set on the pages. Choose the awaited event here, then place a “Button” widget that sends it on the page. Until then, this one still works.",
   ofCompany: "An event of the company",
   alreadyThere: "Already there",
   recordsReady: "The records are ready",
@@ -182,10 +183,7 @@ const workflows: Texts["workflows"] = {
     link: (from, to) => `From “${from}” to “${to}”`,
     cause: "What causes it?",
     anEvent: "An event",
-    byButton: "Available through a button",
-    byButtonHelp: (step) => `People can also do this from the record, with a button “${step}”.`,
-    already: "This is a button already.",
-    nothing: "Choose an event, or tick “Available through a button”.",
+    nothing: "Choose an event.",
     choose: "Choose the event",
     submit: "Add the arrow",
     itself: (step) => `${step} (the same step)`,
@@ -208,6 +206,26 @@ const workflows: Texts["workflows"] = {
     on: (when, step) => `This step expires: ${when}. The record will then go to “${step}”.`,
     fromNow: (when) => `The time starts again from now. This step expires: ${when}.`,
     told: (amount, unit) => `The step expired, after ${time(amount, unit)}`,
+  },
+
+  /** How long it is normal to stay at a step. Longer, the record is told as late. */
+  normal: {
+    title: "Normal time",
+    after: "Normal up to",
+    help: "Longer, the record is flagged. It does not change step: to have it advance by itself, there is “The step expires”. Empty: it is never flagged.",
+    badge: (amount, unit) => `normal up to ${time(amount, unit)}`,
+    told: (amount, unit) => `More than ${time(amount, unit)} at this step`,
+  },
+
+  /** How long a record was at each step. */
+  stays: {
+    title: "Time spent at each step",
+    step: "Step",
+    spent: "Time spent",
+    times: "Visits",
+    now: (total, now) => `${total}, ${now} of it now`,
+    over: (time) => `${time} too long`,
+    short: "less than a minute",
   },
 
   /** What a step does some time after a record entered it. */
@@ -541,6 +559,8 @@ const workflows: Texts["workflows"] = {
     help: "From another type of record, or without any record, nothing starts: the history says why.",
     /** What stays known of it all along the workflow. */
     sender: (object: string) => `${object} that sent the event`,
+    /** The one that has something done. */
+    arrived: (event: string) => `Event “${event}”`,
     click: (event: string) => `Starting event “${event}”`,
   },
   /** Why such an event had nothing start. */
@@ -571,6 +591,7 @@ const workflows: Texts["workflows"] = {
 
   told: {
     acted: (action, workflow) => `did in “${workflow}”: ${action}`,
+    overdue: (workflow, step) => `has been for too long at the step “${step}” of “${workflow}”`,
     passedOver: (action, workflow) => `skipped an action of “${workflow}”: ${action}`,
     notActed: (action, workflow) => `could not do an action of “${workflow}”: ${action}`,
     dropped: (count) => plural(count, "scheduled action removed", "scheduled actions removed"),

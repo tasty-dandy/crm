@@ -476,7 +476,7 @@ function Value({
       aria-label={label}
       type={information.kind === "date" ? "date" : "text"}
       {...(information.kind === "date" && { max: "9999-12-31" })}
-      inputMode={information.kind === "number" ? "decimal" : undefined}
+      inputMode={["number", "duration"].includes(information.kind) ? "decimal" : undefined}
       autoComplete="off"
       readOnly={readOnly}
       value={values[index] ?? ""}
@@ -487,12 +487,23 @@ function Value({
       }}
     />
   );
-  if (is !== "between") return input(0, texts.value);
+  const unit = information.kind === "duration" && (
+    <span>{t.workflows.expiration.units.day}</span>
+  );
+  if (is !== "between") {
+    return (
+      <>
+        {input(0, texts.value)}
+        {unit}
+      </>
+    );
+  }
   return (
     <>
       {input(0, texts.from)}
       <span>{texts.and}</span>
       {input(1, texts.to)}
+      {unit}
     </>
   );
 }

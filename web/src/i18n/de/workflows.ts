@@ -1,7 +1,7 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
 import { enumeration, number, plural } from "../words.ts";
-import { after } from "./coming.ts";
+import { after, time } from "./coming.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -139,6 +139,7 @@ const workflows: Texts["workflows"] = {
   backToStep: (step) => `Zurück zu „${step}“`,
   onRecord: "Auf dem Eintrag",
   aButton: "Eine Schaltfläche auf dem Eintrag",
+  aButtonHelp: "Schaltflächen werden jetzt auf den Seiten eingestellt. Wählen Sie hier das erwartete Ereignis und setzen Sie ein Widget „Schaltfläche“, das es auslöst, auf die Seite. Bis dahin funktioniert diese weiter.",
   ofCompany: "Ein Ereignis des Unternehmens",
   alreadyThere: "Schon vorhanden",
   recordsReady: "Die Einträge sind bereit",
@@ -182,10 +183,7 @@ const workflows: Texts["workflows"] = {
     link: (from, to) => `Von „${from}“ zu „${to}“`,
     cause: "Was löst es aus?",
     anEvent: "Ein Ereignis",
-    byButton: "Über eine Schaltfläche möglich",
-    byButtonHelp: (step) => `Dieser Übergang ist auch im Eintrag möglich, mit einer Schaltfläche „${step}“.`,
-    already: "Das ist bereits eine Schaltfläche.",
-    nothing: "Wählen Sie ein Ereignis oder aktivieren Sie „Über eine Schaltfläche möglich“.",
+    nothing: "Wählen Sie ein Ereignis.",
     choose: "Ereignis auswählen",
     submit: "Pfeil hinzufügen",
     itself: (step) => `${step} (derselbe Schritt)`,
@@ -208,6 +206,26 @@ const workflows: Texts["workflows"] = {
     on: (when, step) => `Dieser Schritt läuft ab: ${when}. Der Eintrag geht dann zu „${step}“.`,
     fromNow: (when) => `Die Frist beginnt jetzt von vorn. Dieser Schritt läuft ab: ${when}.`,
     told: (amount, unit) => `Der Schritt ist nach ${after(amount, unit)} abgelaufen`,
+  },
+
+  /** How long it is normal to stay at a step. Longer, the record is told as late. */
+  normal: {
+    title: "Normale Dauer",
+    after: "Normal bis zu",
+    help: "Danach wird der Eintrag gemeldet. Er wechselt den Schritt nicht: Damit er von selbst weitergeht, gibt es „Der Schritt läuft ab“. Leer: Er wird nie gemeldet.",
+    badge: (amount, unit) => `normal: höchstens ${time(amount, unit)}`,
+    told: (amount, unit) => `Mehr als ${time(amount, unit)} in diesem Schritt`,
+  },
+
+  /** How long a record was at each step. */
+  stays: {
+    title: "Zeit in jedem Schritt",
+    step: "Schritt",
+    spent: "Zeit",
+    times: "Durchgänge",
+    now: (total, now) => `${total}, davon ${now} jetzt`,
+    over: (time) => `${time} zu lange`,
+    short: "weniger als eine Minute",
   },
 
   /** What a step does some time after a record entered it. */
@@ -542,6 +560,8 @@ const workflows: Texts["workflows"] = {
     help: "Von einer anderen Art von Eintrag oder ohne Eintrag startet nichts: Der Verlauf sagt, warum.",
     /** What stays known of it all along the workflow. */
     sender: (object: string) => `${object}, von dem das Ereignis gesendet wurde`,
+    /** The one that has something done. */
+    arrived: (event: string) => `Ereignis „${event}“`,
     click: (event: string) => `Startereignis „${event}“`,
   },
   /** Why such an event had nothing start. */
@@ -572,6 +592,7 @@ const workflows: Texts["workflows"] = {
 
   told: {
     acted: (action, workflow) => `hat in „${workflow}“ ausgeführt: ${action}`,
+    overdue: (workflow, step) => `ist zu lange im Schritt „${step}“ von „${workflow}“`,
     passedOver: (action, workflow) => `hat eine Aktion von „${workflow}“ übersprungen: ${action}`,
     notActed: (action, workflow) => `konnte eine Aktion von „${workflow}“ nicht ausführen: ${action}`,
     dropped: (count) => plural(count, "geplante Aktion gelöscht", "geplante Aktionen gelöscht"),

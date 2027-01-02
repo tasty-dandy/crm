@@ -92,6 +92,14 @@ const ownStarts = (starts: DraftStart[], events: WorkflowEvent[]) =>
     return found ? [{ event: found, follows }] : [];
   });
 
+/** What an event of the company says, for what it has done as it arrives. */
+export const arrivedPlace = (event: WorkflowEvent): Place => ({
+  key: `arrived.${event.name.slice(OWN.length)}`,
+  object: targetOf(event),
+  label: t.workflows.origins.arrived(named(event.labels)),
+  fields: event.fields,
+});
+
 /** What stays known of the event all along the workflow: who sent it, and what it says. */
 export function originPlaces(
   starts: DraftStart[],

@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use crm_guards::{Catalogue, GUARD, Guard};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::events;
+use crm_kernel::measures::{self, OF_STEP, OF_WORKFLOW};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Reason as Common, Result, SettingsState, TenantTx};
 use serde::{Deserialize, Serialize};
@@ -404,12 +405,29 @@ fn is_field(table: &Table, column: &Column, key: &str) -> bool {
         && (column.name == key || column.name == joined(&["extended", key]))
 }
 
-/// The views that rely on a guard or a property.
+/// The views that rely on a guard, a property, a workflow or one of its steps.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, GUARD | PROPERTY) {
+    if !matches!(setting.kind, GUARD | PROPERTY | OF_WORKFLOW | OF_STEP) {
         return Ok(Vec::new());
     }
     let mut views = all(tx).await?;
+    if matches!(setting.kind, OF_WORKFLOW | OF_STEP) && !views.is_empty() {
+        let tables = tables::all(tx).await?;
+        views.retain(|view| {
+            let Some(main) = main_of(&tables, &view.object) else {
+                return false;
+            };
+            let offered = offered(&tables, main);
+            let mut chosen = offered
+                .iter()
+                .filter(|one| view.columns.contains(&one.name));
+            chosen.any(|one| {
+                let key = one.column.measured.as_ref();
+                key.is_some_and(|key| measures::relies_on(key, None, setting))
+            })
+        });
+        return Ok(views.into_iter().map(usage).collect());
+    }
     if setting.kind == GUARD {
         views.retain(|view| view.guard.as_deref() == Some(setting.key));
         return Ok(views.into_iter().map(usage).collect());

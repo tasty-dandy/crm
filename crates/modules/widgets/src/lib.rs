@@ -121,6 +121,10 @@ impl Module for Widgets {
                 version: 6,
                 sql: include_str!("../migrations/0006_section_names.sql"),
             },
+            Migration {
+                version: 7,
+                sql: include_str!("../migrations/0007_rights_of_events.sql"),
+            },
         ]
     }
 
@@ -187,6 +191,7 @@ impl Module for Widgets {
     fn upgrade_settings(&self, state: &mut SettingsState) {
         pages::upgrade(state);
         layout::upgrade(state);
+        store::upgrade(state);
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {

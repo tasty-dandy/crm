@@ -31,6 +31,8 @@ export default {
   itsFields: "Sus campos",
   noField: "Ningún campo: el evento solo dice que ha ocurrido.",
   fieldKind: (type: string, required: boolean) => `${type}, ${required ? "obligatorio" : "opcional"}`,
+  who: "Quién puede activarlo",
+  whoHelp: "Con un botón, por la API o con un agente. Sin ningún rol marcado, todos los que pueden modificar la ficha. Con roles marcados, solo ellos, aunque no puedan modificarla. Un administrador siempre puede. Un automatismo, una fecha o un webhook no necesita ningún rol.",
   deleteHelp: "Ya nada podrá activarlo. El diario conserva los que ya se han enviado.",
   deleteField: "Los eventos ya enviados conservan su valor en el diario.",
   unfilledTitle: "Este campo no se rellena en todas partes",

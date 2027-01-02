@@ -55,6 +55,8 @@ const guards: Texts["guards"] = {
     empty: "is empty",
     filled: "is filled in",
   },
+  /** After a duration: « À cette étape depuis plus de 7 jours ». */
+  durations: { above: "for more than", below: "for less than", between: "between" },
   containsOneOf: "contains at least one of",
   caseSensitive: "Match case",
   accentSensitive: "Match accents",

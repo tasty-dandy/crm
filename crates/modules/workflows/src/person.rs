@@ -81,7 +81,7 @@ static INFORMATION: LazyLock<Vec<Information>> = LazyLock::new(|| {
         labels: names.into(),
         kind,
         list: None,
-        choices: &[],
+        choices: crm_kernel::structure::Choices::NONE,
         archived: false,
         property: None,
         of_link: false,

@@ -32,21 +32,6 @@ pub const VALUES_HELP: Names = Names::new(
     "Der angezeigte Eintrag und die klickende Person werden immer übermittelt.",
     "La scheda mostrata e la persona che fa clic sono sempre trasmesse.",
 );
-pub const ROLES_NAMES: Names = Names::new(
-    "Qui peut cliquer",
-    "Who can click",
-    "Quién puede hacer clic",
-    "Wer klicken darf",
-    "Chi può fare clic",
-);
-pub const ROLES_HELP: Names = Names::new(
-    "Sans rôle coché, tous ceux qui peuvent modifier la fiche. Avec des rôles cochés, eux seuls, même s'ils ne peuvent pas la modifier. Il faut toujours pouvoir voir la fiche. Un administrateur peut toujours cliquer.",
-    "With no role ticked, everyone who can change the record. With roles ticked, only they can, even if they cannot change it. One must always be able to see the record. An administrator can always click.",
-    "Sin ningún rol marcado, todos los que pueden modificar la ficha. Con roles marcados, solo ellos, aunque no puedan modificarla. Siempre hay que poder ver la ficha. Un administrador siempre puede hacer clic.",
-    "Ohne angekreuzte Rolle alle, die den Eintrag ändern dürfen. Mit angekreuzten Rollen nur diese, auch wenn sie ihn nicht ändern dürfen. Man muss den Eintrag immer sehen dürfen. Ein Administrator darf immer klicken.",
-    "Senza ruoli selezionati, tutti quelli che possono modificare la scheda. Con ruoli selezionati, solo loro, anche se non possono modificarla. Bisogna sempre poter vedere la scheda. Un amministratore può sempre fare clic.",
-);
-
 pub const FORM_NAMES: Names = Names::new("Forme", "Form", "Forma", "Form", "Forma");
 pub const FORM_HELP: Names = Names::new(
     "Changer le code, c'est faire une nouvelle version du module, dans un environnement de test.",

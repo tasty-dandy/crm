@@ -182,7 +182,8 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
     sqlx::query(
         "UPDATE workflows.instances
          SET version_id = $2, step = $3, passed = $4, entered_at = $5, ended_at = $6, last = $7,
-             made = $8, person_id = $9
+             made = $8, person_id = $9, arrived_at = CASE WHEN $10 THEN arrived_at ELSE $5 END,
+             late_at = CASE WHEN $10 THEN late_at END
          WHERE id = $1",
     )
     .bind(one.id)
@@ -194,6 +195,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
     .bind(Json(passage))
     .bind(Json(one.made_at(to)))
     .bind(auth::someone(tx).await?)
+    .bind(to.key == one.step)
     .execute(tx.conn())
     .await?;
     // What the former version could not do is not to be tried again.
@@ -209,7 +211,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
 }
 
 /// The versions where a record was before, by their id.
-type Former = HashMap<Uuid, (i32, Definition)>;
+pub type Former = HashMap<Uuid, (i32, Definition)>;
 
 /// Those of the steps that it left.
 pub async fn former(tx: &mut TenantTx, passed: &[Passed]) -> Result<Former> {
