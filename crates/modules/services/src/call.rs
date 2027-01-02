@@ -346,6 +346,20 @@ struct Work<'a> {
 struct Real {
     key: Option<Secret>,
     same: Option<Uuid>,
+    /// Why it is not called after all.
+    refused: Option<ServiceFailure>,
+}
+
+/// Who calls, and what for.
+#[derive(Clone, Copy, Default)]
+struct For<'a> {
+    same: Option<Uuid>,
+    /// The name of the service if it has masked values in full, and then nobody is told what
+    /// left.
+    gets: Option<&'a Labels>,
+    /// A program tries it: what sends or changes something never leaves, even if someone said
+    /// to really call it here.
+    program: bool,
 }
 
 impl Work<'_> {
@@ -504,8 +518,11 @@ impl Work<'_> {
         url: &Url,
         headers: &BTreeMap<String, String>,
         body: Option<&str>,
-        Real { key, same }: &Real,
+        Real { key, same, refused }: &Real,
     ) -> Result<std::result::Result<Json, ServiceFailure>> {
+        if let Some(refused) = refused {
+            return Ok(Err(refused.clone()));
+        }
         let way = &self.opening.way;
         if way.needs_key() && key.is_none() {
             return Ok(Err(ServiceFailure::ServiceKeyMissing));
@@ -622,15 +639,12 @@ pub async fn call_checked(
     inputs: &Inputs,
     same: Option<Uuid>,
 ) -> Result<Answer> {
-    let trial = sent(
-        db,
-        caller,
-        ctx,
-        service,
-        inputs,
-        (same, Some(&service.labels)),
-    )
-    .await?;
+    let on = For {
+        same,
+        gets: Some(&service.labels),
+        program: false,
+    };
+    let trial = sent(db, caller, ctx, service, inputs, on).await?;
     match trial.trouble.or(trial.unread) {
         Some(trouble) => Err(trouble.failure.into()),
         None => Ok(Answer {
@@ -662,7 +676,11 @@ pub async fn tried(
         None => None,
     };
     if let (true, Some(inputs)) = (asked.call, &inputs) {
-        return sent(db, caller, ctx, service, inputs, (None, None)).await;
+        let on = For {
+            program: ctx.is_program(),
+            ..For::default()
+        };
+        return sent(db, caller, ctx, service, inputs, on).await;
     }
     let Some(opening) = store::opening(db, ctx, definition).await? else {
         return Ok(gone(definition));
@@ -679,15 +697,29 @@ pub async fn tried(
     work.run(inputs.as_ref(), asked.answer, None).await
 }
 
-/// `inputs` are checked. `gets`: the name of the service if it has masked values in full, and
-/// then nobody is told what left.
+/// Why this site is not called, if a program added its contract and no person approved it here.
+async fn to_approve(db: &Db, ctx: &Context, opening: &Opening) -> Result<Option<ServiceFailure>> {
+    let Some(contract) = opening.by_program else {
+        return Ok(None);
+    };
+    let site = opening.way.origin();
+    let approved = services::approved_sites(db, ctx, Some(contract)).await?;
+    Ok((!approved.allows(contract, &site))
+        .then_some(ServiceFailure::ServiceSiteToApprove { site, contract }))
+}
+
+/// `inputs` are checked.
 async fn sent(
     db: &Db,
     caller: &Caller,
     ctx: &Context,
     service: &Service,
     inputs: &Inputs,
-    (same, gets): (Option<Uuid>, Option<&Labels>),
+    For {
+        same,
+        gets,
+        program,
+    }: For<'_>,
 ) -> Result<ServiceTrial> {
     let definition = &service.definition.0;
     let mut before = None;
@@ -697,11 +729,15 @@ async fn sent(
             let code = service.code(Some(&opening.way), Default::default(), true)?;
             check_code(db, ctx, &code).await?;
             let opened = services::open(db, ctx, service.id, &opening.way.origin()).await?;
-            let stays = stays_here(definition, &opened);
+            let refused = to_approve(db, ctx, &opening).await?;
+            let never = program && definition.effect == Effect::Changes;
+            let stays = refused.is_none() && (never || stays_here(definition, &opened));
             before = opened.access.failure;
+            let gets = gets.filter(|_| !stays && refused.is_none());
             let real = Real {
                 key: opened.key,
                 same,
+                refused,
             };
             let work = Work {
                 db,
@@ -710,7 +746,7 @@ async fn sent(
                 module: &service.module,
                 definition,
                 opening: &opening,
-                gets: gets.filter(|_| !stays),
+                gets,
             };
             work.run(Some(inputs), None, (!stays).then_some(real))
                 .await?
@@ -720,7 +756,11 @@ async fn sent(
     // Neither is its fault, and what is missing is told already.
     let told = matches!(
         failure,
-        Some(ServiceFailure::ServiceKeyMissing | ServiceFailure::ServiceTooManyCalls)
+        Some(
+            ServiceFailure::ServiceKeyMissing
+                | ServiceFailure::ServiceTooManyCalls
+                | ServiceFailure::ServiceSiteToApprove { .. }
+        )
     );
     if !told && failure != before.as_ref() {
         services::note_call(db, ctx, service.id, failure).await?;
@@ -762,10 +802,12 @@ pub async fn drafted(
         opening.way.check(caller).await?;
         let site = opening.way.origin();
         let opened = services::open(db, ctx, saved.unwrap_or_default(), &site).await?;
-        if !stays_here(definition, &opened) {
+        let refused = to_approve(db, ctx, &opening).await?;
+        if refused.is_some() || !stays_here(definition, &opened) {
             real = Some(Real {
                 key: typed.or(opened.key),
                 same: None,
+                refused,
             });
         }
     }

@@ -46,6 +46,7 @@ import { type Building, useBuilding } from "../../widgets/arrange/queries.ts";
 import { MODULE } from "../../widgets/roundTrip.ts";
 import { contractPath, FOR_SERVICE, newServicePath } from "../address.ts";
 import { fullName } from "../queries.ts";
+import { addedBy, Approved, ToApprove } from "./Approval.tsx";
 import { accessOf } from "./methods.ts";
 import { Methods } from "./Methods.tsx";
 import {
@@ -343,6 +344,7 @@ function Seeing({
     onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
   });
 
+  const { approval } = contract;
   const properties: Property[] = [
     { key: "name", label: texts.name, group: "general", type: "text", required: true, readOnly },
     {
@@ -364,6 +366,16 @@ function Seeing({
     { ...READ_ONLY, key: "contract_version", label: texts.version },
     { ...READ_ONLY, key: "origin", label: texts.comes, group: "origin" },
     { ...READ_ONLY, key: "read_at", label: texts.readAt, group: "origin" },
+    ...(approval
+      ? [
+          {
+            ...READ_ONLY,
+            key: "added_by",
+            label: approval.by && !approval.by.made ? texts.approval.changedBy : texts.approval.added,
+            group: "origin",
+          },
+        ]
+      : []),
     {
       key: "site",
       label: texts.site,
@@ -374,6 +386,17 @@ function Seeing({
       choices: contract.sites.map((value) => ({ value, label: value })),
       help: texts.siteHelp,
     },
+    ...(approval
+      ? [
+          {
+            key: "approval",
+            label: texts.approval.title,
+            group: "called",
+            type: "custom" as const,
+            render: () => <Approved contract={contract} approval={approval} />,
+          },
+        ]
+      : []),
     {
       key: "access",
       label: texts.access,
@@ -396,6 +419,7 @@ function Seeing({
     origin: contract.url ?? texts.fromFile,
     read_at: moment(contract.read_at),
     site: settings.site,
+    ...(approval && { added_by: addedBy(approval) }),
   };
   const problems: Record<string, string> = {
     ...(save.error && { [(save.error instanceof ApiError && save.error.field) || ""]: messageOf(save.error) }),
@@ -465,6 +489,7 @@ function Seeing({
         )}
       >
         <div className="building stack">
+          {approval && <ToApprove contract={contract} approval={approval} />}
           <Methods contract={contract} />
         </div>
       </Layout>

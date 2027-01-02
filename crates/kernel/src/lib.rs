@@ -52,7 +52,7 @@ pub mod views;
 pub use assignment::{
     Assignment, Charged, IN_CHARGE, Named, Naming, NamingPlace, check_in_charge, seen,
 };
-pub use auth::{Context, Permission, actor_name};
+pub use auth::{Context, Permission, actor_name, program_name};
 pub use db::{Db, TenantTx};
 pub use environments::{
     Batch, CHANGE_SETTINGS, Code, CodeRight, CopiedTable, Correction, Delivered, DeliveredField,

@@ -102,6 +102,10 @@ pub enum Reason {
     ExternalContractChanged,
     /// The contract does not name this site.
     SiteUnknown,
+    /// One of these has to be chosen.
+    SiteToChoose {
+        sites: Vec<String>,
+    },
     /// Presets and services fill nothing there.
     UnknownFillTarget,
     FieldFilledTwice,

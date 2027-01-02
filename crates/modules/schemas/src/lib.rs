@@ -15,6 +15,7 @@
 //! tenants make are in `modules`, and their objects in `own`: these have
 //! properties like the others.
 
+mod agreeing;
 mod alike;
 mod approvals;
 mod asked;
@@ -86,6 +87,7 @@ use crm_kernel::{
 };
 use uuid::Uuid;
 
+pub use agreeing::{check_confirmed, confirmed, naming, together};
 pub use alike::similar_of;
 pub use approvals::{Given, cancel_asked_by, coming, just_asked, rows_removed};
 pub use asked::{

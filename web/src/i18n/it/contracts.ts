@@ -97,6 +97,34 @@ const texts: Texts["contracts"] = {
   moved: (version: string | null) =>
     version === null ? "Ora usa il nuovo contratto." : `Ora usa la versione ${version}.`,
   deleteHelp: "Nessun servizio lo usa.",
+
+  /** Where a program makes it lead: a person lets it call there. */
+  approval: {
+    title: "Convalida",
+    added: "Aggiunto da",
+    changedBy: "Modificato da",
+    agent: "Questo contratto è stato aggiunto da un agente.",
+    none: (sites: string) => `Nessun servizio può chiamare ${sites} finché una persona non lo convalida.`,
+    moved: (version: string | null, sites: string) =>
+      `${version === null ? "Questo contratto" : `La versione ${version}`} chiama un altro sito: ${sites}. È da convalidare. Nel frattempo i servizi di questo contratto non chiamano più nulla.`,
+    open: "Convalidare questo sito…",
+    who: "Una persona con l'autorizzazione «Creare moduli» può convalidarlo.",
+    waits: "Da convalidare",
+    done: "Convalidato",
+    ask: (sites: string) => `Convalidare ${sites}?`,
+    means: "I servizi di questo contratto potranno chiamare questo sito da questo ambiente. L'agente potrà crearne altri sullo stesso sito senza chiederglielo di nuovo.",
+    waiting: "Servizi che lo attendono",
+    noService: "Nessuno per ora",
+    would: "Che cosa invierebbe",
+    production: "La messa in produzione richiederà anche l'accordo di un amministratore.",
+    approvedBy: (name: string) => `Da ${name}`,
+    withdraw: "Ritirare la convalida…",
+    askWithdraw: (sites: string) => `Ritirare la convalida di ${sites}?`,
+    withdrawHelp: "Ritirandola si fermano subito le chiamate a questo sito, da questo ambiente.",
+    stops: "Servizi che non chiameranno più nulla",
+    forSomeone: (program: string, name: string) => `${program}, per ${name}`,
+    openContract: "Aprire il contratto",
+  },
 };
 
 export default texts;

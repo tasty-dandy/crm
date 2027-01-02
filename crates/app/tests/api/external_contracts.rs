@@ -140,7 +140,7 @@ async fn a_module_has_the_contract_of_a_site(pool: PgPool) {
     );
     let rows = all(&recette).await;
     let row = json!({ "id": made["id"], "module": "postal", "key": "messagerie",
-                      "name": "Messagerie", "category": null });
+                      "name": "Messagerie", "category": null, "to_approve": false });
     assert_eq!(rows, json!([row]));
 
     // Each method tells what it asks for and answers.

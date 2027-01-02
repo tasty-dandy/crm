@@ -9,6 +9,7 @@ use crm_kernel::{Error, Result};
 use crm_openapi::reading::{self, File};
 use crm_openapi::{Access, KeyPlace, Operation, ParameterPlace, Source, Writing, calls};
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::Reason;
 
@@ -61,6 +62,9 @@ pub struct Body {
 pub struct Opening {
     pub way: Way,
     pub sources: Arc<Vec<Source>>,
+    /// Its contract, if a program added it or changed where it leads: a person approves its
+    /// sites first.
+    pub by_program: Option<Uuid>,
 }
 
 /// `None` if the contract does not have this method any more.
@@ -75,6 +79,7 @@ fn opened(site: &str, files: &[File], method: &str) -> Result<Option<Opening>> {
     Ok(way.map(|way| Opening {
         way,
         sources: Arc::new(sources),
+        by_program: None,
     }))
 }
 

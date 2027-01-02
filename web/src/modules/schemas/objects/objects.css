@@ -440,3 +440,13 @@
 .objects-going dt {
   color: var(--muted);
 }
+
+/* Something waits for a person there. */
+.family-waits {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--orange);
+  vertical-align: middle;
+}

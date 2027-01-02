@@ -5,11 +5,12 @@
 use std::collections::HashMap;
 
 use axum::http::HeaderMap;
-use crm_kernel::building::{self, Built, Form, Site, Wrong};
+use crm_kernel::building::{self, Ahead, Built, Came, Form, Site, Wrong};
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{self, Asks, Deed};
 use crm_kernel::fields::{self, Field};
 use crm_kernel::parameters::{self, ParameterKind};
+use crm_kernel::services::Caller;
 use crm_kernel::{Batch, CHANGE_SETTINGS, Context, Db, Error, Reason, Result, TenantTx};
 use crm_schemas::{Norm, lock_structure};
 use serde_json::{Map, Value, json};
@@ -27,13 +28,7 @@ use crate::{batch, menu, reason, telling};
 const SETTINGS_LOCKED: &str = "settings_locked";
 const ONLY_IN_COPY: &str = "only_in_copy";
 
-const TRIED: Names = Names::new(
-    "Données reçues",
-    "Data received",
-    "Datos recibidos",
-    "Erhaltene Daten",
-    "Dati ricevuti",
-);
+const TRIED: Names = Names::new("Résultat", "Result", "Resultado", "Ergebnis", "Risultato");
 
 const LOCKED: Names = Names::new(
     "Réglages verrouillés. Commencez par l'action « Modifier les réglages » de la vue « Modules ».",
@@ -127,20 +122,71 @@ pub async fn describe(
     })
 }
 
+/// What one try of an action ends with.
+enum Ended {
+    Done(Done),
+    /// Something comes before, with no transaction open. What it is given.
+    Ahead(Site, String, Map<String, Value>),
+}
+
 /// As the person would from the grid of the screen.
 pub async fn act(
-    db: &Db,
-    ctx: &Context,
+    (db, ctx, caller): (&Db, &Context, &Caller),
     headers: &HeaderMap,
     chosen: &Chosen<'_>,
     values: &Map<String, Value>,
     request: Option<Request>,
 ) -> Result<Done> {
+    let first = attempt((db, ctx), headers, chosen, values, request.as_ref(), None).await?;
+    let (site, key, kept) = match first {
+        Ended::Done(done) => return Ok(done),
+        Ended::Ahead(site, key, kept) => (site, key, kept),
+    };
+    let asked = Ahead {
+        db,
+        ctx,
+        caller,
+        site: &site,
+        key: &key,
+        values: &kept,
+    };
+    let came = match building::ahead(asked).await {
+        Ok(Some(came)) => came,
+        Ok(None) => Came::Ready(Map::new()),
+        Err(error) => Came::Over(Built::Wrong(vec![on_field(error)?])),
+    };
+    // Everything is checked again: someone may have changed it meanwhile.
+    let came = Some(came);
+    match attempt((db, ctx), headers, chosen, values, request.as_ref(), came).await? {
+        Ended::Done(done) => Ok(done),
+        Ended::Ahead(..) => Err(Error::Internal(format!("{key} never ends"))),
+    }
+}
+
+/// What is wrong with a value, or a refusal of the whole.
+fn on_field(error: Error) -> Result<Wrong> {
+    match (error.field(), error.reason()) {
+        (Some(field), Some(_)) => Ok(Wrong {
+            field: field.to_owned(),
+            error,
+        }),
+        _ => Err(refusal(error)),
+    }
+}
+
+async fn attempt(
+    (db, ctx): (&Db, &Context),
+    headers: &HeaderMap,
+    chosen: &Chosen<'_>,
+    values: &Map<String, Value>,
+    request: Option<&Request>,
+    came: Option<Came>,
+) -> Result<Ended> {
     let (mut tx, _, mut teller) = begin(db, ctx, headers).await?;
-    if let Some(request) = &request {
+    if let Some(request) = request {
         let asked = json!([VIEW, chosen.key, chosen.action, values]);
         if let Some(done) = requests::already_done(&mut tx, ctx, request.id, &asked).await? {
-            return done_at(&mut tx, ctx, done.id).await;
+            return done_at(&mut tx, ctx, done.id).await.map(Ended::Done);
         }
     }
     // Nobody changes it between what was told and what is done.
@@ -156,13 +202,13 @@ pub async fn act(
             return Err(reason::unknown_parameter(&[]).on(name.clone()));
         }
         let view = menu::view_of(&mut tx, &teller, object).await?;
-        return Ok(Done {
+        return Ok(Ended::Done(Done {
             view: Some(view),
             ..done_at(&mut tx, ctx, teller::id(key)?).await?
-        });
+        }));
     }
     if form.version.is_some() {
-        let seen = request.as_ref().and_then(|request| request.version.clone());
+        let seen = request.and_then(|request| request.version.clone());
         let seen = seen.ok_or_else(reason::describe_first)?;
         if form.version != Some(seen) {
             let now = told(&mut tx, &mut teller, &deed, &form).await?;
@@ -208,7 +254,16 @@ pub async fn act(
             }),
     );
     if wrong.is_empty() {
-        match building::build(&mut tx, &site, &deed.key, &kept).await {
+        let built = match came {
+            None if form.ahead => return Ok(Ended::Ahead(site, deed.key, kept)),
+            Some(Came::Over(built)) => Ok(Some(built)),
+            Some(Came::Ready(more)) => {
+                kept.extend(more);
+                building::build(&mut tx, &site, &deed.key, &kept).await
+            }
+            None => building::build(&mut tx, &site, &deed.key, &kept).await,
+        };
+        match built {
             Ok(Some(Built::Wrong(more))) => wrong.extend(more),
             Ok(Some(Built::Tried { id, shown, note })) => {
                 let mut tried = None;
@@ -220,11 +275,11 @@ pub async fn act(
                     tried = Some(named.lines(&mut tx, &mut teller, table, None).await?);
                 }
                 // The transaction ends here with all that it changed.
-                return Ok(Done {
+                return Ok(Ended::Done(Done {
                     tried,
                     note: note.map(|note| teller.words.text(&note)),
                     ..done_at(&mut tx, ctx, id).await?
-                });
+                }));
             }
             Ok(Some(Built::Done { id, parts, note })) => {
                 if let Some(request) = request {
@@ -242,16 +297,11 @@ pub async fn act(
                     ..done_at(&mut tx, ctx, id).await?
                 };
                 tx.commit().await?;
-                return Ok(done);
+                building::after(db, ctx, &site, &deed.key).await;
+                return Ok(Ended::Done(done));
             }
             Ok(None) => return Err(Error::Internal(format!("nobody does {}", deed.key))),
-            Err(error) => match (error.field(), error.reason()) {
-                (Some(field), Some(_)) => wrong.push(Wrong {
-                    field: field.to_owned(),
-                    error,
-                }),
-                _ => return Err(refusal(error)),
-            },
+            Err(error) => wrong.push(on_field(error)?),
         }
     }
     drop(tx);

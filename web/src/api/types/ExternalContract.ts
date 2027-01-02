@@ -11,4 +11,8 @@ module: string, key: string, name: string,
 /**
  * Key of its category, if it has one.
  */
-category: string | null, };
+category: string | null, 
+/**
+ * A program added it, and a person has to approve where it leads, here.
+ */
+to_approve: boolean, };

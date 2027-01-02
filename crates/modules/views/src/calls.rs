@@ -7,6 +7,7 @@ use axum::http::HeaderMap;
 use crm_kernel::auth::check_change;
 use crm_kernel::building::Wrong;
 use crm_kernel::deeds::{Deed, Place};
+use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, note_view_read, views};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -214,8 +215,7 @@ pub async fn describe_action(
 
 /// Does an action, as the person would on the screen.
 pub async fn act(
-    db: &Db,
-    ctx: &Context,
+    (db, ctx, caller): (&Db, &Context, &Caller),
     headers: &HeaderMap,
     program: Program,
     chosen: Chosen<'_>,
@@ -234,7 +234,7 @@ pub async fn act(
     if modules::is_it(ctx, chosen.view) {
         return match batch::is_it(&chosen) {
             true => batch::act(db, ctx, &values).await,
-            false => building::act(db, ctx, headers, &chosen, &values, request).await,
+            false => building::act((db, ctx, caller), headers, &chosen, &values, request).await,
         };
     }
     let (mut tx, views, mut teller) = begin(db, ctx, headers).await?;

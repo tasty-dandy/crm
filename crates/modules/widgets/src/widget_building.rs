@@ -2,7 +2,7 @@
 //! of each is in `widget_settings`, and the screen has its grid from there too.
 
 use crm_guards::Catalogue;
-use crm_kernel::building::{Built, Form, Site, Wrong};
+use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::deeds::Deed;
 use crm_kernel::elements::{Detail, Element, Section as Part};
@@ -10,7 +10,10 @@ use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterKind};
 use crm_kernel::screens::ScreenType;
 use crm_kernel::views::{Column, Kind as Told, Line, Lines, Table};
 use crm_kernel::{Error, Result, TenantTx, conditions, uses};
-use crm_schemas::{ActionForm, BASE, GENERAL, ModuleAction, ToldAction, block_of};
+use crm_schemas::{
+    ActionForm, BASE, GENERAL, ModuleAction, ToldAction, block_of, check_confirmed, confirmed,
+    together,
+};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -31,7 +34,6 @@ const KEY: &str = "key";
 const COMPONENT: &str = "component";
 const OBJECT: &str = "object";
 const STEP: &str = "step";
-const CONFIRMED: &str = "confirmed";
 
 /// Nothing for what is not one, nor for one that is archived with its module.
 async fn own_widget(tx: &mut TenantTx, element: &Element) -> Result<Option<Widget>> {
@@ -160,34 +162,6 @@ impl Pages {
     fn told(&self, sentence: Names) -> Labels {
         on_these(sentence, &self.names(), self.count())
     }
-}
-
-/// Some sentences, one after the other.
-pub fn together(all: &[Labels]) -> Labels {
-    Labels::in_each(|language| {
-        let all: Vec<_> = all.iter().map(|one| said(one, language)).collect();
-        all.join(" ")
-    })
-}
-
-/// What the person has to agree with, when there is something.
-pub fn confirmed(consequences: &[Labels]) -> Option<Parameter> {
-    (!consequences.is_empty()).then(|| {
-        Parameter::new(CONFIRMED, CONFIRMED_NAMES, GENERAL, ParameterKind::YesNo)
-            .required()
-            .help(together(consequences))
-    })
-}
-
-/// Refuses as long as the person has not agreed.
-pub fn check_confirmed(consequences: &[Labels], values: &Given) -> Option<Built> {
-    let agreed = consequences.is_empty() || values.get(CONFIRMED) == Some(&json!(true));
-    (!agreed).then(|| {
-        Built::Wrong(vec![Wrong {
-            field: CONFIRMED.to_owned(),
-            error: Error::invalid(Reason::ConfirmationNeeded),
-        }])
-    })
 }
 
 /// A widget that exists, as someone is changing it.

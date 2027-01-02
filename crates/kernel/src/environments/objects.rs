@@ -115,6 +115,23 @@ crate::declare_events! { SERVICE_EVENTS:
     );
 }
 
+crate::declare_events! { SITE_EVENTS:
+    SITE_APPROVED = "approved_site.created", Names::new(
+        "Site validé",
+        "Site approved",
+        "Sitio validado",
+        "Website freigegeben",
+        "Sito convalidato",
+    );
+    SITE_WITHDRAWN = "approved_site.withdrawn", Names::new(
+        "Validation retirée",
+        "Approval withdrawn",
+        "Validación retirada",
+        "Freigabe zurückgezogen",
+        "Convalida ritirata",
+    );
+}
+
 crate::declare_events! { RECEIVER_EVENTS:
     RECEIVER_CREATED = "receiver.created", CREATED;
     RECEIVER_SECRET_GIVEN = "receiver.secret_given", Names::new(
@@ -203,6 +220,30 @@ const SERVICE: ObjectType = ObjectType {
     parts: &[],
     properties: None,
     events: SERVICE_EVENTS,
+};
+
+const SITE: ObjectType = ObjectType {
+    name: "approved_site",
+    names: Names::new(
+        "Site validé d'un contrat externe",
+        "Approved site of an external contract",
+        "Sitio validado de un contrato externo",
+        "Freigegebene Website eines externen Vertrags",
+        "Sito convalidato di un contratto esterno",
+    ),
+    table: "system.approved_sites",
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[],
+    fields: &[Column {
+        key: "site",
+        names: Names::new("Site", "Site", "Sitio", "Website", "Sito"),
+    }],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: SITE_EVENTS,
 };
 
 const CODE: ObjectType = ObjectType {
@@ -317,10 +358,11 @@ const VERSION: ObjectType = ObjectType {
     events: VERSION_EVENTS,
 };
 
-pub(crate) static OBJECTS: [ObjectType; 7] = [
+pub(crate) static OBJECTS: [ObjectType; 8] = [
     VERSION,
     CODE,
     SERVICE,
+    SITE,
     RECEIVER,
     BATCH,
     UPDATE,

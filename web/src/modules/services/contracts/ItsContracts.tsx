@@ -17,7 +17,12 @@ export function ItsContracts({ module }: { module: string }) {
       title={t.contracts.title}
       intro={t.contracts.intro}
       error={error}
-      items={its?.map(({ id, name }) => ({ key: id, label: name, to: contractPath(id) }))}
+      items={its?.map(({ id, name, to_approve }) => ({
+        key: id,
+        label: name,
+        to: contractPath(id),
+        ...(to_approve && { waits: t.contracts.approval.waits }),
+      }))}
       add={
         can("schemas.create_modules") && { label: t.contracts.create, to: newContractPath(module) }
       }

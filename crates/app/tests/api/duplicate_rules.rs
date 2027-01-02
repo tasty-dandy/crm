@@ -163,7 +163,10 @@ async fn a_rule_waits_for_the_duplicates_to_be_corrected(pool: PgPool) {
         { "target": "accounts", "id": two["id"], "name": "Deux" },
     ] });
     let duplicates = json!({ "count": 2, "groups": [group] });
-    assert_eq!(found, json!({ "records": 3, "duplicates": duplicates, "alike": null }));
+    assert_eq!(
+        found,
+        json!({ "records": 3, "duplicates": duplicates, "alike": null })
+    );
     let strict = today.replace("true", "false");
     let strict = ada.ok("GET", &strict, Value::Null).await;
     assert_eq!(strict["duplicates"], Value::Null);

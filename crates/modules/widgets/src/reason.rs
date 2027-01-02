@@ -61,9 +61,6 @@ pub enum Reason {
         /// Says which ones.
         otherwise: Labels,
     },
-    /// A program has to say that the person agrees with what this does besides.
-    ConfirmationNeeded,
-
     /// Everything here is related to the record of the screen.
     PathNotFromCentral,
     /// There is no record on this screen: tell where the path starts from.
