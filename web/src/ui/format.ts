@@ -25,6 +25,11 @@ const short = perCulture((of) => {
     new Intl.NumberFormat(of, { style: "unit", unit, unitDisplay });
   return { minute: format("minute", "short"), hour: format("hour", "short"), day: format("day", "long") };
 });
+const long = perCulture((of) => {
+  const format = (unit: string) =>
+    new Intl.NumberFormat(of, { style: "unit", unit, unitDisplay: "long" });
+  return { minute: format("minute"), hour: format("hour"), day: format("day"), week: format("week") };
+});
 const lists = perCulture((of) => new Intl.ListFormat(of));
 
 /** « aujourd'hui », « hier », « il y a 3 jours ». */
@@ -102,6 +107,29 @@ export function since(iso: string, now = new Date()): string {
   if (minutes < 60) return minute.format(minutes);
   return minutes < 24 * 60 ? hour.format(Math.floor(minutes / 60)) : day.format(Math.floor(minutes / (24 * 60)));
 }
+
+/** Until then, a day is told in hours and a month in days: « 2 jours » would hide a lot. */
+const MANY_HOURS = 48;
+const MANY_DAYS = 60;
+
+/** « 36 heures », « 18 jours » or « 9 semaines », for a number of days. Never more than it is. */
+export function lasting(days: number): string {
+  // What is a whole number of hours may not be one exactly.
+  const whole = (value: number) => Math.floor(value + 1e-6);
+  const minutes = Math.max(days, 0) * 24 * 60;
+  const { minute, hour, day, week } = long();
+  if (minutes < 1) return t.workflows.stays.short;
+  if (minutes < 60) return minute.format(whole(minutes));
+  if (minutes < MANY_HOURS * 60) return hour.format(whole(minutes / 60));
+  return days < MANY_DAYS ? day.format(whole(days)) : week.format(whole(days / 7));
+}
+
+/** « 7 jours », as someone typed it. */
+export const inDays = (days: number) => long().day.format(days);
+
+/** In days. */
+export const between = (from: string, to: string | Date) =>
+  (new Date(to).getTime() - new Date(from).getTime()) / 86_400_000;
 
 /** « 14:05:12 ». */
 export function preciseTimeOf(iso: string): string {

@@ -61,6 +61,7 @@ mod routes;
 mod sending;
 mod sources;
 mod starting;
+mod stays;
 mod store;
 mod timing;
 mod turns;
@@ -79,6 +80,7 @@ use crm_kernel::elements::{self, Detail, Element, Kind, Row};
 use crm_kernel::events::{
     BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Sent, Together, Told,
 };
+use crm_kernel::measures::Measure;
 use crm_kernel::merging::{Holding, Merge, Moved, Question};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
@@ -214,6 +216,10 @@ impl Module for Workflows {
                 version: 15,
                 sql: include_str!("../migrations/0015_turns.sql"),
             },
+            Migration {
+                version: 16,
+                sql: include_str!("../migrations/0016_stays.sql"),
+            },
         ]
     }
 
@@ -320,9 +326,16 @@ impl Module for Workflows {
         })
     }
 
-    /// One box of an automation at a time.
+    /// One box of an automation at a time, then the records that are late at their step.
     fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<bool>> {
-        Box::pin(automations::go_on(tx))
+        Box::pin(async { Ok(automations::go_on(tx).await? || stays::tell_late(tx).await?) })
+    }
+
+    fn measures<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<HashMap<String, Vec<Measure>>>> {
+        Box::pin(stays::measures(tx))
     }
 
     /// The waits of the automations, and what the steps do by themselves.

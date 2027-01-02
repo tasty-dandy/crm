@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crm_kernel::culture::{Labels, Names};
-use crm_kernel::views::{self, Asked, Column, Kind, Listing, Page};
+use crm_kernel::views::{self, Asked, Column, Kind, Lines, Listing, Page};
 use crm_kernel::{Error, Permission, Reason, Result, TenantTx};
 use crm_schemas::record_names;
 use crm_widgets::reading::{self, ReportTable, Wanted};
@@ -45,6 +45,8 @@ const ONLY_ARCHIVED: Names = Names::new(
 #[ts(export)]
 pub struct ListingView {
     columns: Vec<ListingColumn>,
+    /// Those that it only has when a page chooses them.
+    more: Vec<ListingColumn>,
     filters: Vec<ListingColumn>,
     sorts: Vec<ListingSort>,
     /// What is at the top of the page of a record.
@@ -60,6 +62,47 @@ pub struct ListingColumn {
     property: Option<String>,
     /// What the list of a page calls it: see [`crm_widgets::reading::RecordList`].
     setting: String,
+    /// How to read it, for what the records do not have themselves: see [`Measured`].
+    measured: Option<Measured>,
+}
+
+/// What a column tells of the workflow of a record.
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, rename = "ListingMeasure")]
+pub enum Measured {
+    /// Key of the step where it is.
+    Step {
+        steps: Vec<MeasuredStep>,
+    },
+    /// A number of days.
+    Duration,
+    Flag,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct MeasuredStep {
+    key: String,
+    labels: Labels,
+}
+
+impl Measured {
+    fn of(column: &Column) -> Option<Self> {
+        column.measured.then(|| match &column.kind {
+            Kind::Choice(steps) => {
+                let steps = steps.iter().map(|(key, labels)| MeasuredStep {
+                    key: key.to_owned(),
+                    labels,
+                });
+                Self::Step {
+                    steps: steps.collect(),
+                }
+            }
+            Kind::Duration => Self::Duration,
+            _ => Self::Flag,
+        })
+    }
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -69,11 +112,16 @@ pub struct ListingSort {
     labels: Labels,
 }
 
-impl From<Listing> for ListingView {
-    fn from(listing: Listing) -> Self {
+impl ListingView {
+    pub async fn of(tx: &mut TenantTx, object: &str, chosen: Option<&[String]>) -> Result<Self> {
+        let mut listing = views::listing(tx, object).await?;
+        let extra = listing.columns.iter().filter(|column| column.extra);
+        let extra = extra.cloned().collect();
+        choose(&mut listing, chosen);
         let told = |columns: Vec<Column>| {
             let columns = columns.into_iter().map(|column| ListingColumn {
                 setting: setting(&column),
+                measured: Measured::of(&column),
                 key: column.key,
                 labels: column.labels,
                 property: column.property,
@@ -81,22 +129,25 @@ impl From<Listing> for ListingView {
             columns.collect()
         };
         let sorts = listing.sorts.into_iter().map(|sort| ListingSort {
-            key: sort.key.to_owned(),
+            key: sort.key,
             labels: sort.labels,
         });
-        Self {
+        Ok(Self {
+            more: told(extra),
             columns: told(listing.columns),
             filters: told(listing.filters),
             sorts: sorts.collect(),
             head: told(listing.head),
-        }
+        })
     }
 }
 
-/// A property by its key, and what any record has after « record. ».
+/// A property by its key, what is measured by its own, and what any record has after
+/// « record. ».
 pub fn setting(column: &Column) -> String {
     match &column.property {
         Some(property) => property.clone(),
+        None if column.measured => column.key.clone(),
         None => format!("record.{}", column.key),
     }
 }
@@ -109,13 +160,37 @@ pub async fn listing(
     chosen: Option<&[String]>,
 ) -> Result<Listing> {
     let mut listing = views::listing(tx, object).await?;
-    if let Some(chosen) = chosen {
-        listing.columns = choose(listing.columns, chosen);
-    }
+    choose(&mut listing, chosen);
     Ok(listing)
 }
 
-fn choose(columns: Vec<Column>, chosen: &[String]) -> Vec<Column> {
+fn choose(listing: &mut Listing, chosen: Option<&[String]>) {
+    match chosen {
+        Some(chosen) => listing.columns = among(std::mem::take(&mut listing.columns), chosen),
+        None => listing.columns.retain(|column| !column.extra),
+    }
+}
+
+/// Some of the records of a list, with what its columns measure.
+pub async fn lines(
+    tx: &mut TenantTx,
+    object: &str,
+    listing: &Listing,
+    asked: &Asked,
+) -> Result<Lines> {
+    let mut found = views::lines(tx, object, asked).await?;
+    let measured = listing.columns.iter().filter(|column| column.measured);
+    let keys: Vec<String> = measured.map(|column| column.key.clone()).collect();
+    let ids: Vec<Uuid> = found.lines.iter().filter_map(|line| line.id).collect();
+    let mut values = crm_guards::measured(tx, object, &ids, &keys).await?;
+    for line in &mut found.lines {
+        let theirs = line.id.and_then(|id| values.remove(&id));
+        line.values.extend(theirs.unwrap_or_default());
+    }
+    Ok(found)
+}
+
+fn among(columns: Vec<Column>, chosen: &[String]) -> Vec<Column> {
     let mut columns = columns.into_iter();
     let first = columns.next();
     let others: Vec<Column> = columns.collect();
@@ -160,7 +235,7 @@ pub async fn tell(
         });
     }
     let sorts = listing.sorts.iter().map(|sort| Sort {
-        name: sort.key.to_owned(),
+        name: sort.key.clone(),
         label: teller.words.text(&sort.labels),
     });
     Ok(View {
@@ -275,9 +350,13 @@ async fn values_of(
     Ok(Some(match &filter.kind {
         Kind::Choice(choices) => choices
             .iter()
-            .map(|choice| plain(choice.key, choice.names.get(language)))
+            .map(|(key, labels)| plain(key, &teller.words.text(&labels)))
             .collect(),
         Kind::List(key) => teller.active(tx, key).await?,
+        Kind::Boolean => {
+            let known = ["true", "false"].into_iter();
+            known.map(|key| plain(key, key)).collect()
+        }
         // A field that names people: whoever asks, then everyone, those who left too.
         Kind::Person | Kind::Team if filter.added.is_some() => {
             let (table, id) = match filter.kind {
@@ -340,9 +419,9 @@ pub async fn asked(
     let page = page(given.remove("limit"), given.remove("offset"))?;
     let sort = given.remove("sort");
     if let Some(sort) = &sort
-        && !listing.sorts.iter().any(|one| one.key == sort)
+        && !listing.sorts.iter().any(|one| one.key == *sort)
     {
-        let known = listing.sorts.iter().map(|one| one.key.to_owned());
+        let known = listing.sorts.iter().map(|one| one.key.clone());
         return Err(reason::unknown_sort(sort, &known.collect::<Vec<_>>()));
     }
     let mut asked = Asked {
@@ -460,7 +539,7 @@ mod tests {
         };
         let chosen = |keys: &[&str]| {
             let keys: Vec<_> = keys.iter().map(|&key| key.to_owned()).collect();
-            let columns = choose(all(), &keys).into_iter().map(|column| column.key);
+            let columns = among(all(), &keys).into_iter().map(|column| column.key);
             columns.collect::<Vec<_>>().join(" ")
         };
         assert_eq!(chosen(&[]), "name");

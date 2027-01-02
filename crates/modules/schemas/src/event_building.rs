@@ -210,7 +210,7 @@ pub async fn users(
     }
     let columns = vec![
         Column::new("name", NAME, Kind::Labels),
-        Column::new("type", TYPE, Kind::Choice(&KINDS)),
+        Column::new("type", TYPE, Kind::Choice((&KINDS).into())),
     ];
     Ok(section(key, names, columns, lines).opening())
 }

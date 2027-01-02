@@ -16,6 +16,12 @@ const records: Texts["records"] = {
   allOwners: "Alle Verantwortlichen",
   youByDefault: "Standardmäßig Sie.",
 
+  /** Filters about the workflow of the records. */
+  measured: {
+    any: (what) => `${what}: egal`,
+    not: (what) => `${what}: nein`,
+    tooLong: "Zu lange",
+  },
   sort: "Sortieren",
   clearFilters: "Filter löschen",
   export: {

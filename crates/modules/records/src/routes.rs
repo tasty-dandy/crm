@@ -5,11 +5,14 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use chrono::{DateTime, Utc};
+use crm_guards::Narrowing;
 use crm_kernel::events::Event;
 use crm_kernel::http::{Json, Path, Query};
+use crm_kernel::measures::Measure;
 use crm_kernel::{Context, Db, Error, Permission, Reason, Result, TenantTx};
 use crm_schemas::{Creating, Own};
-use serde::{Deserialize, Serialize};
+use serde::de::IntoDeserializer;
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -66,13 +69,22 @@ struct ListQuery {
     /// `true` lists archived records instead of active ones.
     #[serde(default)]
     archived: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "sort")]
     sort: Sort,
     #[serde(default)]
     descending: bool,
     limit: Option<i64>,
     #[serde(default)]
     offset: i64,
+}
+
+/// The usual one after something measured: see [`Narrowing`].
+fn sort<'de, D: Deserializer<'de>>(given: D) -> std::result::Result<Sort, D::Error> {
+    let given = String::deserialize(given)?;
+    match Measure::is_one(&given) {
+        true => Ok(Sort::default()),
+        false => Sort::deserialize(given.into_deserializer()),
+    }
 }
 
 #[derive(Serialize, TS)]
@@ -101,7 +113,7 @@ async fn list(
         search: search.filter(|s| !s.is_empty()),
         assigned_user_id: query.assigned_user_id,
         off_rule: query.off_rule,
-        guard: query.guard,
+        narrowing: Narrowing::read(query.guard, &all),
         people: crm_schemas::people_asked(&all),
         archived: query.archived,
         sort: query.sort,

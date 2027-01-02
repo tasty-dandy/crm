@@ -20,7 +20,8 @@ export function ListedGrid({ list, found }: { list: Listing; found: Found }) {
   const { key, columns } = list;
   const kind = kinds?.find(({ name }) => name === list.object);
   // Its name is always there, first.
-  const all = useListing({ one: list.object }).data?.columns.slice(1);
+  const listing = useListing({ one: list.object }).data;
+  const all = listing && [...listing.columns.slice(1), ...listing.more];
   /** What was archived since keeps its name there. */
   const labelsOf = (one: string) =>
     all?.find(({ setting }) => setting === one)?.labels ??
@@ -33,7 +34,7 @@ export function ListedGrid({ list, found }: { list: Listing; found: Found }) {
     });
     editor.setDraft({ ...editor.draft, sections });
   };
-  const usual = all ?? [];
+  const usual = listing?.columns.slice(1) ?? [];
   const chosen: Property[] = columns
     ? [
         {
@@ -48,7 +49,7 @@ export function ListedGrid({ list, found }: { list: Listing; found: Found }) {
               codeOf={(one) => one}
               nameOf={(one) => named(labelsOf(one) ?? {}) || one}
               add={t.pages.addColumn}
-              offered={usual.map(({ setting, labels }) => ({ value: setting, label: named(labels) }))}
+              offered={(all ?? []).map(({ setting, labels }) => ({ value: setting, label: named(labels) }))}
               onAdd={(one) => choose([...columns, one])}
               onChange={choose}
             />

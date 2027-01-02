@@ -590,7 +590,7 @@ impl FieldType {
         match kind {
             Kind::Text | Kind::Labels => Self::Text,
             Kind::Url => Self::Url,
-            Kind::Number => Self::Number,
+            Kind::Number | Kind::Duration => Self::Number,
             Kind::Boolean => Self::Boolean,
             Kind::Date => Self::Date,
             Kind::Moment => Self::DateTime,

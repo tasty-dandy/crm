@@ -8,6 +8,7 @@ const ICONS: Record<string, IconName> = {
   bars: "bars",
   timeline: "timeline",
   rail: "steps",
+  step_times: "timeline",
   button: "button",
 };
 

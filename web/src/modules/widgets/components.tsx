@@ -236,6 +236,40 @@ function Timeline({ columns, rows }: RowsProps) {
   );
 }
 
+/** The average of a step says little without the longest one beside it. */
+function StepTimes({ columns, rows }: RowsProps) {
+  const text = useValueText();
+  return (
+    <table className="widget-table">
+      <thead>
+        <tr>
+          {columns.map(({ place, labels }) => (
+            <th key={place} scope="col">
+              {labels && named(labels)}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ values }, line) => (
+          <tr key={line}>
+            {columns.map((column, index) => {
+              const value = text(column, values[index]) || "–";
+              return index === 0 ? (
+                <th key={column.place} scope="row">
+                  {value}
+                </th>
+              ) : (
+                <td key={column.place}>{value}</td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** Records, or a message when there is none, and how many more there are. */
 const ofRows = (Drawing: ComponentType<RowsProps>, many = false) =>
   function OfRows({ data, widget }: DrawingProps) {
@@ -268,4 +302,5 @@ export const COMPONENTS: Record<string, ComponentType<DrawingProps>> = {
   bars: ofRows(Bars, true),
   timeline: ofRows(Timeline, true),
   rail: Rail,
+  step_times: ofRows(StepTimes),
 };

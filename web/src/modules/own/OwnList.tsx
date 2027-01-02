@@ -24,6 +24,7 @@ function withOrigin(columns: ListingColumn[]): ListingColumn[] {
     labels: { [languageOf(culture)]: t.reference.origin },
     property: null,
     setting: ORIGIN,
+    measured: null,
   };
   const after = columns.findLastIndex(({ property }) => property !== null);
   return columns.toSpliced(Math.max(after, 0) + 1, 0, origin);

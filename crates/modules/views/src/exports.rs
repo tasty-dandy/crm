@@ -167,10 +167,11 @@ impl From {
                     off_rule: off_rule.map_err(|_| Error::NotFound)?,
                     ..asked
                 };
+                let lines = listing::lines(tx, object, &listing, &asked).await?;
                 Ok(Found {
                     labels: record.table.names.into(),
                     columns: listing.columns,
-                    lines: views::lines(tx, object, &asked).await?,
+                    lines,
                 })
             }
             Self::Widget {

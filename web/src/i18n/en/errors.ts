@@ -830,6 +830,8 @@ export const reasons: ReasonTexts = {
     return `This value comes from action ${rank} ${where}, which is done after this one. Put it before.`;
   },
   after_expiration: "The step expires before that: give a shorter time, or remove this action.",
+  normal_after_expiration: "The step expires before that: give a shorter normal time.",
+  never_late: "The workflow ends at this step: no record is ever late there.",
   nothing_later: "This step ends the workflow: nothing can be done there later. Remove this action, or add something that can happen at the step.",
   unknown_source: "This value comes from something that does not exist here. Choose another one.",
   unsuited_source: "This source does not suit this field.",

@@ -461,3 +461,34 @@ button.workflow-pill[aria-pressed="true"] {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* The passages of a record, each as wide as it lasted. */
+.workflow-stays {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.workflow-stays > span {
+  flex: 0 1 0;
+  min-width: 4px;
+}
+.workflow-times {
+  width: 100%;
+  border-collapse: collapse;
+}
+.workflow-times th,
+.workflow-times td {
+  padding: 6px 8px 6px 0;
+  text-align: left;
+  vertical-align: baseline;
+}
+.workflow-times tbody tr {
+  border-top: 1px solid var(--line);
+}
+.workflow-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}

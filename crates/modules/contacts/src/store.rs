@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_guards::Narrowing;
 use crm_kernel::events::Change;
 use crm_kernel::records::{self, Values};
 use crm_kernel::text::optional;
@@ -81,8 +82,8 @@ pub struct Filter {
     pub assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     pub off_rule: Option<Uuid>,
-    /// Key of a guard that they meet, for the person who asks.
-    pub guard: Option<String>,
+    /// A guard that they meet, and where they are in their workflows.
+    pub narrowing: Narrowing,
     /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
     pub people: Vec<(String, String)>,
     pub archived: bool,
@@ -132,12 +133,7 @@ pub async fn list(
         seen!(6)
     );
     let people = crm_schemas::naming_all(tx, &TABLE, "c", &filter.people).await?;
-    let guard = match &filter.guard {
-        Some(key) => crm_guards::filter(tx, ctx, key, "contact", None, "c", 7)
-            .await
-            .map_err(|error| error.on("guard"))?,
-        None => crm_guards::Filter::none(7),
-    };
+    let (guard, first) = (filter.narrowing).sql(tx, ctx, "contact", "c", 7).await?;
     let masked = crm_schemas::with_masked(tx, &TABLE, "c.id", filter.search.as_deref()).await?;
     let matches = format!(
         "{} AND {people} AND {}",
@@ -155,7 +151,7 @@ pub async fn list(
         .fetch_one(tx.conn())
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY lower(last_name), lower(first_name), id LIMIT $8 OFFSET $9"
+        "SELECT {COLUMNS} {matches} ORDER BY {first}lower(last_name), lower(first_name), id LIMIT $8 OFFSET $9"
     )))
     .bind(&filter.search)
     .bind(filter.account_id)

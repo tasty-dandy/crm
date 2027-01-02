@@ -1,5 +1,6 @@
 //! How the accounts are listed, and what their page tells: see [`crm_kernel::views`].
 
+use crm_guards::Narrowing;
 use crm_kernel::culture::Names;
 use crm_kernel::records::RecordType;
 use crm_kernel::views::{
@@ -83,7 +84,7 @@ pub async fn lines(tx: &mut TenantTx, asked: &Asked) -> Result<Lines> {
         assigned_user_id: asked.id(IN_CHARGE.key)?,
         industry: asked.text("industry"),
         off_rule: asked.off_rule,
-        guard: asked.guard.clone(),
+        narrowing: Narrowing::of(asked),
         people: crm_schemas::people_asked(&asked.filters),
         archived: asked.archived,
         limit: asked.page.limit,

@@ -9,7 +9,7 @@ use crm_kernel::building::Wrong;
 use crm_kernel::deeds::{Deed, Place};
 use crm_kernel::merging as joined;
 use crm_kernel::services::Caller;
-use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, note_view_read, views};
+use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, note_view_read};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -90,7 +90,7 @@ pub async fn records(
             let listing = listing::listing(tx, object, columns.as_deref()).await?;
             let asked =
                 listing::asked(tx, teller, view.record.table.read, &listing, parameters).await?;
-            let lines = views::lines(tx, object, &asked).await?;
+            let lines = listing::lines(tx, object, &listing, &asked).await?;
             (listing.columns, lines, asked.page)
         }
         Shows::Report { key } => {

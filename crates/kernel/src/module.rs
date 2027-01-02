@@ -27,6 +27,7 @@ use crate::events::{
     Known, Listener, MessagesTouched, ObjectType, Processing, Received, Sent, Together, Told,
 };
 use crate::masks::MaskedColumn;
+use crate::measures::Measure;
 use crate::merging::{Holding, Merge, Moved, Question};
 use crate::{
     Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Emptied,
@@ -344,6 +345,16 @@ pub trait Module: Send + Sync {
     /// others are there when the tenant puts them on a page.
     fn in_menu(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    /// What it knows of the records of any type, by the name of this one: see
+    /// [`crate::measures`].
+    fn measures<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<HashMap<String, Vec<Measure>>>> {
+        let _ = tx;
+        Box::pin(async { Ok(HashMap::new()) })
     }
 
     /// How the records of this type are listed: see [`crate::views`]. `None` from the

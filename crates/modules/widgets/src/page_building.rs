@@ -519,7 +519,7 @@ pub async fn detail(tx: &mut TenantTx, element: &Element) -> Result<Option<Detai
             .iter()
             .map(|one| json!({ "key": one.id, "name": one.name }));
         let columns = vec![
-            Column::new(KIND, KIND_NAMES, Told::Choice(&KINDS)),
+            Column::new(KIND, KIND_NAMES, Told::Choice((&KINDS).into())),
             Column::new(IN_MENU, IN_MENU_COLUMN, Told::Boolean),
             Column::new(UNDER, UNDER_NAMES, Told::Named),
             Column::new(FOLLOWS, FOLLOWS_NAMES, Told::Named),
@@ -626,7 +626,7 @@ pub fn content_columns() -> Vec<Column> {
         Column::new(
             "type",
             Names::new("Type", "Type", "Tipo", "Typ", "Tipo"),
-            Told::Choice(&PARTS),
+            Told::Choice((&PARTS).into()),
         ),
         Column::new(
             "within",

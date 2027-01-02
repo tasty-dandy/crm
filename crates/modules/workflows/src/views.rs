@@ -49,6 +49,17 @@ pub async fn part(tx: &mut TenantTx, object: &str, id: Uuid, page: Page) -> Resu
             Kind::Moment,
         ),
         Column::new(
+            "late",
+            names(
+                "Trop longtemps à cette étape",
+                "Too long at this step",
+                "Demasiado tiempo en esta etapa",
+                "Zu lange in diesem Schritt",
+                "Troppo tempo in questa fase",
+            ),
+            Kind::Boolean,
+        ),
+        Column::new(
             "ended_at",
             names(
                 "Terminé le",
@@ -81,7 +92,8 @@ fn line(one: InstanceView) -> Line {
         ("version", json!(one.version)),
         ("step", json!(step)),
         ("started_at", json!(one.started_at)),
-        ("entered_at", json!(one.entered_at)),
+        ("entered_at", json!(one.arrived_at)),
+        ("late", json!(one.limit.is_some_and(|limit| limit.is_late))),
         ("ended_at", json!(one.ended_at)),
     ];
     let values = values.into_iter();

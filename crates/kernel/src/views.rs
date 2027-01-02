@@ -13,8 +13,9 @@ use uuid::Uuid;
 
 use crate::culture::{Labels, Names};
 use crate::events::{self, link_of};
+use crate::measures::{self, Measure};
 use crate::records::RecordType;
-use crate::structure::{Choice, FieldKind, Shown};
+use crate::structure::{Choices, FieldKind, Shown};
 use crate::{Error, Result, TenantTx};
 
 /// A value of a record, and how to read it.
@@ -33,6 +34,10 @@ pub struct Column {
     /// The fields of the program that it tells: the full name of their table, and their key.
     /// Those of a record or of a person that it names are not among them.
     pub about: Vec<(String, String)>,
+    /// What gives it is not one of the fields of the record: see [`crate::measures`].
+    pub measured: bool,
+    /// A list only has it when the tenant chose it.
+    pub extra: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -40,13 +45,15 @@ pub enum Kind {
     Text,
     Url,
     Number,
+    /// A number of days, that may have a part of one.
+    Duration,
     Boolean,
     /// A day.
     Date,
     /// A day and a time.
     Moment,
     /// Among those of the program.
-    Choice(&'static [Choice]),
+    Choice(Choices),
     /// The value of a list of the tenant, by the key of this one.
     List(String),
     Country,
@@ -76,6 +83,8 @@ impl Column {
             property: None,
             added: None,
             about: Vec::new(),
+            measured: false,
+            extra: false,
         }
     }
 
@@ -107,14 +116,16 @@ pub struct Listing {
 #[derive(Debug)]
 pub struct Sort {
     /// A column, after a « - » for the last ones first.
-    pub key: &'static str,
+    pub key: String,
     pub labels: Labels,
 }
 
 impl Sort {
-    pub fn new(key: &'static str, names: Names) -> Self {
-        let labels = names.into();
-        Self { key, labels }
+    pub fn new(key: impl Into<String>, names: impl Into<Labels>) -> Self {
+        Self {
+            key: key.into(),
+            labels: names.into(),
+        }
     }
 }
 
@@ -221,11 +232,65 @@ pub enum Shows {
 /// How a type of record is listed. Not found for one that has no list.
 pub async fn listing(tx: &mut TenantTx, object: &str) -> Result<Listing> {
     for module in tx.settings().modules() {
-        if let Some(listing) = module.listing(tx, object).await? {
+        if let Some(mut listing) = module.listing(tx, object).await? {
+            let measures = measures::all(tx).await?.remove(object).unwrap_or_default();
+            listing.measure(&measures);
             return Ok(listing);
         }
     }
     Err(Error::NotFound)
+}
+
+const LONGEST: Names = Names::new(
+    "le plus long d'abord",
+    "longest first",
+    "el más largo primero",
+    "längste zuerst",
+    "il più lungo per primo",
+);
+const SHORTEST: Names = Names::new(
+    "le plus court d'abord",
+    "shortest first",
+    "el más corto primero",
+    "kürzeste zuerst",
+    "il più breve per primo",
+);
+
+impl Listing {
+    /// Adds what the modules work out about these records: where they are, and for how long.
+    fn measure(&mut self, measures: &[Measure]) {
+        for one in measures {
+            let (kind, usual) = match &one.kind {
+                measures::Kind::Step(steps) => (Kind::Choice(Choices::Tenant(steps.clone())), true),
+                measures::Kind::Duration => (Kind::Duration, one.key.ends_with(measures::SINCE)),
+                measures::Kind::Flag => (Kind::Boolean, false),
+            };
+            let column = Column {
+                measured: true,
+                extra: !usual,
+                ..Column::new(&one.key, one.labels.clone(), kind)
+            };
+            if matches!(one.kind, measures::Kind::Duration) {
+                for (way, names) in [("-", LONGEST), ("", SHORTEST)] {
+                    let labels = Labels::in_each(|language| {
+                        let any = || one.labels.iter().next().map(|(_, name)| name);
+                        let name = one.labels.get(language).or_else(any);
+                        format!("{} – {}", name.unwrap_or_default(), names.get(language))
+                    });
+                    self.sorts
+                        .push(Sort::new(format!("{way}{}", one.key), labels));
+                }
+            } else {
+                self.filters.push(column.clone());
+            }
+            self.columns.push(column);
+        }
+        for step in measures {
+            if matches!(step.kind, measures::Kind::Step(_)) {
+                self.sorts.push(Sort::new(&step.key, step.labels.clone()));
+            }
+        }
+    }
 }
 
 /// Some records of a type, among those that the person sees.
@@ -343,7 +408,7 @@ impl RecordType {
             (FieldKind::Number, ..) => Kind::Number,
             (FieldKind::Boolean, ..) => Kind::Boolean,
             (FieldKind::Date, ..) => Kind::Date,
-            (FieldKind::Choice, ..) => Kind::Choice(shown.choices),
+            (FieldKind::Choice, ..) => Kind::Choice(shown.choices.into()),
             (FieldKind::Url, ..) => Kind::Url,
             (FieldKind::Country, ..) => Kind::Country,
             _ => Kind::Text,

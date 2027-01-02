@@ -218,6 +218,20 @@ pub const EXPIRES_TO: Names = Names::new(
     "Schritt nach Ablauf",
     "Fase dopo la scadenza",
 );
+pub const NORMAL: Names = Names::new(
+    "Normal jusqu'à",
+    "Normal up to",
+    "Normal hasta",
+    "Normal bis zu",
+    "Normale fino a",
+);
+pub const NORMAL_HELP: Names = Names::new(
+    "Au-delà, la fiche est signalée en retard, sans changer d'étape. Vide : jamais signalée.",
+    "Beyond that, the record is flagged as late and stays at its step. Empty: never flagged.",
+    "Más allá, la ficha se señala con retraso, sin cambiar de etapa. Vacío: nunca se señala.",
+    "Danach wird der Eintrag als verspätet gemeldet, bleibt aber im Schritt. Leer: nie gemeldet.",
+    "Oltre, la scheda è segnalata in ritardo, senza cambiare fase. Vuoto: mai segnalata.",
+);
 
 pub const STEP: Names = Names::new("Étape", "Step", "Etapa", "Schritt", "Fase");
 pub const BUTTON: Names = Names::new("Bouton", "Button", "Botón", "Schaltfläche", "Pulsante");
