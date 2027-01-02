@@ -439,6 +439,8 @@ export const reasons: ReasonTexts = {
   not_comparable: "This field cannot be compared.",
   duplicate_rule_exists: ({ name }) => `A rule is already called “${name}”. Choose another name.`,
   rule_field_missing: ({ rule }) => `The rule “${named(rule)}” compares a field that does not exist.`,
+  rule_list_missing: ({ rule }) => `The rule “${named(rule)}” ignores the words of a list that does not exist.`,
+  similar_records: () => "Some records look like this one: nothing was saved.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `The field “${named(name)}” uses a list of the base module: tick it in “Needs”.`

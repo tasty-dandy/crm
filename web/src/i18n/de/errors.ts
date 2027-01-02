@@ -442,6 +442,8 @@ export const reasons: ReasonTexts = {
   not_comparable: "Dieses Feld kann nicht verglichen werden.",
   duplicate_rule_exists: ({ name }) => `Eine Regel heißt schon „${name}“. Wählen Sie einen anderen Namen.`,
   rule_field_missing: ({ rule }) => `Die Regel „${named(rule)}“ vergleicht ein Feld, das es nicht gibt.`,
+  rule_list_missing: ({ rule }) => `Die Regel „${named(rule)}“ ignoriert die Wörter einer Liste, die es nicht gibt.`,
+  similar_records: () => "Einige Einträge ähneln diesem: Es wurde nichts gespeichert.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Das Feld „${named(name)}“ verwendet eine Liste des Basismoduls: Kreuzen Sie es unter „Benötigt“ an.`

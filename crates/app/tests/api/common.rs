@@ -38,6 +38,15 @@ impl Client {
         body
     }
 
+    /// The same, for what looks like other records and is not one of them.
+    pub async fn another(&self, method: &str, path: &str, body: Value) -> Value {
+        let request = Request::builder().method(method).uri(format!("/api{path}"));
+        let request = request.header("x-accept-similar", "true");
+        let (status, body) = self.finish(request, body).await;
+        assert!(status.is_success(), "{method} {path}: {status} {body}");
+        body
+    }
+
     /// The same as `send`, in spite of a rule that refuses it, for this reason.
     pub async fn insist(&self, why: &str, method: &str, path: &str, body: Value) -> (u16, Value) {
         let request = Request::builder().method(method).uri(format!("/api{path}"));

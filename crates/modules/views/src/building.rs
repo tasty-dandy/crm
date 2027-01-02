@@ -268,6 +268,7 @@ async fn done_at(tx: &mut TenantTx, ctx: &Context, id: Uuid) -> Result<Done> {
         note: None,
         tried: None,
         archived_duplicates: Vec::new(),
+        similar: Vec::new(),
         shown: None,
     })
 }

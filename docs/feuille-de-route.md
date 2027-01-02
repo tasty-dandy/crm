@@ -209,6 +209,6 @@ Trois niveaux, reliés par un même numéro d'opération :
 
 **Anonymiser une personne (RGPD)** : on n'efface pas une personne, on l'anonymise et on la désactive. Sa fiche reste avec ses comptes, sans rien qui dise qui c'était, ni dans l'historique, ni dans les messages reçus. C'est définitif et réservé aux administrateurs. Les membres, dont le nom signe l'historique, ne sont pas concernés. Un contact sans activité l'est tout seul après la durée choisie par l'entreprise, 3 ans au départ, annoncé 30 jours avant.
 
-**Dédoublonnage** : une règle dit quels champs, ensemble, font qu'une fiche existe déjà. La seconde est refusée. Si l'ancienne est archivée, on prévient : la personne crée quand même, copie ses informations ou la restaure.
+**Dédoublonnage** : une règle dit quels champs, ensemble, font qu'une fiche existe déjà. La seconde est refusée. Si l'ancienne est archivée, on prévient : la personne crée quand même, copie ses informations ou la restaure. Un champ peut aussi être seulement ressemblant : la règle prévient alors, et ne refuse jamais.
 
 **Pas encore étudié** : la durée de conservation de l'historique et l'hébergement.

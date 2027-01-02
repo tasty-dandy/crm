@@ -9,6 +9,7 @@ import type { Labels } from "./Labels";
 import type { ModuleUse } from "./ModuleUse";
 import type { Names } from "./Names";
 import type { PatternProblem } from "./PatternProblem";
+import type { Similar } from "./Similar";
 import type { Usage } from "./Usage";
 
 /**
@@ -30,7 +31,7 @@ fields: Array<Labels>,
 /**
  * None if the person does not see it.
  */
-record: DuplicateRecord | null, } | { "reason": "archived_twins", twins: Array<ArchivedTwin>, } | { "reason": "duplicates_exist", duplicates: Duplicates, } | { "reason": "not_comparable" } | { "reason": "duplicate_rule_exists", name: string, } | { "reason": "rule_field_missing", rule: Labels, } | { "reason": "list_out_of_reach", name: Labels, 
+record: DuplicateRecord | null, } | { "reason": "archived_twins", twins: Array<ArchivedTwin>, } | { "reason": "similar_records" } & Similar | { "reason": "duplicates_exist", duplicates: Duplicates, } | { "reason": "not_comparable" } | { "reason": "duplicate_rule_exists", name: string, } | { "reason": "rule_field_missing", rule: Labels, } | { "reason": "rule_list_missing", rule: Labels, } | { "reason": "list_out_of_reach", name: Labels, 
 /**
  * Key of the module of the list.
  */

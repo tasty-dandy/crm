@@ -5,6 +5,7 @@ use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::alike::Similar;
 use crate::duplicates::Twin;
 use crate::formats;
 use crate::rules::PatternProblem;
@@ -256,6 +257,8 @@ pub enum Reason {
     ArchivedTwins {
         twins: Vec<Twin>,
     },
+    /// Some look like it. Nothing was saved: the person says whether it is another one.
+    SimilarRecords(Box<Similar>),
     /// Records are the same one twice already.
     DuplicatesExist {
         duplicates: Duplicates,
@@ -268,6 +271,10 @@ pub enum Reason {
     },
     /// The settings have a rule without one of its fields.
     RuleFieldMissing {
+        rule: Labels,
+    },
+    /// The settings have a rule without the list of the words that it ignores.
+    RuleListMissing {
         rule: Labels,
     },
     /// A field has a list of a module that its own does not need.

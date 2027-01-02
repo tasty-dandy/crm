@@ -13,7 +13,7 @@ use crate::modules::MODULES;
 use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
 use crate::personal::{self, PERSONAL};
-use crate::{business, duplicates, linked, reference};
+use crate::{alike, business, duplicates, linked, reference};
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -290,6 +290,10 @@ const DUPLICATE_RULE: ObjectType = ObjectType {
         Column {
             key: "loose",
             names: duplicates::LOOSE,
+        },
+        Column {
+            key: "alike",
+            names: alike::ALIKE,
         },
     ],
     archivable: false,

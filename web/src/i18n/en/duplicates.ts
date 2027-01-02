@@ -1,5 +1,5 @@
 /** The rules that refuse the same record twice, and the archived records like a new one. */
-import { plural } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 export default {
   /** Group of the rules in the grid of an object. */
@@ -11,7 +11,7 @@ export default {
   delete: "Delete the rule",
   deleted: (name: string) => `The rule “${name}” is deleted.`,
   deleting: "Duplicates will be possible again. No record changes.",
-  together: "Fields identical together",
+  together: "Fields compared together",
   togetherHelp: "An empty field is never compared.",
   /** Name of each line, from 1. */
   field: (index: number) => `Field ${index}`,
@@ -53,4 +53,26 @@ export default {
   notRestored: "This record cannot be restored.",
   /** In a history, before the name of the record. */
   twin: "Identical archived record",
+  /** A field of a rule can also be only alike: then the rule tells people, and refuses nothing. */
+  alike: {
+    warned: "We warn",
+    warnedHelp: "A likeness can be wrong: it never refuses anything.",
+    /** What the rule finds among the records there are. */
+    found: "Likenesses",
+    some: (count: number, more: boolean, records: number) => `${plural(count, "likeness", "likenesses")}${more ? " or more" : ""} among ${plural(records, "record", "records")}.`,
+    none: (records: number) => `No likeness among ${plural(records, "record", "records")}.`,
+    among: (count: number) => `Only the last ${number(count)} records are looked at here. The rule itself applies to all of them.`,
+    record: "Record",
+    looksLike: "Looks like",
+    /** Before a record that looks like others is saved. */
+    title: (several: boolean): string => (several ? "Some records look like yours" : "A record looks like yours"),
+    help: "Is it the same one? Nothing is saved yet.",
+    archived: "archived",
+    open: "Open",
+    openBeside: (name: string) => `Open “${name}” in a new tab`,
+    back: "Go back to what I typed",
+    save: "Save anyway",
+    /** In a history, before the name of the record. */
+    made: "Record that looks like it",
+  },
 };

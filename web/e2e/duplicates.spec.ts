@@ -172,3 +172,74 @@ test("a contact is completed with the e-mails of the archived one", async ({ pag
   await expect(page.getByRole("heading", { name: "Paul Renaud" })).toBeVisible();
   await expect(page.getByText("paul@quai.example").first()).toBeVisible();
 });
+
+const near = (admin: Person) =>
+  admin.api("POST", "/schemas/tables/accounts/duplicate_rules", {
+    key: "near",
+    labels: { fr: "Noms proches" },
+    fields: ["name"],
+    loose: true,
+    alike: { name: { level: "normal", ignored: "accounts.legal_forms" } },
+  });
+
+test("a rule looks for what is alike, and its trial follows the level", async ({ page, company }) => {
+  const admin = await company.admin();
+  for (const name of ["Brasserie du Quai", "SARL Brasserie du Quai", "Ateliers Bruyère", "Bruyère Atelier"]) {
+    await admin.account(name);
+  }
+  await admin.open(page, "objets/account");
+  await shows(page, "Comptes");
+  await gridOf(page).getByRole("button", { name: /Actions|Menu/ }).first().click();
+  await page.getByRole("menuitem", { name: "Nouvelle règle de dédoublonnage" }).click();
+  await nameIt(page, "Noms proches", "Close names");
+  const grid = gridOf(page);
+  await page.getByLabel("Champ 1", { exact: true }).selectOption("Statut");
+  await expect(page.getByLabel("Comparaison", { exact: true })).toHaveCount(0);
+  await page.getByLabel("Champ 1", { exact: true }).selectOption("Nom");
+  await expect(page.getByLabel("Mots à ignorer")).toHaveCount(0);
+  await page.getByLabel("Comparaison", { exact: true }).selectOption("Ressemblant, normal");
+  await expect(grid.getByText("On prévient")).toBeVisible();
+  await expect(grid.getByText("Aucune ressemblance sur 4 fiches.")).toBeVisible();
+  await page.getByLabel("Mots à ignorer").selectOption("Formes juridiques");
+  await expect(grid.getByText("1 ressemblance sur 4 fiches.")).toBeVisible();
+  await page.getByLabel("Comparaison", { exact: true }).selectOption("Ressemblant, souple");
+  await expect(grid.getByText("2 ressemblances sur 4 fiches.")).toBeVisible();
+  await expect(grid.getByRole("link", { name: "Bruyère Atelier" })).toBeVisible();
+  await shot(page, "alike-rule");
+  // They look like each other already: that stops nothing.
+  await grid.getByRole("button", { name: "Créer la règle" }).click();
+  await expect(grid.getByText("La règle « Noms proches » est créée.")).toBeVisible(SLOW);
+  await expect(page.getByLabel("Comparaison", { exact: true })).toHaveValue("flexible");
+});
+
+test("someone is told of what looks like their account before it is saved", async ({
+  page,
+  context,
+  company,
+}) => {
+  const admin = await company.admin();
+  await admin.account("Brasserie du Quai");
+  const old = await admin.account("Brasserie des Quais");
+  await admin.api("POST", `/accounts/${old.id}/archive`);
+  await near(admin);
+  await admin.open(page, "comptes/nouveau");
+  await page.getByLabel("Nom").fill("SARL Brasserie du Quai");
+  await page.getByRole("button", { name: "Créer le compte" }).click();
+  const dialog = page.getByRole("dialog", { name: "Des fiches ressemblent à la vôtre" });
+  await expect(dialog.getByRole("rowheader")).toHaveText([
+    "Brasserie du Quai",
+    "Brasserie des Quais archivée",
+  ]);
+  await shot(page, "alike");
+  const opening = context.waitForEvent("page");
+  await dialog.getByRole("link", { name: "Ouvrir « Brasserie du Quai »" }).click();
+  await expect((await opening).getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Revenir à ma saisie" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel("Nom")).toHaveValue("SARL Brasserie du Quai");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByRole("button", { name: "Créer le compte" }).click();
+  await dialog.getByRole("button", { name: "Créer quand même" }).click();
+  await expect(page.getByRole("heading", { name: "SARL Brasserie du Quai" })).toBeVisible();
+});

@@ -688,6 +688,14 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// Asks a person whether to save what they just did, by refusing it with what there is to
+    /// know. Nothing is asked once they said yes, nor of programs: see
+    /// [`Context::is_asked`](crate::Context).
+    fn ask<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = tx;
+        Box::pin(async { Ok(()) })
+    }
+
     /// Refuses such a change as long as records need what goes away: nothing can be
     /// chosen for them, unlike with [`Module::removals`].
     fn check_held<'a>(
