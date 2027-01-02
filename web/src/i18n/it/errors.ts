@@ -145,6 +145,11 @@ export const reasons: ReasonTexts = {
   unknown_team: "Questo team non esiste.",
   team_named: "Alcune schede hanno questo team: indichi quale lo sostituisce, o nessuno.",
   not_in_team: "Questa persona non è nel team di questo campo.",
+  several_ticked: ({ count }) =>
+    `${plural(count, "scheda ha", "schede hanno")} più righe spuntate: confermi che resti spuntata solo la più recente.`,
+  always_one: "Una riga deve sempre averlo: ne spunti un'altra.",
+  replacement_needed: "Indichi quale riga la sostituisce.",
+  unknown_replacement: "Questa riga non può sostituirla.",
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "scheda si apre" : "schede si aprono"} alle persone indicate: lo confermi.`,
   unknown_member: "Questa persona non è membro della società.",
@@ -548,6 +553,7 @@ export const reasons: ReasonTexts = {
   too_many_group_levels: ({ max }) => `Al massimo ${number(max)} livelli di gruppi.`,
   group_in_relation: "Le condizioni su un oggetto collegato formano un solo gruppo.",
   chained_relations: "Una condizione segue una sola relazione.",
+  unknown_condition_group: ({ key }) => `Nessun gruppo di condizioni ha la chiave «${key}».`,
   unknown_information: ({ key }) => `L'informazione «${key}» non esiste.`,
   unknown_relation: ({ key }) => `La relazione «${key}» non esiste.`,
   unsuited_comparison: "Questo confronto non va con questa informazione.",

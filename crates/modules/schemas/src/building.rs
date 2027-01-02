@@ -20,7 +20,8 @@ use crate::reach::{BASE, block_of};
 use crate::wholes::Root;
 use crate::{
     Reason, Table, asked, business, elements, event_building, field_building, keys, list_building,
-    lists, own, reference_building, store, table_building, wholes_routes,
+    lists, norm_building, own, reference_building, store, table_building, whole_building,
+    wholes_routes,
 };
 
 const ADD_MODULE: &str = "add_module";
@@ -28,7 +29,7 @@ const UPDATE_MODULE: &str = "update_module";
 const SEE_RECORDS: &str = "see_records";
 const ARCHIVE: &str = "archive";
 const RESTORE: &str = "restore";
-const DELETE: &str = "delete";
+pub const DELETE: &str = "delete";
 
 pub const LABELS: &str = "labels";
 const DESCRIPTIONS: &str = "descriptions";
@@ -43,22 +44,35 @@ async fn module_at(tx: &mut TenantTx, site: &Site) -> Result<Option<Module>> {
     Ok(all.find(|one| one.id == *id))
 }
 
+/// Whether this is a module that is not archived: what the whole company shares is added from
+/// any of them.
+pub async fn is_open(tx: &mut TenantTx, site: &Site) -> Result<bool> {
+    let Site::Module { key, .. } = site else {
+        return Ok(false);
+    };
+    let supplied = tx.blocks().iter().any(|block| block.key == key);
+    Ok(supplied || module_at(tx, site).await?.is_some())
+}
+
 /// What opens with the right button in the diagram, and nothing else.
 pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> Result<Vec<Deed>> {
     if let Some(all) = event_building::deeds(tx, site).await? {
         return Ok(all);
     }
+    // What takes it away comes last.
+    let mut whole = Vec::new();
     let told = match site {
         Site::Modules => {
             let lock = modules::lock(tx).await?;
             vec![ModuleAction::AddModule.told(lock.as_ref())]
         }
         Site::Module { key, .. } => {
-            let supplied = tx.blocks().iter().any(|block| block.key == key);
-            if !supplied && module_at(tx, site).await?.is_none() {
-                return Ok(Vec::new());
+            if !is_open(tx, site).await? {
+                return whole_building::deeds(tx, site).await;
             }
-            menus::all(tx, known, key).await?.module
+            let menus = menus::all(tx, known, key).await?;
+            whole = menus.whole;
+            menus.module
         }
         Site::Element(element) => of_element(tx, known, element).await?,
     };
@@ -75,6 +89,11 @@ pub async fn deeds(tx: &mut TenantTx, known: &'static [Table], site: &Site) -> R
     if module_at(tx, site).await?.is_some() {
         all.push(event_building::of_module(tx).await?);
     }
+    all.extend(norm_building::deeds(tx, known, site).await?);
+    if matches!(site, Site::Element(_)) {
+        all.extend(whole_building::deeds(tx, site).await?);
+    }
+    all.extend(whole.into_iter().map(deed_of));
     Ok(all)
 }
 
@@ -228,6 +247,12 @@ pub async fn form(
             if let Some(form) = event_building::form(tx, known, site, key, given).await? {
                 return Ok(Some(form));
             }
+            if let Some(form) = whole_building::form(tx, site, key).await? {
+                return Ok(Some(form));
+            }
+            if let Some(form) = norm_building::form(tx, known, site, key, given).await? {
+                return Ok(Some(form));
+            }
             if let Some(form) = reference_building::form(tx, site, key).await? {
                 return Ok(Some(form));
             }
@@ -275,6 +300,12 @@ pub async fn build(
     if let Some(built) = event_building::build(tx, known, site, key, values).await? {
         return Ok(Some(built));
     }
+    if let Some(built) = whole_building::build(tx, site, key, values).await? {
+        return Ok(Some(built));
+    }
+    if let Some(built) = norm_building::build(tx, known, site, key, values).await? {
+        return Ok(Some(built));
+    }
     if let Some(built) = reference_building::build(tx, site, key, values).await? {
         return Ok(Some(built));
     }
@@ -291,10 +322,17 @@ pub async fn build(
         match key {
             ARCHIVE | RESTORE if element.kind == Kind::Field => {
                 let (schema, _) = field_at(tx, element).await?;
-                store::set_field_archived(tx, schema, element.id, key == ARCHIVE).await?;
+                let tables = own::tables(tx, known).await?;
+                store::set_field_archived(tx, &tables, schema, element.id, key == ARCHIVE).await?;
             }
             DELETE if is_of_data(element.kind) => {
-                delete(tx, known, element).await?;
+                if let Lost::Whole(_) = delete(tx, known, element).await? {
+                    return Ok(Some(Built::Done {
+                        id: element.id,
+                        parts: None,
+                        note: Some(LATER.into()),
+                    }));
+                }
             }
             _ => return Ok(None),
         }
@@ -408,6 +446,12 @@ pub async fn confirmation(
     if let Some(asked) = event_building::confirmation(tx, site, key).await? {
         return Ok(Some(asked));
     }
+    if let Some(asked) = whole_building::confirmation(tx, site, key).await? {
+        return Ok(Some(asked));
+    }
+    if let Some(asked) = norm_building::confirmation(tx, site, key).await? {
+        return Ok(Some(asked));
+    }
     if let Some(asked) = reference_building::confirmation(tx, site, key).await? {
         return Ok(Some(asked));
     }
@@ -441,7 +485,7 @@ pub async fn confirmation(
 }
 
 /// What goes with it, then what is no longer the same elsewhere, by kind.
-fn going(changes: &[SettingChange], language: Language) -> String {
+pub fn going(changes: &[SettingChange], language: Language) -> String {
     let kinds = |changes: &[&SettingChange]| {
         let mut kinds: Vec<(&str, Vec<String>)> = Vec::new();
         for change in changes {
@@ -502,7 +546,7 @@ const CHANGES: Names = Names::new(
     "Was sich anderswo ändert: {names}.",
     "Che cosa cambia altrove: {names}.",
 );
-const LATER: Names = Names::new(
+pub const LATER: Names = Names::new(
     "La production ne change pas encore. Si elle contient des fiches, une personne choisira de les archiver ou de les supprimer pour de bon au moment de la mise en production.",
     "Production does not change yet. If it has records, a person will choose to archive them or delete them for good when this is applied.",
     "La producción todavía no cambia. Si contiene fichas, una persona elegirá archivarlas o eliminarlas definitivamente al aplicarlo.",

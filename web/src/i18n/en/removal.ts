@@ -15,8 +15,6 @@ const removal: Texts["removal"] = {
   on: "On",
   by: "By",
   kept: "Data kept",
-  restore: "Restore",
-  erase: "Delete for good",
   openFirst: "To restore it, first start changing the settings of this environment.",
   elsewhere: "A module is restored in a test environment, then applied in production.",
   withModule: "The module is archived: restore it first.",

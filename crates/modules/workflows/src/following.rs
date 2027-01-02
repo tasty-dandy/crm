@@ -13,7 +13,9 @@ use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{self, Deed, ScreenAction};
 use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, Sent, SentEvent};
 use crm_kernel::records::RecordType;
-use crm_kernel::{Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx};
+use crm_kernel::{
+    Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx, uses,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -366,6 +368,15 @@ pub async fn with_guard(tx: &mut TenantTx, key: &str) -> Result<Vec<WithGuard>> 
         }
     }
     Ok(found)
+}
+
+impl From<WithGuard> for uses::Following {
+    fn from(one: WithGuard) -> Self {
+        Self {
+            labels: one.labels,
+            records: one.records,
+        }
+    }
 }
 
 /// Ids of the records in progress of this type that the person sees.

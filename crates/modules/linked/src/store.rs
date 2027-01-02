@@ -2,7 +2,8 @@ use chrono::{DateTime, Utc};
 use crm_kernel::records::{self, EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Assignment, Error, Result, TenantTx, acts, events, seen};
 use crm_schemas::{
-    LINKED_OWNER as OWNER, LinkedKind, OwnTable, Reason, Specialization, Specializations, Table,
+    Heirs, LINKED_OWNER as OWNER, LinkedKind, OwnTable, Reason, Specialization, Specializations,
+    Table,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -239,7 +240,7 @@ async fn insert(
         .save(tx, id, definition.as_ref(), &given, &Map::new())
         .await?;
     specializations.save(tx, id).await?;
-    Ok(crm_schemas::told(definition.as_ref(), given.into_now()))
+    table.read(tx, id, definition.as_ref()).await
 }
 
 pub async fn update(
@@ -248,15 +249,15 @@ pub async fn update(
     (record, id): (Uuid, Uuid),
     input: Input,
 ) -> Result<Row> {
-    let (extended, changed) = replace(tx, place, (record, id), |_| Ok(input)).await?;
+    let (extended, changed) = replace(tx, place, (record, id), false, |_| Ok(input)).await?;
     if changed {
         tell(tx, place, record).await?;
     }
     row(tx, place, id, extended).await
 }
 
-/// Changes these fields of a row, without telling it: see [`tell`]. Returns whether
-/// anything did. The values are told as for [`put`].
+/// Changes these fields of a row as a message asks, without telling it: see [`tell`]. What a
+/// row always has goes to another one if it has to. Returns whether anything changed. The values are told as for [`put`].
 pub async fn change(
     tx: &mut TenantTx,
     place: &Place,
@@ -273,17 +274,20 @@ pub async fn change(
         };
         records::input_over(&current, &values)
     };
-    Ok(replace(tx, place, row, over).await?.1)
+    Ok(replace(tx, place, row, true, over).await?.1)
 }
 
-/// `input` gives all that it takes, from the values that it has.
+/// `input` gives all that it takes, from the values that it has. `alone`: nobody is there to
+/// say which row takes over.
 async fn replace(
     tx: &mut TenantTx,
     place: &Place,
     (record, id): (Uuid, Uuid),
+    alone: bool,
     input: impl FnOnce(Map<String, Value>) -> Result<Input>,
 ) -> Result<(Map<String, Value>, bool)> {
     let table = place.table;
+    crm_schemas::hold_rows(tx, record).await?;
     let known = sqlx::query(AssertSqlSafe(format!(
         "SELECT FROM {} WHERE id = $1 AND {OWNER} = $2 FOR UPDATE",
         table.name
@@ -295,7 +299,11 @@ async fn replace(
     known.ok_or(Error::NotFound)?;
     let definition = table.definition(tx).await?;
     let current = table.read(tx, id, definition.as_ref()).await?;
-    let input = input(current.clone())?;
+    let mut input = input(current.clone())?;
+    if alone {
+        let (row, wanted) = ((record, id), &mut input.extended);
+        crm_schemas::hand_over(tx, table, row, definition.as_ref(), wanted, &current).await?;
+    }
     let given = table
         .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
         .await?;
@@ -315,16 +323,26 @@ async fn replace(
     ))
 }
 
-pub async fn remove(tx: &mut TenantTx, place: &Place, (record, id): (Uuid, Uuid)) -> Result<()> {
-    take_out(tx, place, record, &[id]).await?;
+pub async fn remove(
+    tx: &mut TenantTx,
+    place: &Place,
+    (record, id): (Uuid, Uuid),
+    heirs: &Heirs,
+) -> Result<()> {
+    take_out(tx, place, (record, &[id]), heirs).await?;
     tell(tx, place, record).await
 }
 
 /// Removes these rows of a record for good, without telling it: see [`tell`]. The history
 /// keeps what they held. Not found if one of them is not there.
-pub async fn take_out(tx: &mut TenantTx, place: &Place, record: Uuid, rows: &[Uuid]) -> Result<()> {
+pub async fn take_out(
+    tx: &mut TenantTx,
+    place: &Place,
+    (record, rows): (Uuid, &[Uuid]),
+    heirs: &Heirs,
+) -> Result<()> {
     check(tx, place, record).await?;
-    let all = crm_schemas::with_specializations(tx, place.table, rows).await?;
+    let leaving = crm_schemas::leaving(tx, place.table, (record, rows), heirs).await?;
     let removed = sqlx::query(AssertSqlSafe(format!(
         "DELETE FROM {} WHERE id = ANY ($1) AND {OWNER} = $2",
         place.table.name
@@ -335,7 +353,7 @@ pub async fn take_out(tx: &mut TenantTx, place: &Place, record: Uuid, rows: &[Uu
     .await?
     .rows_affected();
     match usize::try_from(removed) == Ok(rows.len()) {
-        true => crm_schemas::rows_removed(tx, &all).await,
+        true => leaving.gone(tx).await,
         false => Err(Error::NotFound),
     }
 }

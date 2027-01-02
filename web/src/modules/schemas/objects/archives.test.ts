@@ -15,6 +15,7 @@ const archive = (part: Partial<ModuleArchive>): ModuleArchive => ({
   held: [],
   tables: [],
   needs: [],
+  actions: [],
   ...part,
 });
 

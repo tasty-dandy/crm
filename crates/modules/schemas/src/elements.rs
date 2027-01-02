@@ -26,7 +26,7 @@ use crate::personal::{self, Personal};
 use crate::structure::{FIELDS, SCHEMAS};
 use crate::{
     Table, alike, approvals, business, event_building, field_building, held, masked, named,
-    reference_building, store,
+    norm_building, one, reference_building, store,
 };
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
@@ -291,6 +291,7 @@ pub async fn detail(
         Of::List => Some(of_list(tx, element).await?),
         Of::Value => Some(of_value(tx, element).await?),
         Of::Reference => Some(reference_building::detail(tx, element).await?),
+        Of::Norm => Some(norm_building::detail(tx, known, element).await?),
         Of::Event => Some(event_building::detail(tx, element).await?),
         Of::Field => inner_field(tx, known, element.id)
             .await?
@@ -904,6 +905,7 @@ impl Added {
                 "needs_approval": field.needs_approval,
                 "approvers": Some(&field.approvers).filter(|roles| !roles.is_empty()),
                 "among_team": field.among_team, "opens_record": field.opens_record,
+                "only_one": field.only_one, "always_one": field.always_one,
                 "accepts": field.accepts, "max_size": field.max_size,
             });
             let lines = if is_archived {
@@ -1023,6 +1025,8 @@ fn field_columns() -> Vec<Column> {
         raw("approvers", approvals::APPROVERS),
         raw("among_team", named::AMONG),
         yes("opens_record", named::OPENS),
+        yes("only_one", one::ONLY),
+        yes("always_one", one::ALWAYS),
         raw("accepts", held::ACCEPTED),
         raw("max_size", held::LARGEST),
         raw("names", TRANSLATIONS),

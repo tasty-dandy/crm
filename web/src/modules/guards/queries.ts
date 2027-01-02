@@ -1,5 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Action } from "../../api/types/Action.ts";
 import type { GuardCount } from "../../api/types/GuardCount.ts";
+import type { GuardDeed } from "../../api/types/GuardDeed.ts";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { GuardGroup } from "../../api/types/GuardGroup.ts";
 import type { GuardOutcome } from "../../api/types/GuardOutcome.ts";
@@ -17,6 +19,17 @@ export function useGuards() {
   return useQuery({
     queryKey: [tenant.id, "guards"],
     queryFn: () => api<GuardDetail[]>("GET", "/guards"),
+  });
+}
+
+/** What can be done with each of them. */
+export function useGuardActions() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "guards", "actions"],
+    queryFn: () => api<Action<GuardDeed>[]>("GET", "/guards/actions"),
+    // Someone else may have started to change the settings.
+    staleTime: 0,
   });
 }
 

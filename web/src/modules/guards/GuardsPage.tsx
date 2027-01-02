@@ -1,6 +1,8 @@
 import { type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
+import type { Action } from "../../api/types/Action.ts";
+import type { GuardDeed } from "../../api/types/GuardDeed.ts";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { GuardGroup } from "../../api/types/GuardGroup.ts";
 import type { GuardInput } from "../../api/types/GuardInput.ts";
@@ -16,7 +18,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { Uses } from "../../core/Uses.tsx";
 import { culture, t } from "../../i18n/index.ts";
 import { problemOf, textOf } from "../../i18n/messages.ts";
-import { named } from "../../i18n/names.ts";
+import { named, ownName } from "../../i18n/names.ts";
 import type { Property } from "../../property-grid/index.ts";
 import {
   BackLink,
@@ -71,6 +73,7 @@ import {
 import {
   useCount,
   useFound,
+  useGuardActions,
   useGuardChange,
   useGuards,
   useKnown,
@@ -82,9 +85,13 @@ import "./guards.css";
 
 const GUARDS = "objets/guards";
 
+const deedOf = (actions: Action<GuardDeed>[], key: GuardDeed) =>
+  actions.find((one) => one.key === key)!;
+
 interface Loaded {
   guards: GuardDetail[];
   known: Known;
+  actions: Action<GuardDeed>[];
   /** Type of record of the module beside them, if it has one. */
   usual: string | undefined;
   /** What can be opened besides them. */
@@ -111,15 +118,17 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
   const { data, waiting } = useData();
   const guards = useGuards();
   const known = useKnown();
+  const actions = useGuardActions();
   if (!data) return waiting;
-  if (!guards.data || !known.data) {
-    const error = guards.error ?? known.error;
+  if (!guards.data || !known.data || !actions.data) {
+    const error = guards.error ?? known.error ?? actions.error;
     if (!error) return <Loading />;
     return (
       <LoadFailure
         error={error}
         retry={() => {
           void guards.refetch();
+          void actions.refetch();
           known.refetch();
         }}
       />
@@ -132,7 +141,13 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
     ({ block, object }) => block === module && typeOf(kinds, object),
   )?.object;
   const side = <ModuleSide structure={data.structure} modules={data.modules} module={module} />;
-  return children({ guards: guards.data, known: known.data, usual, side });
+  return children({
+    guards: guards.data,
+    known: known.data,
+    actions: actions.data,
+    usual,
+    side,
+  });
 }
 
 /** Those of the company, by type of record. */
@@ -257,9 +272,10 @@ const NO_OTHER = "";
 
 const line = { group: "general", type: "text", readOnly: true } as const;
 
-function Create({ guards, known, usual, side, trip }: Loaded & { trip: RoundTrip | null }) {
+function Create({ guards, known, actions, usual, side, trip }: Loaded & { trip: RoundTrip | null }) {
   const texts = t.guards;
-  const { tenant, production, path, api } = useTenant();
+  const { tenant, production, path, perform } = useTenant();
+  const adding = deedOf(actions, "add");
   const origin = useOrigin();
   const [labels, setLabels] = useState<Labels>({});
   const [object, setObject] = useState(trip?.object ?? usual ?? known.types[0]!.object);
@@ -284,7 +300,7 @@ function Create({ guards, known, usual, side, trip }: Loaded & { trip: RoundTrip
         definition,
         ...(key && { key }),
       };
-      return api<GuardDetail>("POST", "/guards", input);
+      return perform<GuardDetail>(adding, "POST", "/guards", input);
     },
     {
       onSaved: unsaved.release,
@@ -377,7 +393,7 @@ function Create({ guards, known, usual, side, trip }: Loaded & { trip: RoundTrip
         buttons={
           <>
             <Button type="submit" primary busy={save.isPending}>
-              {trip ? texts.createAndReturn : texts.submit}
+              {trip ? texts.createAndReturn : ownName(adding.names)}
             </Button>
             <LinkButton to={back}>{t.common.cancel}</LinkButton>
           </>
@@ -392,12 +408,14 @@ const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stri
 
 function Edit({
   known,
+  actions,
   side,
   guard,
   trip,
 }: Loaded & { guard: GuardDetail; trip: RoundTrip | null }) {
   const texts = t.guards;
-  const { tenant, production, path, api } = useTenant();
+  const { tenant, production, path, perform } = useTenant();
+  const changing = deedOf(actions, "change");
   const lock = useGuardLock();
   const locked = Boolean(lock);
   usePageTitle(named(guard.labels));
@@ -413,7 +431,7 @@ function Edit({
   const [saved, setSaved] = useState(false);
   const inProgress = useWorkflowsWithGuard(guard.key);
   const save = useGuardChange(
-    (input: GuardUpdate) => api<GuardDetail>("PUT", `/guards/${guard.id}`, input),
+    (input: GuardUpdate) => perform<GuardDetail>(changing, "PUT", `/guards/${guard.id}`, input),
     {
       onSaved: () => setAsking(null),
       // As the server wrote it: nothing is left to save.
@@ -487,6 +505,7 @@ function Edit({
       {asking === "save" && (
         <Change
           guard={guard}
+          action={changing}
           inProgress={inProgress.data ?? []}
           definition={definition}
           busy={save.isPending}
@@ -498,6 +517,7 @@ function Edit({
       {asking === "delete" && (
         <Delete
           guard={guard}
+          action={deedOf(actions, "delete")}
           onClose={() => setAsking(null)}
           onDeleted={unsaved.release}
           onDone={() => unsaved.leave(path(trip?.back ?? GUARDS), { replace: true })}
@@ -511,6 +531,7 @@ function Edit({
 /** Before a guard that something uses is changed. */
 function Change({
   guard,
+  action,
   inProgress,
   definition,
   busy,
@@ -519,6 +540,7 @@ function Change({
   onClose,
 }: {
   guard: GuardDetail;
+  action: Action<GuardDeed>;
   /** The workflows whose records in progress look at it. */
   inProgress: WorkflowWithGuard[];
   definition: GuardGroup;
@@ -546,7 +568,7 @@ function Change({
       <ErrorNote error={error} />
       <div className="row">
         <Button primary busy={busy} onClick={onConfirm}>
-          {texts.change}
+          {ownName(action.names)}
         </Button>
         <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>
@@ -596,18 +618,20 @@ function InProgress({ workflows }: { workflows: WorkflowWithGuard[] }) {
 
 function Delete({
   guard,
+  action,
   onClose,
   onDeleted,
   onDone,
 }: {
   guard: GuardDetail;
+  action: Action<GuardDeed>;
   onClose: () => void;
   onDeleted: () => void;
   onDone: () => void;
 }) {
   const texts = t.guards;
-  const { api } = useTenant();
-  const remove = useGuardChange(() => api<void>("DELETE", `/guards/${guard.id}`), {
+  const { perform } = useTenant();
+  const remove = useGuardChange(() => perform<void>(action, "DELETE", `/guards/${guard.id}`), {
     onSaved: onDeleted,
     onDone,
   });
@@ -627,7 +651,7 @@ function Delete({
   return (
     <Deletion
       name={name}
-      what={texts.delete}
+      what={ownName(action.names)}
       error={remove.error}
       busy={remove.isPending}
       onConfirm={() => remove.mutate()}

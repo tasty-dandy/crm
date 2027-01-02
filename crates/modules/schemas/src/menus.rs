@@ -48,7 +48,11 @@ pub enum ModuleAction {
     PutBack,
     Archive,
     Restore,
+    /// What was put aside whole: a module, an object or a linked table.
+    BringBack,
     Delete,
+    /// The same, for good. Only for people: production loses its records.
+    Erase,
 }
 
 impl ModuleAction {
@@ -173,6 +177,20 @@ impl ModuleAction {
                 "Wiederherstellen",
                 "Ripristina",
             ),
+            Self::BringBack => Names::new(
+                "Rétablir",
+                "Restore",
+                "Restablecer",
+                "Wiederherstellen",
+                "Ripristinare",
+            ),
+            Self::Erase => Names::new(
+                "Supprimer pour de bon",
+                "Delete for good",
+                "Eliminar definitivamente",
+                "Endgültig löschen",
+                "Eliminare definitivamente",
+            ),
             Self::Delete => Names::new("Supprimer", "Delete", "Eliminar", "Löschen", "Elimina"),
         }
     }
@@ -191,6 +209,8 @@ pub type Told = Action<ModuleAction>;
 pub struct ModuleActions {
     /// Of the module itself: the background of its diagram.
     pub module: Vec<Told>,
+    /// Of the module as a whole: at the bottom of its own grid.
+    pub whole: Vec<Told>,
     /// Of each object, linked table and list, by its key in the structure. Those of the
     /// other modules are there too: they are shown next to those of this one.
     pub tables: BTreeMap<String, Vec<Told>>,
@@ -329,6 +349,22 @@ fn of_background(own: bool, locks: &Locks) -> Vec<Told> {
     all
 }
 
+/// `needed`: why the others cannot do without it.
+fn of_whole(own: bool, needed: Option<&Error>, locks: &Locks) -> Vec<Told> {
+    let supplied = (!own).then(|| Error::conflict(Reason::SuppliedByCrm));
+    let off = supplied.as_ref().or(locks.modules.as_ref()).or(needed);
+    vec![ModuleAction::Delete.told(off)]
+}
+
+/// Those of something that is archived. `within`: its module is archived too.
+pub fn of_archive(within: bool, lock: Option<&Error>) -> Vec<Told> {
+    let first = within.then(|| Error::conflict(Reason::ModuleArchived));
+    vec![
+        ModuleAction::BringBack.told(lock.or(first.as_ref())),
+        ModuleAction::Erase.told(lock),
+    ]
+}
+
 /// What decides of the actions on a field that the tenant added.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AddedField {
@@ -414,6 +450,15 @@ async fn of_module(
     Ok(Json(all(&mut tx, known, &module).await?))
 }
 
+/// What it refuses, rather than what went wrong.
+fn refusal(tried: Result<()>) -> Result<Option<Error>> {
+    match tried {
+        Ok(()) => Ok(None),
+        Err(error) if error.reason().is_some() => Ok(Some(error)),
+        Err(error) => Err(error),
+    }
+}
+
 /// The menus of everything that the diagrams of a module show: one of the tenant, or
 /// the base one.
 pub async fn all(
@@ -422,8 +467,10 @@ pub async fn all(
     module: &str,
 ) -> Result<ModuleActions> {
     let own = module != BASE;
+    let mut needed = None;
     if own {
         modules::check_exists(tx, module).await?;
+        needed = refusal(modules::check_unneeded(tx, module).await)?;
     }
     let ctx = tx.context().clone();
     let locks = Locks::of(tx).await?;
@@ -514,6 +561,7 @@ pub async fn all(
     });
     Ok(ModuleActions {
         module: of_background(own, &locks),
+        whole: of_whole(own, needed.as_ref(), &locks),
         fields: fields.collect(),
         tables,
         reference: of_reference(&locks),
@@ -687,6 +735,33 @@ mod tests {
             told(&elsewhere.actions(None)),
             ["delete: of_another_module"]
         );
+    }
+
+    #[test]
+    fn a_module_goes_whole_unless_something_holds_it() {
+        let needed = Error::conflict(Reason::ModuleArchived);
+        assert_eq!(told(&of_whole(true, None, &OPEN)), ["delete"]);
+        assert_eq!(
+            told(&of_whole(true, Some(&needed), &OPEN)),
+            ["delete: module_archived"]
+        );
+        assert_eq!(
+            told(&of_whole(true, Some(&needed), &locked())),
+            ["delete: settings_locked"]
+        );
+        assert_eq!(
+            told(&of_whole(false, None, &locked())),
+            ["delete: supplied_by_crm"]
+        );
+    }
+
+    #[test]
+    fn what_is_archived_comes_back_after_its_module() {
+        assert_eq!(told(&of_archive(false, None)), ["bring_back", "erase"]);
+        let within = ["bring_back: module_archived", "erase"];
+        assert_eq!(told(&of_archive(true, None)), within);
+        let off = ["bring_back: settings_locked", "erase: settings_locked"];
+        assert_eq!(told(&of_archive(true, locked().modules.as_ref())), off);
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crm_scripts::Runner;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::Adjusted;
 use crate::acts::Act;
 use crate::auth::{self, Calls, Oidc};
 use crate::building::{Ahead, Built, Came, Form, Site};
@@ -40,7 +41,7 @@ use crate::{
     standard::{self, Follower},
     structure::{self, Block, Structure},
     timezone::Located,
-    uses::{Setting, Usage},
+    uses::{Following, Setting, Usage},
     views::{self, Lines, Listing, Page, Part, Sheet},
 };
 
@@ -446,6 +447,16 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// The records on their way that look at a setting of another module as it is now.
+    fn following<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, crate::Result<Vec<Following>>> {
+        let _ = (tx, setting);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// The fields of the records that name members or teams, for when one of them goes away.
     fn naming<'a>(
         &'a self,
@@ -702,6 +713,18 @@ pub trait Module: Send + Sync {
         before: &'a SettingsState,
         after: &'a SettingsState,
     ) -> BoxFuture<'a, crate::Result<Vec<(Uuid, Duplicates)>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// What such a change writes by itself in the records of the tenant, by the id of the
+    /// setting that has it do so. Nothing is refused: it is told before.
+    fn adjusted<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<(Uuid, Adjusted)>>> {
         let _ = (tx, before, after);
         Box::pin(async { Ok(Vec::new()) })
     }

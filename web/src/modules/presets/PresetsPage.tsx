@@ -2,6 +2,8 @@ import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router";
 import type { Field } from "../../api/types/Field.ts";
 import type { Labels } from "../../api/types/Labels.ts";
+import type { Action } from "../../api/types/Action.ts";
+import type { PresetDeed } from "../../api/types/PresetDeed.ts";
 import type { PresetDetail } from "../../api/types/PresetDetail.ts";
 import type { PresetField } from "../../api/types/PresetField.ts";
 import type { PresetFill } from "../../api/types/PresetFill.ts";
@@ -53,15 +55,19 @@ import {
   slotOf,
   sourcesFor,
 } from "./fields.ts";
-import { useFillable, usePresetChange, usePresets } from "./queries.ts";
+import { useFillable, usePresetActions, usePresetChange, usePresets } from "./queries.ts";
 import { propertyKey } from "./start.ts";
 import "../guards/guards.css";
 import "./presets.css";
 
 const PRESETS = "objets/presets";
 
+const deedOf = (actions: Action<PresetDeed>[], key: PresetDeed) =>
+  actions.find((one) => one.key === key)!;
+
 interface Loaded {
   presets: PresetDetail[];
+  actions: Action<PresetDeed>[];
   fillable: Fillable;
   /** Name in the schemas of the objects of the module beside them. */
   usual: string[];
@@ -76,15 +82,17 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
   const { data, waiting } = useData();
   const presets = usePresets();
   const fillable = useFillable();
+  const actions = usePresetActions();
   if (!data) return waiting;
-  if (!presets.data || !fillable.data) {
-    const error = presets.error ?? fillable.error;
+  if (!presets.data || !fillable.data || !actions.data) {
+    const error = presets.error ?? fillable.error ?? actions.error;
     if (!error) return <Loading />;
     return (
       <LoadFailure
         error={error}
         retry={() => {
           void presets.refetch();
+          void actions.refetch();
           fillable.refetch();
         }}
       />
@@ -99,7 +107,12 @@ function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
   return (
     <Layout side={side} path={pathname}>
       <div className="guards-center stack">
-        {children({ presets: presets.data, fillable: fillable.data, usual })}
+        {children({
+          presets: presets.data,
+          fillable: fillable.data,
+          actions: actions.data,
+          usual,
+        })}
       </div>
     </Layout>
   );
@@ -186,7 +199,7 @@ export function NewPreset() {
   const locked = usePresetLock();
   usePageTitle(t.presets.create);
   if (locked) return <Navigate to={path(PRESETS)} replace />;
-  return <Frame>{({ fillable, usual }) => <Form fillable={fillable} usual={usual} />}</Frame>;
+  return <Frame>{(loaded) => <Form {...loaded} />}</Frame>;
 }
 
 export function EditPreset() {
@@ -195,13 +208,13 @@ export function EditPreset() {
   usePageTitle(t.presets.title);
   return (
     <Frame>
-      {({ presets, fillable }) => {
+      {({ presets, fillable, actions }) => {
         const preset = presets.find((one) => one.id === id);
         // Someone may have deleted it. Its object may come from a module that is gone.
         if (!preset || !fillable.objects.some(({ target }) => target === preset.target)) {
           return <Navigate to={path(PRESETS)} replace />;
         }
-        return <Form key={preset.id} fillable={fillable} preset={preset} />;
+        return <Form key={preset.id} fillable={fillable} actions={actions} preset={preset} />;
       }}
     </Frame>
   );
@@ -232,15 +245,18 @@ function valueFor({ kind }: PresetField, text: string): JsonValue {
 /** A name and an object to make it, then the fields to fill on its own page. */
 function Form({
   fillable,
+  actions,
   usual = [],
   preset,
 }: {
   fillable: Fillable;
+  actions: Action<PresetDeed>[];
   usual?: string[];
   preset?: PresetDetail;
 }) {
   const texts = t.presets;
-  const { tenant, api, path } = useTenant();
+  const { tenant, perform, path } = useTenant();
+  const action = deedOf(actions, preset ? "change" : "add");
   const locked = usePresetLock();
   const { objects, schemas } = fillable;
   const origin = useOrigin();
@@ -287,7 +303,7 @@ function Form({
           fields: {},
           extended: {},
         };
-        return api<PresetDetail>("POST", "/presets", input);
+        return perform<PresetDetail>(action, "POST", "/presets", input);
       }
       const fill = (key: string, value: JsonValue): PresetFill => {
         const source = draft.sources[key];
@@ -309,7 +325,7 @@ function Form({
           added.map(({ key }) => [key, fill(propertyKey(key), typed[key] ?? null)]),
         ),
       };
-      return api<PresetDetail>("PUT", `/presets/${preset.id}`, update);
+      return perform<PresetDetail>(action, "PUT", `/presets/${preset.id}`, update);
     },
     {
       onSaved: unsaved.release,
@@ -373,7 +389,7 @@ function Form({
                 </SavingButton>
               ) : (
                 <Button type="submit" primary writes locked={locked} busy={save.isPending}>
-                  {texts.submit}
+                  {ownName(action.names)}
                 </Button>
               )}
               <LinkButton to={path((!preset && origin) || PRESETS)}>{t.common.cancel}</LinkButton>
@@ -388,6 +404,7 @@ function Form({
         {deleting && preset && (
           <Delete
             preset={preset}
+            action={deedOf(actions, "delete")}
             onClose={() => setDeleting(false)}
             onDeleted={unsaved.release}
             onDone={back}
@@ -574,24 +591,26 @@ function ColumnValue({
 
 function Delete({
   preset,
+  action,
   onClose,
   onDeleted,
   onDone,
 }: {
   preset: PresetDetail;
+  action: Action<PresetDeed>;
   onClose: () => void;
   onDeleted: () => void;
   onDone: () => void;
 }) {
-  const { api } = useTenant();
-  const remove = usePresetChange(() => api<void>("DELETE", `/presets/${preset.id}`), {
+  const { perform } = useTenant();
+  const remove = usePresetChange(() => perform<void>(action, "DELETE", `/presets/${preset.id}`), {
     onSaved: onDeleted,
     onDone,
   });
   return (
     <Deletion
       name={named(preset.labels)}
-      what={t.presets.delete}
+      what={ownName(action.names)}
       error={remove.error}
       busy={remove.isPending}
       onConfirm={() => remove.mutate()}

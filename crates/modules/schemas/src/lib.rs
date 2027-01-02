@@ -44,8 +44,10 @@ mod menus;
 mod model;
 mod modules;
 mod named;
+mod norm_building;
 mod norms;
 mod objects;
+mod one;
 mod own;
 mod own_routes;
 mod people;
@@ -66,6 +68,7 @@ mod table;
 mod table_building;
 mod values;
 mod views;
+mod whole_building;
 mod wholes;
 mod wholes_routes;
 
@@ -83,8 +86,8 @@ use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
-    CopiedTable, Correction, Db, Delivery, Follower, Migration, Module, Naming, OwnObject, OwnPart,
-    Permission, Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
+    Adjusted, CopiedTable, Correction, Db, Delivery, Follower, Migration, Module, Naming,
+    OwnObject, OwnPart, Permission, Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 use uuid::Uuid;
 
@@ -93,12 +96,14 @@ pub use alike::{
     Likeness, Look, Similar, SimilarRecord, likenesses, likenesses_of, looks_of, similar_of,
     written_alike,
 };
-pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed, rows_removed};
+pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed};
 pub use asked::{
     ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
     texts as asked_texts,
 };
-pub use building::{deed_of as module_deed, labels_told, texts as given_texts};
+pub use building::{
+    deed_of as module_deed, is_open as is_open_module, labels_told, texts as given_texts,
+};
 pub use business::{
     BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, depart, event_in,
     event_with_fields, events_in, key_of, listening_to, send, send_as,
@@ -108,7 +113,7 @@ pub use duplicates::{
     Creating, DuplicateRule, Same, Twin, created, refuse as refuse_duplicates,
     rules_of as all_duplicate_rules_of, same_as, sure_rules_of as duplicate_rules_of, twins_of,
 };
-pub use event_building::NOBODY as NOBODY_LISTENS;
+pub use event_building::{NOBODY as NOBODY_LISTENS, USED_BY, fully_named, users as users_told};
 pub use forms::{
     new_record, property_key, record_fields, record_values, row_fields, schema_fields,
     specialization_key, usual,
@@ -117,7 +122,7 @@ pub use held::{
     FileState, StoredFile, details as file_details, give as give_file, ids as file_ids,
     to_fill as file_field,
 };
-pub use keys::of_object as object_key;
+pub use keys::{of_object as object_key, of_value as value_key};
 pub use linked::{
     Kind as LinkedKind, OWNER as LINKED_OWNER, OwnTable, ROW as LINKED_ROW, all as linked_tables,
     ever_linked_to, linked_to,
@@ -141,6 +146,7 @@ pub use named::{
     named as names_people, naming_all, offered as people_filters, still as still_named,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
+pub use one::{Heirs, Leaving, asks as taking_over, hand_over, hold as hold_rows, leaving};
 pub use own::{
     MAX_LENGTH as MAX_OBJECT_KEY, Own, add_text, all as own_objects, in_all_languages, lasting,
     module_of, rows_in_modules, tables,
@@ -154,7 +160,7 @@ pub use rules::{Norm, date};
 pub use specializations::{
     Specialization, Specializations, given as specializations_given, read as specializations,
     read_all as specializations_of_rows, read_at as specializations_at,
-    read_rows_at as specializations_of_rows_at, with_theirs as with_specializations,
+    read_rows_at as specializations_of_rows_at,
 };
 pub use store::{fields_by_target, lock_structure, off_rule};
 pub use stored::{Stored, StoredFields, StoredIn};
@@ -344,6 +350,10 @@ impl Module for Schemas {
                 version: 30,
                 sql: include_str!("../migrations/0030_row_specializations.sql"),
             },
+            Migration {
+                version: 31,
+                sql: include_str!("../migrations/0031_only_one.sql"),
+            },
         ]
     }
 
@@ -527,6 +537,15 @@ impl Module for Schemas {
         after: &'a SettingsState,
     ) -> BoxFuture<'a, Result<Vec<(Uuid, Duplicates)>>> {
         Box::pin(duplicates::between(tx, self.tables, before, after))
+    }
+
+    fn adjusted<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<Vec<(Uuid, Adjusted)>>> {
+        Box::pin(one::between(tx, self.tables, before, after))
     }
 
     fn ask<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {

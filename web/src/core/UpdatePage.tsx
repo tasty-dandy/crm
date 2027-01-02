@@ -141,7 +141,7 @@ function Update({ copy }: { copy: Environment }) {
             <h2>{texts.whatChanges}</h2>
             <SettingChanges
               changes={changes}
-              below={({ used, several, duplicates, back, replaces }) => (
+              below={({ used, several, duplicates, adjusted, back, replaces }) => (
                 <>
                   {replaces && <p className="muted">{t.relations.replaces}</p>}
                   {several !== null && (
@@ -162,6 +162,12 @@ function Update({ copy }: { copy: Environment }) {
                       </ul>
                       <p className="muted">{t.duplicates.correctThere}</p>
                     </div>
+                  )}
+                  {adjusted && adjusted.several > 0 && (
+                    <p className="banner warm">{texts.severalTicked(adjusted.several)}</p>
+                  )}
+                  {adjusted && adjusted.none > 0 && (
+                    <p className="banner info">{texts.noneTicked(adjusted.none)}</p>
                   )}
                   {back.length > 0 && (
                     <p className="banner info">

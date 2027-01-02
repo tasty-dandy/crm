@@ -15,8 +15,6 @@ const removal: Texts["removal"] = {
   on: "Am",
   by: "Von",
   kept: "Aufbewahrte Daten",
-  restore: "Wiederherstellen",
-  erase: "Endgültig löschen",
   openFirst:
     "Beginnen Sie zum Wiederherstellen zuerst, die Einstellungen dieser Umgebung zu ändern.",
   elsewhere:

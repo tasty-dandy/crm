@@ -15,8 +15,6 @@ const removal: Texts["removal"] = {
   on: "Il",
   by: "Da",
   kept: "Dati conservati",
-  restore: "Ripristinare",
-  erase: "Eliminare definitivamente",
   openFirst: "Per ripristinarlo, inizi a modificare le impostazioni di questo ambiente.",
   elsewhere: "Un modulo si ripristina in un ambiente di prova, poi si applica in produzione.",
   withModule: "Il modulo è archiviato: prima lo ripristini.",

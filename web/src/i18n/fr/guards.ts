@@ -5,9 +5,7 @@ export default {
   title: "Guards",
   intro: "Un guard est une condition qui a un nom. On l'écrit une fois, on s'en sert partout.",
   create: "Nouveau guard",
-  submit: "Créer le guard",
   createAndReturn: "Créer et revenir",
-  delete: "Supprimer le guard",
   /** After a guard made on the way. `from`: the page that asked for it. */
   comeBack: (from: string) => `Une fois créé, vous reviendrez à « ${from} », avec ce guard choisi.`,
   /** The same for one that is only looked at. */
@@ -115,7 +113,6 @@ export default {
   trial: "Essayer",
   beforeAfter: (before: number, after: number) =>
     `${plural(before, "fiche le remplissait", "fiches le remplissaient")}, ${number(after)} ${after < 2 ? "le remplira" : "le rempliront"}.`,
-  change: "Changer le guard",
   kept: (name: string) => `« ${name} » ne peut pas être supprimé`,
   reliedOn: "Il est utilisé par :",
   chooseAnother: "Choisissez un autre guard à cet endroit, puis supprimez celui-ci.",

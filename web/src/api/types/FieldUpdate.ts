@@ -33,6 +33,10 @@ masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<str
  */
 among_team?: string | null, opens_record?: boolean | null, 
 /**
+ * See [`Field`].
+ */
+only_one?: boolean | null, always_one?: boolean | null, 
+/**
  * What becomes of the changes that wait, once none has to be accepted any more.
  */
 waiting_changes?: SettledChanges | null, 

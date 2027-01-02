@@ -19,7 +19,8 @@ use crate::model::{
     check_visible, file_rules, visible_characters,
 };
 use crate::named::People;
-use crate::rules::{self, Budget, Rule, When};
+use crate::one::{self, One};
+use crate::rules::{self, Budget, Norm, Rule, When};
 use crate::structure::{self, Place, Properties};
 use crate::{
     Definition, Reason, Table, approvals, business, duplicates, links, lists, modules, named,
@@ -353,6 +354,12 @@ pub async fn add_field(
         opens: input.opens_record.unwrap_or_default(),
     };
     let people = people.checked(tx, input.target.as_deref()).await?;
+    let one = One {
+        only: input.only_one.unwrap_or_default(),
+        always: input.always_one.unwrap_or_default(),
+    };
+    one.check(tx, table, input.field_type, input.multiple)
+        .await?;
     let column_name = match table {
         Some(_) => Some(new_column(tx, &input.key).await?),
         None => None,
@@ -363,9 +370,9 @@ pub async fn add_field(
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
               column_name, norm, minimum, maximum, target, guard, search_guard,
               format, personal, masked, visible_characters, seen_by, needs_approval, approvers,
-              among_team, opens_record, accepts, max_size, position)
+              among_team, opens_record, accepts, max_size, only_one, always_one, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-             $20, $21, $22, $23, $24, $25, $26, $27, $28,
+             $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
              COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
@@ -399,6 +406,8 @@ pub async fn add_field(
     .bind(people.opens)
     .bind(accepts)
     .bind(max_size)
+    .bind(one.only)
+    .bind(one.always)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -514,11 +523,11 @@ async fn choose_list(
 /// apart from the columns of the modules, present and to come.
 async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
     Ok(sqlx::query_scalar(
-        // At most 63 bytes, all of them ASCII.
+        // At most 63 bytes, all of them ASCII. One more than those of the history: one is free.
         "SELECT candidate FROM (
              SELECT i, 'x_' || left($1, 54) || CASE WHEN i > 1 THEN '_' || i ELSE '' END
                  AS candidate
-             FROM generate_series(1, 100000) i
+             FROM generate_series(1, 1 + (SELECT count(*) FROM schemas.fields_history)) i
          ) candidates
          WHERE NOT EXISTS (SELECT FROM schemas.fields_history
                            WHERE data ->> 'column_name' = candidate)
@@ -796,6 +805,17 @@ pub async fn off_rule(
     field: Uuid,
     archived: bool,
 ) -> Result<(HashSet<Uuid>, bool)> {
+    off_norm(tx, tables, field, archived, None).await
+}
+
+/// The same with another norm than that of the field, if there is one.
+pub async fn off_norm(
+    tx: &mut TenantTx,
+    tables: &[&Table],
+    field: Uuid,
+    archived: bool,
+    instead: Option<&Norm>,
+) -> Result<(HashSet<Uuid>, bool)> {
     let mut found = HashSet::new();
     for table in tables {
         table.hold(tx).await?;
@@ -806,10 +826,10 @@ pub async fn off_rule(
         return Ok((found, false));
     };
     let norms = match &field.norm {
-        Some(norm) => norms::find(tx, std::slice::from_ref(norm)).await?,
-        None => Vec::new(),
+        Some(norm) if instead.is_none() => norms::find(tx, std::slice::from_ref(norm)).await?,
+        _ => Vec::new(),
     };
-    let Some(rule) = Rule::of(field, norms.first()) else {
+    let Some(rule) = Rule::of(field, instead.or(norms.first())) else {
         return Ok((found, false));
     };
     let mut budget = Budget::new(MAX_TIME);
@@ -1076,6 +1096,21 @@ pub async fn update_field(
             return Err(Error::conflict(Reason::OpensRecords { count }).on("opens_record"));
         }
     }
+    let yes_or_no = field_type == FieldType::Boolean;
+    let only = input.only_one.unwrap_or(before.only_one && yes_or_no);
+    let one = One {
+        only,
+        always: input.always_one.unwrap_or(before.always_one && only),
+    };
+    let table = target.as_deref();
+    let table = table.and_then(|target| tables.iter().copied().find(|t| t.target == target));
+    one.check(tx, table, field_type, input.multiple).await?;
+    if one.only && !before.only_one && field_type == before.field_type && !input.confirmed {
+        let count = one::several(tx, table, before).await?;
+        if count > 0 {
+            return Err(Error::conflict(Reason::SeveralTicked { count }).on("only_one"));
+        }
+    }
     check_link_guards(field_type, &input.guard, &input.search_guard)?;
     if let Some(target) = &now.target {
         links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
@@ -1094,7 +1129,7 @@ pub async fn update_field(
              guard = $13, search_guard = $14, format = $15, personal = $16,
              masked = $17, visible_characters = $18, seen_by = $19,
              needs_approval = $20, approvers = $21, among_team = $22, opens_record = $23,
-             accepts = $24, max_size = $25
+             accepts = $24, max_size = $25, only_one = $26, always_one = $27
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -1122,6 +1157,8 @@ pub async fn update_field(
     .bind(people.opens)
     .bind(accepts)
     .bind(max_size)
+    .bind(one.only)
+    .bind(one.always)
     .fetch_one(tx.conn())
     .await?;
     if input.multiple && !before.multiple {
@@ -1169,6 +1206,7 @@ async fn check_single(
 /// Archives or restores a field. Stored values are kept in both cases.
 pub async fn set_field_archived(
     tx: &mut TenantTx,
+    tables: &[&Table],
     schema_id: Uuid,
     id: Uuid,
     archived: bool,
@@ -1183,6 +1221,7 @@ pub async fn set_field_archived(
                 .await?;
         duplicates::check_free(tx, &before.ok_or(Error::NotFound)?).await?;
     }
+    let before = properties(tx).await?;
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
          SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, now()) END
@@ -1194,6 +1233,10 @@ pub async fn set_field_archived(
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;
+    if field.always_one {
+        // Nobody saw what it was meanwhile.
+        restructure(tx, tables, &before).await?;
+    }
     let kind = if archived {
         objects::FIELD_ARCHIVED
     } else {

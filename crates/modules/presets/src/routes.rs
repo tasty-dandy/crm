@@ -2,12 +2,14 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
+use crm_kernel::actions::Action;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Permission, Result};
 use crm_schemas::Table;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::building::{self, PresetDeed};
 use crate::fillable::{self, TargetView};
 use crate::model::{AvailablePreset, GivenPreset, PresetDetail, PresetInput, PresetUpdate};
 use crate::{WRITE, source, store};
@@ -20,6 +22,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/objects", get(objects))
+        .route("/actions", get(actions))
         .route("/available", get(available))
         .route("/profiles/{id}", put(give))
         .route("/{id}", put(update).delete(delete))
@@ -46,6 +49,12 @@ async fn objects(
     };
     let targets = fillable::all(&records, tables).into_iter();
     Ok(Json(targets.map(view).collect()))
+}
+
+/// The buttons of the screens about the presets.
+async fn actions(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Action<PresetDeed>>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(building::actions(&mut tx).await?))
 }
 
 /// What someone is about to create.

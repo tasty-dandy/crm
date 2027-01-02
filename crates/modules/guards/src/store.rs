@@ -101,7 +101,7 @@ pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
     Ok(unsound)
 }
 
-fn setting(key: &str) -> Setting<'_> {
+pub fn setting(key: &str) -> Setting<'_> {
     Setting {
         kind: GUARD,
         within: "",
@@ -559,8 +559,8 @@ pub async fn is_met(
 #[derive(Serialize, sqlx::FromRow, TS)]
 #[ts(export, rename = "GuardCount")]
 pub struct Count {
-    met: i64,
-    total: i64,
+    pub met: i64,
+    pub total: i64,
 }
 
 /// How many records meet a guard now, and would no longer with these conditions, among those
@@ -621,15 +621,15 @@ pub async fn count(
 #[derive(Debug, Serialize, TS)]
 #[ts(export, rename = "GuardOutcome")]
 pub struct Outcome {
-    met: bool,
+    pub met: bool,
     /// For related records: those that the person may see.
     #[ts(type = "number | null")]
-    found: Option<i64>,
+    pub found: Option<i64>,
     /// Those that meet the conditions, among them.
     #[ts(type = "number | null")]
-    matching: Option<i64>,
+    pub matching: Option<i64>,
     /// One for each condition of a group.
-    conditions: Vec<Outcome>,
+    pub conditions: Vec<Outcome>,
 }
 
 pub async fn try_on(

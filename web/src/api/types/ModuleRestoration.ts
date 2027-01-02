@@ -3,7 +3,7 @@ import type { HeldRows } from "./HeldRows";
 import type { Labels } from "./Labels";
 
 /**
- * What comes back, before doing it.
+ * What comes back.
  */
 export type ModuleRestoration = { 
 /**

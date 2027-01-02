@@ -395,6 +395,10 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
   - **Un automatisme** (`crates/modules/workflows/src/automations/building.rs`) : « Créer l'automatisme » (`add_automation`) d'un module l'envoie entier : départs, cases (`boxes`), flèches (`arrows`) et valeurs. Une flèche se reconnaît à sa case et à son moment (`started`, `succeeded`, `failed`) ; si elle revient en arrière, elle dit combien de fois au plus (`max`) et la suite (`then`, une case ou `end`). Le reste est comme pour un workflow, dont il reprend la lecture des lignes (`automations/drafting.rs`). La réponse reprend les remarques « À vérifier » de l'écran, qui n'empêchent rien, et dit qui peut lancer un automatisme sans départ. Les cases se rangent toutes seules dans le schéma.
   - **Un évènement** (`crates/modules/schemas/src/event_building.rs`) : « Créer l'évènement » (`add_event`) d'un module l'envoie avec ses champs, en lignes comme ceux d'un objet. L'ouvrir rend ses champs, ce qui le déclenche (`sent_by`) et ce qui l'écoute (`heard_by`). Rendre un champ obligatoire alors que quelque chose ne le remplit pas est refusé avec la liste, sauf avec `confirmed`. Ceux du CRM se lisent sans se modifier.
   - **Une date qui déclenche un évènement** (`crates/modules/agenda/src/building.rs`) : « Ajouter une date » (`add_date`) d'un évènement. Décrite avec l'objet dans `given`, l'action dit ses dates, ses fuseaux, ses guards et d'où chaque champ peut venir. La réponse dit que la date vaut aussi pour les fiches qui existent déjà, et si rien n'écoute encore l'évènement. Supprimer demande `confirmed` : les prochains départs sont annulés.
+  - **Un guard** (`crates/modules/guards/src/building.rs`) : « Créer le guard » (`add_guard`) depuis n'importe quel module, car il vaut pour toute l'entreprise. Ses conditions sont des lignes : `key` donne leur place (« 2.1 »), `in` le groupe ou l'objet relié qui les contient. `add_guard` décrit avec l'objet choisi donne les informations possibles et leurs comparaisons. Une condition absente est gardée, `removed` la retire. « Essayer » compte les fiches qui le remplissent, ou en regarde une, sans rien enregistrer. Changer les conditions d'un guard utilisé demande `confirmed`, après avoir dit où il sert, les fiches en cours concernées et les comptes avant et après.
+  - **Un preset** (`crates/modules/presets/src/building.rs`) : `add_preset`, avec une ligne par champ : `value`, ou `source` pour une copie. Un champ donné seul n'est plus rempli. Changer ce qu'il remplit, ou le supprimer, alors que des profils le proposent demande `confirmed`.
+  - **Une norme** (`crates/modules/schemas/src/norm_building.rs`) : `add_norm`, puis « Essayer » sur une valeur. Changer la règle d'une norme utilisée demande `confirmed`, après avoir nommé les champs et compté les fiches qui ne la respecteraient plus. Celles du CRM se choisissent dans un champ, sans se modifier.
+  - **Retirer et rétablir un module** (`crates/modules/schemas/src/whole_building.rs`) : `delete` d'un module dit ce qui part avec et ce qui change ailleurs, puis demande `confirmed`. Il ne le retire que de la copie. `bring_back` rétablit un module, un objet ou une table liée archivés, et demande `confirmed` si un autre module archivé revient avec. « Supprimer pour de bon » (`erase`) n'est jamais proposé à un programme : la production y perdrait ses données.
   - **Les widgets d'un module** (`crates/modules/widgets/src/widget_building.rs`) : « Ajouter un widget » est une action du module. Ses réglages viennent de sa forme (`widget_settings.rs`) : une forme ajoutée est proposée avec les siens, sans rien écrire dans l'API ni dans l'écran, qui lit la même liste (`GET /api/widgets/form`). Les colonnes sont la seule exception à « ce qui est absent est gardé » : elles se donnent en entier, et `parts.removed` dit ce qui part. Un changement qui touche plusieurs fiches, ou qui perd des réglages, n'est enregistré qu'avec `confirmed`.
   - **Un champ** (`field_building.rs`) : ses réglages dépendent de son type. Le serveur les dit tous, avec quand chacun est demandé (`when`) : la grille de l'écran les montre ou les cache, un programme ne reçoit que ceux du type donné. Une liaison vers un objet qui existe est un champ de type `link` ; des lignes propres à l'objet sont une table liée.
   - **Construire** (`crates/modules/views/src/building.rs`) : créer et modifier un module (`add_module`, `update_module`). Les paramètres sont les lignes de la grille de l'écran : les deux lisent `asked.rs`, dans `schemas`. Un programme n'envoie que ce qui change. Chaque module du programme donne ses actions dans `build_deeds()`, `build_form()` et `build()` (modèle : `crates/modules/schemas/src/building.rs`).
@@ -603,6 +607,7 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `DELETE /api/schemas/lists/{liste}` | La supprimer avec ses valeurs. Refusé (`list_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
 | `/api/schemas/lists/{liste}/values` | Les valeurs d'une liste créée par l'entreprise, avec les mêmes appels que `/api/accounts/industries`. Les changer demande le droit sur les propriétés |
 | `GET /api/schemas/norms` | Toutes les normes, celles du CRM comprises (`module` : celui qui l'apporte, vide pour celles de l'entreprise). Ouvert à chaque membre |
+| `GET /api/schemas/norms/all-actions` | Ce qui peut être fait de chaque norme de l'entreprise, et pourquoi ce ne l'est pas pour l'instant |
 | `POST /api/schemas/norms` | Créer une norme : `labels`, `pattern` (une regex pour toute la valeur), `example`, `messages` par langue, `key` facultative. Demande le droit sur les propriétés, comme les trois lignes suivantes |
 | `PUT /api/schemas/norms/{norme}` | Modifier une norme de l'entreprise : `labels`, `pattern`, `example`, `messages` |
 | `DELETE /api/schemas/norms/{norme}` | La supprimer. Refusé (`norm_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
@@ -683,6 +688,7 @@ Un guard dit « seulement si… » : des conditions sur un type de fiche, sous u
 | Appel | Effet |
 |---|---|
 | `GET /api/guards`, `GET …/{id}` | Les guards, avec ce qui les utilise (`used_by`) et ce qui les empêche de servir (`problem`). Ouvert à chaque membre |
+| `GET /api/guards/actions` | Ce qui peut être fait de chaque guard, et pourquoi ce ne l'est pas pour l'instant. `GET /api/presets/actions` : pareil pour les presets |
 | `POST /api/guards` | Créer : `labels`, `object` (le type de fiche), `other` (le type de l'autre fiche, s'il compare), `definition`, et `key` pour choisir sa clé. Demande le droit `guards.write`, comme les deux suivants |
 | `PUT /api/guards/{id}` | Modifier `labels` et `definition` |
 | `DELETE /api/guards/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose l'utilise |
@@ -783,6 +789,19 @@ Un champ « Lien » peut mener à un membre de l'entreprise (`"target": "user"`)
 - **L'API et les imports** reconnaissent aussi une personne par son e-mail.
 - **Départ** : on choisit qui la remplace dans chaque champ, ou personne. Rendre l'accès ne rend pas les fiches. Supprimer une équipe désignée demande laquelle la remplace.
 - **Dans une copie**, ces champs sont vides, comme le responsable. Une donnée livrée avec un module n'en a pas.
+
+### Un seul par fiche
+
+Un champ oui ou non d'une table liée (les adresses, les e-mails, les liens d'un contact…) ou d'une
+spécialisation de ses lignes peut n'être coché que sur une ligne de chaque fiche : l'adresse de
+facturation d'un compte, par exemple. Cela se règle dans la grille du champ, groupe « Règles », ou par
+l'API : `only_one`, et `always_one` pour « Toujours un ».
+
+- **Cocher une ligne décoche l'autre**, dans le même enregistrement. L'historique montre les deux. La base de données refuse une seconde ligne cochée, même si deux personnes cochent au même moment.
+- **« Toujours un »** : la première ligne est cochée d'office. On ne décoche pas, on coche une autre ligne (`always_one`). Retirer la ligne cochée demande laquelle la remplace : `DELETE …?replacement.<champ>=<id de la ligne>`, ou `replacement.<spécialisation>.<champ>`. Sans réponse, c'est refusé (`replacement_needed`). S'il n'en reste aucune, rien n'est demandé.
+- **Un message reçu** qui retire la ligne cochée la donne à la plus ancienne des autres.
+- **Sur un champ qui existe**, l'écran dit combien de fiches ont plusieurs lignes cochées (`several_ticked`) et attend une confirmation (`confirmed`) : la plus récente reste cochée. « Toujours un » coche la plus ancienne là où aucune ne l'est. La mise en production le redit, avec le nombre de la production (`adjusted`).
+- **Widgets** : « Facturation – Ville » donne la ville de cette seule adresse (`addresses.extended.billing.city`). **Guards** et workflows : « a une adresse dont Facturation est oui et … ».
 
 ### Changements à valider
 

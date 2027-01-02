@@ -7,11 +7,13 @@ import {
   useState,
 } from "react";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import type { Action } from "../../../api/types/Action.ts";
 import type { ExtendedSchema } from "../schema.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
+import type { NormDeed } from "../../../api/types/NormDeed.ts";
 import type { Norm } from "../../../api/types/Norm.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import { isAllowed, useTenant } from "../../../core/tenant.ts";
@@ -28,7 +30,7 @@ import {
   usePageTitle,
 } from "../../../ui/controls.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
-import { useDuplicateRules, useLinkedTables, useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
+import { useDuplicateRules, useLinkedTables, useLists, useNormActions, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { ArchivePage } from "./Archives.tsx";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
 import { EditableDiagram } from "./EditableDiagram.tsx";
@@ -78,10 +80,20 @@ export function useData() {
   const schemas = useSchemas();
   const lists = useLists();
   const norms = useNorms();
+  const normActions = useNormActions();
   const used = useUsedFields();
   const layouts = useLayouts();
   const modules = useOwnModules();
-  if (modules.data && structure.data && schemas.data && lists.data && norms.data && used.data && layouts.data) {
+  if (
+    modules.data &&
+    structure.data &&
+    schemas.data &&
+    lists.data &&
+    norms.data &&
+    normActions.data &&
+    used.data &&
+    layouts.data
+  ) {
     return {
       data: {
         structure: structure.data,
@@ -89,12 +101,14 @@ export function useData() {
         schemas: schemas.data,
         lists: lists.data,
         norms: norms.data.filter(({ module }) => !module),
+        normActions: normActions.data,
         used: used.data,
         layouts: layouts.data,
       },
     };
   }
-  const failed = [structure, modules, schemas, lists, norms, used, layouts].find((query) => query.error);
+  const all = [structure, modules, schemas, lists, norms, normActions, used, layouts];
+  const failed = all.find((query) => query.error);
   return {
     waiting: failed ? (
       <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
@@ -130,12 +144,23 @@ interface Props {
   lists: ValueList[];
   /** Those that the tenant made. */
   norms: Norm[];
+  normActions: Action<NormDeed>[];
   used: string[];
   /** Where the tables were moved to, by object. */
   layouts: Record<string, Record<string, TablePlace>>;
 }
 
-function ObjectPage({ object, structure, modules, schemas, lists, norms, used, layouts }: Props) {
+function ObjectPage({
+  object,
+  structure,
+  modules,
+  schemas,
+  lists,
+  norms,
+  normActions,
+  used,
+  layouts,
+}: Props) {
   const { tenant, path, can } = useTenant();
   const navigate = useNavigate();
   const arrange = useArrange(object);
@@ -258,7 +283,14 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
         path={pathname}
         {...(place.kind !== "references" && {
           grid: (onShown) => (
-            <Details modules={modules} place={place} norms={norms} used={used} onShown={onShown} />
+            <Details
+              modules={modules}
+              place={place}
+              norms={norms}
+              normActions={normActions}
+              used={used}
+              onShown={onShown}
+            />
           ),
         })}
       >
@@ -409,21 +441,23 @@ interface DetailsProps {
   modules: OwnModule[];
   place: Place;
   norms: Norm[];
+  normActions: Action<NormDeed>[];
   used: string[];
   /** Once it is there, and not only loading. */
   onShown: () => void;
 }
 
-function Details({ modules, place, norms, used, onShown }: DetailsProps) {
+function Details({ modules, place, norms, normActions, used, onShown }: DetailsProps) {
   const { scope } = useObject();
   useLayoutEffect(onShown, [onShown]);
   if (place.kind === "link") {
     return <LinkGrid link={scope.links.find(({ key }) => key === place.link)!} />;
   }
   if (place.kind === "norm") {
-    return <NormGrid norm={norms.find(({ key }) => key === place.norm)!} />;
+    const norm = norms.find(({ key }) => key === place.norm)!;
+    return <NormGrid norm={norm} actions={normActions} />;
   }
-  if (place.kind === "newNorm") return <NewNormGrid />;
+  if (place.kind === "newNorm") return <NewNormGrid actions={normActions} />;
   if (place.kind === "refusal") return <RefusalOf id={place.refusal} />;
   if (place.kind === "newRefusal") return <NewRefusalGrid />;
   if (place.kind === "newTable") return <NewLinkedGrid modules={modules} />;

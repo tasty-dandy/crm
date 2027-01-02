@@ -18,6 +18,12 @@ pub enum Reason {
     UnknownRecordType,
     /// A group with nothing inside.
     NoCondition,
+    /// None that the person sees has this id.
+    UnknownRecord,
+    /// No group of conditions has this key.
+    UnknownConditionGroup {
+        key: String,
+    },
     TooManyConditions {
         max: usize,
     },

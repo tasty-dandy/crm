@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::{self, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result};
-use crm_schemas::{Creating, Specialization};
+use crm_schemas::{Creating, Heirs, Specialization};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -235,9 +235,10 @@ async fn remove_address(
     State(db): State<Db>,
     ctx: Context,
     Path((id, address_id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<BTreeMap<String, String>>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    store::remove_address(&mut tx, id, address_id).await?;
+    store::remove_address(&mut tx, id, address_id, &Heirs::asked(&query)?).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

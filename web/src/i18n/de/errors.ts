@@ -145,6 +145,11 @@ export const reasons: ReasonTexts = {
   unknown_team: "Dieses Team gibt es nicht.",
   team_named: "Datensätze haben dieses Team: Geben Sie an, welches es ersetzt, oder keines.",
   not_in_team: "Diese Person ist nicht im Team dieses Feldes.",
+  several_ticked: ({ count }) =>
+    `${plural(count, "Eintrag hat", "Einträge haben")} mehrere angekreuzte Zeilen: Bestätigen Sie, dass nur die neueste angekreuzt bleibt.`,
+  always_one: "Eine Zeile muss es immer haben: Kreuzen Sie eine andere an.",
+  replacement_needed: "Geben Sie an, welche Zeile sie ersetzt.",
+  unknown_replacement: "Diese Zeile kann sie nicht ersetzen.",
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "Datensatz wird" : "Datensätze werden"} für die genannten Personen sichtbar: Bitte bestätigen Sie.`,
   unknown_member: "Diese Person ist kein Mitglied des Unternehmens.",
@@ -554,6 +559,7 @@ export const reasons: ReasonTexts = {
   too_many_group_levels: ({ max }) => `Höchstens ${number(max)} Gruppenebenen.`,
   group_in_relation: "Die Bedingungen zu einem verknüpften Objekt bilden eine einzige Gruppe.",
   chained_relations: "Eine Bedingung folgt nur einer Beziehung.",
+  unknown_condition_group: ({ key }) => `Keine Gruppe von Bedingungen hat den Schlüssel „${key}“.`,
   unknown_information: ({ key }) => `Die Information „${key}“ existiert nicht.`,
   unknown_relation: ({ key }) => `Die Beziehung „${key}“ existiert nicht.`,
   unsuited_comparison: "Dieser Vergleich passt nicht zu dieser Information.",

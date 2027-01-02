@@ -145,6 +145,11 @@ export const reasons: ReasonTexts = {
   unknown_team: "This team does not exist.",
   team_named: "Records have this team: say which one replaces it, or none.",
   not_in_team: "This person is not in the team of this field.",
+  several_ticked: ({ count }) =>
+    `${plural(count, "record has", "records have")} several rows ticked: confirm that only the most recent one stays ticked.`,
+  always_one: "One row must always have it: tick another one.",
+  replacement_needed: "Say which row replaces it.",
+  unknown_replacement: "This row cannot replace it.",
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "record opens" : "records open"} to the people named: please confirm.`,
   unknown_member: "This person is not a member of the company.",
@@ -551,6 +556,7 @@ export const reasons: ReasonTexts = {
   too_many_group_levels: ({ max }) => `${number(max)} levels of groups at most.`,
   group_in_relation: "The conditions on a related object are in a single group.",
   chained_relations: "A condition only follows one relation.",
+  unknown_condition_group: ({ key }) => `No group of conditions has the key “${key}”.`,
   unknown_information: ({ key }) => `The information “${key}” does not exist.`,
   unknown_relation: ({ key }) => `The relation “${key}” does not exist.`,
   unsuited_comparison: "This comparison does not go with this information.",
