@@ -80,6 +80,10 @@ pub struct Filter {
     pub assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     pub off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: see `crm_schemas::narrowed`.
+    pub counted_by: Option<String>,
+    /// A calculated field, when they are not in their usual order: see `crm_schemas::order_by`.
+    pub by: Option<String>,
     /// Key of a guard that they meet, for the person who asks.
     pub guard: Option<String>,
     /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
@@ -95,15 +99,15 @@ pub async fn list(
     ctx: &Context,
     filter: &Filter,
 ) -> Result<(Vec<Contact>, i64)> {
-    let only: Option<Vec<Uuid>> = match filter.off_rule {
-        Some(field) => {
-            let mut tables = vec![&TABLE, &EMAIL_TABLE, &PHONE_TABLE, &LINKS];
-            tables.extend(crm_schemas::linked_to(tx, &TABLE).await?);
-            let (found, _) = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
-            Some(found.into_iter().collect())
-        }
-        None => None,
-    };
+    let only = crm_schemas::narrowed(
+        tx,
+        &TABLE,
+        &[&EMAIL_TABLE, &PHONE_TABLE, &LINKS],
+        filter.off_rule,
+        filter.counted_by.as_deref(),
+        filter.archived,
+    )
+    .await?;
     // Who works with an account that the person does not see is not told.
     if let Some(account) = filter.account_id
         && crm_accounts::find(tx, account).await?.is_none()
@@ -153,8 +157,12 @@ pub async fn list(
         .bind(&guard.input)
         .fetch_one(tx.conn())
         .await?;
+    let order = match &filter.by {
+        Some(by) => crm_schemas::order_by(tx, &TABLE, "c", by).await?,
+        None => "lower(last_name), lower(first_name)".to_owned(),
+    };
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY lower(last_name), lower(first_name), id LIMIT $8 OFFSET $9"
+        "SELECT {COLUMNS} {matches} ORDER BY {order}, id LIMIT $8 OFFSET $9"
     )))
     .bind(&filter.search)
     .bind(filter.account_id)

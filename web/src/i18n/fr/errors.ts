@@ -498,6 +498,7 @@ export const reasons: ReasonTexts = {
   formula_kind: ({ expected, found }) => `Il faut ici ${formulas.kinds[expected]}, et non ${formulas.kinds[found]}.`,
   formula_result: ({ expected, found }) => `Le calcul donne ${formulas.kinds[found]}, alors que le champ attend ${formulas.kinds[expected]}.`,
   formula_guard_personal: "Ce guard dépend de la personne connectée, alors que le résultat est le même pour tout le monde.",
+  formula_chain: ({ max }) => `Ce calcul en suit trop d'autres, les uns après les autres. Le maximum est de ${max}.`,
   formula_loop: ({ path }) => `Ce calcul dépend de lui-même : ${path.map(named).join(" → ")}.`,
   formula_personal: ({ field }) => `Le champ « ${named(field)} » dit qui est quelqu'un : il ne sert que dans les calculs de sa propre fiche.`,
   formula_broken: ({ field, why }) => `Le calcul de « ${named(field)} » ne tiendrait plus : ${why}`,

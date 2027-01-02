@@ -81,7 +81,7 @@ impl From<Listing> for ListingView {
             columns.collect()
         };
         let sorts = listing.sorts.into_iter().map(|sort| ListingSort {
-            key: sort.key.to_owned(),
+            key: sort.key,
             labels: sort.labels,
         });
         Self {
@@ -160,7 +160,7 @@ pub async fn tell(
         });
     }
     let sorts = listing.sorts.iter().map(|sort| Sort {
-        name: sort.key.to_owned(),
+        name: sort.key.clone(),
         label: teller.words.text(&sort.labels),
     });
     Ok(View {
@@ -340,9 +340,9 @@ pub async fn asked(
     let page = page(given.remove("limit"), given.remove("offset"))?;
     let sort = given.remove("sort");
     if let Some(sort) = &sort
-        && !listing.sorts.iter().any(|one| one.key == sort)
+        && !listing.sorts.iter().any(|one| one.key == *sort)
     {
-        let known = listing.sorts.iter().map(|one| one.key.to_owned());
+        let known = listing.sorts.iter().map(|one| one.key.clone());
         return Err(reason::unknown_sort(sort, &known.collect::<Vec<_>>()));
     }
     let mut asked = Asked {

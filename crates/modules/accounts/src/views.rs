@@ -53,6 +53,8 @@ pub async fn listing(tx: &mut TenantTx) -> Result<Listing> {
         column("industry")?,
     ];
     filters.extend(people_filters(tx, &crate::TABLE).await?);
+    let mut sorts = vec![Sort::new("name", BY_NAME)];
+    sorts.extend(crm_schemas::calculated_sorts(tx, &crate::TABLE).await?);
     Ok(Listing {
         columns: vec![
             Column::new("name", ACCOUNT, Kind::Text).about(TABLE, &["name"]),
@@ -61,7 +63,7 @@ pub async fn listing(tx: &mut TenantTx) -> Result<Listing> {
             Column::new("updated_at", LAST_CHANGE, Kind::Moment),
         ],
         filters,
-        sorts: vec![Sort::new("name", BY_NAME)],
+        sorts,
         head: vec![
             column("industry")?,
             city,
@@ -83,6 +85,8 @@ pub async fn lines(tx: &mut TenantTx, asked: &Asked) -> Result<Lines> {
         assigned_user_id: asked.id(IN_CHARGE.key)?,
         industry: asked.text("industry"),
         off_rule: asked.off_rule,
+        counted_by: asked.counted_by.clone(),
+        by: crm_schemas::by_field(asked.sort.as_deref(), false),
         guard: asked.guard.clone(),
         people: crm_schemas::people_asked(&asked.filters),
         archived: asked.archived,

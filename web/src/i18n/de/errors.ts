@@ -498,6 +498,7 @@ export const reasons: ReasonTexts = {
   formula_kind: ({ expected, found }) => `Hier passt nicht: ${formulas.kinds[found]}. Erwartet wird: ${formulas.kinds[expected]}.`,
   formula_result: ({ expected, found }) => `Ergebnis der Berechnung: ${formulas.kinds[found]}. Das Feld erwartet: ${formulas.kinds[expected]}.`,
   formula_guard_personal: "Dieser Guard hängt von der angemeldeten Person ab, das Ergebnis ist aber für alle gleich.",
+  formula_chain: ({ max }) => `Diese Berechnung baut auf zu vielen anderen auf. Höchstens ${max} hintereinander sind möglich.`,
   formula_loop: ({ path }) => `Diese Berechnung hängt von sich selbst ab: ${path.map(named).join(" → ")}.`,
   formula_personal: ({ field }) => `Das Feld „${named(field)}“ verrät, wer jemand ist: Es ist nur in Berechnungen des eigenen Eintrags nutzbar.`,
   formula_broken: ({ field, why }) => `Die Berechnung von „${named(field)}“ würde nicht mehr funktionieren: ${why}`,

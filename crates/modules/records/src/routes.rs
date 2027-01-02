@@ -61,13 +61,15 @@ struct ListQuery {
     assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: the field, then its record.
+    counted_by: Option<String>,
     /// Key of a guard that they meet.
     guard: Option<String>,
     /// `true` lists archived records instead of active ones.
     #[serde(default)]
     archived: bool,
-    #[serde(default)]
-    sort: Sort,
+    /// `name`, `created_at`, `updated_at`, or a calculated field: `extended.revenue`.
+    sort: Option<String>,
     #[serde(default)]
     descending: bool,
     limit: Option<i64>,
@@ -97,14 +99,20 @@ async fn list(
     if search.as_ref().is_some_and(|s| s.contains('\0')) {
         return Err(Error::invalid(Reason::ForbiddenCharacter).on("search"));
     }
+    let by = crm_schemas::by_field(query.sort.as_deref(), query.descending);
     let filter = store::Filter {
         search: search.filter(|s| !s.is_empty()),
         assigned_user_id: query.assigned_user_id,
         off_rule: query.off_rule,
+        counted_by: query.counted_by,
+        sort: match &by {
+            Some(_) => Sort::Name,
+            None => Sort::read(query.sort.as_deref())?,
+        },
+        by,
         guard: query.guard,
         people: crm_schemas::people_asked(&all),
         archived: query.archived,
-        sort: query.sort,
         descending: query.descending,
         limit,
         offset: query.offset,

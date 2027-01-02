@@ -34,6 +34,8 @@ pub mod formats;
 mod forms;
 mod formula;
 mod formulas;
+mod gathered;
+mod gathered_building;
 mod held;
 mod keys;
 mod layouts;
@@ -65,6 +67,7 @@ mod reference_routes;
 mod routes;
 mod rows;
 mod rules;
+mod sorting;
 mod specializations;
 mod store;
 mod stored;
@@ -126,6 +129,7 @@ pub use forms::{
     current, keep_writable, new_record, norms_of, property_key, record_fields, record_values,
     row_fields, schema_fields, specialization_key, usual,
 };
+pub use gathered::narrowed;
 pub use held::{
     FileState, StoredFile, details as file_details, give as give_file, ids as file_ids,
     to_fill as file_field,
@@ -167,6 +171,7 @@ pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input, writable};
 pub use rules::{Norm, date};
+pub use sorting::{by_field, calculated_sorts, order_by};
 pub use specializations::{
     Specialization, Specializations, Whole as WholeSpecialization, active_in, edit_needs,
     given as specializations_given, read as specializations, read_all as specializations_of_rows,
@@ -372,6 +377,10 @@ impl Module for Schemas {
             Migration {
                 version: 33,
                 sql: include_str!("../migrations/0033_calculated.sql"),
+            },
+            Migration {
+                version: 34,
+                sql: include_str!("../migrations/0034_gathered.sql"),
             },
         ]
     }

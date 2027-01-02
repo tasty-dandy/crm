@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::calculated::{self, Book, OWNER, Place, Plan};
 use crate::formula::{self, Kind, Piece, Read};
 use crate::routes::Tables;
-use crate::{FieldType, Personal, WRITE, linked, links};
+use crate::{FieldType, Personal, Table, WRITE, linked, links};
 
 /// Records looked at to find some that tell something.
 const LOOKED_AT: i64 = 200;
@@ -41,26 +41,43 @@ struct FormulaChoices {
     fields: Vec<FormulaField>,
     /// Those that say the same for everyone.
     guards: Vec<FormulaGuard>,
+    /// The records that lead there.
+    related: Vec<FormulaSource>,
+}
+
+/// Records that lead to those that will have the result.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct FormulaSource {
+    /// Their table.
+    pub from: String,
+    pub link: String,
+    /// Several of them, as shown to people.
+    pub labels: Labels,
+    /// What their link is called. None for the rows of the record itself.
+    pub through: Option<Labels>,
+    pub fields: Vec<FormulaField>,
+    pub guards: Vec<FormulaGuard>,
 }
 
 /// A field that a formula can read.
 #[derive(Clone, Serialize, TS)]
 #[ts(export)]
-struct FormulaField {
+pub struct FormulaField {
     /// The link that leads to the record that has it. None for the record itself.
     link: Option<String>,
-    key: String,
-    labels: Labels,
+    pub key: String,
+    pub labels: Labels,
     /// What the link is called. None for the record that a row belongs to.
     through: Option<Labels>,
-    kind: Kind,
+    pub kind: Kind,
 }
 
 #[derive(Serialize, TS)]
 #[ts(export)]
-struct FormulaGuard {
-    key: String,
-    labels: Labels,
+pub struct FormulaGuard {
+    pub key: String,
+    pub labels: Labels,
 }
 
 #[derive(Deserialize)]
@@ -109,8 +126,53 @@ async fn choices(
             }
         }
     }
+    let guards = guards_about(&mut tx, place).await?;
+    let related = sources(&mut tx, known.0, &book, place, field).await?;
+    Ok(Json(FormulaChoices {
+        fields,
+        guards,
+        related,
+    }))
+}
+
+/// The records that lead there, with what whoever asks can know of them. `field`: the one that
+/// will have the result, if it is there.
+pub async fn sources(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    book: &Book,
+    place: &Place,
+    field: Option<Uuid>,
+) -> Result<Vec<FormulaSource>> {
+    let personal = Personal::read(tx).await?;
+    let mut all = Vec::new();
+    for (there, way) in book.leading(place) {
+        match place_of(tx, axum::Extension(known), book, there.target).await {
+            Ok(_) => {}
+            // Nothing tells that it is there.
+            Err(Error::NotFound) => continue,
+            Err(error) => return Err(error),
+        }
+        let fields = there.operands.iter().filter(|one| {
+            let itself = field.is_some() && one.field.as_ref().map(|one| one.id) == field;
+            !itself && (way.key == OWNER || !calculated::tells(&personal, there, one))
+        });
+        all.push(FormulaSource {
+            from: there.target.to_owned(),
+            link: way.key.clone(),
+            labels: there.names.clone(),
+            through: way.labels.clone(),
+            fields: fields.map(|one| told(None, None, one)).collect(),
+            guards: guards_about(tx, there).await?,
+        });
+    }
+    Ok(all)
+}
+
+/// The guards that a formula can ask there.
+async fn guards_about(tx: &mut TenantTx, place: &Place) -> Result<Vec<FormulaGuard>> {
     let mut guards = Vec::new();
-    for (key, labels) in conditions::about(&mut tx, place.about).await? {
+    for (key, labels) in conditions::about(tx, place.about).await? {
         let asked = conditions::Asked {
             key: &key,
             object: place.about,
@@ -118,7 +180,7 @@ async fn choices(
             parameter: 2,
             draft: None,
         };
-        match conditions::for_everyone(&mut tx, asked).await {
+        match conditions::for_everyone(tx, asked).await {
             Ok(found) if !found.is_about_person => guards.push(FormulaGuard { key, labels }),
             Ok(_) => {}
             // One that no longer holds.
@@ -126,7 +188,7 @@ async fn choices(
             Err(error) => return Err(error),
         }
     }
-    Ok(Json(FormulaChoices { fields, guards }))
+    Ok(guards)
 }
 
 fn told(
@@ -332,7 +394,7 @@ async fn try_it(
 }
 
 /// The type of the records of a place, or of those that its rows belong to.
-fn owner_of<'a>(book: &'a Book, place: &Place) -> Result<&'a RecordType> {
+pub fn owner_of<'a>(book: &'a Book, place: &Place) -> Result<&'a RecordType> {
     let table = place.owner.map_or(place.table, |(_, table)| table);
     let mut records = book.records.iter();
     let record = records.find(|record| record.object.table == table);

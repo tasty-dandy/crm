@@ -232,7 +232,7 @@ pub async fn form(
         let key = text(given, "labels.en").map(keys::of_object);
         start.insert(KEY.to_owned(), json!(key));
     }
-    let (fields, told) = field_lines::parameter(tx, &place, given).await?;
+    let (fields, told) = field_lines::parameter(tx, known, &place, given).await?;
     start.insert(FIELDS.to_owned(), told);
     parameters.push(fields);
     start.retain(|key, _| parameters.iter().any(|one| one.key == *key));

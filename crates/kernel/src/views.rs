@@ -104,17 +104,19 @@ pub struct Listing {
     pub head: Vec<Column>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Sort {
     /// A column, after a « - » for the last ones first.
-    pub key: &'static str,
+    pub key: String,
     pub labels: Labels,
 }
 
 impl Sort {
-    pub fn new(key: &'static str, names: Names) -> Self {
-        let labels = names.into();
-        Self { key, labels }
+    pub fn new(key: &str, names: Names) -> Self {
+        Self {
+            key: key.to_owned(),
+            labels: names.into(),
+        }
     }
 }
 
@@ -127,6 +129,8 @@ pub struct Asked {
     pub archived: bool,
     /// Only those with a value that does not respect what this property asks.
     pub off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: its id, then that of its record.
+    pub counted_by: Option<String>,
     /// Key of a guard that they meet, for the person who asks.
     pub guard: Option<String>,
     /// One of the sorts, the usual one otherwise.

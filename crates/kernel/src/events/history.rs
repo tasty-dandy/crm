@@ -210,9 +210,9 @@ impl Change {
     }
 }
 
-/// The events of a record, and those of what follows it.
+/// The events of a record, and those of what follows it. Not those of [`super::WORKED_OUT`].
 const ABOUT: &str =
-    "e.id <> ALL ($5) AND e.id IN (SELECT id FROM kernel.events WHERE entity_id = $1
+    "e.actor <> 'system:worked_out' AND e.id <> ALL ($5) AND e.id IN (SELECT id FROM kernel.events WHERE entity_id = $1
                         UNION ALL
                         SELECT id FROM kernel.events
                         WHERE related <> '[]' AND related @> $2 AND object_type = ANY ($3)

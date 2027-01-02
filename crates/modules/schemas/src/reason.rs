@@ -392,6 +392,10 @@ pub enum Reason {
     FormulaLoop {
         path: Vec<Labels>,
     },
+    /// Too many calculations, each one reading the one before.
+    FormulaChain {
+        max: usize,
+    },
     /// What tells who someone is stays in their own record.
     FormulaPersonal {
         field: Labels,

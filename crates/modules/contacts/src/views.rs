@@ -61,10 +61,12 @@ pub async fn listing(tx: &mut TenantTx) -> Result<Listing> {
     }
     all.push(in_charge);
     filters.extend(crm_schemas::people_filters(tx, &TABLE).await?);
+    let mut sorts = vec![Sort::new("name", BY_NAME)];
+    sorts.extend(crm_schemas::calculated_sorts(tx, &TABLE).await?);
     Ok(Listing {
         columns: all,
         filters,
-        sorts: vec![Sort::new("name", BY_NAME)],
+        sorts,
         // Its page only tells its name there.
         head: Vec::new(),
     })
@@ -113,6 +115,8 @@ async fn find(
         account_id,
         assigned_user_id: asked.id(IN_CHARGE.key)?,
         off_rule: asked.off_rule,
+        counted_by: asked.counted_by.clone(),
+        by: crm_schemas::by_field(asked.sort.as_deref(), false),
         guard: asked.guard.clone(),
         people: crm_schemas::people_asked(&asked.filters),
         archived: asked.archived,

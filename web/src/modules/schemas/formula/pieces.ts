@@ -1,38 +1,122 @@
 /** A formula, made with buttons: what each of them changes in it. */
 import type { Field } from "../../../api/types/Field.ts";
 import type { FieldType } from "../../../api/types/FieldType.ts";
+import type { FormulaChoices } from "../../../api/types/FormulaChoices.ts";
 import type { FormulaFunctionName } from "../../../api/types/FormulaFunctionName.ts";
+import type { FormulaGathering } from "../../../api/types/FormulaGathering.ts";
 import type { FormulaPiece } from "../../../api/types/FormulaPiece.ts";
 import type { FormulaSign } from "../../../api/types/FormulaSign.ts";
 import type { Value } from "../../../property-grid/index.ts";
 
+/** What is gathered from the records that lead there, under the keys of the server. */
+export interface Gathered {
+  /** Their table, then their link: `m_sales.order:extended.account`. */
+  gathered_from: string;
+  gathered_guard: string;
+  gathering: FormulaGathering;
+  /** Nothing when they are counted. */
+  gathered_of: string;
+}
+
 /** How a field is filled in, in the property grid. */
-export interface Filling {
-  filled_by: "hand" | "formula";
+export interface Filling extends Gathered {
+  filled_by: "hand" | "formula" | "related";
   formula: FormulaPiece[];
 }
 
-export const BY_HAND: Filling = { filled_by: "hand", formula: [] };
+export const NOTHING_GATHERED: Gathered = {
+  gathered_from: "",
+  gathered_guard: "",
+  gathering: "count",
+  gathered_of: "",
+};
+
+export const BY_HAND: Filling = { filled_by: "hand", formula: [], ...NOTHING_GATHERED };
 
 export const isCalculated = ({ formula }: Pick<Field, "formula">) => formula !== null;
 
-export const fillingOf = ({ formula }: Pick<Field, "formula">): Filling =>
-  formula ? { filled_by: "formula", formula } : BY_HAND;
+export function fillingOf({ formula }: Pick<Field, "formula">): Filling {
+  if (!formula) return BY_HAND;
+  const [related] = formula;
+  if (related?.kind !== "related") return { ...BY_HAND, filled_by: "formula", formula };
+  return {
+    filled_by: "related",
+    formula: [],
+    gathered_from: `${related.from}:${related.link}`,
+    gathered_guard: related.guard ?? "",
+    gathering: related.gathering,
+    gathered_of: related.of ?? "",
+  };
+}
 
 const CALCULATED: FieldType[] = ["text", "number", "date", "boolean"];
+const GATHERINGS: Partial<Record<FieldType, FormulaGathering[]>> = {
+  number: ["count", "sum", "average", "smallest", "largest"],
+  date: ["first", "last"],
+};
+
+type Filled = { type: FieldType; filled_by: Filling["filled_by"] };
+
+/** Whether what is typed comes from the records that lead there. */
+export const isGathered = ({ type, filled_by }: Filled) => filled_by === "related" && type in GATHERINGS;
 
 /** Whether what is typed is a field that nobody fills in. */
-export const isFormula = ({ type, filled_by }: { type: FieldType; filled_by: Filling["filled_by"] }) =>
-  filled_by === "formula" && CALCULATED.includes(type);
+export const isFormula = (draft: Filled) =>
+  isGathered(draft) || (draft.filled_by === "formula" && CALCULATED.includes(draft.type));
+
+/** What is done with them: a number is not gathered as a date is. */
+export const gatheringOf = ({ type, gathering }: { type: FieldType; gathering: FormulaGathering }) => {
+  const all = GATHERINGS[type] ?? [];
+  return all.includes(gathering) ? gathering : (all[0] ?? gathering);
+};
+
+/** What to send. Nothing for a field that is filled in by hand. */
+export function formulaOf(draft: Filling & { type: FieldType }): FormulaPiece[] {
+  if (!isFormula(draft)) return [];
+  if (!isGathered(draft)) return draft.formula;
+  const { gathered_from, gathered_guard, gathered_of } = draft;
+  const [from = "", link = ""] = gathered_from.split(":");
+  const gathering = gatheringOf(draft);
+  const of = gathering === "count" ? null : gathered_of;
+  return [{ kind: "related", from, link, guard: gathered_guard || null, gathering, of }];
+}
+
+/** What can be gathered from what was chosen. */
+export const sourceOf = (choices: FormulaChoices | undefined, { gathered_from }: Gathered) =>
+  choices?.related.find(({ from, link }) => `${from}:${link}` === gathered_from);
+
+const WAYS: Filling["filled_by"][] = ["hand", "formula", "related"];
 
 /** What changes with this property. `null` when it is not about it. */
 export function changedFilling(key: string, value: Value): Partial<Filling> | null {
-  return key === "filled_by" ? { filled_by: value === "formula" ? "formula" : "hand" } : null;
+  const text = typeof value === "string" ? value : "";
+  switch (key) {
+    case "filled_by":
+      return { filled_by: WAYS.find((one) => one === value) ?? "hand" };
+    case "gathered_from":
+      // The guards and the fields are those of other records.
+      return { gathered_from: text, gathered_guard: "", gathered_of: "" };
+    case "gathered_guard":
+    case "gathered_of":
+      return { [key]: text };
+    case "gathering":
+      return { gathering: text as FormulaGathering };
+    default:
+      return null;
+  }
 }
 
-export const sameFilling = (one: Filling, other: Filling) =>
-  one.filled_by === other.filled_by &&
-  (one.filled_by === "hand" || JSON.stringify(one.formula) === JSON.stringify(other.formula));
+/** In the property grid. */
+export const fillingValues = (draft: Filling & { type: FieldType }): Record<string, Value> => ({
+  filled_by: draft.filled_by === "related" && !isGathered(draft) ? "hand" : draft.filled_by,
+  gathered_from: draft.gathered_from,
+  gathered_guard: draft.gathered_guard,
+  gathering: gatheringOf(draft),
+  gathered_of: draft.gathered_of,
+});
+
+export const sameFilling = (one: Filling & { type: FieldType }, other: Filling & { type: FieldType }) =>
+  one.filled_by === other.filled_by && JSON.stringify(formulaOf(one)) === JSON.stringify(formulaOf(other));
 
 /** Where a sequence of pieces is, from the formula: `[0, "then"]`, `[2, "of", 1]`. */
 export type Path = (string | number)[];

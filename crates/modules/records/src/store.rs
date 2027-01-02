@@ -76,6 +76,10 @@ pub struct Filter {
     pub assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     pub off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: see `crm_schemas::narrowed`.
+    pub counted_by: Option<String>,
+    /// A calculated field, when they are not in their usual order: see `crm_schemas::order_by`.
+    pub by: Option<String>,
     /// Key of a guard that they meet, for the person who asks.
     pub guard: Option<String>,
     /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
@@ -87,16 +91,24 @@ pub struct Filter {
     pub offset: i64,
 }
 
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug)]
 pub enum Sort {
-    #[default]
     Name,
     CreatedAt,
     UpdatedAt,
 }
 
 impl Sort {
+    /// As the address of a list has it.
+    pub fn read(name: Option<&str>) -> Result<Self> {
+        match name {
+            None | Some("name") => Ok(Self::Name),
+            Some("created_at") => Ok(Self::CreatedAt),
+            Some("updated_at") => Ok(Self::UpdatedAt),
+            Some(_) => Err(Error::NotFound),
+        }
+    }
+
     fn sql(self) -> &'static str {
         match self {
             Self::Name => "lower(r.name)",
@@ -113,15 +125,15 @@ pub async fn list(
     own: &'static Own,
     filter: &Filter,
 ) -> Result<(Vec<Extended>, i64)> {
-    let only: Option<Vec<Uuid>> = match filter.off_rule {
-        Some(field) => {
-            let mut tables = vec![&own.table];
-            tables.extend(crm_schemas::linked_to(tx, &own.table).await?);
-            let found = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
-            Some(found.0.into_iter().collect())
-        }
-        None => None,
-    };
+    let only = crm_schemas::narrowed(
+        tx,
+        &own.table,
+        &[],
+        filter.off_rule,
+        filter.counted_by.as_deref(),
+        filter.archived,
+    )
+    .await?;
     let owners = owners(tx, own);
     let people = crm_schemas::naming_all(tx, &own.table, "r", &filter.people).await?;
     let guard = match &filter.guard {
@@ -153,10 +165,15 @@ pub async fn list(
         .bind(&guard.input)
         .fetch_one(tx.conn())
         .await?;
+    let order = match &filter.by {
+        Some(by) => crm_schemas::order_by(tx, &own.table, "r", by).await?,
+        None => {
+            let way = if filter.descending { "DESC" } else { "ASC" };
+            format!("{} {way}", filter.sort.sql())
+        }
+    };
     let records: Vec<Record> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY {} {}, r.id LIMIT $7 OFFSET $8",
-        filter.sort.sql(),
-        if filter.descending { "DESC" } else { "ASC" }
+        "SELECT {COLUMNS} {matches} ORDER BY {order}, r.id LIMIT $7 OFFSET $8"
     )))
     .bind(&filter.search)
     .bind(filter.archived)
