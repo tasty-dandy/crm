@@ -60,7 +60,12 @@ test("a field of an object leads to the records of another one", async ({ browse
   await shows(page, "Nouveau champ");
   await nameIt(page, "Compte", "Account");
   await typed(page, "Type").selectOption("Lien vers un objet");
-  await expect(typed(page, "Vers").locator("option")).toHaveText(["Choisir", "Opportunité"]);
+  await expect(typed(page, "Vers").locator("option")).toHaveText([
+    "Choisir",
+    "Opportunité",
+    "Membre de l'entreprise",
+    "Équipe",
+  ]);
   await expect(typed(page, "Plusieurs valeurs")).toHaveCount(0);
   await expect(gridOf(page).getByText("Un objet manque ?")).toBeVisible();
   await button(page, "Choisir les modules nécessaires").click();
