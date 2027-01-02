@@ -13,6 +13,10 @@ export const SCREEN_ONLY: Calls = {
   "core/Emails.tsx": ['POST "/emails/preview"'],
   "modules/imports/ImportSettings.tsx": ["POST `${IMPORTS}/read?${query}`"],
   "modules/records/specializations.tsx": ["POST `/schemas/specializations/${target}/active`"],
+  "modules/schemas/formula/queries.ts": [
+    "POST `/schemas/formulas/${target}/try`",
+    "POST `/schemas/formulas/${target}/results`",
+  ],
   "modules/schemas/objects/EditableDiagram.tsx": ['POST "/schemas/translation"'],
   "modules/schemas/objects/proposals.ts": ['POST "/schemas/translation"'],
   "modules/schemas/objects/queries.ts": [
@@ -50,7 +54,7 @@ export const PEOPLE_ONLY: Calls = {
   "core/ApiLimitForm.tsx": ['PUT "/connections/limit"'],
   "core/AuthorizeAgent.tsx": ['POST "/access-profiles"', 'POST "/agents/authorize"'],
   "core/Backups.tsx": ["POST path"],
-  "core/Batch.tsx": ["DELETE BATCH", "DELETE BATCH", "POST `${BATCH}/close`"],
+  "core/Batch.tsx": ["DELETE BATCH"],
   "core/Connections.tsx": ["DELETE `/connections/${connection.id}`", 'POST "/connections"'],
   "core/CreateCode.tsx": ['POST "/auth/code/prepare"', 'POST "/auth/code/activate"'],
   "core/CustomerAdmins.tsx": [

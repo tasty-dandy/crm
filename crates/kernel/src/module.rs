@@ -808,6 +808,15 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// Works out what follows from everything that was just changed, right before it is saved:
+    /// its changes are saved with these. What it changes in turn is its own business.
+    ///
+    /// Asked after each change, whatever it is: it must be quick to have nothing to do.
+    fn settle<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = tx;
+        Box::pin(async { Ok(()) })
+    }
+
     /// Asks a person whether to save what they just did, by refusing it with what there is to
     /// know. Nothing is asked once they said yes, nor of programs: see
     /// [`Context::is_asked`](crate::Context).

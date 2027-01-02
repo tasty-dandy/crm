@@ -3,10 +3,11 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, fileSize, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import formulas from "./formulas.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -59,7 +60,7 @@ export const permissions: PermissionTexts = {
 /** What else comes with some of them. */
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
-    "This role can also open and close a batch in a test environment. Applying in production is still up to the administrator.",
+    "This role can also save a version in a test environment. Applying in production is still up to the administrator.",
   "feed.read":
     "They can give a program such as Excel a key that reads what an administrator chose to expose, among the records that they see themselves.",
   "views.export":
@@ -199,6 +200,9 @@ export const reasons: ReasonTexts = {
   culture_required: "Keep at least one language.",
   closed_culture: "This language is not available in the company.",
   unknown_country: "Unknown country.",
+  unknown_currency: "Unknown currency.",
+  currency_not_accepted: "The company does not accept this currency.",
+  reference_currency: "This is the reference currency. Make another one the reference first.",
   already_installed: "The CRM is already installed. Sign in.",
   password_length: ({ min, max }) => `${number(min)} to ${number(max)} characters.`,
   wrong_credentials: "Wrong email or password.",
@@ -304,7 +308,7 @@ export const reasons: ReasonTexts = {
   records_paused: "The settings are being updated. Entry will be back in a moment: what you typed stays here.",
   no_open_batch: "The settings of this copy are no longer being changed.",
   copy_behind: ({ version }) => `This copy does not have the latest settings (version ${version}). Take them first, from the page of the copy.`,
-  other_batch_open: ({ environment }) => `The settings are already being changed in “${environment}”. Finish there first.`,
+  other_batch_open: ({ environment, since }) => `The settings are being changed in the copy “${environment}”, since ${sinceDay(since, (day) => day)}. Only one copy at a time can change them.`,
   batch_open: "The settings of this environment are being changed. Finish, then copy it.",
   copy_in_progress: "A copy of this environment is not finished. Wait until it is ready, or give it up.",
   nothing_to_apply: "This environment already has this version.",
@@ -479,6 +483,22 @@ export const reasons: ReasonTexts = {
   not_approver: "Your role does not allow you to approve this change.",
   change_decided: "This change is no longer waiting: someone has already answered.",
   own_change_alone: "You are the only person in the company: confirm that you approve your own change.",
+  calculated: "This field is calculated: it cannot be typed by hand.",
+  not_with_formula: "This setting does not go with a calculated field.",
+  formula_not_here: "Only a field placed directly in a record or a linked table can be calculated.",
+  formula_pieces: "This calculation cannot be read. Build it with the buttons.",
+  formula_sign_missing: "A sign is missing between two values.",
+  formula_value_missing: "A value is missing.",
+  formula_parenthesis: "A parenthesis is not opened or not closed.",
+  formula_too_deep: "Too many calculations inside one another.",
+  formula_not_numbers: ({ left, right }) => `Only numbers can be added, subtracted, multiplied and divided. Here: ${formulas.kinds[left]} and ${formulas.kinds[right]}.`,
+  formula_kind: ({ expected, found }) => `This takes ${formulas.kinds[expected]}, not ${formulas.kinds[found]}.`,
+  formula_result: ({ expected, found }) => `The calculation gives ${formulas.kinds[found]}, but the field expects ${formulas.kinds[expected]}.`,
+  formula_guard_personal: "This guard depends on who is signed in, but the result is the same for everyone.",
+  formula_loop: ({ path }) => `This calculation depends on itself: ${path.map(named).join(" → ")}.`,
+  formula_personal: ({ field }) => `The field “${named(field)}” tells who someone is: it can only be used in the calculations of its own record.`,
+  formula_broken: ({ field, why }) => `The calculation of “${named(field)}” would no longer work: ${why}`,
+  values_replaced: ({ count }) => plural(count, "value typed by hand would be replaced: to be confirmed.", "values typed by hand would be replaced: to be confirmed."),
   not_maskable: "Only a text field added to a record, with a single value, can be masked.",
   masked_in_reference: "A masked field cannot be in reference data.",
   unmasking: "The values of this field will no longer be masked: to be confirmed.",

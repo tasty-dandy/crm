@@ -3,10 +3,11 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, fileSize, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import formulas from "./formulas.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -59,7 +60,7 @@ export const permissions: PermissionTexts = {
 /** What else comes with some of them. */
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
-    "Diese Rolle kann in einer Testumgebung auch ein Änderungspaket öffnen und schließen. In die Produktion übernimmt es weiterhin der Administrator.",
+    "Diese Rolle kann in einer Testumgebung auch eine Version speichern. In die Produktion übernimmt es weiterhin der Administrator.",
   "feed.read":
     "Die Person kann einem Programm wie Excel einen Schlüssel geben, der liest, was ein Administrator freigegeben hat, unter den Datensätzen, die sie selbst sieht.",
   "views.export":
@@ -200,6 +201,9 @@ export const reasons: ReasonTexts = {
   culture_required: "Behalten Sie mindestens eine Sprache.",
   closed_culture: "Diese Sprache ist im Unternehmen nicht verfügbar.",
   unknown_country: "Unbekanntes Land.",
+  unknown_currency: "Unbekannte Währung.",
+  currency_not_accepted: "Das Unternehmen akzeptiert diese Währung nicht.",
+  reference_currency: "Das ist die Referenzwährung. Legen Sie zuerst eine andere als Referenz fest.",
   already_installed: "Das CRM ist bereits eingerichtet. Melden Sie sich an.",
   password_length: ({ min, max }) => `${number(min)} bis ${number(max)} Zeichen.`,
   wrong_credentials: "E-Mail oder Passwort falsch.",
@@ -305,7 +309,7 @@ export const reasons: ReasonTexts = {
   records_paused: "Die Einstellungen werden gerade aktualisiert. Die Eingabe ist gleich wieder möglich: Was Sie eingegeben haben, bleibt hier.",
   no_open_batch: "Die Einstellungen dieser Kopie werden nicht mehr geändert.",
   copy_behind: ({ version }) => `Diese Kopie hat nicht die neuesten Einstellungen (Version ${version}). Übernehmen Sie sie zuerst auf der Seite der Kopie.`,
-  other_batch_open: ({ environment }) => `Die Einstellungen werden bereits in „${environment}“ geändert. Schließen Sie es zuerst dort ab.`,
+  other_batch_open: ({ environment, since }) => `Die Einstellungen werden in der Kopie „${environment}“ geändert, seit ${sinceDay(since, (day) => `dem ${day}`)}. Nur eine Kopie auf einmal kann sie ändern.`,
   batch_open: "Die Einstellungen dieser Umgebung werden gerade geändert. Schließen Sie es ab und kopieren Sie sie dann.",
   copy_in_progress: "Eine Kopie dieser Umgebung ist nicht fertig. Warten Sie, bis sie bereit ist, oder brechen Sie sie ab.",
   nothing_to_apply: "Diese Umgebung hat diese Version bereits.",
@@ -482,6 +486,22 @@ export const reasons: ReasonTexts = {
   not_approver: "Ihre Rolle erlaubt es nicht, diese Änderung freizugeben.",
   change_decided: "Diese Änderung wartet nicht mehr: Jemand hat bereits geantwortet.",
   own_change_alone: "Sie sind die einzige Person im Unternehmen: Bestätigen Sie, dass Sie Ihre eigene Änderung freigeben.",
+  calculated: "Dieses Feld wird berechnet: Es kann nicht von Hand eingegeben werden.",
+  not_with_formula: "Diese Einstellung passt nicht zu einem berechneten Feld.",
+  formula_not_here: "Nur ein Feld direkt in einem Eintrag oder einer verknüpften Tabelle kann berechnet werden.",
+  formula_pieces: "Diese Berechnung ist nicht lesbar. Stellen Sie sie mit den Schaltflächen zusammen.",
+  formula_sign_missing: "Zwischen zwei Werten fehlt ein Zeichen.",
+  formula_value_missing: "Es fehlt ein Wert.",
+  formula_parenthesis: "Eine Klammer ist nicht geöffnet oder nicht geschlossen.",
+  formula_too_deep: "Zu viele ineinander verschachtelte Berechnungen.",
+  formula_not_numbers: ({ left, right }) => `Nur Zahlen lassen sich addieren, subtrahieren, multiplizieren und dividieren. Hier: ${formulas.kinds[left]} und ${formulas.kinds[right]}.`,
+  formula_kind: ({ expected, found }) => `Hier passt nicht: ${formulas.kinds[found]}. Erwartet wird: ${formulas.kinds[expected]}.`,
+  formula_result: ({ expected, found }) => `Ergebnis der Berechnung: ${formulas.kinds[found]}. Das Feld erwartet: ${formulas.kinds[expected]}.`,
+  formula_guard_personal: "Dieser Guard hängt von der angemeldeten Person ab, das Ergebnis ist aber für alle gleich.",
+  formula_loop: ({ path }) => `Diese Berechnung hängt von sich selbst ab: ${path.map(named).join(" → ")}.`,
+  formula_personal: ({ field }) => `Das Feld „${named(field)}“ verrät, wer jemand ist: Es ist nur in Berechnungen des eigenen Eintrags nutzbar.`,
+  formula_broken: ({ field, why }) => `Die Berechnung von „${named(field)}“ würde nicht mehr funktionieren: ${why}`,
+  values_replaced: ({ count }) => plural(count, "von Hand eingegebener Wert würde ersetzt: bitte bestätigen.", "von Hand eingegebene Werte würden ersetzt: bitte bestätigen."),
   not_maskable: "Nur ein hinzugefügtes Textfeld mit einem einzigen Wert kann maskiert werden.",
   masked_in_reference: "Ein maskiertes Feld kann nicht in Referenzdaten stehen.",
   unmasking: "Die Werte dieses Feldes werden nicht mehr maskiert: bitte bestätigen.",

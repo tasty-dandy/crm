@@ -48,12 +48,12 @@ async fn a_program_starts_to_change_a_copy(pool: PgPool) {
     assert_eq!(action["unavailable"], Value::Null);
     let asks = claude.ok("GET", ACTION, Value::Null).await;
     assert_eq!(asks["parameters"], json!([]));
-    assert_eq!(locks(&recette).await.0, true);
+    assert_eq!(locks(&recette).await.1, false);
     let wrong = claude
         .send("POST", ACTION, json!({ "values": { "x": 1 } }))
         .await;
     assert_eq!(why(&wrong), refusal(422, "x", "unknown_parameter"));
-    assert_eq!(locks(&recette).await.0, true);
+    assert_eq!(locks(&recette).await.1, false);
 
     let done = start(&claude).await;
     assert_eq!(done["view"], "modules");

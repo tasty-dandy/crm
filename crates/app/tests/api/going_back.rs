@@ -134,7 +134,7 @@ async fn what_was_typed_to_try_goes_with_the_changes(pool: PgPool) {
     recette.ok("DELETE", BATCH, Value::Null).await;
     let after = settings(&recette).await;
     assert_eq!(after, before);
-    assert_eq!(locks(&recette).await, (json!(true), json!(false)));
+    assert_eq!(locks(&recette).await, (json!(false), json!(false)));
     assert_eq!(get(&recette, BATCH).await, Value::Null);
     // The records stay, without what only the changes let them have.
     for path in &urgent {

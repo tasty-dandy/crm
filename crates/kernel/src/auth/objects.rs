@@ -60,6 +60,13 @@ crate::declare_events! { SETTINGS_EVENTS:
         "Änderung der Zeitzone",
         "Cambio di fuso orario",
     );
+    SETTINGS_CURRENCIES_CHANGED = "settings.currencies_changed", Names::new(
+        "Changement de devises",
+        "Change of currencies",
+        "Cambio de monedas",
+        "Änderung der Währungen",
+        "Cambio di valute",
+    );
     // Written by the files of the versions.
     _SETTINGS_APPLIED = "settings.applied", Names::new(
         "Version des réglages appliquée",
@@ -284,6 +291,26 @@ const AWAY_UNTIL: Column = Column {
 const CULTURES: Column = Column {
     key: "cultures",
     names: Names::new("Langues", "Languages", "Idiomas", "Sprachen", "Lingue"),
+};
+const CURRENCIES: Column = Column {
+    key: "currencies",
+    names: Names::new(
+        "Devises acceptées",
+        "Accepted currencies",
+        "Monedas aceptadas",
+        "Akzeptierte Währungen",
+        "Valute accettate",
+    ),
+};
+const CURRENCY: Column = Column {
+    key: "currency",
+    names: Names::new(
+        "Devise de référence",
+        "Reference currency",
+        "Moneda de referencia",
+        "Referenzwährung",
+        "Valuta di riferimento",
+    ),
 };
 const TIMEZONE: Column = Column {
     key: "timezone",
@@ -518,7 +545,7 @@ pub(crate) static OBJECTS: [ObjectType; 15] = [
         id: "id",
         title: &[],
         links: &[],
-        fields: &[CULTURE, CULTURES, TIMEZONE],
+        fields: &[CULTURE, CULTURES, TIMEZONE, CURRENCIES, CURRENCY],
         archivable: false,
         parts: &[],
         properties: None,

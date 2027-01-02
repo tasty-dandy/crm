@@ -28,5 +28,4 @@ export default {
   toEdit: "Pour créer ou changer un module",
   elsewhere:
     "Un module se crée et se change dans un environnement de test, puis s'applique en production.",
-  notOpen: "Pour créer ou changer un module, commencez à modifier les réglages de cet environnement.",
 };

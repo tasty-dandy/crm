@@ -46,7 +46,6 @@ const arrange: Texts["arrange"] = {
   changedAt: "Cambiada el",
   arranged: "modificada",
   elsewhere: "Una ficha se compone en un entorno de prueba y luego se aplica en producción.",
-  notOpen: "Para componer una ficha, empiece a modificar los ajustes de este entorno.",
   createFirst: "Cree una primera ficha para verla con datos reales.",
   /** `names`: « Opportunités ». */
   seenByRoles: (names) => `Los roles que tienen derecho a ver: ${names}.`,

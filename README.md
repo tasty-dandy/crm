@@ -153,6 +153,8 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `PUT /api/tenant` | Changer le `name`, le `slug` et le pays de référence (`country`, code ISO2, facultatif) de l'entreprise. Réservé à ses administrateurs |
 | `GET /api/tenant/address`, `GET …/test` | Adresse de l'entreprise sous le host commun, utilisée ou non, et vérification qu'elle mène à ce CRM. Réservé à ses administrateurs |
 | `PUT /api/tenant/timezone` | Changer le fuseau horaire de l'entreprise (`timezone`, nom IANA comme `Europe/Paris`, qui est celui de départ). Sert partout où rien d'autre n'est choisi, et fait partie des réglages versionnés. Réservé à ses administrateurs |
+| `GET /api/tenant/currencies` | Les devises acceptées par l'entreprise (`currencies` : `code`, `is_reference`, `actions`), ce qui permet d'en accepter une (`accept`), et celle du pays de référence quand elle n'en fait pas partie (`proposed`). Ouvert à tous ses membres |
+| `POST /api/tenant/currencies`, `DELETE …/{code}`, `PUT …/{code}/reference` | En accepter une (`code`, ISO 4217), la retirer, la mettre en référence. Rend la liste à jour. Fait partie des réglages versionnés. Réservé à ses administrateurs |
 | `PUT /api/tenant/cultures` | Ouvrir des langues : `cultures`, et celle de référence (`culture`). Réservé à ses administrateurs |
 | `PUT /api/auth/culture` | Choisir sa langue dans une entreprise : `tenant_id`, `culture` (vide pour suivre le navigateur) |
 | `GET /api/auth/code` | Son code de connexion : depuis quand (`since`), et combien de codes de secours restent (`codes_left`) |
@@ -191,7 +193,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 - Un rôle dit quelles fiches sont vues, par type : toutes, celles de l'équipe (`team`), ou les siennes (`own`). C'est le responsable de la fiche qui compte : `team` montre celles des personnes de la même équipe, et les siennes à qui n'a pas d'équipe. Une fiche sans responsable n'est vue que par ceux qui les voient toutes. Un champ ajouté peut en plus ouvrir une fiche à ceux qu'il désigne : voir « Champs qui désignent des personnes ».
 - Une fiche qui n'est pas vue n'existe pas pour la personne : listes, totaux, adresse directe (404), historique, compte d'un contact. Elle ne peut pas non plus donner une fiche à quelqu'un dont elle ne voit pas les fiches (`owner_out_of_sight`). Les administrateurs et les jetons d'API voient tout. Les fiches copiées dans un environnement n'ont pas de responsable : un rôle limité n'y voit donc que celles qu'on lui donne.
 - Un droit peut en demander un autre (`Permission::needing`) : modifier ou archiver demande de voir. Le serveur ajoute le droit manquant.
-- « Créer des modules » (`schemas.create_modules`) demande celui sur les propriétés. Aucun rôle ne l'a au départ, sauf l'administrateur. Il permet aussi d'ouvrir et de fermer un lot dans une copie où la personne a accès. Appliquer en production, créer ou supprimer une copie, revenir à la dernière version, revenir à une sauvegarde et régler git restent à l'administrateur.
+- « Créer des modules » (`schemas.create_modules`) demande celui sur les propriétés. Aucun rôle ne l'a au départ, sauf l'administrateur. Il permet aussi d'enregistrer une version dans une copie où la personne a accès. Appliquer en production, créer ou supprimer une copie, revenir à la dernière version, revenir à une sauvegarde et régler git restent à l'administrateur.
 - « Créer et modifier les guards » (`guards.write`) ne demande aucun autre droit. Aucun rôle ne l'a au départ, sauf l'administrateur. Tous les membres lisent les guards.
 - « Créer et modifier les presets » (`presets.write`) suit la même règle. Donner un preset à un profil reste à l'administrateur.
 - « Forcer une étape d'un workflow » (`workflows.force`) ne demande aucun autre droit, et le droit de modifier une fiche ne le donne pas. Aucun rôle ne l'a au départ, sauf l'administrateur.
@@ -282,9 +284,9 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 | `POST /api/environments/{id}/retry` | Reprendre une copie dont la création a échoué |
 | `DELETE /api/environments/{id}` | Supprimer une copie, ou abandonner celle dont la création a échoué. `deleting` reste vrai tant que le serveur de sa base ne répond pas |
 | `GET /api/environments/batch` | Dans une copie : ce qui a changé depuis sa version, ou `null` si ses réglages ne sont pas en cours de modification |
-| `POST /api/environments/batch`, `DELETE /api/environments/batch` | Commencer à modifier les réglages d'une copie, ou revenir à sa dernière version |
+| `POST /api/environments/batch`, `DELETE /api/environments/batch` | Ouvrir un lot sans attendre le premier changement, ou revenir à la dernière version de la copie |
 | `GET /api/environments/batch/back` | Ce que ce retour ferait : `to`, `changes` (combien de changements sont perdus), `lost` (ce qui a été saisi pour les essayer, et dans combien de fiches), `back` (ce qui revient, avec ses valeurs ou vide), et `action.off` si c'est refusé |
-| `POST /api/environments/batch/close` | Finir : `name` devient le nom de la nouvelle version. `number` est `null` si rien n'a changé |
+| `POST /api/environments/batch/close` | Enregistrer une version : `name` devient le nom de la nouvelle version. `number` est `null` si rien n'a changé |
 | `POST /api/environments/version` | Dans une copie : prendre la dernière version, faite dans une autre. La suite se lit dans `update` de `GET /api/environments` |
 | `GET /api/environments/{id}/update` | En production : ce que la version de cette copie y changerait. `used` : le réglage disparaît, mais des fiches l'ont |
 | `POST /api/environments/{id}/update` | La mettre en production : `version`, le numéro qui a été montré, et `choices`, `keep` ou `erase` pour chaque réglage utilisé (pour un module, un objet ou une table : archiver ou supprimer pour de bon, et la réponse est obligatoire). `accepted` : les codes et les envois acceptés. `keys` : les clés d'accès des services qui n'en ont pas encore ici. La suite se lit dans `update` de `GET /api/environments` |
@@ -303,9 +305,12 @@ Une entreprise garde les versions de ses réglages dans un dépôt git à elle. 
 - **Deux programmes la remplissent** : [Supabase](https://github.com/supabase/cli) applique les versions des réglages, [Greenmask](https://github.com/GreenmaskIO/greenmask) copie les comptes et masque les contacts. Le CRM n'écrit que leur configuration (`crates/kernel/src/environments/tools.rs`). Chaque module dit dans `copied()` quelles tables copier, et ce qu'il faut masquer : une nouvelle colonne qui contient des données personnelles s'y ajoute.
 - **Ce qui est copié** : 1 000 comptes au plus, avec leurs comptes parents, et leurs contacts masqués. Ni l'historique, ni les évènements, ni les membres, ni les services de connexion.
 - **Les réglages sont verrouillés dès la première copie**, pour toujours en production. La base elle-même refuse de les modifier (`kernel.settings_lock`) : une nouvelle table de réglages a besoin du même déclencheur.
-- **Les réglages se modifient par lots, dans une copie.** Lot ouvert : les réglages changent, et les fiches de la copie restent utilisables pour les essayer, avec les réglages du moment ; les automatismes, les workflows et l'API aussi. Lot fermé : une nouvelle version est enregistrée, sans les fiches saisies, qui restent dans la copie.
+- **Les réglages se modifient par lots, dans une copie.** Le lot s'ouvre tout seul au premier changement enregistré, fait à l'écran ou par un programme : personne n'a rien à ouvrir avant. Un changement refusé n'ouvre rien. Les fiches de la copie restent utilisables pour essayer les changements, avec les réglages du moment ; les automatismes, les workflows et l'API aussi. « Enregistrer une version » ferme le lot et fait une nouvelle version, sans les fiches saisies, qui restent dans la copie ; on peut continuer à modifier aussitôt. Un changement défait à la main ferme le lot, s'il n'en reste aucun : il ne bloque plus les autres copies.
+- **Une seule copie à la fois peut changer les réglages**, et elle part de la dernière version. Sinon, le changement est refusé (`other_batch_open`, avec `environment` et `since`, ou `copy_behind`), et les écrans le disent dès l'ouverture, boutons grisés. Les fiches, elles, restent utilisables.
+- **`copy` dans la réponse de `GET /api/auth/access/{id}`** : dans une copie, `version` (celle d'où elle part), `changes` (combien de changements depuis), `obstacle` (ce qui empêche de modifier, ou `null`) et `save` (l'action « Enregistrer une version », pour qui en a le droit et s'il y a des changements). Le bandeau de la copie est fait avec.
+- **La règle est dans la base** : `kernel.enter_settings()`, appelée par les déclencheurs des tables de réglages, ouvre le lot dans la transaction du changement. `TenantTx::commit` l'inscrit dans la base système juste avant d'enregistrer, ou refuse le tout.
 - **Revenir à la dernière version** (administrateur) : les réglages redeviennent ceux de cette version, et ce qui a été saisi pour les essayer part avec eux. Une valeur, une ligne ou un suivi de workflow s'efface et la fiche reste ; un objet créé depuis part avec ses fiches. `GET /api/environments/batch/back` dit tout cela avant. Tout se fait dans une seule transaction : en cas d'échec, rien n'a changé.
-- **Deux verrous, tenus par la base elle-même** : les réglages hors d'un lot (`kernel.guard_settings`, refus `settings_locked`), et les fiches pendant qu'une version est appliquée ou une sauvegarde remise (`kernel.guard_records`, refus `records_paused`). Une nouvelle table de réglages a besoin du premier, une nouvelle table de fiches du second.
+- **Deux verrous, tenus par la base elle-même** : les réglages là où ils ne se modifient pas, comme une production qui a des copies (`kernel.guard_settings`, refus `settings_locked`), et les fiches pendant qu'une version est appliquée ou une sauvegarde remise (`kernel.guard_records`, refus `records_paused`). Une nouvelle table de réglages a besoin du premier, une nouvelle table de fiches du second.
 - **Un seul lot à la fois par entreprise**, et seulement dans une copie qui a la dernière version.
 - **Une copie en retard prend la dernière version** : même méthode qu'en production, sans sauvegarde ni question, car ses fiches ne servent qu'à essayer. Elles perdent ce qui correspond à des réglages supprimés.
 - **Mettre en production** : Greenmask sauvegarde la base pendant que l'équipe continue à saisir. La saisie est ensuite bloquée, les vérifications sont refaites, car une fiche a pu changer entre-temps, puis Supabase applique tout dans une seule transaction. Ce qui a été saisi pendant la sauvegarde est gardé, mais n'est pas dans cette sauvegarde : y revenir le compte parmi ce qui sera perdu. Si quelque chose échoue, rien n'a changé et la saisie est débloquée. Une propriété qui revient à une seule valeur est refusée avant de commencer, tant que des fiches de la production en ont plusieurs. Si le CRM s'arrête au milieu, il termine au redémarrage. Garder un réglage utilisé fait une version de plus, donnée aussi à la copie.
@@ -343,6 +348,7 @@ Un référentiel commun à toutes les entreprises, livré avec le programme et q
 - **Les 13 cultures des écrans** en font partie. Les autres n'ont pas de traduction : une entreprise ne peut pas les ouvrir.
 - **Les jours fériés** viennent du package [calendarium](https://crates.io/crates/calendarium). La colonne `calendar` relie un pays à son calendrier dans le package. Il en couvre 110 ; les autres n'ont pas de jours fériés connus. Un test échoue si une nouvelle version du package ajoute un pays sans son lien.
 - **Le pays de référence** d'une entreprise se choisit dans « Réglages ». Tant que personne ne l'a choisi, c'est celui de sa langue de référence. Il est proposé pour chaque nouveau compte et chaque nouvelle adresse.
+- **Les devises acceptées** par une entreprise se choisissent dans « Réglages », et l'une est celle de référence : elle ne se retire pas. Tant que personne n'a rien choisi, il n'y en a qu'une, la principale du pays de référence. Changer de pays ou de langue n'y touche jamais : l'écran propose la devise du nouveau pays. Le pays de départ est gardé pour cela (`system.tenants.first_country`).
 - **Les formats** : le pays d'un compte (`country`, facultatif) dit comment s'écrivent son numéro d'entreprise et son numéro de TVA, celui d'une adresse son code postal. Huit pays sont connus : FR, BE, CH, LU, DE, ES, IT, GB. Ailleurs, ou sans pays, rien n'est vérifié.
   - Une valeur s'écrit avec ou sans espaces et points ; elle est gardée sous une seule forme. Une mauvaise est refusée (`off_format`, avec `country`, `kind`, `fault`, `kept` et un `example`).
   - Changer le pays revérifie les valeurs. Une ancienne valeur fausse reste tant que personne n'y touche : `off_format`, dans la fiche, la signale.
@@ -387,7 +393,7 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
   - **Un module** s'ouvre avec ce dont il a besoin, ceux qui ont besoin de lui, puis une section par type d'élément (`object`, `linked_table`, `list`, `page`, `widget`, `workflow`…), même vide. Ce qui est commun à l'entreprise (guards, presets, normes, catégories de services) est marqué `shared`.
   - **Un élément** s'ouvre avec la même vue et sa propre clé. Un objet et une table liée donnent leurs champs, leurs liaisons et leurs règles de dédoublonnage, une liste ses valeurs.
   - **Ce qui est archivé** n'est donné que sur demande : `archived=true` pour les modules, `section=archived`, `archived_fields` ou `archived_values` pour le reste. Son nombre est toujours dit.
-  - **Modifier les réglages d'une copie** (`batch.rs`) : la description de la vue dit dans `batch` si une modification est ouverte, par qui, depuis quand, et ce qui a changé. Un programme peut l'ouvrir avec `change_settings`, jamais la terminer ni l'abandonner : une personne le fait, à l'écran. En production, l'action n'existe pas (`only_in_copy`).
+  - **Modifier les réglages d'une copie** (`batch.rs`) : la description de la vue dit dans `batch` si une modification est ouverte, par qui, depuis quand, et ce qui a changé. Le premier changement d'un programme l'ouvre, avec les mêmes droits ; `change_settings` l'ouvre sans rien changer. Il ne peut jamais la terminer ni l'abandonner : une personne le fait, à l'écran. En production, l'action n'existe pas (`only_in_copy`).
   - **Menus** (`crates/modules/schemas/src/menus.rs`) : le clic droit du schéma et les actions d'un programme sont la même liste. Une entrée ajoutée là est dans les deux. Tant qu'un programme ne sait pas la faire, `is_built()` la rend grisée (`only_on_screen`).
   - **Plusieurs lignes à la fois** (`list_building.rs`) : une liste se crée avec ses valeurs et se modifie en renvoyant le tout. Une ligne se reconnaît à sa clé. Une ligne absente est gardée : retirer est toujours une action à part. La réponse dit ce qui est ajouté, modifié et gardé (`parts`), ou tout ce qui est refusé d'un coup.
   - **Un objet ou une table liée avec ses champs** (`table_building.rs`, `field_lines.rs`) : même principe, les lignes sont les champs (`fields`), dans l'ordre voulu. Ceux que le CRM fournit n'y sont pas. Chaque réglage d'une ligne dit pour quels types il est (`detail`).
@@ -635,12 +641,12 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `PUT`, `DELETE /api/schemas/duplicate_rules/{id}` | La modifier (`labels`, `fields`, `loose`), la supprimer |
 | `GET /api/schemas/copies/{objet}/{id}` | Ce qu'une nouvelle fiche peut reprendre d'une autre : `values`, `extended`, `parts` (le nombre de lignes de chaque table liée), `left_out` (les choix qui n'existent plus) |
 | `GET /api/schemas/modules` | Les modules créés par l'entreprise : `key`, `labels`, `descriptions`, `needs`. Ouvert à chaque membre |
-| `POST /api/schemas/modules` | En créer un, dans une copie dont un lot est ouvert. La clé vient du nom anglais et ne change plus. Demande « Créer des modules », comme la ligne suivante |
+| `POST /api/schemas/modules` | En créer un, dans une copie. La clé vient du nom anglais et ne change plus. Demande « Créer des modules », comme la ligne suivante |
 | `PUT /api/schemas/modules/{clé}` | Changer son nom, sa description et les modules dont il a besoin. Un cercle est refusé (`module_circle`) |
 | `GET /api/schemas/objects` | Les objets créés par l'entreprise : `module`, `key`, `labels`, `plurals`. Ouvert à chaque membre |
 | `POST /api/schemas/modules/{module}/objects` | En créer un dans un module de l'entreprise : `{ "key": "deal", "labels": { "fr": "Opportunité" }, "plurals": { "fr": "Opportunités" } }`. Mêmes conditions que pour un module. La clé ne change plus. Refus : `object_key_taken`, `object_key_reserved`, `object_exists` |
 | `PUT /api/schemas/modules/{module}/objects/{clé}` | Changer ses noms. Ses champs s'ajoutent ensuite comme à un compte, avec la table `m_<module>.<clé>` |
-| `GET` et `POST /api/schemas/modules/{module}/objects/{clé}/reference` | Les données de référence d'un objet : les fiches qui arrivent en production avec son module. Ajouter : `{ "name": "Formation", "extended": { "price": 450 } }`, dans une copie dont un lot est ouvert. Mêmes contrôles que pour une fiche. Jamais de responsable |
+| `GET` et `POST /api/schemas/modules/{module}/objects/{clé}/reference` | Les données de référence d'un objet : les fiches qui arrivent en production avec son module. Ajouter : `{ "name": "Formation", "extended": { "price": 450 } }`, dans une copie. Mêmes contrôles que pour une fiche. Jamais de responsable |
 | `PUT` et `DELETE …/reference/{id}` | En changer une, ou la retirer du module. Sa fiche (`record_id`) suit aussitôt dans la copie ; une fois retirée, elle reste une fiche comme les autres |
 | `GET /api/schemas/layouts` | Où les tables des diagrammes ont été déplacées, par objet. La même place pour toute l'entreprise. Ouvert à chaque membre |
 | `PUT /api/schemas/layouts/{objet}` | Déplacer des tables : `{ "accounts.accounts": { "x": 40, "y": 0 } }`. Celles qui ne sont pas données ne bougent pas. Possible même quand les réglages sont verrouillés, et hors des versions : une copie démarre avec celle de sa source. Demande le droit sur les propriétés, comme tout remettre en place avec `DELETE` |
@@ -791,6 +797,26 @@ Un champ peut contenir des photos ou des documents. Dans sa grille : `accepts` (
 - **Dans une copie d'environnement**, les fichiers ne sont pas copiés : on lit « Fichier non copié ».
 - **À l'écran** : la première image d'un champ « images seulement » sert d'image à la fiche. Une image ou un PDF s'ouvre sur place, le reste se télécharge (`web/src/modules/schemas/files/`).
 - **Pas dans** un groupe de champs, ni dans un évènement.
+
+### Champs calculés
+
+Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce n'est pas un type à part : il reste un nombre, une date, un texte ou oui/non. Dans sa grille, « Se remplit » le rend calculé, et une fenêtre sert à composer le calcul avec des boutons.
+
+`formula` est la liste des morceaux du calcul, dans l'ordre où on les lit (`crates/modules/schemas/src/formula.rs`). Sans ce champ dans une modification, le calcul reste ; `[]` rend le champ à la saisie, avec ses dernières valeurs.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/formulas/{table}` | Ce qu'un calcul peut lire là : champs, liens vers une fiche, guards |
+| `POST /api/schemas/formulas/{table}/try` | L'essai sur de vraies fiches, sans rien enregistrer |
+| `POST /api/schemas/formulas/{table}/results` | Les résultats pendant une saisie |
+
+- **Le résultat est dans la colonne du champ** : il se lit, se filtre et s'exporte comme un autre, et sert dans un guard ou une règle de dédoublonnage. Il est le même pour tout le monde.
+- **La base calcule** (`calculated.rs`), avec des nombres exacts. Une valeur qui manque donne un résultat vide, sauf « Vide vaut zéro ». Diviser par zéro donne vide.
+- **Quand** : à l'enregistrement de la fiche. Ce qui dépend d'une autre fiche suit en arrière-plan, comme toutes les fiches quand le calcul change ou, avec « aujourd'hui », chaque nuit. Ce qui reste à faire attend dans `schemas.to_compute`.
+- **Personne ne l'écrit** (`calculated`) : ni l'API, ni un import, ni un preset, ni un workflow. Renvoyer la valeur lue est accepté.
+- **Refusés** : un calcul qui dépend de lui-même (le refus montre le chemin), un guard qui dépend de la personne connectée, et supprimer un champ dont un calcul se sert.
+- **Donnée personnelle** : un tel champ ne sert que dans les calculs de sa propre fiche. Un champ masqué peut servir, et l'écran prévient que le résultat peut le laisser deviner.
+- **Limites** : une fiche ne lit pas les champs de ses spécialisations, mais l'inverse est possible. Pas dans un groupe de champs, ni dans un évènement.
 
 ### Champs qui désignent des personnes
 
@@ -979,7 +1005,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 | `PUT …/screens/{screen}/layout` | L'enregistrer : `version` (celle qui a été lue) et `sections`. En plus, si besoin : `removed` (les widgets fournis à ne pas montrer) et `widgets` (ceux à créer ou à modifier dans la même transaction). Refusé (`layout_changed`, `widget_changed`) si quelqu'un a changé l'un d'eux depuis |
 | `DELETE …/screens/{screen}/layout?version=` | Revenir au rangement d'origine |
 | `GET /api/widgets/pages` | Les pages des modules de l'entreprise que la personne peut voir, avec leur écran (`screen`), leur droit (`read`), leur place dans le menu et leurs rôles. Ceux qui créent des modules les voient toutes |
-| `POST /api/widgets/pages/{module}` | Créer une page dans un module, dans une copie dont un lot est ouvert : `key`, `labels`, et `in_menu` pour la mettre dans le menu (non, sinon). Il n'y a qu'un type de page. `kind: "title"` crée à la place un titre du menu, qui ne s'ouvre pas, et cela ne change plus. Demande « Créer des modules », comme les deux lignes suivantes. Refus : `page_key_taken`, `page_exists` |
+| `POST /api/widgets/pages/{module}` | Créer une page dans un module, dans une copie : `key`, `labels`, et `in_menu` pour la mettre dans le menu (non, sinon). Il n'y a qu'un type de page. `kind: "title"` crée à la place un titre du menu, qui ne s'ouvre pas, et cela ne change plus. Demande « Créer des modules », comme les deux lignes suivantes. Refus : `page_key_taken`, `page_exists` |
 | `PUT …/pages/{module}/{clé}` | Tout enregistrer d'un coup : `labels`, `in_menu`, `under` (l'entrée du premier niveau ou le titre sous lequel elle se place ; refusé, `menu_one_level`, s'il y aurait plus d'un niveau dessous), `follows` (l'entrée du menu qui la précède), `roles`, `layout` (sauf pour un titre), et la `version` lue. Refusé (`layout_changed`) si quelqu'un l'a changée depuis, et (`widget_out_of_reach`) si un widget utilise un module qui n'est pas dans « A besoin de » |
 | `DELETE …/pages/{module}/{clé}` | La supprimer, avec son rangement et le droit de la voir. Ses widgets restent dans le module, et ce qui était placé dessous revient au premier niveau du menu. Refusé (`setting_used`) si un écran a un lien vers elle |
 | `GET …/screens/{screen}/page?record=` | Ce que cette personne voit pour cette fiche, sans les données. Une page d'un module n'a pas de `record`. `past=true` : la fiche est montrée à une date passée |
@@ -1061,7 +1087,7 @@ D'autres fichiers se déposent à côté et s'importent par leur nom (`import �
 |---|---|
 | `GET /api/widgets/forms`, `GET …/{id}` | Les formes, puis une seule avec ses fichiers, les widgets qui l'utilisent et ses actions. Demande `schemas.write` |
 | `GET /api/widgets/forms/new` | L'action qui ajoute une forme |
-| `POST /api/widgets/forms`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire une forme, dans une copie et un lot ouvert. Demande aussi `schemas.create_modules`. `places_used` donne les widgets touchés par un changement de places : `confirmed` l'accepte |
+| `POST /api/widgets/forms`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire une forme, dans une copie. Demande aussi `schemas.create_modules`. `places_used` donne les widgets touchés par un changement de places : `confirmed` l'accepte |
 | `POST /api/widgets/forms/preview` | Le code transformé et des données, sans rien enregistrer |
 | `GET /api/widgets/forms/{id}/code` | Le code transformé d'une forme. Ouvert à chaque membre. `code_stopped` si personne ne l'a accepté |
 | `POST /api/widgets/forms/{id}/action` | Demander si la forme, puis la personne, ont le droit de faire cette action |
@@ -1105,11 +1131,11 @@ Un contrat externe dit, au format OpenAPI (3.0 ou 3.1, en JSON ou en YAML), ce q
 |---|---|
 | `GET /api/services/contracts`, `GET …/{id}` | Les contrats, puis un seul avec ses méthodes. Demande `schemas.write` |
 | `GET /api/services/contracts/{id}/method?key=POST /messages` | Ce qu'une méthode demande et répond, champ par champ |
-| `POST /api/services/contracts/read` | Lire un contrat, d'une adresse (`url`) ou d'un fichier (`text`). N'enregistre rien. Demande aussi `schemas.create_modules`, dans une copie et un lot ouvert, comme les suivants |
+| `POST /api/services/contracts/read` | Lire un contrat, d'une adresse (`url`) ou d'un fichier (`text`). N'enregistre rien. Demande aussi `schemas.create_modules`, dans une copie, comme les suivants |
 | `POST /api/services/contracts` | Ajouter celui qui vient d'être lu : `module`, `name`, `category`, `site`, `files` |
 | `POST /api/services/contracts/{id}/read` | Le relire : `same`, ou ce qui a changé (`changes`). N'enregistre rien |
 | `PUT /api/services/contracts/{id}`, `DELETE …` | Changer son nom, son site, sa catégorie ou ses fichiers ; le supprimer si rien ne l'utilise |
-| `POST /api/services/contracts/{id}/approval`, `DELETE …` | Valider les sites d'un contrat ajouté par un agent (`sites`, ceux que la personne a lus), ou retirer la validation. Pour une personne qui a `schemas.create_modules`, dans une copie, sans lot ouvert |
+| `POST /api/services/contracts/{id}/approval`, `DELETE …` | Valider les sites d'un contrat ajouté par un agent (`sites`, ceux que la personne a lus), ou retirer la validation. Pour une personne qui a `schemas.create_modules`, dans une copie, sans passer par un lot |
 | `GET /api/services/categories`, `POST …` | Les catégories de services, avec les contrats de chacune ; en ajouter une. Demande `schemas.write` |
 | `PUT /api/services/categories/{id}`, `DELETE …` | La renommer ; la supprimer si aucun contrat n'est dedans |
 
@@ -1139,7 +1165,7 @@ Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remp
 | Appel | Effet |
 |---|---|
 | `GET /api/services`, `GET …/{id}` | Les services (`services`, avec les actions `add` et `try_out`), puis un seul avec ce qui l'utilise, son dernier échec et si sa clé est là (`has_key`), jamais la clé. Demande `schemas.write` |
-| `POST /api/services`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire un service, dans une copie et un lot ouvert. Demande aussi `schemas.create_modules`. `service_in_use` dit où il sert : `confirmed` l'accepte |
+| `POST /api/services`, `PUT …/{id}?version=`, `DELETE …/{id}` | Écrire un service, dans une copie. Demande aussi `schemas.create_modules`. `service_in_use` dit où il sert : `confirmed` l'accepte |
 | `POST /api/services/try`, `POST …/{id}/try` | L'essayer, avant de l'enregistrer ou après : `inputs`, et `call` pour appeler vraiment. Sans `call`, rien ne part : on voit la demande qui partirait et la réponse annoncée par le contrat, ou ce que `keep` garde de `answer` |
 | `PUT /api/services/{id}/key`, `PUT …/{id}/live` | Pour cet environnement : sa clé d'accès, et s'il est vraiment appelé depuis un test. En production, la clé est donnée par un administrateur |
 | `GET /api/services/fills` | Les tables remplies par un service. Ouvert à chaque membre |
@@ -1282,7 +1308,7 @@ Une société crée ses propres évènements, comme « Installation demandée »
 | Appel | Effet |
 |---|---|
 | `GET /api/schemas/events` | Ceux de la société (`own`), puis ceux du CRM (`standard`), avec ce qui déclenche (`sent_by`) et ce qui écoute (`heard_by`). Ouvert à chaque membre |
-| `POST /api/schemas/events` | En créer un : `module`, `key`, `labels`. Dans une copie dont un lot est ouvert, avec le droit `schemas.create_modules`, comme les deux suivants. Clé déjà prise dans l'application : `event_key_taken`, avec le module |
+| `POST /api/schemas/events` | En créer un : `module`, `key`, `labels`. Dans une copie, avec le droit `schemas.create_modules`, comme les deux suivants. Clé déjà prise dans l'application : `event_key_taken`, avec le module |
 | `PUT /api/schemas/events/{id}` | Changer ses noms. Ni la clé ni le module ne changent |
 | `DELETE /api/schemas/events/{id}` | Le supprimer. Refusé (`setting_used`) tant que quelque chose s'en sert, même une ancienne version d'un workflow encore suivie |
 
@@ -1331,7 +1357,7 @@ Un évènement d'une société peut partir à une date de ses fiches : « 30 jou
 |---|---|
 | `GET /api/agenda/rules` | Toutes les règles. Ouvert à chaque membre |
 | `GET /api/agenda/events/{clé}/objects` | Ce qu'une règle de cet évènement peut utiliser : les objets à portée de son module, leurs champs date, les comptes dont prendre le fuseau, et ce qui convient à chaque champ de l'évènement |
-| `POST /api/agenda/events/{clé}/rules` | En créer une : `object`, `field`, `amount`, `unit` (`day`, `week`, `month`), `side` (`before`, `after`), `at` (`08:00`), `timezone`, `guard`, `when_past` (`nothing`, `send`), `values`. Demande le droit `schemas.create_modules` et un lot ouvert, comme les deux suivants |
+| `POST /api/agenda/events/{clé}/rules` | En créer une : `object`, `field`, `amount`, `unit` (`day`, `week`, `month`), `side` (`before`, `after`), `at` (`08:00`), `timezone`, `guard`, `when_past` (`nothing`, `send`), `values`. Demande le droit `schemas.create_modules`, dans une copie, comme les deux suivants |
 | `PUT /api/agenda/rules/{id}` | La modifier : `version`, `rule`. Refusé (`date_rule_changed`) si quelqu'un l'a changée depuis |
 | `DELETE /api/agenda/rules/{id}` | La supprimer, avec ses départs |
 | `GET /api/agenda/rules/{id}/departures` | Ses prochains départs, puis ceux qui n'auront pas lieu, avec la raison. 25 à la fois (`offset`). Seulement les fiches que la personne voit |
@@ -1350,7 +1376,7 @@ Un formulaire que n'importe qui remplit, sans compte, par un lien, un QR code ou
 |---|---|
 | `GET /api/public_forms/forms` | Tous les formulaires, avec ce qui écoute leur évènement (`heard_by`), ce qui manque à une nouvelle fiche (`lacks`) et leurs `actions` |
 | `GET /api/public_forms/modules/{module}/objects` | Les objets à portée du module, avec les champs qu'on peut demander et leurs règles de doublon exactes |
-| `POST /api/public_forms/forms` | En créer un : `module`, `key`, `form`. Demande le droit `schemas.create_modules` et un lot ouvert, comme les deux suivants. Il est créé fermé |
+| `POST /api/public_forms/forms` | En créer un : `module`, `key`, `form`. Demande le droit `schemas.create_modules`, dans une copie, comme les deux suivants. Il est créé fermé |
 | `PUT /api/public_forms/forms/{id}` | Le modifier : `version`, `form`. Refusé (`public_form_changed`) si quelqu'un l'a changé depuis |
 | `DELETE /api/public_forms/forms/{id}` | Le supprimer, avec son évènement. Refusé (`setting_used`) si quelque chose l'écoute |
 | `PUT /api/public_forms/forms/{id}/opening` et `/sites` | L'ouvrir ou le fermer, et choisir les sites qui l'affichent. Propre à chaque environnement, réservé aux administrateurs, sans lot |
@@ -1606,7 +1632,7 @@ Le journal réunit la base de l'entreprise et ce que la base système garde sur 
 
 Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'en sert aussitôt comme d'un compte, sans code.
 
-- **Une vraie table** : l'objet `deal` du module `sales` est la table `m_sales.deal`, avec son historique, au standard « Objet ». Ses champs sont de vraies colonnes. Il est créé comme un module : dans une copie, avec un lot ouvert, puis mis en production. Sa table y arrive vide. Il n'entre pas dans le menu : « Voir les fiches », sur l'objet dans « Modules », ouvre sa liste.
+- **Une vraie table** : l'objet `deal` du module `sales` est la table `m_sales.deal`, avec son historique, au standard « Objet ». Ses champs sont de vraies colonnes. Il est créé comme un module : dans une copie, puis mis en production. Sa table y arrive vide. Il n'entre pas dans le menu : « Voir les fiches », sur l'objet dans « Modules », ouvre sa liste.
 - **Ses noms techniques** : `m_sales:deal` pour son type d'objet, `m_sales:deal.read`, `.write` et `.archive` pour ses droits, `m_sales:deal.created`, `.updated`, `.archived` et `.restored` pour ses évènements.
 - **Qui le voit** : l'administrateur seul au départ. Il l'ouvre ensuite aux rôles de son choix, avec les mêmes portées que pour les comptes.
 - **Listes de valeurs** : un champ choisit parmi les listes de son module et celles des modules cochés dans « A besoin de », le module de base compris. Décocher un module dont une liste sert est refusé (`list_out_of_reach`).

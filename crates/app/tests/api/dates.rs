@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join_as, put};
-use crate::batches::open;
+use crate::batches::{hold, open};
 use crate::common::{Client, db, inside};
 use crate::copies::{Company, count};
 use crate::modules::{MODULES, change, files, module, refusal, why};
@@ -22,6 +22,7 @@ const EVENTS: &str = "/schemas/events";
 const RULES: &str = "/agenda/rules";
 const TO_RENEW: &str = "/agenda/events/to_renew/rules";
 const TIMEZONE: &str = "/tenant/timezone";
+const CURRENCIES: &str = "/tenant/currencies";
 
 struct Place {
     db: Db,
@@ -898,6 +899,7 @@ async fn departures_hide_what_the_person_does_not_see(pool: PgPool) {
         assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
     }
     close(recette).await;
+    hold(&pool, "Recette").await;
     for (method, path, body) in [
         ("POST", TO_RENEW, rule()),
         ("PUT", &one, update),
@@ -988,10 +990,22 @@ async fn a_company_says_where_it_is(pool: PgPool) {
     let role = recette.ok("POST", "/roles", role).await;
     let ines = join_as(recette, "ines", &role["id"]).await;
     assert_eq!(ines.status("PUT", TIMEZONE, reunion.clone()).await, 403);
+    // So do its currencies.
+    let franc = json!({ "code": "CHF" });
+    recette.ok("POST", CURRENCIES, franc).await;
     close(recette).await;
+    hold(&pool, "Recette").await;
     let elsewhere = json!({ "timezone": "Europe/Paris" });
-    let answer = recette.send("PUT", TIMEZONE, elsewhere).await;
-    assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));
+    for answer in [
+        recette.send("PUT", TIMEZONE, elsewhere).await,
+        recette
+            .send("POST", CURRENCIES, json!({ "code": "USD" }))
+            .await,
+    ] {
+        assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));
+    }
+    let locked = recette.ok("GET", CURRENCIES, Value::Null).await;
+    assert_eq!(locked["accept"]["off"]["reason"], "settings_locked");
     // It goes along with the other settings.
     let claire = &place.norelia.client;
     let base = place.copy["version"]["number"].as_i64().unwrap();
@@ -999,6 +1013,10 @@ async fn a_company_says_where_it_is(pool: PgPool) {
     let access = format!("/auth/access/{}", place.norelia.id);
     let shown = claire.ok("GET", &access, Value::Null).await;
     assert_eq!(shown["timezone"], "Indian/Reunion");
+    let shown = claire.ok("GET", CURRENCIES, Value::Null).await;
+    let codes = shown["currencies"].as_array().unwrap().iter();
+    let codes: Vec<_> = codes.map(|one| &one["code"]).collect();
+    assert_eq!(codes, ["EUR", "CHF"]);
 }
 
 /// What will leave by itself, with these filters.

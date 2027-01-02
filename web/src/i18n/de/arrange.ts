@@ -46,7 +46,6 @@ const arrange: Texts["arrange"] = {
   changedAt: "Geändert am",
   arranged: "geändert",
   elsewhere: "Die Seite eines Eintrags wird in einer Testumgebung gestaltet und dann in die Produktion übernommen.",
-  notOpen: "Um die Seite eines Eintrags zu gestalten, beginnen Sie zuerst, die Einstellungen dieser Umgebung zu ändern.",
   createFirst: "Legen Sie einen ersten Eintrag an, um die Seite mit echten Daten zu sehen.",
   /** `names`: « Opportunités ». */
   seenByRoles: (names) => `Die Rollen, die Folgendes sehen dürfen: ${names}.`,

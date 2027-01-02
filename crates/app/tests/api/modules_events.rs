@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use crate::batches::{hold, release};
 use crate::business_events::{EVENTS, requested};
 use crate::common::{Client, db};
 use crate::modules::{MODULES, change, module, why};
@@ -162,8 +163,10 @@ async fn a_program_makes_an_event_with_its_fields(pool: PgPool) {
     assert!(text.contains("Rien ne pourra plus le déclencher"), "{text}");
     assert_eq!(saved(&recette).await.as_array().unwrap().len(), 2);
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let whole = opened(&claude, &event).await;
     assert_eq!(menu(&whole)[0], "update: settings_locked");
+    release(&pool, "Recette").await;
     crate::batches::open(&recette).await;
     done(&claude, key, "delete", json!({})).await;
     assert_eq!(saved(&recette).await.as_array().unwrap().len(), 1);

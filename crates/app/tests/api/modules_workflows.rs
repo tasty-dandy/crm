@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::api_keys::{key, profile};
-use crate::batches::open;
+use crate::batches::{hold, open, release};
 use crate::common::{Client, db};
 use crate::modules::{MODULES, module, refusal, why};
 use crate::modules_building::{asked, at, names, parameter};
@@ -434,11 +434,13 @@ async fn a_program_deletes_a_workflow_that_records_follow(pool: PgPool) {
     assert_eq!(told[2]["names"]["fr"], "Supprimer le workflow");
     assert_eq!(told[2]["off"], Value::Null);
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let told = recette.ok("GET", &path, Value::Null).await;
     assert!(told[2]["off"]["reason"].is_string(), "{told}");
     let ticket = json!({ "name": "Fuite", "extended": { "folder": "D1" } });
     recette.ok("POST", TICKETS, ticket).await;
     settle(&db).await;
+    release(&pool, "Recette").await;
     open(&recette).await;
 
     // A new version tells who finishes on the one before.

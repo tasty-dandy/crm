@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgConnectOptions;
 use uuid::Uuid;
 
+use crate::batches::hold;
 use crate::common::{Client, app_with, db, inside, secret_key};
 use crate::git::{GitService, KEY};
 
@@ -344,10 +345,11 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     assert_eq!(count(&production, "accounts.accounts").await, 2);
 
     // The settings stay as they are, in both.
-    for (client, locked) in [(claire, true), (&recette, true)] {
+    hold(&pool, "Recette").await;
+    for client in [claire, &recette] {
         let path = format!("/auth/access/{}", client.tenant.as_ref().unwrap());
         let access = client.ok("GET", &path, Value::Null).await;
-        assert_eq!(access["settings_locked"], locked);
+        assert_eq!(access["settings_locked"], client.tenant == claire.tenant);
         assert_eq!(access["country"], "BE");
         for (method, path, body) in [
             (

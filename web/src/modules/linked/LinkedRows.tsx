@@ -230,6 +230,7 @@ function RowForm({
             schemas={schemas}
             error={save.error}
             saved={line?.extended}
+            live={{ target: table, record: { ...input, id: line?.id }, of: record }}
           />
         </OfRecord>
         <RowSpecializationParts of={specialized} refused={save.error} />

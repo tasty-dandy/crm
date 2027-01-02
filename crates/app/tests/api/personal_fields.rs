@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::batches::{BATCH, lines, open};
+use crate::batches::{BATCH, hold, lines, open, release};
 use crate::common::{Client, app, client, db};
 use crate::copies::reason;
 use crate::modules::{MODULES, hugo};
@@ -190,10 +190,12 @@ async fn it_follows_the_versions(pool: PgPool) {
         marked(&all(&other).await, "accounts.accounts"),
         Vec::<String>::new()
     );
+    hold(&pool, "Recette").await;
     let refused = recette.send("PUT", INDUSTRY, say(false)).await;
     assert_eq!(reason(&refused), (409, "settings_locked"));
 
     // What is not there any more takes its marks with it.
+    release(&pool, "Recette").await;
     open(&recette).await;
     let linked = format!("{path}/m_sales.deal/lines");
     assert_eq!(recette.status("DELETE", &linked, Value::Null).await, 204);

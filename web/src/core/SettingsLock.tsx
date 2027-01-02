@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
-import type { NewVersion } from "../api/types/NewVersion.ts";
-import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { t } from "../i18n/index.ts";
-import { messageOf } from "../i18n/messages.ts";
+import { textOf } from "../i18n/messages.ts";
 import { ownName } from "../i18n/names.ts";
+import type { Reason } from "../i18n/words.ts";
 import { Button, LockNote } from "../ui/controls.tsx";
 import { SavePlace } from "../ui/Saving.tsx";
-import { EndBatch, useOpenBatch } from "./Batch.tsx";
+import { SaveVersion } from "./Batch.tsx";
 import { CHANGES_PAGE, ENVIRONMENTS_PAGE, pageOf } from "./environments.ts";
 import { useTenant } from "./tenant.ts";
 
@@ -43,11 +42,17 @@ function useChangesPage(): string | null {
 
 function WhereToChange() {
   const { tenant, path, production } = useTenant();
+  const changes = useChangesPage();
   const texts = t.environments;
   if (production) {
+    const obstacle = tenant.copy?.obstacle as Reason | null | undefined;
     return (
       <>
-        {texts.lockedInCopy} {tenant.change_settings && <Start action={tenant.change_settings} />}
+        {(obstacle && textOf(obstacle)) ?? texts.pausedHelp}{" "}
+        {/* The last version is taken there. */}
+        {obstacle?.reason === "copy_behind" && tenant.is_admin && changes && (
+          <Link to={path(changes)}>{texts.ofCopy}</Link>
+        )}
       </>
     );
   }
@@ -59,86 +64,51 @@ function WhereToChange() {
   );
 }
 
-/** Starts changing them without leaving the page. */
-function Start({ action }: { action: NonNullable<TenantAccess["change_settings"]> }) {
-  const { path } = useTenant();
-  const changes = useChangesPage();
-  const open = useOpenBatch();
-  const texts = t.environments;
-  return (
-    <>
-      <button
-        type="button"
-        className="link"
-        aria-disabled={open.isPending || undefined}
-        onClick={() => {
-          if (!open.isPending) open.mutate();
-        }}
-      >
-        {ownName(action.names)}
-      </button>
-      {open.error && (
-        <span role="alert">
-          {" "}
-          {messageOf(open.error)}{" "}
-          {/* What stands in the way is told there, and what to do about it. */}
-          {changes && <Link to={path(changes)}>{texts.ofCopy}</Link>}
-        </span>
-      )}
-    </>
-  );
-}
-
 /**
- * Told on every page of a copy: nobody takes it for the place where people work. Changing its
- * settings ends here, on the page where someone was.
+ * Told on every page of a copy: nobody takes it for the place where people work. What changed
+ * in its settings since its version is counted there, and becomes a version from any page.
  */
 export function CopyBand() {
   const { tenant, production, path } = useTenant();
   const { pathname } = useLocation();
-  const changes = useChangesPage();
-  const [ending, setEnding] = useState(false);
-  /** What came of it, told until the page changes. */
-  const [ended, setEnded] = useState<{ made: NewVersion | null; on: string } | null>(null);
+  const page = useChangesPage();
+  const [saving, setSaving] = useState(false);
+  /** The version just made, told until the page changes or something else does. */
+  const [made, setMade] = useState<{ number: number; on: string } | null>(null);
   const texts = t.environments;
+  const { copy } = tenant;
   if (!production) return null;
-  const changing = tenant.changing_settings;
   // The page of the changes has all of this.
-  const acts = changes !== null && pathname !== path(changes);
-  const told = !changing && acts && ended?.on === pathname ? ended : null;
-  const number = told?.made?.number ?? null;
+  const here = page !== null && pathname === path(page);
+  const save = here ? null : copy?.save;
+  const told = !here && copy?.changes === 0 && made?.on === pathname;
   return (
     <>
       <div className="banner copy">
         <span>
-          <strong>{texts.copyBand(tenant.name, production.name)}</strong>{" "}
-          {told ? (
-            <output>
-              {number === null ? texts.nothingChanged : texts.versionMade(number)}{" "}
-              {texts.tryThemHelp}
-            </output>
-          ) : changing ? (
-            texts.changingBand
-          ) : (
-            texts.copyBandHelp
-          )}
+          <strong>{texts.copyBand(tenant.name)}</strong>
+          {copy && ` · ${texts.changesSince(copy.changes, copy.version)}`}
+          {told && <output> · {texts.versionMade(made.number)}</output>}
         </span>
-        {changing && acts && (
+        {save && page && (
           <>
-            <Link to={path(changes)}>{texts.seeChanges}</Link>
-            <Button onClick={() => setEnding(true)}>{texts.doneChanging}</Button>
+            <Link className="button secondary" to={path(page)}>
+              {texts.seeChanges}
+            </Link>
+            <Button primary onClick={() => setSaving(true)}>
+              {ownName(save.names)}…
+            </Button>
           </>
         )}
-        {told && number !== null && <Link to={path(changes!)}>{texts.ofCopy}</Link>}
         <SavePlace />
       </div>
-      {ending && changing && acts && (
-        <EndBatch
-          onEnd={(made) => {
-            setEnded({ made, on: pathname });
-            setEnding(false);
+      {saving && (
+        <SaveVersion
+          onSave={(number) => {
+            setMade(number === null ? null : { number, on: pathname });
+            setSaving(false);
           }}
-          onClose={() => setEnding(false)}
+          onClose={() => setSaving(false)}
         />
       )}
     </>

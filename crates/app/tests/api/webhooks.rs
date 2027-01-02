@@ -557,11 +557,6 @@ async fn a_batch_takes_them_to_the_production(pool: PgPool) {
     let file = json!({ "name": "atelier.yaml", "text": SHOP });
     recette.ok("POST", CONTRACTS, file).await;
     let version = ended_batch(&recette).await;
-    let answer = recette
-        .send("PUT", &format!("{SERVICES}/{}", id(&made)), same(&made))
-        .await;
-    assert_eq!(answer.0, StatusCode::CONFLICT, "the batch is over");
-
     let claire = &norelia.client;
     let update = update_of(&copy);
     let shown = claire.ok("GET", &update, Value::Null).await;

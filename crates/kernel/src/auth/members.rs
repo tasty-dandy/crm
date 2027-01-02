@@ -20,8 +20,8 @@ use super::profiles::{self, actor_name, check_profile};
 use super::sight::Scopes;
 use super::sign_up::count as count_attempt;
 use super::{
-    Context, Permission, access_profiles, agents, connections, entrance, hash_secret, new_secret,
-    objects, teams, tenant,
+    Context, Permission, access_profiles, agents, connections, currencies, entrance, hash_secret,
+    new_secret, objects, teams, tenant,
 };
 use crate::actions::Action;
 use crate::assignment::{self, Assigned, Assignment, Named};
@@ -66,6 +66,7 @@ pub fn routes(
         .merge(connections::routes())
         .merge(agents::tenant_routes())
         .merge(entrance::routes())
+        .merge(currencies::routes())
         .route("/permissions", get(list_permissions))
         .route("/tenant", put(tenant::update))
         .route("/tenant/cultures", put(tenant::update_cultures))

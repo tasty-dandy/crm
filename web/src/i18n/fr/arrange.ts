@@ -46,7 +46,6 @@ export default {
   changedAt: "Changée le",
   arranged: "modifiée",
   elsewhere: "Une fiche se compose dans un environnement de test, puis s'applique en production.",
-  notOpen: "Pour composer une fiche, commencez à modifier les réglages de cet environnement.",
   createFirst: "Créez une première fiche pour la voir avec de vraies données.",
   /** `names`: « Opportunités ». */
   seenByRoles: (names: string) => `Les rôles qui ont le droit de voir : ${names}.`,

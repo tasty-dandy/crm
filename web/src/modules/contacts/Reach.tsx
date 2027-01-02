@@ -298,6 +298,7 @@ function ReachForm({
             schemas={schemas}
             error={save.error}
             saved={reach?.extended}
+            live={{ target: channel.table, record: { ...input, id: reach?.id }, of: contactId }}
           />
         </OfRecord>
         <RowSpecializationParts of={specialized} refused={save.error} />

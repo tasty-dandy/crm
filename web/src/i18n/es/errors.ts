@@ -3,10 +3,11 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, fileSize, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import formulas from "./formulas.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -59,7 +60,7 @@ export const permissions: PermissionTexts = {
 /** What else comes with some of them. */
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
-    "También puede abrir y cerrar un lote en un entorno de prueba. Aplicar en producción sigue siendo cosa del administrador.",
+    "También puede guardar una versión en un entorno de prueba. Aplicar en producción sigue siendo cosa del administrador.",
   "feed.read":
     "Puede dar a un programa como Excel una clave que lee lo que un administrador eligió exponer, entre las fichas que él mismo ve.",
   "views.export":
@@ -200,6 +201,9 @@ export const reasons: ReasonTexts = {
   culture_required: "Deje al menos un idioma.",
   closed_culture: "Este idioma no está disponible en la empresa.",
   unknown_country: "País desconocido.",
+  unknown_currency: "Moneda desconocida.",
+  currency_not_accepted: "La empresa no acepta esta moneda.",
+  reference_currency: "Es la moneda de referencia. Elija antes otra como referencia.",
   already_installed: "El CRM ya está instalado. Inicie sesión.",
   password_length: ({ min, max }) => `De ${number(min)} a ${number(max)} caracteres.`,
   wrong_credentials: "Correo o contraseña incorrectos.",
@@ -304,7 +308,7 @@ export const reasons: ReasonTexts = {
   records_paused: "Se están actualizando los ajustes. La introducción de datos vuelve en un momento: lo que ha escrito sigue aquí.",
   no_open_batch: "Los ajustes de esta copia ya no se están modificando.",
   copy_behind: ({ version }) => `Esta copia no tiene los últimos ajustes (versión ${version}). Tómelos primero desde la página de la copia.`,
-  other_batch_open: ({ environment }) => `Los ajustes ya se están modificando en «${environment}». Termine primero allí.`,
+  other_batch_open: ({ environment, since }) => `Los ajustes se están modificando en la copia «${environment}», desde ${sinceDay(since, (day) => `el ${day}`)}. Solo una copia a la vez puede cambiarlos.`,
   batch_open: "Los ajustes de este entorno se están modificando. Termine y después cópielo.",
   copy_in_progress: "Una copia de este entorno no está terminada. Espere a que esté lista o abandónela.",
   nothing_to_apply: "Este entorno ya tiene esta versión.",
@@ -479,6 +483,22 @@ export const reasons: ReasonTexts = {
   not_approver: "Su rol no permite aprobar este cambio.",
   change_decided: "Este cambio ya no está pendiente: alguien ya respondió.",
   own_change_alone: "Usted es la única persona de la empresa: confirme que aprueba su propio cambio.",
+  calculated: "Este campo es calculado: no se puede escribir a mano.",
+  not_with_formula: "Este ajuste no va con un campo calculado.",
+  formula_not_here: "Solo se puede calcular un campo situado directamente en una ficha o en una tabla vinculada.",
+  formula_pieces: "Este cálculo no se puede leer. Compóngalo con los botones.",
+  formula_sign_missing: "Falta un signo entre dos valores.",
+  formula_value_missing: "Falta un valor.",
+  formula_parenthesis: "Un paréntesis no está abierto o no está cerrado.",
+  formula_too_deep: "Demasiados cálculos unos dentro de otros.",
+  formula_not_numbers: ({ left, right }) => `Solo se pueden sumar, restar, multiplicar y dividir números. Aquí: ${formulas.kinds[left]} y ${formulas.kinds[right]}.`,
+  formula_kind: ({ expected, found }) => `Aquí hace falta ${formulas.kinds[expected]}, y no ${formulas.kinds[found]}.`,
+  formula_result: ({ expected, found }) => `El cálculo da ${formulas.kinds[found]}, pero el campo espera ${formulas.kinds[expected]}.`,
+  formula_guard_personal: "Este guard depende de la persona conectada, pero el resultado es el mismo para todos.",
+  formula_loop: ({ path }) => `Este cálculo depende de sí mismo: ${path.map(named).join(" → ")}.`,
+  formula_personal: ({ field }) => `El campo «${named(field)}» dice quién es alguien: solo sirve en los cálculos de su propia ficha.`,
+  formula_broken: ({ field, why }) => `El cálculo de «${named(field)}» dejaría de funcionar: ${why}`,
+  values_replaced: ({ count }) => plural(count, "valor escrito a mano se sustituiría: hay que confirmarlo.", "valores escritos a mano se sustituirían: hay que confirmarlo."),
   not_maskable: "Solo se puede ocultar un campo de texto añadido a una ficha, con un único valor.",
   masked_in_reference: "Un campo oculto no puede estar en los datos de referencia.",
   unmasking: "Los valores de este campo dejarán de estar ocultos: hay que confirmarlo.",

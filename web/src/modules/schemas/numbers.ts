@@ -1,6 +1,6 @@
 import { culture, languageOf, perCulture } from "../../i18n/index.ts";
 
-const decimal = perCulture(
+export const decimal = perCulture(
   (of) =>
     new Intl.NumberFormat(of).formatToParts(1.5).find(({ type }) => type === "decimal")!.value,
 );

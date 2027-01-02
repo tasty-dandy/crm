@@ -46,7 +46,6 @@ const arrange: Texts["arrange"] = {
   changedAt: "Modificata il",
   arranged: "modificata",
   elsewhere: "Una scheda si compone in un ambiente di prova, poi si applica in produzione.",
-  notOpen: "Per comporre una scheda, inizi a modificare le impostazioni di questo ambiente.",
   createFirst: "Crei una prima scheda per vederla con dati reali.",
   /** `names`: « Opportunités ». */
   seenByRoles: (names) => `I ruoli che hanno il diritto di vedere: ${names}.`,

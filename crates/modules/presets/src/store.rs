@@ -450,6 +450,7 @@ pub async fn checked(
     let active: HashMap<&str, &Field> = definition
         .iter()
         .flat_map(Definition::active_fields)
+        .filter(|field| !field.is_calculated())
         .map(|field| (field.key.as_str(), field))
         .collect();
     // Those of archived properties come back with them.

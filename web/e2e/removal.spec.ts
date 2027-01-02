@@ -191,7 +191,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await expect(button(page, "Rétablir")).toHaveCount(0);
   await expect(button(page, "Supprimer pour de bon")).toHaveCount(0);
 
-  // In the copy, without a batch, the screen offers to open one.
+  // In the copy, it can be brought back at once.
   await page.goto(`${recette}/objets/archives/sales`);
   await shows(page, "Opportunités");
   await expect(
@@ -202,9 +202,6 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await expect(gridOf(page).getByText("36", { exact: true })).toBeVisible();
   await expect(page.getByText("Rien ne se modifie tant qu'il est archivé.")).toBeVisible();
   await expect(gridOf(page).getByRole("textbox")).toHaveCount(0);
-  await expect(button(page, "Rétablir")).toHaveCount(0);
-  await expect(gridOf(page).getByText("Pour le rétablir, commencez à")).toBeVisible();
-  await button(page, "Modifier les réglages").click();
   await expect(button(page, "Rétablir")).toBeVisible(SLOW);
 
   // Its key is taken: the refusal leads to it.

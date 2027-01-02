@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::batches::open;
+use crate::batches::{hold, open, release};
 use crate::common::{Client, db};
 use crate::modules::why;
 use crate::modules_building::{asked, at, names, parameter};
@@ -188,11 +188,13 @@ async fn a_program_writes_a_guard_with_its_conditions(pool: PgPool) {
     );
 
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let whole = opened(&claude, &made).await;
     assert_eq!(
         menu(&whole),
         ["update: settings_locked", "try", "delete: settings_locked"]
     );
+    release(&pool, "Recette").await;
     open(&recette).await;
     assert_eq!(
         confirmation(&claude, &made["key"], "delete").await,
@@ -528,6 +530,7 @@ async fn only_with_the_rights_of_the_screen(pool: PgPool) {
         assert!(actions[0]["off"].is_null(), "{actions}");
     }
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let actions = all(&recette, "/guards/actions").await;
     assert_eq!(actions[0]["off"]["reason"], "settings_locked", "{actions}");
 }

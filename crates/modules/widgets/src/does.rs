@@ -84,13 +84,12 @@ pub fn press(widget: &str, names: &Labels, pause: Option<&Common>) -> Deed {
 /// To arrange a page, then to have it as it comes, if it is not.
 pub async fn of_layout(tx: &mut TenantTx, layout: &Layout) -> Result<(Option<Deed>, Option<Deed>)> {
     let locked = settings_lock(tx).await?.any;
-    let locked = locked.map(|_| Common::SettingsLocked);
     let deed = |key: &str, names: Names| {
         let refused = tx.context().require(WRITE).err();
-        let deed = Deed::new(key, names, locked.as_ref());
+        let deed = Deed::new(key, names, None);
         Deed {
             is_allowed: refused.is_none(),
-            off: deed.off.or(refused),
+            off: (locked.as_ref().map(|error| Error::conflict(error.told()))).or(refused),
             ..deed
         }
     };

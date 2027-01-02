@@ -31,14 +31,6 @@ const ONLY_IN_COPY: &str = "only_in_copy";
 
 const TRIED: Names = Names::new("Résultat", "Result", "Resultado", "Ergebnis", "Risultato");
 
-const LOCKED: Names = Names::new(
-    "Réglages verrouillés. Commencez par l'action « Modifier les réglages » de la vue « Modules ».",
-    "Settings locked. Start with the action “Change the settings” of the view “Modules”.",
-    "Ajustes bloqueados. Empiece por la acción «Modificar los ajustes» de la vista «Módulos».",
-    "Einstellungen gesperrt. Beginnen Sie mit der Aktion „Einstellungen ändern“ der Ansicht „Module“.",
-    "Impostazioni bloccate. Cominci con l'azione «Modificare le impostazioni» della vista «Moduli».",
-);
-
 /// Why it cannot be done now, as the screens tell it in a refusal.
 fn reason_of(error: &Error) -> &str {
     let told = error.reason().and_then(|told| told["reason"].as_str());
@@ -47,15 +39,10 @@ fn reason_of(error: &Error) -> &str {
 
 fn summary(words: &Words, deed: &Deed) -> ActionSummary {
     let mut summary = telling::summary(words, deed);
-    if let Some(unavailable) = &mut summary.unavailable {
-        let text = match unavailable.reason.as_str() {
-            SETTINGS_LOCKED => Some(LOCKED),
-            ONLY_IN_COPY => Some(batch::note(None)),
-            _ => None,
-        };
-        if let Some(text) = text {
-            unavailable.text = Some(text.get(words.language).to_owned());
-        }
+    if let Some(unavailable) = &mut summary.unavailable
+        && unavailable.reason == ONLY_IN_COPY
+    {
+        unavailable.text = Some(batch::note(None).get(words.language).to_owned());
     }
     summary
 }
@@ -496,6 +483,7 @@ fn field_of(one: &parameters::Parameter) -> Field {
         ParameterKind::Number => fields::Kind::Number,
         ParameterKind::Date => fields::Kind::Date,
         ParameterKind::Lines => fields::Kind::Group,
+        ParameterKind::Formula => fields::Kind::Any,
     };
     let choices = one.choices.iter().map(|choice| fields::Choice {
         key: choice.value.clone(),
@@ -554,6 +542,7 @@ fn parameter(
             ParameterKind::Number => FieldType::Number,
             ParameterKind::Date => FieldType::Date,
             ParameterKind::Lines => FieldType::Group,
+            ParameterKind::Formula => FieldType::Any,
         },
         multiple: is_several(one),
         required: one.required,

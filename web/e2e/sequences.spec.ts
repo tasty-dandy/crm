@@ -53,20 +53,24 @@ test("going from one screen to the other never loses the place", async ({ browse
   const recette = `${HOME}/${copy.slug}`;
   const page = await pageOf(browser, token);
 
-  // The settings start to change where someone is.
+  // Nothing has to be opened before the settings change.
   const roles = `${recette}/reglages/roles`;
   await page.goto(roles);
-  await page.getByRole("button", { name: "Modifier les réglages" }).click(SLOW);
-  await expect(page.getByRole("link", { name: "Créer un rôle" })).toBeVisible();
-  await expect(page).toHaveURL(roles);
-  // They end there too, when nothing changed.
-  await band(page).getByRole("button", { name: "J'ai fini de modifier" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Rien n'a encore changé.");
-  await page.getByRole("button", { name: "Arrêter de modifier" }).click();
-  await expect(band(page)).toContainText("Rien n'a changé : pas de nouvelle version.");
-  await expect(page).toHaveURL(roles);
-  await page.getByRole("button", { name: "Modifier les réglages" }).click();
-  await expect(band(page)).toContainText("en cours de modification");
+  await expect(page.getByRole("link", { name: "Créer un rôle" })).toBeVisible(SLOW);
+  await expect(band(page)).toHaveText("Copie « Recette » · aucun changement depuis la v2");
+  const own = { name: "Assistant", permissions: [] };
+  const assistant = await inCopy<{ id: string }>("POST", "/roles", own);
+  await page.reload();
+  await expect(band(page)).toContainText("Copie « Recette » · 1 changement depuis la v2", SLOW);
+  await expect(band(page).getByRole("button", { name: "Enregistrer une version…" })).toBeVisible();
+  // Undone by hand, there is nothing to save any more.
+  await page.getByRole("link", { name: "Assistant" }).click();
+  await expect(page).toHaveURL(`${roles}/${assistant.id}`);
+  await page.getByRole("button", { name: "Supprimer le rôle…" }).click();
+  await page.getByRole("button", { name: "Supprimer le rôle", exact: true }).click();
+  await expect(band(page)).toContainText("aucun changement depuis la v2");
+  await expect(band(page).getByRole("button", { name: "Enregistrer une version…" })).toHaveCount(0);
+  await inCopy("POST", "/roles", own);
 
   // The page of the records of an own object is with the pages of its module. None is needed.
   const module = `${recette}/objets/nos-modules/sales`;
@@ -74,10 +78,10 @@ test("going from one screen to the other never loses the place", async ({ browse
   await its(page).getByRole("link", { name: "Fiche « Opportunité »" }).click(SLOW);
   await expect(page).toHaveURL(/\/personnaliser\/m_sales/);
   // Saving is beside what ends the changes, on its right.
-  const saves = band(page).getByRole("button", { name: /^Enregistr/ });
+  const saves = band(page).locator("[data-saves]");
   // It comes with the page, and moves the other one.
   await expect(async () => {
-    const ends = (await band(page).getByRole("button", { name: "J'ai fini de modifier" }).boundingBox())!;
+    const ends = (await band(page).getByRole("button", { name: "Enregistrer une version…" }).boundingBox())!;
     const at = (await saves.boundingBox())!;
     expect(at.x).toBeGreaterThan(ends.x + ends.width);
     expect(at.x + at.width).toBeGreaterThan(page.viewportSize()!.width - 60);
@@ -113,7 +117,7 @@ test("going from one screen to the other never loses the place", async ({ browse
   ]);
   await leaving.getByRole("button", { name: "Continuer la saisie" }).click();
   // Neither by ending the changes.
-  await band(page).getByRole("button", { name: "J'ai fini de modifier" }).click();
+  await band(page).getByRole("button", { name: "Enregistrer une version…" }).click();
   await expect(page.getByRole("dialog")).toContainText("Enregistrez ou annulez d'abord");
   await page.getByRole("button", { name: "Continuer la saisie" }).click();
   await expect(gridOf(page).getByLabel("Nom", { exact: true })).toHaveValue("Total");
@@ -207,9 +211,9 @@ test("going from one screen to the other never loses the place", async ({ browse
 
   // The version is saved without leaving the page either.
   await page.goto(module);
-  await band(page).getByRole("button", { name: "J'ai fini de modifier" }).click(SLOW);
+  await band(page).getByRole("button", { name: "Enregistrer une version…" }).click(SLOW);
   await page.getByLabel("Qu'avez-vous changé ?").fill("Total");
-  await page.getByRole("button", { name: "Enregistrer la version" }).click();
+  await page.getByRole("button", { name: "Enregistrer la v3" }).click();
   await expect(band(page)).toContainText("La version 3 est enregistrée.");
   await expect(page).toHaveURL(module);
   await page.close();

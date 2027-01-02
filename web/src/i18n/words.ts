@@ -53,6 +53,8 @@ export type ReasonTexts = {
     ? (details: FailedAction & { why: string }) => string
     : Name extends "box_failed"
       ? (details: Details<"box_failed"> & { why: string }) => string
+      : Name extends "formula_broken"
+        ? (details: Omit<Details<"formula_broken">, "why"> & { why: string }) => string
       : keyof Details<Name> extends never
         ? string
         : (details: Details<Name>) => string;
@@ -134,6 +136,11 @@ const countries = perCulture((of) => new Intl.DisplayNames(of, { type: "region" 
 
 /** Name of a country, from its ISO2 code. */
 export const countryName = (iso2: string) => countries().of(iso2) ?? iso2;
+
+const currencies = perCulture((of) => new Intl.DisplayNames(of, { type: "currency" }));
+
+/** Name of a currency, from its ISO 4217 code. */
+export const currencyName = (code: string) => currencies().of(code) ?? code;
 
 const languages = perCulture((of) => new Intl.DisplayNames(of, { type: "language" }));
 

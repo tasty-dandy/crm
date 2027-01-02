@@ -46,6 +46,13 @@ export function moment(iso: string, now = new Date()): string {
   return `${when}, ${time().format(date)}`;
 }
 
+/** « aujourd'hui », « hier », then « 5 janvier » as `put` has it in the sentence. */
+export function sinceDay(iso: string, put: (day: string) => string, now = new Date()): string {
+  const start = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = (start(now) - start(new Date(iso))) / 86_400_000;
+  return days > 1 ? put(dayOf(iso, now)) : daysAgo(Math.max(days, 0));
+}
+
 /** « 5 janvier », with the year if it is another one. */
 export function dayOf(iso: string, now = new Date()): string {
   const date = new Date(iso);

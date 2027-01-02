@@ -5,6 +5,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use crate::batches::hold;
 use crate::common::{Client, db};
 use crate::modules::{refusal, why};
 use crate::modules_building::{asked, at, names, parameter};
@@ -174,6 +175,7 @@ async fn a_program_fills_a_page(pool: PgPool) {
 
     // Nothing is changed once the settings are locked.
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let told = opened(&claude, &made).await;
     assert_eq!(
         menu(&told),

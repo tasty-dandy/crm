@@ -233,7 +233,7 @@ pub async fn keep_messages(tx: &mut TenantTx) -> Result<bool> {
         return Ok(false);
     }
     // In a copy, what is being changed is not what there will be.
-    let is_changing = crm_kernel::settings_lock(tx).await?.in_batch.is_none();
+    let is_changing = crm_kernel::settings_lock(tx).await?.is_changing;
     if !is_changing && judge(tx).await? {
         return Ok(true);
     }

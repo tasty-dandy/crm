@@ -144,6 +144,20 @@ const core: Texts["core"] = {
     </>
   ),
 
+  acceptedCurrencies: "Accepted currencies",
+  acceptedCurrenciesHelp: "Those your company works in. At first: that of the reference country.",
+  currency: "Currency",
+  proposedCurrency: (currency, country) =>
+    `Reference country: ${country}. Its currency, ${currency}, is not accepted.`,
+  acceptThis: (currency) => `Accept: ${currency}`,
+  acceptOne: "Accept",
+  searchCurrencies: "Name, code or country",
+  noSuchCurrency: "No currency matches.",
+  alreadyAccepted: "Already accepted",
+  currencyAccepted: (currency) => `Currency accepted: ${currency}.`,
+  currencyReferred: (currency) => `Reference currency: ${currency}.`,
+  currencyRemoved: (currency) => `Currency removed: ${currency}.`,
+
   languages: "Languages",
   languagesHelp:
     "Everyone chooses their own among those you tick. It sets the texts, dates and numbers.",

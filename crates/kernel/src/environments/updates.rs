@@ -729,9 +729,7 @@ async fn prepare(
         if last != number {
             return Err(Error::conflict(Reason::CopyBehind { version: last }));
         }
-        if let Some(environment) = batches::open_one(&mut system).await? {
-            return Err(Error::conflict(Reason::OtherBatchOpen { environment }));
-        }
+        batches::check_none_open(&mut system).await?;
         let settings = db.settings();
         let sql = settings.migration(number + 1, Some(&source.after), &state, &[]);
         sqlx::raw_sql(AssertSqlSafe(sql))

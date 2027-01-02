@@ -633,7 +633,7 @@ impl Board {
         };
         let button = asked("button", BUTTON, ParameterKind::Text).help(BUTTON_HELP);
         let mut first = vec![key(KEY_HELP), step()];
-        first.extend(Some(button).filter(|_| self.has_buttons));
+        first.extend(self.has_buttons.then_some(button));
         let mut ways = with(first, self.happening(self.has_buttons));
         ways.extend(self.case());
         vec![

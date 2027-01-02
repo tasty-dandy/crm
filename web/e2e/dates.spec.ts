@@ -161,12 +161,9 @@ test("an event leaves at a date of the records", async ({ browser }) => {
   await expect(late).toContainText(`Le ${day(-20).shown} à 08:00 était déjà passé à la saisie`);
   await expect(planned.getByRole("link")).toHaveAttribute("href", new RegExp(`${moved.id}$`));
 
-  // The settings are closed: it is read, not changed.
-  await expect(rule).toContainText("commencez à modifier les réglages");
-  await expect(rule).toContainText("30 jours avant");
-  await expect(rule.locator("input, select")).toHaveCount(0);
-  await expect(rule.getByRole("button", { name: "Supprimer" })).toHaveCount(0);
-  await expect(sent.getByRole("link", { name: "Ajouter une date" })).toHaveCount(0);
+  // A version was just made: it can be changed again at once.
+  await expect(rule.getByRole("button", { name: "Supprimer" })).toBeVisible();
+  await expect(sent.getByRole("link", { name: "Ajouter une date" })).toBeVisible();
 
   // Whoever does not see these records does not learn their names.
   await on("POST", "/environments/batch");
@@ -176,7 +173,13 @@ test("an event leaves at a date of the records", async ({ browser }) => {
   const hidden = hugo.getByRole("region", { name: "Prochains départs" });
   await expect(hidden).toContainText("Vous n'avez pas le droit de voir ces fiches.", SLOW);
   await expect(hugo.getByText("Brasserie du Port")).toHaveCount(0);
-  await expect(grid(hugo, "30 jours avant Date de fin")).toContainText("Lecture seule");
+  // It is read, not changed.
+  const read = grid(hugo, "30 jours avant Date de fin");
+  await expect(read).toContainText("Lecture seule");
+  await expect(read).toContainText("30 jours avant");
+  await expect(read.locator("input, select")).toHaveCount(0);
+  await expect(read.getByRole("button", { name: "Supprimer" })).toHaveCount(0);
+  await expect(hugo.getByRole("link", { name: "Ajouter une date" })).toHaveCount(0);
   await hugo.context().close();
 
   // The company is elsewhere: the time stays, the moment does not.

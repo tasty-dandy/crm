@@ -400,6 +400,11 @@ test("without the right or while the settings are locked, all of it is read and 
   await claire(copy.id, "POST", "/environments/batch/close", { name: "Automatismes" });
   for (const token of [seller, all.token]) {
     const page = await pageOf(browser, token);
+    await page.route("**/api/auth/access/*", async (route) => {
+      const response = await route.fetch();
+      const locked = token === all.token ? { settings_locked: true } : {};
+      await route.fulfill({ response, json: { ...(await response.json()), ...locked } });
+    });
     await page.goto(`${recette}/objets/automatismes/${made!.id}`);
     await chart(page).getByRole("button", { name: /^2\. Envoyer un SMS, / }).click(SLOW);
     // What it is given is told, by name.

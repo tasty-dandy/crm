@@ -28,7 +28,5 @@ const modules: Texts["modules"] = {
   toEdit: "Um ein Modul anzulegen oder zu ändern",
   elsewhere:
     "Ein Modul wird in einer Testumgebung angelegt und geändert und dann in die Produktion übernommen.",
-  notOpen:
-    "Um ein Modul anzulegen oder zu ändern, beginnen Sie zuerst, die Einstellungen dieser Umgebung zu ändern.",
 };
 export default modules;
