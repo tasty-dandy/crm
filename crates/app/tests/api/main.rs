@@ -109,6 +109,7 @@ mod primary_address;
 mod public_forms;
 mod reference;
 mod refusals;
+mod registries;
 mod relations;
 mod removal;
 mod report_readers;

@@ -287,6 +287,30 @@ export const reasons: ReasonTexts = {
   site_name_used: ({ name, tenant }) => `«${name}» è già l'indirizzo di ${tenant}.`,
   no_secret_key:
     "Il CRM non può conservare password: è stato avviato senza chiave di cifratura (CRM_SECRET_KEY).",
+  registry_name_taken: "Un registro ha già questo nome.",
+  registry_exists: ({ name }) => `Questo indirizzo è già autorizzato con il nome «${name}».`,
+  registry_address_format: "Serve l'indirizzo di un registro, come ghcr.io/esempio.",
+  registry_not_https: "L'indirizzo deve essere in https: ciò che ne arriva deve essere protetto.",
+  registry_not_there: "Nessun registro a questo indirizzo.",
+  registry_silent: "Il registro non risponde.",
+  registry_not_public:
+    "Questo indirizzo porta a una rete interna. Solo un'impostazione del server può autorizzarlo (CRM_REGISTRY_ALLOW_PRIVATE_NETWORK).",
+  registry_key_refused: "Il registro rifiuta la chiave.",
+  registry_refuses: ({ status }) => `Il registro rifiuta la richiesta (codice ${status}).`,
+  registry_unreadable: "Il registro invia una risposta incompleta o che il CRM non sa leggere.",
+  registry_in_use: ({ count }) =>
+    `${plural(count, "servizio viene", "servizi vengono")} da questo registro: non si può cambiare niente.`,
+  registry_uses_unknown: ({ count }) =>
+    `${plural(count, "azienda non risponde", "aziende non rispondono")}: impossibile sapere se usano questo registro. Riprovate più tardi.`,
+  registry_gone: "Questo registro non è più autorizzato.",
+  package_format: "Serve il nome di un pacchetto: minuscole, cifre, trattini e /.",
+  package_outside: ({ address }) => `Questo pacchetto non è in ciò che è autorizzato (${address}).`,
+  package_missing: "Questo pacchetto o questa versione non esiste nel registro.",
+  package_private:
+    "Il registro non lascia leggere questo pacchetto: non esiste, o chiede una chiave.",
+  package_not_service: "Questo pacchetto non contiene un servizio del CRM.",
+  package_too_big: ({ max }) => `Questo file è troppo grande: ${number(max)} MB al massimo.`,
+  version_format: "Serve un numero di versione, come 1.4.0.",
   server_name_taken: "Una connessione ha già questo nome.",
   server_exists: ({ name }) =>
     `Questo server è già connesso con il nome «${name}».`,

@@ -150,6 +150,9 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `POST /api/auth/servers`, `GET`, `PUT`, `DELETE …/{id}` | Serveurs de bases : `name`, `space_gb` (espace réservé au CRM) et `login` (`host`, `port`, `username`, `password`). Le mot de passe n'est jamais rendu. Un serveur qui contient des bases ne se retire pas. Réservé à l'administrateur général |
 | `POST /api/auth/servers/test`, `POST …/{id}/test` | Essayer une connexion sans l'enregistrer, ou celle qui est enregistrée |
 | `GET`, `PUT`, `DELETE /api/auth/translation` | La clé DeepL qui sert à proposer les noms dans les autres langues : `key`. Elle est essayée avant d'être gardée, et n'est jamais rendue. `usage` donne les caractères utilisés, `failure` ce qui ne va pas. Réservé à l'administrateur général |
+| `GET`, `POST /api/auth/registries` | Les registres où les modules prennent des services en Rust : `name`, `address` et `access` (`username` et `key`, ou `null`). Chacun est essayé avant d'être gardé, et sa clé n'est jamais rendue. Avec le nombre de services qui s'en servent et la trace de ce qui a été fait. Réservé à l'administrateur général |
+| `POST /api/auth/registries/test` | Essayer un registre sans rien garder |
+| `GET`, `PUT`, `DELETE /api/auth/registries/{id}` | Un registre et les services qui en viennent. Sans `key`, celle qui est gardée reste. Le retirer, ou changer son adresse, est refusé tant qu'un service en vient |
 | `GET`, `PUT`, `DELETE /api/auth/mailer` | Le Listmonk qui envoie les e-mails : `address`, `api_user`, `key`, `sender_name`, `sender_email`. Il est essayé avant d'être gardé, et la clé n'est jamais rendue. `unsent` donne les e-mails qui ne sont pas partis. Réservé à l'administrateur général |
 | `POST /api/auth/mailer/trial`, `POST …/unsent/retry` | S'envoyer un e-mail d'essai, réessayer ceux qui ne sont pas partis |
 | `GET`, `PUT /api/auth/backups` | Les sauvegardes de la nuit : `hour`, `timezone`, `days` (combien de jours elles sont gardées). `last` décrit la dernière nuit, `failed` les bases qui n'ont pas pu être sauvegardées. Réservé à l'administrateur général |
@@ -245,6 +248,7 @@ Chaque entreprise déclare ses propres services : Google, Microsoft, Keycloak…
 |---|---|
 | `CRM_PUBLIC_URL` | Adresse du CRM, par exemple `https://crm.exemple.fr` |
 | `CRM_SECRET_KEY` | Clé qui chiffre les secrets des services, les mots de passe des serveurs de bases et la clé de Listmonk. La créer avec `openssl rand -hex 32` et la conserver : si elle est perdue, il faut les ressaisir |
+| `CRM_REGISTRY_ALLOW_PRIVATE_NETWORK` | `true` autorise aussi les registres de services en Rust situés sur le réseau interne. Sans elle, ils sont refusés |
 
 Appels réservés aux administrateurs de l'entreprise :
 

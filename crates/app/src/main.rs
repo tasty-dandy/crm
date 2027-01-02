@@ -84,6 +84,9 @@ enum Command {
         /// Autorise les services de connexion situés sur le réseau interne
         #[arg(long, env = "CRM_OIDC_ALLOW_PRIVATE_NETWORK")]
         oidc_allow_private_network: bool,
+        /// Autorise les registres de services en Rust situés sur le réseau interne
+        #[arg(long, env = "CRM_REGISTRY_ALLOW_PRIVATE_NETWORK")]
+        registry_allow_private_network: bool,
         /// Adresse qui remplace celle de DeepL, pour les essais
         #[arg(long, env = "CRM_TRANSLATION_URL")]
         translation_url: Option<Url>,
@@ -273,6 +276,7 @@ async fn start() -> anyhow::Result<()> {
             listen,
             public_url,
             oidc_allow_private_network,
+            registry_allow_private_network,
             translation_url,
             address_url,
             client_address_header,
@@ -295,7 +299,9 @@ async fn start() -> anyhow::Result<()> {
                 Some(url) => oidc.translating_at(url),
                 None => oidc,
             };
-            let oidc = oidc.finding_addresses_at(address_url);
+            let oidc = oidc
+                .finding_addresses_at(address_url)
+                .reading_private_registries(registry_allow_private_network);
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
             let oidc = Arc::new(oidc);

@@ -541,6 +541,15 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// The services that it took from registries: see [`crate::registries`].
+    fn packages<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, crate::Result<Vec<crate::registries::PackageUse>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// The records on their way that look at a setting of another module as it is now.
     fn following<'a>(
         &'a self,
