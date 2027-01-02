@@ -12,9 +12,11 @@ use crm_kernel::records::{EXTENDED, RecordType, SPECIALIZATIONS, Values};
 use crm_kernel::structure::{FieldKind, PartLook, Shown};
 use crm_kernel::{IN_CHARGE, Named, Result, TenantTx};
 use serde_json::{Map, Value, json};
+use sqlx::AssertSqlSafe;
+use uuid::Uuid;
 
 use crate::views::specialized_name;
-use crate::{Definition, FieldType, Table, definition_of, linked, store};
+use crate::{Definition, FieldType, Table, definition_of, linked, store, values_of};
 
 /// Type of object of the people of the company.
 const USER: &str = "user";
@@ -133,6 +135,40 @@ pub async fn keep_writable(
         own.copied().unwrap_or(of_record)
     });
     Ok(())
+}
+
+/// What a record has now, by field.
+pub async fn current(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    id: Uuid,
+) -> Result<Map<String, Value>> {
+    // The name of a table comes from the code, or was checked: see `OwnObject`.
+    let row: Value = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT to_jsonb(t) FROM {} t WHERE id = $1",
+        record.object.table
+    )))
+    .bind(id)
+    .fetch_one(tx.conn())
+    .await?;
+    let own = record.table.fields.iter().map(|shown| {
+        let value = row.get(shown.key).cloned().unwrap_or_default();
+        (shown.key.to_owned(), value)
+    });
+    let mut all: Map<String, Value> = own.collect();
+    let properties = values_of(tx, record, id).await?.into_iter();
+    all.extend(properties.map(|(key, value)| (format!("{EXTENDED}.{key}"), value)));
+    all.retain(|_, value| !value.is_null());
+    Ok(all)
+}
+
+/// The norms of some fields, and of those inside them.
+pub fn norms_of(fields: &[Field]) -> Vec<String> {
+    let all = fields.iter().flat_map(|field| {
+        let inside = norms_of(&field.fields);
+        field.norm.clone().into_iter().chain(inside)
+    });
+    all.collect()
 }
 
 /// The key of a property, among its schema.

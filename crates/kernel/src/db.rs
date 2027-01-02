@@ -291,8 +291,7 @@ impl Db {
 
     /// Opens a transaction that is never saved, to see what a message of this sender would
     /// do, for someone who holds the permission. It has every right, as the sender does: what
-    /// it reads is not for that person. It can write records while the settings are being
-    /// changed, when nobody else can. It soon gives up rather than wait for the others, or
+    /// it reads is not for that person. It soon gives up rather than wait for the others, or
     /// keep them waiting.
     pub async fn begin_trial(
         &self,
@@ -305,7 +304,7 @@ impl Db {
         let mut tx = self.begin(&sender, Permission::Admin).await?;
         tx.trial = true;
         sqlx::query(
-            "SELECT set_config('app.trial', 'on', true), set_config('lock_timeout', '2s', true),
+            "SELECT set_config('lock_timeout', '2s', true),
                     set_config('statement_timeout', '5s', true)",
         )
         .execute(tx.conn())
@@ -724,8 +723,9 @@ impl TenantTx {
         &self.ctx
     }
 
-    /// Someone else asks from now on. Gives back who did: see [`events::react`].
-    pub(crate) fn asked_by(&mut self, ctx: Context) -> Context {
+    /// Someone else asks from now on. Gives back who did: see [`events::react`]. In the middle
+    /// of a reaction, this tells what whoever did the event sees.
+    pub fn asked_by(&mut self, ctx: Context) -> Context {
         std::mem::replace(&mut self.ctx, ctx)
     }
 

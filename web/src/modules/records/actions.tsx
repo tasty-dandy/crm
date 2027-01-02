@@ -14,10 +14,10 @@ const viewOf = ({ one }: Kind) => `/views/${encodeURIComponent(one)}`;
 /** Read again with the records of their type, and as soon as the access of the person changes. */
 function useActions(kind: Kind, id: string | null) {
   const { tenant, api } = useTenant();
-  const { permissions, records_locked, updating } = tenant;
+  const { permissions, updating } = tenant;
   const place = id === null ? "" : `/records/${id}`;
   return useQuery({
-    queryKey: [tenant.id, kind.name, id, "actions", { permissions, records_locked, updating }],
+    queryKey: [tenant.id, kind.name, id, "actions", { permissions, updating }],
     queryFn: () => api<ScreenAction[]>("GET", `${viewOf(kind)}${place}/actions`),
     placeholderData: (before, query) => (query?.queryKey[2] === id ? before : undefined),
   });

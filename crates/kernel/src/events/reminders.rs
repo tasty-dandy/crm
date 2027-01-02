@@ -159,34 +159,18 @@ pub async fn depart(tx: &mut TenantTx, due: &Due, object: &str, content: &SentEv
     }
 }
 
-/// While the settings change, the rules wait: the records are locked, and nothing could
-/// follow from what would leave.
+/// While a version of the settings is being applied, the rules wait: the records are locked,
+/// and nothing could follow from what would leave.
 pub(super) const READY: &str = "(rule_id IS NULL OR NOT EXISTS (
-    SELECT FROM kernel.settings_lock WHERE batch IS NOT NULL OR update_id IS NOT NULL))";
+    SELECT FROM kernel.settings_lock WHERE update_id IS NOT NULL))";
 
-/// Whether the rules wait: see [`READY`].
-pub(super) async fn is_held(tx: &mut TenantTx) -> Result<bool> {
-    let sql = "SELECT EXISTS (SELECT FROM kernel.settings_lock
-                              WHERE batch IS NOT NULL OR update_id IS NOT NULL)";
-    Ok(sqlx::query_scalar(sql).fetch_one(tx.conn()).await?)
-}
-
-/// Whether the settings are being replaced.
+/// Whether the settings are being replaced. The rules wait: see [`READY`].
 pub(super) async fn is_paused(tx: &mut TenantTx) -> Result<bool> {
     Ok(
         sqlx::query_scalar("SELECT update_id IS NOT NULL FROM kernel.settings_lock")
             .fetch_one(tx.conn())
             .await?,
     )
-}
-
-/// The same, or someone is changing the settings of this copy: its records are locked.
-pub(super) async fn is_changing(tx: &mut TenantTx) -> Result<bool> {
-    Ok(sqlx::query_scalar(
-        "SELECT batch IS NOT NULL OR update_id IS NOT NULL FROM kernel.settings_lock",
-    )
-    .fetch_one(tx.conn())
-    .await?)
 }
 
 /// Records the event of the oldest reminder due. Returns whether there was one.

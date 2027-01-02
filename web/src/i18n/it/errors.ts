@@ -287,7 +287,6 @@ export const reasons: ReasonTexts = {
   only_in_copy: "Si modifica in un ambiente di prova, poi si applica in produzione.",
   only_people: "Può farlo solo una persona, dallo schermo.",
   anonymised: "Questa persona è anonimizzata: la sua scheda non si può più modificare.",
-  records_locked: "Le impostazioni di questa copia sono in corso di modifica. Le schede restano in attesa.",
   records_paused: "Le impostazioni sono in corso di aggiornamento. L'inserimento torna tra un istante: ciò che ha scritto resta qui.",
   no_open_batch: "Le impostazioni di questa copia non sono più in corso di modifica.",
   copy_behind: ({ version }) => `Questa copia non ha le ultime impostazioni (versione ${version}). Le prenda prima dalla pagina della copia.`,
@@ -765,6 +764,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Solo una modifica della scheda stessa può precisare un campo.",
   same_value: "Scelga un altro valore: non cambierebbe nulla.",
   unknown_event: "Questo evento non esiste per questo oggetto. Ne scelga un altro.",
+  asked_twice: "Il pulsante chiede già questo campo.",
   unknown_field: "Questo oggetto non ha questo campo. Forse è stato eliminato.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -777,6 +777,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Nessun caso è soddisfatto: la scheda resta alla sua fase.",
   record_not_counted: "Questo workflow non attende nessuna scheda di questo oggetto.",
+  records_to_settle: () => "Guardi prima che cosa diventano le schede, e scelga.",
   nothing_to_force: "La condizione è soddisfatta: non c'è nulla da forzare.",
   newer_version: ({ version }) => `Nel frattempo questo workflow è passato alla versione ${version}. Controlli la nuova fase, poi riprovi.`,
   latest_version: "Questa scheda segue già l'ultima versione.",

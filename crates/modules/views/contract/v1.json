@@ -1562,7 +1562,7 @@
         "description": "Why an action cannot be done for now. Some reasons have more fields.",
         "properties": {
           "reason": {
-            "description": "What a call would be refused with, such as `records_locked`.",
+            "description": "What a call would be refused with, such as `records_paused`.",
             "type": "string"
           },
           "text": {
@@ -1783,7 +1783,7 @@
   "info": {
     "description": "The lists and the records that a person sees in the CRM, for the programs that work for them.\n\nA **view** is a list that is in the menu of the CRM. Ask for the views, then for what one of them has: its columns, its filters and its orders are those of the screen, so they follow what the company changes there. Nothing has to change here when it adds a field or a list. Then read its records, and open one with its key.\n\nAn **action** is a button of the CRM, on a view or on a record. Each of them tells its own. Describe one to know its parameters: nothing changes. Then send the values: it is done as if the person had pressed the button, and the key of the record to open comes back. Send the `request` of the description too: after a cut, the same one sent again never does it twice.\n\nA masked value, such as an IBAN, only tells its last characters: `•••• 0189`. The action `reveal` of the record gives the whole one in `shown`, to those who may have it, and the history of the record says so. Sent back as it was told, a masked value stays what it is.\n\nSome fields only change once someone else accepts it. Saving a record then succeeds, and it keeps the former value until that is done. The actions `accept_change`, `refuse_change` and `withdraw_change` of the record tell the changes that the owner of the key can answer. Nobody accepts their own, whether they asked for it here or on the screen.\n\nA **file** is sent before the action that gives it to a record. The parameter tells in `upload` where to send it, and what is accepted. The answer has its `key`, to give as the value of the parameter. `/files/{key}` gives what a file holds to those who see its record.\n\nAn **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a file to its address, or ask for a trial first. The answer comes at once, with the `id` of the run: ask for it until its `state` is no longer `running`, then read the rows that were refused. Of a trial, read what each row would make of its record too, without waiting for the end.\n\nThe key of the API sees what its owner sees, within its access profile. What they do not see is not there, as if it did not exist.\n\nNames (`name`, `key`) never change, and texts for people (`label`, `text`) do. These are in the language that `Accept-Language` asks for among `fr`, `en`, `es`, `de` and `it`, or in the language of the owner of the key.\n\nWithin this version, fields may be added to the answers, and values to the lists of types and of codes: a program must accept those that it does not know. None is ever taken out.",
     "title": "CRM",
-    "version": "1.19.0"
+    "version": "1.20.0"
   },
   "openapi": "3.1.0",
   "paths": {

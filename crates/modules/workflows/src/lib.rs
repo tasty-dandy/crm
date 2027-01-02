@@ -15,6 +15,8 @@
 //!   see [`calling`].
 //! - A value can be a text with holes, or the one that a guard chooses: see
 //!   [`composing`].
+//! - A button can ask for fields of the record, which it fills in just before: see
+//!   [`asking`].
 //! - A step can wait for the records of the workflow: those that its actions made, and
 //!   those that people added. See [`counting`]. It then goes on by a button, an event, or
 //!   by itself.
@@ -31,6 +33,7 @@
 //!   them. A button does at once.
 
 mod acting;
+mod asking;
 mod automations;
 mod building;
 mod building_words;
@@ -43,6 +46,7 @@ mod drafting;
 mod drawing;
 mod during;
 mod engine;
+mod finding;
 mod following;
 mod forcing;
 mod model;
@@ -68,7 +72,7 @@ use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::elements::{self, Detail, Element, Kind, Row};
-use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Told};
+use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Together, Told};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
 use crm_kernel::records::Values;
@@ -79,7 +83,7 @@ use crm_kernel::uses::{Following, Setting, Usage};
 use crm_kernel::views::{Page, Part, Shows};
 use crm_kernel::{
     Context, CopiedTable, Db, Error, Follower, Migration, Module, Permission, Result,
-    SettingsState, SettingsTable, TenantTx, Whole,
+    SettingsState, SettingsTable, TenantTx, Tried, Whole,
 };
 use uuid::Uuid;
 
@@ -97,6 +101,7 @@ const AUTOMATIONS: &str = "workflows.automations";
 const FAILURES: &str = "workflows.failures";
 const RECORDS: &str = "workflows.records";
 const RUNS: &str = "workflows.runs";
+const AUTOMATION_VERSIONS: &str = "workflows.automation_versions";
 const REFUSALS: &str = "workflows.refusals";
 const CALLS: &str = "workflows.calls";
 
@@ -378,6 +383,10 @@ impl Module for Workflows {
         following::restructure(before, after)
     }
 
+    fn followed(&self, before: &SettingsState, after: &SettingsState) -> Vec<Tried> {
+        following::given_up(before, after)
+    }
+
     /// The records of a copy stay where they are. No version says anything of them. The
     /// calls stay behind: what waits in the production is not for a copy to send. So do the
     /// automations: what one has done was done there, and none goes on here.
@@ -457,6 +466,14 @@ impl Module for Workflows {
         key: &'a str,
     ) -> BoxFuture<'a, Result<Option<Error>>> {
         Box::pin(does::gone(tx, place, key))
+    }
+
+    fn told_together<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        record: Uuid,
+    ) -> BoxFuture<'a, Result<Vec<Together>>> {
+        Box::pin(following::told_together(tx, record))
     }
 
     fn listeners(&self) -> Vec<Arc<dyn Listener>> {

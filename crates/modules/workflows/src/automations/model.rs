@@ -40,6 +40,11 @@ pub struct Box {
     /// What the service has to know first: the type of record, for instance.
     #[serde(default)]
     pub context: BTreeMap<String, String>,
+    /// Only for one that adds a record: uses the one that is the same for a duplicate rule, if
+    /// there is one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub find_first: bool,
     /// By key of the field of the service. The others stay empty.
     #[serde(default)]
     pub values: Fills,
@@ -464,6 +469,7 @@ impl Box {
             context: self.context.clone(),
             guard: None,
             after: None,
+            find_first: self.find_first,
             values: self.values.clone(),
         }
     }

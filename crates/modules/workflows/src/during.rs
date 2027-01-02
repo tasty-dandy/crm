@@ -158,6 +158,7 @@ pub async fn act(
         sent: sent.as_ref(),
         // Whoever had the record enter the step, even if it was a while ago.
         person: one.person_id,
+        settling: None,
     };
     let moved = Move {
         to: step.key.clone(),

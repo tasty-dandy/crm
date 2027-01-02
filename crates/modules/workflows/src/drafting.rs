@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::Reason;
+use crate::asking::Asked;
 use crate::delay::{Delay, Unit};
 use crate::model::{
     Action, Button, CREATE, Change, Count, Definition, Expiration, Match, Moment, Quantity,
@@ -214,6 +215,11 @@ pub fn way_line(step: &Step, (key, happening): (&str, &str), way: &Transition) -
         if !button.roles.is_empty() {
             set(&mut line, "roles", Some(json!(button.roles)));
         }
+        for (name, is_told) in ASKED {
+            let told = button.asks.iter().filter(|one| is_told(one));
+            let told: Vec<_> = told.map(|one| &one.field).collect();
+            set(&mut line, name, (!told.is_empty()).then(|| json!(told)));
+        }
     }
     set(&mut line, "guard", Some(json!(way.guard)));
     change_told(&mut line, way.change.as_ref());
@@ -253,6 +259,11 @@ pub fn action_line(step: &str, moment: Moment, action: &Action) -> Given {
     for (name, value) in &action.context {
         set(&mut line, name, Some(json!(value)));
     }
+    set(
+        &mut line,
+        "find_first",
+        action.find_first.then_some(json!(true)),
+    );
     set(&mut line, "guard", Some(json!(action.guard)));
     if let Some(after) = &action.after {
         set(&mut line, "after", Some(json!(after.amount)));
@@ -542,7 +553,7 @@ fn read_records(now: Option<&Records>, line: &Given) -> Option<Records> {
 fn read_button(now: Option<&Button>, line: &Given) -> Result<Option<Button>> {
     let is_said = |name: &String, value: &Value| match name.as_str() {
         "confirm" => value == &json!(true),
-        "roles" => value.as_array().is_some_and(|all| !all.is_empty()),
+        "roles" | "asks" => value.as_array().is_some_and(|all| !all.is_empty()),
         "button" | "question" => !value.is_null(),
         _ => name.starts_with("labels.") && !value.is_null(),
     };
@@ -565,7 +576,37 @@ fn read_button(now: Option<&Button>, line: &Given) -> Result<Option<Button>> {
         let roles = keys_in(line, "roles").into_iter();
         button.roles = roles.filter_map(|id| id.parse::<Uuid>().ok()).collect();
     }
+    if says(line, &["asks", "asks_required", "asks_filled"]) {
+        let now = std::mem::take(&mut button.asks);
+        let told = |name: &str, is_told: fn(&Asked) -> bool| match line.contains_key(name) {
+            true => keys_in(line, name),
+            false => asked_in(&now, is_told),
+        };
+        let [asks, required, filled] = ASKED.map(|(name, is_told)| told(name, is_told));
+        button.asks = (asks.into_iter())
+            .map(|field: String| Asked {
+                required: required.contains(&field),
+                filled: filled.contains(&field),
+                field,
+            })
+            .collect();
+    }
     Ok(Some(button))
+}
+
+type Says = fn(&Asked) -> bool;
+
+/// What a button asks for, in three columns: the fields, those that are required, and those
+/// that open with their value.
+const ASKED: [(&str, Says); 3] = [
+    ("asks", |_| true),
+    ("asks_required", |one| one.required),
+    ("asks_filled", |one| one.filled),
+];
+
+fn asked_in(asks: &[Asked], is_told: fn(&Asked) -> bool) -> Vec<String> {
+    let told = asks.iter().filter(|one| is_told(one));
+    told.map(|one| one.field.clone()).collect()
 }
 
 impl Draft {
@@ -1032,6 +1073,7 @@ impl Draft {
                     context: BTreeMap::new(),
                     guard: None,
                     after: None,
+                    find_first: false,
                     values: BTreeMap::new(),
                 };
                 (action, place, Moment::Enter)
@@ -1050,6 +1092,9 @@ impl Draft {
                     action.context.insert(name.to_owned(), value);
                 }
             }
+        }
+        if let Some(find_first) = line.get("find_first").and_then(Value::as_bool) {
+            action.find_first = find_first;
         }
         if says(&line, &["guard"]) {
             action.guard = text(&line, "guard").map(str::to_owned);
@@ -1445,6 +1490,7 @@ fn way_column(rest: &str) -> &str {
         "records.total.value" => "total_value",
         other if other.starts_with("button.question") => "question",
         other if other.starts_with("button.roles") => "roles",
+        other if other.starts_with("button.asks") => "asks",
         other => start_column(other.strip_prefix("button.").unwrap_or(other)),
     }
 }

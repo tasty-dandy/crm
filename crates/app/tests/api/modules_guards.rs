@@ -150,15 +150,12 @@ async fn a_program_writes_a_guard_with_its_conditions(pool: PgPool) {
     assert_eq!(column(conditions, "key"), "1 2 3 3.1");
     assert_eq!(whole["name"], "À suivre");
 
-    // Nobody writes a record while the settings change.
-    close(&recette).await;
     let mother = account(&recette, "Brasserie", None).await;
     save(&recette, &mother, "customer", None).await;
     let daughter = json!({ "name": "Brasserie de Lyon", "status": "prospect",
                            "parent_id": mother, "extended": {} });
     let daughter = recette.ok("POST", "/accounts", daughter).await;
     account(&recette, "Garage", None).await;
-    open(&recette).await;
     let tried = done(&claude, &made["key"], "try", json!({})).await;
     let note = tried["note"].as_str().unwrap();
     assert!(note.starts_with("1 sur 3"), "{note}");

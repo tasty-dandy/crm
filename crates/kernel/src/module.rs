@@ -23,13 +23,13 @@ use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
     BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
-    Listener, MessagesTouched, ObjectType, Processing, Received, Told,
+    Listener, MessagesTouched, ObjectType, Processing, Received, Together, Told,
 };
 use crate::masks::MaskedColumn;
 use crate::{
     Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Emptied,
-    Migration, Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Whole,
-    WidgetDelivery, countries, environments, events,
+    Migration, Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Tried,
+    Whole, WidgetDelivery, countries, environments, events,
     http::Json,
     migrate,
     own::{self, OwnObject, OwnPage, OwnPart},
@@ -256,6 +256,17 @@ pub trait Module: Send + Sync {
         tx: &'a mut TenantTx,
         record: Uuid,
     ) -> BoxFuture<'a, crate::Result<Vec<Uuid>>> {
+        let _ = (tx, record);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The events of this record that one of its followers tells with its own: what people
+    /// did at once makes a single line of its history.
+    fn told_together<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        record: Uuid,
+    ) -> BoxFuture<'a, crate::Result<Vec<Together>>> {
         let _ = (tx, record);
         Box::pin(async { Ok(Vec::new()) })
     }
@@ -555,7 +566,7 @@ pub trait Module: Send + Sync {
     /// the same time, and any of them can stop at any time.
     ///
     /// No transaction is open while a site is waited for. Not asked while the settings are
-    /// being replaced or changed.
+    /// being replaced.
     fn call_out<'a>(
         &'a self,
         db: &'a Db,
@@ -702,6 +713,13 @@ pub trait Module: Send + Sync {
     /// with the query that counts its rows.
     fn lost_with(&self, before: &SettingsState, whole: &Whole) -> Vec<(Emptied, String)> {
         let _ = (before, whole);
+        Vec::new()
+    }
+
+    /// What records follow as it was made by changes that a copy gives up. `before` has these
+    /// changes. Not asked for a version: what started before it goes on as it was.
+    fn followed(&self, before: &SettingsState, after: &SettingsState) -> Vec<Tried> {
+        let _ = (before, after);
         Vec::new()
     }
 

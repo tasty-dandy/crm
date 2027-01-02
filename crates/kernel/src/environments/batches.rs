@@ -1,6 +1,6 @@
 //! Changing the settings of a copy: from when someone starts until they say it
-//! is over, the settings can be changed and the records cannot. What changed is
-//! then a new version, to be tried there with the records.
+//! is over, the settings can be changed there, and tried at once with the records.
+//! What changed is then a new version.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -10,7 +10,6 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::AssertSqlSafe;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -75,12 +74,12 @@ pub async fn opened(tx: &mut SystemTx) -> Result<HashMap<Uuid, Opening>> {
 
 /// The batch that is open in a copy, and the version that it started from.
 #[derive(sqlx::FromRow)]
-struct Open {
-    id: Uuid,
-    base_id: Uuid,
+pub(super) struct Open {
+    pub id: Uuid,
+    pub base_id: Uuid,
 }
 
-async fn find(tx: &mut SystemTx, copy: Uuid) -> Result<Option<Open>> {
+pub(super) async fn find(tx: &mut SystemTx, copy: Uuid) -> Result<Option<Open>> {
     Ok(sqlx::query_as(
         "SELECT id, base_id FROM system.settings_batches
          WHERE environment_id = $1 AND closed_at IS NULL",
@@ -91,15 +90,15 @@ async fn find(tx: &mut SystemTx, copy: Uuid) -> Result<Option<Open>> {
 }
 
 /// The same person or program, with every right in both.
-struct Sides {
-    copy: Context,
+pub(super) struct Sides {
+    pub copy: Context,
     /// Only that one has batches.
-    production: Context,
+    pub production: Context,
 }
 
 /// Refused to those who may not change the settings of a copy in batches. What
 /// they get here is for that only: nothing else asks for these sides.
-async fn sides(db: &Db, ctx: &Context) -> Result<Sides> {
+pub(super) async fn sides(db: &Db, ctx: &Context) -> Result<Sides> {
     if !may_change(db, |permission| ctx.allows(permission)) {
         ctx.require(Permission::Admin)?;
     }
@@ -357,7 +356,7 @@ async fn create(tx: &mut SystemTx, copy: Uuid, program: Option<String>) -> Resul
 
 /// Locks the settings again. Returns the batch, what the settings were when it
 /// was opened, and what they are.
-async fn end(
+pub(super) async fn end(
     db: &Db,
     company: &mut TenantTx,
     system: &mut SystemTx,
@@ -435,31 +434,6 @@ pub(super) async fn close(
     .await
 }
 
-/// Puts the settings back as they were when the changes started. Only an
-/// administrator throws changes away: they may be those of someone else.
-pub(super) async fn give_up(State(db): State<Db>, ctx: Context) -> Result<StatusCode> {
-    let Sides { copy, production } = sides(&db, &ctx).await?;
-    whole(async move {
-        let (mut company, mut system) = both(&db, &copy, &production).await?;
-        let (batch, before, after) = end(&db, &mut company, &mut system).await?;
-        if before != after {
-            ctx.require(Permission::Admin)?;
-            let (_, base) = versions::last_and(&mut system, batch.base_id).await?;
-            // Not a file for Supabase: this leads to no version.
-            let back = db.settings().migration(base, Some(&after), &before, &[]);
-            sqlx::raw_sql(AssertSqlSafe(back))
-                .execute(company.conn())
-                .await?;
-        }
-        finish(&mut system, &batch, None).await?;
-        events::record_system(&mut system, objects::BATCH_ABANDONED, batch.id).await?;
-        company.commit().await?;
-        system.commit().await
-    })
-    .await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
 /// The copy goes away with what was being changed there.
 pub(super) async fn drop_open(tx: &mut SystemTx, copy: Uuid) -> Result<()> {
     let Some(batch) = find(tx, copy).await? else {
@@ -469,7 +443,7 @@ pub(super) async fn drop_open(tx: &mut SystemTx, copy: Uuid) -> Result<()> {
     events::record_system(tx, objects::BATCH_ABANDONED, batch.id).await
 }
 
-async fn finish(tx: &mut SystemTx, batch: &Open, version: Option<Uuid>) -> Result<()> {
+pub(super) async fn finish(tx: &mut SystemTx, batch: &Open, version: Option<Uuid>) -> Result<()> {
     sqlx::query(
         "UPDATE system.settings_batches SET closed_at = now(), version_id = $2 WHERE id = $1",
     )

@@ -11,6 +11,7 @@ mod copies;
 mod deletions;
 mod deliveries;
 mod git;
+mod going_back;
 mod live;
 mod objects;
 mod pack;
@@ -52,7 +53,7 @@ pub(crate) use objects::{
     OBJECTS, RECEIVER_CREATED, RECEIVER_FORGOTTEN, RECEIVER_SECRET_GIVEN, SERVICE_CHANGED,
     SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN, SITE_APPROVED, SITE_WITHDRAWN,
 };
-pub use removed::{Correction, Emptied, Held, Kept, Removal, quoted};
+pub use removed::{Correction, Emptied, Held, Kept, Removal, Tried, quoted};
 pub(crate) use settings::Settings;
 pub use settings::{SettingsState, SettingsTable};
 pub use updates::{
@@ -71,8 +72,9 @@ pub(crate) fn routes(oidc: Arc<Oidc>) -> Router<Db> {
             "/environments/batch",
             get(batches::show)
                 .post(batches::open)
-                .delete(batches::give_up),
+                .delete(going_back::go_back),
         )
+        .route("/environments/batch/back", get(going_back::preview))
         .route("/environments/batch/close", post(batches::close))
         .route("/environments/{id}", delete(copies::delete))
         .route(

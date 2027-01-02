@@ -72,7 +72,7 @@ export function actionText(action: DraftAction, objects: Objects, names: Record<
   const texts = t.workflows.does;
   switch (action.service) {
     case CREATE:
-      return texts.create(madeText(action, objects));
+      return (action.find_first ? texts.findOrCreate : texts.create)(madeText(action, objects));
     case FILL: {
       const { object, field } = action.context;
       const known = objects.find((one) => one.object === object)?.information;

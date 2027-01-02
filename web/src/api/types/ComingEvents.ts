@@ -11,6 +11,6 @@ next: string | null,
  */
 timezone: string, 
 /**
- * The settings are being changed: nothing leaves until they are not.
+ * A version of the settings is being applied: nothing leaves until it is.
  */
 held: boolean, };

@@ -194,7 +194,7 @@ test("the page of a record tells all that they did", async ({ browser }) => {
   await expect(passages.nth(4)).toContainText("Réussi", SLOW);
   await expect(passages.nth(5)).toContainText(/A lancé «\sSuivre le client\s»/, SLOW);
   const link = passages.nth(1).getByRole("link");
-  await expect(link).toHaveText(/Ticket\s: Appeler le client/);
+  await expect(link).toHaveText(/Ticket, fiche créée\s: Appeler le client/);
   await expect(card(page).locator("summary", { hasText: "Suivre le client" })).toContainText("Terminé", SLOW);
   // Nothing closed what was being read.
   await expect(passages.first()).toBeVisible();

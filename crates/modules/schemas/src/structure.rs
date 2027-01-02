@@ -107,6 +107,22 @@ impl Properties {
         )
     }
 
+    /// The statements that only leave their first value of a property to the records of this
+    /// table.
+    fn only_first(&self, table: &Table, id: Uuid) -> Vec<String> {
+        let places = self.places(table, id).into_iter();
+        places
+            .map(|place| {
+                let table = place.table();
+                format!(
+                    "DELETE FROM {table} t
+                     WHERE EXISTS (SELECT FROM {table} other WHERE other.parent_id = t.parent_id
+                                                        AND other.position < t.position);"
+                )
+            })
+            .collect()
+    }
+
     /// The values of a property, each with the id of the object that has it. $1
     /// tells whether they are the archived objects.
     pub fn values(&self, table: &Table, id: Uuid) -> Option<String> {
@@ -996,7 +1012,10 @@ pub fn corrections(
             let counts = tables
                 .iter()
                 .filter_map(|table| old.several(table, field.id));
-            Correction::several_values(field.id, counts.collect())
+            let first = tables
+                .iter()
+                .flat_map(|table| old.only_first(table, field.id));
+            Correction::several_values(field.id, counts.collect()).erase(first.collect())
         })
         .collect()
 }

@@ -782,6 +782,18 @@ export function eventPart(asked: EventOptions): Part<DraftEvent> {
       },
       ...aim.properties,
       ...(isButton ? textProperties(tenant, readOnly, names, texts.buttonName) : []),
+      // Set in the middle.
+      ...(isButton
+        ? [
+            {
+              key: "asks",
+              label: texts.asking.title,
+              group: "general",
+              type: "text" as const,
+              readOnly: true as const,
+            },
+          ]
+        : []),
       ...(tells
         ? textProperties(
             tenant,
@@ -801,6 +813,7 @@ export function eventPart(asked: EventOptions): Part<DraftEvent> {
       [`${at}.event`]: event.by === "event" ? event.event || null : event.by,
       ...aim.values,
       ...nameValues(event.button, names),
+      ...(isButton && { asks: texts.asking.count(event.asks.length) }),
       ...nameValues(event.otherwise, sentence),
       ...Object.assign({}, ...cases.map(({ part }) => part.values)),
     },
@@ -890,6 +903,8 @@ export function actionPart({
     startable.push({ value: automation, label: automation, group: "" });
   }
   const about = action.context.object ?? "";
+  /** Whether a duplicate rule can tell that it is there already. */
+  const isTold = objects.find((one) => one.object === about)?.told_apart;
   const field = action.context.field ?? "";
   const event = action.context.event ?? "";
   const guard = guards.guards.find(({ key }) => key === action.guard);
@@ -947,6 +962,18 @@ export function actionPart({
               label: texts.object,
               help: texts.createHelp,
               choices: types.map((one) => ({ value: one, label: objectText(objects, one) })),
+            } satisfies Property,
+            {
+              ...choice,
+              key: `${at}.find_first`,
+              label: texts.finding.label,
+              choices: [
+                { value: "false", label: texts.finding.create },
+                { value: "true", label: texts.finding.find },
+              ],
+              ...(action.find_first && {
+                help: isTold === false ? texts.finding.noRule : texts.finding.help,
+              }),
             } satisfies Property,
           ]
         : []),
@@ -1035,6 +1062,7 @@ export function actionPart({
       ...(after && { [`${at}.after.amount`]: after.amount, [`${at}.after.unit`]: after.unit }),
       [`${at}.service`]: service,
       [`${at}.context.object`]: creates || worksOn ? about || null : objectText(objects, about),
+      [`${at}.find_first`]: String(action.find_first ?? false),
       [`${at}.context.field`]: field || null,
       [`${at}.context.event`]: event || null,
       [`${at}.context.automation`]: automation || null,
@@ -1048,6 +1076,7 @@ export function actionPart({
         return { after: { ...after, unit: value as WorkflowDelayUnit } };
       }
       const chosen = String(value ?? "");
+      if (key === `${at}.find_first`) return { find_first: chosen === "true" };
       const context: DraftAction["context"] = {};
       const values: DraftAction["values"] = {};
       if (key === `${at}.context.automation`) {

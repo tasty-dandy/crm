@@ -48,8 +48,8 @@ pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
 pub use history::{
-    Brought, ByProgram, Change, Event, Origin, by_program, changed_after, changed_apart, changes,
-    happened_since, history, history_page, origins,
+    Brought, ByProgram, Change, Event, Origin, Together, by_program, changed_after, changed_apart,
+    changes, happened_since, history, history_page, origins,
 };
 pub use identifiers::{
     Identifier, MAX_FULL_IDENTIFIER, MAX_IDENTIFIER, NotNow, identify, last_received,
@@ -138,6 +138,18 @@ pub async fn recorded(tx: &mut TenantTx, object: Uuid) -> Result<Uuid> {
     )
     .bind(object)
     .fetch_one(tx.conn())
+    .await?)
+}
+
+/// The same, when this transaction may not have recorded any.
+pub async fn just_recorded(tx: &mut TenantTx, object: Uuid) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT uid FROM kernel.events
+         WHERE entity_id = $1 AND operation_id = kernel.current_operation()
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(object)
+    .fetch_optional(tx.conn())
     .await?)
 }
 
@@ -299,14 +311,10 @@ pub async fn check_chain(tx: &mut TenantTx) -> Result<()> {
     Ok(())
 }
 
-/// Whether the settings are locked or being replaced: nothing begins meanwhile, and what
-/// began goes on later.
+/// Whether the settings are being replaced: nothing begins meanwhile, and what began goes on
+/// later.
 pub async fn is_paused(tx: &mut TenantTx) -> Result<bool> {
-    Ok(sqlx::query_scalar(
-        "SELECT batch IS NOT NULL OR update_id IS NOT NULL FROM kernel.settings_lock",
-    )
-    .fetch_one(tx.conn())
-    .await?)
+    reminders::is_paused(tx).await
 }
 
 /// What the events that led one to another to this transaction are about, the latest

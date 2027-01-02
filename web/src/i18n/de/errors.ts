@@ -290,7 +290,6 @@ export const reasons: ReasonTexts = {
   only_in_copy: "Dies wird in einer Testumgebung geändert und dann in die Produktion übernommen.",
   only_people: "Das kann nur eine Person tun, am Bildschirm.",
   anonymised: "Diese Person ist anonymisiert: Ihr Eintrag lässt sich nicht mehr ändern.",
-  records_locked: "Die Einstellungen dieser Kopie werden gerade geändert. Die Einträge warten so lange.",
   records_paused: "Die Einstellungen werden gerade aktualisiert. Die Eingabe ist gleich wieder möglich: Was Sie eingegeben haben, bleibt hier.",
   no_open_batch: "Die Einstellungen dieser Kopie werden nicht mehr geändert.",
   copy_behind: ({ version }) => `Diese Kopie hat nicht die neuesten Einstellungen (Version ${version}). Übernehmen Sie sie zuerst auf der Seite der Kopie.`,
@@ -771,6 +770,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Nur eine Änderung des Datensatzes selbst kann ein Feld angeben.",
   same_value: "Wählen Sie einen anderen Wert: Es würde sich nichts ändern.",
   unknown_event: "Dieses Ereignis gibt es für dieses Objekt nicht. Wählen Sie ein anderes.",
+  asked_twice: "Die Schaltfläche fragt dieses Feld bereits ab.",
   unknown_field: "Dieses Objekt hat dieses Feld nicht. Vielleicht wurde es gelöscht.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -783,6 +783,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Kein Fall ist erfüllt: Der Eintrag bleibt bei seinem Schritt.",
   record_not_counted: "Dieser Workflow wartet auf keinen Eintrag dieses Objekts.",
+  records_to_settle: () => "Sehen Sie zuerst, was aus den Einträgen wird, und wählen Sie.",
   nothing_to_force: "Die Bedingung ist erfüllt: Es gibt nichts zu erzwingen.",
   newer_version: ({ version }) => `Dieser Workflow ist inzwischen bei Version ${version}. Prüfen Sie den neuen Schritt und versuchen Sie es erneut.`,
   latest_version: "Dieser Eintrag folgt bereits der neuesten Version.",

@@ -289,7 +289,6 @@ export const reasons: ReasonTexts = {
   only_in_copy: "This is changed in a test environment, then applied in production.",
   only_people: "Only a person can do this, from the screen.",
   anonymised: "This person has been anonymised: their record can no longer be changed.",
-  records_locked: "The settings of this copy are being changed. The records are on hold.",
   records_paused: "The settings are being updated. Entry will be back in a moment: what you typed stays here.",
   no_open_batch: "The settings of this copy are no longer being changed.",
   copy_behind: ({ version }) => `This copy does not have the latest settings (version ${version}). Take them first, from the page of the copy.`,
@@ -768,6 +767,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Only a change of the record itself can name a field.",
   same_value: "Choose another value: nothing would change.",
   unknown_event: "This event does not exist for this object. Choose another one.",
+  asked_twice: "The button already asks for this field.",
   unknown_field: "This object does not have this field. It may have been deleted.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -780,6 +780,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "No case is met: the record stays at its step.",
   record_not_counted: "This workflow waits for no record of this object.",
+  records_to_settle: () => "First look at what becomes of the records, and choose.",
   nothing_to_force: "The condition is met: there is nothing to force.",
   newer_version: ({ version }) => `This workflow has moved to version ${version} in the meantime. Check the new step, then try again.`,
   latest_version: "This record already follows the latest version.",

@@ -292,7 +292,6 @@ export const reasons: ReasonTexts = {
   only_in_copy: "Cela se change dans un environnement de test, puis s'applique en production.",
   only_people: "Seule une personne peut le faire, depuis l'écran.",
   anonymised: "Cette personne est anonymisée : sa fiche ne se modifie plus.",
-  records_locked: "Les réglages de cette copie sont en cours de modification. Les fiches attendent.",
   records_paused: "Un changement de réglages est en cours. La saisie revient dans un instant : ce que vous avez tapé reste ici.",
   no_open_batch: "Les réglages de cette copie ne sont plus en cours de modification.",
   copy_behind: ({ version }) => `Cette copie n'a pas les derniers réglages (version ${version}). Reprenez-les d'abord depuis la page de la copie.`,
@@ -771,6 +770,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Seule une modification de la fiche elle-même peut préciser un champ.",
   same_value: "Choisissez une autre valeur : rien ne changerait.",
   unknown_event: "Cet évènement n'existe pas pour cet objet. Choisissez-en un autre.",
+  asked_twice: "Le bouton demande déjà ce champ.",
   unknown_field: "Cet objet n'a pas ce champ. Il a peut-être été supprimé.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"
@@ -783,6 +783,7 @@ export const reasons: ReasonTexts = {
   condition_unmet: ({ otherwise }) =>
     otherwise ? sentence(named(otherwise)) : "Aucun cas n'est rempli : la fiche reste à son étape.",
   record_not_counted: "Ce workflow n'attend aucune fiche de cet objet.",
+  records_to_settle: () => "Regardez d'abord ce que deviennent les fiches, et choisissez.",
   nothing_to_force: "La condition est remplie : il n'y a rien à forcer.",
   newer_version: ({ version }) => `Ce workflow est passé à la version ${version} entre-temps. Vérifiez la nouvelle étape, puis recommencez.`,
   latest_version: "Cette fiche suit déjà la dernière version.",

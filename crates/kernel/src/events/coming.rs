@@ -135,7 +135,7 @@ pub(super) struct ComingEvents {
     next: Option<String>,
     /// That of the tenant.
     timezone: String,
-    /// The settings are being changed: nothing leaves until they are not.
+    /// A version of the settings is being applied: nothing leaves until it is.
     held: bool,
 }
 
@@ -187,7 +187,7 @@ pub(super) async fn list(
         items,
         next: next.map(Cursor::write),
         timezone: company.name().to_owned(),
-        held: reminders::is_held(&mut journal.company).await?,
+        held: reminders::is_paused(&mut journal.company).await?,
     }))
 }
 

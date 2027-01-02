@@ -230,3 +230,48 @@ test("several fields are made one after the other, and all that is missing is to
   await expect(diagram.getByText("Étage")).toBeVisible();
   await expect(diagram.getByText("Digicode")).toBeVisible();
 });
+
+test("what is typed stays while the fields change", async ({ page, company }) => {
+  const admin = await company.admin();
+  const schema = await admin.api("PUT", "/schemas/tables/accounts");
+  const fields = `/schemas/${schema.id}/fields`;
+  const field = (key: string, name: string, required = false) => ({
+    key,
+    labels: { fr: name },
+    type: "text",
+    multiple: false,
+    required,
+  });
+  const priority = await admin.api("POST", fields, field("priority", "Priorité"));
+  const { id } = await admin.account("Brasserie");
+  await admin.open(page, `comptes/${id}/modifier`);
+  await page.getByLabel("Nom").fill("Brasserie du Quai");
+  await page.getByLabel("Priorité").fill("Haute");
+
+  // Someone else removes this field, and adds one that is required.
+  await admin.api("DELETE", `${fields}/${priority.id}`);
+  await admin.api("POST", fields, field("origin", "Origine", true));
+  const save = page.getByRole("button", { name: "Enregistrer la fiche" });
+  await save.click();
+  await expect(
+    page.getByText("Le champ « Priorité » vient d'être retiré. Votre fiche n'est pas enregistrée."),
+  ).toBeVisible();
+  await expect(page.getByLabel("Priorité")).toHaveCount(0);
+  await expect(page.getByLabel("Nom")).toHaveValue("Brasserie du Quai");
+  const origin = page.getByLabel("Origine");
+  await expect(origin).toBeVisible();
+  await origin.fill("Salon");
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
+
+  // Nobody typed in the field that has just become required.
+  await page.goto(`/${company.slug}/comptes/${id}/modifier`);
+  await expect(origin).toHaveValue("Salon");
+  await admin.api("POST", fields, field("zone", "Zone", true));
+  await save.click();
+  const zone = page.getByLabel("Zone");
+  await expect(zone).toHaveAttribute("aria-invalid", "true");
+  await zone.fill("Nord");
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
+});
