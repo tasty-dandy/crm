@@ -18,12 +18,13 @@ use uuid::Uuid;
 
 use crate::calls::{Chosen, begin};
 use crate::contract::{Action, ActionSummary, Done, DoneParts, FieldType, FilterValue, Parameter};
-use crate::deeds::{check, checked, norms_of, wrongs_told};
+use crate::deeds::{check, checked, wrongs_told};
 use crate::modules::{self, VIEW};
 use crate::requests::{self, Request};
 use crate::sheet::Named;
 use crate::teller::{self, Teller, Words};
 use crate::{batch, menu, reason, telling};
+use crm_schemas::norms_of;
 
 const SETTINGS_LOCKED: &str = "settings_locked";
 const ONLY_IN_COPY: &str = "only_in_copy";

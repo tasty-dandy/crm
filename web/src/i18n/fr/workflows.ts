@@ -389,6 +389,21 @@ export default {
   noFieldThere: "Cette étape n'a pas de champ.",
   onlyNow: "Revenez à la fiche d'aujourd'hui pour voir où en sont ses workflows.",
   saveFirst: "Enregistrez d'abord ce que vous venez de saisir.",
+  /** What a button asks for before the record goes on. */
+  asking: {
+    title: "Demander",
+    help: "Une fenêtre demande ces champs de la fiche avant qu'elle passe. Qui peut cliquer peut les remplir, même sans le droit de modifier la fiche.",
+    count: (fields: number) => (fields === 0 ? "Rien" : plural(fields, "champ", "champs")),
+    field: "Champ de la fiche",
+    number: (rank: number) => `Champ ${rank}`,
+    required: "Obligatoire",
+    always: "Ce champ est toujours obligatoire sur la fiche.",
+    filled: "Déjà rempli",
+    empty: "Vide",
+    itsValue: "Sa valeur",
+    add: "Ajouter un champ",
+    about: (button: string, record: string) => `${button} « ${record} »`,
+  },
   sureHelp: (button: string, workflow: string) =>
     `« ${button} » fait changer d'étape dans le workflow « ${workflow} ».`,
 

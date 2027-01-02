@@ -373,6 +373,20 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "Questa fase non ha campi.",
   onlyNow: "Torni alla scheda di oggi per vedere a che punto sono i suoi workflow.",
   saveFirst: "Salvi prima ciò che ha appena digitato.",
+  asking: {
+    title: "Chiedere",
+    help: "Una finestra chiede questi campi della scheda prima che passi. Chi può fare clic può compilarli, anche senza il diritto di modificare la scheda.",
+    count: (fields) => (fields === 0 ? "Niente" : plural(fields, "campo", "campi")),
+    field: "Campo della scheda",
+    number: (rank) => `Campo ${rank}`,
+    required: "Obbligatorio",
+    always: "Questo campo è sempre obbligatorio nella scheda.",
+    filled: "Già compilato",
+    empty: "Vuoto",
+    itsValue: "Il suo valore",
+    add: "Aggiungere un campo",
+    about: (button, record) => `${button} «${record}»`,
+  },
   sureHelp: (button, workflow) => `«${button}» cambia fase nel workflow «${workflow}».`,
 
   /** Going on without the condition. */

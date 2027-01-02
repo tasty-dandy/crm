@@ -93,6 +93,17 @@ describe("a workflow that is being set", () => {
     expect(definitionOf(draft).steps[0]!.timed_actions![0]!.after).toEqual({ amount: null, unit: "day" });
   });
 
+  it("keeps the fields that a button has people fill in", () => {
+    const set = structuredClone(definition);
+    const asks = [{ field: "extended.size", required: true, filled: false }];
+    set.steps[0]!.transitions[0]!.button!.asks = asks;
+    expect(definitionOf(draftOf({ labels: {}, definition: set })).steps[0]!.transitions[0]!.button!.asks).toEqual(asks);
+    // Without any, it is as before.
+    const none = draftOf({ labels: {}, definition });
+    const without = definitionOf(none).steps[0]!.transitions[0]!.button!;
+    expect("asks" in without).toBe(false);
+  });
+
   it("keeps what a button asks and who it is for, the question only while it asks", () => {
     const question = [{ text: "Clôturer " }, { hole: { source: "record.fields.name" } }];
     const set = structuredClone(definition);

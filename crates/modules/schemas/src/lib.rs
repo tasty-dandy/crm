@@ -116,8 +116,8 @@ pub use duplicates::{
 };
 pub use event_building::{NOBODY as NOBODY_LISTENS, USED_BY, fully_named, users as users_told};
 pub use forms::{
-    keep_writable, new_record, property_key, record_fields, record_values, row_fields,
-    schema_fields, specialization_key, usual,
+    current, keep_writable, new_record, norms_of, property_key, record_fields, record_values,
+    row_fields, schema_fields, specialization_key, usual,
 };
 pub use held::{
     FileState, StoredFile, details as file_details, give as give_file, ids as file_ids,

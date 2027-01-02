@@ -765,6 +765,7 @@ export const reasons: ReasonTexts = {
   change_of_nothing: "Only a change of the record itself can name a field.",
   same_value: "Choose another value: nothing would change.",
   unknown_event: "This event does not exist for this object. Choose another one.",
+  asked_twice: "The button already asks for this field.",
   unknown_field: "This object does not have this field. It may have been deleted.",
   workflow_out_of_reach: ({ module }) =>
     module === "base"

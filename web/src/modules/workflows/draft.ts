@@ -4,6 +4,7 @@ import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { TextPart } from "../../api/types/TextPart.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
 import type { WorkflowAction } from "../../api/types/WorkflowAction.ts";
+import type { WorkflowAsked } from "../../api/types/WorkflowAsked.ts";
 import type { WorkflowMatch } from "../../api/types/WorkflowMatch.ts";
 import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import type { WorkflowDefinition } from "../../api/types/WorkflowDefinition.ts";
@@ -70,6 +71,8 @@ export interface DraftEvent {
   question: TextPart[];
   /** Their ids. Without any, those who can change the record. */
   roles: string[];
+  /** The fields that a button has people fill in first. */
+  asks: WorkflowAsked[];
   event: string;
   /** By type of the record that it comes from: where the one that advances is. */
   follows: Record<string, string>;
@@ -200,6 +203,7 @@ export const newEvent = (events: DraftEvent[], more: Partial<DraftEvent> = {}): 
   confirm: false,
   question: [],
   roles: [],
+  asks: [],
   event: "",
   follows: {},
   matches: null,
@@ -304,6 +308,7 @@ function eventsOf(
         confirm: button?.confirm ?? false,
         question: button?.question ?? [],
         roles: button?.roles ?? [],
+        asks: button?.asks ?? [],
         event: event ?? "",
         follows: follows ?? {},
         matches: matches ?? null,
@@ -383,12 +388,13 @@ export function draftOf({
 }
 
 /** What the server knows. It tells what is missing. */
-const buttonOf = ({ button, confirm, question, roles }: DraftEvent, key: string) => ({
+const buttonOf = ({ button, confirm, question, roles, asks }: DraftEvent, key: string) => ({
   ...(key && { key }),
   labels: button,
   confirm,
   ...(confirm && question.length > 0 && { question }),
   ...(roles.length > 0 && { roles }),
+  ...(asks.length > 0 && { asks }),
 });
 
 function expirationOf({ expiration }: DraftStep, steps: DraftStep[]): WorkflowExpiration {

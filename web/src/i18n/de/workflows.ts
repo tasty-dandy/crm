@@ -374,6 +374,20 @@ const workflows: Texts["workflows"] = {
   noFieldThere: "Dieser Schritt hat kein Feld.",
   onlyNow: "Gehen Sie zum heutigen Stand des Eintrags zurück, um zu sehen, wo seine Workflows stehen.",
   saveFirst: "Speichern Sie zuerst, was Sie gerade eingegeben haben.",
+  asking: {
+    title: "Abfragen",
+    help: "Ein Fenster fragt diese Felder des Eintrags ab, bevor er weitergeht. Wer klicken darf, darf sie ausfüllen, auch ohne das Recht, den Eintrag zu ändern.",
+    count: (fields) => (fields === 0 ? "Nichts" : plural(fields, "Feld", "Felder")),
+    field: "Feld des Eintrags",
+    number: (rank) => `Feld ${rank}`,
+    required: "Pflichtfeld",
+    always: "Dieses Feld ist im Eintrag immer Pflicht.",
+    filled: "Bereits ausgefüllt",
+    empty: "Leer",
+    itsValue: "Sein Wert",
+    add: "Feld hinzufügen",
+    about: (button, record) => `${button} „${record}“`,
+  },
   sureHelp: (button, workflow) => `„${button}“ wechselt den Schritt im Workflow „${workflow}“.`,
 
   /** Going on without the condition. */

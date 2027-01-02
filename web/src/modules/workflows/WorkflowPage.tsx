@@ -35,6 +35,7 @@ import {
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { Asking } from "./Asking.tsx";
 import { ButtonRules } from "../buttons/ButtonRules.tsx";
 import { insertablesOn } from "../buttons/sources.ts";
 import type { Known as Values } from "../guards/definition.ts";
@@ -615,7 +616,7 @@ function Editing({
       [
         ...properties,
         ...(refusal?.field?.startsWith("definition.starts") ? [hidden("definition.starts")] : []),
-        ...(happening ? ["question", "roles"].map((key) => hidden(`${caseAt(0)}.button.${key}`)) : []),
+        ...(happening ? ["question", "roles", "asks"].map((key) => hidden(`${caseAt(0)}.button.${key}`)) : []),
         ...Object.keys(happening?.follows ?? {}).map((from) => hidden(`${caseAt(0)}.follows.${from}`)),
         ...(action && isReady && reads ? [hidden(`${actionAt}.values`)] : []),
       ],
@@ -1137,10 +1138,21 @@ function Editing({
         <ButtonRules
           key={`${at} ${happening.id}`}
           rules={happening}
+          asks={happening.asks.length > 0}
           insertables={insertablesOn(data.objects, object)}
           readOnly={readOnly}
           problem={(path) => problem(`${caseAt(0)}.button.${path}`)}
           onChange={(more) => change(changedEvent(draft, step, happening.id, more))}
+        />
+      )}
+      {step && happening?.by === "button" && (
+        <Asking
+          key={`${at} ${happening.id} asks`}
+          asks={happening.asks}
+          object={object}
+          readOnly={readOnly}
+          problem={(path) => problem(`${caseAt(0)}.button.${path}`)}
+          onChange={(asks) => change(changedEvent(draft, step, happening.id, { asks }))}
         />
       )}
     </>

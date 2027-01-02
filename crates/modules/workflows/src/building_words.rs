@@ -249,6 +249,28 @@ pub const QUESTION: Names = Names::new(
     "Gestellte Frage",
     "Domanda posta",
 );
+pub const ASKS: Names = Names::new("Demander", "Ask for", "Pedir", "Abfragen", "Chiedere");
+pub const ASKS_HELP: Names = Names::new(
+    "Les champs de la fiche à remplir avant qu'elle passe, dans l'ordre. Pour un bouton seulement.",
+    "The fields of the record to fill in before it goes on, in order. Only for a button.",
+    "Los campos de la ficha que se rellenan antes de que pase, en orden. Solo para un botón.",
+    "Die Felder des Eintrags, die vor dem Wechsel auszufüllen sind, der Reihe nach. Nur für eine Schaltfläche.",
+    "I campi della scheda da compilare prima che passi, in ordine. Solo per un pulsante.",
+);
+pub const ASKS_REQUIRED: Names = Names::new(
+    "Demander : champs obligatoires",
+    "Ask for: required fields",
+    "Pedir: campos obligatorios",
+    "Abfragen: Pflichtfelder",
+    "Chiedere: campi obbligatori",
+);
+pub const ASKS_FILLED: Names = Names::new(
+    "Demander : déjà remplis avec leur valeur",
+    "Ask for: already filled in with their value",
+    "Pedir: ya rellenados con su valor",
+    "Abfragen: bereits mit ihrem Wert ausgefüllt",
+    "Chiedere: già compilati con il loro valore",
+);
 pub const ROLES: Names = Names::new(
     "Rôles qui voient le bouton",
     "Roles that see the button",
