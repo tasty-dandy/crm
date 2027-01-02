@@ -10,6 +10,7 @@ import type { WorkflowMoment } from "../../api/types/WorkflowMoment.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { countryOptions } from "../../core/countryList.ts";
 import { useCountries } from "../../core/countries.ts";
+import { useTeams } from "../../core/queries.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { Button, LoadFailure, Loading, Select, TextInput } from "../../ui/controls.tsx";
@@ -18,6 +19,8 @@ import { readNumber, typedNumber } from "../schemas/numbers.ts";
 import { useLists } from "../schemas/queries.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import {
+  type Counted,
+  countedBy,
   CREATE,
   datesOf,
   firstFill,
@@ -39,6 +42,7 @@ import { Composer, holeName, type Insertable } from "./Composer.tsx";
 import type { DraftAction } from "./draft.ts";
 import { Example, type ExampleRecord } from "./Example.tsx";
 import { useServiceFields } from "./queries.ts";
+import { TeamFill } from "./TeamFill.tsx";
 import { canTry, isBlank, isComposed } from "./texts.ts";
 
 export function ActionFields({
@@ -135,6 +139,7 @@ export function ActionFields({
             partProblem={(part) => problem(field.key + part)}
             insertables={insertables}
             guards={guards}
+            counted={countedBy(action, field.key)}
             readOnly={readOnly}
             empty={empty()}
             trying={example && { example, step, into: { service, context, field: field.key } }}
@@ -162,6 +167,8 @@ interface FillProps {
   partProblem: (part: string) => string | null;
   insertables: Insertable[];
   guards: Guards;
+  /** Where the records of each person are counted, if it can go to someone of a team. */
+  counted: Counted | null;
   readOnly: boolean;
   /** What becomes of the field when nothing fills it. */
   empty: string;
@@ -177,12 +184,13 @@ export function FieldFill({ field, fill, moment, places, sources, dates, problem
   const links = linksOf(field, places);
   const name = named(field.labels);
   const missing = isMissing(field, fill) ? t.reasons.required : null;
-  const { partProblem, insertables, guards, readOnly, trying, onLeave } = others;
+  const { partProblem, insertables, guards, counted, readOnly, trying, onLeave } = others;
+  const teams = useTeams().data ?? [];
   /** The whole of a text, or one of its parts. */
   const ofText = (at: string, parts: TextPart[]) => (part: string) =>
     partProblem(at + part) ?? (part === "" && field.required && isBlank(parts) ? missing : null);
   return (
-    <fieldset className={`workflow-fill ${isComposed(fill) ? "wide" : ""}`} aria-label={name}>
+    <fieldset className={`workflow-fill ${isComposed(fill) || fill?.mode === "team" ? "wide" : ""}`} aria-label={name}>
       <strong>
         {name}
         {field.required && " *"}
@@ -191,11 +199,11 @@ export function FieldFill({ field, fill, moment, places, sources, dates, problem
         label={texts.comesFrom}
         value={mode}
         error={mode === "empty" ? (problem ?? missing) : null}
-        options={modesOf(field, places, sources, mode).map((mode) => ({
+        options={modesOf(field, places, sources, mode, counted !== null && teams.length > 0).map((mode) => ({
           value: mode,
           label: texts.modes[mode],
         }))}
-        onChange={(mode) => onChange(firstFill(mode as Mode, links, sources))}
+        onChange={(mode) => onChange(firstFill(mode as Mode, links, sources, teams[0]?.id))}
       />
       <div className="stack tight">
         {fill?.mode === "text" && (
@@ -221,6 +229,18 @@ export function FieldFill({ field, fill, moment, places, sources, dates, problem
             }}
             onChange={onChange}
             onLeave={onLeave}
+          />
+        )}
+        {fill?.mode === "team" && (
+          <TeamFill
+            fill={fill}
+            teams={teams}
+            counted={counted}
+            guards={guards}
+            readOnly={readOnly}
+            problem={(part) => (part === ".team" ? problem : null) ?? partProblem(part)}
+            onChange={onChange}
+            onLeave={(path) => onLeave(path, 0)}
           />
         )}
         {isComposed(fill) && trying && (

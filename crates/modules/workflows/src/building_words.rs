@@ -91,11 +91,11 @@ pub const VALUES: Names = Names::new(
     "Da dove vengono i valori",
 );
 pub const VALUES_HELP: Names = Names::new(
-    "Une ligne par champ rempli. « value » seul : toujours cette valeur. « source » seul : copiée de là, ou la fiche elle-même pour un lien. « days » avec « since » ou « source » : une date. « text » : un texte avec des trous ; avec « guard », une ligne par cas, puis une sans guard pour les autres. Une ligne sans rien d'autre que le champ et « value » vide le laisse vide.",
-    "One line for each field filled in. “value” alone: always this value. “source” alone: copied from there, or the record itself for a link. “days” with “since” or “source”: a date. “text”: a text with holes; with “guard”, one line for each case, then one without a guard for the others. A line with nothing but the field and an empty “value” leaves it empty.",
-    "Una línea por campo rellenado. Solo «value»: siempre ese valor. Solo «source»: copiado de ahí, o la propia ficha para un enlace. «days» con «since» o «source»: una fecha. «text»: un texto con huecos; con «guard», una línea por caso y luego una sin guard para los demás. Una línea con solo el campo y «value» vacío lo deja vacío.",
-    "Eine Zeile pro ausgefülltem Feld. Nur „value“: immer dieser Wert. Nur „source“: von dort kopiert, oder der Eintrag selbst bei einer Verknüpfung. „days“ mit „since“ oder „source“: ein Datum. „text“: ein Text mit Lücken; mit „guard“ eine Zeile pro Fall, dann eine ohne Guard für die übrigen. Eine Zeile nur mit dem Feld und leerem „value“ lässt es leer.",
-    "Una riga per campo compilato. Solo «value»: sempre questo valore. Solo «source»: copiato da lì, o la scheda stessa per un collegamento. «days» con «since» o «source»: una data. «text»: un testo con spazi da riempire; con «guard», una riga per caso, poi una senza guard per gli altri. Una riga con solo il campo e «value» vuoto lo lascia vuoto.",
+    "Une ligne par champ rempli. « value » seul : toujours cette valeur. « source » seul : copiée de là, ou la fiche elle-même pour un lien. « days » avec « since » ou « source » : une date. « text » : un texte avec des trous ; avec « guard », une ligne par cas, puis une sans guard pour les autres. « team » avec « way » : quelqu'un de cette équipe ; « guard » dit alors quelles fiches compter. Une ligne sans rien d'autre que le champ et « value » vide le laisse vide.",
+    "One line for each field filled in. “value” alone: always this value. “source” alone: copied from there, or the record itself for a link. “days” with “since” or “source”: a date. “text”: a text with holes; with “guard”, one line for each case, then one without a guard for the others. “team” with “way”: someone of this team; “guard” then says which records count. A line with nothing but the field and an empty “value” leaves it empty.",
+    "Una línea por campo rellenado. Solo «value»: siempre ese valor. Solo «source»: copiado de ahí, o la propia ficha para un enlace. «days» con «since» o «source»: una fecha. «text»: un texto con huecos; con «guard», una línea por caso y luego una sin guard para los demás. «team» con «way»: alguien de ese equipo; «guard» dice entonces qué fichas cuentan. Una línea con solo el campo y «value» vacío lo deja vacío.",
+    "Eine Zeile pro ausgefülltem Feld. Nur „value“: immer dieser Wert. Nur „source“: von dort kopiert, oder der Eintrag selbst bei einer Verknüpfung. „days“ mit „since“ oder „source“: ein Datum. „text“: ein Text mit Lücken; mit „guard“ eine Zeile pro Fall, dann eine ohne Guard für die übrigen. „team“ mit „way“: jemand aus diesem Team; „guard“ sagt dann, welche Einträge zählen. Eine Zeile nur mit dem Feld und leerem „value“ lässt es leer.",
+    "Una riga per campo compilato. Solo «value»: sempre questo valore. Solo «source»: copiato da lì, o la scheda stessa per un collegamento. «days» con «since» o «source»: una data. «text»: un testo con spazi da riempire; con «guard», una riga per caso, poi una senza guard per gli altri. «team» con «way»: qualcuno di questo team; «guard» dice allora quali schede contare. Una riga con solo il campo e «value» vuoto lo lascia vuoto.",
 );
 pub const VALUES_LATER: Names = Names::new(
     "Décrivez de nouveau avec le service et son contexte pour avoir ses champs, et d'où chacun peut venir.",
@@ -528,6 +528,43 @@ pub const HOLES: Names = Names::new(
     "Tra parentesi graffe, ciò che si compila: {record.fields.name}, {record.extended.due|long_date|presto} con la presentazione (uppercase, short_date, long_date, amount) e ciò che si scrive se è vuoto, {step.name}, {step.entered}, {step.left}. Della persona che fa il passaggio, se qualcuno lo fa: {person.fields.name}, {person.fields.email}, {person.fields.team}. Della scheda seguita:",
 );
 pub const CASE_IF: Names = Names::new("Si", "If", "Si", "Wenn", "Se");
+
+pub const IN_TEAM: Names = Names::new(
+    "Quelqu'un de l'équipe",
+    "Someone of the team",
+    "Alguien del equipo",
+    "Jemand aus dem Team",
+    "Qualcuno del team",
+);
+pub const CHOOSE: Names = Names::new("Choisir", "Choose", "Elegir", "Auswählen", "Scegliere");
+pub const IN_TURN: Names = Names::new(
+    "Chacun son tour",
+    "Each in turn",
+    "Por turnos",
+    "Reihum",
+    "A turno",
+);
+pub const LEAST_BUSY: Names = Names::new(
+    "La personne la moins chargée",
+    "Whoever has the least to do",
+    "La persona con menos carga",
+    "Wer am wenigsten zu tun hat",
+    "La persona meno carica",
+);
+pub const MOST_EACH: Names = Names::new(
+    "Au plus, par personne",
+    "At most, per person",
+    "Como máximo, por persona",
+    "Höchstens, pro Person",
+    "Al massimo, per persona",
+);
+pub const NOBODY_FREE: Names = Names::new(
+    "Si personne n'est libre",
+    "If nobody is free",
+    "Si nadie está libre",
+    "Wenn niemand frei ist",
+    "Se nessuno è libero",
+);
 
 // ---- What can be done
 

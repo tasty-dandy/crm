@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
+import { useAbsences } from "../../core/Absence.tsx";
 import { useMembers, useTeams } from "../../core/queries.ts";
 import { t } from "../../i18n/index.ts";
 import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
@@ -79,6 +80,8 @@ export function PeopleInput({ field, label, chosen, onChange, schemas }: PeopleI
   }, [adding]);
   const found = useFound(field, search, adding);
   const names = namesOf(field, schemas);
+  const absences = useAbsences();
+  const absence = (id: string) => (field.target === USER ? absences(id) : null);
   const left = found.data?.filter(({ id }) => !chosen.includes(id));
   function turn(open: boolean) {
     moved.current = true;
@@ -92,6 +95,7 @@ export function PeopleInput({ field, label, chosen, onChange, schemas }: PeopleI
           {chosen.map((id) => (
             <li key={id}>
               <Person {...{ field, id, schemas }} />
+              {absence(id) && <small className="muted">{absence(id)}</small>}
               <button
                 type="button"
                 aria-label={t.common.removeThis(valueText(field, id, schemas))}
@@ -128,6 +132,7 @@ export function PeopleInput({ field, label, chosen, onChange, schemas }: PeopleI
                     >
                       <Avatar name={one.name} />
                       <strong className="grow">{one.name}</strong>
+                      {absence(one.id) && <small className="muted">{absence(one.id)}</small>}
                       <Icon name="plus" />
                     </button>
                   </li>

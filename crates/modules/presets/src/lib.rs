@@ -38,7 +38,9 @@ use crm_kernel::{
 };
 use crm_schemas::Table;
 
-pub use model::{AvailablePreset, Case, Composed, Fill, Fills, Hole, Look, Part, Since};
+pub use model::{
+    AvailablePreset, Case, Composed, Fill, Fills, Hole, Look, Part, Sharing, Since, Way,
+};
 pub use reason::Reason;
 pub use source::{Row, row};
 pub use store::available;

@@ -78,6 +78,8 @@ export interface Words<Key extends string> {
   linked?: LinkedTable[];
   /** A value of one of its own fields, when it is not shown as it is. */
   own?: (key: Key, value: JsonValue) => string | undefined;
+  /** Name of a member. */
+  member?: (id: string) => string;
 }
 
 /** Name of a field in this record. */

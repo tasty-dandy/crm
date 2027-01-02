@@ -153,6 +153,7 @@ export const reasons: ReasonTexts = {
   opens_records: ({ count }) =>
     `${count} ${Number(count) === 1 ? "Datensatz wird" : "Datensätze werden"} für die genannten Personen sichtbar: Bitte bestätigen Sie.`,
   unknown_member: "Diese Person ist kein Mitglied des Unternehmens.",
+  absence_over: "Dieser Tag ist schon vorbei.",
   owner_out_of_sight:
     "Sie würden diesen Eintrag nicht mehr sehen. Wählen Sie sich selbst oder jemanden, dessen Einträge Sie sehen.",
   unknown_permission: ({ name }) => `Die Berechtigung „${name}“ gibt es nicht.`,
@@ -807,6 +808,7 @@ export const reasons: ReasonTexts = {
   no_fixed_record: "Eine Einstellung nennt nie einen bestimmten Eintrag oder eine bestimmte Person. Wählen Sie, woher der Wert kommt.",
   nobody_there:
     "Dieses Feld erhält die Person, die den Schritt ausführt. Niemand hat es getan, und dieses Feld ist ein Pflichtfeld.",
+  nobody_free: "Im Team ist niemand frei, und dieses Feld ist ein Pflichtfeld.",
   too_many_days: ({ max }) => `Höchstens ${number(max)} Tage.`,
   action_failed: (details) =>
     actionFailed(details, {

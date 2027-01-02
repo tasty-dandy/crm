@@ -14,6 +14,7 @@ import type { Team } from "../api/types/Team.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { named } from "../i18n/names.ts";
+import { AbsenceDialog, absenceText } from "./Absence.tsx";
 import { useCounted } from "./counted.ts";
 import { problemOf } from "../i18n/messages.ts";
 import { languageName } from "../i18n/words.ts";
@@ -108,6 +109,7 @@ function People({
   const [asked, setAsked] = useState(false);
   const [changing, setChanging] = useState<Member | null>(null);
   const [leaving, setLeaving] = useState<Member | null>(null);
+  const [receiving, setReceiving] = useState<Member | null>(null);
   // Never asked again to the server, which does not know its link.
   const [created, setCreated] = useState<Created | null>(null);
   const link =
@@ -131,7 +133,7 @@ function People({
           <li key={member.id} className="card row apart opens">
             <Identity
               member={member}
-              details={[member.email, profileNamed(member.profile_id)].filter(Boolean).join(" · ")}
+              details={[member.email, profileNamed(member.profile_id), absenceText(member)].filter(Boolean).join(" · ")}
               onOpen={member.id === user.id ? undefined : () => setChanging(member)}
             />
             {member.id === user.id ? (
@@ -189,8 +191,13 @@ function People({
             setChanging(null);
             setLeaving(changing);
           }}
+          onAbsence={() => {
+            setChanging(null);
+            setReceiving(changing);
+          }}
         />
       )}
+      {receiving && <AbsenceDialog member={receiving} onClose={() => setReceiving(null)} />}
       {leaving && (
         <Removal
           member={leaving}
@@ -404,12 +411,14 @@ function Change({
   roles,
   onClose,
   onRemoval,
+  onAbsence,
 }: {
   member: Member;
   profiles: MemberProfile[];
   roles: Role[];
   onClose: () => void;
   onRemoval: () => void;
+  onAbsence: () => void;
 }) {
   const { api } = useTenant();
   const refresh = useRefresh();
@@ -440,6 +449,9 @@ function Change({
             {t.common.save}
           </Button>
         </div>
+        {member.set_absence && (
+          <Button onClick={onAbsence}>{named(member.set_absence.names)}…</Button>
+        )}
         <Button onClick={onRemoval}>{t.members.askRemoval}</Button>
       </div>
     </Dialog>

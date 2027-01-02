@@ -2,6 +2,7 @@
 import type { Automation } from "../../../api/types/Automation.ts";
 import type { AutomationBox } from "../../../api/types/AutomationBox.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
+import { withGuardIn } from "../actions.ts";
 import { changeDraft, changeOf } from "../change.ts";
 import { type DraftStart, newStart } from "../draft.ts";
 import type { Places } from "../drawing.ts";
@@ -66,10 +67,9 @@ export function withGuard(draft: Draft, target: GuardPlace, guard: string): Draf
     return { ...draft, starts };
   }
   const values = draft.boxes.find(({ key }) => key === target.box)?.values;
-  const fill = values?.[target.field];
-  if (fill?.mode !== "cases") return draft;
-  const cases = fill.cases.map((one, rank) => (rank === target.rank ? { ...one, guard } : one));
-  const changed = { ...values, [target.field]: { ...fill, cases } };
+  const fill = withGuardIn(values?.[target.field], target.rank, guard);
+  if (!fill) return draft;
+  const changed = { ...values, [target.field]: fill };
   return { ...draft, boxes: changedBox(draft.boxes, target.box, { values: changed }) };
 }
 

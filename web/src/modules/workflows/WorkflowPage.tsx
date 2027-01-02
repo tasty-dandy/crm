@@ -78,6 +78,7 @@ import {
   objectText,
   placesAt,
   readsPerson,
+  withGuardIn,
   SEND,
   START,
 } from "./actions.ts";
@@ -270,12 +271,9 @@ function withGuard(draft: WorkflowDraft, target: GuardPlace, guard: string): Wor
   const { moment, action: id } = target;
   if (!("field" in target)) return changedAction(draft, step, moment, id, { guard });
   const values = step.actions[moment].find((action) => action.id === id)?.values;
-  const fill = values?.[target.field];
-  if (fill?.mode !== "cases") return draft;
-  const cases = fill.cases.map((one, rank) => (rank === target.rank ? { ...one, guard } : one));
-  return changedAction(draft, step, moment, id, {
-    values: { ...values, [target.field]: { ...fill, cases } },
-  });
+  const fill = withGuardIn(values?.[target.field], target.rank, guard);
+  if (!fill) return draft;
+  return changedAction(draft, step, moment, id, { values: { ...values, [target.field]: fill } });
 }
 
 /** The step with one more thing that can arrive, and which one it is. */

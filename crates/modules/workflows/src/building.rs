@@ -230,6 +230,9 @@ pub struct Board {
     sent: Vec<ParameterChoice>,
     automations: Vec<ParameterChoice>,
     roles: Vec<ParameterChoice>,
+    teams: Vec<ParameterChoice>,
+    /// Who can be given a record when nobody of a team is free.
+    people: Vec<ParameterChoice>,
     /// The fields that a button can ask for.
     asked: Vec<Asked>,
     /// What a text can read, before the list of it.
@@ -326,6 +329,15 @@ impl Board {
         let automations = automations.collect();
         let roles = auth::role_names(tx).await?.into_iter();
         let roles = roles.map(|one| ParameterChoice::new(one.id.to_string(), one.labels()));
+        let by_id = |(id, name): (Uuid, String)| {
+            ParameterChoice::new(id.to_string(), Labels::in_every_language(&name))
+        };
+        let teams = auth::team_names(tx).await?.into_iter().map(by_id).collect();
+        let people = auth::member_names(tx)
+            .await?
+            .into_iter()
+            .map(by_id)
+            .collect();
         let asked = match catalogue.record(object).ok().cloned() {
             Some(record) => asking::offered(tx, &record).await?,
             None => Vec::new(),
@@ -340,6 +352,8 @@ impl Board {
             sent,
             automations,
             roles: roles.collect(),
+            teams,
+            people,
             asked,
             holes,
             catalogue,
@@ -427,6 +441,7 @@ const BOUNDS: [(&str, Names); 5] = [
     ("below", BELOW),
     ("at_most", AT_MOST),
 ];
+const CHOOSES: [(&str, Names); 2] = [("turn", IN_TURN), ("least", LEAST_BUSY)];
 const SINCES: [(&str, Names); 2] = [("entered", ENTERED), ("left", LEFT)];
 
 impl Board {
@@ -564,6 +579,10 @@ impl Board {
             listed("since", SINCE, &SINCES),
             asked("text", TEXT, ParameterKind::LongText).help(self.holes()),
             choice("guard", CASE_IF, &self.guards),
+            choice("team", IN_TEAM, &self.teams),
+            listed("way", CHOOSE, &CHOOSES),
+            asked("most", MOST_EACH, ParameterKind::Number),
+            choice("otherwise", NOBODY_FREE, &self.people),
         ]);
         let told = told.unwrap_or_else(|| VALUES_LATER.into());
         asked(lines::VALUES, VALUES, ParameterKind::Lines)
