@@ -36,6 +36,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/feed` | Les données pour les rapports : ce qu'Excel, Power BI ou un autre logiciel lit dans le CRM, par OData V4. Un administrateur choisit ce qui sort |
 | `crates/odata-params` | La lecture des filtres OData. Notre copie d'une bibliothèque qui n'est plus suivie, que nous maintenons. Pas un module. Voir son `README.md` |
 | `crates/app` | Le programme `crm`, qui assemble le tout et sert les écrans |
+| `superset` | L'outil où l'on crée des rapports, réglé pour le CRM. Facultatif |
 | `web` | Les écrans, en TypeScript et React. Un dossier par module dans `web/src/modules` |
 | `web/src/map` | La carte, commune à tous les écrans, et son fond servi par le CRM |
 | `web/src/property-grid` | La grille de propriétés, qui ne connaît rien du CRM et en sortira. Voir son `README.md` |
@@ -100,7 +101,7 @@ Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entrepris
 | La base système, celle de `DATABASE_URL` | Les entreprises et l'emplacement de leur base, les personnes et leurs connexions, qui a accès à quoi, les services de connexion, l'adresse du site, les pays et les devises |
 | La base d'une entreprise, comme `norelia_production` | Ses membres, leurs profils, leurs équipes et leurs rôles, ses réglages, ses comptes, ses contacts, ses propriétés, son historique et ses évènements |
 
-- **Créer une entreprise** crée sa base. Le nom de cette base ne change plus, même si l'entreprise change de nom. Le compte PostgreSQL du CRM a donc besoin du droit `CREATEDB`, mais ne doit jamais être superutilisateur.
+- **Créer une entreprise** crée sa base. Le nom de cette base ne change plus, même si l'entreprise change de nom. Le compte PostgreSQL du CRM a donc besoin du droit `CREATEDB`, et de `CREATEROLE` pour les rapports en SQL, mais ne doit jamais être superutilisateur.
 - **Création interrompue** : le CRM garde ce qu'il faut pour la finir (`system.creations`), et chaque étape peut être refaite. Un programme en marche reprend, en quelques secondes, celles que plus personne ne termine. La personne la voit « en cours » si elle dure plus de 2 secondes.
 - **Création échouée** : elle attend que la personne choisisse de réessayer ou d'abandonner. La cause exacte est dans le journal du CRM. Depuis la ligne de commande, un échec ne laisse rien.
 - **Bases des autres** : le CRM marque chaque base qu'il crée avec un commentaire. Il n'écrit pas dans une base sans cette marque et ne la supprime pas : il en crée une autre, comme `norelia_production_2`.
@@ -109,7 +110,7 @@ Autres commandes : `create-token <entreprise> <nom>` et `revoke-token <entrepris
 - **Mise à jour échouée** : elle est retentée au plus une fois par minute, et au démarrage suivant. `list-tenants` montre chaque entreprise, sa base, sa version et l'erreur. La cause corrigée, `upgrade-tenants [entreprise]` la met à jour, et le CRM en marche la rouvre aussitôt.
 - **En cas de panne** : une base qui ne répond pas rend son entreprise « indisponible pour le moment » (503, `unavailable`). Les autres continuent.
 - **Deux bases, pas de transaction commune** : un accès est donné d'abord dans la base de l'entreprise, puis dans la base système, et retiré dans l'ordre inverse. Un arrêt entre les deux n'ouvre rien, et recommencer termine le travail.
-- **Plusieurs serveurs** : l'administrateur du CRM en ajoute dans Administration › Serveurs de bases. PostgreSQL 16 ou plus récent, un compte avec le droit `CREATEDB`, et `CRM_SECRET_KEY`. Les échanges sont chiffrés, sauf sur la machine du CRM, mais le certificat du serveur n'est pas vérifié. Pour l'instant, les nouvelles entreprises vont toutes sur le serveur du CRM.
+- **Plusieurs serveurs** : l'administrateur du CRM en ajoute dans Administration › Serveurs de bases. PostgreSQL 16 ou plus récent, un compte avec le droit `CREATEDB` (et `CREATEROLE` pour les rapports en SQL), et `CRM_SECRET_KEY`. Les échanges sont chiffrés, sauf sur la machine du CRM, mais le certificat du serveur n'est pas vérifié. Pour l'instant, les nouvelles entreprises vont toutes sur le serveur du CRM.
 - **Connexions** : une base que personne n'utilise n'en garde aucune, et une entreprise en utilise 5 au plus. Le CRM n'en ouvre pas plus de `CRM_CONNECTIONS` (50 par défaut, 20 au moins) vers un même serveur, base système comprise. Au-delà, une demande attend 5 secondes, puis reçoit « indisponible pour le moment ». Créer, copier ou mesurer une base en demande quelques-unes de plus : garder de la marge sous le `max_connections` de PostgreSQL (100 par défaut), surtout si plusieurs CRM partagent le serveur.
 
 ## Connexion et droits
@@ -518,8 +519,47 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
   - Après un échec, le CRM réessaie chaque heure, et la page dit pourquoi. « Envoyer maintenant » n'attend pas la nuit.
   - Arrêter l'envoi oublie la clé. Les tables déjà dans Snowflake y restent.
   - Les tests utilisent un faux Snowflake (`tests/api/snowflake.rs`) : l'envoi n'a pas encore été essayé avec un vrai compte.
+- **Les mêmes tables en SQL** (`sql_views.rs`) : chaque table est aussi une vue du schéma `report` de la base de l'entreprise, avec les mêmes noms, pour un outil qui parle SQL. Un nom de plus de 63 caractères y est raccourci.
+  - Chaque personne a son propre compte PostgreSQL (`report_readers.rs`), créé au premier besoin. Il lit ces vues et rien d'autre, n'entre que dans la base de son entreprise, avec 5 requêtes à la fois et 5 secondes chacune par défaut.
+  - Les vues sont les mêmes pour tous : elles demandent à chaque requête ce que la personne a le droit de voir. Un rôle changé ou une personne désactivée compte à la requête suivante. Sans le droit de lire un objet, sa vue est vide.
+  - Elles se refont d'elles-mêmes à chaque changement de réglage. Changer un champ interrompt les rapports en train de lire, sans attendre.
+  - Ces comptes demandent PostgreSQL 16 et le droit `CREATEROLE`. Sans eux, le CRM marche comme avant, sans ces comptes. Sur un serveur installé avant le 2 janvier 2027, un administrateur de PostgreSQL le donne une fois :
+
+    ```sql
+    ALTER ROLE crm CREATEROLE;
+    REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;
+    GRANT CONNECT ON DATABASE postgres TO crm;
+    ```
 - **Ce sont des réglages** : ils vont en production avec les autres. Une clé, elle, reste dans son environnement.
 - **Limites** : 3 lectures à la fois par entreprise, 20 secondes chacune. Une page commence après la dernière ligne de la précédente : une fiche ajoutée entre-temps ne décale rien.
+
+### Superset
+
+Superset est l'outil où l'on crée des rapports dans le navigateur. Il tourne à côté du CRM, à une adresse à lui (`superset/`). Il est facultatif : sans lui, ou s'il est arrêté, le CRM marche comme avant.
+
+- **Entrer** : qui a le droit « créer des rapports » (`reports.create`) a un bouton dans la page « Rapports ». Il arrive dans Superset déjà connecté, dans l'entreprise où il est. Superset n'a aucun mot de passe et aucun administrateur : sans passer par le CRM, il renvoie vers le CRM.
+- **Sortir** : Superset redemande au CRM toutes les 5 secondes si la visite est encore permise (`auth/report_tool.rs`). Se déconnecter, être retiré de l'entreprise ou perdre le droit en fait sortir aussitôt.
+- **Ce qu'on y voit** : les données cochées dans « Données pour les rapports », lues avec le compte PostgreSQL de chaque personne (ci-dessus). Chacun n'a donc que ses fiches, même avec une formule qu'il écrit lui-même. Rien de ce qui est lu n'est gardé.
+- **Ce que l'entreprise y a** : une connexion, et un jeu de données par table, remis à jour à chaque entrée (`superset/crm.py`).
+- **Un seul secret**, `CRM_REPORTS_SECRET`, est partagé entre le CRM et Superset. Le mot de passe de sa base et ceux des comptes en sont tirés. Le changer suffit à tous les changer : redémarrer les deux.
+- **Sa base**, `crm_superset`, est créée par le CRM, qui la sauvegarde chaque nuit avec la base système et la remet avec elle.
+
+| Variable du CRM | Rôle |
+|---|---|
+| `CRM_REPORTS_URL` | L'adresse publique de Superset. Vide : pas de Superset |
+| `CRM_REPORTS_SECRET` | Le secret partagé, 32 caractères au moins |
+| `CRM_REPORTS_INTERNAL_URL` | Où le CRM le trouve sur le réseau du serveur, `http://superset:8088` par défaut |
+
+**Le mettre en route sur Komodo** :
+
+1. Prévoir 1,5 Go de mémoire libre sur le serveur.
+2. Sur un serveur installé avant le 2 janvier 2027, donner au compte `crm` le droit `CREATEROLE` (ci-dessus).
+3. Dans Cloudflare, créer une adresse dans le même domaine que le CRM, vers le port 8531 du serveur (8541 pour uat).
+4. Relancer l'Action `deploy-dev` en donnant cette adresse dans `CRM_REPORTS_URL`.
+
+Pour s'en passer, enlever `reports` de `COMPOSE_PROFILES` et vider `REPORTS_URL` dans le `.toml`.
+
+`superset/tests/live.py` essaie le parcours entier avec un vrai CRM et un vrai Superset. Les versions de `superset/requirements.txt` sont celles de cet essai : le rejouer avant d'en changer une.
 
 ### API des écrans
 
@@ -1913,8 +1953,8 @@ Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seul
   ```
 - **Webhook de dev** : dans GitHub, Settings › Webhooks. Adresse `https://<Komodo>/listener/github/stack/crm-dev/deploy`, type `application/json` (GitHub en propose un autre, que Komodo ne sait pas lire), secret : la valeur de la variable Komodo `CRM_WEBHOOK_SECRET`, événement « push » seulement.
 - **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
-- **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
-- **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.
+- **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD`, `…_SECRET_KEY` et `…_REPORTS_SECRET`. En garder une copie hors de Komodo.
+- **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`) et les comptes des personnes qui font des rapports (`CREATEROLE`). Un superutilisateur passerait outre la séparation entre les entreprises.
 - **Volumes** : `databases_v2` contient la base système et toutes celles des entreprises, `backups_v2` leurs sauvegardes. `files_v1` contient les fichiers des fiches. Le CRM est reparti d'une base vide le 2026-12-29 : les anciens volumes `databases`, `backups` et `postgres_data` ne sont plus utilisés.
 
 ## Sauvegardes

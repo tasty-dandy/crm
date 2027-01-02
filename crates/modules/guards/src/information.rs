@@ -9,7 +9,7 @@ use crm_kernel::events::{Column, Part, Properties};
 use crm_kernel::measures::Measure;
 use crm_kernel::records::{RecordType, Way};
 use crm_kernel::structure::{Choices, FieldKind, PartLook, PartTable, Shown};
-use crm_kernel::{Named, Permission, Result, TenantTx, countries, measures};
+use crm_kernel::{Named, Permission, Result, TenantTx, countries, measures, report_readers};
 use crm_schemas::{BusinessEvent, Field, FieldType};
 use serde::Serialize;
 use ts_rs::TS;
@@ -304,6 +304,13 @@ pub struct SentType {
     pub labels: Labels,
 }
 
+/// Whose records are seen.
+enum Seen {
+    Of(Vec<Uuid>),
+    /// Those of the people that this permission gives to whoever reads, asked in the SQL.
+    Asked(Permission),
+}
+
 /// Everything that conditions can be about in the database of a tenant.
 #[derive(Default)]
 pub struct Catalogue {
@@ -316,7 +323,9 @@ pub struct Catalogue {
     by_fields: HashMap<&'static str, Vec<Link>>,
     /// The tables whose records the person does not all see: the column of the
     /// one in charge, and those whose records are seen.
-    owners: HashMap<&'static str, (&'static str, Vec<Uuid>)>,
+    owners: HashMap<&'static str, (&'static str, Seen)>,
+    /// See [`Catalogue::for_readers`].
+    for_readers: bool,
     /// Those below are only there if they were asked for.
     values: HashMap<String, HashSet<String>>,
     countries: HashSet<String>,
@@ -377,7 +386,7 @@ impl Catalogue {
         let owners = types.iter().filter_map(|record| {
             let assignment = record.in_charge?;
             let owners = tx.owners_seen(assignment.read)?;
-            Some((record.object.table, (assignment.column, owners)))
+            Some((record.object.table, (assignment.column, Seen::Of(owners))))
         });
         let owners = owners.collect();
         let mut events = Vec::new();
@@ -400,6 +409,7 @@ impl Catalogue {
             links,
             by_fields,
             owners,
+            for_readers: false,
             values: HashMap::new(),
             countries: HashSet::new(),
         })
@@ -441,16 +451,49 @@ impl Catalogue {
         found.ok_or(Reason::UnknownRecordType)
     }
 
+    /// The same for the views that people read with accounts of their own in the database: see
+    /// [`crm_kernel::report_readers`]. What each one may see is not known here: the SQL asks
+    /// for it each time that it runs. To load with every right.
+    pub fn for_readers(self) -> Self {
+        let owners = self.types.iter().filter_map(|record| {
+            let assignment = record.in_charge?;
+            let seen = Seen::Asked(assignment.read);
+            Some((record.object.table, (assignment.column, seen)))
+        });
+        let owners = owners.collect();
+        Self {
+            owners,
+            for_readers: true,
+            ..self
+        }
+    }
+
+    /// The condition for whoever reads to have a permission, if only the SQL can tell.
+    pub fn allowed(&self, permission: Permission) -> Option<String> {
+        self.for_readers
+            .then(|| report_readers::allowed(permission.name()))
+    }
+
     /// The condition for a row of a table of records, under this name, to be seen
     /// by the person. `None` if they see them all.
     pub fn seen(&self, table: &str, row: &str) -> Option<String> {
-        let (column, owners) = self.owners.get(table)?;
-        let owners: Vec<_> = owners.iter().map(|id| format!("'{id}'")).collect();
-        let owners = owners.join(", ");
-        Some(format!(
-            "(COALESCE({row}.\"{column}\" = ANY (ARRAY[{owners}]::uuid[]), false)
+        let (column, seen) = self.owners.get(table)?;
+        match seen {
+            Seen::Of(owners) => {
+                let owners: Vec<_> = owners.iter().map(|id| format!("'{id}'")).collect();
+                let owners = owners.join(", ");
+                Some(format!(
+                    "(COALESCE({row}.\"{column}\" = ANY (ARRAY[{owners}]::uuid[]), false)
               OR {row}.id IN (SELECT {table}_open()))"
-        ))
+                ))
+            }
+            Seen::Asked(read) => Some(report_readers::seen(read.name(), table, column, row)),
+        }
+    }
+
+    /// The tables whose records are not all seen by everyone.
+    pub fn with_owners(&self) -> impl Iterator<Item = &'static str> {
+        self.owners.keys().copied()
     }
 
     pub fn events(&self) -> &[SentType] {

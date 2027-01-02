@@ -52,6 +52,7 @@ export const permissions: PermissionTexts = {
   "api.connect_agent": "conectar un agente",
   "api.create_key": "crear una clave de API",
   "api.manage_connections": "gestionar las conexiones API",
+  "reports.create": "crear informes",
   admin: "administrar la empresa",
   member: "ser miembro de la empresa",
   manage_site: "administrar el CRM",
@@ -77,6 +78,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Puede dar a otro programa una clave que trabaja en su lugar, sin superar sus propios permisos. Una clave se copia y se transmite.",
   "api.manage_connections":
     "Puede ver las conexiones API de toda la empresa, y cortarlas.",
+  "reports.create":
+    "Crea sus informes en Superset. Allí solo ve las fichas y los campos que ve en el CRM.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -180,6 +183,10 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Otra vista ya se llama «${name}».`,
   view_guard_about_me:
     "Este guard contiene «soy yo»: lo que sale cambiaría según el propietario de la clave. Elija otro.",
+  report_tool_stopped:
+    "Superset no responde. El resto del CRM funciona: inténtelo de nuevo en unos minutos.",
+  no_report_readers:
+    "El servidor de esta base no permite que el CRM cree las cuentas de lectura de los informes. Pregunte al administrador del CRM.",
   snowflake_account_format: "Indique el nombre de la cuenta, por ejemplo «miorg-micuenta», o su dirección en snowflakecomputing.com.",
   snowflake_name_format: "Use letras sin acentos, cifras y «_», empezando por una letra.",
   snowflake_not_linked: "No hay ninguna cuenta de Snowflake vinculada.",
