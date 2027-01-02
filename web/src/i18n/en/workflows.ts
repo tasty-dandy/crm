@@ -10,12 +10,10 @@ const workflows: Texts["workflows"] = {
   none: "No workflow.",
   intro: "A workflow moves a record forward step by step: it starts when something happens, then a button or an event takes the record to the next step.",
   create: "New workflow",
-  submit: "Create the workflow",
   kind: (module) => `Workflow of the module “${module}”`,
   workflow: "Workflow",
   created: "The workflow is created. Add its other steps.",
   saved: "Changes saved.",
-  delete: "Delete the workflow",
   deleteHelp: "No record will start it any more. Those in progress finish it.",
 
   about: "About",

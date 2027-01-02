@@ -1,10 +1,12 @@
 import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import type { Action } from "../../api/types/Action.ts";
 import type { AutomationRuns } from "../../api/types/AutomationRuns.ts";
 import type { FollowedWorkflows } from "../../api/types/FollowedWorkflows.ts";
 import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
 import type { Workflow } from "../../api/types/Workflow.ts";
+import type { WorkflowDeed } from "../../api/types/WorkflowDeed.ts";
 import type { WorkflowDetail } from "../../api/types/WorkflowDetail.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
 import type { WorkflowFollowers } from "../../api/types/WorkflowFollowers.ts";
@@ -35,6 +37,17 @@ export function useWorkflows(enabled = true) {
     queryFn: () => api<WorkflowDetail[]>("GET", WORKFLOWS),
     enabled,
     // Records advance without any change of the settings.
+    staleTime: 0,
+  });
+}
+
+/** What can be done with each of them. */
+export function useWorkflowActions() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, KEY, "actions"],
+    queryFn: () => api<Action<WorkflowDeed>[]>("GET", `${WORKFLOWS}/actions`),
+    // Someone else may have started to change the settings.
     staleTime: 0,
   });
 }
@@ -110,13 +123,16 @@ export function useWorkflowsWithGuard(guard: string) {
 
 /** A change of the workflows, after which they are read again. */
 export function useWorkflowChange<Input, Output = unknown>(
-  change: (api: ReturnType<typeof useTenant>["api"], input: Input) => Promise<Output>,
+  change: (
+    tenant: Pick<ReturnType<typeof useTenant>, "api" | "perform">,
+    input: Input,
+  ) => Promise<Output>,
   { onSaved, onDone }: { onSaved?: () => void; onDone?: (output: Output) => void } = {},
 ) {
-  const { tenant, api } = useTenant();
+  const { tenant, api, perform } = useTenant();
   const queryClient = useQueryClient();
   return useAction<Output, Input>({
-    mutationFn: (input) => change(api, input),
+    mutationFn: (input) => change({ api, perform }, input),
     onSuccess: () => {
       onSaved?.();
       return queryClient.invalidateQueries({ queryKey: [tenant.id, KEY] });

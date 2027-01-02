@@ -32,6 +32,7 @@ use crate::composing::{self, Origin, StepFact};
 use crate::model::{Action, CREATE, Definition, Maker, Moment, Spot, copied};
 use crate::sending;
 use crate::store::{changing, is_about};
+use crate::wrongs::Wrongs;
 
 pub const RECORD: &str = "record";
 
@@ -353,28 +354,99 @@ impl<'a> Checks<'a> {
         })
     }
 
-    /// Refuses the first thing that could never work, and says where it is.
-    pub async fn all(&mut self, tx: &mut TenantTx) -> Result<()> {
+    /// The places that are known at this spot, by key.
+    fn places(&self, spot: Spot<'_>) -> Vec<String> {
+        let mut all = vec![RECORD.to_owned()];
+        let relations = relations(self.catalogue, self.object).into_iter();
+        all.extend(relations.map(|one| one.key));
+        let made = self.definition.actions().filter(|(.., action)| {
+            let maker = self.definition.maker(&action.key, spot);
+            matches!(maker, Some(Maker::Before(_)))
+        });
+        all.extend(made.map(|(.., action)| format!("made.{}", action.key)));
+        let told = |object: &str| {
+            let mut events = self.definition.events_to(spot);
+            object != self.object && events.any(|event| is_about(self.catalogue, event, object))
+        };
+        let objects = self.catalogue.records().iter();
+        let objects = objects.map(|one| one.object.name);
+        all.extend(
+            objects
+                .filter(|one| told(one))
+                .map(|one| format!("event.{one}")),
+        );
+        let starts = self.definition.starts.iter();
+        let origins: BTreeSet<_> = starts.clone().flat_map(|one| one.follows.keys()).collect();
+        all.extend(origins.into_iter().map(|one| format!("origin.{one}")));
+        let sent: BTreeSet<_> = starts
+            .filter_map(|one| crm_schemas::key_of(&one.event))
+            .collect();
+        all.extend(sent.into_iter().map(|one| format!("started.{one}")));
+        all
+    }
+
+    /// The sources that suit a field there: what it can be a copy of, or a link to. For a day,
+    /// what it can be counted from too.
+    pub async fn sources_for(
+        &mut self,
+        tx: &mut TenantTx,
+        spot: Spot<'_>,
+        field: &Field,
+    ) -> Result<Vec<String>> {
+        let mut all = Vec::new();
+        for key in self.places(spot) {
+            let (catalogue, object) = (self.catalogue, self.object);
+            let Some(there) = place(catalogue, object, self.definition, &key) else {
+                continue;
+            };
+            let is_record = !matches!(there.at, At::Started(_));
+            let is_it = field.object.as_deref() == Some(there.object);
+            if field.kind == Kind::Record && is_record && is_it {
+                all.push(key.clone());
+            }
+            let fields = self.fields_of(tx, &there).await?.iter();
+            let suited = fields.filter(|one| same(field, one));
+            all.extend(suited.map(|one| match one.key.starts_with(EXTENDED) {
+                true => format!("{key}.{}", one.key),
+                false => format!("{key}.fields.{}", one.key),
+            }));
+        }
+        // A link is the same told from the record, or as the record that it leads to.
+        let mut seen = BTreeSet::new();
+        all.retain(|key| seen.insert(key.clone()));
+        Ok(all)
+    }
+
+    /// Tells all that could never work, and where it is.
+    pub async fn all(&mut self, tx: &mut TenantTx, wrong: &mut Wrongs) -> Result<()> {
         for (path, spot, action) in self.definition.actions() {
             let service = crm_services::find(tx, &action.service).await;
-            let service = service.map_err(|error| error.on(format!("{path}.service")))?;
+            let service = service.map_err(|error| error.on(format!("{path}.service")));
+            let Some(service) = wrong.keep(service)? else {
+                continue;
+            };
             if service.lasts && !self.definition.remembers {
-                return Err(Error::invalid(Reason::OnlyInAutomations).on(format!("{path}.service")));
+                let refused = Error::invalid(Reason::OnlyInAutomations);
+                wrong.add(refused.on(format!("{path}.service")));
+                continue;
             }
             let fields = service.fields(tx, &action.context).await;
-            let fields = fields.map_err(|error| error.within(&path))?;
-            sending::check(action).map_err(|error| error.within(&path))?;
+            let fields = fields.map_err(|error| error.within(&path));
+            let Some(fields) = wrong.keep(fields)? else {
+                continue;
+            };
+            wrong.keep(sending::check(action).map_err(|error| error.within(&path)))?;
             let values = format!("{path}.values");
             let on = |error: Error, key: &str| error.on(format!("{values}.{key}"));
             let known = |key: &str| fields.iter().any(|field| field.key == key);
-            if let Some(key) = action.values.keys().find(|key| !known(key)) {
-                return Err(on(Error::invalid(Reason::UnknownField), key));
+            for key in action.values.keys().filter(|key| !known(key)) {
+                wrong.add(on(Error::invalid(Reason::UnknownField), key));
             }
             let mut fixed = Vec::new();
             for field in &fields {
                 match action.values.get(&field.key) {
                     None if field.required => {
-                        return Err(on(Error::invalid(Common::Required), &field.key));
+                        wrong.add(on(Error::invalid(Common::Required), &field.key));
                     }
                     None => {}
                     Some(Fill::Constant { value }) => fixed.push((field, value)),
@@ -386,16 +458,26 @@ impl<'a> Checks<'a> {
                             _ => self.suits(tx, spot, field, fill).await,
                         };
                         let at = format!("{values}.{}", field.key);
-                        suits.map_err(|error| match error.field() {
+                        wrong.keep(suits.map_err(|error| match error.field() {
                             Some(_) => error.within(&at),
                             None => error.on(at),
-                        })?;
+                        }))?;
                     }
                 }
             }
-            self.constants(tx, action, &fixed)
-                .await
-                .map_err(|error| moved(error, "inputs.", &values))?;
+            let told = |error: Error| moved(error, "inputs.", &values);
+            let Err(whole) = self.constants(tx, action, &fixed).await else {
+                continue;
+            };
+            // Each on its own: they are refused one at a time together.
+            let mut alone = false;
+            for one in fixed.iter().filter(|_| fixed.len() > 1) {
+                let checked = self.constants(tx, action, std::slice::from_ref(one)).await;
+                alone |= wrong.keep(checked.map_err(told))?.is_none();
+            }
+            if !alone {
+                wrong.keep(Err::<(), _>(told(whole)))?;
+            }
         }
         Ok(())
     }
@@ -688,11 +770,11 @@ async fn limits(
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "ComposeTarget")]
 pub struct Target {
-    service: String,
+    pub service: String,
     #[serde(default)]
-    context: BTreeMap<String, String>,
+    pub context: BTreeMap<String, String>,
     /// Its key, among the fields of the service.
-    field: String,
+    pub field: String,
 }
 
 impl Target {

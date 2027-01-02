@@ -28,10 +28,11 @@ use uuid::Uuid;
 
 use crate::automations::{self, Automation};
 use crate::following::By;
-use crate::model::{Change, Definition, Match, Relied, Transition};
+use crate::model::{Awaited, Change, Definition, Match, Relied, Transition};
 use crate::objects::{REFUSED, RUN_REFUSED, STAYED};
 use crate::sources::{self, RECORD};
 use crate::store::{self, Workflow};
+use crate::wrongs::Wrongs;
 use crate::{AUTOMATION, Reason, WORKFLOW};
 
 /// Why an event had nothing start, or advance.
@@ -530,16 +531,14 @@ pub async fn refuse(
 
 /// Refuses a start or a way out that could never find the record to follow, or that would
 /// not know which one among several.
-pub fn check(catalogue: &Catalogue, object: &str, definition: &Definition) -> Result<()> {
-    for one in definition.awaited() {
-        for (from, place) in one.follows {
-            check_place(catalogue, object, from, place)
-                .map_err(|error| error.on(format!("{}.follows.{from}", one.path)))?;
-        }
-        if let Some(both) = one.matches {
-            check_match(catalogue, object, one.event, both)
-                .map_err(|error| error.within(&format!("{}.matches", one.path)))?;
-        }
+pub fn check(catalogue: &Catalogue, object: &str, one: &Awaited<'_>) -> Result<()> {
+    for (from, place) in one.follows {
+        check_place(catalogue, object, from, place)
+            .map_err(|error| error.on(format!("{}.follows.{from}", one.path)))?;
+    }
+    if let Some(both) = one.matches {
+        check_match(catalogue, object, one.event, both)
+            .map_err(|error| error.within(&format!("{}.matches", one.path)))?;
     }
     Ok(())
 }
@@ -567,10 +566,12 @@ pub async fn check_single(
     catalogue: &Catalogue,
     object: &str,
     definition: &Definition,
+    wrong: &mut Wrongs,
 ) -> Result<()> {
     let found: Vec<_> = definition
         .awaited()
-        .filter_map(|one| Some((one.path, one.matches?)))
+        .filter_map(|one| Some((format!("{}.matches", one.path), one.matches?)))
+        .filter(|(path, _)| !wrong.touches(path))
         .collect();
     if found.is_empty() {
         return Ok(());
@@ -579,9 +580,13 @@ pub async fn check_single(
     for (path, both) in found {
         if single.iter().all(|one| one.key != both.to) {
             let to = crm_guards::find(catalogue.all_of(object), &both.to);
-            let name = to.map_err(Error::invalid)?.labels.clone();
-            let refused = Error::invalid(Reason::NotSingle { name });
-            return Err(refused.on(format!("{path}.matches.to")));
+            let refused = match to {
+                Ok(to) => Error::invalid(Reason::NotSingle {
+                    name: to.labels.clone(),
+                }),
+                Err(reason) => Error::invalid(reason),
+            };
+            wrong.add(refused.on(format!("{path}.to")));
         }
     }
     Ok(())

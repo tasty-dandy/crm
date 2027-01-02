@@ -31,6 +31,12 @@ pub enum Reason {
     StepKeyTaken {
         key: String,
     },
+    /// The workflow starts there: this step is never deleted.
+    FirstStep,
+    /// Nothing here has this key.
+    UnknownLine {
+        key: String,
+    },
     /// Neither an event nor a button, or both.
     TriggerMissing,
     /// A case that is always taken, before others that would never be.

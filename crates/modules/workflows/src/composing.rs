@@ -58,14 +58,14 @@ pub fn origin(source: &str) -> Option<Origin<'_>> {
 #[ts(export)]
 pub struct ComposeInput {
     /// A text, or one for each case.
-    fill: Fill,
+    pub fill: Fill,
     /// Name of the step where it is written.
     #[serde(default)]
-    step: Labels,
+    pub step: Labels,
     /// The field that it goes in, which says how long it can be. Without any, the text is
     /// a name.
     #[serde(default)]
-    into: Option<Target>,
+    pub into: Option<Target>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -73,15 +73,15 @@ pub struct ComposeInput {
 pub struct ComposedText {
     /// Rank of the case that the record is in, from 0. None in none of them.
     #[ts(type = "number | null")]
-    case: Option<usize>,
+    pub case: Option<usize>,
     /// Those before it that a record alone does not tell: their guard is about the event, or
     /// about the record that it was sent from. The text is the one if none of them is met.
     #[ts(type = "Array<number>")]
-    unsure: Vec<usize>,
+    pub unsure: Vec<usize>,
     /// Empty for an empty text.
-    parts: Vec<Written>,
+    pub parts: Vec<Written>,
     /// Why this text would be refused, as an error tells it.
-    refused: Option<Value>,
+    pub refused: Option<Value>,
 }
 
 /// What a text gives for a record, as this person sees it: what they cannot read is said
