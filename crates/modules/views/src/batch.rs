@@ -275,6 +275,7 @@ pub async fn act(db: &Db, ctx: &Context, values: &Map<String, Value>) -> Result<
         note: None,
         tried: None,
         archived_duplicates: Vec::new(),
+        similar: Vec::new(),
         shown: None,
     })
 }

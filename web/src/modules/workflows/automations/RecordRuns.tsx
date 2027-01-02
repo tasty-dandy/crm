@@ -157,6 +157,10 @@ function Passage({ passage }: { passage: AutomationPassage }) {
         {made?.target && made.archived_duplicate && (
           <Made target={made.target} id={made.archived_duplicate} object={t.duplicates.twin} />
         )}
+        {made?.target &&
+          made.similar?.map((id) => (
+            <Made key={id} target={made.target!} id={id} object={t.duplicates.alike.made} />
+          ))}
         {passageDetails(passage).map((detail) => (
           <span key={detail}>{detail}</span>
         ))}

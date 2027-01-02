@@ -7,6 +7,7 @@ mod actions_on_page;
 mod actions_on_rows;
 mod address_types;
 mod agents;
+mod alike_rules;
 mod api_keys;
 mod approvals;
 mod automation_runs;

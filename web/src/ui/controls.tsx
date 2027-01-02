@@ -523,7 +523,7 @@ export function Dialog({
 
 export function ErrorNote({ error }: { error: unknown }) {
   // They were asked, and chose not to go on.
-  if (!error || isRefused(error, "views_read")) return null;
+  if (!error || isRefused(error, "views_read") || isRefused(error, "similar_records")) return null;
   const rules = refusedBy(error);
   // Another refusal starts again: nothing of the previous one is kept.
   if (rules) return <Refused key={keyOf(error)} error={error as ApiError} {...rules} />;

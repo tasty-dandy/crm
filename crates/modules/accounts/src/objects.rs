@@ -7,7 +7,7 @@ use crm_kernel::events::names::{
 use crm_kernel::events::{Column, EventType, ObjectType, Part};
 use crm_schemas::{ValueEvents, WITHDRAWN_ON};
 
-use crate::{ACCOUNT, ADDRESS_TYPES, ADDRESSES, INDUSTRIES, TABLE};
+use crate::{ACCOUNT, ADDRESS_TYPES, ADDRESSES, INDUSTRIES, LEGAL_FORMS, TABLE};
 
 crm_kernel::declare_events! { ACCOUNT_EVENTS:
     ACCOUNT_CREATED = "account.created", CREATED;
@@ -28,7 +28,7 @@ pub const INDUSTRY_EVENTS: ValueEvents = [
     EventType::declared("industry.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 3] = [
+pub static OBJECTS: [ObjectType; 4] = [
     ObjectType {
         name: "account",
         names: ACCOUNT,
@@ -77,6 +77,16 @@ pub static OBJECTS: [ObjectType; 3] = [
             "Tipo de dirección",
             "Adresstyp",
             "Tipo di indirizzo",
+        ),
+    ),
+    LEGAL_FORMS.object(
+        "legal_form",
+        Names::new(
+            "Forme juridique",
+            "Legal form",
+            "Forma jurídica",
+            "Rechtsform",
+            "Forma giuridica",
         ),
     ),
 ];

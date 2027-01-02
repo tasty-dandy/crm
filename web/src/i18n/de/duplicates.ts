@@ -1,5 +1,5 @@
 /** The rules that refuse the same record twice, and the archived records like a new one. */
-import { plural } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 export default {
   /** Group of the rules in the grid of an object. */
@@ -11,7 +11,7 @@ export default {
   delete: "Regel löschen",
   deleted: (name: string) => `Die Regel „${name}“ ist gelöscht.`,
   deleting: "Dubletten sind dann wieder möglich. Kein Eintrag ändert sich.",
-  together: "Gemeinsam identische Felder",
+  together: "Gemeinsam verglichene Felder",
   togetherHelp: "Ein leeres Feld wird nie verglichen.",
   /** Name of each line, from 1. */
   field: (index: number) => `Feld ${index}`,
@@ -53,4 +53,26 @@ export default {
   notRestored: "Dieser Eintrag kann nicht wiederhergestellt werden.",
   /** In a history, before the name of the record. */
   twin: "Identischer archivierter Eintrag",
+  /** A field of a rule can also be only alike: then the rule tells people, and refuses nothing. */
+  alike: {
+    warned: "Es wird gewarnt",
+    warnedHelp: "Eine Ähnlichkeit kann sich irren: Sie lehnt nie etwas ab.",
+    /** What the rule finds among the records there are. */
+    found: "Ähnlichkeiten",
+    some: (count: number, more: boolean, records: number) => `${plural(count, "Ähnlichkeit", "Ähnlichkeiten")}${more ? " oder mehr" : ""} unter ${plural(records, "Eintrag", "Einträgen")}.`,
+    none: (records: number) => `Keine Ähnlichkeit unter ${plural(records, "Eintrag", "Einträgen")}.`,
+    among: (count: number) => `Hier werden nur die letzten ${number(count)} Einträge geprüft. Die Regel selbst gilt für alle.`,
+    record: "Eintrag",
+    looksLike: "Ähnelt",
+    /** Before a record that looks like others is saved. */
+    title: (several: boolean): string => (several ? "Einige Einträge ähneln Ihrem" : "Ein Eintrag ähnelt Ihrem"),
+    help: "Ist es derselbe? Es ist noch nichts gespeichert.",
+    archived: "archiviert",
+    open: "Öffnen",
+    openBeside: (name: string) => `„${name}“ in einem neuen Tab öffnen`,
+    back: "Zurück zu meiner Eingabe",
+    save: "Trotzdem speichern",
+    /** In a history, before the name of the record. */
+    made: "Ähnlicher Eintrag",
+  },
 };
