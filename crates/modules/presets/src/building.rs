@@ -298,22 +298,50 @@ async fn profiles_of(tx: &mut TenantTx, id: Uuid) -> Result<Vec<(String, bool)>>
     .await?)
 }
 
-/// What the profiles that have it make of a change, or of its end.
-fn consequence(profiles: &[(String, bool)], is_going: bool) -> Option<Labels> {
-    let names = profiles.iter();
-    let names = names.map(|(name, _)| Labels::in_every_language(name));
-    let names: Vec<_> = names.collect();
-    let sentence = match (names.len(), is_going) {
-        (0, _) => return None,
-        (_, false) => words::AT_ONCE,
-        (1, true) => words::ONE_LESS,
-        (_, true) => words::SOME_LESS,
-    };
-    let told = naming(sentence, &names);
-    let count = names.len().to_string();
-    Some(Labels::in_each(|language| {
-        said(&told, language).replace("{count}", &count)
-    }))
+/// Where a preset is used.
+struct Used {
+    profiles: Vec<(String, bool)>,
+    /// Their names.
+    imports: Vec<Labels>,
+}
+
+impl Used {
+    async fn of(tx: &mut TenantTx, id: Uuid) -> Result<Self> {
+        let imports = store::users(tx, id).await?.into_iter();
+        Ok(Self {
+            profiles: profiles_of(tx, id).await?,
+            imports: imports.map(|one| one.labels).collect(),
+        })
+    }
+
+    /// What those that have it make of a change, or of its end.
+    fn consequence(&self, is_going: bool) -> Option<Labels> {
+        let profiles = self.profiles.iter();
+        let profiles = profiles.map(|(name, _)| Labels::in_every_language(name));
+        let profiles: Vec<_> = profiles.collect();
+        let of_profiles = match (profiles.len(), is_going) {
+            (0, _) => None,
+            (_, false) => Some(words::AT_ONCE),
+            (1, true) => Some(words::ONE_LESS),
+            (_, true) => Some(words::SOME_LESS),
+        };
+        let of_imports = match (self.imports.len(), is_going) {
+            (0, _) => None,
+            (_, false) => Some(words::NEXT_IMPORTS),
+            (1, true) => Some(words::ONE_IMPORT_WAITS),
+            (_, true) => Some(words::SOME_IMPORTS_WAIT),
+        };
+        let told = [(of_profiles, &profiles), (of_imports, &self.imports)];
+        let told = told.into_iter().filter_map(|(sentence, names)| {
+            let told = naming(sentence?, names);
+            let count = names.len().to_string();
+            Some(Labels::in_each(|language| {
+                said(&told, language).replace("{count}", &count)
+            }))
+        });
+        let told: Vec<_> = told.collect();
+        (!told.is_empty()).then(|| together(&told))
+    }
 }
 
 fn object_named(names: Names) -> Parameter {
@@ -354,7 +382,7 @@ pub async fn form(
         return Ok(None);
     };
     let preset = store::get(tx, element.id).await?;
-    let profiles = profiles_of(tx, element.id).await?;
+    let used = Used::of(tx, element.id).await?;
     let mut start = Given::new();
     let parameters = match key {
         UPDATE => {
@@ -369,7 +397,7 @@ pub async fn form(
                 parameters.push(board.values());
                 // Another name asks for nothing.
                 let is_changed = read(&board, &filled, given).fills != filled;
-                let asked = confirmed(consequence(&profiles, false).as_slice());
+                let asked = confirmed(used.consequence(false).as_slice());
                 parameters.extend(asked.map(|one| Parameter {
                     required: is_changed,
                     ..one
@@ -382,7 +410,7 @@ pub async fn form(
             ]);
             parameters
         }
-        DELETE => Vec::from_iter(confirmed(consequence(&profiles, true).as_slice())),
+        DELETE => Vec::from_iter(confirmed(used.consequence(true).as_slice())),
         _ => return Ok(None),
     };
     let dates = elements::dates(tx, &[(TABLE, element.id)]).await?;
@@ -399,8 +427,8 @@ pub async fn confirmation(tx: &mut TenantTx, site: &Site, key: &str) -> Result<O
     let (DELETE, Some(element)) = (key, is_preset(site)) else {
         return Ok(None);
     };
-    let profiles = profiles_of(tx, element.id).await?;
-    let told = consequence(&profiles, true);
+    let used = Used::of(tx, element.id).await?;
+    let told = used.consequence(true);
     Ok(Some(told.unwrap_or_else(|| words::UNUSED.into())))
 }
 
@@ -566,7 +594,7 @@ async fn update(
     }
     let note = match read.fills == filled {
         true => None,
-        false => consequence(&profiles_of(tx, id).await?, false),
+        false => Used::of(tx, id).await?.consequence(false),
     };
     if let Some(wrong) = check_confirmed(note.as_slice(), values) {
         return Ok(wrong);
@@ -602,7 +630,7 @@ pub async fn build(
     Ok(Some(match key {
         UPDATE => update(tx, known, element.id, values).await?,
         DELETE => {
-            let note = consequence(&profiles_of(tx, element.id).await?, true);
+            let note = Used::of(tx, element.id).await?.consequence(true);
             if let Some(wrong) = check_confirmed(note.as_slice(), values) {
                 return Ok(Some(wrong));
             }
@@ -651,7 +679,14 @@ pub async fn detail(
     let object = objects.find(|one| one.table.target == preset.preset.target);
     // One that is gone keeps its key.
     let labels: Labels = object.map(|one| one.one.into()).unwrap_or_default();
-    let profiles = profiles_of(tx, element.id).await?.into_iter();
+    let used = Used::of(tx, element.id).await?;
+    let imports = used.imports.into_iter();
+    let imports = imports.map(|name| {
+        let name = name.iter().next().map(|(_, name)| name.to_owned());
+        Given::from_iter([("name".to_owned(), json!(name))])
+    });
+    let imports: Vec<_> = imports.collect();
+    let profiles = used.profiles.into_iter();
     let profiles = profiles.map(|(name, is_default)| {
         Given::from_iter([
             ("name".to_owned(), json!(name)),
@@ -684,6 +719,12 @@ pub async fn detail(
                     Column::new("is_default", words::BY_DEFAULT, Told::Boolean),
                 ],
                 profiles.collect(),
+            ),
+            section(
+                "imports",
+                words::IMPORTS,
+                vec![text("name", words::IMPORT)],
+                imports,
             ),
         ],
         rows: Vec::new(),

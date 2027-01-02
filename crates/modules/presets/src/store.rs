@@ -93,6 +93,17 @@ pub async fn elements(tx: &mut TenantTx) -> Result<Vec<Element>> {
     elements::rows(tx, Kind::Preset, TABLE, row).await
 }
 
+/// What uses a preset and keeps working without it: nothing refuses to delete it.
+pub async fn users(tx: &mut TenantTx, id: Uuid) -> Result<Vec<Usage>> {
+    let key = id.to_string();
+    let setting = Setting {
+        kind: PRESET,
+        within: "",
+        key: &key,
+    };
+    uses::of(tx, setting).await
+}
+
 /// With the profiles that have them.
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<PresetDetail>> {
     let given: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
@@ -107,11 +118,15 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<PresetDetail>> {
             is_default,
         });
     }
-    let detail = |preset: Preset| PresetDetail {
-        profiles: profiles.remove(&preset.id).unwrap_or_default(),
-        preset,
-    };
-    Ok(presets(tx).await?.into_iter().map(detail).collect())
+    let mut all = Vec::new();
+    for preset in presets(tx).await? {
+        all.push(PresetDetail {
+            profiles: profiles.remove(&preset.id).unwrap_or_default(),
+            used_by: users(tx, preset.id).await?,
+            preset,
+        });
+    }
+    Ok(all)
 }
 
 pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<PresetDetail> {
@@ -130,33 +145,147 @@ pub async fn available(
     only: Option<&str>,
     parent: Option<Uuid>,
 ) -> Result<Vec<AvailablePreset>> {
-    let Some(profile) = auth::own_profile(tx, ctx).await? else {
+    let given = given_to(tx, ctx).await?;
+    if given.is_empty() {
         return Ok(Vec::new());
+    }
+    let mut all = presets(tx).await?;
+    all.retain(|preset| given.contains_key(&preset.id));
+    all.retain(|preset| only.is_none_or(|only| only == preset.target));
+    let parent = parent.filter(|_| only.is_some());
+    let found = now(tx, ctx, tables, all, parent).await?.into_iter();
+    let found = found.map(|(preset, fields, extended)| AvailablePreset {
+        is_default: given[&preset.id],
+        id: preset.id,
+        target: preset.target,
+        labels: preset.labels,
+        fields,
+        extended,
+    });
+    Ok(found.collect())
+}
+
+/// Those that the profile of whoever asks gives, each with whether it is the usual one.
+async fn given_to(tx: &mut TenantTx, ctx: &Context) -> Result<HashMap<Uuid, bool>> {
+    let Some(profile) = auth::own_profile(tx, ctx).await? else {
+        return Ok(HashMap::new());
     };
-    let given: HashMap<Uuid, bool> = sqlx::query_as(
+    let given: Vec<(Uuid, bool)> = sqlx::query_as(
         "SELECT preset_id, is_default FROM presets.profile_presets WHERE profile_id = $1",
     )
     .bind(profile)
     .fetch_all(tx.conn())
-    .await?
-    .into_iter()
-    .collect();
+    .await?;
+    Ok(given.into_iter().collect())
+}
+
+/// Those of a record that whoever asks can choose, for what makes records without a form.
+pub async fn offered(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    tables: &[&'static Table],
+    target: &str,
+) -> Result<Vec<Filling>> {
+    let given = given_to(tx, ctx).await?;
     if given.is_empty() {
         return Ok(Vec::new());
     }
-    let parent = parent.filter(|_| only.is_some());
+    let mut all = presets(tx).await?;
+    all.retain(|preset| preset.target == target && given.contains_key(&preset.id));
+    let all = now(tx, ctx, tables, all, None).await?;
+    Ok(all.into_iter().map(Filling::of).collect())
+}
+
+/// The same for one that was chosen already, maybe by someone else: whoever asks does not need
+/// to have it. `None` once it is not there any more.
+pub async fn chosen(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    tables: &[&'static Table],
+    target: &str,
+    id: Uuid,
+) -> Result<Option<Filling>> {
+    let mut all = presets(tx).await?;
+    all.retain(|preset| preset.target == target && preset.id == id);
+    let all = now(tx, ctx, tables, all, None).await?;
+    Ok(all.into_iter().map(Filling::of).next())
+}
+
+/// What a preset gives now, field by field.
+#[derive(Clone, Debug)]
+pub struct Filling {
+    pub id: Uuid,
+    pub labels: Labels,
+    pub fields: Vec<Filled>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Filled {
+    /// `status`, or `extended.origin` for a property.
+    pub key: String,
+    /// `None` when there is nothing to copy, or once it was withdrawn.
+    pub value: Option<Value>,
+    /// It is not the same for everyone: it comes from a source.
+    pub copied: bool,
+    /// The preset has a value that its field does not take any more, or takes only in part.
+    pub withdrawn: bool,
+}
+
+impl Filling {
+    fn of((preset, fields, extended): (Preset, Values, Values)) -> Self {
+        let own = told(&preset.fields, &fields, "");
+        let properties = told(&preset.extended, &extended, "extended.");
+        Self {
+            fields: own.chain(properties).collect(),
+            id: preset.id,
+            labels: preset.labels,
+        }
+    }
+}
+
+fn told<'a>(
+    fills: &'a Fills,
+    now: &'a Values,
+    prefix: &'a str,
+) -> impl Iterator<Item = Filled> + 'a {
+    fills.iter().map(move |(key, fill)| {
+        let value = now.get(key);
+        let withdrawn = match fill {
+            Fill::Constant { value: whole } => match (whole, value) {
+                (_, None) => true,
+                // Some of the people that it names left.
+                (Value::Array(whole), Some(Value::Array(left))) => left.len() < whole.len(),
+                _ => false,
+            },
+            _ => false,
+        };
+        Filled {
+            key: format!("{prefix}{key}"),
+            value: value.cloned(),
+            copied: matches!(fill, Fill::Copy { .. }),
+            withdrawn,
+        }
+    })
+}
+
+/// These presets with what their fields and their properties are given now, without those of a
+/// module that is gone.
+async fn now(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    tables: &[&'static Table],
+    all: Vec<Preset>,
+    parent: Option<Uuid>,
+) -> Result<Vec<(Preset, Values, Values)>> {
+    if all.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut reader = Reader::new(tx, ctx, parent).await?;
     let properties = crm_schemas::fields_by_target(tx).await?;
     let records = tx.records().await?;
     let mut targets: HashMap<String, Option<Known>> = HashMap::new();
-    let mut found = Vec::with_capacity(given.len());
-    for preset in presets(tx).await? {
-        let Some(&is_default) = given.get(&preset.id) else {
-            continue;
-        };
-        if only.is_some_and(|only| only != preset.target) {
-            continue;
-        }
+    let mut found = Vec::with_capacity(all.len());
+    for preset in all {
         if !targets.contains_key(&preset.target) {
             let target = fillable::find(&records, tables, &preset.target);
             let target = match target {
@@ -182,14 +311,7 @@ pub async fn available(
         let extended = values_now(tx, &preset.extended, parent, sources, &mut reader).await?;
         let fields = still_filled(tx, &known.target, &fields).await?;
         let extended = still_extended(tx, known.definition.as_ref(), &extended).await?;
-        found.push(AvailablePreset {
-            id: preset.id,
-            target: preset.target,
-            labels: preset.labels,
-            fields,
-            extended,
-            is_default,
-        });
+        found.push((preset, fields, extended));
     }
     Ok(found)
 }
@@ -578,6 +700,33 @@ pub async fn relying_on(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preset_tells_what_it_cannot_give_any_more() {
+        let constant = |value: Value| Fill::Constant { value };
+        let copy = || Fill::Copy {
+            source: "user.team".to_owned(),
+        };
+        let fills = [
+            ("origin", constant(json!("fair"))),
+            ("size", constant(json!("large"))),
+            ("people", constant(json!(["a", "b"]))),
+            ("team", copy()),
+            ("other", copy()),
+        ];
+        let fills: Fills = fills.map(|(key, fill)| (key.to_owned(), fill)).into();
+        let now = json!({ "origin": "fair", "people": ["a"], "team": "Sales" });
+        let all = told(&fills, now.as_object().unwrap(), "extended.");
+        let all = all.map(|one| (one.key, one.value, one.copied, one.withdrawn));
+        let all: HashMap<String, _> = all.map(|(key, a, b, c)| (key, (a, b, c))).collect();
+        let of = |key: &str| all[&format!("extended.{key}")].clone();
+        assert_eq!(of("origin"), (Some(json!("fair")), false, false));
+        assert_eq!(of("size"), (None, false, true));
+        assert_eq!(of("people"), (Some(json!(["a"])), false, true));
+        // Nothing to copy is not a mistake.
+        assert_eq!(of("team"), (Some(json!("Sales")), true, false));
+        assert_eq!(of("other"), (None, true, false));
+    }
 
     #[test]
     fn the_values_of_former_versions_are_constants() {

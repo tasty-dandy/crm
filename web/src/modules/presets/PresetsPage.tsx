@@ -183,7 +183,12 @@ function List({ presets, fillable }: Loaded) {
                     </strong>
                     <span className="muted">{linesOf(preset, object, fillable).join(" · ") || texts.noFields}</span>
                   </span>
-                  <span className="chip">{texts.profiles(preset.profiles.length)}</span>
+                  <span className="chips">
+                    <span className="chip">{texts.profiles(preset.profiles.length)}</span>
+                    {preset.used_by.length > 0 && (
+                      <span className="chip">{texts.imports(preset.used_by.length)}</span>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -616,7 +621,9 @@ function Delete({
       onConfirm={() => remove.mutate()}
       onClose={onClose}
     >
-      {t.presets.deletion(preset.profiles.length)}
+      {t.presets.deletion(preset.profiles.length)}{" "}
+      {preset.used_by.length > 0 &&
+        t.presets.deletionFor(preset.used_by.map(({ labels }) => named(labels)))}
     </Deletion>
   );
 }

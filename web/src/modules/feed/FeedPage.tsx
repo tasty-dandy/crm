@@ -47,6 +47,7 @@ import {
   withObject,
 } from "./exposure.ts";
 import { EXPOSURE, useExposure, useViews } from "./queries.ts";
+import { Snowflake } from "./Snowflake.tsx";
 import "./feed.css";
 
 /** Names these people only as those in charge of the records. */
@@ -72,6 +73,7 @@ export function FeedPage() {
           <Objects key={JSON.stringify(exposure.data.objects)} {...exposure.data} />
           <Views />
           <Readers readers={exposure.data.readers} />
+          <Snowflake />
         </>
       ) : exposure.error ? (
         <LoadFailure error={exposure.error} retry={() => void exposure.refetch()} />

@@ -76,6 +76,38 @@ export default {
       ? `This connection reads the contacts for reports: ${names}. Ask for its data to be updated there.`
       : `These connections read the contacts for reports: ${names}. Ask for their data to be updated there.`,
 
+  /** The same data, sent each night. */
+  snowflake: {
+    title: "Sending to Snowflake",
+    intro: "Each night, the CRM can send these same data to your company's Snowflake account. Each sending replaces the one before.",
+    seenByAll: "All the records go, whatever the rights of each person. Snowflake then decides who reads them, and bills the computing.",
+    account: "Snowflake account",
+    accountHelp: "For example “myorg-myaccount”, or the address of your account.",
+    hour: "Each night at",
+    hourHelp: (timezone: string) => `Time in ${timezone}.`,
+    names: "Names used in Snowflake",
+    username: "User",
+    role: "Role",
+    warehouse: "Warehouse",
+    database: "Database",
+    schema: "Schema",
+    toDo: "Access still has to be opened in Snowflake",
+    toDoHelp: "A Snowflake administrator runs this script once, then you test the connection. Nothing is sent before.",
+    script: "Script to run in Snowflake",
+    scriptHelp: (role: string) =>
+      `The CRM proves who it is with a key: there is no password. Give the role ${role}_READER to whoever should read the data. The last line is for the whole account: it keeps the data that are sent from being read in the query history.`,
+    ready: "Sending is set up.",
+    waiting: (hour: string) => `The first sending is at ${hour}.`,
+    sent: (moment: string, tables: number, rows: number) =>
+      `Last sending: ${moment}, ${plural(tables, "table", "tables")}, ${plural(rows, "row", "rows")}.`,
+    sending: "Sending…",
+    failed: (moment: string) => `The sending of ${moment} did not succeed.`,
+    retry: "The data of the last successful sending stay in place. The CRM tries again each hour.",
+    tried: "The connection works.",
+    stopping: "Stop sending to Snowflake?",
+    stoppingHelp: "The CRM forgets its key and sends nothing more. The tables already in Snowflake stay there: delete them there if needed.",
+  },
+
   /** What an administrator prepares: some records of an object, and some columns. */
   prepared: {
     views: "Prepared views",

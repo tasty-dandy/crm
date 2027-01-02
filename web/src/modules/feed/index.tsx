@@ -13,7 +13,7 @@ const viewLook: ObjectLook = { ...look, path: (id) => `${VIEWS_PAGE}/${id}` };
 export const feed: ScreenModule = {
   menu: () => [],
   routes: [],
-  objects: { data_exposure: look, report_view: viewLook },
+  objects: { data_exposure: look, report_view: viewLook, snowflake: look },
   useObjects: () => {
     const { tenant } = useTenant();
     const objects = useExposure(tenant.is_admin).data?.objects ?? [];
