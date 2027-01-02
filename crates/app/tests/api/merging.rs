@@ -844,3 +844,46 @@ async fn the_one_that_was_merged_looks_like_nothing(pool: PgPool) {
         .await;
     ada.ok("PUT", &path, renamed(&shown)).await;
 }
+
+/// The result is checked as any other change of the record that stays.
+#[sqlx::test(migrations = false)]
+async fn what_stays_follows_the_rules_of_its_object(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let (_, ada) = tenant(&db, &app, "One", "ada@example.com").await;
+    let rule = json!({ "key": "number", "labels": { "fr": "Numéro" }, "loose": false,
+                       "fields": ["registration_number"] });
+    ada.ok("POST", "/schemas/tables/accounts/duplicate_rules", rule)
+        .await;
+    let (quai, other) = two(&ada).await;
+    let mut origin = field("origin", "Origine", "text");
+    origin["required"] = json!(true);
+    origin["confirmed"] = json!(true);
+    fields(&ada, "accounts", &[origin]).await;
+
+    // Neither of them has the field that is required since then.
+    let given = json!({ "with": other });
+    let shown = preview(&ada, "account", &quai, &given).await;
+    assert_eq!(wrongs(&shown).len(), 1, "{}", shown["wrong"]);
+    assert_ne!(merge(&ada, "account", &quai, &given).await.0.as_u16(), 200);
+    let old = get(&ada, &format!("/accounts/{other}")).await;
+    assert_eq!(old["archived_at"], Value::Null);
+
+    let account = json!({ "name": "Brasserie du Quai", "status": "prospect",
+                          "extended": { "origin": "Salon" } });
+    let path = format!("/accounts/{quai}");
+    let now = get(&ada, &path).await;
+    let body = json!({ "version": now["version"], "account": account });
+    ada.ok("PUT", &path, body).await;
+    let history = get(&ada, &format!("{path}/history")).await;
+    let before = history[0]["occurred_at"].as_str().unwrap();
+
+    // The number of the other one, that only one record can have.
+    let done = merge(&ada, "account", &quai, &given).await;
+    assert_eq!(done.0.as_u16(), 200, "{}", done.1);
+    let now = get(&ada, &path).await;
+    assert_eq!(now["registration_number"], "732829320");
+    // What it was before is still there.
+    let then = get(&ada, &format!("{path}?at={before}")).await;
+    assert_eq!(then["registration_number"], Value::Null, "{then}");
+}
