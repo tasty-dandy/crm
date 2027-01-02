@@ -354,7 +354,6 @@ export const reasons: ReasonTexts = {
   event_not_filled: () => "Algunos lugares activan este evento sin rellenar este campo.",
   type_in_use: "Hay fichas que ya tienen un valor en este campo: se perdería con otro tipo. Archive este campo y cree otro.",
   group_stays: "Un grupo de campos no cambia de tipo, y ningún otro campo se convierte en grupo.",
-  single_link: "Un enlace lleva a una sola ficha.",
   unknown_schema: "Este grupo de campos no existe.",
   schema_in_itself: "Un grupo no puede contenerse a sí mismo.",
   table_schema: "Los campos de una tabla no pueden servir de grupo.",

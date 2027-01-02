@@ -142,6 +142,9 @@ struct OpenRecord {
     limit: Option<i64>,
     /// How many lines to leave out first: those that were already read.
     offset: Option<i64>,
+    /// `true` for the history of the records that this one comes from too, with its own. The
+    /// `record` of a line tells which one it is about.
+    sources: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -343,6 +346,7 @@ impl Agent {
                         section: asked.section,
                         limit: text(asked.limit),
                         offset: text(asked.offset),
+                        sources: asked.sources.unwrap_or_default(),
                     };
                     let (view, key) = (&asked.view, &asked.key);
                     let program = self.program;

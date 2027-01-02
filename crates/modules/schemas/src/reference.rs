@@ -20,7 +20,7 @@ use crate::linked::{self, Linked, OWNER};
 use crate::lists::VALUES;
 use crate::own::{self, OBJECTS, Object, Own};
 use crate::structure::Properties;
-use crate::{Definition, Field, FieldType, Table, one, store, values};
+use crate::{Definition, Field, FieldType, Table, links, one, store, values};
 
 /// Full name of the table.
 pub const REFERENCE: &str = "schemas.reference";
@@ -581,7 +581,9 @@ fn differences(
     let told = |field: &Field, value: Option<&Value>| {
         let value = value?;
         if field.field_type == FieldType::Link && field.names().is_none() {
-            return Some(json!(names.get(value.as_str()?)?));
+            let all = links::items(value).iter();
+            let all = all.map(|one| names.get(one.as_str()?).map(|name| name.to_string()));
+            return Some(json!(all.collect::<Option<Vec<String>>>()?.join(", ")));
         }
         let list = field.list.as_ref();
         let label = |list: &String| {
@@ -594,8 +596,8 @@ fn differences(
         .map(|field| {
             // A link that people changed can lead to a record that they alone know.
             let nameless = |values: &Map<String, Value>| {
-                let value = values.get(&field.key).and_then(Value::as_str);
-                value.is_some_and(|id| !names.contains_key(id))
+                let mut all = values.get(&field.key).into_iter().flat_map(links::items);
+                all.any(|id| !id.as_str().is_some_and(|id| names.contains_key(id)))
             };
             let short = match field.field_type {
                 // It would take too much room, like several values.
@@ -670,7 +672,8 @@ pub async fn linked_to(tx: &mut TenantTx, reference: &Reference) -> Result<Optio
     let id = reference.record_id.to_string();
     let mut name = None;
     each_value(tx, |_, one, field, value| {
-        let leads = field.field_type == FieldType::Link && value.as_str() == Some(&id);
+        let mut all = links::items(value).iter();
+        let leads = field.field_type == FieldType::Link && all.any(|one| one.as_str() == Some(&id));
         if leads && one.id != reference.id {
             name = Some(one.name.clone());
         }

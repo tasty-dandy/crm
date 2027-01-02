@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_kernel::events::Change;
 use crm_kernel::records::{self, Values};
 use crm_kernel::text::optional;
 use crm_kernel::{
@@ -594,4 +595,26 @@ pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid, heirs: &Heirs
         .await?;
     leaving.gone(tx).await?;
     events::record_about(tx, objects::ACCOUNT_REMOVED, id, &[(ACCOUNT, account_id)]).await
+}
+
+/// Takes away the links to the accounts that whoever asks does not see.
+pub async fn hide_links(tx: &mut TenantTx, changes: &mut Vec<Change>) -> Result<()> {
+    let linked = |change: &Change| {
+        let row = change.after.as_ref().or(change.before.as_ref())?;
+        row["account_id"].as_str()?.parse::<Uuid>().ok()
+    };
+    let is_link = |change: &Change| change.table_name == LINKS.name;
+    let links = changes.iter().filter(|change| is_link(change));
+    let accounts: Vec<Uuid> = links.filter_map(linked).collect();
+    if accounts.is_empty() {
+        return Ok(());
+    }
+    let seen = match tx.allows(crm_accounts::READ) {
+        true => crm_accounts::names(tx, &accounts).await?,
+        false => HashMap::new(),
+    };
+    changes.retain(|change| {
+        !is_link(change) || linked(change).is_some_and(|id| seen.contains_key(&id))
+    });
+    Ok(())
 }

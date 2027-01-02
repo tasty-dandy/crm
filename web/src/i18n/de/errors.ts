@@ -355,7 +355,6 @@ export const reasons: ReasonTexts = {
   event_not_filled: () => "Einige Stellen lösen dieses Ereignis aus, ohne dieses Feld auszufüllen.",
   type_in_use: "Einträge haben bereits einen Wert in diesem Feld: Mit einem anderen Typ ginge er verloren. Archivieren Sie dieses Feld und erstellen Sie ein neues.",
   group_stays: "Eine Feldgruppe behält ihren Typ, und kein anderes Feld wird zu einer Gruppe.",
-  single_link: "Eine Verknüpfung führt nur zu einem Eintrag.",
   unknown_schema: "Diese Feldgruppe gibt es nicht.",
   schema_in_itself: "Eine Gruppe kann sich nicht selbst enthalten.",
   table_schema: "Die Felder einer Tabelle können nicht als Gruppe dienen.",

@@ -651,6 +651,10 @@ const SCHEMA: ObjectType = ObjectType {
                 names: crate::named::OPENS,
             },
             Column {
+                key: "tells_history",
+                names: crate::sources::TELLS,
+            },
+            Column {
                 key: "only_one",
                 names: crate::one::ONLY,
             },

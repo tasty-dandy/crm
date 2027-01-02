@@ -254,8 +254,8 @@ pub async fn naming_all(
 }
 
 /// The same values with the ids of the people that they name by their e-mail, as programs
-/// and files do. One that stands alone is a list where the field has several, and the other way
-/// round: presets and workflows copy the one in charge there.
+/// and files do. What a link leads to is a list where it can lead to several, even when it
+/// stands alone, and the other way round: presets and workflows copy the one in charge there.
 pub async fn with_ids(
     tx: &mut TenantTx,
     definition: Option<&Definition>,
@@ -263,9 +263,9 @@ pub async fn with_ids(
 ) -> Result<Map<String, Value>> {
     let mut values = values.clone();
     for field in definition.into_iter().flat_map(Definition::active_fields) {
-        let Some(names) = field.names() else {
+        if field.field_type != FieldType::Link {
             continue;
-        };
+        }
         if let Some(value) = values.get_mut(&field.key) {
             *value = match value.take() {
                 Value::Array(mut items) if !field.multiple && items.len() == 1 => items.remove(0),
@@ -273,7 +273,7 @@ pub async fn with_ids(
                 other => other,
             };
         }
-        if names != Named::Member {
+        if field.names() != Some(Named::Member) {
             continue;
         }
         let items = match values.get_mut(&field.key) {

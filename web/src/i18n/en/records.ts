@@ -41,6 +41,16 @@ const records: Texts["records"] = {
 
   history: "History",
   seeAtThatTime: "See the record at that time",
+  /** The history of a record, with that of those that it comes from. */
+  sources: {
+    of: "About",
+    here: "This record",
+    all: "Everything",
+    only: "This record only",
+    which: "Which history to show",
+    /** On a record that others come from: what they are follows. */
+    gave: "Gave",
+  },
   seeOlder: "See older changes",
   created: "created the record",
   archived: "archived the record",

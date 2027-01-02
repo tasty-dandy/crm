@@ -352,7 +352,6 @@ export const reasons: ReasonTexts = {
   event_not_filled: () => "Alcuni punti attivano questo evento senza compilare questo campo.",
   type_in_use: "Alcune schede hanno già un valore in questo campo: con un altro tipo andrebbe perso. Archivi questo campo e ne crei un altro.",
   group_stays: "Un gruppo di campi non cambia tipo, e nessun altro campo diventa un gruppo.",
-  single_link: "Un collegamento porta a una sola scheda.",
   unknown_schema: "Questo gruppo di campi non esiste.",
   schema_in_itself: "Un gruppo non può contenere se stesso.",
   table_schema: "I campi di una tabella non possono fare da gruppo.",

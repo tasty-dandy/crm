@@ -116,6 +116,9 @@ pub struct Opening {
     pub section: Option<String>,
     pub limit: Option<String>,
     pub offset: Option<String>,
+    /// With the history of the records that it comes from.
+    #[serde(default)]
+    pub sources: bool,
 }
 
 pub async fn open(
@@ -132,12 +135,14 @@ pub async fn open(
         section,
         limit,
         offset,
+        sources,
     } = opening;
     let chosen = limit.is_some() || offset.is_some();
     let page = listing::page(limit, offset)?;
     let wanted = Wanted {
         section,
         page: chosen.then_some(page),
+        sources,
     };
     let (tx, teller) = (&mut tx, &mut teller);
     if modules::is_it(ctx, view) {
