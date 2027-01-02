@@ -2,7 +2,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import type { ContactAnonymised } from "../../api/types/ContactAnonymised.ts";
 import type { ContactAnonymising } from "../../api/types/ContactAnonymising.ts";
 import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -11,7 +10,7 @@ import { textOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
 import type { Reason } from "../../i18n/words.ts";
 import { Button, Dialog, ErrorNote } from "../../ui/controls.tsx";
-import { dayAndYearOf, list, moment } from "../../ui/format.ts";
+import { list, moment } from "../../ui/format.ts";
 import type { MenuItem } from "../../ui/Menu.tsx";
 import { useCopies } from "../feed/queries.ts";
 import { actionOf, useRecordActions } from "../records/actions.tsx";
@@ -117,17 +116,5 @@ function Asking({
         </Button>
       </div>
     </Dialog>
-  );
-}
-
-/** Instead of what is said above a record that can change. */
-export function Anonymised({ at, by }: ContactAnonymised) {
-  const texts = t.contacts.anonymising;
-  return (
-    <output className="banner info">
-      <span>
-        <strong>{texts.by(dayAndYearOf(at), by)}</strong> {texts.closed}
-      </span>
-    </output>
   );
 }

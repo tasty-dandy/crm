@@ -76,6 +76,8 @@ export interface Group {
   label: string;
   /** What all of it is for. */
   help?: string;
+  /** What its values lead to, under them. Told again when it changes. */
+  note?: { tone: "state" | "warning"; text: ReactNode } | undefined;
   rows?: {
     items: Row[];
     /** Shown when there are none. */

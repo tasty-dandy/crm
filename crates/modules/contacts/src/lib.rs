@@ -24,12 +24,13 @@ use crm_kernel::events::{BoxFuture, Column, ObjectType};
 use crm_kernel::merging::{Holding, Merge, Moved};
 use crm_kernel::people::Anonymised;
 use crm_kernel::records::{Relation, Values};
+use crm_kernel::retention::leaving::Kept;
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
 use crm_kernel::views::{Asked, Lines, Listing, Page, Part, Sheet};
 use crm_kernel::{
-    Assignment, Context, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
-    Result, SettingsState, TenantTx,
+    Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal, Result,
+    SettingsState, TenantTx,
 };
 use crm_schemas::Table;
 use uuid::Uuid;
@@ -277,6 +278,10 @@ impl Module for Contacts {
                 version: 8,
                 sql: include_str!("../migrations/0008_retention.sql"),
             },
+            Migration {
+                version: 9,
+                sql: include_str!("../migrations/0009_leaving.sql"),
+            },
         ]
     }
 
@@ -387,21 +392,17 @@ impl Module for Contacts {
         Box::pin(anonymising::again(tx, done))
     }
 
-    /// Worked out again from the records: see `retention`.
-    fn derived(&self) -> &'static [&'static str] {
-        &[
-            "contacts.activity",
-            "contacts.activity_read",
-            "contacts.announced",
-        ]
+    fn kept<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Kept>>> {
+        Box::pin(async { Ok(vec![retention::kept(tx).await?]) })
     }
 
-    fn retire<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, Result<()>> {
-        Box::pin(retention::retire(db, ctx))
-    }
-
-    fn brought_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
-        Box::pin(retention::brought_back(tx))
+    fn leave<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        _kept: &'a Kept,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(anonymising::for_good(tx, id))
     }
 
     fn in_menu(&self) -> &'static [&'static str] {

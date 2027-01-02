@@ -8,13 +8,14 @@ use axum::routing::{get, post, put};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::is_key;
 use crate::own::{self, MAX_LENGTH, Object};
+use crate::retention::Chosen;
 use crate::{Reason, linked, modules, objects, store};
 
 /// Next to those of the modules.
@@ -49,6 +50,21 @@ pub struct ObjectInput {
 pub struct ObjectUpdate {
     pub labels: Labels,
     pub plurals: Labels,
+    /// How many years its records are kept. Null: for ever. Left out, it stays as it is.
+    #[serde(default, deserialize_with = "given")]
+    #[ts(optional, type = "number | null")]
+    pub retention_years: Option<Option<i32>>,
+    /// `extended.` then the key of the date that it is counted from. Null: their last activity.
+    #[serde(default, deserialize_with = "given")]
+    #[ts(optional, type = "string | null")]
+    pub retention_from: Option<Option<String>>,
+}
+
+/// Tells null from what is left out.
+fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    from: D,
+) -> std::result::Result<Option<Option<T>>, D::Error> {
+    Option::deserialize(from).map(Some)
 }
 
 impl ObjectUpdate {
@@ -57,6 +73,7 @@ impl ObjectUpdate {
         Ok(Self {
             labels: self.labels.validated("labels", language)?,
             plurals: self.plurals.validated("plurals", language)?,
+            ..self
         })
     }
 }
@@ -81,7 +98,12 @@ pub async fn make(tx: &mut TenantTx, module: &str, input: ObjectInput) -> Result
         plurals,
     } = input;
     modules::check_exists(tx, module).await?;
-    let input = ObjectUpdate { labels, plurals };
+    let input = ObjectUpdate {
+        labels,
+        plurals,
+        retention_years: None,
+        retention_from: None,
+    };
     let input = input.validated(tx).await?;
     let others = own::find_every(tx).await?;
     let present = own::find_all(tx).await?;
@@ -127,16 +149,26 @@ async fn update(
     Ok(Json(object))
 }
 
-/// Names it again. After [`modules::enter`].
+/// Names it again, and says how long its records are kept. After [`modules::enter`].
 pub async fn change(tx: &mut TenantTx, before: &Object, input: ObjectUpdate) -> Result<Object> {
     let input = input.validated(tx).await?;
     check_names(tx, &before.module, &input, Some(before.id)).await?;
+    let was = Chosen::of(before);
+    let chosen = Chosen {
+        years: input.retention_years.unwrap_or(was.years),
+        from: input.retention_from.unwrap_or(was.from),
+    };
+    let chosen = chosen.validated(tx, before).await?;
     let object: Object = sqlx::query_as(
-        "UPDATE schemas.objects SET labels = $2, plurals = $3 WHERE id = $1 RETURNING *",
+        "UPDATE schemas.objects SET labels = $2, plurals = $3,
+             retention_years = $4, retention_from = $5
+         WHERE id = $1 RETURNING *",
     )
     .bind(before.id)
     .bind(Jsonb(input.labels))
     .bind(Jsonb(input.plurals))
+    .bind(chosen.years)
+    .bind(chosen.from)
     .fetch_one(tx.conn())
     .await?;
     events::record(tx, objects::OBJECT_UPDATED, before.id).await?;

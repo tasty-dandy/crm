@@ -10,7 +10,8 @@ use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Names};
 use crm_kernel::deeds::{Asks, Deed, Place};
 use crm_kernel::http::{Json, Path};
-use crm_kernel::people::{self, Anonymised, Found, Person, phone_mark};
+use crm_kernel::people::{self, Anonymised, Found, Person, emails_in, phone_mark, texts};
+use crm_kernel::retention::leaving;
 use crm_kernel::{Context, Db, Permission, Result, TenantTx, actor_name, events, merging};
 use crm_schemas::Table;
 use serde::Serialize;
@@ -222,11 +223,10 @@ pub async fn empty(tx: &mut TenantTx, done: &Anonymised) -> Result<()> {
     for delete in [
         "DELETE FROM contacts.emails WHERE contact_id = $1",
         "DELETE FROM contacts.phones WHERE contact_id = $1",
-        "DELETE FROM contacts.activity WHERE contact_id = $1",
-        "DELETE FROM contacts.announced WHERE contact_id = $1",
     ] {
         sqlx::query(delete).bind(id).execute(tx.conn()).await?;
     }
+    leaving::forget(tx, id).await?;
     LINKS.empty(tx, id, &["job_title"]).await?;
     let linked = crm_schemas::ever_linked_to(tx, &TABLE).await?;
     for table in &linked {
@@ -326,39 +326,4 @@ async fn others(tx: &mut TenantTx, id: Uuid, found: &[Found]) -> Result<HashSet<
     let said = theirs.chain(marks).flatten().copied();
     let changed = found.iter().filter(|one| one.changed_others);
     Ok(said.chain(changed.map(|one| one.id)).collect())
-}
-
-/// Each value of some JSON, as a text.
-pub fn texts(content: &Value, found: &mut Vec<String>) {
-    match content {
-        Value::String(text) => found.push(text.clone()),
-        Value::Number(number) => found.push(number.to_string()),
-        Value::Array(values) => values.iter().for_each(|value| texts(value, found)),
-        Value::Object(fields) => fields.values().for_each(|value| texts(value, found)),
-        Value::Null | Value::Bool(_) => {}
-    }
-}
-
-/// The e-mails of a text, in small letters.
-pub fn emails_in(text: &str) -> Vec<String> {
-    let apart = |c: char| !(c.is_alphanumeric() || "._%+-@".contains(c));
-    let words = text.split(apart).filter(|word| word.contains('@'));
-    words
-        .map(|word| word.trim_matches('.').to_lowercase())
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_emails_of_a_text_are_found() {
-        let text = "Pour Julie <Julie.Lambert@Example.com>, copie à paul@example.com.";
-        assert_eq!(
-            emails_in(text),
-            ["julie.lambert@example.com", "paul@example.com"]
-        );
-        assert!(emails_in("rien ici").is_empty());
-    }
 }

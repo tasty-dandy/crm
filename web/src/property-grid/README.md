@@ -37,7 +37,8 @@ import { PropertyGrid } from "../property-grid/index.ts";
   d'aller régler ce qui manque. Les choix d'une liste déroulante se
   rangent sous des titres (`group`).
 - Un groupe peut contenir des lignes à ouvrir (`rows`), comme les valeurs d'une liste, avec de
-  quoi en ajouter (`add`), et dire à quoi il sert (`help`).
+  quoi en ajouter (`add`), dire à quoi il sert (`help`), et dire sous ses valeurs ce
+  qu'elles entraînent (`note`).
 - `actions` se place à droite du titre, `footer` en bas, toujours en vue.
 - Couleurs et polices : variables `--pg-…`, en haut de `property-grid.css`, à poser sur un
   élément qui contient la grille.

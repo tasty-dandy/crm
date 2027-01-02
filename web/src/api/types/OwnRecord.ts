@@ -11,4 +11,8 @@ assigned_user_id: string | null,
 /**
  * Incremented by each change, to detect concurrent edits.
  */
-version: number, created_at: string, updated_at: string, archived_at: string | null, };
+version: number, created_at: string, updated_at: string, archived_at: string | null, 
+/**
+ * When its personal data was emptied, for good.
+ */
+anonymised_at: string | null, };

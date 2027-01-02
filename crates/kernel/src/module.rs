@@ -27,6 +27,7 @@ use crate::events::{
 };
 use crate::masks::MaskedColumn;
 use crate::merging::{Holding, Merge, Moved, Question};
+use crate::retention::{self, Sooner, leaving::Kept};
 use crate::{
     Assignment, BrokenView, Code, Context, CopiedTable, Correction, Db, Delivery, Emptied,
     Migration, Permission, Removal, SecretKey, SettingsState, SettingsTable, TenantTx, Tried,
@@ -591,6 +592,18 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(MessagesTouched::default()) })
     }
 
+    /// The records that such a change has leave sooner, as it shortens how long they are
+    /// kept: see [`Module::kept`].
+    fn sooner<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, crate::Result<Vec<Sooner>>> {
+        let _ = (tx, before, after);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Calls one outside service that a transaction saved before asked for, and saves how
     /// it went. Asked again until there is none that is due. Several programs can ask at
     /// the same time, and any of them can stop at any time.
@@ -951,18 +964,23 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(()) })
     }
 
-    /// Anonymises the people whom nobody heard of for as long as the company keeps them,
-    /// once they were told long enough before. Asked from time to time in each production,
-    /// never in a copy: see [`crate::retention`].
-    fn retire<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, crate::Result<()>> {
-        let _ = (db, ctx);
-        Box::pin(async { Ok(()) })
+    /// Its types of record that leave after a while, or that could: see
+    /// [`crate::retention`].
+    fn kept<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<Vec<Kept>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
     }
 
-    /// A backup is being put back: what happened since is lost, and so is what this module
-    /// told people about what was to come.
-    fn brought_back<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<()>> {
-        let _ = tx;
+    /// The day of one of these records has come: empties it of whoever it speaks of, for good,
+    /// and archives it. Whoever asks locked it, and made sure that nothing happened since.
+    /// Never asked in a copy.
+    fn leave<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        kept: &'a Kept,
+        id: Uuid,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, kept, id);
         Box::pin(async { Ok(()) })
     }
 
@@ -998,7 +1016,7 @@ pub(crate) fn is_reserved(name: &str) -> bool {
 
 /// Paths used by the kernel under `/api`, and database schemas not available
 /// to modules.
-const RESERVED: [&str; 20] = [
+const RESERVED: [&str; 21] = [
     "access-profiles",
     "api",
     "auth",
@@ -1012,6 +1030,7 @@ const RESERVED: [&str; 20] = [
     "profiles",
     "public",
     "reference",
+    "retention",
     "roles",
     "structure",
     "system",
@@ -1369,6 +1388,7 @@ impl Registry {
             .merge(auth::site_routes(oidc.clone()))
             .merge(emails::company_routes(oidc.clone()))
             .merge(environments::routes(oidc.clone()))
+            .merge(retention::routes())
             .merge(events::routes(
                 self.catalogue.clone(),
                 self.listeners.clone(),

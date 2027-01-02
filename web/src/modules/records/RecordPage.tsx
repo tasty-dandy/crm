@@ -24,6 +24,7 @@ import { MaskedIn } from "../schemas/Masked.tsx";
 import { RefusedChanges, WithChanges } from "../schemas/Pending.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { InThePast } from "../schemas/Withdrawn.tsx";
+import { Anonymised } from "./Anonymised.tsx";
 import { ChooseAnother } from "./ChooseAnother.tsx";
 import { actionOf, useRecordActions } from "./actions.tsx";
 import { type AnyRecord, propertiesOf, type RecordKind, titleOf } from "./kind.ts";
@@ -163,6 +164,8 @@ export function RecordNotices({
         </div>
       ) : merged ? (
         <MergedNote kind={kind} merged={merged} />
+      ) : record.anonymised_at ? (
+        <Anonymised at={record.anonymised_at} by={null} />
       ) : archived ? (
         <output className="banner warm">
           <Icon name="box" size={20} />
@@ -185,7 +188,7 @@ export function RecordNotices({
         // Some can still change one of its specializations.
         state.actions.edit?.off !== null && <RecordLockNote what={kind.texts.toEdit} />
       )}
-      {at === null && !mayArchive && !paused && (archived || !locked) && (
+      {at === null && !record.anonymised_at && !mayArchive && !paused && (archived || !locked) && (
         <LockNote title={t.records.archiveLocked}>
           {t.common.askAccess(t.records.toArchive, tenant.name)}
         </LockNote>

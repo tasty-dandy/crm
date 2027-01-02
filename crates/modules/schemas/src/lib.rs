@@ -62,6 +62,7 @@ mod reason;
 mod reference;
 mod reference_building;
 mod reference_routes;
+mod retention;
 mod routes;
 mod rows;
 mod rules;
@@ -90,6 +91,7 @@ use crm_kernel::masks::MaskedColumn;
 use crm_kernel::merging::{Holding, Merge, Moved};
 use crm_kernel::people::Person;
 use crm_kernel::records::Values;
+use crm_kernel::retention::Sooner;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
@@ -103,7 +105,9 @@ pub use alike::{
     Candidate, Likeness, Look, Similar, SimilarRecord, candidates_of, likenesses, likenesses_of,
     looks_of, similar_of, written_alike,
 };
-pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed};
+pub use approvals::{
+    Given, cancel_asked_by, cancel_record as cancel_changes, coming, just_asked, just_proposed,
+};
 pub use asked::{
     ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
     texts as asked_texts,
@@ -161,10 +165,12 @@ pub use own::{
     MAX_LENGTH as MAX_OBJECT_KEY, Own, add_text, all as own_objects, in_all_languages, lasting,
     module_of, rows_in_modules, tables,
 };
+pub use people::Said;
 pub use personal::{NAMES as PERSONAL_NAMES, Personal};
 pub use reach::{BASE, block_of, link, told as rows_told};
 pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
+pub use retention::{ever as own_ever, kept as kept_objects, supplied as supplied_personal};
 pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input, writable};
 pub use rules::{Norm, date};
 pub use specializations::{
@@ -372,6 +378,10 @@ impl Module for Schemas {
             Migration {
                 version: 33,
                 sql: include_str!("../migrations/0033_calculated.sql"),
+            },
+            Migration {
+                version: 34,
+                sql: include_str!("../migrations/0034_retention.sql"),
             },
         ]
     }
@@ -628,6 +638,15 @@ impl Module for Schemas {
         Box::pin(one::between(tx, self.tables, before, after))
     }
 
+    fn sooner<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        before: &'a SettingsState,
+        after: &'a SettingsState,
+    ) -> BoxFuture<'a, Result<Vec<Sooner>>> {
+        Box::pin(retention::sooner(tx, before, after))
+    }
+
     fn ask<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
         Box::pin(alike::ask(tx, self.tables))
     }
@@ -635,6 +654,7 @@ impl Module for Schemas {
     fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> Result<()> {
         modules::check(self.tables, settings, blocks)?;
         duplicates::check(self.tables, settings)?;
+        retention::check(settings)?;
         business::check(settings)
     }
 
@@ -646,6 +666,7 @@ impl Module for Schemas {
         Box::pin(async {
             let mut uses = links::relying_on(tx, setting).await?;
             uses.extend(duplicates::relying_on(tx, setting).await?);
+            uses.extend(retention::relying_on(tx, setting).await?);
             uses.extend(store::relying_on(tx, setting).await?);
             uses.extend(calculated::relying_on(tx, setting).await?);
             Ok(uses)

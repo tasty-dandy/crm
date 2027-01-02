@@ -23,10 +23,11 @@ use crate::model::{Field, FieldType};
 use crate::norms::NORMS;
 use crate::own::{self, OBJECTS, Object};
 use crate::personal::{self, Personal};
+use crate::retention::Chosen;
 use crate::structure::{FIELDS, SCHEMAS};
 use crate::{
     Table, alike, approvals, business, event_building, field_building, held, masked, named,
-    norm_building, one, reference_building, store,
+    norm_building, one, reference_building, retention, store,
 };
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
@@ -778,6 +779,16 @@ async fn of_table(tx: &mut TenantTx, known: &'static [Table], element: &Element)
         ));
         values["plural"] = json!(plurals);
         values["plurals"] = json!(plurals);
+        if let Some(object) = object {
+            let chosen = Chosen::of(object);
+            let target = name_of(table).to_owned();
+            for one in retention::parameters(retention::choices(tx, &target).await?) {
+                columns.push(Column::new(one.key, one.names, Kind::Text));
+            }
+            for (key, value) in retention::told(&chosen) {
+                values[key] = value;
+            }
+        }
     }
     if let Some(linked) = tables.linked(Some(element.id)) {
         columns.push(Column::new("kind", KIND, Kind::Choice(&LINKED_KINDS)));

@@ -95,6 +95,7 @@ mod modules_workflows;
 mod named_people;
 mod nightly;
 mod norms;
+mod object_retention;
 mod objects;
 mod oidc;
 mod only_one;

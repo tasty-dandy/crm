@@ -31,14 +31,16 @@ import {
 } from "./Grid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { addedFields, nativeFields } from "./model.ts";
+import { useForeseen } from "./foreseen.tsx";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { keyOf, namesToSend } from "./naming.ts";
-import { groupsIn, propertyOf } from "./parameters.ts";
+import { groupsIn, isAsked, propertyOf } from "./parameters.ts";
 import { pathTo, pathToModule } from "./place.ts";
 import { followed } from "./plurals.ts";
 import { AskedRemoval } from "./Removal.tsx";
 import { useTableDeletion } from "./queries.ts";
 import { SeeArchived } from "./SeeArchived.tsx";
+import { changedRetention, retentionOf, retentionValues } from "./retention.ts";
 import { type Arrival, useObject } from "./scope.ts";
 import { TableActions } from "./TableActions.tsx";
 import { archivedGroup, linksGroup, rulesGroup, shortKey } from "./TableGrid.tsx";
@@ -48,9 +50,10 @@ type Draft = OwnObjectUpdate;
 
 const PLURALS = "plurals.";
 
-const valuesOf = ({ labels, plurals }: Draft): Record<string, Value> => ({
+const valuesOf = ({ labels, plurals, ...rest }: Draft): Record<string, Value> => ({
   ...nameValues(labels),
   ...nameValues(plurals, PLURALS),
+  ...retentionValues(rest),
 });
 
 function changed(draft: Draft, property: string, value: Value): Draft {
@@ -59,7 +62,7 @@ function changed(draft: Draft, property: string, value: Value): Draft {
     return { ...draft, labels, plurals: followed(draft.plurals, draft.labels, labels) };
   }
   const plurals = renamed(draft.plurals, property, value, PLURALS);
-  return plurals ? { ...draft, plurals } : draft;
+  return plurals ? { ...draft, plurals } : changedRetention(draft, property, value);
 }
 
 interface ObjectProps {
@@ -86,6 +89,7 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
   const { typed, draft, setTyped, sends, keeps } = useTyped<Draft>({
     labels: object.labels,
     plurals: object.plurals,
+    ...retentionOf(object),
   });
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const toSave = useRef<HTMLFormElement>(null);
@@ -109,9 +113,11 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
   const fill = useFillGroup(table);
   const rules = useDuplicateRules().data;
   const refusals = useRefusalsGroup(table);
+  const foreseen = useForeseen(object, draft, form);
+  const values = valuesOf(draft);
   const properties: Property[] = [
     ...fill.properties,
-    ...form.parameters.map((one) => propertyOf(one, locked)),
+    ...form.parameters.filter((one) => isAsked(one, values)).map((one) => propertyOf(one, locked)),
     { ...READ_ONLY, key: "standard", label: t.objects.standard },
     {
       ...READ_ONLY,
@@ -139,11 +145,12 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
           ...refusals,
           ...archivedGroup(scope, table, open),
           ...fill.groups,
+          ...groupsIn(form, "retention").map((group) => ({ ...group, note: foreseen.note })),
           ...groupsIn(form, "translations"),
         ]}
         properties={properties}
         values={{
-          ...valuesOf(draft),
+          ...values,
           key: shortKey(table.key),
           standard: t.objects.object,
           module: named(module.labels),
@@ -155,7 +162,7 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
           setDone(null);
         }}
         errors={errorsOf(save.error, properties)}
-        {...(!locked && { onSubmit: () => !save.isPending && save.mutate(draft) })}
+        {...(!locked && { onSubmit: () => !save.isPending && !foreseen.waits && save.mutate(draft) })}
         actions={<TableActions table={table.key} />}
         footer={
           lock ? (
@@ -163,7 +170,7 @@ function Known({ table, object, module, form }: ObjectProps & { form: ActionForm
           ) : (
             <>
               <OtherError error={save.error} properties={properties} />
-              <SaveButton changed={typed !== null} busy={save.isPending} />
+              <SaveButton changed={typed !== null && !foreseen.waits} busy={save.isPending} />
             </>
           )
         }

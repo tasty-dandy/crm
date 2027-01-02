@@ -74,6 +74,10 @@
 .pg-state {
   background: var(--about);
 }
+.pg .pg-note {
+  margin-top: 12px;
+  font-size: 13px;
+}
 .pg-success {
   background: var(--success);
   color: var(--success-ink);

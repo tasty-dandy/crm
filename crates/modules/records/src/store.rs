@@ -13,7 +13,8 @@ use uuid::Uuid;
 use crate::model::{Delivered, Extended, Input, Record};
 
 /// Columns of a [`Record`]. Never `*`: tenants add columns to the table.
-const COLUMNS: &str = "id, name, assigned_user_id, version, created_at, updated_at, archived_at";
+const COLUMNS: &str = "id, name, assigned_user_id, version, created_at, updated_at, archived_at,
+    anonymised_at";
 
 /// The object with these keys, among those of the tenant.
 pub async fn object(tx: &mut TenantTx, module: &str, key: &str) -> Result<&'static Own> {
@@ -54,6 +55,15 @@ async fn tell(tx: &mut TenantTx, own: &'static Own, what: What, id: Uuid) -> Res
 
 fn owners(tx: &TenantTx, own: &'static Own) -> Option<Vec<Uuid>> {
     tx.owners_seen(own.table.read)
+}
+
+/// Nothing changes a record any more once it is anonymised, even what the database would let
+/// through: a value of a group only.
+fn check_open(record: &Record) -> Result<()> {
+    match record.anonymised_at {
+        Some(_) => Err(Error::conflict(Reason::Anonymised)),
+        None => Ok(()),
+    }
 }
 
 /// Archived or not. Not found too if the person does not see it.
@@ -252,6 +262,7 @@ pub async fn update(
 ) -> Result<Extended> {
     let input = input.validated()?;
     let before = get(tx, own, id).await?;
+    check_open(&before)?;
     if before.version != version {
         return Err(Error::conflict(Reason::RecordChanged));
     }
@@ -359,6 +370,7 @@ pub async fn take_back(
     version: i32,
 ) -> Result<Extended> {
     let before = get(tx, own, id).await?;
+    check_open(&before)?;
     let definition = own.table.definition(tx).await?;
     let mut delivered = crm_schemas::delivered(tx, own, &[id]).await?;
     let delivered = delivered.remove(&id).ok_or(Error::NotFound)?;
@@ -433,6 +445,7 @@ pub async fn set_archived(
     if before.archived_at.is_some() == archived {
         return Ok(before);
     }
+    check_open(&before)?;
     acts::check_archiving(tx, own.object.object.name, id, archived).await?;
     let owners = owners(tx, own);
     let changed = sqlx::query_as(AssertSqlSafe(format!(

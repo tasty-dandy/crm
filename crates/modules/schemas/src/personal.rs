@@ -113,7 +113,7 @@ async fn supplied(tx: &mut TenantTx) -> Result<Vec<Supplied>> {
 }
 
 /// What the tenant said: the table and the key of each one.
-async fn told(tx: &mut TenantTx) -> Result<HashSet<(String, String)>> {
+pub async fn told(tx: &mut TenantTx) -> Result<HashSet<(String, String)>> {
     let told = sqlx::query_as("SELECT table_name, key FROM schemas.personal_fields")
         .fetch_all(tx.conn())
         .await?;

@@ -21,6 +21,9 @@ type Kind = RecordKind<string>;
 /** What the widgets show depends on any record: they are read again after each change. */
 export const WIDGETS = "widgets";
 
+/** Who leaves soon: any change of a record has it stay. */
+export const RETENTION = "retention";
+
 /** `query` holds the filters and the page, as sent to the server. */
 export function useRecords<Page>(kind: Kind, query: string, enabled = true) {
   const { tenant, api } = useTenant();
@@ -97,6 +100,7 @@ export function useRecordChange<Input, Output>(
       onSaved?.();
       void queryClient.invalidateQueries({ queryKey: [tenant.id, WIDGETS] });
       void queryClient.invalidateQueries({ queryKey: [tenant.id, APPROVALS] });
+      void queryClient.invalidateQueries({ queryKey: [tenant.id, RETENTION] });
       // Its name may have changed where others lead to it.
       for (const key of [[LINKS], [LINKS, FILE]]) {
         queryClient.getQueryData<LinkNames>([tenant.id, ...key])?.expire();

@@ -7,6 +7,7 @@
 //! Another module that writes some does it with [`add_values`], [`change_values`] and
 //! [`set_archived`]: with the same checks, the same events and the same history.
 
+mod anonymising;
 mod deeds;
 mod model;
 mod routes;
@@ -16,7 +17,9 @@ mod views;
 use axum::Router;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::events::BoxFuture;
+use crm_kernel::people::Anonymised;
 use crm_kernel::records::Values;
+use crm_kernel::retention::leaving::Kept;
 use crm_kernel::views::{Asked, Lines, Listing, Sheet};
 use crm_kernel::{Db, Migration, Module, Result, TenantTx};
 use uuid::Uuid;
@@ -69,6 +72,41 @@ impl Module for Records {
             store::set_archived(tx, own, id, archived).await?;
             Ok(true)
         })
+    }
+
+    fn is_closed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let Some(own) = store::named(tx, object).await? else {
+                return Ok(false);
+            };
+            Ok(store::get(tx, own, id).await?.anonymised_at.is_some())
+        })
+    }
+
+    fn kept<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Kept>>> {
+        Box::pin(crm_schemas::kept_objects(tx))
+    }
+
+    fn leave<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        kept: &'a Kept,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(anonymising::leave(tx, kept, id))
+    }
+
+    fn anonymise_again<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        done: &'a Anonymised,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(anonymising::again(tx, done))
     }
 
     fn deeds<'a>(

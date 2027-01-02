@@ -44,6 +44,21 @@ const NAME: Column = Column {
     names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
 };
 
+const ANONYMISED: Names = Names::new(
+    "Anonymisation",
+    "Anonymised",
+    "Anonimización",
+    "Anonymisierung",
+    "Anonimizzazione",
+);
+const KEPT: Names = Names::new(
+    "Conservation prolongée",
+    "Kept for longer",
+    "Conservación prolongada",
+    "Länger aufbewahrt",
+    "Conservazione prolungata",
+);
+
 /// What every object has, as an account does.
 const COLUMNS: &[Column] = &[NAME, IN_CHARGE];
 
@@ -65,6 +80,12 @@ pub struct Object {
     pub labels: Labels,
     #[sqlx(json)]
     pub plurals: Labels,
+    /// How long its records are kept after the last time that counts. None: for ever.
+    #[serde(default)]
+    pub retention_years: Option<i32>,
+    /// `extended.` then the key of the date that it is counted from. None: their last activity.
+    #[serde(default)]
+    pub retention_from: Option<String>,
 }
 
 /// An object of a tenant, for the kernel and for this module.
@@ -211,6 +232,8 @@ fn own(object: &Object, known: &Known) -> Own {
         event("archived", ARCHIVED),
         event("restored", RESTORED),
         event("merged", MERGED),
+        event("anonymised", ANONYMISED),
+        event("kept", KEPT),
     ]));
     let table = Table {
         target: table_name,
@@ -432,9 +455,14 @@ pub async fn add_text(
 }
 
 /// Those of some settings.
-fn told(settings: &SettingsState) -> Vec<&'static Own> {
+pub fn rows(settings: &SettingsState) -> Vec<Object> {
     let rows = settings.get(OBJECTS).into_iter().flatten();
-    let objects = rows.filter_map(|row| Object::deserialize(row).ok());
+    rows.filter_map(|row| Object::deserialize(row).ok())
+        .collect()
+}
+
+fn told(settings: &SettingsState) -> Vec<&'static Own> {
+    let objects = rows(settings).into_iter();
     objects.filter_map(|o| o.told(Language::En)).collect()
 }
 
@@ -514,7 +542,9 @@ pub fn create(table: &str) -> [String; 4] {
  version int NOT NULL DEFAULT 1,
  created_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now(),
- archived_at timestamptz
+ archived_at timestamptz,
+ anonymised_at timestamptz,
+ anonymised_by text
 );"
         ),
         format!(
@@ -523,7 +553,9 @@ CREATE INDEX ON {table} (assigned_user_id);"
         ),
         format!(
             "SELECT kernel.track_table({0}), kernel.guard_records({0});
-SELECT kernel.allow_inner({0});",
+SELECT kernel.allow_inner({0});
+CREATE TRIGGER refuse_anonymised BEFORE UPDATE OR DELETE ON {table}
+ FOR EACH ROW EXECUTE FUNCTION kernel.refuse_anonymised();",
             quoted(table)
         ),
     ]
@@ -570,6 +602,8 @@ mod tests {
             key: key.to_owned(),
             labels: name("Affaire"),
             plurals: name("Affaires"),
+            retention_years: None,
+            retention_from: None,
         }
     }
 

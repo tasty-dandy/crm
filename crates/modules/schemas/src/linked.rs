@@ -505,6 +505,16 @@ pub fn create(table: &str, object: &str, one: &Linked) -> [String; 4] {
         format!(",\n {ROW} uuid NOT NULL UNIQUE REFERENCES {host} (id) ON DELETE CASCADE")
     });
     let row = row.unwrap_or_default();
+    // Nothing changes there once the record is anonymised.
+    let anonymised = match object.starts_with(OWN_PREFIX) {
+        true => format!(
+            "
+CREATE TRIGGER refuse_anonymised BEFORE INSERT OR UPDATE OR DELETE ON {table}
+ FOR EACH ROW EXECUTE FUNCTION kernel.refuse_anonymised({}, '{OWNER}');",
+            quoted(object)
+        ),
+        false => String::new(),
+    };
     [
         format!("CREATE SCHEMA IF NOT EXISTS {schema};"),
         format!(
@@ -516,7 +526,7 @@ pub fn create(table: &str, object: &str, one: &Linked) -> [String; 4] {
         format!("CREATE {once}INDEX ON {table} ({OWNER});"),
         format!(
             "SELECT kernel.track_table({0}, '{OWNER}'), kernel.guard_records({0});
-SELECT kernel.allow_inner({0});",
+SELECT kernel.allow_inner({0});{anonymised}",
             quoted(table)
         ),
     ]

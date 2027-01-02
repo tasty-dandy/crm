@@ -64,6 +64,8 @@ export interface AnyRecord {
   version: number;
   updated_at: string;
   archived_at: string | null;
+  /** When its personal data was emptied, for good, for the types of record that say it so. */
+  anonymised_at?: string | null;
   extended: Values;
   /** What only some records of its object have. Of this one, even those that it does not. */
   specializations?: Specialization[];

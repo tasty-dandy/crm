@@ -366,6 +366,10 @@ export function describeCommon<Key extends string>(
       return { icon: "box", color: "orange", verb: t.records.archived, details: [] };
     case `${kind.one}.restored`:
       return { icon: "undo", color: "green", verb: t.records.restored, details: [] };
+    case `${kind.one}.anonymised`:
+      return { icon: "lock", color: "orange", verb: t.records.anonymised, details: [] };
+    case `${kind.one}.kept`:
+      return { icon: "check", color: "green", verb: t.records.kept, details: [] };
     case `${kind.one}.updated`: {
       const details = changeTexts(kind, event, words);
       const rows = linkedChanges(event, words as unknown as Words<never>);

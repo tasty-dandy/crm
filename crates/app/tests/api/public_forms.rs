@@ -79,7 +79,7 @@ pub async fn leads(db: &Db) -> (Company, Value, Client) {
     (norelia, copy, recette)
 }
 
-fn question(field: &str, required: bool) -> Value {
+pub fn question(field: &str, required: bool) -> Value {
     json!({ "field": field, "required": required })
 }
 
@@ -105,14 +105,14 @@ fn at(form: &Value, what: &str) -> String {
     format!("{FORMS}/{}{what}", id(form))
 }
 
-async fn set_open(client: &Client, form: &Value, open: bool) -> Value {
+pub async fn set_open(client: &Client, form: &Value, open: bool) -> Value {
     client
         .ok("PUT", &at(form, "/opening"), json!({ "open": open }))
         .await
 }
 
 /// Someone who knows the address of a form, and nothing else.
-struct Visitor {
+pub struct Visitor {
     db: Db,
     app: Router,
     form: Uuid,
@@ -126,7 +126,7 @@ struct Answer {
 }
 
 impl Visitor {
-    async fn of(db: &Db, client: &Client, form: &Value) -> Self {
+    pub async fn of(db: &Db, client: &Client, form: &Value) -> Self {
         let address = client.ok("GET", &at(form, "/address"), Value::Null).await;
         Self {
             db: db.clone(),
@@ -174,7 +174,7 @@ impl Visitor {
     }
 
     /// Answers, and everything that follows is done.
-    async fn sends(&self, answers: Value) {
+    pub async fn sends(&self, answers: Value) {
         let answer = self.send(&self.page(answers)).await;
         assert_eq!(
             (answer.status, &answer.body),
@@ -195,7 +195,7 @@ async fn records(client: &Client, path: &str) -> Vec<Value> {
 }
 
 /// What the history of a record says of the event of a form, the last one first.
-async fn submitted(client: &Client, lead: &Value) -> Vec<Value> {
+pub async fn submitted(client: &Client, lead: &Value) -> Vec<Value> {
     let path = format!("{LEADS}/{}/history", id(lead));
     let history = client.ok("GET", &path, Value::Null).await;
     let events = history.as_array().unwrap().iter();
@@ -205,7 +205,7 @@ async fn submitted(client: &Client, lead: &Value) -> Vec<Value> {
         .collect()
 }
 
-async fn deposits(client: &Client, form: &Value) -> Vec<Value> {
+pub async fn deposits(client: &Client, form: &Value) -> Vec<Value> {
     let page = client.ok("GET", &at(form, "/deposits"), Value::Null).await;
     page["items"].as_array().unwrap().clone()
 }

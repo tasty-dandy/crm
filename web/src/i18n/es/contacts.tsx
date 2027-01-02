@@ -79,8 +79,6 @@ const contacts: Texts["contacts"] = {
     final: "Es definitivo.",
     finalHelp: "Nadie podrá volver atrás.",
     inactive: "Desactivada",
-    by: (when, person) => (person ? `Anonimizada el ${when} por ${person}.` : `Anonimizada el ${when}.`),
-    closed: "Esta ficha ya no se puede modificar.",
     told: "ha anonimizado a la persona",
   },
   retention: {

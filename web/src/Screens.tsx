@@ -43,7 +43,7 @@ import { FirstPage, TenantShell, UnknownPage } from "./core/TenantShell.tsx";
 import { WithCulture } from "./core/WithCulture.tsx";
 import { FeedPage } from "./modules/feed/FeedPage.tsx";
 import { ViewPage } from "./modules/feed/ViewPage.tsx";
-import { RetentionPage } from "./modules/contacts/Retention.tsx";
+import { RetentionPage } from "./modules/records/Retention.tsx";
 import { modules } from "./modules/index.ts";
 import { NewWebhookService, WebhookServicePage } from "./modules/webhooks/ServicePage.tsx";
 import { Webhooks } from "./modules/webhooks/Webhooks.tsx";

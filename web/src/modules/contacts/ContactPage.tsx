@@ -16,7 +16,8 @@ import { MergedChip } from "../records/merging/Merged.tsx";
 import { RecordImage } from "../schemas/files/Files.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
-import { Anonymised, useAnonymising } from "./Anonymising.tsx";
+import { Anonymised } from "../records/Anonymised.tsx";
+import { useAnonymising } from "./Anonymising.tsx";
 import { CONTACTS, fullName } from "./kind.ts";
 import { ownWidgets } from "./supplied.tsx";
 

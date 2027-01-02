@@ -72,7 +72,8 @@ async fn an_object_is_made_and_named(pool: PgPool) {
     let all = recette.ok("GET", "/schemas/objects", Value::Null).await;
     let expected = json!([{ "id": all[0]["id"], "module": "sales", "key": "deal",
                             "labels": { "fr": "Opportunité" },
-                            "plurals": { "fr": "Opportunités" } }]);
+                            "plurals": { "fr": "Opportunités" },
+                            "retention_years": null, "retention_from": null }]);
     assert!(all[0]["id"].is_string());
     assert_eq!(all, expected);
     let claire = &norelia.client;

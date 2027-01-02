@@ -466,6 +466,7 @@ export const reasons: ReasonTexts = {
   not_comparable: "Este campo no se puede comparar.",
   duplicate_rule_exists: ({ name }) => `Ya hay una regla llamada «${name}». Elija otro nombre.`,
   rule_field_missing: ({ rule }) => `La regla «${named(rule)}» compara un campo que no existe.`,
+  retention_date_missing: ({ object }) => `La conservación de «${named(object)}» se cuenta a partir de una fecha que no existe.`,
   rule_list_missing: ({ rule }) => `La regla «${named(rule)}» ignora las palabras de una lista que no existe.`,
   similar_records: () => "Algunas fichas se parecen a esta: no se ha guardado nada.",
   list_out_of_reach: ({ name, module }) =>

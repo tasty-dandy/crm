@@ -33,8 +33,8 @@ use crate::masked::WholeValue;
 use crate::model::Settled;
 use crate::routes::Tables;
 use crate::{
-    Definition, Field, FieldType, Reason, Table, held, links, masked, named, own, store, unseen,
-    values,
+    Definition, Field, FieldType, Reason, Table, held, links, masked, named, own, retention, store,
+    unseen, values,
 };
 use crate::{building::point, specializations};
 
@@ -882,10 +882,16 @@ async fn hold(tx: &mut TenantTx, request: &Request) -> Result<Option<Request>> {
 
 /// Always in this order: the record, then what waits for it.
 async fn hold_record(tx: &mut TenantTx, object: &str, id: Uuid) -> Result<()> {
-    let record = type_of(tx, object).await?;
+    let table = match type_of(tx, object).await {
+        // The records of an archived object leave too.
+        Err(Error::NotFound) => {
+            let own = retention::ever(tx, object).await?;
+            own.ok_or(Error::NotFound)?.table.name
+        }
+        found => found?.object.table,
+    };
     sqlx::query(AssertSqlSafe(format!(
-        "SELECT FROM {} WHERE id = $1 FOR UPDATE",
-        record.object.table
+        "SELECT FROM {table} WHERE id = $1 FOR UPDATE"
     )))
     .bind(id)
     .execute(tx.conn())
