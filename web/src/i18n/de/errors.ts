@@ -53,6 +53,7 @@ export const permissions: PermissionTexts = {
   "api.connect_agent": "einen Agenten verbinden",
   "api.create_key": "einen API-Schlüssel erstellen",
   "api.manage_connections": "API-Verbindungen verwalten",
+  "reports.create": "Berichte erstellen",
   admin: "das Unternehmen verwalten",
   member: "Mitglied des Unternehmens sein",
   manage_site: "das CRM verwalten",
@@ -78,6 +79,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Die Person kann einer anderen Software einen Schlüssel geben, der für sie arbeitet, nie über ihre eigenen Rechte hinaus. Ein Schlüssel lässt sich kopieren und weitergeben.",
   "api.manage_connections":
     "Die Person kann die API-Verbindungen des ganzen Unternehmens sehen und trennen.",
+  "reports.create":
+    "Die Person erstellt ihre Berichte in Superset. Dort sieht sie nur die Datensätze und Felder, die sie im CRM sieht.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -180,6 +183,10 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Eine andere Ansicht heißt schon „${name}“.`,
   view_guard_about_me:
     "Dieser Guard enthält „bin ich“: Was ausgegeben wird, hinge vom Eigentümer des Schlüssels ab. Wählen Sie einen anderen.",
+  report_tool_stopped:
+    "Superset antwortet nicht. Der Rest des CRM funktioniert: Versuchen Sie es in einigen Minuten erneut.",
+  no_report_readers:
+    "Der Server dieser Datenbank lässt das CRM die Lesekonten für Berichte nicht anlegen. Fragen Sie den Administrator des CRM.",
   snowflake_account_format: "Geben Sie den Namen des Kontos an, zum Beispiel „meineorg-meinkonto“, oder seine Adresse unter snowflakecomputing.com.",
   snowflake_name_format: "Verwenden Sie Buchstaben ohne Akzente, Ziffern und „_“, beginnend mit einem Buchstaben.",
   snowflake_not_linked: "Kein Snowflake-Konto ist verbunden.",
@@ -399,6 +406,7 @@ export const reasons: ReasonTexts = {
   group_not_here: "Ein Ereignis enthält keine Feldgruppe.",
   event_key_taken: ({ key, name, module, archived }) =>
     `Den Schlüssel „${key}“ hat bereits das Ereignis „${named(name)}“ im Modul „${named(module)}“${archived ? ", das archiviert ist" : ""}. Wählen Sie einen anderen englischen Namen.`,
+  unknown_workflow: ({ key }) => `Den Workflow „${key}“ gibt es in diesem Modul nicht mehr.`,
   unknown_business_event: "Dieses Ereignis gibt es nicht mehr.",
   event_out_of_reach: ({ module }) =>
     `Dieses Modul gibt nicht an, dass es das Modul „${module}“ benötigt, das dieses Ereignis mitbringt.`,

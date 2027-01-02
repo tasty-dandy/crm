@@ -738,7 +738,17 @@ function Editing({
   };
   /** Leaves to make an event of the company, that arrives at this step. */
   const makeArrival = (step: DraftStep, wanted: string, to?: number) =>
-    toMake(newEventPath({ module: module.key, name: wanted, back, from: name }), { arrival: step.id, to });
+    toMake(
+      newEventPath({
+        module: module.key,
+        // Only one that is saved has arrows.
+        workflow: workflow?.key ?? "",
+        name: wanted,
+        back,
+        from: name,
+      }),
+      { arrival: step.id, to },
+    );
 
   function grid(): ReactNode {
     if (subject.type === "new step" && workflow) {

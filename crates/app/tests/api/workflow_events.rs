@@ -14,7 +14,7 @@ use crate::workflow_actions::{
 };
 
 const EVENTS: &str = "/schemas/events";
-pub const DONE: &str = "m_follow_up.event:installation_done";
+pub const DONE: &str = "m_follow_up.event:follow_up.installation_done";
 const VALUES: &str = "definition.steps[1].actions[0].values";
 
 /// An event of a module. Gives where its fields are.
@@ -98,7 +98,7 @@ fn customer() -> Value {
     single(
         "customer",
         "Suivi client",
-        &["event.installation_done"],
+        &["event.follow_up.installation_done"],
         json!([]),
     )
 }
@@ -161,7 +161,7 @@ async fn the_end_of_a_workflow_starts_another_one(pool: PgPool) {
     assert_eq!(told[2].1["by"]["from"], Value::Null);
 
     // The event has what it was given, and who sent it.
-    let sent = sent(&recette, &acme, "installation_done").await;
+    let sent = sent(&recette, &acme, "follow_up.installation_done").await;
     assert_eq!(sent.len(), 1);
     let path = format!(
         "/events/{}",
@@ -199,11 +199,20 @@ async fn an_empty_field_stops_everything(pool: PgPool) {
     settle(&db).await;
     assert_eq!(at(&recette, &acme).await, "ready");
     assert_eq!(made(&recette, TICKETS).await.len(), 0);
-    assert!(sent(&recette, &acme, "installation_done").await.is_empty());
+    assert!(
+        sent(&recette, &acme, "follow_up.installation_done")
+            .await
+            .is_empty()
+    );
     save(&recette, &acme, "prospect", Some("D-7")).await;
     settle(&db).await;
     assert_eq!(press(&recette, &acme, 0).await.0, 204);
-    assert_eq!(sent(&recette, &acme, "installation_done").await.len(), 1);
+    assert_eq!(
+        sent(&recette, &acme, "follow_up.installation_done")
+            .await
+            .len(),
+        1
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -238,7 +247,7 @@ async fn what_it_gives_is_checked_at_once(pool: PgPool) {
         move |action: &mut Value| action["context"][key] = json!(value)
     };
     let event = format!("{context}.event");
-    let gone = of("event", "m_follow_up.event:nothing");
+    let gone = of("event", "m_follow_up.event:follow_up.nothing");
     refused(&gone, &event, "context_unknown").await;
     refused(&of("event", ""), &event, "context_missing").await;
     refused(&of("event", "accounts"), &event, "context_unknown").await;
@@ -267,7 +276,12 @@ async fn an_event_that_nobody_hears_leaves_all_the_same(pool: PgPool) {
     assert_eq!(press(&recette, &acme, 0).await.0, 204);
     settle(&db).await;
     assert_eq!(at(&recette, &acme).await, "closed");
-    assert_eq!(sent(&recette, &acme, "installation_done").await.len(), 1);
+    assert_eq!(
+        sent(&recette, &acme, "follow_up.installation_done")
+            .await
+            .len(),
+        1
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -277,19 +291,22 @@ async fn two_workflows_that_answer_each_other_stop(pool: PgPool) {
     event(&recette, "support", "ping", "Aller").await;
     event(&recette, "support", "pong", "Retour").await;
     let sends = |event: &str| {
-        let target = format!("m_support.event:{event}");
+        let target = format!("m_support.event:support.{event}");
         json!([sends("next", &target, json!({}))])
     };
-    let starts = ["account.created", "event.ping"];
+    let starts = ["account.created", "event.support.ping"];
     let first = single("first", "Premier", &starts, sends("pong"));
     recette.ok("POST", SUPPORT, first).await;
-    let second = single("second", "Second", &["event.pong"], sends("ping"));
+    let second = single("second", "Second", &["event.support.pong"], sends("ping"));
     recette.ok("POST", SUPPORT, second).await;
     close(&recette).await;
     let acme = account(&recette, "Acme", None).await;
     settle(&db).await;
     let count = async |key: &str| sent(&recette, &acme, key).await.len();
-    assert_eq!((count("pong").await, count("ping").await), (3, 3));
+    assert_eq!(
+        (count("support.pong").await, count("support.ping").await),
+        (3, 3)
+    );
     let shown = followed(&recette, "account", &acme).await;
     let failures = shown["failures"].as_array().unwrap();
     assert_eq!(failures.len(), 1);
@@ -311,10 +328,10 @@ async fn a_long_round_is_told_on_the_record_too(pool: PgPool) {
         event(&recette, "support", &format!("turn_{rank}"), "Tour").await;
     }
     for rank in 0..4 {
-        let own = format!("event.turn_{rank}");
+        let own = format!("event.support.turn_{rank}");
         let mut starts = vec![own.as_str()];
         starts.extend((rank == 0).then_some("account.created"));
-        let next = format!("m_support.event:turn_{}", (rank + 1) % 4);
+        let next = format!("m_support.event:support.turn_{}", (rank + 1) % 4);
         let actions = json!([sends("next", &next, json!({}))]);
         let name = format!("Tour {rank}");
         let input = single(&format!("turn_{rank}"), &name, &starts, actions);
@@ -358,7 +375,11 @@ async fn a_step_done_again_sends_nothing_twice(pool: PgPool) {
     close(&recette).await;
     let acme = account(&recette, "Acme", None).await;
     settle(&db).await;
-    let count = async || sent(&recette, &acme, "installation_done").await.len();
+    let count = async || {
+        sent(&recette, &acme, "follow_up.installation_done")
+            .await
+            .len()
+    };
     // Its ticket has no folder: the event did not leave either.
     let shown = followed(&recette, "account", &acme).await;
     let failure = &shown["failures"][0];

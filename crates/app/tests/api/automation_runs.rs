@@ -423,11 +423,22 @@ async fn automations_and_workflows_that_answer_each_other_stop(pool: PgPool) {
     let (recette, ..) = with_event(&db).await;
     event(&recette, "support", "ping", "Aller").await;
     event(&recette, "support", "pong", "Retour").await;
-    let next = |event: &str| sends("next", &format!("m_support.event:{event}"), json!({}));
-    let on = json!([{ "event": "account.created" }, { "event": "event.ping" }]);
+    let next = |event: &str| {
+        sends(
+            "next",
+            &format!("m_support.event:support.{event}"),
+            json!({}),
+        )
+    };
+    let on = json!([{ "event": "account.created" }, { "event": "event.support.ping" }]);
     let first = automation("first", "Premier", on, json!([next("pong")]));
     recette.ok("POST", SUPPORT, first).await;
-    let second = single("second", "Second", &["event.pong"], json!([next("ping")]));
+    let second = single(
+        "second",
+        "Second",
+        &["event.support.pong"],
+        json!([next("ping")]),
+    );
     recette.ok("POST", WORKFLOWS, second).await;
     close(&recette).await;
     let acme = customer(&recette, "ACME").await;

@@ -24,7 +24,8 @@ export const PERMISSIONS = [
   "views.export",
   "api.connect_agent",
   "api.create_key",
-  "api.manage_connections"
+  "api.manage_connections",
+  "reports.create"
 ] as const;
 
 /** What the CRM adds to each message received. */

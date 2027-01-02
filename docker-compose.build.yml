@@ -8,3 +8,7 @@ services:
       context: .
       args:
         CARGO_PROFILE: quick
+  superset:
+    image: crm-superset-local:${IMAGE_TAG:?à poser dans le .env}
+    build:
+      context: superset

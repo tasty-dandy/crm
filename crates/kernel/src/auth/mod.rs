@@ -30,6 +30,7 @@ mod operator;
 mod password;
 mod profiles;
 mod providers;
+mod report_tool;
 mod reports;
 mod servers;
 mod setup;
@@ -80,6 +81,8 @@ pub use profiles::{
 };
 pub(crate) use profiles::{move_invitations, waiting_invitations};
 pub(crate) use providers::routes as provider_routes;
+pub(crate) use report_tool::incoming as report_tool_routes;
+pub use report_tool::{CREATE_REPORTS, ReportTool, WeakSecret};
 pub use reports::{CalledAt, READ_FOR_REPORTS, Reader, check_reader, readers};
 pub(crate) use servers::{probe, sizes_by_server};
 pub(crate) use setup::routes as setup_routes;

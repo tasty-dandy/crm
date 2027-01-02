@@ -19,6 +19,7 @@ import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { useScreenPage, useWidgetLines } from "../widgets/queries.ts";
 import { useValueText } from "../widgets/values.ts";
 import { groupsOf, nextSort, type ReportGroup } from "./reports.ts";
+import { ReportTool } from "./ReportTool.tsx";
 import "./reports.css";
 
 const PAGE = 25;
@@ -53,9 +54,12 @@ export function ReportsPage() {
           <IconTile icon="table" color="teal" size="large" />
           <h1>{t.reports.title}</h1>
         </div>
-        {all.length > 0 && (
-          <CustomizeButton screen={REPORTS} record={null} label={t.reports.customize} />
-        )}
+        <div className="row">
+          <ReportTool />
+          {all.length > 0 && (
+            <CustomizeButton screen={REPORTS} record={null} label={t.reports.customize} />
+          )}
+        </div>
       </div>
       {all.length === 0 ? (
         <div className="card centered">

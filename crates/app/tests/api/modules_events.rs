@@ -93,27 +93,38 @@ async fn a_program_makes_an_event_with_its_fields(pool: PgPool) {
     } = built(&pool).await;
     assert_eq!(event["parts"]["added"].as_array().unwrap().len(), 2);
     let own = saved(&recette).await;
-    assert_eq!(own[0]["key"], "contract_to_renew");
+    assert_eq!(own[0]["key"], "sales.contract_to_renew");
     assert_eq!(own[0]["module"], "sales");
 
     let key = &event["key"];
     let whole = element(&claude, "Ventes", "event", "Contrat à renouveler").await;
     assert_eq!(whole["key"], *key);
     assert_eq!(menu(&whole), ["update", "add_field", "delete", "add_date"]);
-    assert_eq!(value(&whole, "event"), "event.contract_to_renew");
+    assert_eq!(value(&whole, "event"), "event.sales.contract_to_renew");
     assert_eq!(column(section(&whole, "fields"), "key"), "amount customer");
     assert_eq!(column(section(&whole, "sent_by"), "name"), "");
     assert_eq!(column(section(&whole, "heard_by"), "name"), "");
 
-    // One key for the whole application: the other module is named.
+    // Each module has its own names: only the same one twice is refused.
     let installation = module("installation", "Installation", &[]);
     recette.ok("POST", MODULES, installation).await;
     requested(&recette).await;
-    let same = json!({ "labels.fr": "Autre", "labels.en": "Installation requested" });
+    let same = json!({ "labels.fr": "Autre", "labels.en": "Contract to renew" });
     let answer = act(&claude, &sales, "add_event", same).await;
     assert_eq!(wrongs(&answer), [told("key", "event_key_taken")]);
     let module = &answer.1["error"]["errors"][0]["module"];
-    assert_eq!(module["fr"], "Installation");
+    assert_eq!(module["fr"], "Ventes");
+    // For a workflow of the module, its key says so before it is made.
+    let workflow = json!({ "key": "deal_follow_up", "labels": { "fr": "Suivi" }, "object": DEAL,
+        "definition": { "starts": [{ "event": format!("{DEAL}.created") }], "steps": [
+            { "key": "open", "labels": { "fr": "Ouverte" }, "transitions": [] }] } });
+    recette.ok("POST", "/workflows/sales", workflow).await;
+    let chosen = json!({ "labels.fr": "Attente", "labels.en": "Standby",
+                         "workflow": "deal_follow_up" });
+    let made = done(&claude, &sales, "add_event", chosen).await;
+    let whole = opened(&claude, &made).await;
+    assert_eq!(value(&whole, "event"), "event.sales.deal_follow_up.standby");
+    done(&claude, &made["key"], "delete", json!({})).await;
     // A field that is wrong: nothing is made.
     let mut wrong = to_renew();
     wrong["labels.en"] = json!("Other");
@@ -132,7 +143,7 @@ async fn a_program_makes_an_event_with_its_fields(pool: PgPool) {
     assert_eq!(made["parts"]["added"].as_array().unwrap().len(), 1);
     let whole = opened(&claude, &event).await;
     assert_eq!(whole["name"], "Contrat bientôt fini");
-    assert_eq!(value(&whole, "event"), "event.contract_to_renew");
+    assert_eq!(value(&whole, "event"), "event.sales.contract_to_renew");
     let fields = section(&whole, "fields");
     assert_eq!(column(fields, "key"), "amount customer day");
 
@@ -262,7 +273,7 @@ async fn a_program_has_an_event_leave_at_a_date(pool: PgPool) {
     // An automation listens: it is told, and the event is no longer deleted.
     let listening = json!({
         "labels.fr": "Relancer", "labels.en": "Chase", "object": DEAL,
-        "starts": [{ "event": "event.contract_to_renew" }],
+        "starts": [{ "event": "event.sales.contract_to_renew" }],
         "boxes": [{ "key": "pause", "service": "crm:wait" }],
         "values": [
             { "box": "pause", "field": "amount", "value": "1" },
@@ -305,7 +316,7 @@ async fn only_what_the_module_needs_is_listened_to(pool: PgPool) {
     requested(&recette).await;
     let listening = json!({
         "labels.fr": "Poser", "labels.en": "Fit", "object": DEAL,
-        "starts": [{ "event": "event.installation_requested" }],
+        "starts": [{ "event": "event.installation.installation_requested" }],
         "boxes": [{ "key": "pause", "service": "crm:wait" }],
         "values": [
             { "box": "pause", "field": "amount", "value": "1" },

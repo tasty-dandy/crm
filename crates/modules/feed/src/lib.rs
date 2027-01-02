@@ -5,6 +5,8 @@
 //!   columns: see [`exposure`].
 //! - They also prepare views: some records of a type, and some columns. See [`views`].
 //! - A program reads what was chosen, and what its access profile and its owner may see.
+//! - The same tables are views of the database, for the tools that speak SQL: see
+//!   [`sql_views`].
 //! - They can also have the same data sent to Snowflake each night: see [`snowflake`].
 //! - The tables are flat, and linked by identifiers: the program does the rest. They are made
 //!   from what each module tells of its records: see [`tables`].
@@ -22,6 +24,7 @@ mod reason;
 mod refused;
 mod serving;
 mod snowflake;
+mod sql_views;
 mod tables;
 mod views;
 
@@ -101,6 +104,14 @@ impl Module for Feed {
 
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(views::unsound(tx))
+    }
+
+    fn settle<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
+        Box::pin(sql_views::settle(tx))
+    }
+
+    fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(sql_views::work(tx))
     }
 
     fn uses<'a>(

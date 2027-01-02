@@ -432,7 +432,7 @@ async fn a_rule_goes_to_the_production_with_its_module(pool: PgPool) {
         .await;
     let lost = guard(&recette, DEAL, "Perdue", is("extended.state", "lost")).await;
     let adds = json!({ "key": "follow", "labels": { "fr": "Relancer" }, "component": "button",
-        "object": DEAL, "definition": { "button": { "event": "m_sales.event:asked", "values": {} } } });
+        "object": DEAL, "definition": { "button": { "event": "m_sales.event:sales.asked", "values": {} } } });
     let event =
         json!({ "module": "sales", "key": "asked", "labels": { "fr": "Relance demandée" } });
     recette.ok("POST", "/schemas/events", event).await;
