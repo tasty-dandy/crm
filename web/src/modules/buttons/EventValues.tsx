@@ -27,6 +27,7 @@ const typedAs = ({ key, labels, type, multiple, required, list }: Field): Servic
   choices: [],
   object: null,
   fields: [],
+  file: null,
 });
 
 export function EventValues({

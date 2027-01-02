@@ -90,6 +90,23 @@
       }
     },
     "schemas": {
+      "AcceptedFiles": {
+        "description": "Programs, scripts, web pages and SVG images are always refused.",
+        "oneOf": [
+          {
+            "enum": [
+              "images",
+              "any"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "documents",
+            "description": "PDF, Word, Excel, PowerPoint, LibreOffice, text and CSV.",
+            "type": "string"
+          }
+        ]
+      },
       "Action": {
         "description": "An action, with what it takes. Nothing is done yet.",
         "properties": {
@@ -492,6 +509,11 @@
             "type": "string"
           },
           {
+            "const": "file",
+            "description": "A file: see `File`. To give one, send it first: see `upload` of the parameter.",
+            "type": "string"
+          },
+          {
             "const": "group",
             "description": "Several values together: an object with the `fields` of this one.",
             "type": "string"
@@ -543,6 +565,59 @@
           "value"
         ],
         "type": "object"
+      },
+      "File": {
+        "description": "The value of a field of the type `file`.",
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "description": "`/files/{key}` gives what it holds. It never changes.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "media_type": {
+            "description": "`image/jpeg`, `application/pdf`…",
+            "type": "string"
+          },
+          "name": {
+            "description": "As whoever sent it called it. Empty unless it is `here`, or erased since.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FileState"
+          }
+        },
+        "required": [
+          "key",
+          "state",
+          "name",
+          "media_type",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "FileState": {
+        "oneOf": [
+          {
+            "enum": [
+              "here"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "erased",
+            "description": "What it held is gone for good.",
+            "type": "string"
+          },
+          {
+            "const": "not_copied",
+            "description": "It did not follow: this is a copy of the company, or its module came without it.",
+            "type": "string"
+          }
+        ]
       },
       "Filter": {
         "description": "A parameter of the address that reads only some records: `?status=customer`.",
@@ -845,7 +920,7 @@
           },
           "type": {
             "$ref": "#/components/schemas/FieldType",
-            "description": "The type of the value. The `key` is given for a choice, a country, a person or a\nrecord, and a group is an object."
+            "description": "The type of the value. The `key` is given for a choice, a country, a person, a\nrecord or a file, and a group is an object."
           },
           "unavailable": {
             "anyOf": [
@@ -857,6 +932,17 @@
               }
             ],
             "description": "Why it cannot be chosen now. Not there if it can."
+          },
+          "upload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Upload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How to send a `file`, before its `key` is given here."
           },
           "value": {
             "$ref": "#/components/schemas/Value",
@@ -1440,6 +1526,29 @@
         ],
         "type": "object"
       },
+      "Upload": {
+        "description": "How to send a file before giving its `key` to an action.",
+        "properties": {
+          "accepts": {
+            "$ref": "#/components/schemas/AcceptedFiles"
+          },
+          "address": {
+            "description": "Where to send it, with its name: `POST {address}?name=photo.jpg`, and what it holds as\nthe body, without any form around. The answer has its `key`. Without an action that\ngives it to a record, it is soon erased.",
+            "type": "string"
+          },
+          "max_size": {
+            "description": "The largest one, in megabytes.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "address",
+          "accepts",
+          "max_size"
+        ],
+        "type": "object"
+      },
       "Value": {
         "anyOf": [
           {
@@ -1450,6 +1559,9 @@
           },
           {
             "$ref": "#/components/schemas/LinkedRecord"
+          },
+          {
+            "$ref": "#/components/schemas/File"
           },
           {
             "type": [
@@ -1616,12 +1728,139 @@
     }
   },
   "info": {
-    "description": "The lists and the records that a person sees in the CRM, for the programs that work for them.\n\nA **view** is a list that is in the menu of the CRM. Ask for the views, then for what one of them has: its columns, its filters and its orders are those of the screen, so they follow what the company changes there. Nothing has to change here when it adds a field or a list. Then read its records, and open one with its key.\n\nAn **action** is a button of the CRM, on a view or on a record. Each of them tells its own. Describe one to know its parameters: nothing changes. Then send the values: it is done as if the person had pressed the button, and the key of the record to open comes back. Send the `request` of the description too: after a cut, the same one sent again never does it twice.\n\nA masked value, such as an IBAN, only tells its last characters: `•••• 0189`. The action `reveal` of the record gives the whole one in `shown`, to those who may have it, and the history of the record says so. Sent back as it was told, a masked value stays what it is.\n\nSome fields only change once someone else accepts it. Saving a record then succeeds, and it keeps the former value until that is done. The actions `accept_change`, `refuse_change` and `withdraw_change` of the record tell the changes that the owner of the key can answer. Nobody accepts their own, whether they asked for it here or on the screen.\n\nAn **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a file to its address, or ask for a trial first. The answer comes at once, with the `id` of the run: ask for it until its `state` is no longer `running`, then read the rows that were refused. Of a trial, read what each row would make of its record too, without waiting for the end.\n\nThe key of the API sees what its owner sees, within its access profile. What they do not see is not there, as if it did not exist.\n\nNames (`name`, `key`) never change, and texts for people (`label`, `text`) do. These are in the language that `Accept-Language` asks for among `fr`, `en`, `es`, `de` and `it`, or in the language of the owner of the key.\n\nWithin this version, fields may be added to the answers, and values to the lists of types and of codes: a program must accept those that it does not know. None is ever taken out.",
+    "description": "The lists and the records that a person sees in the CRM, for the programs that work for them.\n\nA **view** is a list that is in the menu of the CRM. Ask for the views, then for what one of them has: its columns, its filters and its orders are those of the screen, so they follow what the company changes there. Nothing has to change here when it adds a field or a list. Then read its records, and open one with its key.\n\nAn **action** is a button of the CRM, on a view or on a record. Each of them tells its own. Describe one to know its parameters: nothing changes. Then send the values: it is done as if the person had pressed the button, and the key of the record to open comes back. Send the `request` of the description too: after a cut, the same one sent again never does it twice.\n\nA masked value, such as an IBAN, only tells its last characters: `•••• 0189`. The action `reveal` of the record gives the whole one in `shown`, to those who may have it, and the history of the record says so. Sent back as it was told, a masked value stays what it is.\n\nSome fields only change once someone else accepts it. Saving a record then succeeds, and it keeps the former value until that is done. The actions `accept_change`, `refuse_change` and `withdraw_change` of the record tell the changes that the owner of the key can answer. Nobody accepts their own, whether they asked for it here or on the screen.\n\nA **file** is sent before the action that gives it to a record. The parameter tells in `upload` where to send it, and what is accepted. The answer has its `key`, to give as the value of the parameter. `/files/{key}` gives what a file holds to those who see its record.\n\nAn **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a file to its address, or ask for a trial first. The answer comes at once, with the `id` of the run: ask for it until its `state` is no longer `running`, then read the rows that were refused. Of a trial, read what each row would make of its record too, without waiting for the end.\n\nThe key of the API sees what its owner sees, within its access profile. What they do not see is not there, as if it did not exist.\n\nNames (`name`, `key`) never change, and texts for people (`label`, `text`) do. These are in the language that `Accept-Language` asks for among `fr`, `en`, `es`, `de` and `it`, or in the language of the owner of the key.\n\nWithin this version, fields may be added to the answers, and values to the lists of types and of codes: a program must accept those that it does not know. None is ever taken out.",
     "title": "CRM",
-    "version": "1.14.0"
+    "version": "1.15.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/files/{key}": {
+      "get": {
+        "description": "What it holds, with its type and its name in the headers.",
+        "operationId": "readFile",
+        "parameters": [
+          {
+            "description": "The `key` of a file.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Read a file",
+        "tags": [
+          "views"
+        ]
+      },
+      "post": {
+        "description": "For a field that a parameter of an action tells in `upload`. Then give its `key` to this action: a file that no record has is soon erased.",
+        "operationId": "sendFile",
+        "parameters": [
+          {
+            "description": "The one that is in the `address` of `upload`.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "What people will read, such as `quote.pdf`.",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/File"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Send a file",
+        "tags": [
+          "views"
+        ]
+      }
+    },
     "/imports/{import}": {
       "post": {
         "description": "An `.xlsx` or a `.csv` file, of 50 MB and 100,000 rows at most. The good rows enter, and the others are refused. One file at a time for an import: `import_running` says that it is not done with the one before.",

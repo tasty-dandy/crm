@@ -5,6 +5,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::culture::Labels;
+use crate::files::Wanted;
 
 /// What a field takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -27,6 +28,8 @@ pub enum Kind {
     Member,
     /// The id of one of its teams.
     Team,
+    /// The id of a file.
+    File,
     /// Its own `fields`.
     Group,
     /// What is set on a page of the CRM, as its API has it.
@@ -58,6 +61,8 @@ pub struct Field {
     pub choices: Vec<Choice>,
     /// Type of the record.
     pub object: Option<String>,
+    /// What a file can be, and the field that it is sent for.
+    pub file: Option<Wanted>,
     pub fields: Vec<Field>,
     /// Only for programs: the screens have their own way to say it.
     #[serde(skip)]
@@ -76,6 +81,7 @@ impl Field {
             list: None,
             choices: Vec::new(),
             object: None,
+            file: None,
             fields: Vec::new(),
             help: None,
         }

@@ -13,7 +13,7 @@ use super::storage::{self, Problem, Storage};
 use crate::auth::{self, Failure, Oidc};
 use crate::environments::tools;
 use crate::outside::Http;
-use crate::{Context, Db, Permission, Result, timezone};
+use crate::{Context, Db, Permission, Result, files, timezone};
 
 /// Between two looks at what is to be done.
 const PAUSE: Duration = Duration::from_secs(60);
@@ -135,6 +135,7 @@ async fn save_tenant(db: &Db, tenant: Uuid) -> Result<bool> {
     super::record(tx.conn(), &made).await?;
     tx.commit().await?;
     turn.rollback().await?;
+    files::save_new(db, Some(tenant)).await?;
     Ok(true)
 }
 
@@ -151,7 +152,8 @@ async fn save_system(db: &Db) -> Result<()> {
         last_event: None,
         bytes: tools::size_of(&place),
     };
-    super::record(&mut *db.system().acquire().await?, &made).await
+    super::record(&mut *db.system().acquire().await?, &made).await?;
+    files::save_new(db, None).await
 }
 
 async fn note(db: &Db, tenant: Option<Uuid>, failure: Option<Failure>) -> Result<()> {
@@ -197,7 +199,7 @@ async fn exchange(db: &Db, oidc: &Oidc) -> Result<()> {
         for backup in kept {
             exchange_one(db, &storage, &http, row.place_id, &backup).await?;
         }
-        Ok(())
+        files::exchange(db, &storage, &http, row.place_id).await
     }
     .await;
     let failure = match done {

@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -204,7 +204,16 @@ export const reasons: ReasonTexts = {
   storage_taken: "Ein anderes CRM bewahrt hier schon seine Sicherungen auf. Wählen Sie einen Bucket nur für dieses.",
   invalid_color: "Erwartet wird eine Farbe, zum Beispiel #1b7a43.",
   not_a_picture: "Erwartet wird ein PNG- oder JPEG-Bild.",
-  file_too_large: ({ max }) => `Dieses Bild ist zu groß: höchstens ${max / 1000} KB.`,
+  file_too_large: ({ max }) => `Datei zu groß: höchstens ${fileSize(max)}.`,
+  file_kind_refused: "Dieser Dateityp wird nicht angenommen. Ein Programm, ein Skript oder eine Webseite wird immer abgelehnt.",
+  not_that_kind: ({ extension }) => `Diese Datei ist keine ${extension.toUpperCase()}-Datei.`,
+  file_with_macros: "Dieses Dokument enthält Makros, das sind kleine Programme. Speichern Sie es ohne sie.",
+  empty_file: "Diese Datei ist leer.",
+  images_only: "Dieses Feld nimmt nur Bilder an.",
+  documents_only: "Dieses Feld nimmt nur Dokumente an, keine Bilder.",
+  file_gone: "Diese Datei gibt es nicht mehr.",
+  files_unavailable: "Die Dateien sind im Moment nicht erreichbar. Informieren Sie Ihren Administrator.",
+  disk_full: "Es ist kein Platz mehr frei. Informieren Sie Ihren Administrator.",
   already_joined: "Sie haben bereits Zugriff auf dieses Unternehmen. Melden Sie sich an.",
   account_exists: "Mit dieser E-Mail gibt es bereits einen Zugang. Geben Sie dessen Passwort ein.",
   no_password: "Mit dieser E-Mail meldet man sich ohne Passwort an. Bitten Sie den Support des CRM um eines und öffnen Sie dann diesen Link erneut.",
@@ -337,6 +346,8 @@ export const reasons: ReasonTexts = {
   number_expected: "Eine Zahl wird erwartet.",
   boolean_expected: "Ja oder Nein wird erwartet.",
   date_expected: "Ein Datum wird erwartet.",
+  file_expected: "Eine Datei wird erwartet.",
+  file_not_here: "Eine Datei gehört weder in eine Feldgruppe noch in ein Ereignis.",
   group_expected: "Eine Feldgruppe wird erwartet.",
   unknown_record: "Diesen Eintrag gibt es nicht, oder Sie dürfen ihn nicht sehen.",
   linked_record_archived: "Dieser Eintrag ist archiviert: Wählen Sie einen anderen.",

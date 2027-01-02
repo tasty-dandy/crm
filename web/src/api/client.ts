@@ -57,6 +57,40 @@ export async function request<T>(
   throw error;
 }
 
+interface Sending {
+  tenant: string;
+  /** Part of the file that left, from 0 to 1. */
+  onProgress: (part: number) => void;
+  /** To give up. */
+  signal: AbortSignal;
+}
+
+/** Sends a file as it is. `fetch` does not tell how far it is. */
+export function sendFile<T>(path: string, file: File, { tenant, onProgress, signal }: Sending) {
+  return new Promise<T>((resolve, reject) => {
+    const token = currentToken();
+    const sending = new XMLHttpRequest();
+    sending.open("POST", `/api${path}`);
+    if (token) sending.setRequestHeader("authorization", `Bearer ${token}`);
+    sending.setRequestHeader("x-tenant", tenant);
+    sending.setRequestHeader("content-type", "application/octet-stream");
+    sending.upload.onprogress = ({ loaded, total }) => onProgress(total > 0 ? loaded / total : 0);
+    sending.onerror = () => reject(new ApiError(0, "unreachable"));
+    sending.onabort = () => reject(signal.reason);
+    sending.onload = async () => {
+      const { status, responseText } = sending;
+      if (status >= 200 && status < 300) {
+        resolve(JSON.parse(responseText) as T);
+        return;
+      }
+      if (status === 401 && token && token === currentToken()) signOut();
+      reject(await errorOf(new Response(responseText, { status })));
+    };
+    signal.addEventListener("abort", () => sending.abort());
+    sending.send(file);
+  });
+}
+
 async function errorOf(response: Response): Promise<ApiError> {
   const { status } = response;
   // Those two also tell that something else than the CRM did not work.

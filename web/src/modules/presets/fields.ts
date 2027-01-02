@@ -27,12 +27,13 @@ export interface Fillable {
 }
 
 /**
- * The properties that the tenant added there. A group cannot be filled, nor a link to a
+ * The properties that the tenant added there. A group cannot be filled, nor a file or a link to a
  * record: a preset goes to environments where it is not.
  */
 export const propertiesIn = (target: string, { schemas }: Fillable) =>
   activeOnly(fieldsOf(target, schemas))
-    .filter((field) => field.type !== "object" && (field.type !== "link" || leadsToPeople(field)))
+    .filter(({ type }) => type !== "object" && type !== "file")
+    .filter((field) => field.type !== "link" || leadsToPeople(field))
     // Nothing has to be filled.
     .map((field) => ({ ...field, required: false }));
 
@@ -74,7 +75,7 @@ export type Slot = Pick<PresetSource, "kind" | "list" | "multiple">;
 
 /** `null` for what nothing can be copied to. */
 export function slotOf({ type, target, list, multiple }: Field): Slot | null {
-  if (type === "object") return null;
+  if (type === "object" || type === "file") return null;
   const kind = type === "link" ? (target === TEAM ? "team" : "person") : type;
   return { kind, list, multiple };
 }

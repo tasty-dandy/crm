@@ -739,6 +739,27 @@ Un champ comme un IBAN peut ne montrer que ses derniers caractères : « ••�
 - **Ne plus masquer** demande une confirmation (`unmasking`, puis `confirmed`).
 - **Seulement** un champ texte à une valeur, ajouté à un objet, une table liée ou une spécialisation : ni les champs du CRM, ni ceux d'un groupe, d'un évènement ou des données de référence. La valeur n'est pas chiffrée dans la base.
 
+### Champs « Fichier »
+
+Un champ peut contenir des photos ou des documents. Dans sa grille : `accepts` (`images`, `documents` ou `any`), `multiple`, et `max_size` en Mo (10 par défaut, 100 au plus). Un champ contient 50 fichiers au plus. Sa valeur est l'identifiant du fichier, ou la liste des identifiants dans l'ordre choisi.
+
+| Appel | Effet |
+|---|---|
+| `POST /api/schemas/files/fields/{champ}?name=…` | Envoie un fichier, tel quel dans le corps. Rend son identifiant, à mettre ensuite dans la fiche |
+| `GET /api/schemas/files?ids=a,b` | Ce qu'on sait de chacun : nom, type, poids, qui l'a envoyé, et son état (`here`, `removed`, `erased`, `not_copied`) |
+| `GET /api/schemas/files/{id}/content`, `…/small` | Ce qu'il contient, ou sa petite image |
+| `GET /api/schemas/files/removed?row=…&field=…` | Ceux retirés d'une fiche, qu'on peut encore remettre |
+| `DELETE /api/schemas/files/{id}` | Efface un envoi qu'aucune fiche n'a encore |
+| `POST`, `GET /api/v1/files/{…}` | Pour les programmes : envoyer vers un champ, lire un fichier |
+
+- **Un fichier ne s'ouvre que par le CRM**, avec les droits de sa fiche et de son champ. Tant qu'aucune fiche ne l'a, seule la personne qui l'a envoyé le voit.
+- **Ce qu'il contient est vérifié**, pas seulement son nom. Programmes, scripts, pages web, SVG et documents avec macros sont toujours refusés.
+- **Retirer un fichier** le garde 30 jours : il se remet depuis le formulaire. Ensuite il est effacé, et l'historique ne garde que son nom. Un envoi qu'aucune fiche ne prend est effacé après un jour.
+- **Où ils sont** : dans le dossier `CRM_FILES` (`files` par défaut), un sous-dossier par entreprise, jamais dans la base. Les sauvegardes de la nuit les contiennent.
+- **Dans une copie d'environnement**, les fichiers ne sont pas copiés : on lit « Fichier non copié ».
+- **À l'écran** : la première image d'un champ « images seulement » sert d'image à la fiche. Une image ou un PDF s'ouvre sur place, le reste se télécharge (`web/src/modules/schemas/files/`).
+- **Pas dans** un groupe de champs, ni dans un évènement.
+
 ### Champs qui désignent des personnes
 
 Un champ « Lien » peut mener à un membre de l'entreprise (`"target": "user"`) ou à une équipe (`"target": "team"`), avec une ou plusieurs réponses. Il a deux réglages : `among_team`, la seule équipe dont les personnes sont proposées, et `opens_record` : « Ces personnes voient la fiche ».
@@ -1594,7 +1615,7 @@ Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seul
 - **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.
-- **Volumes** : `databases_v2` contient la base système et toutes celles des entreprises, `backups_v2` leurs sauvegardes. Le CRM est reparti d'une base vide le 2026-12-29 : les anciens volumes `databases`, `backups` et `postgres_data` ne sont plus utilisés.
+- **Volumes** : `databases_v2` contient la base système et toutes celles des entreprises, `backups_v2` leurs sauvegardes. `files_v1` contient les fichiers des fiches. Le CRM est reparti d'une base vide le 2026-12-29 : les anciens volumes `databases`, `backups` et `postgres_data` ne sont plus utilisés.
 
 ## Sauvegardes
 

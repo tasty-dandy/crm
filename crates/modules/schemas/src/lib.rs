@@ -28,6 +28,7 @@ mod field_building;
 mod field_lines;
 pub mod formats;
 mod forms;
+mod held;
 mod keys;
 mod layouts;
 mod linked;
@@ -102,6 +103,10 @@ pub use duplicates::{
 pub use forms::{
     new_record, property_key, record_fields, record_values, row_fields, schema_fields,
     specialization_key, usual,
+};
+pub use held::{
+    FileState, StoredFile, details as file_details, give as give_file, ids as file_ids,
+    to_fill as file_field,
 };
 pub use keys::of_object as object_key;
 pub use linked::{
@@ -314,6 +319,10 @@ impl Module for Schemas {
             Migration {
                 version: 27,
                 sql: include_str!("../migrations/0027_named_people.sql"),
+            },
+            Migration {
+                version: 28,
+                sql: include_str!("../migrations/0028_files.sql"),
             },
         ]
     }

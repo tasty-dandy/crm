@@ -50,6 +50,7 @@ flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 hmac = "0.13"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
 openidconnect = "4"
 oxc_allocator = "0.139"
@@ -79,7 +80,7 @@ sha2 = "0.11"
 rust_xlsxwriter = { version = "0.109", features = ["chrono"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "json", "uuid", "chrono"] }
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "net", "process", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 ts-rs = { version = "12", features = ["chrono-impl", "indexmap-impl", "serde-json-impl", "uuid-impl"] }

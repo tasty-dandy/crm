@@ -59,6 +59,7 @@ const objects: Texts["objects"] = {
     url: "Link",
     country: "Land",
     value: "Liste",
+    file: "Datei",
     group: "Gruppe",
   },
 

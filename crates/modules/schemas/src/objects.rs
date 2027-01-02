@@ -625,6 +625,14 @@ const SCHEMA: ObjectType = ObjectType {
                 names: crate::named::OPENS,
             },
             Column {
+                key: "accepts",
+                names: crate::held::ACCEPTED,
+            },
+            Column {
+                key: "max_size",
+                names: crate::held::LARGEST,
+            },
+            Column {
                 key: "multiple",
                 names: Names::new(
                     "Plusieurs valeurs",

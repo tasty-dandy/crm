@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::contract::{
-    self, Choice, Field, FieldType, FieldValue, FilterValue, Line, LinkedRecord, Person,
+    self, Choice, Field, FieldType, FieldValue, File, FilterValue, Line, LinkedRecord, Person,
 };
 use crate::menu::Listed;
 
@@ -61,6 +61,7 @@ pub struct Teller {
     teams: HashMap<Uuid, String>,
     /// By type, then by id.
     records: HashMap<String, HashMap<Uuid, Option<String>>>,
+    files: HashMap<Uuid, File>,
 }
 
 impl Teller {
@@ -80,6 +81,7 @@ impl Teller {
             people: HashMap::new(),
             teams: HashMap::new(),
             records: HashMap::new(),
+            files: HashMap::new(),
         }
     }
 
@@ -214,6 +216,13 @@ impl Teller {
             let names = names.into_iter().map(|(id, name)| (id, Some(name)));
             self.people.extend(names);
         }
+        let files = needed.files.into_iter();
+        let files: Vec<Uuid> = files.filter(|id| !self.files.contains_key(id)).collect();
+        if !files.is_empty() {
+            let found = crm_schemas::file_details(tx, &files).await?;
+            let found = found.iter().map(|file| (file.id, File::from(file)));
+            self.files.extend(found);
+        }
         let records = tx.records().await?;
         for (object, ids) in needed.records {
             let known = self.records.entry(object.clone()).or_default();
@@ -295,6 +304,10 @@ impl Teller {
                 }),
                 Err(_) => Value::Null,
             },
+            Kind::File => match text.parse::<Uuid>() {
+                Ok(key) => json!(self.files.get(&key)),
+                Err(_) => Value::Null,
+            },
             Kind::Group(columns) => match value {
                 Value::Object(values) => json!(self.object(columns, values)),
                 _ => Value::Null,
@@ -327,6 +340,7 @@ struct Needed {
     people: BTreeSet<Uuid>,
     teams: BTreeSet<Uuid>,
     records: BTreeMap<String, BTreeSet<Uuid>>,
+    files: BTreeSet<Uuid>,
 }
 
 impl Needed {
@@ -354,6 +368,7 @@ impl Needed {
             }
             Kind::Person => self.people.extend(id()),
             Kind::Team => self.teams.extend(id()),
+            Kind::File => self.files.extend(id()),
             Kind::Record(object) => {
                 self.records.entry(object.clone()).or_default().extend(id());
             }

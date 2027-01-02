@@ -314,7 +314,7 @@ impl<'a> Preview<'a> {
         let mut apart: Vec<String> = self.masks(tx).await?.into_keys().collect();
         let links = self
             .fields()
-            .filter(|field| field.field_type == FieldType::Link);
+            .filter(|field| matches!(field.field_type, FieldType::Link | FieldType::File));
         apart.extend(links.map(|field| field.key.clone()));
         apart.push(IN_CHARGE.key.to_owned());
         let from = ASKED.replace("{CELLS}", &CELLS.replace("{HIDDEN}", "$6"));

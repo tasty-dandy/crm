@@ -191,7 +191,7 @@ pub fn type_of(field: &Field) -> &'static str {
         FieldType::Text | FieldType::List => "text",
         FieldType::Number => "numeric",
         FieldType::Boolean => "boolean",
-        FieldType::Link => "uuid",
+        FieldType::Link | FieldType::File => "uuid",
         FieldType::Date => "date",
         FieldType::Object => unreachable!("a group has a column for each of its fields"),
     }
@@ -913,6 +913,8 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
             "target",
             "guard",
             "search_guard",
+            "accepts",
+            "max_size",
         ] {
             field.entry(column).or_insert(Value::Null);
         }

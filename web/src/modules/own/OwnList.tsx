@@ -10,6 +10,7 @@ import { propertiesOf } from "../records/kind.ts";
 import { Owner, OwnerFilter } from "../records/owner.tsx";
 import { type Cells, RecordList, type Within } from "../records/RecordList.tsx";
 import { FieldText } from "../schemas/FieldText.tsx";
+import { FilesCell, RecordImage } from "../schemas/files/Files.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { Origin } from "./Delivered.tsx";
 import type { OwnKind } from "./kind.ts";
@@ -47,7 +48,8 @@ export function OwnList({
       <Loading />
     );
   }
-  const fields = new Map(propertiesOf(kind, schemas.data).map((field) => [field.key, field]));
+  const all = propertiesOf(kind, schemas.data);
+  const fields = new Map(all.map((field) => [field.key, field]));
   const texts = t.own;
   const time = (label: string, value: string) => (
     <td className="muted" data-label={label}>
@@ -58,7 +60,9 @@ export function OwnList({
     name: (record) => (
       <th scope="row">
         <span className="identity">
-          <LetterTile name={record.name} color={colorOf(record.name)} />
+          <RecordImage fields={all} values={record.extended} schemas={schemas.data}>
+            <LetterTile name={record.name} color={colorOf(record.name)} />
+          </RecordImage>
           <Opener to={path(`${kind.path}/${record.id}`)}>{record.name}</Opener>
         </span>
       </th>
@@ -74,6 +78,13 @@ export function OwnList({
     if (property !== null) {
       const field = fields.get(property);
       const value = record.extended[property];
+      if (field?.type === "file") {
+        return (
+          <td data-label={label}>
+            <FilesCell {...{ field, value }} schemas={schemas.data} />
+          </td>
+        );
+      }
       return (
         <td data-label={label}>
           {field &&

@@ -6,6 +6,9 @@ type Calls = Record<string, string[]>;
 
 /** They change neither data nor settings: to propose, to try, or to arrange what is looked at. */
 export const SCREEN_ONLY: Calls = {
+  // A file that no record has yet: saving the record is what gives it one, or nobody ever sees it.
+  "api/client.ts": ["POST `/api${path}`"],
+  "modules/schemas/files/FilesInput.tsx": ["DELETE `/schemas/files/${gone}`"],
   "core/AuthorizeAgent.tsx": ['POST "/auth/agents/preview"'],
   "core/Emails.tsx": ['POST "/emails/preview"'],
   "modules/imports/ImportSettings.tsx": ["POST `${IMPORTS}/read?${query}`"],

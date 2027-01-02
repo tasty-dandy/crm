@@ -1,7 +1,8 @@
 //! The space that the tenants of a customer account take, against the one that
 //! it was given: a warning first, then no more tenants, then no more entries.
 //!
-//! Databases are measured now and then, not at each change. A server that does
+//! Databases are measured now and then, not at each change. The files of the records count
+//! with them. A server that does
 //! not answer keeps its last measures: nobody is blocked by an outage.
 //!
 //! Copies have a space of their own, with the same levels.
@@ -96,7 +97,8 @@ pub async fn measure(db: &Db, customer: Option<Uuid>) -> Result<Vec<TenantSize>>
     // never wait for each other.
     sqlx::query(
         "INSERT INTO system.tenant_sizes (tenant_id, bytes, measured_at)
-         SELECT t.id, m.bytes, now()
+         SELECT t.id, m.bytes + COALESCE((SELECT sum(f.bytes)::bigint FROM system.files f
+                                         WHERE f.tenant_id = t.id AND f.erased_at IS NULL), 0), now()
          FROM unnest($1::uuid[], $2::bigint[]) m (id, bytes) JOIN system.tenants t USING (id)
          ORDER BY t.id
          ON CONFLICT (tenant_id) DO UPDATE
@@ -191,6 +193,18 @@ pub async fn check_entry(db: &Db, tenant: Uuid, method: &Method) -> Result<()> {
     }
     let around = use_around(db, tenant).await?;
     match around.and_then(|(_, found)| found.level()) {
+        Some(SpaceLevel::Blocked) => Err(Error::forbidden(Reason::EntryBlocked)),
+        _ => Ok(()),
+    }
+}
+
+/// Refuses a file of this size that would leave no space, or any without space left.
+pub(crate) async fn check_room(db: &Db, tenant: Uuid, bytes: u64) -> Result<()> {
+    let Some((_, mut around)) = use_around(db, tenant).await? else {
+        return Ok(());
+    };
+    around.used = (around.used).saturating_add(i64::try_from(bytes).unwrap_or(i64::MAX));
+    match around.level() {
         Some(SpaceLevel::Blocked) => Err(Error::forbidden(Reason::EntryBlocked)),
         _ => Ok(()),
     }

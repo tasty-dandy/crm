@@ -213,6 +213,8 @@ mod tests {
             maximum: None,
             guard: None,
             search_guard: None,
+            accepts: None,
+            max_size: None,
             nested_schema_id: None,
             position: 0,
             archived_at: None,

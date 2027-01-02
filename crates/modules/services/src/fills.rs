@@ -61,7 +61,10 @@ async fn find(tx: &mut TenantTx, target: &str) -> Result<ServiceFill> {
 
 /// Whether what a service gives can go in a property.
 fn takes(field: &Field) -> bool {
-    !matches!(field.field_type, FieldType::Link | FieldType::Object)
+    !matches!(
+        field.field_type,
+        FieldType::Link | FieldType::File | FieldType::Object
+    )
 }
 
 pub async fn save(
@@ -277,7 +280,7 @@ async fn of_property(tx: &mut TenantTx, field: &Field, raw: &str) -> Result<Opti
             Some(list) => listed(tx, list, raw).await?,
             None => None,
         },
-        FieldType::Link | FieldType::Object => None,
+        FieldType::Link | FieldType::File | FieldType::Object => None,
     };
     Ok(value.map(|value| match field.multiple {
         true => Value::Array(vec![value]),
