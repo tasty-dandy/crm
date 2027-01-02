@@ -32,11 +32,14 @@
 
 mod acting;
 mod automations;
+mod building;
+mod building_words;
 mod calling;
 mod composing;
 mod counting;
 mod delay;
 mod does;
+mod drafting;
 mod drawing;
 mod during;
 mod engine;
@@ -60,9 +63,10 @@ mod wrongs;
 use std::sync::Arc;
 
 use axum::Router;
-use crm_kernel::culture::Names;
+use crm_kernel::building::{Built, Form, Site};
+use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
-use crm_kernel::elements::{self, Element, Kind, Row};
+use crm_kernel::elements::{self, Detail, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Told};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
@@ -451,6 +455,59 @@ impl Module for Workflows {
             all.extend(elements::rows(tx, Kind::Automation, AUTOMATIONS, row).await?);
             Ok(all)
         })
+    }
+
+    fn inner_element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Element>>> {
+        Box::pin(building::element(tx, id))
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(building::detail(tx, element))
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(building::deeds(tx, site))
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(building::form(tx, site, (key, given)))
+    }
+
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Labels>>> {
+        Box::pin(building::confirmation(tx, site, key))
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
+        Box::pin(building::build(tx, site, (key, values)))
     }
 
     fn routes(&self) -> Router<Db> {

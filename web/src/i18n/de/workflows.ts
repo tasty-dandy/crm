@@ -10,12 +10,10 @@ const workflows: Texts["workflows"] = {
   none: "Kein Workflow.",
   intro: "Ein Workflow bringt einen Eintrag Schritt für Schritt voran: Er startet, wenn etwas geschieht, dann führt eine Schaltfläche oder ein Ereignis zum nächsten Schritt.",
   create: "Neuer Workflow",
-  submit: "Workflow erstellen",
   kind: (module) => `Workflow des Moduls „${module}“`,
   workflow: "Workflow",
   created: "Der Workflow ist erstellt. Fügen Sie die weiteren Schritte hinzu.",
   saved: "Änderungen gespeichert.",
-  delete: "Workflow löschen",
   deleteHelp: "Kein Eintrag startet ihn mehr. Die laufenden beenden ihn.",
 
   about: "Betrifft",

@@ -742,6 +742,9 @@ export const reasons: ReasonTexts = {
   start_missing: "Fügen Sie mindestens einen Start hinzu.",
   step_missing: "Fügen Sie mindestens einen Schritt hinzu.",
   step_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einem anderen Schritt.`,
+  first_step: "Der Workflow beginnt hier: Dieser Schritt lässt sich nicht löschen.",
+  unknown_line: ({ key }) =>
+    `Nichts hat hier den Schlüssel „${key}“. Verwenden Sie einen gelesenen Schlüssel, oder lassen Sie ihn leer, um etwas hinzuzufügen.`,
   trigger_missing: "Wählen Sie, was zu diesem Schritt führt.",
   condition_missing: "Wählen Sie einen Guard: Ohne ihn würden die folgenden Fälle nie geprüft.",
   no_such_step: "Wählen Sie den Schritt, zu dem es weitergeht.",

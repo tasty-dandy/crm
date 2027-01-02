@@ -63,13 +63,13 @@ pub struct Workflow {
 #[ts(export)]
 pub struct WorkflowInput {
     /// Made from its name in English. It never changes.
-    key: String,
-    labels: Labels,
+    pub key: String,
+    pub labels: Labels,
     /// Never changes.
-    object: String,
-    definition: Definition,
+    pub object: String,
+    pub definition: Definition,
     #[serde(default)]
-    places: Places,
+    pub places: Places,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -77,11 +77,11 @@ pub struct WorkflowInput {
 #[ts(export)]
 pub struct WorkflowUpdate {
     /// The one that was read.
-    version: i32,
-    labels: Labels,
-    definition: Definition,
+    pub version: i32,
+    pub labels: Labels,
+    pub definition: Definition,
     /// Those that are there stay without it.
-    places: Option<Places>,
+    pub places: Option<Places>,
 }
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Workflow>> {
@@ -221,7 +221,7 @@ pub async fn delete(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
 }
 
 /// Two workflows of a module never have the same name, in the same language.
-async fn check_names(
+pub async fn check_names(
     tx: &mut TenantTx,
     module: &str,
     labels: &Labels,
@@ -358,7 +358,10 @@ fn using(definition: &Definition, module: &str) -> Option<String> {
         let found = definition.actions().find(|(.., one)| is(one));
         found.map(|(path, ..)| format!("{path}.{at}"))
     };
-    let of_block = |one: &Action| one.object().is_some_and(|it| crm_schemas::block_of(it) == module);
+    let of_block = |one: &Action| {
+        one.object()
+            .is_some_and(|it| crm_schemas::block_of(it) == module)
+    };
     let records = || {
         let mut all = definition.records();
         let found = all.find(|(_, one)| crm_schemas::block_of(&one.object) == module);

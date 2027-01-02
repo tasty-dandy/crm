@@ -250,7 +250,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
   );
 
   const save = useWorkflowChange<void, Automation>(
-    (api) => {
+    ({ api }) => {
       const { labels, places } = draft;
       const definition = definitionOf(draft);
       if (automation) {
@@ -283,7 +283,7 @@ function Editing({ data, events: allEvents, values, module, automation, offers, 
       },
     },
   );
-  const remove = useWorkflowChange<void>((api) => api("DELETE", addressOf(automation!)), {
+  const remove = useWorkflowChange<void>(({ api }) => api("DELETE", addressOf(automation!)), {
     onSaved: unsaved.release,
     onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
   });

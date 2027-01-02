@@ -41,17 +41,6 @@ impl Wrongs {
         })
     }
 
-    /// The same, told from what has it.
-    pub fn within(self, parent: &str) -> Self {
-        Self(self.0.into_iter().map(|one| one.within(parent)).collect())
-    }
-
-    pub fn extend(&mut self, others: Self) {
-        for one in others.0 {
-            self.add(one);
-        }
-    }
-
     pub fn first(self) -> Result<()> {
         self.0.into_iter().next().map_or(Ok(()), Err)
     }
@@ -76,8 +65,8 @@ mod tests {
         }
         assert!(all.has("steps[1].to") && !all.has("steps[1]"));
         assert!(all.touches("steps[1]") && all.touches("steps[10]") && !all.touches("steps[11]"));
-        let all = all.within("definition").all();
+        let all = all.all();
         let fields: Vec<_> = all.iter().filter_map(Error::field).collect();
-        assert_eq!(fields, ["definition.steps[1].to", "definition.steps[10].key"]);
+        assert_eq!(fields, ["steps[1].to", "steps[10].key"]);
     }
 }

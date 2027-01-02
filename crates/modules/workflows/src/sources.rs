@@ -354,6 +354,69 @@ impl<'a> Checks<'a> {
         })
     }
 
+    /// The places that are known at this spot, by key.
+    fn places(&self, spot: Spot<'_>) -> Vec<String> {
+        let mut all = vec![RECORD.to_owned()];
+        let relations = relations(self.catalogue, self.object).into_iter();
+        all.extend(relations.map(|one| one.key));
+        let made = self.definition.actions().filter(|(.., action)| {
+            let maker = self.definition.maker(&action.key, spot);
+            matches!(maker, Some(Maker::Before(_)))
+        });
+        all.extend(made.map(|(.., action)| format!("made.{}", action.key)));
+        let told = |object: &str| {
+            let mut events = self.definition.events_to(spot);
+            object != self.object && events.any(|event| is_about(self.catalogue, event, object))
+        };
+        let objects = self.catalogue.records().iter();
+        let objects = objects.map(|one| one.object.name);
+        all.extend(
+            objects
+                .filter(|one| told(one))
+                .map(|one| format!("event.{one}")),
+        );
+        let starts = self.definition.starts.iter();
+        let origins: BTreeSet<_> = starts.clone().flat_map(|one| one.follows.keys()).collect();
+        all.extend(origins.into_iter().map(|one| format!("origin.{one}")));
+        let sent: BTreeSet<_> = starts
+            .filter_map(|one| crm_schemas::key_of(&one.event))
+            .collect();
+        all.extend(sent.into_iter().map(|one| format!("started.{one}")));
+        all
+    }
+
+    /// The sources that suit a field there: what it can be a copy of, or a link to. For a day,
+    /// what it can be counted from too.
+    pub async fn sources_for(
+        &mut self,
+        tx: &mut TenantTx,
+        spot: Spot<'_>,
+        field: &Field,
+    ) -> Result<Vec<String>> {
+        let mut all = Vec::new();
+        for key in self.places(spot) {
+            let (catalogue, object) = (self.catalogue, self.object);
+            let Some(there) = place(catalogue, object, self.definition, &key) else {
+                continue;
+            };
+            let is_record = !matches!(there.at, At::Started(_));
+            let is_it = field.object.as_deref() == Some(there.object);
+            if field.kind == Kind::Record && is_record && is_it {
+                all.push(key.clone());
+            }
+            let fields = self.fields_of(tx, &there).await?.iter();
+            let suited = fields.filter(|one| same(field, one));
+            all.extend(suited.map(|one| match one.key.starts_with(EXTENDED) {
+                true => format!("{key}.{}", one.key),
+                false => format!("{key}.fields.{}", one.key),
+            }));
+        }
+        // A link is the same told from the record, or as the record that it leads to.
+        let mut seen = BTreeSet::new();
+        all.retain(|key| seen.insert(key.clone()));
+        Ok(all)
+    }
+
     /// Tells all that could never work, and where it is.
     pub async fn all(&mut self, tx: &mut TenantTx, wrong: &mut Wrongs) -> Result<()> {
         for (path, spot, action) in self.definition.actions() {
@@ -707,11 +770,11 @@ async fn limits(
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "ComposeTarget")]
 pub struct Target {
-    service: String,
+    pub service: String,
     #[serde(default)]
-    context: BTreeMap<String, String>,
+    pub context: BTreeMap<String, String>,
     /// Its key, among the fields of the service.
-    field: String,
+    pub field: String,
 }
 
 impl Target {

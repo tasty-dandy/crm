@@ -21,7 +21,7 @@ use crate::wrongs::Wrongs;
 const MAX_DAYS: u16 = 3650;
 
 /// Steps, and what leads from one to another. The first step is where it starts.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "WorkflowDefinition")]
 pub struct Definition {
@@ -449,7 +449,7 @@ pub struct Button {
 /// What is expected of the records that a workflow made for the one that follows it, or
 /// that people added there. Those that are archived do not count. How many there are, or
 /// what they add up to: at least one of them.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "WorkflowRecords")]
 pub struct Records {
@@ -602,7 +602,12 @@ impl Definition {
                 wrong.add(refused.on(format!("{path}.key")));
             }
             keys.push(step.key.clone());
-            tidy(&mut step.labels, &format!("{path}.labels"), reference, wrong);
+            tidy(
+                &mut step.labels,
+                &format!("{path}.labels"),
+                reference,
+                wrong,
+            );
             let mut known = BTreeSet::new();
             step.fields.retain(|field| known.insert(field.clone()));
             for moment in Moment::ALL {
@@ -962,7 +967,7 @@ impl Step {
         }
     }
 
-    fn list_mut(&mut self, moment: Moment) -> &mut Vec<Action> {
+    pub fn list_mut(&mut self, moment: Moment) -> &mut Vec<Action> {
         match moment {
             Moment::Enter => &mut self.actions,
             Moment::During => &mut self.timed_actions,
@@ -1148,7 +1153,12 @@ impl Button {
         if let Some(Err(error)) = self.key.as_deref().map(check_key) {
             wrong.add(error.on(format!("{path}.key")));
         }
-        tidy(&mut self.labels, &format!("{path}.labels"), reference, wrong);
+        tidy(
+            &mut self.labels,
+            &format!("{path}.labels"),
+            reference,
+            wrong,
+        );
         self.question.retain(|_| self.confirm);
         if let Err(error) = crm_filling::texts::clean_text(&mut self.question) {
             wrong.add(error.within(&format!("{path}.question")));

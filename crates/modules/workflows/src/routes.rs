@@ -3,6 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use crm_guards::Catalogue;
+use crm_kernel::actions::Action;
 use crm_kernel::culture::Labels;
 use crm_kernel::events::BUSINESS;
 use crm_kernel::http::{Json, Path, Query};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::building::{self, WorkflowDeed};
 use crate::composing::{self, ComposeInput, ComposedText};
 use crate::following::{self, Added, Followed, InProgress, Press, WithGuard};
 use crate::forcing::{self, Force};
@@ -25,6 +27,7 @@ pub fn routes() -> Router<Db> {
         .route("/", get(list))
         .route("/events", get(all_events))
         .route("/with_guard/{key}", get(with_guard))
+        .route("/actions", get(actions))
         .route("/relations/{object}", get(relations))
         .route("/single/{object}", get(single))
         .route("/records/{object}/{id}", get(followed))
@@ -78,6 +81,12 @@ async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<WorkflowDet
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let all = store::all(&mut tx).await?;
     Ok(Json(details(&mut tx, all).await?))
+}
+
+/// What can be done with them, for the screens.
+async fn actions(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Action<WorkflowDeed>>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(building::actions(&mut tx).await?))
 }
 
 async fn create(

@@ -736,6 +736,9 @@ export const reasons: ReasonTexts = {
   start_missing: "Aggiunga almeno un avvio.",
   step_missing: "Aggiunga almeno una fase.",
   step_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra fase.`,
+  first_step: "Il workflow comincia qui: questa fase non si può eliminare.",
+  unknown_line: ({ key }) =>
+    `Niente ha qui la chiave «${key}». Usi una chiave che è stata letta, o la lasci vuota per aggiungere qualcosa.`,
   trigger_missing: "Scelga ciò che porta a questa fase.",
   condition_missing: "Scelga un guard: senza, i casi seguenti non verrebbero mai provati.",
   no_such_step: "Scelga la fase in cui andare.",

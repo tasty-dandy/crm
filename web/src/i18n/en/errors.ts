@@ -739,6 +739,9 @@ export const reasons: ReasonTexts = {
   start_missing: "Add at least one start.",
   step_missing: "Add at least one step.",
   step_key_taken: ({ key }) => `The key “${key}” is already that of another step.`,
+  first_step: "The workflow begins here: this step cannot be deleted.",
+  unknown_line: ({ key }) =>
+    `Nothing has the key “${key}” here. Take a key that was read, or leave it empty to add something.`,
   trigger_missing: "Choose what leads to this step.",
   condition_missing: "Choose a guard: without it, the next cases would never be tried.",
   no_such_step: "Choose the step to go to.",
