@@ -5,4 +5,4 @@ export type BusinessEventInput = { module: string,
 /**
  * Made from its name in English. Neither ever changes.
  */
-key: string, labels: Labels, };
+key: string, labels: Labels, roles?: Array<string>, };

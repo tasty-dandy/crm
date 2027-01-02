@@ -771,8 +771,10 @@ export function eventPart(asked: EventOptions): Part<DraftEvent> {
         type: "choice",
         required: true,
         readOnly,
+        ...(isButton && { help: texts.aButtonHelp }),
         choices: [
-          { value: BUTTON, label: texts.aButton },
+          // From before buttons were those of the pages: none is added.
+          ...(isButton ? [{ value: BUTTON, label: texts.aButton }] : []),
           ...(isFree("records") ? [{ value: RECORDS, label: texts.recordsReady }] : []),
           ...eventChoices(
             events.filter(({ name }) => isFree("event", name)),

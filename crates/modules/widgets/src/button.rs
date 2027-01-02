@@ -1,18 +1,18 @@
 //! What the component « Button » does: it sends an event of the tenant from a record, and
-//! nothing else. Who can press it and what it asks are the same as for a button of a
-//! workflow: see [`crm_filling`].
+//! nothing else. Who can press it is told by this event: see [`crm_filling`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use crm_filling::{check_press, copies, texts};
 use crm_guards::{Catalogue, Subject};
 use crm_kernel::acts::{self, Act};
 use crm_kernel::culture::{Labels, Language};
 use crm_kernel::deeds::{Deed, ScreenAction};
+use crm_kernel::events::{self, Sent};
 use crm_kernel::uses::Setting;
-use crm_kernel::{Error, Reason as Common, Result, TenantTx, events};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx};
 use crm_presets::{Composed, Part};
-use crm_schemas::{Field, FieldType, SENT, Sending};
+use crm_schemas::{Definition, Field, FieldType, REQUIRING, SENT, Sending};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -48,10 +48,6 @@ pub struct Button {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Composed>")]
     pub question: Composed,
-    /// The roles that it is for, instead of those that can change the record.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(optional, as = "Option<Vec<Uuid>>")]
-    pub roles: Vec<Uuid>,
 }
 
 /// What a field of the event is given.
@@ -106,8 +102,8 @@ pub struct Press {
     pub values: Map<String, Value>,
 }
 
-/// Checks what a button does and cleans it up, except its guard and its roles. The error
-/// tells where in the button.
+/// Checks what a button does and cleans it up, except its guard. The error tells where in
+/// the button.
 pub async fn check(
     tx: &mut TenantTx,
     catalogue: &Catalogue,
@@ -134,7 +130,7 @@ pub async fn check(
     for field in fields.active_fields() {
         let key = field.key.as_str();
         match button.values.get_mut(key) {
-            None if field.required => return Err(on(Error::invalid(Common::Required), key)),
+            // One that the event cannot do without is asked for: see `is_asked`.
             None | Some(Given::Ask) => {}
             Some(Given::Constant { value }) => {
                 let one = Map::from_iter([(key.to_owned(), value.clone())]);
@@ -173,8 +169,6 @@ pub async fn check(
     }
     texts::clean_text(&mut button.question).map_err(|error| error.within("question"))?;
     crm_filling::check_question(catalogue, object, &button.question)?;
-    button.roles.sort();
-    button.roles.dedup();
     Ok(())
 }
 
@@ -210,10 +204,58 @@ impl Button {
             .any(|(target, key)| target == setting.within && key == setting.key)
     }
 
-    /// Whether it sends this event.
+    /// Whether it sends this event. A field that becomes required is asked for by itself.
     pub fn sends(&self, setting: &Setting<'_>) -> bool {
-        setting.kind == SENT && crm_schemas::event_in(&self.event) == Some(setting.key)
+        setting.kind == SENT
+            && setting.within != REQUIRING
+            && crm_schemas::event_in(&self.event) == Some(setting.key)
     }
+}
+
+/// What a button gives to its event from a record, before anyone types anything.
+struct Prepared {
+    values: Map<String, Value>,
+    /// Keys of the fields that the person fills in.
+    asked: HashSet<String>,
+}
+
+/// A field that the event cannot do without is asked for as soon as the button gives it
+/// nothing: it has no value set, or what it reads of this record is empty.
+async fn prepare(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    (object, id): (&str, Uuid),
+    button: &Button,
+    fields: &Definition,
+) -> Result<Prepared> {
+    let mut all = Prepared {
+        values: Map::new(),
+        asked: HashSet::new(),
+    };
+    for field in fields.active_fields() {
+        let key = &field.key;
+        let (value, is_asked) = match button.values.get(key) {
+            Some(Given::Ask) => (None, true),
+            None => (None, field.required),
+            Some(Given::Constant { value }) => (Some(value.clone()), false),
+            Some(Given::Copy { source }) => {
+                let value = copies::value(tx, catalogue, object, id, source).await?;
+                let value = value.filter(|value| !value.is_null());
+                let is_empty = value.is_none();
+                (value, is_empty && field.required)
+            }
+            Some(Given::Text { text }) => {
+                let text = crm_filling::written(tx, catalogue, object, id, text).await?;
+                let is_empty = text.is_none();
+                (text.map(Value::String), is_empty && field.required)
+            }
+        };
+        if is_asked {
+            all.asked.insert(key.clone());
+        }
+        all.values.extend(value.map(|value| (key.clone(), value)));
+    }
+    Ok(all)
 }
 
 /// How it is for whoever looks at this record.
@@ -225,16 +267,19 @@ pub async fn view(
 ) -> Result<ButtonView> {
     let met = is_met(tx, (object, id), button).await?;
     let key = crm_schemas::event_in(&button.event).unwrap_or_default();
-    let event = crm_schemas::event_with_fields(tx, key).await?;
-    let asks = event.iter().flat_map(|(_, fields)| fields.active_fields());
-    let asks = asks.filter(|field| matches!(button.values.get(&field.key), Some(Given::Ask)));
+    let mut asks = Vec::new();
+    if let Some((_, fields)) = crm_schemas::event_with_fields(tx, key).await? {
+        let Prepared { asked, .. } = prepare(tx, catalogue, (object, id), button, &fields).await?;
+        let fields = fields.active_fields();
+        asks.extend(fields.filter(|one| asked.contains(&one.key)).cloned());
+    }
     Ok(ButtonView {
         action,
         met,
         otherwise: button.otherwise.clone().filter(|_| !met),
         confirm: button.confirm,
         question: crm_filling::written(tx, catalogue, object, id, &button.question).await?,
-        asks: asks.cloned().collect(),
+        asks,
     })
 }
 
@@ -265,23 +310,32 @@ async fn is_met(tx: &mut TenantTx, (object, id): (&str, Uuid), button: &Button) 
 }
 
 /// Sends its event from a record that the person sees and that is not archived. What
-/// comes twice with the same id is sent once. `act`: see [`crm_kernel::acts`].
+/// comes twice with the same id is sent once. `act`: see [`crm_kernel::acts`]. `awaited`: only
+/// if something waits for the event now, unless nothing listens to it.
 pub async fn press(
     tx: &mut TenantTx,
     catalogue: &Catalogue,
     (object, id): (&str, Uuid),
-    act: &str,
+    (act, awaited): (&str, bool),
     button: &Button,
     press: Press,
 ) -> Result<()> {
     let ctx = tx.context().clone();
     let record = catalogue.record(object).map_err(Error::conflict)?;
-    check_press(&ctx, record, &button.roles)?;
     let gone = || Error::conflict(crm_schemas::Reason::UnknownBusinessEvent);
     let key = crm_schemas::event_in(&button.event).ok_or_else(gone)?;
+    let event = crm_schemas::event_with_fields(tx, key).await?;
+    let (event, fields) = event.ok_or_else(gone)?;
+    check_press(&ctx, record, &event.roles)?;
     let from = Some((object, id));
     if events::is_sent(tx, press.id, key, from).await? {
         return Ok(());
+    }
+    if awaited {
+        let told = events::awaited(tx, (object, id), &[key.to_owned()]).await?;
+        if told.get(key) == Some(&false) {
+            return Err(Error::conflict(Reason::NotAwaited));
+        }
     }
     if !is_met(tx, (object, id), button).await? {
         let otherwise = button.otherwise.clone();
@@ -295,26 +349,22 @@ pub async fn press(
         other: None,
     };
     acts::check(tx, pressing).await?;
-    let event = crm_schemas::event_with_fields(tx, key).await?;
-    let (event, fields) = event.ok_or_else(gone)?;
-    let is_asked = |key: &str| matches!(button.values.get(key), Some(Given::Ask));
+    let Prepared { mut values, asked } =
+        prepare(tx, catalogue, (object, id), button, &fields).await?;
+    let is_asked = |key: &str| asked.contains(key);
     if let Some(key) = press.values.keys().find(|key| !is_asked(key)) {
         let reason = crm_schemas::Reason::UnknownProperty;
         return Err(Error::invalid(reason).on(format!("extended.{key}")));
     }
-    let mut values = press.values;
-    for (key, given) in &button.values {
-        let value = match given {
-            Given::Ask => None,
-            Given::Constant { value } => Some(value.clone()),
-            Given::Copy { source } => copies::value(tx, catalogue, object, id, source).await?,
-            Given::Text { text } => {
-                let text = crm_filling::written(tx, catalogue, object, id, text).await?;
-                text.map(Value::String)
-            }
-        };
-        values.extend(value.map(|value| (key.clone(), value)));
-    }
+    values.extend(press.values);
+    // Nothing leaves if the workflow that waits for it would refuse it.
+    let leaving = Sent {
+        id: press.id,
+        key: key.to_owned(),
+        record: Some((object.to_owned(), id)),
+        values: values.clone(),
+    };
+    events::check_sending(tx, &leaving).await?;
     let sending = Sending {
         key,
         // On a record of the base, it comes with its event.
@@ -355,7 +405,7 @@ mod tests {
     fn what_is_not_set_is_not_kept() {
         let kept = json!({ "event": "m_a.event:b" });
         let button = Button::deserialize(&kept).unwrap();
-        assert!(!button.confirm && button.roles.is_empty() && button.values.is_empty());
+        assert!(!button.confirm && button.values.is_empty());
         assert_eq!(json!(button), kept);
     }
 

@@ -11,6 +11,7 @@
 //! - A tenant makes events of its own, with fields: see [`send`].
 //! - What other programs send makes one too, that nothing reacts to: see [`receive`].
 
+mod awaited;
 mod blockages;
 mod business;
 mod catalogue;
@@ -37,6 +38,7 @@ use crate::acts::Acts;
 use crate::db::SystemTx;
 use crate::{Context, Error, Reason, Result, TenantTx};
 
+pub use awaited::{awaited, check_sending};
 pub use business::{BUSINESS, ModuleTold, Sent, SentEvent, SentField, is_sent, send, sent};
 pub(crate) use catalogue::link_of;
 pub use catalogue::{

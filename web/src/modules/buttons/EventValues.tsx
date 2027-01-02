@@ -101,8 +101,7 @@ function Value({
 }) {
   const texts = t.buttons;
   const name = named(field.labels);
-  const mode: Mode = given?.mode ?? "empty";
-  const missing = field.required && !given ? t.reasons.required : null;
+  const mode: Mode = given?.mode ?? (field.required ? "ask" : "empty");
   const known = given?.mode !== "copy" || sources.some(({ key }) => key === given.source);
   return (
     <fieldset className={`workflow-fill ${mode === "text" ? "wide" : ""}`} aria-label={name}>
@@ -113,7 +112,7 @@ function Value({
       <Select
         label={t.workflows.comesFrom}
         value={mode}
-        error={mode === "empty" || mode === "ask" ? (problem("") ?? missing) : null}
+        error={mode === "empty" || mode === "ask" ? problem("") : null}
         options={modesFor(field, sources, mode).map((mode) => ({
           value: mode,
           label: texts.modes[mode],

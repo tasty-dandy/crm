@@ -129,6 +129,8 @@ pub struct Going<'a> {
     pub about: &'a [Named],
     /// The event of the tenant that the record started with.
     pub sent: Option<&'a Sent>,
+    /// The event of the tenant that has the record take this way, if one does.
+    pub arrived: Option<&'a Sent>,
     /// Who makes the passage: see [`person`].
     pub person: Option<Uuid>,
     /// Someone is there to choose, when the CRM cannot tell which record it is.
@@ -525,8 +527,13 @@ impl Going<'_> {
         let Some(found) = self.place(place) else {
             return Ok(None);
         };
-        if let At::Started(event) = found.at {
-            let sent = self.sent.filter(|sent| sent.key == event);
+        let sent = match found.at {
+            At::Started(event) => Some((event, self.sent)),
+            At::Arrived(event) => Some((event, self.arrived)),
+            _ => None,
+        };
+        if let Some((event, sent)) = sent {
+            let sent = sent.filter(|sent| sent.key == event);
             let value = key.strip_prefix(EXTENDED).and_then(|key| {
                 let key = key.strip_prefix('.')?;
                 sent?.values.get(key).cloned()
@@ -637,7 +644,7 @@ impl Going<'_> {
                 let from = self.sent.and_then(|sent| sent.record.as_ref());
                 from.filter(|(from, _)| from == object).map(|(_, id)| *id)
             }
-            At::Started(_) | At::Person => None,
+            At::Started(_) | At::Arrived(_) | At::Person => None,
         };
         Ok(id.map(|id| (found.object.to_owned(), id)))
     }

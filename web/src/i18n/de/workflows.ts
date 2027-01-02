@@ -139,6 +139,7 @@ const workflows: Texts["workflows"] = {
   backToStep: (step) => `Zurück zu „${step}“`,
   onRecord: "Auf dem Eintrag",
   aButton: "Eine Schaltfläche auf dem Eintrag",
+  aButtonHelp: "Schaltflächen werden jetzt auf den Seiten eingestellt. Wählen Sie hier das erwartete Ereignis und setzen Sie ein Widget „Schaltfläche“, das es auslöst, auf die Seite. Bis dahin funktioniert diese weiter.",
   ofCompany: "Ein Ereignis des Unternehmens",
   alreadyThere: "Schon vorhanden",
   recordsReady: "Die Einträge sind bereit",
@@ -182,10 +183,7 @@ const workflows: Texts["workflows"] = {
     link: (from, to) => `Von „${from}“ zu „${to}“`,
     cause: "Was löst es aus?",
     anEvent: "Ein Ereignis",
-    byButton: "Über eine Schaltfläche möglich",
-    byButtonHelp: (step) => `Dieser Übergang ist auch im Eintrag möglich, mit einer Schaltfläche „${step}“.`,
-    already: "Das ist bereits eine Schaltfläche.",
-    nothing: "Wählen Sie ein Ereignis oder aktivieren Sie „Über eine Schaltfläche möglich“.",
+    nothing: "Wählen Sie ein Ereignis.",
     choose: "Ereignis auswählen",
     submit: "Pfeil hinzufügen",
     itself: (step) => `${step} (derselbe Schritt)`,
@@ -541,6 +539,8 @@ const workflows: Texts["workflows"] = {
     help: "Von einer anderen Art von Eintrag oder ohne Eintrag startet nichts: Der Verlauf sagt, warum.",
     /** What stays known of it all along the workflow. */
     sender: (object: string) => `${object}, von dem das Ereignis gesendet wurde`,
+    /** The one that has something done. */
+    arrived: (event: string) => `Ereignis „${event}“`,
     click: (event: string) => `Startereignis „${event}“`,
   },
   /** Why such an event had nothing start. */

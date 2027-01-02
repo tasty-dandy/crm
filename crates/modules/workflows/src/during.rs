@@ -157,6 +157,7 @@ pub async fn act(
         at,
         about: &[],
         sent: sent.as_ref(),
+        arrived: None,
         // Whoever had the record enter the step, even if it was a while ago.
         person: one.person_id,
         settling: None,

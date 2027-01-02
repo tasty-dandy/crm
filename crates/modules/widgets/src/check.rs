@@ -375,7 +375,7 @@ impl Layout<'_> {
         Ok(())
     }
 
-    fn placed(&self, placed: &Placed, path: &str, seen: &mut Seen) -> Result<()> {
+    fn placed(&self, placed: &mut Placed, path: &str, seen: &mut Seen) -> Result<()> {
         key(&placed.key, &mut seen.keys).map_err(|error| error.within(path))?;
         seen.count()?;
         let Some(widget) = self.widgets.get(&placed.widget) else {
@@ -389,6 +389,27 @@ impl Layout<'_> {
         self::path(self.catalogue, self.components, central, placed, widget)
             .map_err(|error| error.within(path))?;
         self.guard(placed.guard.is_some(), path)?;
+        if placed.add_guard.is_some() && self.screen.screen.object.is_none() {
+            let error = Error::invalid(Reason::NoCentralRecord);
+            return Err(error.on(format!("{path}.add_guard")));
+        }
+        // Only a button waits for something, and only a button to add does nothing at times: what
+        // the widget is can change after it was placed.
+        placed.awaited &= widget.definition.button.is_some();
+        if widget.definition.adds.is_none() {
+            placed.add_guard = None;
+        }
+        placed.add_otherwise = match (&placed.add_guard, placed.add_otherwise.take()) {
+            (Some(_), said) => {
+                let said = said.unwrap_or_default();
+                let said = said.validated("add_otherwise", self.language);
+                Some(said.map_err(|error| error.within(path))?)
+            }
+            (None, _) => None,
+        };
+        if widget.definition.button.is_some() && !placed.roles.is_empty() {
+            return Err(Error::invalid(Reason::UnsuitedSetting).on(format!("{path}.roles")));
+        }
         for (step, tab) in &placed.tabs {
             let path = format!("{path}.tabs.{step}");
             let known = match &widget.definition.steps {

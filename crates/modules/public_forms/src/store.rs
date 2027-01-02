@@ -55,6 +55,7 @@ pub async fn create(
         module: module.to_owned(),
         key: event_key(key),
         labels: event_labels(&input.labels),
+        roles: Vec::new(),
     };
     let fields = record.mirrored(&input);
     let event = crm_schemas::make_mirrored(tx, known, event, &fields).await;

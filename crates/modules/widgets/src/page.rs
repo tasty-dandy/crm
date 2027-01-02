@@ -9,7 +9,7 @@ use crm_guards::{Catalogue, Conditions};
 use crm_kernel::culture::Labels;
 use crm_kernel::deeds;
 use crm_kernel::screens::ScreenType;
-use crm_kernel::{Context, Error, Permission, Result, TenantTx};
+use crm_kernel::{Context, Error, Permission, Result, TenantTx, events};
 use serde::Serialize;
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
@@ -23,6 +23,7 @@ use crate::model::{
     Arrangement, Block, Item, PageLink, Placed, RecordList, Section, Size, Tab, Widget,
     WidgetDraft, Width,
 };
+use crate::path::Path;
 use crate::{button, check, data, does, layout, offer, pages, store};
 
 #[derive(Debug, Serialize, TS)]
@@ -107,6 +108,10 @@ pub struct AddsView {
     /// Key of its property that links it to the record of the screen. None if the
     /// screen has no record.
     pub field: Option<String>,
+    /// Whether it does something now: the record of the screen may not be ready for it.
+    pub met: bool,
+    /// Why it does not.
+    pub otherwise: Option<Labels>,
 }
 
 /// What the person needs to open a screen.
@@ -182,7 +187,9 @@ pub async fn of(
     };
     let meant = layout::placed(&sections).into_iter();
     let meant: Vec<_> = meant.filter(|placed| shown.is_meant(placed)).collect();
+    let rights = rights(tx, widgets.values()).await?;
     let mut asked = Vec::new();
+    let mut buttons = Vec::new();
     for one in meant {
         // One that means nothing any more says so by itself.
         let widget = &widgets[&one.widget];
@@ -190,12 +197,18 @@ pub async fn of(
         else {
             continue;
         };
-        if !path.is_seen(ctx) || !is_for(ctx, &catalogue, widget) {
+        if !path.is_seen(ctx) || !is_for(ctx, &catalogue, &rights, widget) {
             shown.hidden.insert(one.key.clone());
+        } else if widget.definition.button.is_some() {
+            if one.awaited {
+                buttons.push((one, widget, path));
+            }
         } else if one.hide_when_empty {
             asked.push((one, widget, path));
         }
     }
+    let unawaited = unawaited(tx, &buttons, record).await?;
+    shown.hidden.extend(unawaited);
     // A single light question for all of them, even in closed tabs.
     let guards: Vec<_> = asked
         .iter()
@@ -234,13 +247,69 @@ pub async fn of(
     Ok(Page { sections, placed })
 }
 
-/// Whether the person has the right to use a widget, once they see its record.
-fn is_for(ctx: &Context, catalogue: &Catalogue, widget: &Widget) -> bool {
+/// Whether someone has the right to see what is placed there.
+fn sees(ctx: &Context, placed: &Placed) -> bool {
+    placed.roles.is_empty() || ctx.has_role(&placed.roles)
+}
+
+/// The roles that can send each event of the tenant, by its full name.
+type Rights = HashMap<String, Vec<Uuid>>;
+
+/// Those of the events that these widgets send.
+async fn rights<'a>(
+    tx: &mut TenantTx,
+    widgets: impl IntoIterator<Item = &'a Widget>,
+) -> Result<Rights> {
+    let mut widgets = widgets.into_iter();
+    if !widgets.any(|one| one.definition.button.is_some()) {
+        return Ok(Rights::new());
+    }
+    let events = crm_schemas::business_events(tx).await?.into_iter();
+    Ok(events.map(|one| (one.target(), one.roles)).collect())
+}
+
+/// Whether the person has the right to use a widget, once they see its record: a button is for
+/// those who can send its event.
+fn is_for(ctx: &Context, catalogue: &Catalogue, rights: &Rights, widget: &Widget) -> bool {
     let Some(button) = &widget.definition.button else {
         return true;
     };
     let record = catalogue.record(&widget.object);
-    record.is_ok_and(|record| crm_filling::may_press(ctx, record, &button.roles))
+    let roles = rights.get(&button.event).map_or(&[][..], Vec::as_slice);
+    record.is_ok_and(|record| crm_filling::may_press(ctx, record, roles))
+}
+
+/// Keys of the buttons among these whose event nothing waits for from their record, though
+/// something listens to it. Each with its event, and where its record is.
+async fn unawaited(
+    tx: &mut TenantTx,
+    buttons: &[(&Placed, &Widget, Path<'_>)],
+    record: Option<Uuid>,
+) -> Result<HashSet<String>> {
+    let mut by_record: HashMap<(&str, Uuid), Vec<(&str, String)>> = HashMap::new();
+    for (placed, widget, path) in buttons {
+        let button = widget.definition.button.as_ref();
+        let event = button.and_then(|one| crm_schemas::event_in(&one.event));
+        let (Some(event), Some(record)) = (event, record) else {
+            continue;
+        };
+        if let Some(from) = data::single(tx, path, record).await? {
+            let there = by_record.entry((&widget.object, from)).or_default();
+            there.push((&placed.key, event.to_owned()));
+        }
+    }
+    let mut all = HashSet::new();
+    for (from, there) in by_record {
+        let mut events: Vec<_> = there.iter().map(|(_, event)| event.clone()).collect();
+        events.sort_unstable();
+        events.dedup();
+        let awaited = events::awaited(tx, from, &events).await?;
+        let hidden = there
+            .into_iter()
+            .filter(|(_, event)| awaited.get(event) == Some(&false));
+        all.extend(hidden.map(|(key, _)| key.to_owned()));
+    }
+    Ok(all)
 }
 
 /// Those of these guards that the record of the screen meets. Fails if the
@@ -312,7 +381,10 @@ impl Shown<'_> {
     /// Whether the record of the screen lets it be shown, whatever it has to show.
     fn is_meant(&self, placed: &Placed) -> bool {
         // None of them knows how records were.
-        !self.past && self.widgets.contains_key(&placed.widget) && self.passes(&placed.guard)
+        !self.past
+            && self.widgets.contains_key(&placed.widget)
+            && sees(self.ctx, placed)
+            && self.passes(&placed.guard)
     }
 
     fn passes(&self, guard: &Option<String>) -> bool {
@@ -405,9 +477,12 @@ impl Shown<'_> {
                 Some(link.field.as_ref()?.key.clone())
             }
         };
+        let met = self.passes(&placed.add_guard);
         Some(AddsView {
             labels: adds.labels.clone(),
             field,
+            met,
+            otherwise: placed.add_otherwise.clone().filter(|_| !met),
         })
     }
 
@@ -487,6 +562,9 @@ pub async fn data_from(
     let catalogue = Catalogue::load(tx).await?;
     ctx.require(to_open(&catalogue, screen))?;
     let (placed, widget) = placed_at(tx, screen, key).await?;
+    if !sees(ctx, &placed) {
+        return Err(Error::forbidden(crm_filling::Reason::RoleNotAllowed));
+    }
     let asker = Asker {
         ctx,
         components,
@@ -549,7 +627,8 @@ pub async fn press(
     let from = data::single(tx, &path, record).await?;
     let from = from.ok_or(Error::NotFound)?;
     let act = does::act_of(&widget.key);
-    button::press(tx, &catalogue, (&widget.object, from), &act, button, press).await
+    let how = (act.as_str(), placed.awaited);
+    button::press(tx, &catalogue, (&widget.object, from), how, button, press).await
 }
 
 /// What a widget would show, before it is saved or placed: exactly what this
@@ -591,6 +670,10 @@ pub async fn preview(
         size: Size::default(),
         guard: None,
         hide_when_empty: false,
+        awaited: false,
+        roles: Vec::new(),
+        add_guard: None,
+        add_otherwise: None,
         tabs: BTreeMap::new(),
     };
     let asker = Asker {
@@ -643,8 +726,9 @@ async fn read(
         met(tx, ctx, catalogue, central, record, &[]).await?;
     }
     if let Some(button) = &widget.definition.button {
+        let rights = rights(tx, [widget]).await?;
         let from = match record {
-            Some(record) if tries || is_for(ctx, catalogue, widget) => {
+            Some(record) if tries || is_for(ctx, catalogue, &rights, widget) => {
                 data::single(tx, &path, record).await?
             }
             _ => None,

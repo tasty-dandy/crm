@@ -139,6 +139,7 @@ const workflows: Texts["workflows"] = {
   backToStep: (step) => `Torna a «${step}»`,
   onRecord: "Sulla scheda",
   aButton: "Un pulsante sulla scheda",
+  aButtonHelp: "I pulsanti ora si impostano nelle pagine. Scelga qui l'evento atteso, poi collochi nella pagina un widget «Pulsante» che lo attivi. Nel frattempo questo funziona ancora.",
   ofCompany: "Un evento dell'azienda",
   alreadyThere: "Già presente",
   recordsReady: "Le schede sono pronte",
@@ -182,10 +183,7 @@ const workflows: Texts["workflows"] = {
     link: (from, to) => `Da «${from}» a «${to}»`,
     cause: "Che cosa lo provoca?",
     anEvent: "Un evento",
-    byButton: "Accessibile con un pulsante",
-    byButtonHelp: (step) => `Questo passaggio si può fare anche dalla scheda, con un pulsante «${step}».`,
-    already: "È già un pulsante.",
-    nothing: "Scelga un evento o selezioni «Accessibile con un pulsante».",
+    nothing: "Scelga un evento.",
     choose: "Scegli l'evento",
     submit: "Aggiungi la freccia",
     itself: (step) => `${step} (la stessa fase)`,
@@ -540,6 +538,8 @@ const workflows: Texts["workflows"] = {
     help: "Da un altro tipo di scheda, o senza scheda, non si avvia nulla: la cronologia dice perché.",
     /** What stays known of it all along the workflow. */
     sender: (object: string) => `${object} che ha inviato l'evento`,
+    /** The one that has something done. */
+    arrived: (event: string) => `Evento «${event}»`,
     click: (event: string) => `Evento di avvio «${event}»`,
   },
   /** Why such an event had nothing start. */

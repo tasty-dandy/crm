@@ -23,7 +23,7 @@ use crm_kernel::http::{Json, Path};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{
     Context, Db, Error, OWN_PREFIX, Permission, Reason as Common, Result, SettingsState, TenantTx,
-    check_batch,
+    auth, check_batch,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -62,6 +62,10 @@ pub struct BusinessEvent {
     pub key: String,
     #[sqlx(json)]
     pub labels: Labels,
+    /// The roles that can send it, instead of those that can change the record that it is
+    /// sent from. What no one does needs none: an automation, a date, a webhook.
+    #[serde(default)]
+    pub roles: Vec<Uuid>,
 }
 
 impl BusinessEvent {
@@ -147,7 +151,11 @@ pub async fn check_filled(tx: &mut TenantTx, target: &str, field: Option<&str>) 
         return Ok(());
     };
     uses::lock(tx).await?;
-    let mut used_by = uses::of(tx, sent(key)).await?;
+    let asked = Setting {
+        within: REQUIRING,
+        ..sent(key)
+    };
+    let mut used_by = uses::of(tx, asked).await?;
     if let Some(key) = field {
         let filled = Setting {
             kind: links::FIELD,
@@ -163,6 +171,10 @@ pub async fn check_filled(tx: &mut TenantTx, target: &str, field: Option<&str>) 
     }
 }
 
+/// Among the settings that send an event, when one of its fields becomes required: what asks
+/// for it by itself does not count. Told by [`Setting::within`].
+pub const REQUIRING: &str = "requiring";
+
 const fn sent(key: &str) -> Setting<'_> {
     Setting {
         kind: SENT,
@@ -177,6 +189,18 @@ const fn heard<'a>(within: &'a str, key: &'a str) -> Setting<'a> {
         within,
         key,
     }
+}
+
+/// The events whose senders are of this role.
+pub async fn with_role(tx: &mut TenantTx, role: Uuid) -> Result<Vec<Usage>> {
+    let mut all = all(tx).await?;
+    all.retain(|event| event.roles.contains(&role));
+    let usage = |event: BusinessEvent| Usage {
+        object: objects::BUSINESS_EVENT_NAME,
+        id: event.id,
+        labels: event.labels,
+    };
+    Ok(all.into_iter().map(usage).collect())
 }
 
 /// What listens to an event that the tenant made, by its key.
@@ -209,6 +233,8 @@ struct BusinessEventView {
     module: String,
     key: String,
     labels: Labels,
+    /// Ids of the roles that can send it. None: those that can change the record.
+    roles: Vec<Uuid>,
     /// Its fields are in this schema.
     schema_id: Uuid,
     sent_by: Vec<Usage>,
@@ -238,6 +264,7 @@ async fn view(tx: &mut TenantTx, event: BusinessEvent) -> Result<BusinessEventVi
         module: event.module,
         key: event.key,
         labels: event.labels,
+        roles: event.roles,
     })
 }
 
@@ -346,6 +373,9 @@ pub struct BusinessEventInput {
     /// Made from its name in English. Neither ever changes.
     pub key: String,
     pub labels: Labels,
+    #[serde(default)]
+    #[ts(optional, as = "Option<Vec<Uuid>>")]
+    pub roles: Vec<Uuid>,
 }
 
 async fn create(
@@ -372,20 +402,31 @@ pub async fn make(tx: &mut TenantTx, input: BusinessEventInput) -> Result<Busine
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
     check_key(tx, &input.key).await?;
+    let roles = checked_roles(tx, input.roles).await?;
     let event: BusinessEvent = sqlx::query_as(
-        "INSERT INTO schemas.events (id, module, key, labels) VALUES ($1, $2, $3, $4)
-         RETURNING *",
+        "INSERT INTO schemas.events (id, module, key, labels, roles)
+         VALUES ($1, $2, $3, $4, $5) RETURNING *",
     )
     .bind(Uuid::now_v7())
     .bind(input.module)
     .bind(input.key)
     .bind(Jsonb(&labels))
+    .bind(roles)
     .fetch_one(tx.conn())
     .await?;
     let name = labels.get(language).unwrap_or(&event.key);
     store::ensure_for(tx, &event.target(), name).await?;
     events::record(tx, objects::BUSINESS_EVENT_CREATED, event.id).await?;
     Ok(event)
+}
+
+/// Each once. Refuses one that is not there.
+async fn checked_roles(tx: &mut TenantTx, mut roles: Vec<Uuid>) -> Result<Vec<Uuid>> {
+    roles.sort_unstable();
+    roles.dedup();
+    uses::lock(tx).await?;
+    auth::check_roles(tx, &roles).await?;
+    Ok(roles)
 }
 
 /// Refuses the key of any event of the application, even in an archived module.
@@ -423,6 +464,10 @@ async fn check_key(tx: &mut TenantTx, key: &str) -> Result<()> {
 #[ts(export)]
 struct BusinessEventUpdate {
     labels: Labels,
+    /// As they are if it says nothing of them.
+    #[serde(default)]
+    #[ts(optional)]
+    roles: Option<Vec<Uuid>>,
 }
 
 pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<BusinessEvent> {
@@ -439,22 +484,34 @@ async fn update(
     Json(input): Json<BusinessEventUpdate>,
 ) -> Result<Json<BusinessEventView>> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    let event = rename(&mut tx, id, input.labels).await?;
+    let event = change(&mut tx, id, input.labels, input.roles).await?;
     let view = view(&mut tx, event).await?;
     tx.commit().await?;
     Ok(Json(view))
 }
 
-pub async fn rename(tx: &mut TenantTx, id: Uuid, labels: Labels) -> Result<BusinessEvent> {
-    find(tx, id).await?;
+/// Its name, and who can send it unless nothing is said of them.
+pub async fn change(
+    tx: &mut TenantTx,
+    id: Uuid,
+    labels: Labels,
+    roles: Option<Vec<Uuid>>,
+) -> Result<BusinessEvent> {
+    let now = find(tx, id).await?;
     let language = culture::reference(tx).await?.language();
     let labels = labels.validated("labels", language)?;
-    let event: BusinessEvent =
-        sqlx::query_as("UPDATE schemas.events SET labels = $2 WHERE id = $1 RETURNING *")
-            .bind(id)
-            .bind(Jsonb(&labels))
-            .fetch_one(tx.conn())
-            .await?;
+    let roles = match roles {
+        Some(roles) => checked_roles(tx, roles).await?,
+        None => now.roles,
+    };
+    let event: BusinessEvent = sqlx::query_as(
+        "UPDATE schemas.events SET labels = $2, roles = $3 WHERE id = $1 RETURNING *",
+    )
+    .bind(id)
+    .bind(Jsonb(&labels))
+    .bind(roles)
+    .fetch_one(tx.conn())
+    .await?;
     events::record(tx, objects::BUSINESS_EVENT_UPDATED, id).await?;
     if let Some(name) = labels.get(language) {
         store::name_again(tx, &event.target(), name).await?;
@@ -728,6 +785,7 @@ mod tests {
             module: "installation".to_owned(),
             key: "installation_requested".to_owned(),
             labels: Labels::default(),
+            roles: Vec::new(),
         };
         let target = event.target();
         assert_eq!(target, "m_installation.event:installation_requested");

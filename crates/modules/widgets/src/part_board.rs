@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crm_guards::{Catalogue, Link, Via};
+use crm_kernel::auth::{self, RoleName};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::parameters::ParameterChoice;
 use crm_kernel::records::RecordType;
@@ -175,6 +176,8 @@ pub struct Board<'a> {
     pub languages: Vec<Language>,
     /// Those on the record of the page, if it has one.
     pub guards: Vec<(String, Labels)>,
+    /// Besides the administrators, who see everything.
+    pub roles: Vec<RoleName>,
     /// Of the tenant, by target.
     properties: HashMap<String, Vec<Field>>,
     components: &'a [Component],
@@ -215,11 +218,14 @@ impl<'a> Board<'a> {
             .map(|block| (block.key.to_owned(), block.names.into()))
             .collect();
         modules.extend(crm_schemas::module_names(tx).await?);
+        let mut roles = auth::role_names(tx).await?;
+        roles.retain(|one| !one.is_admin);
         let mut board = Self {
             sheet: sheet_of(&called.screen, &layout),
             version: layout.version,
             removed: layout.removed,
             languages: culture::languages(tx).await?,
+            roles,
             guards: match called.screen.screen.object {
                 Some(object) => conditions::about(tx, object).await?,
                 None => Vec::new(),
@@ -652,6 +658,10 @@ impl<'a> Board<'a> {
             },
             guard: None,
             hide_when_empty: false,
+            awaited: widget.definition.button.is_some(),
+            roles: Vec::new(),
+            add_guard: None,
+            add_otherwise: None,
             tabs: std::collections::BTreeMap::default(),
         };
         if let Some(way) = self.ways_to(widget).into_iter().next() {

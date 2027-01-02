@@ -625,6 +625,7 @@ export const reasons: ReasonTexts = {
   unsuited_setting: "Ce réglage n'existe pas pour ce composant.",
   button_needed: "Choisissez ce que le bouton déclenche.",
   button_value_unsuited: "Cette valeur ne convient pas à ce champ de l'évènement.",
+  not_awaited: "Rien n'attend plus cet évènement sur cette fiche : elle a avancé depuis. Rechargez la page.",
   button_value_refused: ({ name }) =>
     `« ${named(name)} » n'a pas une valeur que l'évènement accepte. Corrigez la fiche, ou demandez à la personne qui a réglé ce bouton.`,
   role_not_allowed: "Seuls certains rôles peuvent cliquer sur ce bouton.",
@@ -804,6 +805,7 @@ export const reasons: ReasonTexts = {
     `Rien n'a la clé « ${key} » ici. Reprenez une clé qui a été lue, ou laissez-la vide pour un ajout.`,
   trigger_missing: "Choisissez ce qui fait passer à cette étape.",
   condition_missing: "Choisissez un guard : sans lui, les cas suivants ne seraient jamais essayés.",
+  button_of_page: "Un bouton ne se règle plus dans un workflow : placez sur la page un widget « Bouton » qui déclenche l'évènement attendu.",
   no_such_step: "Choisissez l'étape où aller.",
   step_out_of_reach: ({ name }) => `On ne peut jamais arriver à l'étape « ${named(name)} ».`,
   change_of_nothing: "Seule une modification de la fiche elle-même peut préciser un champ.",

@@ -9,8 +9,10 @@ export type Given = { [key in string]: ButtonValue };
 export const askedAtFirst = (fields: Field[]): Given =>
   Object.fromEntries(fields.filter(({ required }) => required).map(({ key }) => [key, { mode: "ask" }]));
 
-export const isAsking = (values: Given | undefined) =>
-  Object.values(values ?? {}).some(({ mode }) => mode === "ask");
+/** One that the event cannot do without is asked for as soon as nothing is given to it. */
+export const isAsking = (values: Given | undefined, fields: Field[] = []) =>
+  Object.values(values ?? {}).some(({ mode }) => mode === "ask") ||
+  fields.some(({ key, required }) => required && !values?.[key]);
 
 export type Mode = ButtonValue["mode"] | "empty";
 

@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crm_guards::{Catalogue, GUARD, Via};
+use crm_kernel::auth::{self, ROLE};
 use crm_kernel::culture::{self, Culture};
 use crm_kernel::records::RELATION;
 use crm_kernel::screens::ScreenType;
@@ -402,6 +403,7 @@ pub async fn save(
         known && !supplied_in(&sections).contains(&key.as_str())
     });
     check_all(tx, components, screen, &mut sections).await?;
+    check_roles(tx, &sections).await?;
     let aside = saved(tx, screen.screen.key).await?;
     let mut aside = aside.and_then(|saved| saved.whole()).unwrap_or_default();
     // Whoever saves does not know of it: others still find it where it was.
@@ -622,8 +624,33 @@ pub fn guards(sections: &[Section]) -> Vec<(String, &str)> {
         if let Some(key) = guard {
             guards.push((format!("{path}.guard"), key));
         }
+        if let Element::Widget(Placed {
+            add_guard: Some(key),
+            ..
+        }) = element
+        {
+            guards.push((format!("{path}.add_guard"), key));
+        }
     });
     guards
+}
+
+/// Only to save: settings that come from elsewhere can name a role that is not here, and
+/// nobody but an administrator sees the widget then.
+async fn check_roles(tx: &mut TenantTx, sections: &[Section]) -> Result<()> {
+    let mut all = Vec::new();
+    check::each(sections, &mut |element, path| {
+        if let Element::Widget(placed) = element
+            && !placed.roles.is_empty()
+        {
+            all.push((path.to_owned(), placed.roles.clone()));
+        }
+    });
+    for (path, roles) in all {
+        let checked = auth::check_roles(tx, &roles).await;
+        checked.map_err(|error| error.within(&path))?;
+    }
+    Ok(())
 }
 
 /// The screens that have a widget.
@@ -657,7 +684,7 @@ fn using(
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if !matches!(
         setting.kind,
-        WIDGET | GUARD | RELATION | PROPERTY | MODULE | PAGE
+        WIDGET | GUARD | RELATION | PROPERTY | MODULE | PAGE | ROLE
     ) {
         return Ok(Vec::new());
     }
@@ -671,6 +698,13 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         GUARD => using(&layouts, &screens, |_, sections| {
             guards(sections).iter().any(|(_, key)| *key == setting.key)
         }),
+        ROLE => {
+            let id: Option<Uuid> = setting.key.parse().ok();
+            using(&layouts, &screens, |_, sections| {
+                let mut placed = placed(sections).into_iter();
+                id.is_some_and(|id| placed.any(|one| one.roles.contains(&id)))
+            })
+        }
         PAGE => using(&layouts, &screens, |_, sections| {
             linked(sections).contains(&setting.key)
         }),
