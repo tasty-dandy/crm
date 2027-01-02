@@ -39,6 +39,10 @@ pub struct ParameterChoice {
     pub group: Option<Labels>,
     /// Told once it is the one chosen.
     pub help: Option<Labels>,
+    /// Why it cannot be chosen now, as in a refusal. Only for programs: the screen tells those
+    /// apart.
+    #[serde(skip)]
+    pub off: Option<Map<String, Value>>,
 }
 
 impl ParameterChoice {
@@ -48,6 +52,15 @@ impl ParameterChoice {
             names: names.into(),
             group: None,
             help: None,
+            off: None,
+        }
+    }
+
+    /// `off`: what refuses it.
+    pub fn off(self, off: Option<&Error>) -> Self {
+        Self {
+            off: off.map(Error::told),
+            ..self
         }
     }
 

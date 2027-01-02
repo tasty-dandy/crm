@@ -232,6 +232,7 @@ async fn values_of(
                 key: choice.key.clone(),
                 text: teller.words.text(&choice.labels),
                 parent: None,
+                unavailable: None,
             });
             choices.collect()
         }
@@ -253,6 +254,7 @@ async fn values_of(
                 key: id.to_string(),
                 text: name,
                 parent: None,
+                unavailable: None,
             });
             people.collect()
         }

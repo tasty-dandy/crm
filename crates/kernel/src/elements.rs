@@ -52,6 +52,8 @@ pub enum Kind {
     Value,
     /// The same, inside an object: a record that comes with its module.
     Reference,
+    /// The same, on a page: a section, a tab, or what is in them.
+    Part,
 }
 
 /// In the order of the screen.
@@ -103,7 +105,7 @@ pub const REFUSAL_RULES: Names = Names::new(
 );
 
 /// The same order as [`Kind::ALL`], then those that are inside others.
-pub static KINDS: [Choice; 21] = [
+pub static KINDS: [Choice; 22] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -242,6 +244,16 @@ pub static KINDS: [Choice; 21] = [
             "Dato di riferimento",
         ),
     },
+    Choice {
+        key: "part",
+        names: Names::new(
+            "Élément d'une page",
+            "Part of a page",
+            "Elemento de una página",
+            "Teil einer Seite",
+            "Elemento di una pagina",
+        ),
+    },
 ];
 
 impl Group {
@@ -369,6 +381,13 @@ impl Kind {
                 "Referenzdaten",
                 "Dati di riferimento",
             ),
+            Self::Part => Names::new(
+                "Éléments d'une page",
+                "Parts of a page",
+                "Elementos de una página",
+                "Teile einer Seite",
+                "Elementi di una pagina",
+            ),
         }
     }
 
@@ -382,7 +401,7 @@ impl Kind {
             | Self::Field
             | Self::Value
             | Self::Reference => Group::Data,
-            Self::Page | Self::Widget | Self::Form => Group::Screens,
+            Self::Page | Self::Widget | Self::Form | Self::Part => Group::Screens,
             Self::Transaction
             | Self::Contract
             | Self::Service

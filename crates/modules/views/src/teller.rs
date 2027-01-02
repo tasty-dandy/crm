@@ -164,6 +164,7 @@ impl Teller {
             text: self.words.text(&value.labels),
             key: value.key,
             parent: value.parent,
+            unavailable: None,
         });
         Ok(active.collect())
     }
