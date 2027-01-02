@@ -20,7 +20,7 @@ mod views;
 use axum::Router;
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
-use crm_kernel::events::{BoxFuture, Column, ObjectType};
+use crm_kernel::events::{BoxFuture, Change, Column, ObjectType};
 use crm_kernel::merging::{Holding, Merge, Moved};
 use crm_kernel::people::Anonymised;
 use crm_kernel::records::{Relation, Values};
@@ -523,6 +523,15 @@ impl Module for Contacts {
             .filter(|inner| !inner.free);
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
         tables
+    }
+
+    /// The accounts that someone is linked to are only told to who sees them.
+    fn hide_changes<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        changes: &'a mut Vec<Change>,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(store::hide_links(tx, changes))
     }
 
     fn routes(&self) -> Router<Db> {

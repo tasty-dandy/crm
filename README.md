@@ -18,6 +18,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/filling` | Ce que les réglages ont en commun pour remplir et demander : copies d'une fiche, textes composés, boutons. Pas un module : il ne garde rien |
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
+| `crates/modules/search` | La recherche globale : retrouve les fiches par les champs que l'entreprise a choisis, leur aperçu, et les dernières que chacun a ouvertes |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise règle dans ses modules d'après un contrat OpenAPI, avec les tables qu'ils remplissent |
 | `crates/modules/webhooks` | Les services webhook : ce que d'autres logiciels envoient à l'entreprise, d'après leur contrat OpenAPI, et ce qui y est personnel |
@@ -528,8 +529,8 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
 | `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne de la fiche avant et après, sans celles des autres fiches changées en même temps. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
-| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise. `is_primary` en fait l'adresse principale, à la place de celle qui l'était. Un compte en a une au plus, et sans ce champ elle ne l'est pas |
-| `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
+| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise. `is_primary` en fait l'adresse principale, à la place de celle qui l'était. Un compte en a une au plus, et sans ce champ elle ne l'est pas. `is_verified`, avec `latitude` et `longitude` si on les a : elle est telle qu'un service l'a trouvée |
+| `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse. Sans `is_verified`, elle reste vérifiée tant que la rue, le code postal, la ville et le pays ne changent pas |
 | `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
 | `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter (`labels`, et `key` pour choisir sa clé), renommer (`labels`), ranger (`values`). Réservé aux administrateurs, comme les deux suivants |
 | `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Retirer, remettre : les adresses qui ont ce type le gardent. Il en reste toujours un. Un type ne s'efface jamais |
@@ -655,6 +656,8 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `DELETE /api/schemas/norms/{norme}` | La supprimer. Refusé (`norm_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
 | `GET /api/schemas/personal` | Quels champs sont des données personnelles (RGPD) : ceux du CRM (`supplied`, par table puis par clé, chacun avec son action `change`), et les identifiants des champs ajoutés qui le sont, par eux-mêmes ou par leur groupe (`added`). Ouvert à chaque membre |
 | `PUT /api/schemas/personal/{table}/{champ}` | Marquer un champ du CRM, comme `accounts.accounts/industry`, ou retirer la marque : `{ "personal": true }`. Demande le droit sur les propriétés. Retirer une marque posée par le module est refusé (`personal_by_module`). Un champ ajouté se change avec le reste du champ (`personal`) |
+| `GET /api/schemas/searchable` | Quels champs se cherchent dans la recherche globale, dit de la même façon : `supplied` et `added`. Un champ du CRM qui n'y est pas ne peut pas l'être, comme un oui ou non |
+| `PUT /api/schemas/searchable/{table}/{champ}` | Rendre un champ du CRM trouvable, ou non : `{ "searchable": true }`. Demande le droit sur les propriétés. Un champ ajouté se change avec le reste du champ (`searchable`) |
 | `POST /api/schemas/norms/try` | Essayer une valeur : `{ "norm": "schemas.siret", "value": "…" }`, ou `pattern` au lieu de `norm`. Répond `{ "accepted": true }` |
 | `GET /api/schemas/tables/{table}/off_rule/{id}` | Combien de fiches non archivées ne respectent pas la norme ou les limites d'une propriété : `count`, et `partial` si le compte s'est arrêté avant la fin |
 | `GET /api/schemas/duplicate_rules` | Toutes les règles de dédoublonnage. Ouvert à chaque membre |
@@ -712,6 +715,7 @@ Un compte donne ses valeurs dans `extended` :
   - L'entreprise l'ajoute sur les autres, et peut la retirer. C'est un réglage : elle suit les versions et apparaît dans l'historique. Si le code marque plus tard le même champ, celle de l'entreprise reste derrière.
   - Un champ ajouté est à Non au départ, sauf sur un contact et dans un évènement, où il est à Oui. Un groupe marqué rend personnel tout ce qu'il contient.
   - Un module lit les marques avec `crm_schemas::Personal::read(tx)`, sans connaître les champs à l'avance.
+- **Trouvable dans la recherche globale** (`searchable.rs`) : se choisit champ par champ, sur tous les objets et leurs tables liées. Aucun ne l'est au départ. C'est un réglage, qui suit les versions. Voir « Recherche globale ».
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
 - Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne ou sa sous-table disparaît.
 - **Une valeur retirée d'une liste** (`archived_at`, `archived_by`) n'est jamais effacée, même inutilisée, et garde sa clé. Seule la suppression d'une liste entière emporte ses valeurs.
@@ -722,6 +726,27 @@ Un compte donne ses valeurs dans `extended` :
 - Le nom de la colonne ou de la sous-table vient de la clé et ne change jamais. Une nouvelle propriété qui reprend la clé d'une propriété supprimée a un autre nom, comme `x_effectif_2` : l'historique ne les confond pas.
 - Ajouter ou supprimer une propriété, ou changer « Plusieurs », demande un court instant sans autre travail sur la table. Si elle reste occupée 3 secondes, la demande est refusée (`table_busy`), sans rien changer.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
+
+### Recherche globale
+
+Ctrl+K ou Alt+K (⌘K sur Mac), ou « Rechercher » en haut du menu, ouvre la recherche depuis n'importe quel écran. Elle trouve les fiches (`crates/modules/search`) et les écrans (`web/src/core/search`).
+
+| Appel | Effet |
+|---|---|
+| `GET /api/search?text=morel` | Les fiches qui ont tous les mots, dix à la fois : `skip`, `take` (10 au plus), et `object` pour un seul type. `types` compte celles de chaque type, `spots` dit où chaque mot a été trouvé. `is_set` est faux si aucun champ n'est choisi, `complete` tant que des fiches se préparent encore |
+| `GET /api/search/preview/{objet}/{id}` | L'aperçu d'une fiche : son nom, ses premiers champs remplis, sa dernière modification |
+| `GET /api/search/opened` | Les dix dernières fiches ouvertes par la personne connectée. Personne d'autre ne les voit |
+| `POST /api/search/opened/{objet}/{id}` | Noter qu'on ouvre une fiche. Ce n'est ni une activité du contact, ni une ligne d'historique |
+
+- **Ce qui se trouve** : une partie de mot suffit, dans n'importe quel ordre, sans accents ni majuscules. Un téléphone ou un numéro d'entreprise se trouve avec ou sans espaces. Les fiches archivées ne sortent pas.
+- **Les droits** : chacun ne trouve et ne compte que les fiches et les champs qu'il voit. Une valeur masquée ne se trouve que tapée en entier, par qui peut la voir.
+- **Ce qui est préparé** : les noms et les valeurs cherchées sont rangés dans deux tables (`names`, `entries`), découpés en morceaux de deux et trois lettres, avec un index de PostgreSQL. Aucun autre moteur de recherche.
+  - Un changement y est dès qu'il est enregistré, dans la même transaction (`settle`). Une fiche anonymisée ou supprimée n'y laisse rien.
+  - Quand un réglage change, `work` reprend les fiches par paquets. La recherche marche pendant ce temps et dit que des résultats peuvent manquer.
+  - Ces tables se refont à partir des fiches : elles ne sont ni suivies, ni copiées.
+- **Vitesse** : sur 200 000 fiches, une page arrive en moins d'une demi-seconde, même pour un mot qu'elles ont toutes.
+- **Un nouveau module** n'a rien à écrire : ses champs viennent de `structure()`, ses fiches de `records()`, son aperçu de sa vue, et ses écrans de son menu.
+- **Les écrans** viennent du menu de la personne et des onglets de « Réglages » (`web/src/core/settingsTabs.ts`) : un écran qu'elle ne peut pas ouvrir n'y est jamais.
 
 ### Guards
 
@@ -821,7 +846,7 @@ Un champ peut contenir des photos ou des documents. Dans sa grille : `accepts` (
 
 ### Champs calculés
 
-Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce n'est pas un type à part : il reste un nombre, une date, un texte ou oui/non. Dans sa grille, « Se remplit » le rend calculé, et une fenêtre sert à composer le calcul avec des boutons.
+Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce n'est pas un type à part : il reste un nombre, une date, un texte ou oui/non. Dans sa grille, « Se remplit » le rend calculé, et une fenêtre sert à composer le calcul avec des boutons. « Avec les fiches reliées » se règle dans la grille : voir plus bas.
 
 `formula` est la liste des morceaux du calcul, dans l'ordre où on les lit (`crates/modules/schemas/src/formula.rs`). Sans ce champ dans une modification, le calcul reste ; `[]` rend le champ à la saisie, avec ses dernières valeurs.
 
@@ -839,6 +864,21 @@ Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce
 - **Refusés** : un calcul qui dépend de lui-même (le refus montre le chemin), un guard qui dépend de la personne connectée, et supprimer un champ dont un calcul se sert.
 - **Donnée personnelle** : un tel champ ne sert que dans les calculs de sa propre fiche. Un champ masqué peut servir, et l'écran prévient que le résultat peut le laisser deviner.
 - **Limites** : une fiche ne lit pas les champs de ses spécialisations, mais l'inverse est possible. Pas dans un groupe de champs, ni dans un évènement.
+
+#### Avec les fiches reliées
+
+Un nombre ou une date peut venir des fiches dont un champ « Lien » mène à celle-ci (les commandes d'un compte) ou de ses propres lignes (les lignes d'une commande). Le calcul est alors un seul morceau, `related` : `from` (la table), `link` (le lien, ou `record` pour ses propres lignes), `guard` (« Seulement celles où »), `gathering` (`count`, `sum`, `average`, `smallest`, `largest`, `first`, `last`) et `of` (le champ lu).
+
+- **Sans aucune fiche**, compter et additionner donnent zéro, le reste est vide. Une fiche archivée ne compte pas.
+- **Toujours en arrière-plan** : créer, modifier, déplacer, archiver, restaurer, supprimer ou fusionner une fiche reliée fait refaire le calcul des deux côtés. En attendant, la fiche montre « Calcul en cours ».
+- **À la chaîne** : la ligne change le total de la commande, qui change celui du compte. Cinq calculs au plus se suivent (`formula_chain`).
+- **Le total est le même pour tout le monde**, même pour qui ne voit pas toutes ces fiches. « Les voir » ouvre leur liste, `?counted_by=<champ>:<fiche>`, limitée à celles que la personne voit.
+- **Un résultat qui change** fait démarrer un workflow ou une automatisation comme une modification de la fiche (acteur `system:worked_out`). L'historique de la fiche ne le montre pas, et sa version ne change pas. Changer le réglage ne prévient personne.
+- **Trier** : chaque champ calculé d'un objet, nombre, date ou texte non masqué, trie sa liste (`?sort=extended.<champ>`).
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/formulas/records/{objet}/{fiche}` | Pour chaque champ calculé de la fiche : s'il attend un nouveau résultat, et combien de fiches il compte |
 
 ### Champs qui désignent des personnes
 
@@ -1042,7 +1082,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 
 - **Sections** : quatre niveaux au plus, l'un dans l'autre. Une section range son contenu à gauche, en haut ou en onglets. Ce qui est caché ne laisse pas de trou, et une section dont tout est caché disparaît.
 - **Nom d'une section** : il se voit en titre au-dessus d'elle, dans la langue de chacun (`labels`, facultatif). Sans nom, rien ne se voit.
-- **Composer sur place** : dans l'éditeur, le nom d'une section se change d'un double-clic, sa largeur avec le crayon, et « + » propose d'y ajouter une section, un widget ou un lien. Chaque type de widget y a son icône (`web/src/modules/widgets/icons.ts`). Un composant ou une section se tire par toute sa surface, et se supprime d'un clic droit ; « ⋯ », en haut de sa grille, fait la même chose sans souris. Ctrl+Z annule et Ctrl+R rétablit, tant que rien n'est enregistré (`web/src/modules/widgets/arrange/history.ts`).
+- **Composer sur place** : dans l'éditeur, le nom d'une section se change d'un double-clic, sa largeur avec le crayon, et « + » propose d'y ajouter une section, un widget ou un lien. Chaque type de widget y a son icône (`web/src/modules/widgets/icons.ts`). Un composant ou une section se tire par toute sa surface, et se supprime d'un clic droit ; « ⋯ », en haut de sa grille, fait la même chose sans souris. Ctrl+Z annule et Ctrl+R rétablit (Cmd sur Mac), tant que rien n'est enregistré. Les workflows et les automatismes font pareil (`web/src/ui/useUndoing.ts`) ; l'écran appelle `remember()` avant chaque changement. Avec Maj, Ctrl+R et Cmd+R rechargent toujours la page.
 - **Régler un widget sur son aperçu**, dans « Modules » : un clic droit le renomme ou le supprime, un double-clic change son titre, « + » coche ses colonnes et elles se glissent par leur titre (`web/src/modules/widgets/Arranging.tsx`). Ailleurs, un aperçu se regarde seulement.
 - **Enregistrer dans « Modules »** : le bouton est toujours en haut à droite, dans le bandeau d'une copie ou dans une barre sans elle, et Ctrl+S ou Cmd+S font pareil. Un écran écrit `SaveButton` ou `SavingButton` là où il veut : `web/src/ui/Saving.tsx` l'y amène. Sur un téléphone, il reste en bas.
 - **Chemin** : trois relations au plus, depuis la fiche de l'écran. Une fiche atteinte par deux chemins ne compte qu'une fois.
@@ -1140,11 +1180,25 @@ Tout service a la même base, qu'il soit proposé par le CRM ou par un module de
 | `crm:assign_owner` « Désigner un responsable » | `object` | `record`, `user` |
 | `crm:wait` « Attendre » | rien | `amount`, un nombre entier, et `unit` : `minutes`, `hours` ou `days`. Un an au plus. Seulement dans un automatisme |
 | `crm:start_automation` « Lancer un automatisme » | `automation` : `m_support.automation:welcome` | `record`, une fiche du type sur lequel il porte |
+| `crm:find_address` « Base Adresse Nationale » | rien | `text`, l'adresse cherchée. Il sort du CRM (`call.send`), comme ceux des modules |
 | `crm:send_event` « Déclencher un évènement » | `object` et `event` : `m_installation.event:installation_done` | `record`, d'où il part, puis ceux de l'évènement : `extended.wished_date`… |
 
 Un service du CRM ne contrôle pas les droits de la personne : `call.needs()` dit la permission qu'il faudrait pour le faire à la main, et celui qui appelle décide. Pour écrire, il demande au module de l'objet (`Module::write_record`), qui applique ses propres règles.
 
 `GET /api/services/offers?module=` liste les services et qui les propose, `GET /api/services/offers/{nom}/fields?object=…&field=…&event=…` leurs champs. Les deux demandent `schemas.write`.
+
+### Validation d'adresse (RNVP)
+
+Le CRM propose un service qui redresse une adresse, vérifie qu'elle existe et donne sa position : `crm:find_address`, rangé dans « Validation d'adresse (RNVP) » (`crates/modules/services/src/addresses.rs`). Il interroge la Base Adresse Nationale, par le service public de la Géoplateforme (IGN), sans clé et pour la France seulement.
+
+- **Il fait partie du module de base**, où « Services » le montre avec ceux du CRM. Un clic mène à son réglage.
+- **Il remplit les adresses dès le départ.** Dans « Modules », sur la table « Adresses », le groupe « Remplir avec un service » permet de le garder, de n'en prendre aucun ou d'en choisir un autre, réglé d'après un contrat externe. C'est un réglage comme un autre : il se copie et se met en production.
+- **À la saisie**, l'écran propose des adresses sous la rue. Un clic remplit la rue, le code postal et la ville. « Valider l'adresse » contrôle une adresse tapée à la main. Rien ne change sans un clic, et rien n'empêche d'enregistrer.
+- **« Non vérifiée »** s'affiche sur une adresse que le service n'a pas reconnue, dans un pays qu'il connaît. « Vérifier » ouvre l'adresse pour la contrôler. Les adresses d'avant, celles des imports et celles reçues par l'API commencent ainsi. Un autre service, qui ne dit pas les pays qu'il connaît, vaut pour tous.
+- **Une rue sans le numéro tapé** est proposée, mais reste « Non vérifiée », sans position.
+- **Seule l'adresse part** : ni le nom du client, ni celui de l'entreprise, ni celui de la personne.
+- **La position** (`latitude`, `longitude`) est gardée avec l'adresse, sans être affichée. Elle s'efface dès que l'adresse change.
+- `CRM_ADDRESS_URL` remplace l'adresse du service public, pour une installation qui a le sien. Il doit répondre comme lui à `/search?q=…&limit=…`.
 
 ### Contrats externes
 
@@ -1270,7 +1324,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
   - L'API et les agents reçoivent ces champs comme paramètres de l'action.
 - **Un évènement venu d'ailleurs** fait avancer la fiche à laquelle il mène. Par un lien : `follows`, par type de fiche d'où il vient, comme pour un départ (`{"contact": "record.extended.main_account"}`). Par une valeur, pour un évènement de la société : `matches`, un champ de l'évènement (`field`) égal à un champ de la fiche (`to`), qui ne peut pas être le même sur deux fiches (`not_single` sinon). Aujourd'hui, seul un index unique de la base le garantit. Un évènement qui nomme directement la fiche n'a rien à régler. Le guard d'un cas peut porter sur la fiche suivie, sur celle d'où vient l'évènement, ou sur ce qu'il dit : on ne sait alors qu'à son arrivée s'il est rempli.
 - **S'il ne mène à aucune fiche** (lien vide, aucune fiche avec cette valeur, fiche archivée), rien n'avance, et l'historique de la fiche d'où il vient dit pourquoi, ou celui du workflow s'il ne vient d'aucune. Une fiche qui est à une étape sans passage pour cet évènement y reste, sans rien dire.
-- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Tirer une flèche demande un évènement (arbre de `eventTree.ts`, dans une liste qui se déplie, `ui/TreeSelect.tsx`) ou l'expiration. Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
+- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Tirer une flèche demande un évènement (arbre de `eventTree.ts`, dans une liste qui se déplie, `ui/TreeSelect.tsx`) ou l'expiration. Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Le clic droit (ou Maj+F10) ouvre le même menu que dans le schéma des objets (`ui/Menu.tsx`) : sur le fond, ajouter une étape, dont la case arrive à cet endroit ; sur une étape, la supprimer. Suppr ou Retour arrière supprime l'étape choisie. Supprimer une étape demande toujours une confirmation, et la première reste. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
 - **Un passage peut ramener à la même étape**, pour refaire ce qu'elle fait en entrant. Pas s'il se fait tout seul : ni l'expiration, ni l'attente de fiches.
 - **Une étape peut expirer** : `expiration` donne la durée (`after` : `amount` et `unit`, `minute`, `hour` ou `day`) et l'étape où aller (`to`). Le temps compte depuis l'entrée dans l'étape. Des jours sont ceux du calendrier de l'entreprise : ils tombent à la même heure, même si l'heure change entre-temps. À l'échéance, la fiche avance comme après un évènement, avec ses actions, et un échec se réessaie depuis la fiche. Si elle quitte l'étape avant, rien ne se passe. Archivée, elle ne bouge pas ; restaurée après l'échéance, elle avance aussitôt. Ce qui attend (`workflows.timers`) ne se copie pas dans un autre environnement.
 - **Une étape peut faire des actions pendant que la fiche y est** : `timed_actions`, chacune avec son délai (`after`, comme pour l'expiration), compté depuis l'entrée. Elles se font dans l'ordre du temps, puis dans celui de la liste, et toujours avant l'expiration. La condition est regardée à ce moment-là. Une action qui échoue n'arrête ni les suivantes ni l'expiration : elle se réessaie depuis la fiche tant que celle-ci est à l'étape. Sortir de l'étape supprime celles qui restent, et l'historique dit combien ; y revenir les reprogramme toutes. Rien ne se fait sur une fiche archivée : une fois restaurée, ce qui est tombé entre-temps ne se fait pas.
@@ -1683,6 +1737,14 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
     - La faire suivre de nouveau la fiche demande confirmation, avec les rôles qui retrouvent ou perdent un droit (`follows_again`).
   - Le code : `crates/modules/schemas/src/specializations.rs`, `SpecializationCard.tsx` pour sa carte et `web/src/modules/records/specializations.tsx` pour la saisie.
 - **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Les comptes et les contacts mènent aussi l'un vers l'autre, ou vers eux-mêmes : un compte et son compte parent. Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. Un groupe de champs ne contient pas de lien. L'objet se choisit dans « Vers », ou d'un clic dans le diagramme. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
+- **Plusieurs réponses** : un lien peut mener à plusieurs fiches (`multiple`), par exemple tous les leads d'un compte. Chacune est vérifiée comme une seule. Un widget ou un guard les suit comme les autres liens. Deux fiches fusionnées n'y comptent plus qu'une fois.
+- **Montrer aussi son historique** (`tells_history`, non par défaut) : la fiche montre, avec son historique, celui des fiches où mène ce lien. Chaque ligne dit de quelle fiche elle parle et y mène ; « Cette fiche seulement » les cache. Un devis et son opportunité, un compte et ses leads, un contrat et celui qu'il remplace.
+  - **Rien n'est recopié** : ce qui arrive ensuite sur la fiche d'origine se voit aussi. Retirer le lien ou le réglage retire ses lignes, ici seulement. Celles d'une fiche archivée restent.
+  - **De proche en proche**, jusqu'à 200 fiches, les plus proches d'abord. Une boucle s'arrête d'elle-même.
+  - **Mêmes droits que sur la fiche d'origine** : sans le droit de la voir, rien ne dit qu'elle existe. Un champ masqué reste masqué, une personne anonymisée le reste.
+  - Sur la fiche d'origine, « A donné » liste les fiches qui viennent d'elle.
+  - `GET …/{id}/history?sources=true` donne le tout, avec `of` sur chaque ligne venue d'ailleurs. `GET /api/schemas/sources/{table}/{id}` dit d'où vient une fiche (`from`) et ce qu'elle a donné (`gave`). Un programme ouvre une fiche avec `sources=true`.
+  - Le code : `crates/modules/schemas/src/sources.rs` et `crates/kernel/src/events/history.rs`. Un nouvel objet du programme dit comment se racontent ses lignes avec `told`, dans son `ScreenModule`.
 - **Guards d'un lien** : un lien peut avoir deux guards sur l'objet visé, indépendants, qui se choisissent sur la liaison ou sur son champ. « Contrainte » (`guard`) est évalué à chaque enregistrement de la fiche qui porte le lien, même si le lien n'a pas changé : s'il n'est pas rempli, rien ne s'enregistre (`linked_record_off_guard`). « Filtre de recherche » (`search_guard`) ne change que les fiches proposées. Les données de référence d'un module n'y sont pas soumises. `schemas` ne connaît pas `guards` : il passe par `crm_kernel::conditions`.
 - **Liaisons** : « Apporté par », « Partenaire de » relient deux fiches de n'importe quels objets, du même ou non. Ce n'est pas un champ : un type de liaison a un nom dans chaque sens, se voit sur les deux fiches, et s'ajoute aussi **en production**, sans copie ni version. Deux tables fixes : `relations.types` et `relations.relations`.
   - « Une seule » est garanti par la base, même si deux personnes relient en même temps. « Possible si » (`guard`) et « Fiches proposées » (`search_guard`) sont vérifiés par le serveur ; « Proposée si » (`offer_guard`) ne change que l'écran.

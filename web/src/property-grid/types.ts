@@ -58,7 +58,12 @@ export type Property =
    * `disabled`, `help` tells why.
    */
   | (Described & { type: "check"; detail?: string; disabled?: boolean })
-  | (Described & { type: "custom"; render: (control: Control) => ReactNode });
+  /** `needs`: whether something is there yet, when it cannot stay empty. */
+  | (Described & {
+      type: "custom";
+      needs?: { filled: boolean };
+      render: (control: Control) => ReactNode;
+    });
 
 /** Something to open, such as a value of a list. */
 export interface Row {
@@ -94,6 +99,8 @@ export interface Texts {
   no: string;
   /** The choice of a list where nothing is chosen. */
   choose: string;
+  /** What the dot beside a name means. */
+  required: string;
 }
 
 export interface PropertyGridProps {

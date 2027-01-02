@@ -34,6 +34,8 @@ pub mod formats;
 mod forms;
 mod formula;
 mod formulas;
+mod gathered;
+mod gathered_building;
 mod held;
 mod keys;
 mod layouts;
@@ -66,6 +68,9 @@ mod retention;
 mod routes;
 mod rows;
 mod rules;
+mod searchable;
+mod sorting;
+mod sources;
 mod specializations;
 mod store;
 mod stored;
@@ -131,6 +136,7 @@ pub use forms::{
     current, keep_writable, new_record, norms_of, property_key, record_fields, record_values,
     row_fields, schema_fields, specialization_key, usual,
 };
+pub use gathered::narrowed;
 pub use held::{
     FileState, StoredFile, details as file_details, give as give_file, ids as file_ids,
     to_fill as file_field,
@@ -174,6 +180,9 @@ pub use reference::{Original, delivered, same_values, take_back_rows};
 pub use retention::{ever as own_ever, kept as kept_objects, supplied as supplied_personal};
 pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input, writable};
 pub use rules::{Norm, date};
+pub use searchable::{Sought, can_see_whole, sought};
+pub use sorting::{by_field, calculated_sorts, order_by};
+pub use sources::{HistoryQuery, history, history_page};
 pub use specializations::{
     Specialization, Specializations, Whole as WholeSpecialization, active_in, edit_needs,
     given as specializations_given, read as specializations, read_all as specializations_of_rows,
@@ -206,7 +215,7 @@ pub struct Schemas {
 
 /// What makes a module of the tenant is told apart: see `reach`. The
 /// norms are for all of them.
-const SETTINGS: [SettingsTable; 12] = [
+const SETTINGS: [SettingsTable; 13] = [
     SettingsTable::new(modules::MODULES)
         .named_by(&["key"])
         .in_modules(|settings| reach::told(settings, modules::MODULES, "key")),
@@ -237,6 +246,11 @@ const SETTINGS: [SettingsTable; 12] = [
         .named_by(&["table_name", "key"])
         .also_in_modules(|settings| {
             own::rows_in_modules(settings, personal::PERSONAL, "table_name")
+        }),
+    SettingsTable::new(searchable::SEARCHABLE)
+        .named_by(&["table_name", "key"])
+        .also_in_modules(|settings| {
+            own::rows_in_modules(settings, searchable::SEARCHABLE, "table_name")
         }),
     SettingsTable::new(reference::REFERENCE).in_modules(reach::references_in),
 ];
@@ -386,7 +400,19 @@ impl Module for Schemas {
             },
             Migration {
                 version: 35,
-                sql: include_str!("../migrations/0035_retention.sql"),
+                sql: include_str!("../migrations/0035_sources.sql"),
+            },
+            Migration {
+                version: 36,
+                sql: include_str!("../migrations/0036_gathered.sql"),
+            },
+            Migration {
+                version: 37,
+                sql: include_str!("../migrations/0037_searchable.sql"),
+            },
+            Migration {
+                version: 38,
+                sql: include_str!("../migrations/0038_retention.sql"),
             },
         ]
     }
@@ -583,8 +609,12 @@ impl Module for Schemas {
                 Some(owner) => rows.part_of(owner.key, table.object),
                 None => rows,
             };
-            table.with_links(rows, settings, &objects)
+            (
+                table.with_links(rows, settings, &objects),
+                table.inner_links(settings, &objects),
+            )
         });
+        let tables = tables.flat_map(|(table, inner)| std::iter::once(table).chain(inner));
         tables.collect()
     }
 

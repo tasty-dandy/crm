@@ -25,6 +25,7 @@ crm-records = { path = "crates/modules/records" }
 crm-services = { path = "crates/modules/services" }
 crm-openapi = { path = "crates/openapi" }
 crm-scripts = { path = "crates/scripts" }
+crm-search = { path = "crates/modules/search" }
 crm-schemas = { path = "crates/modules/schemas" }
 crm-transactions = { path = "crates/modules/transactions" }
 crm-views = { path = "crates/modules/views" }

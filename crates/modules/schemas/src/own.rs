@@ -584,8 +584,10 @@ pub fn copied(settings: &SettingsState, objects: &[&Table]) -> Vec<CopiedTable> 
         }
         tables.push(table.with_links(records, settings, objects));
         let inner = table.inner_tables(settings).into_iter();
-        let inner = inner.filter(|inner| !inner.free);
+        let inner = inner.filter(|inner| !inner.free && inner.target.is_none());
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
+        // Only towards what is copied too.
+        tables.extend(table.inner_links(settings, objects));
     }
     tables
 }

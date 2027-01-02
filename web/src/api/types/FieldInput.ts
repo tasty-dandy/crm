@@ -17,6 +17,10 @@ format?: FieldFormat | null,
  */
 personal?: boolean | null, 
 /**
+ * The search of the whole CRM looks in its values.
+ */
+searchable?: boolean | null, 
+/**
  * See [`Field`].
  */
 masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<string> | null, needs_approval?: boolean | null, approvers?: Array<string> | null, 
@@ -24,6 +28,10 @@ masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<str
  * See [`Field`].
  */
 among_team?: string | null, opens_record?: boolean | null, 
+/**
+ * See [`Field`].
+ */
+tells_history?: boolean | null, 
 /**
  * See [`Field`].
  */

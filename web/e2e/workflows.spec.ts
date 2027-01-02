@@ -63,12 +63,15 @@ test("a workflow is set in its module, then changed under the records that follo
   // Its module has none yet.
   await page.goto(`${recette}/objets/nos-modules/sales`);
   await opened(page, "Workflows");
-  await expect(its(page)).toContainText("Un workflow fait avancer une fiche", SLOW);
+  await expect(its(page).getByText("Rien pour l'instant")).toBeVisible(SLOW);
   await its(page).getByRole("link", { name: "Nouveau workflow" }).click();
   await shows(page, "Nouveau workflow");
 
   // What to correct is told on each field, and nothing is saved.
   const starts = page.getByRole("region", { name: "Démarre quand" });
+  // What must be filled in has a dot, that turns pale.
+  const dot = gridOf(page).locator("label", { hasText: /^Nom en anglais$/ }).getByTitle("Obligatoire");
+  await expect(dot).not.toHaveClass(/pg-filled/);
   await button(page, "Créer le workflow").click();
   await expect(typed(page, "Nom")).toHaveAttribute("aria-invalid", "true");
   await typed(page, "Nom").fill("Installation");
@@ -84,6 +87,8 @@ test("a workflow is set in its module, then changed under the records that follo
   await typed(page, "Nom en anglais").fill("Installation");
   await button(page, "Créer le workflow").click();
   await expect(typed(page, "Première étape en anglais")).toHaveAttribute("aria-invalid", "true");
+  await expect(dot).toHaveClass(/pg-filled/);
+  await shot(page, "champs-obligatoires");
   await typed(page, "Première étape en anglais").fill("Ready");
   await expect(gridOf(page)).toContainText("installation");
   await expect(gridOf(page)).toContainText("ready");

@@ -8,7 +8,7 @@ const workflows: Texts["workflows"] = {
   itsWorkflows: "I suoi workflow",
   seeAll: "Vedi la tabella",
   none: "Nessun workflow.",
-  intro: "Un workflow fa avanzare una scheda fase per fase: parte quando succede qualcosa, poi un pulsante o un evento la porta alla fase successiva.",
+  intro: "Un workflow fa avanzare una scheda fase per fase: parte quando succede qualcosa, poi un evento la porta alla fase successiva.",
   create: "Nuovo workflow",
   kind: (module) => `Workflow del modulo «${module}»`,
   workflow: "Workflow",
@@ -169,8 +169,8 @@ const workflows: Texts["workflows"] = {
 
   schema: {
     of: (name) => `Schema del workflow «${name}»`,
-    help: "Invio per impostarla. Alt e le frecce per spostare la casella. Le frecce dello schema si aggiungono dal pannello della fase.",
-    drag: "Trascini un punto dal bordo di una casella su un'altra casella per aggiungere una freccia. Per eliminarne una, faccia clic sul suo nome, poi prema Canc.",
+    help: "Invio per impostarla. Alt e le frecce per spostare la casella. Canc per eliminare la fase. Le frecce dello schema si aggiungono dal pannello della fase.",
+    drag: "Trascini un punto dal bordo di una casella su un'altra casella per aggiungere una freccia. Clic destro sullo sfondo per aggiungere una fase. Per eliminare una fase o una freccia, faccia clic su di essa, poi prema Canc.",
     tidy: "Riordina le caselle",
     does: {
       enter: (count) => `${plural(count, "azione", "azioni")} all'ingresso`,
@@ -274,6 +274,7 @@ const workflows: Texts["workflows"] = {
     "crm:fill_field": "Compilare un campo",
     "crm:assign_owner": "Assegnare un responsabile",
     "crm:send_event": "Attivare un evento",
+    "crm:find_address": "Base nazionale degli indirizzi francesi",
     "crm:wait": "Attendere",
     "crm:start_automation": "Lanciare un automatismo",
   },

@@ -52,7 +52,7 @@ test("an event is made with its fields, and all of them are in one list", async 
   // Without any, the page says what they are for.
   await page.goto(`${recette}/objets/nos-modules/sales`);
   const its = await opened(page, "Évènements");
-  await expect(its).toContainText("Un évènement fonctionnel dit qu'il s'est passé quelque chose");
+  await expect(its.getByText("Rien pour l'instant")).toBeVisible();
   await its.getByRole("link", { name: "Tous les évènements" }).click();
   await expect(page.getByText(/^Aucun évènement fonctionnel\. Un évènement/)).toBeVisible(SLOW);
   const standard = page.getByRole("table", { name: /^Standard/ });

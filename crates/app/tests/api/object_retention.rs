@@ -45,6 +45,8 @@ async fn ready(db: &Db) -> (Company, Value, Client) {
     recette.ok("PUT", &path, change).await;
     let mut phone = field("phone", "Téléphone", "text");
     phone["personal"] = json!(true);
+    // What the search keeps of it goes too.
+    phone["searchable"] = json!(true);
     recette.ok("POST", &fields, phone).await;
     recette
         .ok("POST", &fields, field("ends_on", "Date de fin", "date"))

@@ -16,6 +16,7 @@ import { type Branch, branches, inOrder } from "./menu.ts";
 import { type MenuItem, Modules, type ScreenModule, useModules } from "./module.ts";
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
 import { BackupCodeUsed, MySignInLink } from "./MySignIn.tsx";
+import { Search } from "./search/Search.tsx";
 import { accessQuery, profileQuery, signInPageQuery, useRefresh } from "./queries.ts";
 import { TenantSignIn } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
@@ -150,6 +151,7 @@ function Shell({ modules }: { modules: ScreenModule[] }) {
 function Frame({ modules }: { modules: ScreenModule[] }) {
   const { tenant, user, production, can, path } = useTenant();
   const known = useModules(modules);
+  const menu = allowedMenu(known, tenant);
   return (
     <div className="shell">
       <MainMenu label={t.core.mainMenu}>
@@ -167,8 +169,9 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           </span>
           <Icon name="down" />
         </GeneralLink>
+        <Search menu={menu} modules={known} />
         <div className="menu">
-          {allowedMenu(known, tenant).map(({ item, inside }) =>
+          {menu.map(({ item, inside }) =>
             inside.length === 0 ? (
               <Entry key={item.path} item={item} />
             ) : (

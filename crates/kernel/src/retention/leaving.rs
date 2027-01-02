@@ -463,7 +463,12 @@ async fn read_links(tx: &mut TenantTx, kept: &Kept, since: DateTime<Utc>) -> Res
     };
     for (table, column) in &kept.leading {
         let ids = match column {
-            Some(_) => "VALUES (h.data ->> $2)",
+            // One, or a list of them.
+            Some(_) => {
+                "SELECT jsonb_array_elements_text(
+                     CASE jsonb_typeof(h.data -> $2) WHEN 'array' THEN h.data -> $2
+                          ELSE jsonb_build_array(h.data -> $2) END)"
+            }
             None => "SELECT DISTINCT found[1] FROM regexp_matches(h.data::text, $2, 'g') m (found)",
         };
         sqlx::query(AssertSqlSafe(format!(

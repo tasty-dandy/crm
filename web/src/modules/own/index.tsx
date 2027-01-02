@@ -17,7 +17,7 @@ import { NewOwn } from "./NewOwn.tsx";
 import { OwnList } from "./OwnList.tsx";
 import { OwnPage } from "./OwnPage.tsx";
 import { useKinds } from "./queries.ts";
-import { supplied } from "./supplied.tsx";
+import { supplied, toldOf } from "./supplied.tsx";
 
 /** A screen of the object in the address. */
 function Of({ Page }: { Page: ComponentType<{ kind: OwnKind }> }) {
@@ -50,6 +50,7 @@ export const own: ScreenModule = {
             (count: number) => plural(count, named(object.labels), named(object.plurals)),
           ]),
         ),
+        told: Object.fromEntries(known.map((kind) => [kind.name, toldOf(kind)])),
         objects: Object.fromEntries(
           known.map(({ name, icon, color, path }) => [
             name,

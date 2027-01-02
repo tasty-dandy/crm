@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { t } from "../../../i18n/index.ts";
 import { openedFrom } from "../../../core/addresses.ts";
@@ -6,6 +6,7 @@ import { useHere, useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { number } from "../../../i18n/words.ts";
 import { ErrorNote } from "../../../ui/controls.tsx";
+import { Hint } from "../../../ui/Hint.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import type { Arrival } from "./scope.ts";
 
@@ -38,7 +39,7 @@ interface Props {
   title: string;
   /** Nothing while they are read. */
   items: FamilyItem[] | undefined;
-  /** What it is for, when there is none. */
+  /** What it is for, told when the pointer stays still on its name. */
   intro: string;
   /** Open until someone closes it, where there is room. */
   usual?: boolean;
@@ -70,6 +71,8 @@ export function Family({
   const here = useHere();
   const origin = useOrigin();
   const list = useId();
+  const line = useRef<HTMLButtonElement>(null);
+  const hint = useId();
   const navigate = useNavigate();
   const stored = `crm.modules.${id}`;
   const [chosen, setChosen] = useState(() => localStorage.getItem(stored));
@@ -107,7 +110,14 @@ export function Family({
     <nav aria-label={title} className="family">
       <div className="family-head">
         <h3>
-          <button type="button" aria-expanded={open} aria-controls={list} onClick={toggle}>
+          <button
+            ref={line}
+            type="button"
+            aria-expanded={open}
+            aria-controls={list}
+            aria-describedby={intro ? hint : undefined}
+            onClick={toggle}
+          >
             <Icon name={open ? "down" : "right"} size={16} />
             <span className="grow">{title}</span>
             {count > 0 && (
@@ -129,9 +139,16 @@ export function Family({
           </Link>
         )}
       </div>
+      {intro && <Hint id={hint} text={intro} about={line} />}
       <div id={list} hidden={!open} className="family-items">
         <ErrorNote error={error} />
-        {items?.length === 0 && <p className="muted">{intro}</p>}
+        {items?.length === 0 && (
+          <>
+            <p className="muted family-none">{t.objects.noneYet}</p>
+            {/* With a finger, nothing stays still above its name. */}
+            <p className="muted family-intro">{intro}</p>
+          </>
+        )}
         <ul>
           {items?.map((item) => {
             const { key, label, detail, waits, to, state, deletable } = item;

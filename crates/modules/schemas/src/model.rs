@@ -8,7 +8,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::formula::Piece;
-use crate::{Reason, calculated, named, rules};
+use crate::{Reason, calculated, rules};
 
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
@@ -86,6 +86,9 @@ pub struct Field {
     /// [`Personal`](crate::Personal). In the record of a person, it is emptied once they
     /// are anonymised.
     pub personal: bool,
+    /// The search of the whole CRM looks in its values: see [`crate::searchable`].
+    #[serde(default)]
+    pub searchable: bool,
     /// Its value is only told in part: see [`crate::whole`].
     #[serde(default)]
     pub masked: bool,
@@ -107,6 +110,10 @@ pub struct Field {
     /// Whoever it names sees the record: see `named`.
     #[serde(default)]
     pub opens_record: bool,
+    /// For a link to a record: the history of what it leads to is told with that of the record
+    /// that has it. See [`crate::sources`].
+    #[serde(default)]
+    pub tells_history: bool,
     /// For a yes or no of a linked table: a single row of each record has it at yes. See
     /// [`crate::one`].
     #[serde(default)]
@@ -234,6 +241,9 @@ pub struct FieldInput {
     /// See [`Field`]. By default, it is for a contact and for an event, and only there.
     #[ts(optional = nullable)]
     pub personal: Option<bool>,
+    /// The search of the whole CRM looks in its values.
+    #[ts(optional = nullable)]
+    pub searchable: Option<bool>,
     /// See [`Field`].
     #[ts(optional = nullable)]
     pub masked: Option<bool>,
@@ -250,6 +260,9 @@ pub struct FieldInput {
     pub among_team: Option<Uuid>,
     #[ts(optional = nullable)]
     pub opens_record: Option<bool>,
+    /// See [`Field`].
+    #[ts(optional = nullable)]
+    pub tells_history: Option<bool>,
     /// See [`Field`].
     #[ts(optional = nullable)]
     pub only_one: Option<bool>,
@@ -338,7 +351,6 @@ impl FieldInput {
         self.labels = self.labels.validated("labels", reference)?;
         let lists = [self.list.is_some(), self.new_list.is_some()];
         check_choice(self.field_type, lists, self.target.is_some())?;
-        check_multiple(self.field_type, self.target.as_deref(), self.multiple)?;
         if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
             return Err(Error::invalid(Reason::NestedOnlyInGroups).on("nested_schema_id"));
         }
@@ -487,15 +499,6 @@ pub fn file_rules(
     )
 }
 
-/// A link only leads to one record, but can name several people.
-pub fn check_multiple(field_type: FieldType, target: Option<&str>, multiple: bool) -> Result<()> {
-    let names = target.is_some_and(|target| named::named(target).is_some());
-    if multiple && field_type == FieldType::Link && !names {
-        return Err(Error::invalid(Reason::SingleLink).on("multiple"));
-    }
-    Ok(())
-}
-
 /// What becomes of the changes that wait for a field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -522,6 +525,9 @@ pub struct FieldUpdate {
     /// As it is by default.
     #[ts(optional = nullable)]
     pub personal: Option<bool>,
+    /// The search of the whole CRM looks in its values.
+    #[ts(optional = nullable)]
+    pub searchable: Option<bool>,
     /// As they are by default, as the two below.
     #[ts(optional = nullable)]
     pub masked: Option<bool>,
@@ -538,6 +544,9 @@ pub struct FieldUpdate {
     pub among_team: Option<Uuid>,
     #[ts(optional = nullable)]
     pub opens_record: Option<bool>,
+    /// See [`Field`].
+    #[ts(optional = nullable)]
+    pub tells_history: Option<bool>,
     /// See [`Field`].
     #[ts(optional = nullable)]
     pub only_one: Option<bool>,

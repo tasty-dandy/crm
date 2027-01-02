@@ -135,7 +135,7 @@ test("nothing leaves a test nor a production unless someone says so", async ({ b
   await page.goto(`${HOME}/${production.slug}/comptes/${here.id}`);
   await page.getByRole("button", { name: "Ajouter une adresse" }).click(SLOW);
   const entry = page.getByRole("dialog");
-  const search = entry.getByRole("searchbox", { name: "Trouver une adresse" });
+  const search = entry.getByLabel("Adresse", { exact: true });
   await search.fill("12 quai");
   await expect(entry.getByText(/^La recherche ne répond pas\./)).toBeVisible();
   expect(site.state.calls.length).toBe(calls);
@@ -181,7 +181,11 @@ test("nothing leaves a test nor a production unless someone says so", async ({ b
   await page.goto(`${HOME}/${other!.slug}/comptes/${theirs.id}`);
   await page.getByRole("button", { name: "Ajouter une adresse" }).click(SLOW);
   await expect(entry.getByLabel("Ville")).toBeVisible();
-  await expect(search).toHaveCount(0);
+  // It still has the service of the CRM, and not this one.
+  const received = site.state.calls.length;
+  await search.fill("12 quai");
+  await expect(entry.getByText(/^La recherche ne répond pas\./)).toBeVisible();
+  expect(site.state.calls.length).toBe(received);
   await page.goto(`${HOME}/${other!.slug}/objets/services/${finding.id}`);
   await expect(page).toHaveURL(new RegExp(`/${other!.slug}/objets`), SLOW);
   await expect(page.getByText("Trouver une adresse")).toHaveCount(0);

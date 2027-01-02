@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use crm_guards::Narrowing;
+use crm_kernel::events::Change;
 use crm_kernel::records::{self, Values};
 use crm_kernel::text::optional;
 use crm_kernel::{
@@ -81,6 +82,10 @@ pub struct Filter {
     pub assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     pub off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: see `crm_schemas::narrowed`.
+    pub counted_by: Option<String>,
+    /// A calculated field, when they are not in their usual order: see `crm_schemas::order_by`.
+    pub by: Option<String>,
     /// A guard that they meet, and where they are in their workflows.
     pub narrowing: Narrowing,
     /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
@@ -96,15 +101,15 @@ pub async fn list(
     ctx: &Context,
     filter: &Filter,
 ) -> Result<(Vec<Contact>, i64)> {
-    let only: Option<Vec<Uuid>> = match filter.off_rule {
-        Some(field) => {
-            let mut tables = vec![&TABLE, &EMAIL_TABLE, &PHONE_TABLE, &LINKS];
-            tables.extend(crm_schemas::linked_to(tx, &TABLE).await?);
-            let (found, _) = crm_schemas::off_rule(tx, &tables, field, filter.archived).await?;
-            Some(found.into_iter().collect())
-        }
-        None => None,
-    };
+    let only = crm_schemas::narrowed(
+        tx,
+        &TABLE,
+        &[&EMAIL_TABLE, &PHONE_TABLE, &LINKS],
+        filter.off_rule,
+        filter.counted_by.as_deref(),
+        filter.archived,
+    )
+    .await?;
     // Who works with an account that the person does not see is not told.
     if let Some(account) = filter.account_id
         && crm_accounts::find(tx, account).await?.is_none()
@@ -149,8 +154,12 @@ pub async fn list(
         .bind(&guard.input)
         .fetch_one(tx.conn())
         .await?;
+    let order = match &filter.by {
+        Some(by) => crm_schemas::order_by(tx, &TABLE, "c", by).await?,
+        None => "lower(last_name), lower(first_name)".to_owned(),
+    };
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} {matches} ORDER BY {first}lower(last_name), lower(first_name), id LIMIT $8 OFFSET $9"
+        "SELECT {COLUMNS} {matches} ORDER BY {first}{order}, id LIMIT $8 OFFSET $9"
     )))
     .bind(&filter.search)
     .bind(filter.account_id)
@@ -590,4 +599,26 @@ pub async fn unlink(tx: &mut TenantTx, id: Uuid, account_id: Uuid, heirs: &Heirs
         .await?;
     leaving.gone(tx).await?;
     events::record_about(tx, objects::ACCOUNT_REMOVED, id, &[(ACCOUNT, account_id)]).await
+}
+
+/// Takes away the links to the accounts that whoever asks does not see.
+pub async fn hide_links(tx: &mut TenantTx, changes: &mut Vec<Change>) -> Result<()> {
+    let linked = |change: &Change| {
+        let row = change.after.as_ref().or(change.before.as_ref())?;
+        row["account_id"].as_str()?.parse::<Uuid>().ok()
+    };
+    let is_link = |change: &Change| change.table_name == LINKS.name;
+    let links = changes.iter().filter(|change| is_link(change));
+    let accounts: Vec<Uuid> = links.filter_map(linked).collect();
+    if accounts.is_empty() {
+        return Ok(());
+    }
+    let seen = match tx.allows(crm_accounts::READ) {
+        true => crm_accounts::names(tx, &accounts).await?,
+        false => HashMap::new(),
+    };
+    changes.retain(|change| {
+        !is_link(change) || linked(change).is_some_and(|id| seen.contains_key(&id))
+    });
+    Ok(())
 }

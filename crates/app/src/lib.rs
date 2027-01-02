@@ -54,6 +54,7 @@ pub fn modules() -> Vec<Box<dyn Module>> {
             components: &crm_widgets::STANDARD,
             tables: TABLES,
         }),
+        Box::new(crm_search::Search { tables: TABLES }),
     ]
 }
 

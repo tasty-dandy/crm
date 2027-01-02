@@ -27,7 +27,7 @@ use crate::retention::Chosen;
 use crate::structure::{FIELDS, SCHEMAS};
 use crate::{
     Table, alike, approvals, business, event_building, field_building, held, masked, named,
-    norm_building, one, reference_building, retention, store,
+    norm_building, one, reference_building, retention, searchable, sources, store,
 };
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
@@ -914,12 +914,13 @@ impl Added {
                 "norm": field.norm, "minimum": field.minimum, "maximum": field.maximum,
                 "guard": field.guard, "search_guard": field.search_guard,
                 "personal": personal.has_added(field.id), "names": field.labels,
-                "masked": field.masked,
+                "searchable": field.searchable, "masked": field.masked,
                 "visible_characters": field.masked.then_some(field.visible_characters),
                 "seen_by": Some(&field.seen_by).filter(|roles| !roles.is_empty()),
                 "needs_approval": field.needs_approval,
                 "approvers": Some(&field.approvers).filter(|roles| !roles.is_empty()),
                 "among_team": field.among_team, "opens_record": field.opens_record,
+                "tells_history": field.tells_history,
                 "only_one": field.only_one, "always_one": field.always_one,
                 "accepts": field.accepts, "max_size": field.max_size,
             });
@@ -1033,6 +1034,7 @@ fn field_columns() -> Vec<Column> {
             ),
         ),
         yes("personal", personal::NAMES),
+        yes("searchable", searchable::NAMES),
         yes("masked", masked::MASKED),
         raw("visible_characters", masked::VISIBLE),
         raw("seen_by", masked::SEEN_BY),
@@ -1040,6 +1042,7 @@ fn field_columns() -> Vec<Column> {
         raw("approvers", approvals::APPROVERS),
         raw("among_team", named::AMONG),
         yes("opens_record", named::OPENS),
+        yes("tells_history", sources::TELLS),
         yes("only_one", one::ONLY),
         yes("always_one", one::ALWAYS),
         raw("accepts", held::ACCEPTED),

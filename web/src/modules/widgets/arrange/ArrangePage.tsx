@@ -27,7 +27,9 @@ import {
   useUnsavedChanges,
   SavingButton,
 } from "../../../ui/controls.tsx";
+import { type History, NOTHING, recorded } from "../../../ui/history.ts";
 import { useTyping } from "../../../ui/typing.ts";
+import { useUndoing } from "../../../ui/useUndoing.ts";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { type Lock, useScreenLock } from "../../schemas/objects/ModuleGrid.tsx";
@@ -57,16 +59,6 @@ import {
   withWidgetGuard,
 } from "./draft.ts";
 import { type Editor, EditorContext, type Panel, textsOf } from "./editor.ts";
-import {
-  askedBy,
-  type History,
-  type Moment,
-  NOTHING,
-  recorded,
-  stepped,
-  undoesAlone,
-  writtenIn,
-} from "./history.ts";
 import { LinkGrid, namesInside, SectionGrid, TabGrid, WholeGrid } from "./grids.tsx";
 import { ListedGrid } from "./ListedGrid.tsx";
 import {
@@ -232,6 +224,12 @@ type Question =
   | { type: "conflict"; by: string | null; widget: boolean }
   | { type: "remove"; key: string };
 
+/** All that « Enregistrer » would send. */
+interface Moment {
+  draft: Draft;
+  page: PageDraft | null;
+}
+
 /** What is kept while someone is on another page. */
 interface Kept {
   draft: Draft;
@@ -240,7 +238,7 @@ interface Kept {
   example: string | null;
   tabs: Record<string, string>;
   page: PageDraft | null;
-  changes: History;
+  changes: History<Moment>;
   /** Element that gets the guard, or section that gets the widget. */
   target: string | null;
   /** When the guard is for what the widget of this element shows. */
@@ -311,14 +309,6 @@ export function Arranging({
   const [page, setPage] = useState<PageDraft | null>(
     () => resumed?.page ?? (own ? pageDraftOf(own.page) : null),
   );
-  const [changes, setChanges] = useState<History>(() => {
-    if (!resumed) return NOTHING;
-    const before: Moment = { draft: resumed.draft, page: resumed.page };
-    // What was made on the way is one more change.
-    return draft === resumed.draft ? resumed.changes : recorded(resumed.changes, before);
-  });
-  /** The field where the last change was written. */
-  const written = useRef<Element | null>(null);
   const [panel, setPanel] = useState<Panel>(() =>
     added
       ? { type: "element", key: added.key }
@@ -393,17 +383,9 @@ export function Arranging({
     show(draft.sections, key);
   };
   const change = (next: Draft) => {
-    remember();
+    undoing.remember();
     setDraft(next);
     touched();
-  };
-  /** What is there before something changes. */
-  const remember = () => {
-    const field = writtenIn(document.activeElement);
-    if (field === null || field !== written.current) {
-      setChanges((before) => recorded(before, { draft, page }));
-    }
-    written.current = field;
   };
   const touched = () => {
     setFailure(null);
@@ -411,7 +393,7 @@ export function Arranging({
     if (save.error) save.reset();
   };
   const changePage = (next: PageDraft) => {
-    remember();
+    undoing.remember();
     setPage(next);
     touched();
   };
@@ -488,8 +470,7 @@ export function Arranging({
       saved.page ? pages.keeps(pageDraftOf(saved.page)) : true,
     ].every(Boolean);
     setDraft((now) => withoutSaved(now, sent, widgets));
-    setChanges(NOTHING);
-    written.current = null;
+    undoing.forget();
     setFailure(null);
     // Back to the whole page, unless something is still being typed.
     if (all) setPanel({ type: "element", key: null });
@@ -519,31 +500,26 @@ export function Arranging({
     },
     { onDone: () => void again(t.arrange.resetDone) },
   );
-  const step = (way: "undo" | "redo") => {
-    const next = stepped(changes, { draft, page }, way);
-    if (!next) return setAnnounced(way === "undo" ? t.arrange.nothingToUndo : t.arrange.nothingToRedo);
-    const { sections } = next.moment.draft;
-    setChanges(next.history);
-    setDraft(next.moment.draft);
-    setPage(next.moment.page);
-    written.current = null;
-    touched();
-    // What it is about may be gone, or not be there yet.
-    const about = "key" in panel ? panel.key : panel.container;
-    if (about !== null && !find(sections, about)) setPanel({ type: "element", key: null });
-    setAnnounced(way === "undo" ? t.arrange.undone : t.arrange.redone);
-  };
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const way = askedBy(event);
-      if (!way || event.defaultPrevented || document.querySelector("dialog[open]")) return;
-      const alone = undoesAlone(document.activeElement);
-      // Reloading by mistake would lose the work, even from a field that undoes by itself.
-      if (!alone || event.key.toLowerCase() === "r") event.preventDefault();
-      if (!alone && !save.isPending) step(way);
-    };
-    addEventListener("keydown", onKeyDown);
-    return () => removeEventListener("keydown", onKeyDown);
+  const undoing = useUndoing<Moment>({
+    start: () => {
+      if (!resumed) return NOTHING;
+      const before = { draft: resumed.draft, page: resumed.page };
+      // What was made on the way is one more change.
+      return draft === resumed.draft ? resumed.changes : recorded(resumed.changes, before);
+    },
+    now: { draft, page },
+    onStep: (moment, way) => {
+      setDraft(moment.draft);
+      setPage(moment.page);
+      touched();
+      // What it is about may be gone, or not be there yet.
+      const about = "key" in panel ? panel.key : panel.container;
+      if (about !== null && !find(moment.draft.sections, about)) setPanel({ type: "element", key: null });
+      setAnnounced(way === "undo" ? t.arrange.undone : t.arrange.redone);
+    },
+    onNothing: (way) =>
+      setAnnounced(way === "undo" ? t.arrange.nothingToUndo : t.arrange.nothingToRedo),
+    isBusy: save.isPending,
   });
 
   /** Someone else saved meanwhile. */
@@ -614,7 +590,7 @@ export function Arranging({
   const backHere = arrangePath(screen.key, record) + resuming;
   /** Goes to another page, which leads back to all that is here. */
   const leaveFor = (to: string, target: string | null, place?: GuardPlace) => {
-    const here = { draft, panel, example, tabs, page, changes, target, ...(place && { place }) };
+    const here = { draft, panel, example, tabs, page, changes: undoing.changes, target, ...(place && { place }) };
     keep(tenant.id, screen.key, here satisfies Kept);
     // For whoever comes back with the button of the browser.
     history.replaceState(history.state, "", location.pathname + resuming);

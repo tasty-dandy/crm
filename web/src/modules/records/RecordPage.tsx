@@ -22,7 +22,9 @@ import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { MaskedIn } from "../schemas/Masked.tsx";
 import { RefusedChanges, WithChanges } from "../schemas/Pending.tsx";
+import { ToRecord } from "../schemas/FieldText.tsx";
 import { useSchemas } from "../schemas/queries.ts";
+import { nameText } from "../schemas/values.ts";
 import { InThePast } from "../schemas/Withdrawn.tsx";
 import { Anonymised } from "./Anonymised.tsx";
 import { ChooseAnother } from "./ChooseAnother.tsx";
@@ -33,11 +35,11 @@ import { RecordLockNote, usePause, useRecordLock } from "./lock.tsx";
 import { mergeAddress } from "./merging/address.ts";
 import { MergedNote } from "./merging/Merged.tsx";
 import { useMerged } from "./merging/queries.ts";
-import { useArchive, useRecord } from "./queries.ts";
+import { useArchive, useRecord, useSources } from "./queries.ts";
 import { Refusal } from "./Refusal.tsx";
 import { t } from "../../i18n/index.ts";
 import { textOf } from "../../i18n/messages.ts";
-import { named } from "../../i18n/names.ts";
+import { named, ownName } from "../../i18n/names.ts";
 import type { Reason } from "../../i18n/words.ts";
 
 export interface RecordProps<Detail> {
@@ -298,6 +300,8 @@ export function RecordProperties({
   const fields = propertiesOf(kind, schemas);
   const shown = useBlockFields(fields);
   const title = useBlockTitle(t.records.propertiesOf(tenant.name));
+  // Nothing tells what it had given then.
+  const past = useSearchParams()[0].has("at");
   /** Another value is being chosen there. */
   const [choosing, setChoosing] = useState<Field | null>(null);
   return (
@@ -316,6 +320,7 @@ export function RecordProperties({
           <Link to={path(`objets/${kind.one}`)}>{t.records.seeProperties}</Link>
         </p>
       )}
+      {!past && <Gave kind={kind} id={record.id} />}
       {choosing && (
         <ChooseAnother
           kind={kind}
@@ -337,6 +342,31 @@ export function RecordProperties({
         </ChooseAnother>
       )}
     </section>
+  );
+}
+
+/** « A donné »: the records that come from this one. Nothing without any. */
+function Gave({ kind, id }: { kind: RecordKind<string>; id: string }) {
+  const gave = useSources(kind, id).data?.gave ?? [];
+  if (gave.length === 0) return null;
+  return (
+    <dl className="facts">
+      <div className="full">
+        <dt>{t.records.sources.gave}</dt>
+        <dd>
+          <ul className="gave">
+            {gave.map((one) => (
+              <li key={one.id}>
+                <ToRecord target={one.target} id={one.id}>
+                  {nameText(one)}
+                </ToRecord>{" "}
+                <small className="muted">{ownName(one.one)}</small>
+              </li>
+            ))}
+          </ul>
+        </dd>
+      </div>
+    </dl>
   );
 }
 

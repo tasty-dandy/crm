@@ -230,7 +230,8 @@ async fn access_requires_a_live_token(pool: PgPool) {
                 "imports",
                 "public_forms",
                 "feed",
-                "views"
+                "views",
+                "search"
             ])
         )
     );

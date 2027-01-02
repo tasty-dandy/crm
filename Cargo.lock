@@ -741,6 +741,7 @@ dependencies = [
  "crm-relations",
  "crm-schemas",
  "crm-scripts",
+ "crm-search",
  "crm-services",
  "crm-transactions",
  "crm-views",
@@ -1051,6 +1052,25 @@ dependencies = [
  "tokio",
  "tracing",
  "urban-json",
+ "uuid",
+]
+
+[[package]]
+name = "crm-search"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "crm-kernel",
+ "crm-schemas",
+ "crm-views",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "ts-rs",
+ "unicode-normalization",
  "uuid",
 ]
 

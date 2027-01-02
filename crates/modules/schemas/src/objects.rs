@@ -13,6 +13,7 @@ use crate::modules::MODULES;
 use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
 use crate::personal::{self, PERSONAL};
+use crate::searchable::{self, SEARCHABLE};
 use crate::{alike, business, duplicates, linked, reference, retention};
 
 crm_kernel::declare_events! { EVENTS:
@@ -45,7 +46,7 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 14] = [
+pub static OBJECTS: [ObjectType; 15] = [
     MODULE,
     OBJECT,
     LINKED,
@@ -57,6 +58,7 @@ pub static OBJECTS: [ObjectType; 14] = [
     VALUE,
     NORM,
     PERSONAL_FIELD,
+    SEARCHABLE_FIELD,
     LAYOUT,
     crate::masked::OBJECT,
     crate::approvals::OBJECT,
@@ -498,6 +500,20 @@ const PERSONAL_FIELD: ObjectType = ObjectType {
     events: PERSONAL_EVENTS,
 };
 
+crm_kernel::declare_events! { SEARCHABLE_EVENTS:
+    SEARCHABLE_MARKED = "searchable_field.marked", Names::new("Ajouté à la recherche globale", "Added to the global search", "Añadido a la búsqueda global", "Zur globalen Suche hinzugefügt", "Aggiunto alla ricerca globale");
+    SEARCHABLE_UNMARKED = "searchable_field.unmarked", Names::new("Retiré de la recherche globale", "Removed from the global search", "Quitado de la búsqueda global", "Aus der globalen Suche entfernt", "Tolto dalla ricerca globale");
+}
+
+/// A field supplied by the CRM that the tenant has the search look in.
+const SEARCHABLE_FIELD: ObjectType = ObjectType {
+    name: "searchable_field",
+    names: searchable::NAMES,
+    table: SEARCHABLE,
+    events: SEARCHABLE_EVENTS,
+    ..PERSONAL_FIELD
+};
+
 const LIST: ObjectType = ObjectType {
     name: "list",
     names: Names::new(
@@ -631,6 +647,10 @@ const SCHEMA: ObjectType = ObjectType {
                 names: personal::NAMES,
             },
             Column {
+                key: "searchable",
+                names: searchable::NAMES,
+            },
+            Column {
                 key: "masked",
                 names: crate::masked::MASKED,
             },
@@ -657,6 +677,10 @@ const SCHEMA: ObjectType = ObjectType {
             Column {
                 key: "opens_record",
                 names: crate::named::OPENS,
+            },
+            Column {
+                key: "tells_history",
+                names: crate::sources::TELLS,
             },
             Column {
                 key: "only_one",

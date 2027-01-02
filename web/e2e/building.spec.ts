@@ -71,7 +71,7 @@ test("un widget se construit en trois étapes, sans choisir de fiche", async ({ 
   ]);
   await claire.open(page, "objets");
   await opened(page, "Widgets");
-  await expect(its(page)).toContainText("Un widget montre des données sur une fiche ou une page.");
+  await expect(its(page).getByText("Rien pour l'instant")).toBeVisible();
   await its(page).getByRole("link", { name: "Nouveau widget" }).click();
 
   await press(grid(page), "Continuer");
@@ -376,7 +376,7 @@ test("un widget placé ne se supprime pas, et dit où il est", async ({ company,
   await press(grid(page), "Supprimer");
   await press(dialog, "Supprimer le widget");
   await opened(page, "Widgets");
-  await expect(its(page)).toContainText("Un widget montre des données sur une fiche ou une page.", SLOW);
+  await expect(its(page).getByText("Rien pour l'instant")).toBeVisible(SLOW);
   expect(await claire.api<Json[]>("GET", "/widgets")).toHaveLength(0);
   await claire.open(page, `comptes/${quai.id}`);
   await loaded(page);

@@ -59,14 +59,11 @@ async fn a_field_leads_to_an_object_within_reach(pool: PgPool) {
     let (_, made) = account(&recette).await;
     assert_eq!(made["target"], "accounts");
 
-    let mut several = link("others", "Autres", "accounts");
-    several["multiple"] = json!(true);
     let mut text = field("others", "Autres", "text");
     text["target"] = json!("accounts");
     for (input, field, reason) in [
         (field("others", "Autres", "link"), "target", "link_mismatch"),
         (text, "target", "link_mismatch"),
-        (several, "multiple", "single_link"),
         (to("nowhere"), "target", "unknown_object"),
         // A linked table has no page to go to.
         (to("accounts.addresses"), "target", "unknown_object"),
@@ -125,11 +122,12 @@ async fn a_field_leads_to_an_object_within_reach(pool: PgPool) {
     let changed = recette.ok("PUT", &one, next.clone()).await;
     assert_eq!(changed["required"], true);
     assert_eq!(changed["target"], "accounts");
-    next["multiple"] = json!(true);
-    let answer = recette.send("PUT", &one, next.clone()).await;
-    assert_eq!(why(&answer), refusal(422, "multiple", "single_link"));
-    // Nothing has a value for it: it can lead elsewhere, and back.
-    next["multiple"] = json!(false);
+    // Nothing has a value for it: it can lead to several, elsewhere, and back.
+    for several in [true, false] {
+        next["multiple"] = json!(several);
+        let changed = recette.ok("PUT", &one, next.clone()).await;
+        assert_eq!(changed["multiple"], several);
+    }
     for target in ["contacts", "accounts"] {
         next["target"] = json!(target);
         let changed = recette.ok("PUT", &one, next.clone()).await;

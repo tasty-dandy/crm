@@ -12,6 +12,8 @@ export interface TableField {
   detail: string;
   /** A short word after all that, e.g. "RGPD". */
   mark?: string;
+  /** What a magnifier says after its type: it is searched. */
+  searched?: string;
   /** Stands out from the others. */
   added?: boolean;
   /** Without it, its name does not change here. */

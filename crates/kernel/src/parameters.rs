@@ -84,12 +84,13 @@ impl ParameterChoice {
     }
 }
 
-/// Another parameter has to have one of these values.
+/// Another parameter has to have one of these values, or any other one if they are excepted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct When {
     pub key: &'static str,
     pub values: &'static [&'static str],
+    pub except: bool,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -172,7 +173,21 @@ impl Parameter {
     }
 
     pub fn when(mut self, key: &'static str, values: &'static [&'static str]) -> Self {
-        self.when.push(When { key, values });
+        self.when.push(When {
+            key,
+            values,
+            except: false,
+        });
+        self
+    }
+
+    /// Asked while this other one has any value but these.
+    pub fn unless(mut self, key: &'static str, values: &'static [&'static str]) -> Self {
+        self.when.push(When {
+            key,
+            values,
+            except: true,
+        });
         self
     }
 
@@ -185,7 +200,7 @@ impl Parameter {
                 Some(Value::Bool(false)) => "false",
                 _ => return false,
             };
-            when.values.contains(&value)
+            when.values.contains(&value) != when.except
         })
     }
 

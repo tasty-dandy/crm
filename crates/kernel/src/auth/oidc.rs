@@ -47,6 +47,8 @@ pub struct Oidc {
     caller: OnceLock<Caller>,
     /// Where names are translated, if it is not at the usual place.
     translator: Option<Url>,
+    /// The same for the addresses.
+    address_finder: Option<Url>,
 }
 
 pub(super) struct Service {
@@ -134,6 +136,7 @@ impl Oidc {
             service,
             caller: OnceLock::new(),
             translator: None,
+            address_finder: None,
         }
     }
 
@@ -141,6 +144,16 @@ impl Oidc {
     pub fn translating_at(mut self, url: Url) -> Self {
         self.translator = Some(url);
         self
+    }
+
+    /// Asks this site for addresses. Without it, none is found: the tests ask nobody.
+    pub fn finding_addresses_at(mut self, url: Url) -> Self {
+        self.address_finder = Some(url);
+        self
+    }
+
+    pub(crate) fn address_finder(&self) -> Option<&Url> {
+        self.address_finder.as_ref()
     }
 
     pub(crate) fn translator(&self) -> Option<&Url> {
