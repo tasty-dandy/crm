@@ -482,7 +482,7 @@ async fn the_crm_sends_an_event_for_whoever_asks(pool: PgPool) {
     let ines = join_as(&recette, "ines", &role["id"]).await;
     close(&recette).await;
 
-    let target = "m_support.event:repaired";
+    let target = "m_support.event:support.repaired";
     let context = json!({ "object": "account", "event": target });
     let asked = fields(&recette, SEND, &format!("object=account&event={target}")).await;
     assert_eq!(keys(&asked), ["record", "extended.day", "extended.mark"]);
@@ -500,7 +500,7 @@ async fn the_crm_sends_an_event_for_whoever_asks(pool: PgPool) {
             "context_missing",
         ),
         (
-            json!({ "object": "account", "event": "m_other.event:repaired" }),
+            json!({ "object": "account", "event": "m_other.event:other.repaired" }),
             "context.event",
             "context_unknown",
         ),
@@ -546,9 +546,9 @@ async fn the_crm_sends_an_event_for_whoever_asks(pool: PgPool) {
     let answer = recette.send("POST", "/calling", by_hand).await;
     assert_eq!(answer.0, 200, "{}", answer.1);
     let told = recette.ok("GET", &history, Value::Null).await;
-    assert_eq!(told[0]["kind"], "event.repaired");
+    assert_eq!(told[0]["kind"], "event.support.repaired");
     let path = format!("/events/{}", answer.1[0]["event"].as_str().unwrap());
     let sent = recette.ok("GET", &path, Value::Null).await.to_string();
-    assert!(sent.contains("event.repaired"), "{sent}");
+    assert!(sent.contains("event.support.repaired"), "{sent}");
     assert_eq!(answer.1[0]["record"], account["id"]);
 }

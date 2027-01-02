@@ -155,11 +155,14 @@ pub struct Address {
     /// It is as a service found it.
     #[serde(default)]
     pub is_verified: bool,
-    /// Where it is, if the service said it.
+    /// Where it is, if a service or someone said it.
     #[serde(default)]
     pub latitude: Option<f64>,
     #[serde(default)]
     pub longitude: Option<f64>,
+    /// It was written otherwise since someone said where it is.
+    #[serde(default)]
+    pub is_position_outdated: bool,
 }
 
 /// An address with the values of its custom properties.
@@ -192,12 +195,15 @@ impl ExtendedAddress {
     }
 }
 
-/// What a service said of an address: whether it is as it found it, and where it is then.
+/// What a service or someone said of an address: whether it is as the service found it, and
+/// where it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Checked {
     pub is_verified: bool,
     /// The latitude, then the longitude.
     pub place: Option<(f64, f64)>,
+    /// The place is that of what was written before.
+    pub is_outdated: bool,
 }
 
 impl Address {
@@ -205,6 +211,7 @@ impl Address {
         Checked {
             is_verified: self.is_verified,
             place: self.latitude.zip(self.longitude),
+            is_outdated: self.is_position_outdated,
         }
     }
 
@@ -246,13 +253,19 @@ pub struct AddressInput {
     #[serde(default)]
     #[ts(optional)]
     pub is_verified: Option<bool>,
-    /// Where it is then. Only kept with `is_verified`, and with `longitude`.
+    /// Where it is, with `longitude`. Without them, it stays where it was. To take its place
+    /// back, send `is_verified` or `is_position_outdated` too. Once it is written otherwise, it
+    /// loses the place that a service found, and that someone gave is outdated.
     #[serde(default)]
     #[ts(optional = nullable)]
     pub latitude: Option<f64>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub longitude: Option<f64>,
+    /// Whether the place is still to be looked at. `false`: someone did.
+    #[serde(default)]
+    #[ts(optional)]
+    pub is_position_outdated: Option<bool>,
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
@@ -267,20 +280,30 @@ impl AddressInput {
     pub fn checked(&self, postal_code: Option<&str>, before: Option<&Address>) -> Checked {
         let same = before.is_none_or(|before| before.is_written_as(self, postal_code));
         let before = before.map(Address::checked).unwrap_or_default();
-        match self.is_verified {
-            None if same => before,
-            Some(true) => {
-                let place = self.latitude.zip(self.longitude);
-                // Whoever read it and sends it back with another street has not checked it.
-                match !same && place.is_some() && place == before.place {
-                    true => Checked::default(),
-                    false => Checked {
-                        is_verified: true,
-                        place,
-                    },
-                }
-            }
-            _ => Checked::default(),
+        let given = self.latitude.zip(self.longitude);
+        // Whoever says nothing of it may know nothing of it.
+        let is_told =
+            given.is_some() || self.is_verified.is_some() || self.is_position_outdated.is_some();
+        let place = if is_told { given } else { before.place };
+        let moved = place != before.place;
+        let is_verified = self.is_verified.unwrap_or(same && before.is_verified);
+        if same || moved || place.is_none() {
+            let was = !moved && before.is_outdated;
+            return Checked {
+                is_verified,
+                place,
+                is_outdated: place.is_some() && self.is_position_outdated.unwrap_or(was),
+            };
+        }
+        // Written otherwise, where it was: whoever read it and sends it back with another street
+        // has not checked it. What a service found can be found again, not what someone gave.
+        match before.is_verified {
+            true => Checked::default(),
+            false => Checked {
+                is_verified,
+                place,
+                is_outdated: !is_verified,
+            },
         }
     }
 
@@ -294,6 +317,11 @@ impl AddressInput {
                 return Err(Error::invalid(Common::OutOfRange { min, max }).on(field));
             }
         }
+        match (self.latitude, self.longitude) {
+            (Some(_), None) => return Err(Error::invalid(Common::Required).on("longitude")),
+            (None, Some(_)) => return Err(Error::invalid(Common::Required).on("latitude")),
+            _ => {}
+        }
         Ok(Self {
             kind: self.kind,
             line1: required("line1", self.line1)?,
@@ -305,6 +333,7 @@ impl AddressInput {
             is_verified: self.is_verified,
             latitude: self.latitude,
             longitude: self.longitude,
+            is_position_outdated: self.is_position_outdated,
             extended: self.extended,
             specializations: self.specializations,
         })
@@ -348,6 +377,7 @@ mod tests {
         let there = Checked {
             is_verified: true,
             place: Some((48.86, 2.33)),
+            is_outdated: false,
         };
         let none = Checked::default();
         // Whoever says nothing of it.
@@ -375,5 +405,46 @@ mod tests {
             after(json!({ "is_verified": false, "latitude": 1.0 })),
             none
         );
+    }
+
+    #[test]
+    fn a_place_that_someone_gave_is_outdated_once_the_address_is_written_otherwise() {
+        let whole = |changes: Value| {
+            let mut all = json!({ "id": Uuid::nil(), "kind": "billing", "line1": "12 Rue X",
+                                  "line2": null, "postal_code": null, "city": "Nantes",
+                                  "country": "FR", "latitude": 47.2, "longitude": -1.5 });
+            all.as_object_mut()
+                .unwrap()
+                .extend(changes.as_object().unwrap().clone());
+            all
+        };
+        let after = |before: Value, changes: Value| {
+            let before: Address = serde_json::from_value(whole(before)).unwrap();
+            let mut input = whole(changes);
+            input.as_object_mut().unwrap().remove("id");
+            let input: AddressInput = serde_json::from_value(input).unwrap();
+            let checked = input.checked(None, Some(&before));
+            (checked.place, checked.is_outdated)
+        };
+        let (here, there) = (Some((47.2, -1.5)), Some((48.0, 2.0)));
+        let unsaid = json!({ "latitude": null, "longitude": null });
+        assert_eq!(after(json!({}), json!({})), (here, false));
+        assert_eq!(after(json!({}), unsaid.clone()), (here, false));
+        let moved = json!({ "city": "Rezé" });
+        assert_eq!(after(json!({}), moved.clone()), (here, true));
+        let mut silent = unsaid.clone();
+        silent["city"] = json!("Rezé");
+        assert_eq!(after(json!({}), silent), (here, true));
+        // It stays so until someone says where it is, or that it is right.
+        let outdated = json!({ "is_position_outdated": true });
+        assert_eq!(after(outdated.clone(), json!({})), (here, true));
+        let right = json!({ "is_position_outdated": false });
+        assert_eq!(after(outdated.clone(), right), (here, false));
+        let elsewhere = json!({ "city": "Rezé", "latitude": 48.0, "longitude": 2.0 });
+        assert_eq!(after(outdated.clone(), elsewhere), (there, false));
+        // Or takes it back.
+        let mut none = unsaid;
+        none["is_position_outdated"] = json!(false);
+        assert_eq!(after(outdated, none), (None, false));
     }
 }

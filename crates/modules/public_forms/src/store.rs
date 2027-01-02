@@ -54,6 +54,7 @@ pub async fn create(
     let (input, record) = checked(tx, module, input).await?;
     let event = BusinessEventInput {
         module: module.to_owned(),
+        workflow: None,
         key: event_key(key),
         labels: event_labels(&input.labels),
         roles: Vec::new(),

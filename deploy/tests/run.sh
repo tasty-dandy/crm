@@ -73,6 +73,7 @@ while sleep 15; do
 done &
 cleaner=$!
 step "tests rust" cargo test --workspace --locked --no-fail-fast
+step "services en rust" sdk/test.sh
 echo "Place libre au plus bas : $(cat "$lowest") Mo"
 clean bases
 step "types des écrans" types_up_to_date

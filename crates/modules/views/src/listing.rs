@@ -66,7 +66,7 @@ pub struct ListingColumn {
     measured: Option<Measured>,
 }
 
-/// What a column tells of the workflow of a record.
+/// What a column tells of the workflow of a record, or of its zone.
 #[derive(Debug, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, rename = "ListingMeasure")]
@@ -78,6 +78,8 @@ pub enum Measured {
     /// A number of days.
     Duration,
     Flag,
+    Text,
+    Number,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -100,6 +102,8 @@ impl Measured {
                 }
             }
             Kind::Duration => Self::Duration,
+            Kind::Text => Self::Text,
+            Kind::Number => Self::Number,
             _ => Self::Flag,
         })
     }

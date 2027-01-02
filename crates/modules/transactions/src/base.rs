@@ -152,6 +152,8 @@ impl Base {
                 "city",
                 "country",
                 "is_primary",
+                "latitude",
+                "longitude",
             ],
             Self::Email | Self::Phone => &["kind", "value"],
             Self::Link => &["account_id", "job_title"],
@@ -210,6 +212,8 @@ impl Base {
                 (_, Value::Null) => {}
                 ("is_primary", Value::Bool(_)) => {}
                 ("is_primary", _) => return refused(Schemas::BooleanExpected),
+                ("latitude" | "longitude", Value::Number(_)) => {}
+                ("latitude" | "longitude", _) => return refused(Schemas::NumberExpected),
                 (name, value) if name.ends_with("_id") => {
                     let id = value.as_str().map(Uuid::parse_str);
                     if !matches!(id, Some(Ok(_))) {
@@ -240,8 +244,8 @@ impl Base {
         let country = text("country").map(str::to_ascii_uppercase);
         let mut kept = Map::new();
         for field in self.columns() {
-            if let Some(Value::Bool(value)) = values.get(*field) {
-                kept.insert((*field).to_owned(), (*value).into());
+            if let Some(value @ (Value::Bool(_) | Value::Number(_))) = values.get(*field) {
+                kept.insert((*field).to_owned(), value.clone());
             }
             let Some(value) = text(field) else {
                 continue;

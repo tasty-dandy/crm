@@ -52,6 +52,7 @@ export const permissions: PermissionTexts = {
   "api.connect_agent": "conectar un agente",
   "api.create_key": "crear una clave de API",
   "api.manage_connections": "gestionar las conexiones API",
+  "reports.create": "crear informes",
   admin: "administrar la empresa",
   member: "ser miembro de la empresa",
   manage_site: "administrar el CRM",
@@ -77,6 +78,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Puede dar a otro programa una clave que trabaja en su lugar, sin superar sus propios permisos. Una clave se copia y se transmite.",
   "api.manage_connections":
     "Puede ver las conexiones API de toda la empresa, y cortarlas.",
+  "reports.create":
+    "Crea sus informes en Superset. Allí solo ve las fichas y los campos que ve en el CRM.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -180,6 +183,10 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Otra vista ya se llama «${name}».`,
   view_guard_about_me:
     "Este guard contiene «soy yo»: lo que sale cambiaría según el propietario de la clave. Elija otro.",
+  report_tool_stopped:
+    "Superset no responde. El resto del CRM funciona: inténtelo de nuevo en unos minutos.",
+  no_report_readers:
+    "El servidor de esta base no permite que el CRM cree las cuentas de lectura de los informes. Pregunte al administrador del CRM.",
   snowflake_account_format: "Indique el nombre de la cuenta, por ejemplo «miorg-micuenta», o su dirección en snowflakecomputing.com.",
   snowflake_name_format: "Use letras sin acentos, cifras y «_», empezando por una letra.",
   snowflake_not_linked: "No hay ninguna cuenta de Snowflake vinculada.",
@@ -200,6 +207,20 @@ export const reasons: ReasonTexts = {
   slug_format: "De 2 a 40 caracteres: minúsculas sin acentos, cifras y guiones.",
   culture_required: "Deje al menos un idioma.",
   closed_culture: "Este idioma no está disponible en la empresa.",
+  level_out_of_range: ({ least, most }) => `Elija un nivel de ${least} a ${most}.`,
+  levels_reversed: "La celda más pequeña no puede ser más grande que la más grande.",
+  not_geojson: ({ line }) => line > 0 ? `Este archivo no es un GeoJSON legible: se detiene en la línea ${number(line)}.` : "Este archivo no es GeoJSON.",
+  no_contour: "Este archivo no tiene ningún contorno: solo puntos o líneas, o nada.",
+  other_coordinates: ({ system }) => `Este archivo no está en latitud y longitud${system ? ` (indica ${system})` : ""}. Expórtelo en WGS 84 (EPSG:4326).`,
+  no_space_for_zones: "No queda espacio suficiente para este archivo.",
+  property_missing: ({ name }) => `El archivo no tiene la propiedad «${name}».`,
+  identifier_missing: "Indique qué propiedad es el identificador de las zonas.",
+  role_taken: "Solo una propiedad puede ser el identificador y solo una el nombre.",
+  property_name_taken: "Otra propiedad ya tiene este nombre.",
+  zone_set_name_taken: "Otro conjunto ya tiene este nombre.",
+  zones_not_ready: "Las celdas de este archivo aún se están calculando.",
+  no_zone_ready: "Ninguna zona está lista para guardarse.",
+  zone_file_changed: "Este archivo ya se ha guardado o reemplazado.",
   unknown_country: "País desconocido.",
   unknown_currency: "Moneda desconocida.",
   currency_not_accepted: "La empresa no acepta esta moneda.",
@@ -267,6 +288,29 @@ export const reasons: ReasonTexts = {
   site_name_used: ({ name, tenant }) => `«${name}» ya es la dirección de ${tenant}.`,
   no_secret_key:
     "El CRM no puede guardar contraseñas: se inició sin clave de cifrado (CRM_SECRET_KEY).",
+  registry_name_taken: "Un registro ya tiene ese nombre.",
+  registry_exists: ({ name }) => `Esta dirección ya está autorizada con el nombre «${name}».`,
+  registry_address_format: "Se espera la dirección de un registro, como ghcr.io/ejemplo.",
+  registry_not_https: "La dirección debe ser https: lo que viene de ahí debe estar protegido.",
+  registry_not_there: "No hay ningún registro en esta dirección.",
+  registry_silent: "El registro no responde.",
+  registry_not_public:
+    "Esta dirección lleva a una red interna. Solo un ajuste del servidor puede autorizarla (CRM_REGISTRY_ALLOW_PRIVATE_NETWORK).",
+  registry_key_refused: "El registro rechaza la clave.",
+  registry_refuses: ({ status }) => `El registro rechaza la petición (código ${status}).`,
+  registry_unreadable: "El registro envía una respuesta incompleta o que el CRM no sabe leer.",
+  registry_in_use: ({ count }) =>
+    `${plural(count, "servicio viene", "servicios vienen")} de este registro: no se puede cambiar nada.`,
+  registry_uses_unknown: ({ count }) =>
+    `${plural(count, "empresa no responde", "empresas no responden")}: no se puede saber si usan este registro. Inténtelo más tarde.`,
+  registry_gone: "Este registro ya no está autorizado.",
+  package_format: "Se espera el nombre de un paquete: minúsculas, cifras, guiones y /.",
+  package_outside: ({ address }) => `Este paquete no está en lo que está autorizado (${address}).`,
+  package_missing: "Este paquete o esta versión no existe en el registro.",
+  package_private: "El registro no deja leer este paquete: no existe, o pide una clave.",
+  package_not_service: "Este paquete no contiene un servicio del CRM.",
+  package_too_big: ({ max }) => `Este archivo es demasiado grande: ${number(max)} MB como máximo.`,
+  version_format: "Se espera un número de versión, como 1.4.0.",
   server_name_taken: "Ya hay una conexión con este nombre.",
   server_exists: ({ name }) =>
     `Este servidor ya está conectado con el nombre «${name}».`,
@@ -348,6 +392,7 @@ export const reasons: ReasonTexts = {
   group_not_here: "Un evento no contiene grupos de campos.",
   event_key_taken: ({ key, name, module, archived }) =>
     `La clave «${key}» ya es la del evento «${named(name)}», en el módulo «${named(module)}»${archived ? ", que está archivado" : ""}. Elija otro nombre en inglés.`,
+  unknown_workflow: ({ key }) => `El workflow «${key}» ya no existe en este módulo.`,
   unknown_business_event: "Este evento ya no existe.",
   event_out_of_reach: ({ module }) =>
     `Este módulo no dice que necesita el módulo «${module}», que aporta este evento.`,

@@ -169,8 +169,8 @@ const workflows: Texts["workflows"] = {
 
   schema: {
     of: (name) => `Diagramm des Workflows „${name}“`,
-    help: "Eingabetaste zum Einstellen. Alt und Pfeiltasten zum Verschieben des Kästchens. Pfeile des Diagramms werden im Bereich des Schritts hinzugefügt.",
-    drag: "Ziehen Sie einen Punkt vom Rand eines Kästchens auf ein anderes, um einen Pfeil hinzuzufügen. Zum Löschen klicken Sie auf seinen Namen und drücken Entf.",
+    help: "Eingabetaste zum Einstellen. Alt und Pfeiltasten zum Verschieben des Kästchens. Entf zum Löschen des Schritts. Pfeile des Diagramms werden im Bereich des Schritts hinzugefügt.",
+    drag: "Ziehen Sie einen Punkt vom Rand eines Kästchens auf ein anderes, um einen Pfeil hinzuzufügen. Rechtsklick auf den Hintergrund, um einen Schritt hinzuzufügen. Zum Löschen eines Schritts oder Pfeils klicken Sie ihn an und drücken Entf.",
     tidy: "Kästchen anordnen",
     does: {
       enter: (count) => `${plural(count, "Aktion", "Aktionen")} beim Eintritt`,

@@ -52,6 +52,7 @@ export const permissions: PermissionTexts = {
   "api.connect_agent": "connect an agent",
   "api.create_key": "create an API key",
   "api.manage_connections": "manage API connections",
+  "reports.create": "create reports",
   admin: "administer the company",
   member: "be a member of the company",
   manage_site: "administer the CRM",
@@ -77,6 +78,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "They can give other software a key that works for them, never beyond their own permissions. A key can be copied and passed on.",
   "api.manage_connections":
     "They can see the API connections of the whole company, and cut them off.",
+  "reports.create":
+    "They create their reports in Superset. There, they only see the records and the fields that they see in the CRM.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -179,6 +182,10 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Another view is already called “${name}”.`,
   view_guard_about_me:
     "This guard contains “is me”: what comes out would change with the owner of the key. Choose another one.",
+  report_tool_stopped:
+    "Superset does not answer. The rest of the CRM works: try again in a few minutes.",
+  no_report_readers:
+    "The server of this database does not let the CRM create the accounts that read the reports. Ask the administrator of the CRM.",
   snowflake_account_format: "Give the name of the account, for example “myorg-myaccount”, or its address in snowflakecomputing.com.",
   snowflake_name_format: "Use letters without accents, digits and “_”, starting with a letter.",
   snowflake_not_linked: "No Snowflake account is linked.",
@@ -199,6 +206,20 @@ export const reasons: ReasonTexts = {
   slug_format: "2 to 40 characters: lowercase letters without accents, digits and hyphens.",
   culture_required: "Keep at least one language.",
   closed_culture: "This language is not available in the company.",
+  level_out_of_range: ({ least, most }) => `Choose a level from ${least} to ${most}.`,
+  levels_reversed: "The smallest cell cannot be larger than the largest one.",
+  not_geojson: ({ line }) => line > 0 ? `This file is not readable GeoJSON: it stops at line ${number(line)}.` : "This file is not GeoJSON.",
+  no_contour: "This file has no boundary: only points or lines, or nothing.",
+  other_coordinates: ({ system }) => `This file is not in latitude and longitude${system ? ` (it says ${system})` : ""}. Export it in WGS 84 (EPSG:4326).`,
+  no_space_for_zones: "There is not enough space left for this file.",
+  property_missing: ({ name }) => `The file has no property “${name}”.`,
+  identifier_missing: "Say which property is the identifier of the zones.",
+  role_taken: "Only one property can be the identifier, and only one the name.",
+  property_name_taken: "Another property already has this name.",
+  zone_set_name_taken: "Another zone set already has this name.",
+  zones_not_ready: "The cells of this file are still being worked out.",
+  no_zone_ready: "No zone is ready to be saved.",
+  zone_file_changed: "This file was already saved or replaced.",
   unknown_country: "Unknown country.",
   unknown_currency: "Unknown currency.",
   currency_not_accepted: "The company does not accept this currency.",
@@ -266,6 +287,31 @@ export const reasons: ReasonTexts = {
   site_name_used: ({ name, tenant }) => `“${name}” is already the address of ${tenant}.`,
   no_secret_key:
     "The CRM cannot keep a password: it started without an encryption key (CRM_SECRET_KEY).",
+  registry_name_taken: "A registry already has this name.",
+  registry_exists: ({ name }) => `This address is already allowed under the name “${name}”.`,
+  registry_address_format: "The address of a registry is expected, such as ghcr.io/example.",
+  registry_not_https: "The address must be in https: what comes from it must be protected.",
+  registry_not_there: "No registry at this address.",
+  registry_silent: "The registry does not answer.",
+  registry_not_public:
+    "This address leads to an internal network. Only a setting of the server can allow it (CRM_REGISTRY_ALLOW_PRIVATE_NETWORK).",
+  registry_key_refused: "The registry refuses the key.",
+  registry_refuses: ({ status }) => `The registry refuses the request (code ${status}).`,
+  registry_unreadable:
+    "The registry sends an answer that is incomplete or that the CRM cannot read.",
+  registry_in_use: ({ count }) =>
+    `${plural(count, "service comes", "services come")} from this registry: nothing can change.`,
+  registry_uses_unknown: ({ count }) =>
+    `${plural(count, "company does not answer", "companies do not answer")}: nobody can tell whether they use this registry. Try again later.`,
+  registry_gone: "This registry is no longer allowed.",
+  package_format: "The name of a package is expected: lowercase letters, digits, hyphens and /.",
+  package_outside: ({ address }) => `This package is not in what is allowed (${address}).`,
+  package_missing: "This package or this version does not exist in the registry.",
+  package_private:
+    "The registry does not let this package be read: it does not exist, or it asks for a key.",
+  package_not_service: "This package does not hold a service of the CRM.",
+  package_too_big: ({ max }) => `This file is too big: ${number(max)} MB at most.`,
+  version_format: "A version number is expected, such as 1.4.0.",
   server_name_taken: "A connection already has this name.",
   server_exists: ({ name }) =>
     `This server is already connected under the name “${name}”.`,
@@ -348,6 +394,7 @@ export const reasons: ReasonTexts = {
   group_not_here: "An event has no group of fields.",
   event_key_taken: ({ key, name, module, archived }) =>
     `The key “${key}” is already that of the event “${named(name)}”, in the module “${named(module)}”${archived ? ", which is archived" : ""}. Choose another name in English.`,
+  unknown_workflow: ({ key }) => `The workflow “${key}” no longer exists in this module.`,
   unknown_business_event: "This event no longer exists.",
   event_out_of_reach: ({ module }) =>
     `This module does not say that it needs the module “${module}”, which brings this event.`,

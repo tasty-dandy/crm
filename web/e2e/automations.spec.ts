@@ -280,6 +280,14 @@ test("an arrow is drawn from a box to another one", async ({ browser }) => {
   // It goes back: the same is asked.
   await expect(typed(page, "En erreur")).toHaveValue("box_1");
   await expect(typed(page, "Combien de fois au plus")).toBeVisible();
+
+  // It is undone, then put back.
+  await page.keyboard.press("Control+z");
+  await expect(typed(page, "En erreur")).not.toHaveValue("box_1");
+  await page.keyboard.press("Control+r");
+  await expect(page.locator(".chart")).toBeVisible();
+  await second.click(SLOW);
+  await expect(typed(page, "En erreur")).toHaveValue("box_1");
 });
 
 test("it starts from the button of a contact, for its account", async ({ browser }) => {
@@ -314,7 +322,7 @@ test("it starts from the button of a contact, for its account", async ({ browser
   await typed(page, "Nom en anglais").fill("Call back");
   await typed(page, "Porte sur").selectOption("Compte");
   const starts = page.getByRole("region", { name: "Démarre quand" });
-  await starts.getByLabel("Évènement", { exact: true }).selectOption("event.call_asked");
+  await starts.getByLabel("Évènement", { exact: true }).selectOption("event.support.call_asked");
   const followed = starts.getByRole("group", { name: "La fiche suivie" });
   await expect(followed).toContainText("rien ne démarre : l'historique dit pourquoi.");
   await followed.getByRole("button", { name: /Envoyé depuis\s: contact/i }).click();
@@ -333,7 +341,7 @@ test("it starts from the button of a contact, for its account", async ({ browser
     await name.getByRole("button", { name: "Insérer", exact: true }).click();
   };
   await insert("origin.contact.fields.last_name");
-  await insert("started.call_asked.extended.wished_date");
+  await insert("started.support.call_asked.extended.wished_date");
   await picture(page, "case-fiche-d-origine");
 
   // Another one sends an event of the company.
@@ -378,13 +386,13 @@ test("it starts from the button of a contact, for its account", async ({ browser
   expect(JSON.stringify(boxes[0])).toContain("origin.contact.fields.last_name");
   expect(boxes[1]).toMatchObject({
     service: "crm:send_event",
-    context: { object: "account", event: "m_support.event:call_asked" },
+    context: { object: "account", event: "m_support.event:support.call_asked" },
     values: { record: { mode: "link", source: "record" } },
   });
   // Its page knows both sides.
   type Known = { own: { key: string; sent_by: object[]; heard_by: object[] }[] };
   const { own } = await inCopy<Known>("GET", "/schemas/events");
-  const uses = own.find(({ key }) => key === "call_asked")!;
+  const uses = own.find(({ key }) => key === "support.call_asked")!;
   for (const side of [uses.sent_by, uses.heard_by]) {
     expect(side).toEqual([expect.objectContaining({ object: "automation" })]);
   }

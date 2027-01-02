@@ -34,6 +34,8 @@ use crm_kernel::{BrokenView, Db, Migration, Module, Permission, Result, Settings
 use crm_schemas::Table;
 use crm_widgets::Component;
 
+pub use teller::{Teller, Words};
+
 pub struct Views {
     /// Those of the program that widgets can be made with.
     pub components: &'static [Component],

@@ -5,7 +5,7 @@ FROM postgres:16 AS base
 COPY docker/init.sql /docker-entrypoint-initdb.d/init.sql
 
 FROM rust:1-trixie AS tests
-RUN rustup component add clippy rustfmt
+RUN rustup component add clippy rustfmt && rustup target add wasm32v1-none
 COPY --from=node:22-trixie /usr/local/bin/node /usr/local/bin/node
 COPY --from=node:22-trixie /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \

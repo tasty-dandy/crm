@@ -266,7 +266,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let kept = files(&git, "norelia", "v1").await;
     let paths: Vec<_> = kept.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
-        paths[..27],
+        paths[..28],
         [
             "crm.json",
             "settings/feed.exposed_objects.json",
@@ -288,6 +288,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/schemas.schemas.json",
             "settings/services.categories.json",
             "settings/services.fills.json",
+            "settings/territories.grid.json",
             "settings/webhooks.contracts.json",
             "settings/webhooks.former_keys.json",
             "settings/webhooks.limits.json",

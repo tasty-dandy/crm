@@ -18,6 +18,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, put};
 use crm_kernel::actions::Action;
 use crm_kernel::culture::{self, Labels, Names};
+use crm_kernel::elements::{self, Element, Kind};
 use crm_kernel::events::{self, BUSINESS, Due, ModuleTold, SentEvent, SentField};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::uses::{self, Setting, Usage};
@@ -59,6 +60,7 @@ pub struct BusinessEvent {
     pub id: Uuid,
     /// Key of the module that brings it.
     pub module: String,
+    /// See [`full_key`]. Those made before it was so have a single part.
     pub key: String,
     #[sqlx(json)]
     pub labels: Labels,
@@ -77,6 +79,15 @@ impl BusinessEvent {
     /// Its name in the journal.
     pub fn name(&self) -> String {
         name_of(&self.key)
+    }
+}
+
+/// The key of an event says where it comes from: `cases.standby`, or
+/// `cases.support_case.standby` for one that is made for a workflow. `own`: its own part.
+pub fn full_key(module: &str, workflow: Option<&str>, own: &str) -> String {
+    match workflow {
+        Some(workflow) => format!("{module}.{workflow}.{own}"),
+        None => format!("{module}.{own}"),
     }
 }
 
@@ -370,7 +381,12 @@ fn is_fact(name: &str) -> bool {
 #[ts(export)]
 pub struct BusinessEventInput {
     pub module: String,
-    /// Made from its name in English. Neither ever changes.
+    /// Key of the workflow of this module that it is made for, if it is for one.
+    #[serde(default)]
+    #[ts(optional)]
+    pub workflow: Option<String>,
+    /// Its own part of the key, made from its name in English: what comes before is added to
+    /// it. None of this ever changes.
     pub key: String,
     pub labels: Labels,
     #[serde(default)]
@@ -401,7 +417,13 @@ pub async fn make(tx: &mut TenantTx, input: BusinessEventInput) -> Result<Busine
     })?;
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
-    check_key(tx, &input.key).await?;
+    let workflow = input.workflow.as_deref();
+    if let Some(key) = workflow {
+        check_workflow(tx, &input.module, key).await?;
+    }
+    check_own_key(&input.key)?;
+    let key = full_key(&input.module, workflow, &input.key);
+    check_free(tx, &key).await?;
     let roles = checked_roles(tx, input.roles).await?;
     let event: BusinessEvent = sqlx::query_as(
         "INSERT INTO schemas.events (id, module, key, labels, roles)
@@ -409,7 +431,7 @@ pub async fn make(tx: &mut TenantTx, input: BusinessEventInput) -> Result<Busine
     )
     .bind(Uuid::now_v7())
     .bind(input.module)
-    .bind(input.key)
+    .bind(key)
     .bind(Jsonb(&labels))
     .bind(roles)
     .fetch_one(tx.conn())
@@ -429,8 +451,23 @@ async fn checked_roles(tx: &mut TenantTx, mut roles: Vec<Uuid>) -> Result<Vec<Uu
     Ok(roles)
 }
 
-/// Refuses the key of any event of the application, even in an archived module.
-async fn check_key(tx: &mut TenantTx, key: &str) -> Result<()> {
+/// The workflows of a module of the tenant. Another block has them.
+pub async fn workflows_of(tx: &mut TenantTx, module: &str) -> Result<Vec<Element>> {
+    let mut all = elements::all(tx).await?;
+    all.retain(|one| one.kind == Kind::Workflow && one.module.as_deref() == Some(module));
+    Ok(all)
+}
+
+async fn check_workflow(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
+    let all = workflows_of(tx, module).await?;
+    if all.iter().any(|one| one.key.as_deref() == Some(key)) {
+        return Ok(());
+    }
+    let key = key.to_owned();
+    Err(Error::invalid(Reason::UnknownWorkflow { key }).on("workflow"))
+}
+
+fn check_own_key(key: &str) -> Result<()> {
     let refused = if key.is_empty() {
         Error::invalid(Common::Required)
     } else if key.len() > MAX_LENGTH {
@@ -438,24 +475,30 @@ async fn check_key(tx: &mut TenantTx, key: &str) -> Result<()> {
     } else if !is_key(key) || !key.starts_with(|c: char| c.is_ascii_lowercase()) {
         Error::invalid(Reason::KeyFormat)
     } else {
-        let taken: Option<(Jsonb<Labels>, Jsonb<Labels>, bool)> = sqlx::query_as(
-            "SELECT e.labels, m.labels, m.archived_at IS NOT NULL
-             FROM schemas.events e JOIN schemas.modules m ON m.key = e.module WHERE e.key = $1",
-        )
-        .bind(key)
-        .fetch_optional(tx.conn())
-        .await?;
-        let Some((Jsonb(name), Jsonb(module), archived)) = taken else {
-            return Ok(());
-        };
-        Error::conflict(Reason::EventKeyTaken {
-            key: key.to_owned(),
-            name,
-            module,
-            archived,
-        })
+        return Ok(());
     };
     Err(refused.on("key"))
+}
+
+/// Refuses the full key of any event of the application, even in an archived module.
+async fn check_free(tx: &mut TenantTx, key: &str) -> Result<()> {
+    let taken: Option<(Jsonb<Labels>, Jsonb<Labels>, bool)> = sqlx::query_as(
+        "SELECT e.labels, m.labels, m.archived_at IS NOT NULL
+             FROM schemas.events e JOIN schemas.modules m ON m.key = e.module WHERE e.key = $1",
+    )
+    .bind(key)
+    .fetch_optional(tx.conn())
+    .await?;
+    let Some((Jsonb(name), Jsonb(module), archived)) = taken else {
+        return Ok(());
+    };
+    Err(Error::conflict(Reason::EventKeyTaken {
+        key: key.to_owned(),
+        name,
+        module,
+        archived,
+    })
+    .on("key"))
 }
 
 /// What may change once it exists: neither its key nor its module may.
@@ -777,6 +820,25 @@ pub fn check(state: &SettingsState) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn its_key_says_where_it_comes_from() {
+        assert_eq!(full_key("cases", None, "standby"), "cases.standby");
+        let key = full_key("cases", Some("support_case"), "standby");
+        assert_eq!(key, "cases.support_case.standby");
+        let event = BusinessEvent {
+            id: Uuid::nil(),
+            module: "cases".to_owned(),
+            key: key.clone(),
+            labels: Labels::default(),
+            roles: Vec::new(),
+        };
+        assert_eq!(event.target(), "m_cases.event:cases.support_case.standby");
+        assert!(is_event(Some(&event.target())));
+        assert_eq!(event_in(&event.target()), Some(&*key));
+        assert_eq!(module_of(&event.target()), Some("cases"));
+        assert_eq!(key_of(&event.name()), Some(&*key));
+    }
 
     #[test]
     fn its_schema_is_told_apart() {

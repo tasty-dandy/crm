@@ -52,6 +52,7 @@ export const permissions: PermissionTexts = {
   "api.connect_agent": "einen Agenten verbinden",
   "api.create_key": "einen API-Schlüssel erstellen",
   "api.manage_connections": "API-Verbindungen verwalten",
+  "reports.create": "Berichte erstellen",
   admin: "das Unternehmen verwalten",
   member: "Mitglied des Unternehmens sein",
   manage_site: "das CRM verwalten",
@@ -77,6 +78,8 @@ export const permissionHelp: Partial<PermissionTexts> = {
     "Die Person kann einer anderen Software einen Schlüssel geben, der für sie arbeitet, nie über ihre eigenen Rechte hinaus. Ein Schlüssel lässt sich kopieren und weitergeben.",
   "api.manage_connections":
     "Die Person kann die API-Verbindungen des ganzen Unternehmens sehen und trennen.",
+  "reports.create":
+    "Die Person erstellt ihre Berichte in Superset. Dort sieht sie nur die Datensätze und Felder, die sie im CRM sieht.",
 };
 
 const patternProblems: Record<PatternProblem, string> = {
@@ -179,6 +182,10 @@ export const reasons: ReasonTexts = {
   report_view_exists: ({ name }) => `Eine andere Ansicht heißt schon „${name}“.`,
   view_guard_about_me:
     "Dieser Guard enthält „bin ich“: Was ausgegeben wird, hinge vom Eigentümer des Schlüssels ab. Wählen Sie einen anderen.",
+  report_tool_stopped:
+    "Superset antwortet nicht. Der Rest des CRM funktioniert: Versuchen Sie es in einigen Minuten erneut.",
+  no_report_readers:
+    "Der Server dieser Datenbank lässt das CRM die Lesekonten für Berichte nicht anlegen. Fragen Sie den Administrator des CRM.",
   snowflake_account_format: "Geben Sie den Namen des Kontos an, zum Beispiel „meineorg-meinkonto“, oder seine Adresse unter snowflakecomputing.com.",
   snowflake_name_format: "Verwenden Sie Buchstaben ohne Akzente, Ziffern und „_“, beginnend mit einem Buchstaben.",
   snowflake_not_linked: "Kein Snowflake-Konto ist verbunden.",
@@ -200,6 +207,20 @@ export const reasons: ReasonTexts = {
   slug_format: "2 bis 40 Zeichen: Kleinbuchstaben ohne Umlaute, Ziffern und Bindestriche.",
   culture_required: "Behalten Sie mindestens eine Sprache.",
   closed_culture: "Diese Sprache ist im Unternehmen nicht verfügbar.",
+  level_out_of_range: ({ least, most }) => `Wählen Sie eine Stufe von ${least} bis ${most}.`,
+  levels_reversed: "Die kleinste Zelle kann nicht größer sein als die größte.",
+  not_geojson: ({ line }) => line > 0 ? `Diese Datei ist kein lesbares GeoJSON: Sie bricht in Zeile ${number(line)} ab.` : "Diese Datei ist kein GeoJSON.",
+  no_contour: "Diese Datei enthält keine Grenze: nur Punkte oder Linien, oder nichts.",
+  other_coordinates: ({ system }) => `Diese Datei ist nicht in Breite und Länge angegeben${system ? ` (sie nennt ${system})` : ""}. Exportieren Sie sie in WGS 84 (EPSG:4326).`,
+  no_space_for_zones: "Für diese Datei ist nicht genug Platz übrig.",
+  property_missing: ({ name }) => `Die Datei hat keine Eigenschaft „${name}“.`,
+  identifier_missing: "Geben Sie an, welche Eigenschaft die Kennung der Zonen ist.",
+  role_taken: "Nur eine Eigenschaft kann die Kennung sein, und nur eine der Name.",
+  property_name_taken: "Eine andere Eigenschaft hat diesen Namen schon.",
+  zone_set_name_taken: "Eine andere Sammlung hat diesen Namen schon.",
+  zones_not_ready: "Die Zellen dieser Datei werden noch berechnet.",
+  no_zone_ready: "Keine Zone ist bereit zum Speichern.",
+  zone_file_changed: "Diese Datei wurde bereits gespeichert oder ersetzt.",
   unknown_country: "Unbekanntes Land.",
   unknown_currency: "Unbekannte Währung.",
   currency_not_accepted: "Das Unternehmen akzeptiert diese Währung nicht.",
@@ -267,6 +288,35 @@ export const reasons: ReasonTexts = {
   site_name_used: ({ name, tenant }) => `„${name}“ ist bereits die Adresse von ${tenant}.`,
   no_secret_key:
     "Das CRM kann kein Passwort speichern: Es wurde ohne Schlüssel (CRM_SECRET_KEY) gestartet.",
+  registry_name_taken: "Eine Registry hat diesen Namen schon.",
+  registry_exists: ({ name }) => `Diese Adresse ist schon unter dem Namen „${name}“ zugelassen.`,
+  registry_address_format:
+    "Die Adresse einer Registry wird erwartet, zum Beispiel ghcr.io/beispiel.",
+  registry_not_https:
+    "Die Adresse muss mit https beginnen: Was von dort kommt, muss geschützt sein.",
+  registry_not_there: "Keine Registry unter dieser Adresse.",
+  registry_silent: "Die Registry antwortet nicht.",
+  registry_not_public:
+    "Diese Adresse führt in ein internes Netz. Nur eine Einstellung des Servers kann das zulassen (CRM_REGISTRY_ALLOW_PRIVATE_NETWORK).",
+  registry_key_refused: "Die Registry lehnt den Schlüssel ab.",
+  registry_refuses: ({ status }) => `Die Registry lehnt die Anfrage ab (Code ${status}).`,
+  registry_unreadable:
+    "Die Registry sendet eine Antwort, die unvollständig ist oder die das CRM nicht lesen kann.",
+  registry_in_use: ({ count }) =>
+    `${plural(count, "Dienst kommt", "Dienste kommen")} aus dieser Registry: Es kann nichts geändert werden.`,
+  registry_uses_unknown: ({ count }) =>
+    `${plural(count, "Unternehmen antwortet nicht", "Unternehmen antworten nicht")}: Ob sie diese Registry nutzen, ist unbekannt. Versuchen Sie es später noch einmal.`,
+  registry_gone: "Diese Registry ist nicht mehr zugelassen.",
+  package_format:
+    "Der Name eines Pakets wird erwartet: Kleinbuchstaben, Ziffern, Bindestriche und /.",
+  package_outside: ({ address }) =>
+    `Dieses Paket gehört nicht zu dem, was zugelassen ist (${address}).`,
+  package_missing: "Dieses Paket oder diese Version gibt es in der Registry nicht.",
+  package_private:
+    "Die Registry lässt dieses Paket nicht lesen: Es existiert nicht oder verlangt einen Schlüssel.",
+  package_not_service: "Dieses Paket enthält keinen Dienst des CRM.",
+  package_too_big: ({ max }) => `Diese Datei ist zu groß: höchstens ${number(max)} MB.`,
+  version_format: "Eine Versionsnummer wird erwartet, zum Beispiel 1.4.0.",
   server_name_taken: "Eine Verbindung trägt bereits diesen Namen.",
   server_exists: ({ name }) =>
     `Dieser Server ist bereits unter dem Namen „${name}“ verbunden.`,
@@ -349,6 +399,7 @@ export const reasons: ReasonTexts = {
   group_not_here: "Ein Ereignis enthält keine Feldgruppe.",
   event_key_taken: ({ key, name, module, archived }) =>
     `Den Schlüssel „${key}“ hat bereits das Ereignis „${named(name)}“ im Modul „${named(module)}“${archived ? ", das archiviert ist" : ""}. Wählen Sie einen anderen englischen Namen.`,
+  unknown_workflow: ({ key }) => `Den Workflow „${key}“ gibt es in diesem Modul nicht mehr.`,
   unknown_business_event: "Dieses Ereignis gibt es nicht mehr.",
   event_out_of_reach: ({ module }) =>
     `Dieses Modul gibt nicht an, dass es das Modul „${module}“ benötigt, das dieses Ereignis mitbringt.`,

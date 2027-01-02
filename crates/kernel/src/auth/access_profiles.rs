@@ -13,6 +13,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::members::{Assignments, Permissions, grantable};
+use super::report_tool::CREATE_REPORTS;
 use super::{Context, Permission, connections, objects, reports};
 use crate::http::{Json, Path, Query};
 use crate::text::required;
@@ -26,7 +27,13 @@ pub const CREATE_KEY: Permission = Permission::new("api.create_key");
 pub const MANAGE_CONNECTIONS: Permission = Permission::new("api.manage_connections");
 
 /// Never in an access profile: an agent would make itself other accesses.
-pub const PERMISSIONS: [Permission; 3] = [CONNECT_AGENT, CREATE_KEY, MANAGE_CONNECTIONS];
+pub const PERMISSIONS: [Permission; 4] = [
+    CONNECT_AGENT,
+    CREATE_KEY,
+    MANAGE_CONNECTIONS,
+    // Only from a screen of the CRM.
+    CREATE_REPORTS,
+];
 
 pub fn routes() -> Router<Db> {
     Router::new()

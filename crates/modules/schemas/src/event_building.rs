@@ -5,7 +5,7 @@ use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::deeds::Deed;
 use crm_kernel::elements::{self, Detail, Element, KINDS, Kind as Of, Section, fixed_id};
-use crm_kernel::parameters::{Parameter, ParameterGroup, ParameterKind};
+use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterGroup, ParameterKind};
 use crm_kernel::uses::Usage;
 use crm_kernel::views::{Column, Kind};
 use crm_kernel::{Error, Result, TenantTx, auth};
@@ -32,6 +32,8 @@ const DELETE: &str = "delete";
 /// Who can send it, and before the id of each role.
 const WHO: &str = "who";
 const ROLE: &str = "roles.";
+/// Key of the workflow that it is made for.
+const WORKFLOW: &str = "workflow";
 
 type Given = Map<String, Value>;
 
@@ -89,6 +91,13 @@ pub const USED_BY: Names = Names::new(
 const NAME: Names = Names::new("Nom", "Name", "Nombre", "Name", "Nome");
 const TYPE: Names = Names::new("Type", "Type", "Tipo", "Typ", "Tipo");
 
+const WORKFLOW_HELP: Names = Names::new(
+    "Si l'évènement est prévu pour un workflow : sa clé le dit alors. Ne change plus ensuite.",
+    "If the event is meant for a workflow: its key then says so. It never changes afterwards.",
+    "Si el evento está previsto para un workflow: su clave lo indica. Ya no cambia después.",
+    "Wenn das Ereignis für einen Workflow gedacht ist: Sein Schlüssel sagt es dann. Ändert sich danach nicht mehr.",
+    "Se l'evento è previsto per un workflow: la sua chiave lo dice. Poi non cambia più.",
+);
 const WHO_NAMES: Names = Names::new(
     "Qui peut le déclencher",
     "Who can send it",
@@ -326,7 +335,9 @@ pub async fn form(
         (ADD_EVENT, Site::Module { key, .. }, _) => {
             let mut parameters = asked::names(&languages, true);
             parameters.push(asked::key(true));
-            let made = text(given, "labels.en").map(keys::of_object);
+            parameters.push(workflow_choice(tx, key).await?);
+            let own = text(given, "labels.en").map(keys::of_object);
+            let made = own.map(|own| business::full_key(key, text(given, WORKFLOW), &own));
             start.insert(KEY.to_owned(), json!(made));
             parameters.extend(who(tx, &[], &mut start).await?);
             (parameters, Place::of_new_event(key), None)
@@ -362,6 +373,15 @@ pub async fn form(
         version,
         ..Form::default()
     }))
+}
+
+/// Which workflow of this module it is for, if it is for one.
+async fn workflow_choice(tx: &mut TenantTx, module: &str) -> Result<Parameter> {
+    let all = business::workflows_of(tx, module).await?.into_iter();
+    let all = all.filter_map(|one| Some(ParameterChoice::new(one.key?, one.labels)));
+    let names = Of::Workflow.told().names;
+    let asked = Parameter::new(WORKFLOW, names, GENERAL, ParameterKind::Choice);
+    Ok(asked.choices(all.collect()).help(WORKFLOW_HELP))
 }
 
 /// A role each, without the administrators: they always can. `start`: where what each has is
@@ -427,6 +447,7 @@ pub async fn build(
             let languages = culture::languages(tx).await?;
             let input = BusinessEventInput {
                 module: key.clone(),
+                workflow: text(values, WORKFLOW).map(str::to_owned),
                 key: keys::of_object(text(values, "labels.en").unwrap_or_default()),
                 labels: texts(values, LABELS, &languages),
                 roles: ticked(tx, &[], values).await?,
