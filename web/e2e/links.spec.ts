@@ -36,6 +36,9 @@ const shows = (page: Page, name: string) =>
   expect(gridOf(page).getByRole("heading", { name, exact: true })).toBeVisible(SLOW);
 const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
 
+/** Any module reaches them. */
+const PEOPLE = ["Membre de l'entreprise", "Équipe"];
+
 test("a field of an object leads to the records of another one", async ({ browser }) => {
   test.slow();
   const all = await norelia();
@@ -63,8 +66,7 @@ test("a field of an object leads to the records of another one", async ({ browse
   await expect(typed(page, "Vers").locator("option")).toHaveText([
     "Choisir",
     "Opportunité",
-    "Membre de l'entreprise",
-    "Équipe",
+    ...PEOPLE,
   ]);
   await expect(typed(page, "Plusieurs valeurs")).toHaveCount(0);
   await expect(gridOf(page).getByText("Un objet manque ?")).toBeVisible();
@@ -135,7 +137,12 @@ test("a field of an object leads to the records of another one", async ({ browse
   await act(page, "Ajouter un champ");
   await shows(page, "Nouveau champ");
   await typed(page, "Type").selectOption("Lien vers un objet");
-  await expect(typed(page, "Vers").locator("option")).toHaveText(["Choisir", "Compte", "Contact"]);
+  await expect(typed(page, "Vers").locator("option")).toHaveText([
+    "Choisir",
+    "Compte",
+    "Contact",
+    ...PEOPLE,
+  ]);
   await expect(button(page, "Choisir les modules nécessaires")).toHaveCount(0);
 
   // What the module uses, and what keeps the base module ticked.
