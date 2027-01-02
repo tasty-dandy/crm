@@ -56,7 +56,10 @@ object is a field too, of type `link`; lines that only belong to an object are a
 table, with `add_linked_table`. Describe it with a type in `given` to have the settings of \
 this type. `add_widget` makes a widget: \
 give its form (`component`), then its object, and `given` tells its settings. The columns of a \
-widget are given whole and in order: one that is left out is removed. When \
+widget are given whole and in order: one that is left out is removed. To fill a page, \
+`arrange` takes all its content at once, and `add` of a section or of a tab adds something \
+in it: `what` lists what can go there, and why the others cannot (`unavailable`). Moving or \
+taking a widget off only changes that page; its own `update` changes it on every page. When \
 `confirmed` is asked, its help tells what else changes: ask the person, unless they said so \
 already. A module only uses the lists and the objects of the modules that it needs: \
 `update_module` adds one. Only a person ends these changes or \

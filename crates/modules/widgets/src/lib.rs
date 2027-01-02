@@ -33,6 +33,10 @@ mod offer;
 mod page;
 mod page_building;
 mod pages;
+mod part_board;
+mod part_building;
+mod part_settings;
+mod part_words;
 mod path;
 mod rail;
 mod reach;
@@ -40,6 +44,7 @@ pub mod reading;
 mod reason;
 mod reports;
 mod routes;
+mod sheet;
 mod store;
 mod widget_building;
 mod widget_settings;
@@ -61,6 +66,7 @@ use crm_kernel::{
 };
 
 use forms::FORMS;
+use uuid::Uuid;
 
 pub use component::{Accepted, Component, FormOf, Place, Reading, STANDARD, Sorted};
 pub use reason::Reason;
@@ -252,6 +258,14 @@ impl Module for Widgets {
         Box::pin(elements::all(tx))
     }
 
+    fn inner_element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Element>>> {
+        Box::pin(part_building::element(tx, id))
+    }
+
     fn element<'a>(
         &'a self,
         tx: &'a mut TenantTx,
@@ -259,6 +273,9 @@ impl Module for Widgets {
     ) -> BoxFuture<'a, Result<Option<Detail>>> {
         Box::pin(async move {
             if let Some(detail) = page_building::detail(tx, element).await? {
+                return Ok(Some(detail));
+            }
+            if let Some(detail) = part_building::detail(tx, element).await? {
                 return Ok(Some(detail));
             }
             let components = forms::with_standard(tx, self.components).await?;
@@ -290,6 +307,10 @@ impl Module for Widgets {
                 return Ok(Some(form));
             }
             let components = forms::with_standard(tx, self.components).await?;
+            let asked = part_building::form(tx, &components, site, (key, given)).await?;
+            if asked.is_some() {
+                return Ok(asked);
+            }
             widget_building::form(tx, &components, site, (key, given)).await
         })
     }
@@ -303,6 +324,11 @@ impl Module for Widgets {
         Box::pin(async move {
             if let Some(asked) = page_building::confirmation(tx, site, key).await? {
                 return Ok(Some(asked));
+            }
+            let components = forms::with_standard(tx, self.components).await?;
+            let asked = part_building::confirmation(tx, &components, site, key).await?;
+            if asked.is_some() {
+                return Ok(asked);
             }
             widget_building::confirmation(tx, site, key).await
         })
@@ -320,6 +346,10 @@ impl Module for Widgets {
                 return Ok(Some(built));
             }
             let components = forms::with_standard(tx, self.components).await?;
+            let built = part_building::build(tx, &components, site, (key, values)).await?;
+            if built.is_some() {
+                return Ok(built);
+            }
             widget_building::build(tx, &components, site, (key, values)).await
         })
     }

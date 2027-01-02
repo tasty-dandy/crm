@@ -492,18 +492,19 @@ async fn what_the_company_refuses_is_refused_to_a_file_too(pool: PgPool) {
 async fn what_someone_has_to_accept_waits_after_a_file_too(pool: PgPool) {
     let shop = Shop::open(&pool).await;
     let claire = &shop.claire;
-    let schema = claire
-        .ok("PUT", "/schemas/tables/m_shop.product", Value::Null)
-        .await;
+    let all = schema_of(claire, "m_shop.product").await;
+    let schema = get(claire, all.trim_end_matches("/fields")).await;
     let mut fields = schema["fields"].as_array().unwrap().iter();
-    let mut color = fields.find(|one| one["key"] == "color").unwrap().clone();
-    let path = format!("/schemas/{}/fields/{}", id(&schema), id(&color));
-    color["needs_approval"] = json!(true);
+    let color = fields.find(|one| one["key"] == "color").unwrap();
+    let path = format!("{all}/{}", id(color));
+    let color = json!({ "labels": { "fr": "Couleur" }, "type": "text", "multiple": false,
+                        "required": false, "position": 0, "needs_approval": true });
     claire.ok("PUT", &path, color).await;
     ended_batch(claire).await;
     let import = json!({
         "name": "Couleurs", "object": PRODUCT, "sheet": null, "on_existing": "update",
         "version": null, "columns": [
+            column("Nom", "name", json!({})),
             column("Référence", "extended.reference", json!({})),
             column("Couleur", "extended.color", json!({})),
         ],
@@ -518,7 +519,7 @@ async fn what_someone_has_to_accept_waits_after_a_file_too(pool: PgPool) {
         let color = shop.product("Chaise").await["extended"]["color"].clone();
         (all["waiting"].as_array().unwrap().len(), color)
     };
-    let file = || "Référence;Couleur\nCH-1;red".into();
+    let file = || "Nom;Référence;Couleur\nChaise;CH-1;red".into();
     let trial = shop.send(&import, true, file()).await;
     assert_eq!(counts(&trial), [0, 1, 0, 0], "{trial}");
     assert_eq!(waiting().await, (0, Value::Null));

@@ -591,6 +591,17 @@
           "text": {
             "description": "What people read.",
             "type": "string"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unavailable"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot be given now, such as a widget that cannot go on a page. Not there when it\ncan."
           }
         },
         "required": [

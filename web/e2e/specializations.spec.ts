@@ -181,7 +181,8 @@ test("some tickets have a part of their own, as long as they meet its guard", as
   await inCopy("POST", "/environments/batch");
   await page.goto(`${recette}/objets/guards`);
   await page.getByRole("region", { name: "Tickets" }).getByRole("link", { name: "Ticket matériel", exact: true }).click();
-  await expect(page.getByText("Panne", { exact: true })).toBeVisible(SLOW);
+  // The list of the objects beside may show it too.
+  await expect(gridOf(page).getByRole("link", { name: "Panne", exact: true })).toBeVisible(SLOW);
   await page.getByLabel("Valeur", { exact: true }).fill("Rien");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const changing = page.getByRole("dialog");
