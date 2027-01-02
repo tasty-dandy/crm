@@ -387,8 +387,18 @@ async fn a_large_file_is_looked_at_before_its_end(pool: PgPool) {
     assert!(!page["rows"].as_array().unwrap().is_empty());
     assert_eq!(opened(claire, &run, 2).await["name"], "Produit 0");
 
+    // The part that was cut is the turn of nobody until the database has let it go.
+    let end = async {
+        while get(claire, &run_path(&run)).await["state"] == "running" {
+            shop.work.run_pending().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(120), end)
+        .await
+        .unwrap();
+
     // With as many rows as a file can have.
-    shop.followed(&run).await;
     let inside = inside(&pool, "Recette").await;
     sqlx::query(
         "INSERT INTO imports.rows (run_id, number, cells, state, after, before, record_id, last_event)
