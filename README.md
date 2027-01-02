@@ -385,7 +385,7 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
   - **Ce que l'entreprise a posé sur une fiche** en fait partie : les étapes d'un workflow (`crates/modules/workflows/src/does.rs`), les widgets « Bouton », le « + » d'une liste et « Personnaliser la fiche » (`crates/modules/widgets/src/does.rs`). Leur clé dit ce qu'ils sont : `press_…`, `force_…`, `add_record_…`, `button_…`, `new_…`, `customize`, `reset_layout`.
   - **Un bouton parti entre la description et l'appel**, comme une étape déjà franchie, est refusé avec la raison que son module donne dans `deed_gone()`. `hold()` empêche deux appels d'agir en même temps sur la même fiche.
   - **Réservé aux administrateurs**, donc jamais à une clé d'API : anonymiser, déplacer un dossier vers une autre version, arrêter un automatisme.
-  - **Une fiche fermée pour de bon**, comme une personne anonymisée, n'a plus aucune action : son module le dit dans `is_closed()`.
+  - **Une fiche fermée pour de bon**, comme une fiche anonymisée, n'a plus aucune action : son module le dit dans `is_closed()`.
   - **Refus** : toutes les erreurs des champs d'un coup (`errors`), avec l'action décrite de nouveau (`action`). Rien n'est enregistré.
   - **Ce qui n'est pas envoyé** garde sa valeur de départ.
   - **Le numéro `request`** : renvoyé après une coupure, il ne refait rien et rend la même fiche, pendant 30 jours. « Modifier » l'exige : si la fiche a changé depuis la description, l'appel est refusé avec ses valeurs actuelles.
@@ -588,7 +588,28 @@ Réservé aux administrateurs. Un contact sans activité depuis la durée choisi
 - **Annoncé 30 jours avant**, toujours : à la mise en service, après une durée raccourcie, et de nouveau après le retour à une sauvegarde.
 - **Le CRM regarde chaque heure**, et dès son démarrage : ce qui devait se faire pendant un arrêt se fait alors. Juste avant d'anonymiser, il vérifie encore qu'il ne s'est rien passé.
 - **Dans une copie**, rien n'est anonymisé : les contacts y sont déjà masqués.
-- **Un autre module qui a des personnes** le fait dans `Module::retire`.
+- **Le même code** sert aux fiches des objets de l'entreprise : `crates/kernel/src/retention/leaving.rs`. Un module dit dans `Module::kept` quelles fiches partent, et fait partir chacune dans `Module::leave`.
+
+#### Durée de conservation d'un objet
+
+Chaque objet de l'entreprise peut avoir une durée, dans « Modules », groupe « Conservation ». Sans durée, tout est gardé, et un rappel s'affiche si l'objet a des champs « RGPD ».
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/modules/{module}/objects/{objet}/retention?years=&from=` | Ce que ferait une durée, sans rien enregistrer : les fiches qu'elle ajoute (`added`), celles dont la date est vide (`undated`) |
+| `GET /api/retention` | Chaque type de fiche, contacts compris : sa durée et combien de fiches partent bientôt |
+| `GET /api/retention/{objet}` | Ces fiches, page par page (`limit`, `offset`) |
+| `POST /api/retention/{objet}/{id}/keep`, `POST /api/retention/{objet}/keep` | En garder une, ou toutes celles qui sont annoncées : le compteur repart d'aujourd'hui |
+
+- **Le réglage** est celui de l'objet : `retention_years` (de 1 à 10, ou aucune) et `retention_from` (la dernière activité, ou une date de la fiche comme `extended.ends_on`). Il se fait dans une copie et part avec son module. Le suivi est dans « Réglages », « Données personnelles », pour les administrateurs, en production.
+- **À compter d'une date de la fiche** : tant qu'elle est vide, la fiche est gardée. Ce champ ne peut être ni supprimé, ni archivé, ni changé de type (`retention_date_missing`).
+- **Ce qui compte comme une activité** : la même chose que pour un contact, et aussi une ligne de ses tables liées ou un formulaire public qui parle d'elle.
+- **À la date** : les champs « RGPD » sont vidés partout (fiche, groupes, tables liées, historique, messages, évènements, imports, workflows, envois de formulaires), et la fiche est archivée. Les autres champs restent. Sans champ « RGPD », elle est seulement archivée. Une fiche anonymisée ne se restaure pas et ne se modifie plus.
+- **Un e-mail ou un téléphone qu'une autre fiche a encore** ne sert pas à trouver les messages à vider : ils peuvent parler de l'autre.
+- **Une fiche en échec** n'arrête pas les autres : elle est reprise une heure plus tard.
+- **Un module archivé** : ses fiches suivent toujours leur durée. Les données de référence livrées par un module ne partent jamais.
+- **Une durée raccourcie** dit combien de fiches elle ajoute : avant d'enregistrer, puis sur la page de mise en production avec les fiches de la production (`Module::sooner`).
+- Le code : `crates/modules/schemas/src/retention.rs` pour le réglage, `crates/modules/records/src/anonymising.rs` pour ce qui arrive aux fiches.
 
 ### Propriétés personnalisées
 
@@ -1658,7 +1679,7 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
   - Un type qui a servi s'archive, et ses objets ne changent plus. Il part et revient avec son module.
   - Une mise en production garde les types ajoutés en production (`crates/kernel/src/environments/live.rs`). Seul un type du même module, entre les mêmes objets et de même clé, est remplacé. Elle est refusée d'avance si elle retire un objet ou un guard qu'un type utilise.
   - Le code : `crates/modules/relations` et `web/src/modules/relations`.
-- **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
+- **Guards, widgets, presets, journal, « qui reprend ? », copies** : rien à ajouter, ils lisent les objets de l'entreprise en cours. Combien de temps garder leurs fiches : « Durée de conservation d'un objet ». Une copie reçoit les 1 000 dernières fiches, avec un nom inventé, sans responsable ni texte libre.
 
 | Adresse | Rôle |
 |---|---|
