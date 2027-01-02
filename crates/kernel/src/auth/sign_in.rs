@@ -36,6 +36,7 @@ use crate::db::SystemTx;
 use crate::environments::SettingsCopy;
 use crate::events::EventType;
 use crate::http::{Json, Path};
+use crate::legal::{self, AcceptedTerms, Terms, TermsToAccept};
 use crate::text::normalized_email;
 use crate::text::required;
 use crate::{
@@ -86,6 +87,7 @@ pub fn routes(db: Db, oidc: Arc<Oidc>) -> Router {
         .merge(codes::routes())
         .merge(emails::routes())
         .merge(backups::routes())
+        .merge(legal::routes())
         .merge(agents::screen_routes())
         .with_state(Services { db, oidc })
 }
@@ -114,7 +116,8 @@ pub async fn find_by_email(db: &Db, email: &str) -> Result<Option<Credentials>> 
     )
 }
 
-/// The person behind a session, whatever the tenant.
+/// The person behind a session, whatever the tenant. Refused as long as they have terms of use
+/// to accept: see [`BeforeTerms`].
 pub struct SignedIn {
     pub user: User,
     /// What concerns the whole CRM. Never when a provider opened the session: it
@@ -169,33 +172,56 @@ impl FromRequestParts<Services> for SignedIn {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, services: &Services) -> Result<Self> {
-        #[derive(sqlx::FromRow)]
-        struct Row {
-            session_id: Uuid,
-            administers_crm: bool,
-            #[sqlx(flatten)]
-            user: User,
-            #[sqlx(flatten)]
-            opening: Opening,
+        let (signed_in, owes_terms) = from_session(parts, services).await?;
+        if owes_terms {
+            return Err(Error::forbidden(Reason::TermsToAccept));
         }
-        let row: Row = sqlx::query_as(
-            "SELECT s.id AS session_id, s.group_id, s.tenant_id, s.provider_id, s.code_given,
+        Ok(signed_in)
+    }
+}
+
+/// The same, even with terms of use to accept: only for what is needed to read them, to accept
+/// them or to leave, and to correct them.
+pub struct BeforeTerms(pub SignedIn);
+
+impl FromRequestParts<Services> for BeforeTerms {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, services: &Services) -> Result<Self> {
+        Ok(Self(from_session(parts, services).await?.0))
+    }
+}
+
+/// Who it is, and whether they have terms of use to accept.
+async fn from_session(parts: &Parts, services: &Services) -> Result<(SignedIn, bool)> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        session_id: Uuid,
+        administers_crm: bool,
+        owes_terms: bool,
+        #[sqlx(flatten)]
+        user: User,
+        #[sqlx(flatten)]
+        opening: Opening,
+    }
+    let row: Row = sqlx::query_as(
+        "SELECT s.id AS session_id, s.group_id, s.tenant_id, s.provider_id, s.code_given,
                     u.administers_crm AND s.tenant_id IS NULL AS administers_crm,
-                    u.id, u.email, u.name
+                    system.owes_terms(u.id) AS owes_terms, u.id, u.email, u.name
              FROM system.sessions s JOIN system.users u ON u.id = s.user_id
              WHERE s.token_hash = $1 AND s.expires_at > now()",
-        )
-        .bind(hash_secret(bearer(&parts.headers)?))
-        .fetch_optional(services.db.system())
-        .await?
-        .ok_or(Error::Unauthorized)?;
-        Ok(Self {
-            user: row.user,
-            administers_crm: row.administers_crm,
-            session_id: row.session_id,
-            opening: row.opening,
-        })
-    }
+    )
+    .bind(hash_secret(bearer(&parts.headers)?))
+    .fetch_optional(services.db.system())
+    .await?
+    .ok_or(Error::Unauthorized)?;
+    let signed_in = SignedIn {
+        user: row.user,
+        administers_crm: row.administers_crm,
+        session_id: row.session_id,
+        opening: row.opening,
+    };
+    Ok((signed_in, row.owes_terms))
 }
 
 /// Read in the system database only: a tenant in trouble does not prevent from
@@ -212,6 +238,8 @@ pub struct Profile {
     customers: Option<Vec<Customer>>,
     /// Sets what concerns the whole CRM.
     administers_crm: bool,
+    /// Nothing else is possible until then.
+    terms_to_accept: Option<Box<TermsToAccept>>,
 }
 
 /// A tenant that someone may enter.
@@ -277,6 +305,7 @@ pub async fn profile(db: &Db, user: User, only: Option<Uuid>) -> Result<Profile>
     };
     creations.retain(|creation| !tenants.iter().any(|open: &Tenant| open.id == creation.id));
     Ok(Profile {
+        terms_to_accept: legal::terms_due(db.system(), user.id).await?.map(Box::new),
         user,
         tenants,
         creations,
@@ -526,7 +555,7 @@ pub async fn sign_in_with_password(
     Ok((user, proof))
 }
 
-async fn logout(State(db): State<Db>, signed_in: SignedIn) -> Result<StatusCode> {
+async fn logout(State(db): State<Db>, BeforeTerms(signed_in): BeforeTerms) -> Result<StatusCode> {
     sqlx::query("DELETE FROM system.sessions WHERE group_id = $1")
         .bind(signed_in.group_id())
         .execute(db.system())
@@ -534,7 +563,7 @@ async fn logout(State(db): State<Db>, signed_in: SignedIn) -> Result<StatusCode>
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn me(State(db): State<Db>, signed_in: SignedIn) -> Result<Json<Profile>> {
+async fn me(State(db): State<Db>, BeforeTerms(signed_in): BeforeTerms) -> Result<Json<Profile>> {
     Ok(Json(
         profile(&db, signed_in.user, signed_in.opening.tenant_id).await?,
     ))
@@ -665,7 +694,10 @@ pub struct Joining {
 
 pub enum Account {
     Existing,
-    New { password_hash: Option<String> },
+    New {
+        password_hash: Option<String>,
+        terms: Terms,
+    },
 }
 
 pub struct NewIdentity {
@@ -680,8 +712,12 @@ pub async fn join(db: &Db, invitation: Invitation, joining: Joining) -> Result<U
     let context = Context::unrestricted(invitation.tenant_id, format!("user:{}", user.id));
     let mut system = db.begin_system(&context, Permission::Admin).await?;
     lock_invitations(&mut system).await?;
-    if let Account::New { password_hash } = joining.account {
-        insert_user(system.conn(), &user, password_hash).await?;
+    if let Account::New {
+        password_hash,
+        terms,
+    } = joining.account
+    {
+        insert_user(system.conn(), &user, password_hash, terms).await?;
     }
     if let Some(identity) = &joining.identity {
         insert_identity(&mut system, user.id, identity).await?;
@@ -734,7 +770,13 @@ pub async fn member_joins(
     events::record(tx, event, user.id).await
 }
 
-pub async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<String>) -> Result<()> {
+/// In a transaction: an account is not created without what it says about the terms of use.
+pub async fn insert_user(
+    conn: &mut PgConnection,
+    user: &User,
+    hash: Option<String>,
+    terms: Terms,
+) -> Result<()> {
     let inserted = sqlx::query(
         "INSERT INTO system.users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)
          ON CONFLICT (email) DO NOTHING",
@@ -743,13 +785,16 @@ pub async fn insert_user(conn: &mut PgConnection, user: &User, hash: Option<Stri
     .bind(&user.email)
     .bind(&user.name)
     .bind(hash)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?
     .rows_affected();
     if inserted == 0 {
         return Err(account_exists());
     }
-    Ok(())
+    match terms {
+        Terms::Now(accepted) => legal::write_acceptance(conn, user.id, accepted).await,
+        Terms::AtOpening => Ok(()),
+    }
 }
 
 pub fn account_exists() -> Error {
@@ -836,6 +881,8 @@ pub struct Acceptance {
     name: Option<String>,
     /// Only asked to those who have one.
     code: Option<String>,
+    /// Asked with a new account, once terms of use are published.
+    terms: Option<AcceptedTerms>,
 }
 
 /// Who accepts an invitation sent to this address: whoever knows the password of
@@ -859,7 +906,11 @@ pub async fn identify(
         name,
     };
     let password_hash = Some(password::hash(&input.password).await?);
-    Ok((user, Account::New { password_hash }, Proof::default()))
+    let account = Account::New {
+        password_hash,
+        terms: Terms::Now(input.terms),
+    };
+    Ok((user, account, Proof::default()))
 }
 
 async fn accept_invitation(

@@ -8,7 +8,7 @@ use ts_rs::TS;
 
 use super::standard;
 use crate::culture::Language;
-use crate::text::{MAX_LENGTH, required};
+use crate::text::{self, MAX_LENGTH, paragraphs, required};
 use crate::{Error, Reason, Result};
 
 /// That of the screens.
@@ -81,19 +81,7 @@ pub(crate) struct Draft {
 
 impl Draft {
     pub fn validated(self) -> Result<Self> {
-        let body = self.body.replace("\r\n", "\n").trim().to_owned();
-        let refused = if body.is_empty() {
-            Some(Reason::Required)
-        } else if body.chars().count() > MAX_BODY {
-            Some(Reason::TooLong { max: MAX_BODY })
-        } else if body.chars().any(|c| c.is_control() && c != '\n') {
-            Some(Reason::ForbiddenCharacter)
-        } else {
-            None
-        };
-        if let Some(reason) = refused {
-            return Err(Error::invalid(reason).on("body"));
-        }
+        let body = paragraphs("body", &self.body, MAX_BODY)?;
         let button = required("button", self.button)?;
         if button.chars().count() > MAX_BUTTON {
             return Err(Error::invalid(Reason::TooLong { max: MAX_BUTTON }).on("button"));
@@ -124,30 +112,9 @@ impl Values {
         }
     }
 
-    /// Once: what a variable stands for is not read again. A word between braces that is
-    /// none of them stays as it is.
     fn fill(&self, text: &str, variables: &[Variable]) -> String {
-        let mut filled = String::with_capacity(text.len());
-        let mut rest = text;
-        while let Some(start) = rest.find('{') {
-            filled.push_str(&rest[..start]);
-            rest = &rest[start..];
-            let found = variables.iter().find_map(|variable| {
-                let left = rest.strip_prefix('{')?.strip_prefix(variable.name())?;
-                Some((variable, left.strip_prefix('}')?))
-            });
-            match found {
-                Some((variable, left)) => {
-                    filled.push_str(self.of(*variable));
-                    rest = left;
-                }
-                None => {
-                    filled.push('{');
-                    rest = &rest[1..];
-                }
-            }
-        }
-        filled + rest
+        let named = |name: &str| variables.iter().find(|variable| variable.name() == name);
+        text::fill(text, |name| named(name).map(|variable| self.of(*variable)))
     }
 }
 

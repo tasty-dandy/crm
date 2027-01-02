@@ -13,6 +13,7 @@ import { useCodeStep } from "./codes.ts";
 import { CodeStep } from "./CodeStep.tsx";
 import { customerPath } from "./customers.ts";
 import { Entrance } from "./Entrance.tsx";
+import { useTermsBox } from "./legal.tsx";
 import { ProviderButtons } from "./oidc.tsx";
 import { useOpenSession } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
@@ -130,12 +131,13 @@ function Accept({
     },
     onError: step.onError,
   });
+  const terms = useTermsBox(accept.error);
   if (step.asked) {
     return (
       <CodeStep
         error={accept.error}
         busy={accept.isPending}
-        onCode={(code) => accept.mutate({ token, password, name: null, code })}
+        onCode={(code) => accept.mutate({ token, password, name: null, code, terms: null })}
         onBack={() => {
           step.leave();
           accept.reset();
@@ -150,7 +152,8 @@ function Accept({
       onSubmit={(event) => {
         event.preventDefault();
         if (accept.isPending) return;
-        accept.mutate({ token, password, name: hasAccount ? null : name, code: null });
+        const mine = hasAccount ? { name: null, terms: null } : { name, terms: terms.accepted };
+        accept.mutate({ token, password, code: null, ...mine });
       }}
     >
       <div className="lines">
@@ -188,7 +191,9 @@ function Accept({
           onChange={setPassword}
         />
       )}
-      {!refused && <ErrorNote error={accept.error} />}
+      {/* Whoever has an account accepts them once they are in. */}
+      {!hasAccount && terms.box}
+      {!refused && !terms.told && <ErrorNote error={accept.error} />}
       <Button type="submit" primary busy={accept.isPending}>
         {children}
       </Button>

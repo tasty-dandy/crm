@@ -403,8 +403,10 @@ pub(super) async fn role_of(
 
 async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Context> {
     let mut tx = db.system().begin().await?;
-    let (user_id, group_id, only, provider_id, code_given) = sqlx::query_as(
-        "SELECT user_id, group_id, tenant_id, provider_id, code_given FROM system.sessions
+    let (user_id, group_id, only, provider_id, code_given, owes_terms) = sqlx::query_as(
+        "SELECT user_id, group_id, tenant_id, provider_id, code_given,
+                system.owes_terms(user_id)
+         FROM system.sessions
          WHERE token_hash = $1 AND expires_at > now()",
     )
     .bind(hash_secret(token))
@@ -414,6 +416,9 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
     let tenant_id =
         tenant_id.ok_or_else(|| Error::invalid(Reason::MissingTenant).on("X-Tenant"))?;
     drop(tx);
+    if owes_terms {
+        return Err(Error::forbidden(Reason::TermsToAccept));
+    }
     let opening = Opening {
         group_id,
         tenant_id: only,

@@ -11,10 +11,11 @@ const LEFT = "crm.codes";
 
 /** What the screens keep of a session that opens. */
 export function opened(session: NewSession): Profile {
-  const { user, tenants, creations, customers, administers_crm, codes_left } = session;
+  const { user, tenants, creations, customers, administers_crm } = session;
+  const { terms_to_accept, codes_left } = session;
   if (codes_left === null) sessionStorage.removeItem(LEFT);
   else sessionStorage.setItem(LEFT, String(codes_left));
-  return { user, tenants, creations, customers, administers_crm };
+  return { user, tenants, creations, customers, administers_crm, terms_to_accept };
 }
 
 export function codesLeft(): number | null {
