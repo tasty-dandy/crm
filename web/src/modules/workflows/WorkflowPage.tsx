@@ -460,18 +460,24 @@ function Editing({
       onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
     },
   );
+  /** Something was changed since it was sent. */
+  const touched = useRef(false);
   const send = () => {
     if (save.isPending) return;
+    touched.current = false;
     save.mutate(undefined, {
       onError: (error) => {
         const { reason, field } = error instanceof ApiError ? error : {};
         if (reason?.reason === "workflow_changed") setQuestion("conflict");
+        // It is about what is not there any more: whoever goes on stays where they are.
+        else if (touched.current) save.reset();
         // Shows where it is.
         else if (workflow && field) setSubject(subjectOf(field, draft));
       },
     });
   };
   const change = (next: WorkflowDraft) => {
+    touched.current = true;
     setDraft(next);
     setDone(null);
     if (save.error) save.reset();

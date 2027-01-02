@@ -140,13 +140,39 @@ test("a start chooses the record to follow, and the click stays known", async ({
   await expect(followed).toContainText("Choisissez plutôt « Compte principal »");
   await shot(page, "2-lien-vers-plusieurs-refuse");
   const save = page.getByRole("button", { name: "Enregistrer", exact: true });
+  const ready = steps.getByRole("button", { name: /^À préparer/ });
+
+  // Refused late, once it is put right: whoever goes on stays where they are.
+  const sending = "**/api/workflows/support/installation";
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(sending, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const refused = page.waitForResponse(sending);
+  await save.click();
+  await expect(save).toHaveAttribute("aria-busy", "true");
+  await link.selectOption("record.extended.main_account");
+  await ready.click();
+  answer();
+  expect((await refused).status()).toBe(422);
+  await expect(save).not.toHaveAttribute("aria-busy", "true");
+  await expect(ready).toHaveAttribute("aria-pressed", "true");
+  await expect(link).toHaveCount(0);
+  await page.unroute(sending);
+
+  // Nothing was changed meanwhile: it shows where it is.
+  await start.click();
+  await link.selectOption({ label: several! });
+  await ready.click();
   await save.click();
   await expect(link).toHaveAttribute("aria-invalid", "true");
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toHaveCount(0);
   await link.selectOption("record.extended.main_account");
 
   // The action writes who sent it and what it said.
-  await steps.getByRole("button", { name: /^À préparer/ }).click();
+  await ready.click();
   await gridOf(page).getByRole("button", { name: /Créer une fiche : Ticket/ }).click();
   const name = page
     .getByRole("region", { name: "Ce que l'action remplit" })
