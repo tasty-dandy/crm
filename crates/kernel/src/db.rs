@@ -30,6 +30,12 @@ use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey
 
 /// An unused connection is closed after this time.
 const IDLE: Duration = Duration::from_secs(10);
+/// Those that run next to this one.
+pub(crate) struct Programs {
+    pub scripts: Arc<Runner>,
+    pub report_tool: Option<ReportTool>,
+}
+
 /// How the databases of tenants are entered.
 #[derive(Clone, Copy)]
 pub(crate) struct Sharing {
@@ -181,8 +187,7 @@ impl Db {
         folders: Folders,
         sharing: Sharing,
         calls: Calls,
-        scripts: Arc<Runner>,
-        report_tool: Option<ReportTool>,
+        programs: Programs,
         content: Content,
     ) -> Self {
         Self(Arc::new(Inner {
@@ -197,8 +202,8 @@ impl Db {
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
             folders,
-            scripts,
-            report_tool,
+            scripts: programs.scripts,
+            report_tool: programs.report_tool,
         }))
     }
 

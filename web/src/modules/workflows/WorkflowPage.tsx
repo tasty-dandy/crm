@@ -104,7 +104,6 @@ import {
   inTime,
   linked,
   LISTS,
-  losesWith,
   movedAction,
   neighbourOf,
   newAction,
@@ -113,6 +112,7 @@ import {
   newRecords,
   newStart,
   newStep,
+  placedAt,
   rankOf,
   savedDraft,
   type Subject,
@@ -501,6 +501,10 @@ function Editing({
     if (save.error) save.reset();
   };
 
+  const askRemoving = (id: number) => {
+    setSubject({ type: "step", step: id });
+    setQuestion("delete step");
+  };
   const removeStep = (gone: DraftStep) => {
     change(withoutStep(draft, gone.id));
     setSubject({ type: "step", step: draft.steps[0]!.id });
@@ -702,7 +706,8 @@ function Editing({
         <NewStep
           draft={draft}
           onAdd={(next, added) => {
-            change(next);
+            const { at } = subject;
+            change(at ? placedAt(next, added, at.place, at.places) : next);
             setSubject({ type: "step", step: added });
           }}
           onClose={() => setSubject({ type: "step", step: draft.steps[0]!.id })}
@@ -972,10 +977,7 @@ function Editing({
                 </Button>
                 {!isFirst && (
                   <Button
-                    onClick={() => {
-                      if (losesWith(draft, step)) setQuestion("delete step");
-                      else removeStep(step);
-                    }}
+                    onClick={() => setQuestion("delete step")}
                   >
                     {texts.deleteStep}
                   </Button>
@@ -1216,6 +1218,8 @@ function Editing({
                   onOpen={setSubject}
                   onMove={(places) => change({ ...draft, places })}
                   onLink={(from, to) => setLink({ from, to })}
+                  onAdd={(place, places) => setSubject({ type: "new step", at: { place, places } })}
+                  onRemoveStep={askRemoving}
                   onRemove={(from, exit) => {
                     change(withoutExit(draft, from, exit));
                     setSubject({ type: "step", step: from });

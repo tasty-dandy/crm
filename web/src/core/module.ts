@@ -1,8 +1,10 @@
 import { type ComponentType, createContext, createElement, type ReactNode, useContext } from "react";
 import type { RouteObject } from "react-router";
+import type { Event } from "../api/types/Event.ts";
 import type { ComingEvent } from "../api/types/ComingEvent.ts";
 import type { SettingChange } from "../api/types/SettingChange.ts";
 import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
+import type { Line } from "../modules/records/changes.ts";
 import type { IconName } from "../ui/Icon.tsx";
 import type { Color } from "../ui/tiles.tsx";
 
@@ -28,13 +30,18 @@ export interface ScreenModule {
   useObjects?: (changes: SettingChange[]) => Record<string, ObjectLook>;
   /** The widgets that it supplies to the screens of other blocks, by key on the server. */
   supplied?: Record<string, ComponentType<SuppliedProps>>;
+  /**
+   * How to tell what happened to one of its records in the history of another one, by name of
+   * these records on the server.
+   */
+  told?: Record<string, ComponentType<ToldProps>>;
   /** How to tell what it planned, by type of the setting that had it planned. */
   coming?: Record<string, Foreseen>;
   /** What depends on the tenant, such as the objects that it made: it replaces what is above. */
   useTenantPart?: () => TenantPart;
 }
 
-type TenantPart = Partial<Pick<ScreenModule, "menu" | "successor" | "objects" | "supplied">> & {
+type TenantPart = Partial<Pick<ScreenModule, "menu" | "successor" | "objects" | "supplied" | "told">> & {
   /** Not known yet. */
   waiting?: boolean;
 };
@@ -95,6 +102,11 @@ export interface RecordPageTexts {
   seenBy: string;
   /** What to do when there is none to show it with. */
   createFirst: string;
+}
+
+export interface ToldProps {
+  event: Event;
+  children: (line: Line) => ReactNode;
 }
 
 export interface SuppliedProps {

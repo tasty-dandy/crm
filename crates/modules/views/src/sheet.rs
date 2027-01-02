@@ -21,6 +21,8 @@ pub struct Wanted {
     pub section: Option<String>,
     /// Not the same lines as on the page.
     pub page: Option<Page>,
+    /// With the history of the records that it comes from.
+    pub sources: bool,
 }
 
 impl Wanted {
@@ -191,9 +193,8 @@ impl Reader<'_> {
                 named.fields(teller.values(tx, &[column], &values).await?)
             }
             Shows::History => {
-                let page = self.wanted.page()?;
                 let (columns, lines, total) =
-                    changes::history(tx, teller, record, self.id, page).await?;
+                    changes::history(tx, teller, record, self.id, self.wanted).await?;
                 Section {
                     columns,
                     lines,

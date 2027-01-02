@@ -98,6 +98,7 @@ export function useStart<Key extends string>({
   presets,
   saved,
   given = NONE,
+  inForm = false,
   label = t.presets.one,
 }: {
   target: string;
@@ -106,6 +107,8 @@ export function useStart<Key extends string>({
   presets: AvailablePreset[];
   saved?: Values;
   given?: Values;
+  /** The form itself shows what the service of the table finds, and gives it to `take`. */
+  inForm?: boolean;
   /** Of the choice of a preset. */
   label?: string;
 }) {
@@ -128,12 +131,21 @@ export function useStart<Key extends string>({
       filled: new Set([...filledBy(next), ...typed]),
       found,
     });
+  const take = (result: FillProposal) =>
+    setState({
+      preset,
+      now: chosen(now, startOf(preset), result, found, properties, schemas),
+      filled: new Set([...filled, ...filledBy(result)]),
+      found: result,
+    });
   return {
     draft: now.fields,
     set: (change: Partial<Record<Key, string>>) =>
       setState({ ...state, now: { ...now, fields: { ...now.fields, ...change } } }),
     extended: now.extended,
     setExtended: (extended: DraftObject) => setState({ ...state, now: { ...now, extended } }),
+    /** A result of the service that fills the table. */
+    take,
     /** Completes what was typed with what another record has. */
     complete: (from: Pick<FillProposal, "fields" | "extended">) =>
       setState({
@@ -160,19 +172,7 @@ export function useStart<Key extends string>({
           help={t.presets.chooseHelp}
         />
         {/* Only for something new: what exists already was filled in. */}
-        {!saved && (
-          <FillSearch
-            target={target}
-            onChoose={(result) =>
-              setState({
-                preset,
-                now: chosen(now, startOf(preset), result, found, properties, schemas),
-                filled: new Set([...filled, ...filledBy(result)]),
-                found: result,
-              })
-            }
-          />
-        )}
+        {!saved && !inForm && <FillSearch target={target} onChoose={take} />}
       </>
     ),
   };

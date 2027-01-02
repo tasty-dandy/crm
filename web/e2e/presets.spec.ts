@@ -18,7 +18,7 @@ test("a preset starts the new addresses in France", async ({ page, company }) =>
   // Built next to the objects.
   await claire.open(page, "objets");
   const presets = await opened(page, "Presets");
-  await expect(presets.getByText("Un preset remplit d'avance")).toBeVisible();
+  await expect(presets.getByText("Rien pour l'instant")).toBeVisible();
   await presets.getByRole("link", { name: "Nouveau preset" }).click();
   await page.getByLabel("Nom du preset").fill("Espagne");
   await page.getByLabel("S'applique à").selectOption("Adresse");

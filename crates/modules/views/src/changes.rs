@@ -1,17 +1,18 @@
 //! The history of a record: what happened, and what each event changed.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crm_kernel::culture::Names;
-use crm_kernel::events::{Change, Event, history_page};
+use crm_kernel::events::{Change, Event};
 use crm_kernel::records::RecordType;
-use crm_kernel::views::{self, Column, Kind, Page};
+use crm_kernel::views::{self, Column, Kind};
 use crm_kernel::{Result, TenantTx};
-use crm_schemas::tracked;
+use crm_schemas::{history_page, tracked};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::contract::{Choice, Field, Line};
+use crate::sheet::Wanted;
 use crate::teller::Teller;
 
 /// What is known of a table whose rows change.
@@ -48,6 +49,7 @@ fn columns() -> Vec<Column> {
         "Auslöser",
         "All'origine",
     );
+    let of = Names::new("Sur", "About", "Sobre", "Zu", "Su");
     let changes = Names::new(
         "Modifications",
         "Changes",
@@ -69,6 +71,7 @@ fn columns() -> Vec<Column> {
         text("person", person),
         text("connection", connection),
         text("origin", origin),
+        text("record", of),
         Column::new("changes", changes, Kind::Group(changed)).many(),
     ]
 }
@@ -79,10 +82,22 @@ pub async fn history(
     teller: &mut Teller,
     record: &RecordType,
     id: Uuid,
-    page: Page,
+    wanted: &Wanted,
 ) -> Result<(Vec<Field>, Vec<Line>, i64)> {
-    let tables = tables(tx, record).await?;
-    let (events, total) = history_page(tx, id, page).await?;
+    let object = record.object.name;
+    let (events, total) = history_page(tx, object, id, wanted.sources, wanted.page()?).await?;
+    let mut tables = tables(tx, record).await?;
+    let mut known = HashSet::from([object.to_owned()]);
+    let records = tx.records().await?;
+    for source in events.iter().filter_map(|event| event.of.as_ref()) {
+        if !known.insert(source.object.clone()) {
+            continue;
+        }
+        let mut records = records.iter();
+        if let Some(record) = records.find(|one| one.object.name == source.object) {
+            tables.extend(self::tables(tx, record).await?);
+        }
+    }
     let mut lines = Vec::new();
     for event in events {
         let changes = changes(tx, teller, &tables, &event).await?;
@@ -108,6 +123,7 @@ fn line(tx: &TenantTx, teller: &Teller, event: Event, changes: Vec<Value>) -> Li
         ("person", json!(event.actor_name)),
         ("connection", json!(event.connection)),
         ("origin", json!(event.origin_name)),
+        ("record", json!(event.of.map(|source| source.name))),
         ("changes", Value::Array(changes)),
     ];
     let values = values.into_iter();

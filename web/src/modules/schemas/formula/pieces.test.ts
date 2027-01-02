@@ -3,9 +3,14 @@ import type { FormulaPiece } from "../../../api/types/FormulaPiece.ts";
 import {
   added,
   after,
+  BY_HAND,
+  changedFilling,
   choicePiece,
   type Cursor,
+  fillingOf,
+  formulaOf,
   functionPiece,
+  gatheringOf,
   isFormula,
   moved,
   numberTyped,
@@ -58,9 +63,41 @@ describe("a formula made with buttons", () => {
   });
 
   test("by hand, what the formula was does not count", () => {
-    const hand = { filled_by: "hand", formula: [field("price")] } as const;
-    expect(sameFilling({ ...hand, formula: [] }, { ...hand, formula: [field("price")] })).toBe(true);
-    expect(sameFilling({ filled_by: "formula", formula: [] }, { filled_by: "formula", formula: [times] })).toBe(false);
+    const hand = { ...BY_HAND, type: "number" } as const;
+    expect(sameFilling(hand, { ...hand, formula: [field("price")] })).toBe(true);
+    const formula = { ...hand, filled_by: "formula" } as const;
+    expect(sameFilling(formula, { ...formula, formula: [times] })).toBe(false);
     expect(isFormula({ type: "link", filled_by: "formula" })).toBe(false);
+  });
+});
+
+describe("what comes from the records that lead there", () => {
+  const related: FormulaPiece = {
+    kind: "related",
+    from: "m_sales.order",
+    link: "extended.account",
+    guard: "delivered",
+    gathering: "sum",
+    of: "extended.total",
+  };
+
+  test("the lines of the grid tell the same formula", () => {
+    const draft = { ...fillingOf({ formula: [related] }), type: "number" } as const;
+    expect(draft.gathered_from).toBe("m_sales.order:extended.account");
+    expect(formulaOf(draft)).toEqual([related]);
+    expect(formulaOf({ ...draft, gathering: "count" })).toEqual([{ ...related, gathering: "count", of: null }]);
+  });
+
+  test("other records have other guards and other fields", () => {
+    expect(changedFilling("gathered_from", "contacts:extended.account")).toEqual({
+      gathered_from: "contacts:extended.account",
+      gathered_guard: "",
+      gathered_of: "",
+    });
+  });
+
+  test("a date is not added up, and a text comes from nowhere", () => {
+    expect(gatheringOf({ type: "date", gathering: "sum" })).toBe("first");
+    expect(isFormula({ type: "text", filled_by: "related" })).toBe(false);
   });
 });

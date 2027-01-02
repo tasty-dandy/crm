@@ -242,6 +242,36 @@ pub const ADDRESSES: Table = Table {
                 "Indirizzo principale",
             ),
         },
+        Column {
+            key: "is_verified",
+            names: Names::new(
+                "Adresse vérifiée",
+                "Verified address",
+                "Dirección verificada",
+                "Geprüfte Adresse",
+                "Indirizzo verificato",
+            ),
+        },
+        Column {
+            key: "latitude",
+            names: Names::new(
+                "Latitude",
+                "Latitude",
+                "Latitud",
+                "Breitengrad",
+                "Latitudine",
+            ),
+        },
+        Column {
+            key: "longitude",
+            names: Names::new(
+                "Longitude",
+                "Longitude",
+                "Longitud",
+                "Längengrad",
+                "Longitudine",
+            ),
+        },
     ],
     name: "accounts.addresses",
     object: "accounts.accounts",
@@ -321,6 +351,10 @@ impl Module for Accounts {
             Migration {
                 version: 9,
                 sql: include_str!("../migrations/0009_legal_forms.sql"),
+            },
+            Migration {
+                version: 10,
+                sql: include_str!("../migrations/0010_verified_addresses.sql"),
             },
         ]
     }

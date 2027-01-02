@@ -3,7 +3,7 @@
 //! One list for the whole company, like the norms: two modules speak of the same thing. A
 //! category is known by its key, in English, that never changes. Its names can.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::Router;
 use axum::extract::State;
@@ -134,6 +134,20 @@ pub async fn rows(tx: &mut TenantTx) -> Result<Vec<Row>> {
             .fetch_all(tx.conn())
             .await?,
     )
+}
+
+/// The names of the category of each contract that has one, by full name of the contract.
+pub async fn of_contracts(tx: &mut TenantTx) -> Result<HashMap<String, Labels>> {
+    let all: Vec<(String, Jsonb<Labels>)> = sqlx::query_as(
+        "SELECT 'm_' || c.module || ':' || c.key, category.labels
+         FROM services.contracts c JOIN services.categories category ON category.key = c.category",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(all
+        .into_iter()
+        .map(|(name, labels)| (name, labels.0))
+        .collect())
 }
 
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<All>> {

@@ -24,7 +24,8 @@ export const PERMISSIONS = [
   "views.export",
   "api.connect_agent",
   "api.create_key",
-  "api.manage_connections"
+  "api.manage_connections",
+  "reports.create"
 ] as const;
 
 /** What the CRM adds to each message received. */
@@ -264,12 +265,26 @@ export const TABLES = {
         "fr": "Adresse principale",
         "it": "Indirizzo principale"
       },
+      "is_verified": {
+        "de": "Geprüfte Adresse",
+        "en": "Verified address",
+        "es": "Dirección verificada",
+        "fr": "Adresse vérifiée",
+        "it": "Indirizzo verificato"
+      },
       "kind": {
         "de": "Art",
         "en": "Type",
         "es": "Tipo",
         "fr": "Type",
         "it": "Tipo"
+      },
+      "latitude": {
+        "de": "Breitengrad",
+        "en": "Latitude",
+        "es": "Latitud",
+        "fr": "Latitude",
+        "it": "Latitudine"
       },
       "line1": {
         "de": "Straße",
@@ -284,6 +299,13 @@ export const TABLES = {
         "es": "Complemento",
         "fr": "Complément",
         "it": "Complemento"
+      },
+      "longitude": {
+        "de": "Längengrad",
+        "en": "Longitude",
+        "es": "Longitud",
+        "fr": "Longitude",
+        "it": "Longitudine"
       },
       "postal_code": {
         "de": "Postleitzahl",

@@ -344,7 +344,7 @@ pub async fn form(
         (DELETE, _, Some(_)) => return Ok(Some(Form::default())),
         _ => return Ok(None),
     };
-    let (fields, told) = field_lines::parameter(tx, &place, given).await?;
+    let (fields, told) = field_lines::parameter(tx, known, &place, given).await?;
     start.insert(FIELDS.to_owned(), told);
     parameters.push(fields);
     let version = match row {

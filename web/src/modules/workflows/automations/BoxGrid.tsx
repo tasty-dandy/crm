@@ -221,9 +221,11 @@ export function BoxGrid({
     const path = `${at}.values.${field.key}`;
     return {
       key: path,
-      label: named(field.labels) + (field.required ? " *" : ""),
+      label: named(field.labels),
       group: "fields",
       type: "custom",
+      ...(field.required &&
+        !readOnly && { needs: { filled: !isMissing(field, box.values[field.key]) } }),
       render: () => (
         <fieldset disabled={readOnly} className="chart-field">
           <FieldFill

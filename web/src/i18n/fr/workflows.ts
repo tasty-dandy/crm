@@ -8,7 +8,7 @@ export default {
   itsWorkflows: "Ses workflows",
   seeAll: "Voir le tableau",
   none: "Aucun workflow.",
-  intro: "Un workflow fait avancer une fiche étape par étape : il démarre quand quelque chose arrive, puis un bouton ou un évènement la fait passer à l'étape suivante.",
+  intro: "Un workflow fait avancer une fiche étape par étape : il démarre quand quelque chose arrive, puis un évènement la fait passer à l'étape suivante.",
   create: "Nouveau workflow",
   kind: (module: string) => `Workflow du module « ${module} »`,
   workflow: "Workflow",
@@ -178,8 +178,8 @@ export default {
   /** Boxes and arrows. */
   schema: {
     of: (name: string) => `Schéma du workflow « ${name} »`,
-    help: "Entrée pour régler. Alt et les flèches pour déplacer la case. Les flèches du schéma s'ajoutent depuis le panneau de l'étape.",
-    drag: "Tirez un rond du bord d'une case vers une autre case pour ajouter une flèche. Pour en supprimer une, cliquez sur son nom, puis appuyez sur Suppr.",
+    help: "Entrée pour régler. Alt et les flèches pour déplacer la case. Suppr pour supprimer l'étape. Les flèches du schéma s'ajoutent depuis le panneau de l'étape.",
+    drag: "Tirez un rond du bord d'une case vers une autre case pour ajouter une flèche. Clic droit sur le fond pour ajouter une étape. Pour supprimer une étape ou une flèche, cliquez dessus, puis appuyez sur Suppr.",
     tidy: "Ranger les cases",
     does: {
       enter: (count: number) => `${plural(count, "action", "actions")} en entrant`,
@@ -285,6 +285,7 @@ export default {
     "crm:fill_field": "Remplir un champ",
     "crm:assign_owner": "Désigner un responsable",
     "crm:send_event": "Déclencher un évènement",
+    "crm:find_address": "Base Adresse Nationale",
     "crm:wait": "Attendre",
     "crm:start_automation": "Lancer un automatisme",
   } as Record<string, string>,

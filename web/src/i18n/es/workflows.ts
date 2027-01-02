@@ -8,7 +8,7 @@ const workflows: Texts["workflows"] = {
   itsWorkflows: "Sus workflows",
   seeAll: "Ver la tabla",
   none: "Ningún workflow.",
-  intro: "Un workflow hace avanzar una ficha etapa por etapa: empieza cuando ocurre algo y, después, un botón o un evento la lleva a la etapa siguiente.",
+  intro: "Un workflow hace avanzar una ficha etapa por etapa: empieza cuando ocurre algo y, después, un evento la lleva a la etapa siguiente.",
   create: "Nuevo workflow",
   kind: (module) => `Workflow del módulo «${module}»`,
   workflow: "Workflow",
@@ -169,8 +169,8 @@ const workflows: Texts["workflows"] = {
 
   schema: {
     of: (name) => `Esquema del workflow «${name}»`,
-    help: "Intro para configurarla. Alt y las flechas para mover la casilla. Las flechas del esquema se añaden desde el panel de la etapa.",
-    drag: "Arrastre un punto del borde de una casilla hasta otra casilla para añadir una flecha. Para eliminar una, haga clic en su nombre y pulse Supr.",
+    help: "Intro para configurarla. Alt y las flechas para mover la casilla. Supr para eliminar la etapa. Las flechas del esquema se añaden desde el panel de la etapa.",
+    drag: "Arrastre un punto del borde de una casilla hasta otra casilla para añadir una flecha. Clic derecho en el fondo para añadir una etapa. Para eliminar una etapa o una flecha, haga clic en ella y pulse Supr.",
     tidy: "Ordenar las casillas",
     does: {
       enter: (count) => `${plural(count, "acción", "acciones")} al entrar`,
@@ -275,6 +275,7 @@ const workflows: Texts["workflows"] = {
     "crm:fill_field": "Rellenar un campo",
     "crm:assign_owner": "Asignar un responsable",
     "crm:send_event": "Activar un evento",
+    "crm:find_address": "Base nacional de direcciones de Francia",
     "crm:wait": "Esperar",
     "crm:start_automation": "Lanzar un automatismo",
   },

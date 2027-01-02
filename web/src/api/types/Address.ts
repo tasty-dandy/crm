@@ -8,4 +8,12 @@ kind: string, line1: string, line2: string | null, postal_code: string | null, c
 /**
  * The main one of the account, which has one at most.
  */
-is_primary: boolean, };
+is_primary: boolean, 
+/**
+ * It is as a service found it.
+ */
+is_verified: boolean, 
+/**
+ * Where it is, if the service said it.
+ */
+latitude: number | null, longitude: number | null, };

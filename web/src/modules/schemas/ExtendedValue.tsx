@@ -5,6 +5,7 @@ import { FieldText } from "./FieldText.tsx";
 import { PeopleValue } from "./People.tsx";
 import { FilesShown } from "./files/Files.tsx";
 import { CalculatedMark } from "./formula/Live.tsx";
+import { CalculatedFrom } from "./formula/States.tsx";
 import { isCalculated } from "./formula/pieces.ts";
 import { leadsToPeople } from "./people.ts";
 import { Pending } from "./Pending.tsx";
@@ -46,6 +47,7 @@ export function ExtendedValues({ fields, values, schemas, onChoose }: Props) {
                 label={named(field.labels)}
                 onChoose={onChoose && (() => onChoose(field))}
               />
+              {isCalculated(field) && <CalculatedFrom field={field} />}
               <Pending field={field} schemas={schemas} />
             </dd>
           </div>

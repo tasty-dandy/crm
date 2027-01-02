@@ -19,12 +19,13 @@ use serde_json::{Number, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::addresses;
 use crate::call::{self, Answer, Inputs};
 use crate::lasting::{Asks, Lasting};
 use crate::model::{Found, InputType, Service};
 use crate::native::{self, Act, Native};
 use crate::sending::{self, Departure};
-use crate::{Reason, store};
+use crate::{Reason, categories, store};
 
 impl From<InputType> for Kind {
     fn from(input: InputType) -> Self {
@@ -77,6 +78,8 @@ pub struct Offer {
     pub labels: Labels,
     /// Key of the module that proposes it. None for the CRM.
     pub module: Option<String>,
+    /// What it is for, such as « Validation d'adresse »: the names of its category.
+    pub category: Option<Labels>,
     /// All of it is needed.
     pub context: Vec<Expected>,
     /// Goes away with the rest if what called it fails.
@@ -93,6 +96,7 @@ enum What {
     Native(Native),
     Sending,
     Lasting(Lasting),
+    Addresses,
     Outside(Box<Service>),
 }
 
@@ -103,6 +107,7 @@ impl From<Native> for Offer {
             key: native.key().to_owned(),
             labels: native.names().into(),
             module: None,
+            category: None,
             context: native.context().to_vec(),
             undoable: true,
             lasts: false,
@@ -118,6 +123,7 @@ impl From<Lasting> for Offer {
             key: lasting.key().to_owned(),
             labels: lasting.names().into(),
             module: None,
+            category: None,
             context: lasting.context().to_vec(),
             undoable: true,
             lasts: lasting == Lasting::Wait,
@@ -134,10 +140,26 @@ impl Offer {
             key: sending::KEY.to_owned(),
             labels: sending::NAMES.into(),
             module: None,
+            category: None,
             context: sending::CONTEXT.to_vec(),
             undoable: true,
             lasts: false,
             what: What::Sending,
+        }
+    }
+
+    /// The one that finds addresses. It leaves the CRM, as those of the modules do.
+    fn addresses() -> Self {
+        Self {
+            name: addresses::name(),
+            key: addresses::KEY.to_owned(),
+            labels: addresses::NAMES.into(),
+            module: None,
+            category: Some(addresses::CATEGORY.into()),
+            context: Vec::new(),
+            undoable: false,
+            lasts: false,
+            what: What::Addresses,
         }
     }
 }
@@ -149,6 +171,7 @@ impl From<Service> for Offer {
             key: service.key.clone(),
             labels: service.labels.clone(),
             module: Some(service.module.clone()),
+            category: None,
             context: Vec::new(),
             undoable: false,
             lasts: false,
@@ -166,11 +189,16 @@ pub async fn offers(tx: &mut TenantTx, by: Option<&str>) -> Result<Vec<Offer>> {
         let needs = crm_schemas::needs_of(tx, by).await?;
         services.retain(|service| service.module == by || needs.contains(&service.module));
     }
+    let categories = categories::of_contracts(tx).await?;
+    let outside = services.into_iter().map(|service| Offer {
+        category: categories.get(&service.definition.contract).cloned(),
+        ..service.into()
+    });
     let native = Native::ALL.into_iter().map(Offer::from);
     Ok(native
-        .chain([Offer::sending()])
+        .chain([Offer::addresses(), Offer::sending()])
         .chain(Lasting::ALL.into_iter().map(Offer::from))
-        .chain(services.into_iter().map(Offer::from))
+        .chain(outside)
         .collect())
 }
 
@@ -178,6 +206,9 @@ pub async fn offers(tx: &mut TenantTx, by: Option<&str>) -> Result<Vec<Offer>> {
 pub async fn find(tx: &mut TenantTx, name: &str) -> Result<Offer> {
     if let Some(native) = Native::ALL.into_iter().find(|one| one.name() == name) {
         return Ok(native.into());
+    }
+    if name == addresses::name() {
+        return Ok(Offer::addresses());
     }
     if name == sending::name() {
         return Ok(Offer::sending());
@@ -196,6 +227,7 @@ impl Offer {
             What::Native(native) => Ok(native.within(tx, given).await?.fields()),
             What::Sending => Ok(sending::within(tx, given).await?.fields()),
             What::Lasting(lasting) => Ok(lasting.within(tx, given).await?.fields()),
+            What::Addresses => Ok(addresses::fields()),
             What::Outside(service) => call::fields(tx, &service.definition).await,
         }
     }
@@ -219,6 +251,11 @@ impl Offer {
                 let values = check(&within.fields(), &[], values)?;
                 Ready::Asking(within.asks(&values)?)
             }
+            What::Addresses => {
+                let values = call::check_inputs(&addresses::fields(), &[], values)?;
+                let text = values.get(addresses::TEXT).and_then(Value::as_str);
+                Ready::Addresses(text.unwrap_or_default().to_owned())
+            }
             What::Outside(service) => {
                 let values = call::prepared(tx, &service.definition, values).await?;
                 Ready::Outside(service.clone(), values)
@@ -234,12 +271,14 @@ enum Ready {
     Here(Act),
     Sending(Departure),
     Asking(Asks),
+    /// Looks for this text.
+    Addresses(String),
     Outside(Box<Service>, Inputs),
 }
 
 impl Call {
     pub fn undoable(&self) -> bool {
-        !matches!(self.0, Ready::Outside(..))
+        !matches!(self.0, Ready::Addresses(_) | Ready::Outside(..))
     }
 
     /// What whoever calls has to do itself, instead of [running](Call::run) it.
@@ -265,7 +304,7 @@ impl Call {
         match &self.0 {
             Ready::Here(act) => act.needs(),
             Ready::Sending(departure) => departure.needs(),
-            Ready::Asking(_) | Ready::Outside(..) => None,
+            Ready::Asking(_) | Ready::Addresses(_) | Ready::Outside(..) => None,
         }
     }
 
@@ -279,7 +318,7 @@ impl Call {
             Ready::Asking(_) => Err(Error::Internal(
                 "whoever calls does what this service asks".to_owned(),
             )),
-            Ready::Outside(..) => Err(Error::Internal(
+            Ready::Addresses(_) | Ready::Outside(..) => Err(Error::Internal(
                 "a service that leaves the CRM is not called in a transaction".to_owned(),
             )),
         };
@@ -315,11 +354,18 @@ impl Call {
         ctx: &Context,
         same: Option<Uuid>,
     ) -> Result<Answer> {
-        let Ready::Outside(service, values) = self.0 else {
-            let why = "a service of the CRM is called in a transaction";
-            return Err(Error::Internal(why.to_owned()));
-        };
-        call::call_checked(db, caller, ctx, &service, &values, same).await
+        match self.0 {
+            Ready::Outside(service, values) => {
+                call::call_checked(db, caller, ctx, &service, &values, same).await
+            }
+            Ready::Addresses(text) => Ok(Answer {
+                found: addresses::search(caller, ctx, &text).await?,
+                example: false,
+            }),
+            _ => Err(Error::Internal(
+                "a service that works on the records is called in a transaction".to_owned(),
+            )),
+        }
     }
 }
 

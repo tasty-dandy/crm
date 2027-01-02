@@ -35,7 +35,7 @@ export function ReportTool() {
   return (
     <>
       <Button busy={open.isPending} onClick={() => open.mutate(action)}>
-        <Icon name="external" /> {ownName(action.names)}
+        <Icon name="link" /> {ownName(action.names)}
       </Button>
       <ErrorNote error={open.error} />
     </>

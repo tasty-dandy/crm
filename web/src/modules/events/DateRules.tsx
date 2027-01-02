@@ -348,6 +348,7 @@ function Panel({
           label: texts.when,
           group: "general",
           type: "custom",
+          needs: { filled: !Number.isNaN(draft.amount) },
           render: (control) => <When control={control} draft={draft} onChange={change} />,
         },
     readOnly
@@ -357,6 +358,7 @@ function Panel({
           label: texts.at,
           group: "general",
           type: "custom",
+          needs: { filled: draft.at !== "" },
           render: (control) => (
             <input
               id={control.id}

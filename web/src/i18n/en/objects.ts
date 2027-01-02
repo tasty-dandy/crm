@@ -90,6 +90,8 @@ const objects: Texts["objects"] = {
   nowhere: "No record",
   unused: "Not used",
   usedBy: "Used by",
+  /** Under a family of the menu that has nothing. */
+  noneYet: "Nothing yet",
   noUser: "No field",
   archivedUser: (user) => `${user} (archived)`,
   tree: "Hierarchy",

@@ -328,8 +328,8 @@ async fn follow_links(
     merge: &Merge<'_>,
     target: &str,
 ) -> Result<Vec<Moved>> {
-    let fields: Vec<(String, String)> = sqlx::query_as(
-        "SELECT s.target, f.column_name FROM schemas.fields f
+    let fields: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT s.target, f.column_name, f.multiple FROM schemas.fields f
          JOIN schemas.schemas s ON s.id = f.schema_id
          WHERE f.target = $1 AND f.column_name IS NOT NULL AND s.target IS NOT NULL
          ORDER BY f.id",
@@ -342,7 +342,7 @@ async fn follow_links(
     }
     let holders = holders(tx, known).await?;
     let mut all = Vec::new();
-    for (of, column) in fields {
+    for (of, column, several) in fields {
         let holder = holders.get(of.as_str());
         // That of something archived is not told, and has its links all the same.
         let table = holder.map_or(of.as_str(), |holder| holder.table);
@@ -365,9 +365,62 @@ async fn follow_links(
             _ => "",
         };
         // Nothing of someone who was anonymised changes.
+        const KNOWN: &str = "to_jsonb(t) ->> 'anonymised_at' IS NULL";
+        if several {
+            let module = table.split_once('.').map_or(table, |(module, _)| module);
+            let values = format!("{module}.\"{column}\"");
+            let with = format!("SELECT t.id FROM {table} t WHERE {but} AND {KNOWN}");
+            let leading = format!("SELECT parent_id FROM {values} WHERE value = $2");
+            let records: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
+                "{with} AND $1::uuid IS NOT NULL AND t.id IN ({leading})"
+            )))
+            .bind(merge.kept)
+            .bind(merge.other)
+            .fetch_all(tx.conn())
+            .await?;
+            // One that led to both only leads to the one that stays, which leads to neither.
+            sqlx::query(AssertSqlSafe(format!(
+                "DELETE FROM {values} v WHERE v.parent_id = ANY ($3) AND v.value = $2
+                     AND (v.parent_id = $1 OR EXISTS (
+                         SELECT FROM {values} o
+                         WHERE o.parent_id = v.parent_id AND o.value = $1))"
+            )))
+            .bind(merge.kept)
+            .bind(merge.other)
+            .bind(&records)
+            .execute(tx.conn())
+            .await?;
+            sqlx::query(AssertSqlSafe(format!(
+                "UPDATE {values} SET value = $1 WHERE parent_id = ANY ($3) AND value = $2"
+            )))
+            .bind(merge.kept)
+            .bind(merge.other)
+            .bind(&records)
+            .execute(tx.conn())
+            .await?;
+            if !newer.is_empty() && !records.is_empty() {
+                sqlx::query(AssertSqlSafe(format!(
+                    "UPDATE {table} SET version = version + 1, updated_at = now()
+                     WHERE id = ANY ($1)"
+                )))
+                .bind(&records)
+                .execute(tx.conn())
+                .await?;
+            }
+            if let Some(holder) = holder {
+                all.push(Moved {
+                    needs: holder.needs,
+                    ..Moved::new(
+                        holder.labels.clone(),
+                        i64::try_from(records.len()).unwrap_or(i64::MAX),
+                    )
+                });
+            }
+            continue;
+        }
         let moved = sqlx::query(AssertSqlSafe(format!(
             "UPDATE {table} t SET \"{column}\" = {to}{newer}
-             WHERE \"{column}\" = $2 AND {but} AND to_jsonb(t) ->> 'anonymised_at' IS NULL"
+             WHERE \"{column}\" = $2 AND {but} AND {KNOWN}"
         )))
         .bind(merge.kept)
         .bind(merge.other)

@@ -51,6 +51,11 @@ export function pieceText(piece: FormulaPiece, choices: FormulaChoices | undefin
       return ")";
     case "function":
       return `${texts.functions[piece.name]} (${piece.of.map(all).join(" ; ")})`;
+    case "related": {
+      // Told in the property grid, one line after the other.
+      const source = choices?.related.find(({ from, link }) => from === piece.from && link === piece.link);
+      return source ? named(source.labels) : piece.from;
+    }
     case "if": {
       const { when } = piece;
       const guard = when.kind === "guard" && choices?.guards.find(({ key }) => key === when.guard);

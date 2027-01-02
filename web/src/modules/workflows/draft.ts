@@ -625,14 +625,20 @@ export const withoutStep = (draft: WorkflowDraft, id: number): WorkflowDraft => 
     })),
 });
 
-/** Whether something is lost with a step: what it has, or what leads there. */
-export const losesWith = ({ steps }: WorkflowDraft, { id, fields, events, actions, ...step }: DraftStep) =>
-  fields.length > 0 ||
-  events.length > 0 ||
-  step.expiration.amount !== null ||
-  step.normal.amount !== null ||
-  MOMENTS.some((moment) => actions[moment].length > 0) ||
-  steps.some((one) => one.id !== id && nextOf(one).includes(id));
+/** With the box of a new step there. The others stay where they were seen, or were moved since. */
+export function placedAt(
+  draft: WorkflowDraft,
+  id: number,
+  place: Places[string],
+  seen: Places,
+): WorkflowDraft {
+  const added = draft.steps.find((step) => step.id === id)!.key;
+  const all = { ...seen, ...draft.places, [added]: place };
+  const places = Object.fromEntries(
+    draft.steps.flatMap(({ key }) => (all[key] ? [[key, all[key]]] : [])),
+  );
+  return { ...draft, places };
+}
 
 /** What has a record go from a step to another one, when someone draws an arrow between them. */
 export type Cause =
@@ -703,7 +709,8 @@ export type Subject =
   | { type: "new event"; step: number }
   | { type: "action"; step: number; moment: WorkflowMoment; action: number }
   | { type: "new action"; step: number; moment: WorkflowMoment }
-  | { type: "new step" };
+  /** `at`: where its box goes on the schema, among those that are seen there. */
+  | { type: "new step"; at?: { place: Places[string]; places: Places } };
 
 /** Where the server has a problem: `definition.steps[1].transitions[0].event`. */
 export function subjectOf(field: string, { steps }: WorkflowDraft): Subject {

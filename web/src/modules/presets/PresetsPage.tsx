@@ -446,7 +446,8 @@ function Fields({
   const texts = t.presets;
   const { filled, sources, fields, extended } = draft;
   const all = [
-    ...object.fields.map((column) => ({
+    // What only a service finds is not chosen here.
+    ...object.fields.filter(({ found }) => !found).map((column) => ({
       key: column.key,
       name: ownName(column.names),
       from: sourcesFor(

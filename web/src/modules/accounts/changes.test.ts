@@ -37,7 +37,7 @@ const size: Field = {
   multiple: false,
   required: false,
   list: null,
-  nested_schema_id: null, target: null, format: null, masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, among_team: null, opens_record: false, only_one: false, always_one: false, personal: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
+  nested_schema_id: null, target: null, format: null, masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
   position: 0,
   archived_at: null,
   column_name: "x_size",
@@ -55,7 +55,7 @@ function event(kind: string, changes: Partial<Event["changes"][number]>[]): Even
     connection: null,
     origin: null,
     origin_name: null,
-    brought: null,
+    brought: null, of: null,
     merged_with: null,
     labels: null,
     sent: null,
@@ -215,6 +215,12 @@ test("another main address tells which one it replaces", () => {
     "type billing, Nantes",
     "Adresse principale : Oui",
   ]);
+  const verified = (is_verified: boolean) => ({ ...nantes, is_verified });
+  expect(told("updated", row("n", verified(false), verified(true)))).toEqual([
+    "type billing, Nantes",
+    "Adresse reconnue.",
+  ]);
+  expect(told("added", row("n", null, verified(true)))).toEqual(["type billing, Nantes"]);
   // From before there were main addresses.
   expect(told("updated", row("n", nantes, { ...nantes, ...not }))).toEqual(["type billing, Nantes"]);
 });
@@ -222,6 +228,7 @@ test("another main address tells which one it replaces", () => {
 test("the city is the one of the main address, if there is one", () => {
   const address = (city: string, kind: string, is_primary = false) => ({
     id: city, kind, line1: "", line2: null, postal_code: null, city, country: "FR", is_primary,
+    is_verified: false, latitude: null, longitude: null,
   });
   const [lyon, nantes] = [address("Lyon", "other"), address("Nantes", "billing")];
   expect(cityOf([])).toBeUndefined();

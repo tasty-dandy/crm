@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::model::{
     Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_calculated,
-    check_choice, check_file, check_format, check_link_guards, check_masked, check_multiple,
-    check_norm, check_visible, file_rules, visible_characters,
+    check_choice, check_file, check_format, check_link_guards, check_masked, check_norm,
+    check_visible, file_rules, visible_characters,
 };
 use crate::named::People;
 use crate::one::{self, One};
@@ -24,7 +24,7 @@ use crate::rules::{self, Budget, Norm, Rule, When};
 use crate::structure::{self, Place, Properties};
 use crate::{
     Definition, Reason, Table, approvals, business, calculated, duplicates, links, lists, modules,
-    named, norms, objects, reach, reference,
+    named, norms, objects, reach, reference, sources,
 };
 
 /// The schema extending a type of record, if the tenant defined one.
@@ -354,6 +354,8 @@ pub async fn add_field(
         opens: input.opens_record.unwrap_or_default(),
     };
     let people = people.checked(tx, input.target.as_deref()).await?;
+    let tells_history = input.tells_history.unwrap_or_default();
+    sources::check(table, input.target.as_deref(), tells_history)?;
     let one = One {
         only: input.only_one.unwrap_or_default(),
         always: input.always_one.unwrap_or_default(),
@@ -371,10 +373,10 @@ pub async fn add_field(
               column_name, norm, minimum, maximum, target, guard, search_guard,
               format, personal, masked, visible_characters, seen_by, needs_approval, approvers,
               among_team, opens_record, accepts, max_size, only_one, always_one, formula,
-              position)
+              tells_history, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
              $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
-             $31,
+             $31, $32,
              COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
@@ -411,6 +413,7 @@ pub async fn add_field(
     .bind(one.only)
     .bind(one.always)
     .bind((!input.formula.is_empty()).then_some(Json(&input.formula)))
+    .bind(tells_history)
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
@@ -1064,11 +1067,6 @@ pub async fn update_field(
     let field_type = kind
         .as_ref()
         .map_or(before.field_type, |kind| kind.field_type);
-    let leads = match &kind {
-        Some(kind) => kind.target.as_deref(),
-        None => before.target.as_deref(),
-    };
-    check_multiple(field_type, leads, input.multiple)?;
     let (norm, mut minimum, mut maximum) = (input.norm, input.minimum, input.maximum);
     let format = match field_type == before.field_type {
         true => input.format.or(before.format),
@@ -1150,6 +1148,7 @@ pub async fn update_field(
         opens: input.opens_record.unwrap_or(before.opens_record && same),
     };
     let people = people.checked(tx, now.target.as_deref()).await?;
+    let tells_history = input.tells_history.unwrap_or(before.tells_history && same);
     if people.opens && !before.opens_record && same && !input.confirmed {
         let count = named::count(tx, tables, before).await?;
         if count > 0 {
@@ -1165,6 +1164,7 @@ pub async fn update_field(
     let table = target.as_deref();
     let table = table.and_then(|target| tables.iter().copied().find(|t| t.target == target));
     one.check(tx, table, field_type, input.multiple).await?;
+    sources::check(table, now.target.as_deref(), tells_history)?;
     if one.only && !before.only_one && field_type == before.field_type && !input.confirmed {
         let count = one::several(tx, table, before).await?;
         if count > 0 {
@@ -1205,7 +1205,7 @@ pub async fn update_field(
              masked = $17, visible_characters = $18, seen_by = $19,
              needs_approval = $20, approvers = $21, among_team = $22, opens_record = $23,
              accepts = $24, max_size = $25, only_one = $26, always_one = $27,
-             formula = $28
+             formula = $28, tells_history = $29
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -1236,6 +1236,7 @@ pub async fn update_field(
     .bind(one.only)
     .bind(one.always)
     .bind(formula.as_ref().map(Json))
+    .bind(tells_history)
     .fetch_one(tx.conn())
     .await?;
     if input.multiple && !before.multiple {

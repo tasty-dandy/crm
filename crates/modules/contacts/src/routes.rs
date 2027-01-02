@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use chrono::{DateTime, Utc};
 use crm_guards::Narrowing;
-use crm_kernel::events::{self, Change, Event};
+use crm_kernel::events::Event;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result, TenantTx};
 use crm_schemas::{Creating, Heirs};
@@ -56,11 +56,17 @@ struct ListQuery {
     assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: the field, then its record.
+    counted_by: Option<String>,
     /// Key of a guard that they meet.
     guard: Option<String>,
     /// `true` lists archived contacts instead of active ones.
     #[serde(default)]
     archived: bool,
+    /// A calculated field: `extended.revenue`.
+    sort: Option<String>,
+    #[serde(default)]
+    descending: bool,
     limit: Option<i64>,
     #[serde(default)]
     offset: i64,
@@ -106,6 +112,8 @@ async fn list(
         account_id: query.account_id,
         assigned_user_id: query.assigned_user_id,
         off_rule: query.off_rule,
+        counted_by: query.counted_by,
+        by: crm_schemas::by_field(query.sort.as_deref(), query.descending),
         narrowing: Narrowing::read(query.guard, &all),
         people: crm_schemas::people_asked(&all),
         archived: query.archived,
@@ -234,47 +242,17 @@ async fn set_archived(
     Ok(Json(contact))
 }
 
-#[derive(Deserialize)]
-struct HistoryQuery {
-    /// Id of the last event already read.
-    before: Option<i64>,
-    limit: Option<i64>,
-}
-
 async fn history(
     State(db): State<Db>,
     ctx: Context,
     Path(id): Path<Uuid>,
-    Query(query): Query<HistoryQuery>,
+    Query(query): Query<crm_schemas::HistoryQuery>,
 ) -> Result<Json<Vec<Event>>> {
-    let limit = query.limit.unwrap_or(100);
-    if !(1..=100).contains(&limit) {
-        return Err(Error::invalid(Reason::OutOfRange { min: 1, max: 100 }).on("limit"));
-    }
     let mut tx = db.begin(&ctx, READ).await?;
     store::get(&mut tx, id).await?;
-    let mut events = events::history(&mut tx, id, query.before, limit).await?;
-    let linked = |change: &Change| {
-        let row = change.after.as_ref().or(change.before.as_ref())?;
-        row["account_id"].as_str()?.parse::<Uuid>().ok()
-    };
-    let is_link = |change: &Change| change.table_name == LINKS.name;
-    let changes = events.iter().flat_map(|event| &event.changes);
-    let accounts: Vec<Uuid> = changes
-        .filter(|change| is_link(change))
-        .filter_map(linked)
-        .collect();
-    let seen = if ctx.allows(crm_accounts::READ) {
-        crm_accounts::names(&mut tx, &accounts).await?
-    } else {
-        Default::default()
-    };
-    for event in &mut events {
-        event.changes.retain(|change| {
-            !is_link(change) || linked(change).is_some_and(|id| seen.contains_key(&id))
-        });
-    }
-    Ok(Json(events))
+    Ok(Json(
+        crm_schemas::history(&mut tx, "contact", id, &query).await?,
+    ))
 }
 
 async fn link(

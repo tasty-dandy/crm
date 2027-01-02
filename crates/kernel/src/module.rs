@@ -16,15 +16,15 @@ use crate::auth::{self, Calls, Oidc, ReportTool};
 use crate::building::{Ahead, Built, Came, Form, Site};
 use crate::conditions::{Asked, Condition};
 use crate::culture::Labels;
-use crate::db::{Content, Folders, Sharing};
+use crate::db::{Content, Folders, Programs, Sharing};
 use crate::deeds::{Asks, Deed, Done, Place};
 use crate::duplicates::Duplicates;
 use crate::elements::{Detail, Element};
 use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
-    BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
-    Listener, MessagesTouched, ObjectType, Processing, Received, Sent, Together, Told,
+    BoxFuture, CalledOut, Catalogue, Change, Checked, Coming, Dispatcher, Due, Expected, Former,
+    Known, Listener, MessagesTouched, ObjectType, Processing, Received, Sent, Together, Told,
 };
 use crate::masks::MaskedColumn;
 use crate::measures::Measure;
@@ -301,6 +301,17 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<Vec<Together>>> {
         let _ = (tx, record);
         Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Takes away, from what is told of some records, the changes that name another one that
+    /// whoever reads them does not see.
+    fn hide_changes<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        changes: &'a mut Vec<Change>,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, changes);
+        Box::pin(async { Ok(()) })
     }
 
     /// The columns whose values it only tells in part: see [`crate::masks`]. Those that are
@@ -758,6 +769,12 @@ pub trait Module: Send + Sync {
     /// those that have it already.
     fn upgrade_settings(&self, state: &mut SettingsState) {
         let _ = state;
+    }
+
+    /// Adds to the settings of a version what its migrations have given to every tenant
+    /// since. `from`: its last migration when the version was made.
+    fn complete_settings(&self, state: &mut SettingsState, from: i64) {
+        let _ = (state, from);
     }
 
     /// Changes of the tables themselves that go with a change of settings, as
@@ -1375,8 +1392,10 @@ impl Registry {
             },
             self.sharing,
             Calls::new(self.calls),
-            self.scripts.clone(),
-            self.report_tool.clone(),
+            Programs {
+                scripts: self.scripts.clone(),
+                report_tool: self.report_tool.clone(),
+            },
             Content {
                 settings: Settings::new(self.modules.clone()),
                 records: self.records.clone(),

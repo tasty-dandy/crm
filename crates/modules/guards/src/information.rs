@@ -975,6 +975,24 @@ fn by_fields(
                 continue;
             };
             let column = lasting(column);
+            // Those that lead to several have their links in a table.
+            let values = field.values_table(record.object.table).map(lasting);
+            let (many, there, back) = match values {
+                Some(name) => (
+                    true,
+                    Way::Table {
+                        name,
+                        from: "parent_id",
+                        to: "value",
+                    },
+                    Way::Table {
+                        name,
+                        from: "value",
+                        to: "parent_id",
+                    },
+                ),
+                None => (false, Way::Column(column), Way::Back(column)),
+            };
             let link = |key: String, labels, to: &RecordType, many, way| Link {
                 key: lasting(key),
                 labels,
@@ -997,7 +1015,7 @@ fn by_fields(
                 archived: field.archived_at.is_some(),
             };
             let key = format!("{EXTENDED}{}", field.key);
-            let one = link(key, field.labels.clone(), to, false, Way::Column(column));
+            let one = link(key, field.labels.clone(), to, many, there);
             ways.entry(record.object.name).or_default().push(one);
             let same = |other: &&(&Field, &RecordType)| other.1.object.name == to.object.name;
             let alone = fields.iter().filter(same).count() == 1;
@@ -1008,7 +1026,7 @@ fn by_fields(
                 (language, whole.unwrap_or_else(|| name.to_owned()))
             });
             let key = format!("{}.{}", record.object.name, field.key);
-            let back = link(key, labels.collect(), record, true, Way::Back(column));
+            let back = link(key, labels.collect(), record, true, back);
             ways.entry(to.object.name).or_default().push(back);
         }
     }

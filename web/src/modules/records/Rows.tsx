@@ -19,11 +19,14 @@ export interface RowLook {
   actions?: ReactNode;
   /** One of its values was withdrawn from its list since. */
   toChange?: boolean;
+  /** Something of it is to check: the button that opens it for that. `name` says which row. */
+  toCheck?: { label: string; name: string } | undefined;
 }
 
 interface Opened<Row> {
   row?: Row;
   removing?: boolean;
+  checking?: boolean;
 }
 
 export function RowsCard<Row extends { id: string }>({
@@ -53,8 +56,8 @@ export function RowsCard<Row extends { id: string }>({
   /** Past or archived: nothing can be done. */
   frozen: boolean;
   look: (row: Row) => RowLook;
-  /** In a dialog. `row`: none for a new one. */
-  form: (action: ScreenAction, row: Row | undefined, close: () => void) => ReactNode;
+  /** In a dialog. `row`: none for a new one. `checking`: see `toCheck`. */
+  form: (action: ScreenAction, row: Row | undefined, close: () => void, checking: boolean) => ReactNode;
   removal: (action: ScreenAction, row: Row, close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState<Opened<Row> | null>(null);
@@ -81,7 +84,7 @@ export function RowsCard<Row extends { id: string }>({
       ) : (
         <ul className="stack tight">
           {rows.map((row) => {
-            const { above, name, below, actions, toChange } = look(row);
+            const { above, name, below, actions, toChange, toCheck } = look(row);
             return (
               <li key={row.id} className="row apart opens">
                 <span className="identity">
@@ -107,6 +110,15 @@ export function RowsCard<Row extends { id: string }>({
                 {!frozen && (
                   <span className="actions">
                     {actions}
+                    {toCheck && edit && !edit.off && (
+                      <Button
+                        writes
+                        aria-label={toCheck.name}
+                        onClick={() => setOpen({ row, checking: true })}
+                      >
+                        {toCheck.label}
+                      </Button>
+                    )}
                     {toChange && edit && !edit.off && (
                       <Button
                         writes
@@ -135,7 +147,7 @@ export function RowsCard<Row extends { id: string }>({
       )}
       {open?.row && open.removing
         ? remove && removal(remove, open.row, close)
-        : open && saving && form(saving, open.row, close)}
+        : open && saving && form(saving, open.row, close, open.checking ?? false)}
     </section>
   );
 }

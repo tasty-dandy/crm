@@ -8,7 +8,7 @@ const workflows: Texts["workflows"] = {
   itsWorkflows: "Seine Workflows",
   seeAll: "Tabelle ansehen",
   none: "Kein Workflow.",
-  intro: "Ein Workflow bringt einen Eintrag Schritt für Schritt voran: Er startet, wenn etwas geschieht, dann führt eine Schaltfläche oder ein Ereignis zum nächsten Schritt.",
+  intro: "Ein Workflow bringt einen Eintrag Schritt für Schritt voran: Er startet, wenn etwas geschieht, dann führt ein Ereignis zum nächsten Schritt.",
   create: "Neuer Workflow",
   kind: (module) => `Workflow des Moduls „${module}“`,
   workflow: "Workflow",
@@ -169,8 +169,8 @@ const workflows: Texts["workflows"] = {
 
   schema: {
     of: (name) => `Diagramm des Workflows „${name}“`,
-    help: "Eingabetaste zum Einstellen. Alt und Pfeiltasten zum Verschieben des Kästchens. Pfeile des Diagramms werden im Bereich des Schritts hinzugefügt.",
-    drag: "Ziehen Sie einen Punkt vom Rand eines Kästchens auf ein anderes, um einen Pfeil hinzuzufügen. Zum Löschen klicken Sie auf seinen Namen und drücken Entf.",
+    help: "Eingabetaste zum Einstellen. Alt und Pfeiltasten zum Verschieben des Kästchens. Entf zum Löschen des Schritts. Pfeile des Diagramms werden im Bereich des Schritts hinzugefügt.",
+    drag: "Ziehen Sie einen Punkt vom Rand eines Kästchens auf ein anderes, um einen Pfeil hinzuzufügen. Rechtsklick auf den Hintergrund, um einen Schritt hinzuzufügen. Zum Löschen eines Schritts oder Pfeils klicken Sie ihn an und drücken Entf.",
     tidy: "Kästchen anordnen",
     does: {
       enter: (count) => `${plural(count, "Aktion", "Aktionen")} beim Eintritt`,
@@ -275,6 +275,7 @@ const workflows: Texts["workflows"] = {
     "crm:fill_field": "Feld ausfüllen",
     "crm:assign_owner": "Verantwortlichen festlegen",
     "crm:send_event": "Ereignis auslösen",
+    "crm:find_address": "Nationale Adressdatenbank Frankreichs",
     "crm:wait": "Warten",
     "crm:start_automation": "Automatisierung starten",
   },
