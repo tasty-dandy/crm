@@ -1617,8 +1617,20 @@ mod tests {
         assert_eq!(sound(&before, &lines), before);
         assert_eq!(sound(&before, &json!({})), before);
 
-        // All of it can be said of a new one, whose starts and ways have no key yet.
-        let mut lines = lines;
+        // All of it can be said of a new one, whose starts and ways have no key yet. Only the
+        // buttons cannot: they are those of the pages.
+        let mut before = before;
+        for step in &mut before.steps {
+            for way in step
+                .transitions
+                .iter_mut()
+                .filter(|way| way.button.is_some())
+            {
+                way.button = None;
+                way.event = Some("account.archived".into());
+            }
+        }
+        let mut lines = Value::Object(told_as_lines(&before));
         for table in [STARTS, WAYS] {
             for line in lines[table].as_array_mut().unwrap() {
                 line.as_object_mut().unwrap().remove(KEY);

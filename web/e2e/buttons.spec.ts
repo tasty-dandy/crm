@@ -135,14 +135,14 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   await expect(confirm).toBeChecked();
 
   // For a while, only one role can send it.
-  await page.goto(`${recette}/objets/evenements/${event.id}`);
+  await page.goto(`${recette}/objets/evenements/tables/${event.id}`);
   const leads = gridOf(page).getByRole("checkbox", { name: LEADS });
   await expect(leads).not.toBeChecked(SLOW);
   await expect(gridOf(page).getByRole("checkbox", { name: "Administrateur" })).toHaveCount(0);
   for (const given of [true, false]) {
     await leads.setChecked(given);
     await shot(page, "droits-de-l-evenement");
-    await button(page, "Enregistrer").click();
+    await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
     await page.reload();
     await expect(leads).toBeChecked({ checked: given, ...SLOW });
@@ -180,7 +180,6 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   await page.getByRole("button", { name: "Ajouter une section" }).first().click(SLOW);
   await addIn(page, new RegExp(`^${REQUEST}`));
   await expect(page.locator(".arranged").getByText(REQUEST).first()).toBeVisible(SLOW);
-  await page.locator(".arranged").getByText(REQUEST).first().click();
   await expect(typed(page, "Visible")).toHaveValue("awaited");
   await shot(page, "bouton-dans-la-disposition");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();

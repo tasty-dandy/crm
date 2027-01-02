@@ -158,7 +158,9 @@ async fn a_program_makes_a_whole_workflow_at_once(pool: PgPool) {
     let ways = section(&told, "ways");
     assert_eq!(
         column(ways, "key"),
-        "to_sort/take/1 to_sort/m_support:ticket.updated/1 running/close/1 running/close/2"
+        format!(
+            "to_sort/{TAKEN}/1 to_sort/m_support:ticket.updated/1 running/{CLOSED}/1 running/{CLOSED}/2"
+        )
     );
     assert_eq!(
         column(section(&told, "values"), "action"),
@@ -198,13 +200,16 @@ async fn a_program_makes_a_whole_workflow_at_once(pool: PgPool) {
         ],
         "{all:?}"
     );
-    // A button is one of the page, that sends the event.
+    // A button is one of the page, that sends the event: a workflow without any has no such column.
     let mut clicked = resolution();
     clicked["labels.fr"] = json!("Autre");
     clicked["labels.en"] = json!("Other");
     clicked["ways"][0] = json!({ "step": "to_sort", "labels.fr": "Prendre", "to": "running" });
     let answer = act(&claude, &support, "add_workflow", clicked).await;
-    assert!(answer.0.is_client_error(), "{answer:?}");
+    assert_eq!(
+        wrongs(&answer),
+        [("ways[0].labels.fr".into(), "unknown_parameter".into())]
+    );
     let mut lost = resolution();
     lost["labels.en"] = json!("Other");
     lost["labels.fr"] = json!("Autre");
