@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::routing::get;
@@ -13,7 +14,7 @@ use crate::auth::{self, Calls, Oidc};
 use crate::building::{Built, Form, Site};
 use crate::conditions::{Asked, Condition};
 use crate::culture::Labels;
-use crate::db::Content;
+use crate::db::{Content, Sharing};
 use crate::deeds::{Asks, Deed, Done, Place};
 use crate::duplicates::Duplicates;
 use crate::elements::{Detail, Element};
@@ -971,7 +972,7 @@ pub struct Registry {
     screens: Arc<[ScreenType]>,
     listeners: Vec<Arc<dyn Listener>>,
     backups: PathBuf,
-    connections: u32,
+    sharing: Sharing,
     calls: u32,
     scripts: Arc<Runner>,
 }
@@ -1075,7 +1076,7 @@ impl Registry {
             screens,
             listeners,
             backups: std::env::temp_dir().join("crm-backups"),
-            connections: 50,
+            sharing: Sharing::default(),
             calls: 600,
             scripts: Arc::default(),
         })
@@ -1095,7 +1096,14 @@ impl Registry {
     /// Most connections to one server, with those to the system database. Those
     /// that make, copy or measure a database, a few at most, come on top.
     pub fn with_connections(mut self, most: u32) -> Self {
-        self.connections = most;
+        self.sharing.most = most;
+        self
+    }
+
+    /// Longest wait for a transaction in the database of a tenant. Whoever asks is then
+    /// told to come back later.
+    pub fn with_patience(mut self, patience: Duration) -> Self {
+        self.sharing.patience = patience;
         self
     }
 
@@ -1163,7 +1171,7 @@ impl Registry {
             system,
             secret_key,
             self.backups.clone(),
-            self.connections,
+            self.sharing,
             Calls::new(self.calls),
             self.scripts.clone(),
             Content {

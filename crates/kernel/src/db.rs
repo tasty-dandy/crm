@@ -30,8 +30,24 @@ use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey
 
 /// An unused connection is closed after this time.
 const IDLE: Duration = Duration::from_secs(10);
-/// Longest wait for a transaction in the database of a tenant.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// How the databases of tenants are entered.
+#[derive(Clone, Copy)]
+pub(crate) struct Sharing {
+    /// Most connections to one server.
+    pub most: u32,
+    /// Longest wait for a transaction.
+    pub patience: Duration,
+}
+
+impl Default for Sharing {
+    fn default() -> Self {
+        Self {
+            most: 50,
+            patience: Duration::from_secs(5),
+        }
+    }
+}
+
 /// A database that could not be opened is left alone for this time, so that
 /// callers do not all wait for it.
 const REST: Duration = Duration::from_secs(5);
@@ -57,8 +73,7 @@ struct Inner {
     tenants: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<Access>>>>,
     /// By server.
     rooms: Mutex<HashMap<Uuid, Arc<Room>>>,
-    /// Most connections to one server.
-    connections: u32,
+    sharing: Sharing,
     calls: Calls,
     noted: Noted,
     looks: Arc<Looks>,
@@ -155,7 +170,7 @@ impl Db {
         system: PgPool,
         secret_key: Option<SecretKey>,
         backups: PathBuf,
-        connections: u32,
+        sharing: Sharing,
         calls: Calls,
         scripts: Arc<Runner>,
         content: Content,
@@ -166,7 +181,7 @@ impl Db {
             content,
             tenants: Mutex::default(),
             rooms: Mutex::default(),
-            connections,
+            sharing,
             calls,
             noted: Noted::default(),
             looks: Arc::default(),
@@ -252,7 +267,7 @@ impl Db {
         };
         // Whoever asks only waits for a while: a long upgrade goes on without
         // them, and there may be no connection left for now.
-        let begun = tokio::time::timeout(PATIENCE, begun).await;
+        let begun = tokio::time::timeout(self.0.sharing.patience, begun).await;
         let (tx, owner) = begun.unwrap_or_else(|_| {
             tracing::warn!(%tenant_id, "no connection to the database of a tenant in time");
             Err(Error::Unavailable)
@@ -352,7 +367,7 @@ impl Db {
                 None => self.0.system.options().get_max_connections(),
                 Some(_) => 0,
             };
-            let left = self.0.connections.saturating_sub(system);
+            let left = self.0.sharing.most.saturating_sub(system);
             Room::new(usize::try_from(left).unwrap_or(usize::MAX))
         });
         room.clone()
@@ -567,7 +582,7 @@ impl Db {
             .max_connections(PER_TENANT)
             .min_connections(0)
             .idle_timeout(IDLE)
-            .acquire_timeout(PATIENCE)
+            .acquire_timeout(self.0.sharing.patience)
             .connect_lazy_with(options))
     }
 

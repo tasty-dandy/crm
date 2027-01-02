@@ -126,11 +126,14 @@ async fn who_changes_a_view_is_told_who_reads_it(pool: PgPool) {
     assert_eq!(view["connections"][0]["name"], "Site web");
     let inside = inside(&pool, "Recette").await;
     let age = async |days: i32| {
-        sqlx::query("UPDATE kernel.connection_views SET last_day = current_date - $1")
-            .bind(days)
-            .execute(&inside)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE kernel.connection_views SET last_day =
+                 (now() AT TIME ZONE (SELECT timezone FROM kernel.settings))::date - $1",
+        )
+        .bind(days)
+        .execute(&inside)
+        .await
+        .unwrap();
     };
     age(3).await;
     assert_eq!(told(less(&recette).await)["connections"][0]["days"], 3);
