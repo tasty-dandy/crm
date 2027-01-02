@@ -3,6 +3,7 @@ import { named } from "../../i18n/names.ts";
 import { usePageTitle } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { propertiesOf } from "../records/kind.ts";
 import {
   Fact,
   RecordActions,
@@ -11,6 +12,7 @@ import {
   type PageProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
+import { RecordImage } from "../schemas/files/Files.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
 import { Changed, DeliveredBy, useTakingBack } from "./Delivered.tsx";
@@ -49,7 +51,9 @@ function Page({ kind, record, at, schemas, head }: PageProps<OwnDetail> & { kind
       <section className="card stack">
         <div className="row apart">
           <div className="page-title">
-            <LetterTile name={name} color={colorOf(name)} size="large" />
+            <RecordImage fields={propertiesOf(kind, schemas)} values={record.extended} schemas={schemas} size="large">
+              <LetterTile name={name} color={colorOf(name)} size="large" />
+            </RecordImage>
             <h1>{name}</h1>
           </div>
           <div className="row">

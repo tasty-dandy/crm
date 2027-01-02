@@ -136,10 +136,13 @@ impl Object {
         all.find(|record| record.object.name == self.name())
     }
 
-    /// Those with a single value, that are still there. A masked one is filled as any other.
+    /// Those with a single value, that are still there. A masked one is filled as any other. A
+    /// spreadsheet has no file.
     pub fn fields(&self) -> impl Iterator<Item = &Field> {
         let fields = self.definition.iter().flat_map(Definition::active_fields);
-        fields.filter(|field| !field.multiple && field.field_type != FieldType::Object)
+        fields.filter(|field| {
+            !field.multiple && !matches!(field.field_type, FieldType::File | FieldType::Object)
+        })
     }
 
     /// How much is told of the fields whose values whoever asks only sees in part, by name.

@@ -86,7 +86,7 @@ pub(crate) use sign_up::count as count_attempt;
 pub(crate) use site::check_right;
 pub(crate) use site::routes as site_routes;
 pub use site::{check_waiting_host, keep_checking_host, set_host};
-pub(crate) use space::{Share, SpaceLevel, check_entry, use_of};
+pub(crate) use space::{Share, SpaceLevel, check_entry, check_room, use_of};
 pub use space::{check_change, keep_measuring, measure_tenants, space_left};
 pub use teams::{TEAM, check_team};
 pub use tenant::{Identity, identity};

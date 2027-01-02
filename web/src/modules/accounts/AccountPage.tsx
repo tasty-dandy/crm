@@ -10,6 +10,7 @@ import { Button, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ChooseAnother } from "../records/ChooseAnother.tsx";
+import { propertiesOf } from "../records/kind.ts";
 import { useSave } from "../records/queries.ts";
 import {
   Fact,
@@ -19,6 +20,7 @@ import {
   type PageProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
+import { RecordImage } from "../schemas/files/Files.tsx";
 import { ToChange, ToChoose } from "../schemas/Withdrawn.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
@@ -158,11 +160,13 @@ function Account({ record: account, at, schemas, head }: PageProps<AccountDetail
       <section className="card stack">
         <div className="row apart">
           <div className="page-title">
-            <LetterTile
-              name={account.name}
-              color={colorOf(account.industry ?? account.name)}
-              size="large"
-            />
+            <RecordImage fields={propertiesOf(ACCOUNTS, schemas)} values={account.extended} schemas={schemas} size="large">
+              <LetterTile
+                name={account.name}
+                color={colorOf(account.industry ?? account.name)}
+                size="large"
+              />
+            </RecordImage>
             <h1>{account.name}</h1>
           </div>
           <div className="row">

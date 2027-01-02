@@ -41,6 +41,7 @@ const field = (key: string, more: Partial<ServiceField> = {}): ServiceField => (
   choices: [],
   object: null,
   fields: [],
+  file: null,
   ...more,
 });
 

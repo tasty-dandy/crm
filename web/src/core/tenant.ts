@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
-import { request } from "../api/client.ts";
+import { request, sendFile } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { Action } from "../api/types/Action.ts";
 import type { Production } from "../api/types/Production.ts";
@@ -91,6 +91,10 @@ export function useTenant() {
     if (action.off) throw new ApiError(409, "conflict", null, action.off as Reason);
     return api<T>(method, path, body, answer);
   }
+  /** Sends a file, and tells how far it is. */
+  function send<T>(path: string, file: File, onProgress: (part: number) => void, signal: AbortSignal) {
+    return sendFile<T>(path, file, { tenant: tenant.id, onProgress, signal });
+  }
   return {
     tenant,
     user,
@@ -98,6 +102,7 @@ export function useTenant() {
     can: (permission: string) => isAllowed(tenant, permission),
     path: (path: string) => `${base}/${path}`,
     api,
+    send,
     perform,
   };
 }

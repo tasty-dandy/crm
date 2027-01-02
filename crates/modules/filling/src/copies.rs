@@ -137,7 +137,7 @@ fn suits(field: &Field, there: &Information) -> bool {
         FieldType::List => {
             matches!(there.kind, Kind::List | Kind::Tree) && field.list == there.list
         }
-        FieldType::Link | FieldType::Object => false,
+        FieldType::Link | FieldType::File | FieldType::Object => false,
     };
     kind && field.multiple == there.several() && !there.of_link
 }

@@ -3,12 +3,14 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useTenant } from "../../core/tenant.ts";
 import type { ChangesToApprove } from "../../api/types/ChangesToApprove.ts";
 import type { DuplicateRule } from "../../api/types/DuplicateRule.ts";
+import type { FieldType } from "../../api/types/FieldType.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { ModuleArchive } from "../../api/types/ModuleArchive.ts";
 import type { Norm } from "../../api/types/Norm.ts";
 import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
 import type { SchemaDetail } from "../../api/types/SchemaDetail.ts";
+import type { StoredFile } from "../../api/types/StoredFile.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import { useAction } from "../../api/useAction.ts";
 import type { LinkedRecord } from "../../api/types/LinkedRecord.ts";
@@ -17,6 +19,9 @@ import { type ExtendedSchema, extendedSchema } from "./schema.ts";
 
 /** What links lead to, in the names of what is read. */
 export const LINKS = "links";
+
+/** Not the name of an object: what is known of a file, by its id. */
+export const FILE = "files";
 
 /** The changes that the person can accept, in the names of what is read. */
 export const APPROVALS = "approvals";
@@ -46,6 +51,19 @@ function useLinkNames(): LinkNames {
   }).data;
 }
 
+/** The same way, what is known of the files. */
+function useFileInfos(): LinkNames<StoredFile> {
+  const { tenant, api } = useTenant();
+  const made = () =>
+    linkNames((_, ids) => api<StoredFile[]>("GET", `/schemas/files?ids=${ids.join(",")}`));
+  return useQuery({
+    queryKey: [tenant.id, LINKS, FILE],
+    queryFn: made,
+    initialData: made,
+    staleTime: Infinity,
+  }).data;
+}
+
 /** A record that no field leads to: see `LinkNames.get`. */
 export function useRecordName(target: string, id: string) {
   const names = useLinkNames();
@@ -61,7 +79,9 @@ export function useSchemas() {
   const { tenant, api } = useTenant();
   const queryClient = useQueryClient();
   const names = useLinkNames();
+  const files = useFileInfos();
   const version = useSyncExternalStore(names.subscribe, names.version);
+  const filesVersion = useSyncExternalStore(files.subscribe, files.version);
   const query = useQuery({
     queryKey: [tenant.id, "schemas"],
     queryFn: async () => {
@@ -76,17 +96,26 @@ export function useSchemas() {
   });
   const { data } = query;
   const schemas = useMemo(
-    () => data && withNames(data, names),
+    () => data && withNames(data, names, files),
     // oxlint-disable-next-line react/exhaustive-deps -- the same names, but more of them
-    [data, names, version],
+    [data, names, version, files, filesVersion],
   );
   return { ...query, data: schemas } as typeof query;
 }
 
-function withNames(schemas: ExtendedSchema[], names: LinkNames): ExtendedSchema[] {
-  const links = ({ fields }: ExtendedSchema) => fields.some(({ type }) => type === "link");
-  if (!schemas.some(links)) return schemas;
-  return schemas.map((schema) => (links(schema) ? { ...schema, names } : schema));
+function withNames(
+  schemas: ExtendedSchema[],
+  names: LinkNames,
+  files: LinkNames<StoredFile>,
+): ExtendedSchema[] {
+  const has = ({ fields }: ExtendedSchema, wanted: FieldType) =>
+    fields.some(({ type }) => type === wanted);
+  return schemas.map((schema) => {
+    const [links, attached] = [has(schema, "link"), has(schema, "file")];
+    return links || attached
+      ? { ...schema, ...(links && { names }), ...(attached && { files }) }
+      : schema;
+  });
 }
 
 const listsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({

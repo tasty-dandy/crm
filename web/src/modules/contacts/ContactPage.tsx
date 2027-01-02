@@ -10,6 +10,8 @@ import {
   type RecordProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
+import { propertiesOf } from "../records/kind.ts";
+import { RecordImage } from "../schemas/files/Files.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
 import { Anonymised, AnonymiseMenu } from "./Anonymising.tsx";
@@ -41,7 +43,9 @@ function Contact({ record: contact, at, schemas }: RecordProps<ContactDetail>) {
       <section className="card stack">
         <div className="row apart">
           <div className="page-title">
-            <Avatar name={name} size="large" />
+            <RecordImage fields={propertiesOf(CONTACTS, schemas)} values={contact.extended} schemas={schemas} size="large">
+              <Avatar name={name} size="large" />
+            </RecordImage>
             <div className="row">
               <h1>{name}</h1>
               {contact.anonymised && (

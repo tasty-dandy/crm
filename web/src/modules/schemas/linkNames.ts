@@ -1,14 +1,15 @@
 /**
- * The names of the records that links lead to. Whatever shows a value asks for them here
+ * The names of the records that links lead to, or what is known of the files of the records. Whatever shows a value asks for them here
  * while it is drawn: those missing are read together, then it is drawn again.
  */
 import type { LinkedRecord } from "../../api/types/LinkedRecord.ts";
 
-export interface LinkNames {
+/** `One`: what is known of each, by its id. */
+export interface LinkNames<One = LinkedRecord> {
   /** `undefined`: not read yet. `null`: this person sees no such record. */
-  get: (target: string, id: string) => LinkedRecord | null | undefined;
+  get: (target: string, id: string) => One | null | undefined;
   /** One that was just found, and need not be read. */
-  keep: (target: string, record: LinkedRecord) => void;
+  keep: (target: string, record: One) => void;
   /** Something changed: they are read again when they are next shown. */
   expire: () => void;
   /** To be told when others are known. */
@@ -21,16 +22,16 @@ const MOST = 100;
 /** Someone else may have changed them since. */
 const FRESH = 60_000;
 
-interface Known {
+interface Known<One> {
   /** `undefined`: it could not be read. */
-  record: LinkedRecord | null | undefined;
+  record: One | null | undefined;
   until: number;
 }
 
-export function linkNames(
-  load: (target: string, ids: string[]) => Promise<LinkedRecord[]>,
-): LinkNames {
-  const known = new Map<string, Known>();
+export function linkNames<One extends { id: string } = LinkedRecord>(
+  load: (target: string, ids: string[]) => Promise<One[]>,
+): LinkNames<One> {
+  const known = new Map<string, Known<One>>();
   /** Those to ask for once everything is drawn, by target. */
   let waiting = new Map<string, Set<string>>();
   const asked = new Set<string>();
@@ -41,7 +42,7 @@ export function linkNames(
     version++;
     for (const listener of listeners) listener();
   }
-  function store(target: string, id: string, record: Known["record"]) {
+  function store(target: string, id: string, record: Known<One>["record"]) {
     known.set(keyOf(target, id), { record, until: Date.now() + FRESH });
   }
   function send() {

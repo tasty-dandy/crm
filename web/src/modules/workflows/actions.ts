@@ -297,7 +297,7 @@ export function insertablesOf(
 export type Mode = Exclude<PresetFill["mode"], "days_after"> | "empty";
 
 /** Kinds of fields that a fixed value never goes to: another environment may not have it. */
-const NEVER_FIXED = ["record", "member", "team", "group"];
+const NEVER_FIXED = ["record", "member", "team", "file", "group"];
 
 /** The single dates that others can be counted from. */
 export const datesOf = (

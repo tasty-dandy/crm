@@ -542,7 +542,9 @@ impl<'a> Checks<'a> {
                 Kind::Record | Kind::Member | Kind::Team => {
                     return Err(on(Reason::NoFixedRecord, &field.key));
                 }
-                Kind::Group | Kind::Any => return Err(on(Reason::UnsuitedSource, &field.key)),
+                Kind::Group | Kind::Any | Kind::File => {
+                    return Err(on(Reason::UnsuitedSource, &field.key));
+                }
                 _ => {}
             }
         }
@@ -734,7 +736,7 @@ fn same(field: &Field, there: &Field) -> bool {
         && field.kind == there.kind
         // Whoever is in charge can be one of those that a field names.
         && (field.multiple == there.multiple
-            || (field.multiple && matches!(field.kind, Kind::Member | Kind::Team)))
+            || (field.multiple && matches!(field.kind, Kind::Member | Kind::Team | Kind::File)))
         && field.list == there.list
         && field.object == there.object
         && choices(field) == choices(there)

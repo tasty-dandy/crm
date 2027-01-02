@@ -809,7 +809,10 @@ impl<'a> Setting<'a> {
             .filter(|one| one.suits.contains(&field.key))
             .collect();
         // Another environment may not have the same records: a link is never set for good.
-        let fixed = !matches!(field.field_type, FieldType::Link | FieldType::Object);
+        let fixed = !matches!(
+            field.field_type,
+            FieldType::Link | FieldType::File | FieldType::Object
+        );
         let composed = field.field_type == FieldType::Text && !field.multiple;
         let modes = [
             ("ask", ASKED, true),

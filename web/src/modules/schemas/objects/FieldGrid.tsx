@@ -66,6 +66,7 @@ import {
 } from "./approval.ts";
 import { leadsToPeople } from "../people.ts";
 import { NO_PEOPLE, peopleToSend, samePeople } from "./people.ts";
+import { changedFileRules, type FileRules, fileRulesFor, fileRulesOf, fileValues, sameFileRules } from "./files.ts";
 import { changedMask, type Mask, maskOf, maskValues, NO_MASK, sameMask } from "./mask.ts";
 import { pathTo, pathToModule, type Place } from "./place.ts";
 import { useTableLock } from "./TableGrid.tsx";
@@ -221,7 +222,7 @@ function movedAfter(fields: Field[], { id, key }: Field, after: string): string[
 }
 
 /** What can be changed in a field that exists. */
-interface Draft extends Rules, Mask, Approval, KindDraft {
+interface Draft extends Rules, Mask, Approval, FileRules, KindDraft {
   labels: Labels;
   required: boolean;
   /** It tells who someone is. */
@@ -281,6 +282,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     ...rulesOf(field),
     ...maskOf(field),
     ...approvalOf(field),
+    ...fileRulesOf(field),
   };
   const place: Place = { kind: "field", table: table.key, field: field.id };
   const returned = useReturned<Draft>();
@@ -348,6 +350,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         ...rulesToSend(rules),
         ...maskOf(entered),
         ...approvalToSend(entered.type, entered),
+        ...fileRulesOf(entered),
         ...(entered.waiting_changes && { waiting_changes: entered.waiting_changes }),
         position: field.position,
       };
@@ -365,7 +368,8 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         rules.maximum !== saved.maximum ||
         !samePeople(entered, saved) ||
         !sameMask(entered, saved) ||
-        !sameApproval(entered, saved)
+        !sameApproval(entered, saved) ||
+        !sameFileRules(entered, saved)
       ) {
         await perform(form.action, "PUT", url, input);
       }
@@ -425,6 +429,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     ...ruleValues(draft),
     ...maskValues(draft),
     ...approvalValues(draft),
+    ...fileValues(draft),
     ...tried.values,
     ...(list && draft.type === "list" && { list: named(list.labels) }),
     ...(target && !canTurn && { target: ownName(target.one) }),
@@ -537,7 +542,10 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     }
     const labels = renamed(draft.labels, key, value);
     const rules = changedRules(draft.type, draft, key, value);
-    const mask = changedMask(draft, key, value) ?? changedApproval(draft, key, value);
+    const mask =
+      changedMask(draft, key, value) ??
+      changedApproval(draft, key, value) ??
+      changedFileRules(draft, key, value);
     if (labels) change({ labels });
     else if (mask) change(mask);
     else if (rules) change(rules);
@@ -549,8 +557,8 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
       const type = value as FieldType;
       change(
         type === field.type
-          ? { ...kindOf(field), ...rulesOf(field), ...maskOf(field) }
-          : { type, format: firstFormat(type), multiple: false, ...NO_RULES, ...NO_MASK, ...NO_GUARDS, ...NO_PEOPLE },
+          ? { ...kindOf(field), ...rulesOf(field), ...maskOf(field), ...fileRulesOf(field) }
+          : { type, format: firstFormat(type), multiple: false, ...fileRulesFor(type), ...NO_RULES, ...NO_MASK, ...NO_GUARDS, ...NO_PEOPLE },
       );
     } else if (key === "format") change(formatted(value));
     else kind.onChange(key, value);
@@ -673,7 +681,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
   );
 }
 
-interface NewDraft extends Rules, Mask, Approval, KindDraft {
+interface NewDraft extends Rules, Mask, Approval, FileRules, KindDraft {
   labels: Labels;
   required: boolean;
   confirmed?: boolean;
@@ -691,6 +699,7 @@ const draftAfter = (after: string, labels: Labels = {}): NewDraft => ({
   tree: false,
   target: "",
   after,
+  ...fileRulesFor("text"),
   ...NO_RULES,
   ...NO_MASK,
   ...NO_APPROVAL,
@@ -785,6 +794,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
         ...rulesToSend(entered),
         ...(entered.masked && maskOf(entered)),
         ...approvalToSend(entered.type, entered),
+        ...fileRulesOf(entered),
         nested_schema_id: null,
         position: null,
       };
@@ -827,6 +837,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
     ...ruleValues(draft),
     ...maskValues(draft),
     ...approvalValues(draft),
+    ...fileValues(draft),
     ...tried.values,
     ...kind.values,
     ...guards.values,
@@ -874,7 +885,9 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
           const labels = renamed(draft.labels, property, value);
           const rules = changedRules(draft.type, draft, property, value);
           const mask =
-            changedMask(draft, property, value) ?? changedApproval(draft, property, value);
+            changedMask(draft, property, value) ??
+            changedApproval(draft, property, value) ??
+            changedFileRules(draft, property, value);
           if (labels) change({ labels });
           else if (mask) change(mask);
           else if (rules) change(rules);
@@ -885,6 +898,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
               type,
               format: firstFormat(type),
               multiple: false,
+              ...fileRulesFor(type),
               ...NO_RULES,
               ...NO_MASK,
               ...NO_GUARDS,

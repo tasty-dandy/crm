@@ -17,6 +17,7 @@ import { named } from "../../i18n/names.ts";
 import { Button, Dialog, ErrorNote, Labeled } from "../../ui/controls.tsx";
 import { list, moment } from "../../ui/format.ts";
 import { actorName } from "../records/changes.ts";
+import { RecordIn } from "./files/content.ts";
 import { FieldText } from "./FieldText.tsx";
 import { MaskedRow, OnDemand } from "./Masked.tsx";
 import { LINKS } from "./queries.ts";
@@ -58,7 +59,11 @@ export function WithChanges({
     enabled: now,
   });
   const known = now && data ? { history: [kind.name, id, "history"], changes: data } : null;
-  return <ChangesIn value={known}>{children}</ChangesIn>;
+  return (
+    <RecordIn value={id}>
+      <ChangesIn value={known}>{children}</ChangesIn>
+    </RecordIn>
+  );
 }
 
 /**

@@ -12,6 +12,7 @@ mod changes;
 mod contract;
 mod deeds;
 mod exports;
+mod files;
 mod listing;
 mod mcp;
 mod menu;

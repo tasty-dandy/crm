@@ -60,7 +60,7 @@ export function useFillGroup(table: StructureTable): { groups: Group[]; properti
   const targets = [
     ...native.fields.map(({ key, names }) => ({ key, name: ownName(names) })),
     ...activeFields(schemaOf(scope, table))
-      .filter(({ type }) => type !== "link" && type !== "object")
+      .filter(({ type }) => !["link", "file", "object"].includes(type))
       .map(({ key, labels }) => ({ key: propertyKey(key), name: named(labels) })),
   ];
   return {
