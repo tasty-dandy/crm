@@ -760,6 +760,12 @@ pub trait Module: Send + Sync {
         let _ = state;
     }
 
+    /// Adds to the settings of a version what its migrations have given to every tenant
+    /// since. `from`: its last migration when the version was made.
+    fn complete_settings(&self, state: &mut SettingsState, from: i64) {
+        let _ = (state, from);
+    }
+
     /// Changes of the tables themselves that go with a change of settings, as
     /// SQL statements, then what becomes of the records that come with these.
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {

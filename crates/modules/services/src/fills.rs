@@ -105,12 +105,11 @@ impl Filler {
     }
 }
 
-/// Not those of what is archived, be it the table or the service, nor those that the company
-/// does not want.
+/// Not those of what is archived, be it the table or the service.
 async fn all(tx: &mut TenantTx) -> Result<Vec<ServiceFill>> {
     Ok(sqlx::query_as(
         "SELECT id, target, service, fields FROM services.fills
-         WHERE service <> '' AND NOT schemas.is_archived(target) AND NOT schemas.is_archived(service)
+         WHERE NOT schemas.is_archived(target) AND NOT schemas.is_archived(service)
          ORDER BY target",
     )
     .fetch_all(tx.conn())
@@ -200,12 +199,10 @@ pub async fn save(
 
 pub async fn delete(tx: &mut TenantTx, target: &str) -> Result<()> {
     let fill = find(tx, target).await?;
-    // The CRM fills this one unless someone says no: that stays told.
-    let query = match target == addresses::TABLE {
-        true => "UPDATE services.fills SET service = '', fields = '[]' WHERE id = $1",
-        false => "DELETE FROM services.fills WHERE id = $1",
-    };
-    sqlx::query(query).bind(fill.id).execute(tx.conn()).await?;
+    sqlx::query("DELETE FROM services.fills WHERE id = $1")
+        .bind(fill.id)
+        .execute(tx.conn())
+        .await?;
     events::record(tx, objects::FILL_DELETED, fill.id).await
 }
 
@@ -447,26 +444,15 @@ pub async fn unsound(tx: &mut TenantTx, tables: &'static [Table]) -> Result<Vec<
 
 fn kept(settings: &SettingsState) -> Result<Vec<ServiceFill>> {
     let rows = settings.get(FILLS).cloned().unwrap_or_default();
-    let mut fills: Vec<ServiceFill> = serde_json::from_value(Value::Array(rows))?;
-    fills.retain(|fill| !fill.service.is_empty());
-    Ok(fills)
+    Ok(serde_json::from_value(Value::Array(rows))?)
 }
 
-/// Takes its service from a fill of the settings. Gives whether it stays to say so: nobody
-/// chose that the CRM fills the addresses in place of a service that went.
-pub fn withdraw(row: &mut Value) -> bool {
-    let stays = row["target"] == addresses::TABLE;
-    if stays {
-        row["service"] = "".into();
-        row["fields"] = Value::Array(Vec::new());
-    }
-    stays
-}
-
-/// Settings from before the CRM found addresses never said no to it.
-pub fn upgrade(settings: &mut SettingsState) {
+/// What the migration gave to every tenant: a version from before it says nothing of it.
+/// Since then, one without it does not want it.
+pub fn complete(settings: &mut SettingsState, from: i64) {
     let fills = settings.entry(FILLS.to_owned()).or_default();
-    if !fills.iter().any(|row| row["target"] == addresses::TABLE) {
+    let has_one = fills.iter().any(|row| row["target"] == addresses::TABLE);
+    if from < addresses::SINCE && !has_one {
         fills.push(addresses::fill());
     }
 }
@@ -501,4 +487,26 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_version_from_before_the_addresses_has_their_service() {
+        let completed = |fills: Value, from: i64| {
+            let rows = fills.as_array().unwrap().clone();
+            let mut settings = SettingsState::from([(FILLS.to_owned(), rows)]);
+            complete(&mut settings, from);
+            json!(settings[FILLS])
+        };
+        assert_eq!(completed(json!([]), 5), json!([addresses::fill()]));
+        let own = json!([{ "target": addresses::TABLE, "service": "m_postal:find" }]);
+        assert_eq!(completed(own.clone(), 5), own);
+        // Since then, nobody wants it where it is not.
+        assert_eq!(completed(json!([]), addresses::SINCE), json!([]));
+    }
 }

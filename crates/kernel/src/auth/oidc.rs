@@ -146,8 +146,7 @@ impl Oidc {
         self
     }
 
-    /// Asks another site than the one of the State for addresses: an installation can have
-    /// its own.
+    /// Asks this site for addresses. Without it, none is found: the tests ask nobody.
     pub fn finding_addresses_at(mut self, url: Url) -> Self {
         self.address_finder = Some(url);
         self

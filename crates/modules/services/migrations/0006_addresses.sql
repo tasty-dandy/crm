@@ -1,5 +1,5 @@
 -- The addresses are found with the service of the CRM, until the company chooses another one
--- or none, which an empty service says. One that it chose already stays.
+-- or none. One that it chose already stays.
 -- The same id everywhere: a tenant and its copies have the same settings.
 INSERT INTO services.fills (id, target, service, fields)
 VALUES (md5('services.fills:accounts.addresses')::uuid, 'accounts.addresses', 'crm:find_address',

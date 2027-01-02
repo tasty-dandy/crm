@@ -112,8 +112,11 @@ test("an address is found while typing, checked by hand, or kept as it is", asyn
   await shot("4-record");
 
   // From the record, it opens with what is found. Without an answer, it is still saved.
-  site.found = [];
   await verify.click();
+  await expect(entry.getByText(/^La rue existe, mais pas ce numéro\./)).toBeVisible();
+  site.found = [];
+  await line.fill("12 rue des licornes");
+  await check.click();
   await expect(entry.getByText(/^Adresse non reconnue\./)).toBeVisible();
   site.up = false;
   await line.fill("10 rue de la paix");

@@ -249,7 +249,7 @@ impl Caller {
         Ok(http.ask(request).await?)
     }
 
-    /// Where addresses are found, if it is not at the usual place.
+    /// Where addresses are found.
     pub fn address_finder(&self) -> Option<&Url> {
         self.address_finder.as_ref()
     }

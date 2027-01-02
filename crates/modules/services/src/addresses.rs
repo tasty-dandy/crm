@@ -18,6 +18,8 @@ use crate::native::CRM;
 pub const KEY: &str = "find_address";
 /// The table that it fills in, until a company chooses otherwise.
 pub const TABLE: &str = "accounts.addresses";
+/// The migration of this module that made it fill this table.
+pub const SINCE: i64 = 6;
 /// What it is given.
 pub const TEXT: &str = "text";
 
@@ -53,7 +55,6 @@ pub const GIVES: [&str; 6] = [
 /// The countries that it knows. Its postal codes also lead overseas.
 pub const COUNTRIES: [&str; 1] = ["FR"];
 
-const SITE: &str = "https://data.geopf.fr/geocodage";
 /// What it accepts, in characters.
 const SHORTEST: usize = 3;
 const LONGEST: usize = 200;
@@ -105,10 +106,9 @@ pub async fn search(
     let Some(text) = asked(text) else {
         return Ok(Vec::new());
     };
-    let site = match caller.address_finder() {
-        Some(url) => url.as_str().trim_end_matches('/'),
-        None => SITE,
-    };
+    let site = caller.address_finder();
+    let site = site.ok_or(ServiceFailure::ServiceSilent)?.as_str();
+    let site = site.trim_end_matches('/');
     let mut url =
         Url::parse(&format!("{site}/search")).map_err(|_| ServiceFailure::ServiceSilent)?;
     url.query_pairs_mut()

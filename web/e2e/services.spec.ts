@@ -162,11 +162,15 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   // Plugged into the addresses.
   await page.goto(`${recette}/objets/account/tables/accounts.addresses`);
   await gridOf(page).getByLabel("Service", { exact: true }).selectOption("Trouver une adresse", SLOW);
+  // What both services call the same stays plugged.
+  const city = gridOf(page).getByLabel("Ville", { exact: true });
+  await expect(city).toHaveValue("city");
+  await city.selectOption("Ne reçoit rien");
   await button(page, "Enregistrer le remplissage").click();
   await expect(gridOf(page).getByText("Choisissez au moins un champ à remplir.")).toBeVisible();
   await gridOf(page).getByLabel("Rue", { exact: true }).selectOption("← street");
   await gridOf(page).getByLabel("Code postal", { exact: true }).selectOption("← postcode");
-  await gridOf(page).getByLabel("Ville", { exact: true }).selectOption("← city");
+  await city.selectOption("← city");
   await button(page, "Enregistrer le remplissage").click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
 
@@ -240,7 +244,7 @@ test("a service is set and tried, fills in the addresses, then fails", async ({ 
   await expect(seller.getByText("12 bis quai du Port").first()).toBeVisible();
 
   // Whatever the site does, they type by hand, and learn nothing of the reason.
-  const down = "La recherche ne répond pas. Saisissez les informations à la main.";
+  const down = "La recherche ne répond pas. Vous pouvez enregistrer l'adresse telle quelle.";
   await seller.getByRole("button", { name: "Ajouter une adresse" }).click();
   for (const mood of ["large", "other", "slow"] as const) {
     site.state.mood = mood;

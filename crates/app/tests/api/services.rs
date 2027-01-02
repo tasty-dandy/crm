@@ -1455,7 +1455,7 @@ async fn a_company_knows_nothing_of_the_services_of_another(pool: PgPool) {
         404
     );
     assert_eq!(other.status("PUT", &format!("{path}/key"), key).await, 404);
-    assert_eq!(search(&other, "12").await.0, 404);
+    assert_eq!(search(&other, "12 quai").await.0, 409);
     assert_eq!(site.calls(), 0);
 }
 

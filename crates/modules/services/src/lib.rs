@@ -150,7 +150,10 @@ impl Module for Services {
 
     fn upgrade_settings(&self, state: &mut SettingsState) {
         store::upgrade(state);
-        fills::upgrade(state);
+    }
+
+    fn complete_settings(&self, state: &mut SettingsState, from: i64) {
+        fills::complete(state, from);
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
@@ -162,11 +165,8 @@ impl Module for Services {
             }
         }
         if let Some(rows) = state.get_mut(FILLS) {
-            rows.retain_mut(|row| {
-                if !whole.has(&text(row, "target")) && !whole.has(&text(row, "service")) {
-                    return true;
-                }
-                fills::withdraw(row)
+            rows.retain(|row| {
+                !whole.has(&text(row, "target")) && !whole.has(&text(row, "service"))
             });
         }
     }
