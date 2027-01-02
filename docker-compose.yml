@@ -37,6 +37,7 @@ services:
       CRM_CLIENT_ADDRESS_HEADER: CF-Connecting-IP
     volumes:
       - backups_v2:/var/lib/crm/backups
+      - files_v1:/var/lib/crm/files
     ports:
       - "${APP_PORT:?à poser dans le .env}:3000"
 
@@ -57,3 +58,5 @@ volumes:
   databases_v2:
   # Les 5 dernières sauvegardes de chaque entreprise.
   backups_v2:
+  # Les fichiers déposés dans les fiches. La sauvegarde de la nuit les contient aussi.
+  files_v1:

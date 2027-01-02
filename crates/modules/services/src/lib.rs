@@ -25,6 +25,7 @@
 //! No transaction is ever open while a site is waited for.
 
 mod base;
+mod building;
 mod call;
 mod categories;
 mod contracts;
@@ -40,16 +41,21 @@ mod scripts;
 mod sending;
 mod store;
 mod way;
+mod words;
 
 use axum::Router;
-use crm_kernel::elements::{self, Element, Kind, Row};
+use crm_kernel::building::{Ahead, Built, Came, Form, Site};
+use crm_kernel::culture::Labels;
+use crm_kernel::deeds::Deed;
+use crm_kernel::elements::{self, Detail, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, ObjectType};
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
-    Code, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole,
+    Code, Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 use crm_schemas::Table;
+use serde_json::{Map, Value};
 
 pub use base::{
     Call, Choice, Expected, Field, Given, Kind as FieldKind, Offer, check, find, offers,
@@ -108,6 +114,10 @@ impl Module for Services {
             Migration {
                 version: 4,
                 sql: include_str!("../migrations/0004_types.sql"),
+            },
+            Migration {
+                version: 5,
+                sql: include_str!("../migrations/0005_programs.sql"),
             },
         ]
     }
@@ -202,6 +212,65 @@ impl Module for Services {
             all.extend(elements::rows(tx, Kind::ServiceCategory, CATEGORIES, category).await?);
             Ok(all)
         })
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(building::detail(tx, element))
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(building::deeds(tx, site))
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Map<String, Value>,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(building::form(tx, site, (key, given)))
+    }
+
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Labels>>> {
+        Box::pin(building::confirmation(tx, site, key))
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Map<String, Value>,
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
+        Box::pin(building::build(tx, self.tables, site, (key, values)))
+    }
+
+    fn build_ahead<'a>(&'a self, asked: Ahead<'a>) -> BoxFuture<'a, Result<Option<Came>>> {
+        Box::pin(building::ahead(asked))
+    }
+
+    fn built<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(building::built(db, ctx, site, key))
     }
 
     fn routes(&self) -> Router<Db> {

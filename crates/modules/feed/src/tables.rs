@@ -621,9 +621,11 @@ impl Maker<'_> {
         let mut link = None;
         // The teams have no table of their own here: only their name is of any use.
         let is_team = field.names() == Some(Named::Team);
-        let sql = match is_team {
-            true => format!("(SELECT g.name FROM kernel.teams g WHERE g.id = {sql})"),
-            false => sql,
+        let sql = match field.field_type {
+            _ if is_team => format!("(SELECT g.name FROM kernel.teams g WHERE g.id = {sql})"),
+            // What it holds stays here.
+            FieldType::File => format!("(SELECT f.name FROM kernel.files f WHERE f.id = {sql})"),
+            _ => sql,
         };
         let kind = match field.field_type {
             FieldType::Number => Type::Number,
@@ -648,7 +650,7 @@ impl Maker<'_> {
                 link = (field.list.as_deref()).map(|list| (list_name(list), "key"));
                 Type::Text
             }
-            FieldType::Text | FieldType::Object => Type::Text,
+            FieldType::Text | FieldType::File | FieldType::Object => Type::Text,
         };
         Column {
             name,

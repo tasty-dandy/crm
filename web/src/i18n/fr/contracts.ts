@@ -96,4 +96,32 @@ export default {
   moved: (version: string | null) =>
     version === null ? "Vous utilisez maintenant le nouveau contrat." : `Vous utilisez maintenant la version ${version}.`,
   deleteHelp: "Aucun service ne l'utilise.",
+
+  /** Where a program makes it lead: a person lets it call there. */
+  approval: {
+    title: "Validation",
+    added: "Ajouté par",
+    changedBy: "Modifié par",
+    agent: "Ce contrat a été ajouté par un agent.",
+    none: (sites: string) => `Aucun service ne peut appeler ${sites} tant qu'une personne ne l'a pas validé.`,
+    moved: (version: string | null, sites: string) =>
+      `${version === null ? "Ce contrat" : `La version ${version}`} appelle un autre site : ${sites}. Il est à valider. Les services de ce contrat n'appellent plus rien en attendant.`,
+    open: "Valider ce site…",
+    who: "Une personne qui a le droit « Créer des modules » peut le valider.",
+    waits: "À valider",
+    done: "Validé",
+    ask: (sites: string) => `Valider ${sites} ?`,
+    means: "Les services de ce contrat pourront appeler ce site depuis cet environnement. L'agent pourra en créer d'autres sur ce même site sans vous redemander.",
+    waiting: "Services qui l'attendent",
+    noService: "Aucun pour l'instant",
+    would: "Ce qu'il enverrait",
+    production: "La mise en production demandera en plus l'accord d'un administrateur.",
+    approvedBy: (name: string) => `Par ${name}`,
+    withdraw: "Retirer la validation…",
+    askWithdraw: (sites: string) => `Retirer la validation de ${sites} ?`,
+    withdrawHelp: "La retirer arrête aussitôt les appels vers ce site, depuis cet environnement.",
+    stops: "Services qui n'appelleront plus rien",
+    forSomeone: (program: string, name: string) => `${program}, pour ${name}`,
+    openContract: "Ouvrir le contrat",
+  },
 };

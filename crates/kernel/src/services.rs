@@ -26,7 +26,9 @@ pub use openidconnect::url::Url;
 use crate::auth::Oidc;
 use crate::culture::Labels;
 use crate::db::SystemTx;
-use crate::environments::{SERVICE_CHANGED, SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN};
+use crate::environments::{
+    SERVICE_CHANGED, SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN, SITE_APPROVED, SITE_WITHDRAWN,
+};
 use crate::events::Fault;
 use crate::outside::{Http, Unanswered};
 use crate::{Context, Db, Error, Permission, Reason, Result, events};
@@ -51,6 +53,12 @@ pub enum ServiceFailure {
     ServiceSilent,
     /// The address leads to an internal network.
     ServiceNotPublic,
+    /// A program added its contract, and no person approved this site here yet.
+    ServiceSiteToApprove {
+        site: String,
+        /// Where a person does it.
+        contract: Uuid,
+    },
     /// Nobody gave this environment a key for this site.
     ServiceKeyMissing,
     /// The site does not recognise the key.
@@ -552,6 +560,110 @@ pub async fn forget(db: &Db, ctx: &Context, services: &[Uuid]) -> Result<()> {
     .await?;
     for id in gone {
         events::record_system(&mut tx, SERVICE_FORGOTTEN, id).await?;
+    }
+    tx.commit().await
+}
+
+/// A site that a person approved here for a contract.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct ApprovedSite {
+    #[sqlx(rename = "contract_id")]
+    pub contract: Uuid,
+    /// `https://api.example.com`
+    pub site: String,
+    #[sqlx(rename = "approved_by")]
+    pub by: String,
+    #[sqlx(rename = "approved_at")]
+    pub at: DateTime<Utc>,
+}
+
+/// Those of an environment.
+#[derive(Debug)]
+pub struct ApprovedSites {
+    /// It is not a production. There, an administrator accepts what each service sends, and
+    /// its site with it: nothing else is asked.
+    pub copy: bool,
+    pub all: Vec<ApprovedSite>,
+}
+
+impl ApprovedSites {
+    /// Whether a service of this contract, that a program added, can call this site.
+    pub fn allows(&self, contract: Uuid, site: &str) -> bool {
+        let mut all = self.all.iter();
+        !self.copy || all.any(|one| one.contract == contract && one.site == site)
+    }
+}
+
+/// `contract`: only its own.
+pub async fn approved_sites(
+    db: &Db,
+    ctx: &Context,
+    contract: Option<Uuid>,
+) -> Result<ApprovedSites> {
+    let mut tx = db.begin_system(ctx, Permission::Member).await?;
+    let all = sqlx::query_as(
+        "SELECT contract_id, site, approved_by, approved_at FROM system.approved_sites
+         WHERE $1 IS NULL OR contract_id = $1 ORDER BY approved_at, site",
+    )
+    .bind(contract)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(ApprovedSites {
+        copy: is_copy(&mut tx).await?,
+        all,
+    })
+}
+
+/// The same in the middle of a transaction of the company.
+pub async fn approved_sites_in(tx: &mut crate::TenantTx, contract: Uuid) -> Result<ApprovedSites> {
+    approved_sites(tx.db(), tx.context(), Some(contract)).await
+}
+
+/// Lets the services of a contract call these sites from this copy. Whoever asks was already
+/// found to be able to make modules, and is a person: no program does it, whatever they can.
+pub async fn approve_sites(
+    db: &Db,
+    ctx: &Context,
+    contract: Uuid,
+    labels: &Labels,
+    sites: &[String],
+) -> Result<()> {
+    if ctx.is_program() {
+        return Err(Error::forbidden(Reason::OnlyPeople));
+    }
+    let mut tx = db.begin_system(ctx, Permission::Member).await?;
+    if !is_copy(&mut tx).await? {
+        return Err(Error::conflict(Reason::OnlyInCopy));
+    }
+    for site in sites {
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO system.approved_sites (id, contract_id, labels, site)
+             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING id",
+        )
+        .bind(Uuid::now_v7())
+        .bind(contract)
+        .bind(Json(labels))
+        .bind(site)
+        .fetch_optional(tx.conn())
+        .await?;
+        if let Some(id) = id {
+            events::record_system(&mut tx, SITE_APPROVED, id).await?;
+        }
+    }
+    tx.commit().await
+}
+
+/// None of the sites of this contract is called any more from here. Also once the contract is
+/// gone.
+pub async fn withdraw_sites(db: &Db, ctx: &Context, contract: Uuid) -> Result<()> {
+    let mut tx = db.begin_system(ctx, Permission::Member).await?;
+    let gone: Vec<Uuid> =
+        sqlx::query_scalar("DELETE FROM system.approved_sites WHERE contract_id = $1 RETURNING id")
+            .bind(contract)
+            .fetch_all(tx.conn())
+            .await?;
+    for id in gone {
+        events::record_system(&mut tx, SITE_WITHDRAWN, id).await?;
     }
     tx.commit().await
 }

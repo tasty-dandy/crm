@@ -146,7 +146,7 @@ impl Slot {
                 let target = record.object.properties?.target.to_owned();
                 (FieldType::Link, Choices::None, Some(target))
             }
-            Kind::Team | Kind::Group | Kind::Any => return None,
+            Kind::Team | Kind::File | Kind::Group | Kind::Any => return None,
         };
         Some(Self {
             name: name.to_owned(),
@@ -207,7 +207,10 @@ pub async fn all(
         }
     }
     let fields = definition.into_iter().flat_map(Definition::active_fields);
-    let fields = fields.filter(|field| !field.multiple && field.field_type != FieldType::Object);
+    // A spreadsheet has no file.
+    let fields = fields.filter(|field| {
+        !field.multiple && !matches!(field.field_type, FieldType::File | FieldType::Object)
+    });
     all.extend(fields.map(Slot::of_tenant));
     match base {
         Some(Base::Account) => all.extend(address(tx, records).await?),

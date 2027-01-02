@@ -1,9 +1,10 @@
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::HeaderMap;
-use axum::routing::{any, get};
+use axum::routing::{any, get, post};
 use crm_kernel::deeds::{Place, ScreenAction};
 use crm_kernel::http::{Json, Path, Query};
+use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Permission, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -14,7 +15,7 @@ use crate::Program;
 use crate::calls::{self, Chosen, Opening};
 use crate::contract::{Action, Doing, Done, Record, Records, View, Views};
 use crate::listing::{self, ListingView};
-use crate::{deeds, exports, mcp, reason};
+use crate::{deeds, exports, files, mcp, reason};
 
 pub fn for_screens(program: Program) -> Router<Db> {
     Router::new()
@@ -112,6 +113,13 @@ pub fn for_programs(program: Program) -> Router<Db> {
             "/views/{view}/records/{key}/actions/{action}",
             get(of_record).post(do_of_record),
         )
+        .route(
+            "/files/{key}",
+            // For a field when one is sent: each of them has its own limit.
+            post(files::send)
+                .layer(DefaultBodyLimit::disable())
+                .get(files::read),
+        )
         .route("/mcp", any(mcp::serve))
         .layer(axum::Extension(program))
 }
@@ -189,6 +197,7 @@ async fn of_view(
 async fn do_of_view(
     State(db): State<Db>,
     axum::Extension(program): axum::Extension<Program>,
+    axum::Extension(caller): axum::Extension<Caller>,
     ctx: Context,
     headers: HeaderMap,
     Path((view, action)): Path<(String, String)>,
@@ -200,7 +209,7 @@ async fn do_of_view(
         action: &action,
     };
     Ok(Json(
-        calls::act(&db, &ctx, &headers, program, chosen, doing).await?,
+        calls::act((&db, &ctx, &caller), &headers, program, chosen, doing).await?,
     ))
 }
 
@@ -225,6 +234,7 @@ async fn of_record(
 async fn do_of_record(
     State(db): State<Db>,
     axum::Extension(program): axum::Extension<Program>,
+    axum::Extension(caller): axum::Extension<Caller>,
     ctx: Context,
     headers: HeaderMap,
     Path((view, key, action)): Path<(String, String, String)>,
@@ -236,6 +246,6 @@ async fn do_of_record(
         action: &action,
     };
     Ok(Json(
-        calls::act(&db, &ctx, &headers, program, chosen, doing).await?,
+        calls::act((&db, &ctx, &caller), &headers, program, chosen, doing).await?,
     ))
 }

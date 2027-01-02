@@ -12,6 +12,7 @@ use crate::{Field, FieldType, Reason, Schema};
 /// Of a text property.
 pub const MAX_TEXT: usize = 10_000;
 const MAX_ITEMS: usize = 1_000;
+const MAX_FILES: usize = 50;
 /// Given to the norms for a whole record: they usually take a thousand times less.
 const MAX_TIME: Duration = Duration::from_millis(250);
 
@@ -77,10 +78,10 @@ impl Definition {
     }
 
     /// What comes with a module can have links that lead nowhere yet: nothing of
-    /// the program comes with one.
+    /// the program comes with one. Neither do the files that it had somewhere else.
     pub(crate) fn without_required_links(mut self) -> Self {
         for field in self.fields.values_mut().flatten() {
-            field.required &= field.field_type != FieldType::Link;
+            field.required &= !matches!(field.field_type, FieldType::Link | FieldType::File);
         }
         self
     }
@@ -256,7 +257,8 @@ impl Definition {
     /// Whether the values of a property can tell its record from the others.
     pub fn is_key(field: &Field) -> bool {
         // Whoever looks for a value would learn whether it is there.
-        let told = !field.masked && !field.multiple && field.field_type != FieldType::Object;
+        let kind = !matches!(field.field_type, FieldType::Object | FieldType::File);
+        let told = !field.masked && !field.multiple && kind;
         told && field.archived_at.is_none()
     }
 
@@ -326,15 +328,21 @@ impl Definition {
         let checked = match value {
             None | Some(Value::Null) => None,
             Some(Value::Array(items)) if field.multiple => {
-                if items.len() > MAX_ITEMS {
-                    return Err(Error::invalid(Reason::TooManyItems { max: MAX_ITEMS }).on(path));
+                let max = match field.field_type {
+                    FieldType::File => MAX_FILES,
+                    _ => MAX_ITEMS,
+                };
+                if items.len() > max {
+                    return Err(Error::invalid(Reason::TooManyItems { max }).on(path));
                 }
                 let mut checked = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
                     let path = format!("{path}[{i}]");
                     let item = self.check_one(field, item, &path, checks)?;
-                    if matches!(field.field_type, FieldType::List | FieldType::Link)
-                        && item.as_ref().is_some_and(|item| checked.contains(item))
+                    if matches!(
+                        field.field_type,
+                        FieldType::List | FieldType::Link | FieldType::File
+                    ) && item.as_ref().is_some_and(|item| checked.contains(item))
                     {
                         return Err(Error::invalid(Reason::DuplicateValue).on(path));
                     }
@@ -425,6 +433,11 @@ impl Definition {
                 Some(Ok(id)) => Some(id.to_string().into()),
                 _ => return expected(Reason::UnknownRecord),
             },
+            // The same for its file: see `held`.
+            (FieldType::File, _) => match value.as_str().map(Uuid::parse_str) {
+                Some(Ok(id)) => Some(id.to_string().into()),
+                _ => return expected(Reason::FileExpected),
+            },
             (FieldType::Object, Value::Object(object)) => {
                 let nested = self.nested(field);
                 if let Some(key) = object
@@ -458,7 +471,10 @@ fn plain(number: &Number) -> String {
 
 /// Whether a value would not be enough by itself.
 fn beyond(field: &Field) -> bool {
-    matches!(field.field_type, FieldType::Object | FieldType::Link)
+    matches!(
+        field.field_type,
+        FieldType::Object | FieldType::Link | FieldType::File
+    )
 }
 
 fn unknown(path: &str) -> Error {

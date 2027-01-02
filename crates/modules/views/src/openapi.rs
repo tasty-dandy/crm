@@ -9,12 +9,12 @@ use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Value, json};
 
-use crate::contract::{Action, Doing, Done, Problem, Record, Records, View, Views};
+use crate::contract::{Action, Doing, Done, File, Problem, Record, Records, View, Views};
 use crate::listing::MAX_LINES;
 
 /// Of the contract. The first number is the one of the address: it changes the day when
 /// something has to go away, and the old address stays.
-const VERSION: &str = "1.15.0";
+const VERSION: &str = "1.17.0";
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/openapi.json", get(async || Json(contract())))
@@ -41,6 +41,10 @@ Some fields only change once someone else accepts it. Saving a record then succe
 keeps the former value until that is done. The actions `accept_change`, `refuse_change` and \
 `withdraw_change` of the record tell the changes that the owner of the key can answer. Nobody \
 accepts their own, whether they asked for it here or on the screen.
+
+A **file** is sent before the action that gives it to a record. The parameter tells in \
+`upload` where to send it, and what is accepted. The answer has its `key`, to give as the value \
+of the parameter. `/files/{key}` gives what a file holds to those who see its record.
 
 An **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a \
 file to its address, or ask for a trial first. The answer comes at once, with the `id` of the \
@@ -140,6 +144,39 @@ fn contract() -> Value {
             ],
         ) },
     });
+    let bytes = json!({ "application/octet-stream": {
+        "schema": { "type": "string", "format": "binary" },
+    } });
+    let mut read = call::<File>(
+        &mut schemas,
+        "readFile",
+        "Read a file",
+        "What it holds, with its type and its name in the headers.",
+        &[&text("key", "The `key` of a file.")],
+    );
+    read["responses"]["200"]["content"] = json!({ "*/*": bytes["application/octet-stream"] });
+    let mut sent = call::<File>(
+        &mut schemas,
+        "sendFile",
+        "Send a file",
+        "For a field that a parameter of an action tells in `upload`. Then give its `key` to this \
+            action: a file that no record has is soon erased.",
+        &[
+            &text("key", "The one that is in the `address` of `upload`."),
+            &json!({
+                "name": "name", "in": "query", "required": true,
+                "description": "What people will read, such as `quote.pdf`.",
+                "schema": { "type": "string" },
+            }),
+        ],
+    );
+    sent["requestBody"] = json!({ "required": true, "content": bytes });
+    let done = sent["responses"]["200"].take();
+    sent["responses"]["201"] = done;
+    if let Some(responses) = sent["responses"].as_object_mut() {
+        responses.remove("200");
+    }
+    paths["/files/{key}"] = json!({ "get": read, "post": sent });
     let given = json!({
         "name": "given", "in": "query",
         "description": "Values by the `name` of each parameter, to be told the parameters that \

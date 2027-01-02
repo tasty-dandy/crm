@@ -390,6 +390,7 @@ Ce qu'une application lit et fait avec une clé d'API. Elle voit et fait ce que 
   - **Les pages d'un module** (`crates/modules/widgets/src/page_building.rs`) : « Ajouter une page » est une action du module. Une page ouverte donne son contenu dans l'ordre (sections, onglets, widgets) et ses réglages : menu, place, rôles (`roles.<id>`). Une nouvelle page n'est vue que par l'administrateur, et `note` le dit. La page d'une fiche ne se supprime pas : elle revient à son départ avec `reset_layout`.
   - **Composer une page** (`crates/modules/widgets/src/part_building.rs`) : chaque ligne du contenu d'une page s'ouvre, avec ses actions. Une section ou un onglet a « Ajouter dedans », dont `what` propose la même chose que le « + » de l'écran (`part_board.rs`) ; ce qui ne peut pas aller là y est aussi, avec la raison (`unavailable`). Le reste se règle (`part_settings.rs`), se déplace et se retire de la page. « Composer la page » (`arrange`) envoie tout en un appel : en tout ou rien, chaque élément reconnu par sa clé, et un élément absent reste à sa place. Ces réglages ne valent que pour cette page ; le contenu d'un widget se change sur le widget lui-même, donc partout. Annuler et rétablir restent à l'écran.
   - **Écrire une forme avec du code** (`crates/modules/widgets/src/forms/building.rs`) : « Ajouter une forme avec du code » (`add_form`) d'un module, puis modifier, retirer une place ou un fichier, supprimer. Seuls les fichiers et les places envoyés changent, les autres restent. L'aide de `files` dit tout ce que le code peut utiliser, avec un exemple. Une erreur donne le fichier (`files[0].content`), la ligne et la raison. `try` contrôle tout sans rien enregistrer, et rend dans `tried` les données que la forme recevrait. Le code est relu, jamais exécuté : la réponse le dit. Aucune action n'accepte un code : un administrateur le fait à l'écran, à la mise en production.
+  - **Appeler un autre site** (`crates/modules/services/src/building.rs`) : « Ajouter un contrat externe » (`add_contract`) et « Ajouter un service » (`add_service`) d'un module. Le contrat se lit à son adresse ou se donne en entier, puis `find_methods` et `read_method` disent ce qu'on peut demander. Une erreur de script donne la ligne et la colonne. `try` montre ce qui part, la réponse et ce qui en est gardé ; un service qui envoie ou modifie ne part jamais d'un essai. Aucune action ne valide un site, ne demande ni ne rend une clé : la réponse dit à la personne où le faire. Ce qui attend un site se passe hors transaction (`build_ahead()`, puis `build()`).
   - **Les widgets d'un module** (`crates/modules/widgets/src/widget_building.rs`) : « Ajouter un widget » est une action du module. Ses réglages viennent de sa forme (`widget_settings.rs`) : une forme ajoutée est proposée avec les siens, sans rien écrire dans l'API ni dans l'écran, qui lit la même liste (`GET /api/widgets/form`). Les colonnes sont la seule exception à « ce qui est absent est gardé » : elles se donnent en entier, et `parts.removed` dit ce qui part. Un changement qui touche plusieurs fiches, ou qui perd des réglages, n'est enregistré qu'avec `confirmed`.
   - **Un champ** (`field_building.rs`) : ses réglages dépendent de son type. Le serveur les dit tous, avec quand chacun est demandé (`when`) : la grille de l'écran les montre ou les cache, un programme ne reçoit que ceux du type donné. Une liaison vers un objet qui existe est un champ de type `link` ; des lignes propres à l'objet sont une table liée.
   - **Construire** (`crates/modules/views/src/building.rs`) : créer et modifier un module (`add_module`, `update_module`). Les paramètres sont les lignes de la grille de l'écran : les deux lisent `asked.rs`, dans `schemas`. Un programme n'envoie que ce qui change. Chaque module du programme donne ses actions dans `build_deeds()`, `build_form()` et `build()` (modèle : `crates/modules/schemas/src/building.rs`).
@@ -739,6 +740,27 @@ Un champ comme un IBAN peut ne montrer que ses derniers caractères : « ••�
 - **Ne plus masquer** demande une confirmation (`unmasking`, puis `confirmed`).
 - **Seulement** un champ texte à une valeur, ajouté à un objet, une table liée ou une spécialisation : ni les champs du CRM, ni ceux d'un groupe, d'un évènement ou des données de référence. La valeur n'est pas chiffrée dans la base.
 
+### Champs « Fichier »
+
+Un champ peut contenir des photos ou des documents. Dans sa grille : `accepts` (`images`, `documents` ou `any`), `multiple`, et `max_size` en Mo (10 par défaut, 100 au plus). Un champ contient 50 fichiers au plus. Sa valeur est l'identifiant du fichier, ou la liste des identifiants dans l'ordre choisi.
+
+| Appel | Effet |
+|---|---|
+| `POST /api/schemas/files/fields/{champ}?name=…` | Envoie un fichier, tel quel dans le corps. Rend son identifiant, à mettre ensuite dans la fiche |
+| `GET /api/schemas/files?ids=a,b` | Ce qu'on sait de chacun : nom, type, poids, qui l'a envoyé, et son état (`here`, `removed`, `erased`, `not_copied`) |
+| `GET /api/schemas/files/{id}/content`, `…/small` | Ce qu'il contient, ou sa petite image |
+| `GET /api/schemas/files/removed?row=…&field=…` | Ceux retirés d'une fiche, qu'on peut encore remettre |
+| `DELETE /api/schemas/files/{id}` | Efface un envoi qu'aucune fiche n'a encore |
+| `POST`, `GET /api/v1/files/{…}` | Pour les programmes : envoyer vers un champ, lire un fichier |
+
+- **Un fichier ne s'ouvre que par le CRM**, avec les droits de sa fiche et de son champ. Tant qu'aucune fiche ne l'a, seule la personne qui l'a envoyé le voit.
+- **Ce qu'il contient est vérifié**, pas seulement son nom. Programmes, scripts, pages web, SVG et documents avec macros sont toujours refusés.
+- **Retirer un fichier** le garde 30 jours : il se remet depuis le formulaire. Ensuite il est effacé, et l'historique ne garde que son nom. Un envoi qu'aucune fiche ne prend est effacé après un jour.
+- **Où ils sont** : dans le dossier `CRM_FILES` (`files` par défaut), un sous-dossier par entreprise, jamais dans la base. Les sauvegardes de la nuit les contiennent.
+- **Dans une copie d'environnement**, les fichiers ne sont pas copiés : on lit « Fichier non copié ».
+- **À l'écran** : la première image d'un champ « images seulement » sert d'image à la fiche. Une image ou un PDF s'ouvre sur place, le reste se télécharge (`web/src/modules/schemas/files/`).
+- **Pas dans** un groupe de champs, ni dans un évènement.
+
 ### Champs qui désignent des personnes
 
 Un champ « Lien » peut mener à un membre de l'entreprise (`"target": "user"`) ou à une équipe (`"target": "team"`), avec une ou plusieurs réponses. Il a deux réglages : `among_team`, la seule équipe dont les personnes sont proposées, et `opens_record` : « Ces personnes voient la fiche ».
@@ -1009,6 +1031,7 @@ Un contrat externe dit, au format OpenAPI (3.0 ou 3.1, en JSON ou en YAML), ce q
 | `POST /api/services/contracts` | Ajouter celui qui vient d'être lu : `module`, `name`, `category`, `site`, `files` |
 | `POST /api/services/contracts/{id}/read` | Le relire : `same`, ou ce qui a changé (`changes`). N'enregistre rien |
 | `PUT /api/services/contracts/{id}`, `DELETE …` | Changer son nom, son site, sa catégorie ou ses fichiers ; le supprimer si rien ne l'utilise |
+| `POST /api/services/contracts/{id}/approval`, `DELETE …` | Valider les sites d'un contrat ajouté par un agent (`sites`, ceux que la personne a lus), ou retirer la validation. Pour une personne qui a `schemas.create_modules`, dans une copie, sans lot ouvert |
 | `GET /api/services/categories`, `POST …` | Les catégories de services, avec les contrats de chacune ; en ajouter une. Demande `schemas.write` |
 | `PUT /api/services/categories/{id}`, `DELETE …` | La renommer ; la supprimer si aucun contrat n'est dedans |
 
@@ -1017,6 +1040,7 @@ Un contrat externe dit, au format OpenAPI (3.0 ou 3.1, en JSON ou en YAML), ce q
 - **Un seul site est appelé**, choisi en ajoutant le contrat, le même dans tous les environnements. Un fichier doit donner l'adresse complète de son site.
 - **Aucune clé** n'est dans un contrat : elle se donne dans chaque service.
 - **3 Mo au maximum**, avec les fichiers vers lesquels il renvoie.
+- **Un contrat ajouté par un agent attend une personne.** Tant qu'elle n'a pas validé ses sites, rien ne part : ni essai, ni forme, ni workflow, ni automatisme (`service_site_to_approve`, avec le site et le contrat). La validation vaut pour ce contrat et ce site, dans cette copie (`system.approved_sites`) : les services suivants sur le même site n'attendent plus. Si un agent fait appeler un autre site à un contrat, même ajouté par une personne, il est de nouveau à valider. En production, c'est l'accord de l'administrateur sur chaque service qui compte.
 
 ### Services extérieurs
 
@@ -1602,7 +1626,7 @@ Un push sur une de ces branches suffit. Les bases se mettent à jour toutes seul
 - **Première entreprise** : ouvrir l'adresse du CRM, créer son compte, puis son entreprise. Le faire dès la mise en ligne : le premier visiteur devient l'administrateur.
 - **À ne jamais perdre** : les variables Komodo `…_POSTGRES_PASSWORD`, `…_DATABASE_PASSWORD` et `…_SECRET_KEY`. En garder une copie hors de Komodo.
 - **Compte de la base** : le CRM se connecte avec son propre compte, `crm`, qui peut créer des bases (`CREATEDB`). Un superutilisateur passerait outre la séparation entre les entreprises.
-- **Volumes** : `databases_v2` contient la base système et toutes celles des entreprises, `backups_v2` leurs sauvegardes. Le CRM est reparti d'une base vide le 2026-12-29 : les anciens volumes `databases`, `backups` et `postgres_data` ne sont plus utilisés.
+- **Volumes** : `databases_v2` contient la base système et toutes celles des entreprises, `backups_v2` leurs sauvegardes. `files_v1` contient les fichiers des fiches. Le CRM est reparti d'une base vide le 2026-12-29 : les anciens volumes `databases`, `backups` et `postgres_data` ne sont plus utilisés.
 
 ## Sauvegardes
 

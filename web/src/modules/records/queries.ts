@@ -12,7 +12,7 @@ import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import { useAction } from "../../api/useAction.ts";
 import { useTenant } from "../../core/tenant.ts";
 import type { LinkNames } from "../schemas/linkNames.ts";
-import { APPROVALS, LINKS } from "../schemas/queries.ts";
+import { APPROVALS, FILE, LINKS } from "../schemas/queries.ts";
 import { actionOf, useRecordActions } from "./actions.tsx";
 import { type AnyRecord, apiOf, type RecordKind } from "./kind.ts";
 
@@ -92,7 +92,9 @@ export function useRecordChange<Input, Output>(
       void queryClient.invalidateQueries({ queryKey: [tenant.id, WIDGETS] });
       void queryClient.invalidateQueries({ queryKey: [tenant.id, APPROVALS] });
       // Its name may have changed where others lead to it.
-      queryClient.getQueryData<LinkNames>([tenant.id, LINKS])?.expire();
+      for (const key of [[LINKS], [LINKS, FILE]]) {
+        queryClient.getQueryData<LinkNames>([tenant.id, ...key])?.expire();
+      }
       return queryClient.invalidateQueries({ queryKey: [tenant.id, kind.name] });
     },
     onDone,

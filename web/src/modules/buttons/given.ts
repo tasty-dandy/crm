@@ -15,7 +15,7 @@ export const isAsking = (values: Given | undefined) =>
 export type Mode = ButtonValue["mode"] | "empty";
 
 /** Another environment may not have the same records: a link is never set once and for all. */
-const NEVER_FIXED: Field["type"][] = ["link", "object"];
+const NEVER_FIXED: Field["type"][] = ["link", "file", "object"];
 
 /** Where the value of a field can come from. `current` stays, whatever became of it. */
 export function modesFor(field: Field, sources: FieldSource[], current: Mode): Mode[] {

@@ -11,10 +11,10 @@ use uuid::Uuid;
 
 use crate::acts::Act;
 use crate::auth::{self, Calls, Oidc};
-use crate::building::{Built, Form, Site};
+use crate::building::{Ahead, Built, Came, Form, Site};
 use crate::conditions::{Asked, Condition};
 use crate::culture::Labels;
-use crate::db::{Content, Sharing};
+use crate::db::{Content, Folders, Sharing};
 use crate::deeds::{Asks, Deed, Done, Place};
 use crate::duplicates::Duplicates;
 use crate::elements::{Detail, Element};
@@ -404,6 +404,24 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<Option<Built>>> {
         let _ = (tx, site, key, values);
         Box::pin(async { Ok(None) })
+    }
+
+    /// What one of these does before, with no transaction open. `None` for those of the others.
+    fn build_ahead<'a>(&'a self, asked: Ahead<'a>) -> BoxFuture<'a, crate::Result<Option<Came>>> {
+        let _ = asked;
+        Box::pin(async { Ok(None) })
+    }
+
+    /// One of these is done for good.
+    fn built<'a>(
+        &'a self,
+        db: &'a Db,
+        ctx: &'a Context,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (db, ctx, site, key);
+        Box::pin(async { Ok(()) })
     }
 
     /// What programs call, under `/api/v1`, and nothing else for them. Its contract is
@@ -1002,6 +1020,7 @@ pub struct Registry {
     screens: Arc<[ScreenType]>,
     listeners: Vec<Arc<dyn Listener>>,
     backups: PathBuf,
+    files: PathBuf,
     sharing: Sharing,
     calls: u32,
     scripts: Arc<Runner>,
@@ -1106,6 +1125,7 @@ impl Registry {
             screens,
             listeners,
             backups: std::env::temp_dir().join("crm-backups"),
+            files: std::env::temp_dir().join("crm-files"),
             sharing: Sharing::default(),
             calls: 600,
             scripts: Arc::default(),
@@ -1116,6 +1136,12 @@ impl Registry {
     /// files otherwise, that do not last.
     pub fn with_backups(mut self, folder: PathBuf) -> Self {
         self.backups = folder;
+        self
+    }
+
+    /// Where the files of the records are. In the temporary files otherwise, that do not last.
+    pub fn with_files(mut self, folder: PathBuf) -> Self {
+        self.files = folder;
         self
     }
 
@@ -1200,7 +1226,10 @@ impl Registry {
         Ok(Db::new(
             system,
             secret_key,
-            self.backups.clone(),
+            Folders {
+                backups: self.backups.clone(),
+                files: self.files.clone(),
+            },
             self.sharing,
             Calls::new(self.calls),
             self.scripts.clone(),

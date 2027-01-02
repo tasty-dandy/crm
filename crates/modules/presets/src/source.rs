@@ -54,7 +54,7 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// `None` for a group: no single value to copy. Nor for a link to a record: it
+    /// `None` for a group: no single value to copy. Nor for a file, or a link to a record: it
     /// is not in every environment that the preset goes to.
     pub fn of_property(field: &Field) -> Option<Self> {
         let kind = match field.field_type {
@@ -67,7 +67,7 @@ impl Slot {
                 Named::Member => Kind::Person,
                 Named::Team => Kind::Team,
             },
-            FieldType::Object => return None,
+            FieldType::File | FieldType::Object => return None,
         };
         Some(Self {
             kind,

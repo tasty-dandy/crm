@@ -4,4 +4,4 @@
  * What can be done with the contracts: the buttons of the screens, and what a program
  * is given.
  */
-export type ExternalContractAction = "add" | "change" | "delete";
+export type ExternalContractAction = "add" | "change" | "delete" | "approve" | "withdraw";

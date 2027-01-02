@@ -37,7 +37,7 @@ const OWNER: &str = "crm.json";
 
 /// Why something did not go from one place to the other.
 #[derive(Debug)]
-pub(super) enum Problem {
+pub(crate) enum Problem {
     /// The storage did not do what it was asked.
     Storage(ServiceFailure),
     /// The CRM could not: its own files, for instance.
@@ -82,7 +82,7 @@ pub struct StorageLogin {
     pub secret: Secret,
 }
 
-pub(super) struct Storage {
+pub(crate) struct Storage {
     bucket: Bucket,
     credentials: Credentials,
 }
@@ -157,7 +157,7 @@ impl Storage {
     }
 
     /// Whether it was there or not.
-    async fn delete(&self, http: &Http, name: &str) -> Answer<()> {
+    pub async fn delete(&self, http: &Http, name: &str) -> Answer<()> {
         let action = self.bucket.delete_object(Some(&self.credentials), name);
         match self
             .ask(http, "DELETE", action.sign(SIGNED), None, Vec::new())
@@ -208,14 +208,49 @@ impl Storage {
         list(folder, Path::new(""), &mut files)?;
         for file in &files {
             let there = format!("{name}/{}", file.path.display());
-            self.send_file(http, &folder.join(&file.path), &there, file.size)
+            self.send_sized(http, &folder.join(&file.path), &there, file.size)
                 .await?;
         }
         let listed = serde_json::to_vec(&files).map_err(Error::from)?;
         self.put(http, &format!("{name}.json"), listed).await
     }
 
-    async fn send_file(&self, http: &Http, from: &Path, name: &str, size: u64) -> Answer<()> {
+    /// Sends a single file.
+    pub async fn send_file(&self, http: &Http, from: &Path, name: &str) -> Answer<()> {
+        let size = fs::metadata(from)?.len();
+        self.send_sized(http, from, name, size).await
+    }
+
+    /// Brings a single file. Returns `false` if it is not there.
+    pub async fn fetch_file(&self, http: &Http, name: &str, to: &Path) -> Answer<bool> {
+        let partial = to.with_extension("partial");
+        let mut file = File::create(&partial)?;
+        let mut done = 0;
+        loop {
+            let range = Some((done, done + PART - 1));
+            let part = match self.get(http, name, range).await {
+                Ok(part) => part,
+                // It ended just there.
+                Err(Problem::Storage(ServiceFailure::ServiceRefuses { status: 416 })) => {
+                    Some(Vec::new())
+                }
+                Err(problem) => return Err(problem),
+            };
+            let Some(part) = part else {
+                fs::remove_file(partial)?;
+                return Ok(false);
+            };
+            file.write_all(&part)?;
+            done += part.len() as u64;
+            if (part.len() as u64) < PART {
+                break;
+            }
+        }
+        fs::rename(partial, to)?;
+        Ok(true)
+    }
+
+    async fn send_sized(&self, http: &Http, from: &Path, name: &str, size: u64) -> Answer<()> {
         if size <= PART {
             return self.put(http, name, fs::read(from)?).await;
         }

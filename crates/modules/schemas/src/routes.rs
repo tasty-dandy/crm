@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
 use crate::{
-    Reason, Table, WRITE, approvals, asked, business, copying, duplicate_routes, layouts,
+    Reason, Table, WRITE, approvals, asked, business, copying, duplicate_routes, held, layouts,
     linked_routes, links, lists, masked, menus, modules, norms, own, own_routes, personal,
     reference_routes, specializations, store, wholes_routes,
 };
@@ -45,6 +45,7 @@ pub fn routes(tables: &'static [Table]) -> Router<Db> {
         .merge(copying::routes())
         .merge(masked::routes())
         .merge(approvals::routes())
+        .merge(held::routes())
         .nest("/personal", personal::routes())
         .nest("/layouts", layouts::routes())
         .route("/{id}", get(detail).put(rename))

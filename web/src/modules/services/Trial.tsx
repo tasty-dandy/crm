@@ -8,15 +8,18 @@ import type { Action } from "../../api/types/Action.ts";
 import type { ServiceAction } from "../../api/types/ServiceAction.ts";
 import type { ServiceRequest } from "../../api/types/ServiceRequest.ts";
 import type { ServiceTrial } from "../../api/types/ServiceTrial.ts";
+import type { ServiceTrouble } from "../../api/types/ServiceTrouble.ts";
 import type { ServiceTry } from "../../api/types/ServiceTry.ts";
+import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { messageOf } from "../../i18n/messages.ts";
 import { ownName } from "../../i18n/names.ts";
-import { Button, Checkbox, ErrorNote } from "../../ui/controls.tsx";
+import { Button, Checkbox, ErrorNote, LinkButton } from "../../ui/controls.tsx";
 import { useSettled } from "../../ui/useSettled.ts";
 import type { Choice } from "../records/Picker.tsx";
 import { RecordChoice } from "../records/RecordChoice.tsx";
 import type { Readable } from "../transactions/proposals.ts";
+import { contractPath } from "./address.ts";
 import { givenAs, pretty, resultText, triedKeys } from "./draft.ts";
 import { type PartProps, ScriptEditor, TroubleNote, type Typed, TypedInput } from "./parts.tsx";
 import { useTold } from "./queries.ts";
@@ -179,7 +182,7 @@ export function Trial(props: Props) {
             </Button>
           </div>
           <div aria-live="polite" className="stack tight">
-            {last?.trouble && <TroubleNote trouble={last.trouble} />}
+            {last?.trouble && <CallTrouble trouble={last.trouble} />}
             {last && !last.trouble && (
               <p className="banner good">{last.example ? texts.exampleAnswer : texts.answered}</p>
             )}
@@ -224,6 +227,24 @@ export function Trial(props: Props) {
 }
 
 const NO_ACTION: Action<ServiceAction> = { key: "try", names: { fr: "", en: "", es: "", de: "", it: "" }, off: null };
+
+/** A site that nobody approved yet: what would have left is above, and the contract is a click away. */
+function CallTrouble({ trouble }: { trouble: ServiceTrouble }) {
+  const { path } = useTenant();
+  const { failure } = trouble;
+  return (
+    <>
+      <TroubleNote trouble={trouble} />
+      {failure.reason === "service_site_to_approve" && (
+        <div>
+          <LinkButton to={path(contractPath(failure.contract))}>
+            {t.contracts.approval.openContract}
+          </LinkButton>
+        </div>
+      )}
+    </>
+  );
+}
 
 function Leaving({ request: { verb, url, headers, body } }: { request: ServiceRequest }) {
   return (

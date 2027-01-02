@@ -15,6 +15,7 @@
 //! tenants make are in `modules`, and their objects in `own`: these have
 //! properties like the others.
 
+mod agreeing;
 mod approvals;
 mod asked;
 mod building;
@@ -28,6 +29,7 @@ mod field_building;
 mod field_lines;
 pub mod formats;
 mod forms;
+mod held;
 mod keys;
 mod layouts;
 mod linked;
@@ -84,6 +86,7 @@ use crm_kernel::{
 };
 use uuid::Uuid;
 
+pub use agreeing::{check_confirmed, confirmed, naming, together};
 pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed, rows_removed};
 pub use asked::{
     ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
@@ -102,6 +105,10 @@ pub use duplicates::{
 pub use forms::{
     new_record, property_key, record_fields, record_values, row_fields, schema_fields,
     specialization_key, usual,
+};
+pub use held::{
+    FileState, StoredFile, details as file_details, give as give_file, ids as file_ids,
+    to_fill as file_field,
 };
 pub use keys::of_object as object_key;
 pub use linked::{
@@ -314,6 +321,10 @@ impl Module for Schemas {
             Migration {
                 version: 27,
                 sql: include_str!("../migrations/0027_named_people.sql"),
+            },
+            Migration {
+                version: 28,
+                sql: include_str!("../migrations/0028_files.sql"),
             },
         ]
     }

@@ -327,6 +327,10 @@ impl<'a> Preview<'a> {
         // Neither what is only told in part, nor ids.
         let mut apart: Vec<String> = self.masks(tx).await?.into_keys().collect();
         apart.extend(self.links().into_iter().map(|(key, _)| key));
+        let files = self
+            .fields()
+            .filter(|one| one.field_type == FieldType::File);
+        apart.extend(files.map(|field| field.key.clone()));
         let from = ASKED.replace("{CELLS}", &CELLS.replace("{HIDDEN}", "$6"));
         let query = format!("SELECT count(*) {from}");
         let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query))

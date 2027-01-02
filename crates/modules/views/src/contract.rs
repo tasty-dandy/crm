@@ -5,7 +5,9 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
+use crm_kernel::files::{Accepts, Wanted};
 use crm_kernel::views::{Column, Kind};
+use crm_schemas::StoredFile;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -108,8 +110,8 @@ pub struct Parameter {
     pub name: String,
     /// What people read.
     pub label: String,
-    /// The type of the value. The `key` is given for a choice, a country, a person or a
-    /// record, and a group is an object.
+    /// The type of the value. The `key` is given for a choice, a country, a person, a
+    /// record or a file, and a group is an object.
     #[serde(rename = "type")]
     pub kind: FieldType,
     /// The value is a list of values of this type.
@@ -123,6 +125,9 @@ pub struct Parameter {
     pub values: Option<Vec<FilterValue>>,
     /// The view that has the records whose `key` can be given.
     pub view: Option<String>,
+    /// How to send a `file`, before its `key` is given here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upload: Option<Upload>,
     /// What a `group` is made of.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fields: Option<Vec<Parameter>>,
@@ -159,8 +164,8 @@ pub struct Done {
     /// What to tell the person about it. Not there when the same `request` is given again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// What was only checked, as asked with `try`: nothing was saved. The data that it would
-    /// receive, when there are any.
+    /// What was only tried or looked for: nothing was saved. What came of it, such as the data
+    /// that it would receive, when there is any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tried: Option<Section>,
     /// It was just added, and these archived records have the same values, for a duplicate
@@ -244,6 +249,8 @@ pub enum FieldType {
     Person,
     /// Another record: see `LinkedRecord`.
     Record,
+    /// A file: see `File`. To give one, send it first: see `upload` of the parameter.
+    File,
     /// Several values together: an object with the `fields` of this one.
     Group,
     /// Anything else, as the screen has it.
@@ -263,8 +270,9 @@ impl JsonSchema for AnyValue {
             schemas.subschema_for::<Choice>(),
             schemas.subschema_for::<Person>(),
             schemas.subschema_for::<LinkedRecord>(),
+            schemas.subschema_for::<File>(),
         ];
-        let [choice, person, record] = named;
+        let [choice, person, record, file] = named;
         json_schema!({
             "description": "What the `type` of the field says, or a list of it when the field \
                 is `multiple`. Null when it is empty.",
@@ -272,6 +280,7 @@ impl JsonSchema for AnyValue {
                 choice,
                 person,
                 record,
+                file,
                 { "type": ["string", "number", "boolean", "object", "array", "null"] },
             ],
         })
@@ -302,6 +311,82 @@ pub struct LinkedRecord {
     pub name: Option<String>,
     /// The view to open it with. Null if none shows such records.
     pub view: Option<String>,
+}
+
+/// The value of a field of the type `file`.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+pub struct File {
+    /// `/files/{key}` gives what it holds. It never changes.
+    pub key: Uuid,
+    pub state: FileState,
+    /// As whoever sent it called it. Empty unless it is `here`, or erased since.
+    pub name: String,
+    /// `image/jpeg`, `application/pdf`…
+    pub media_type: String,
+    pub bytes: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FileState {
+    Here,
+    /// What it held is gone for good.
+    Erased,
+    /// It did not follow: this is a copy of the company, or its module came without it.
+    NotCopied,
+}
+
+/// How to send a file before giving its `key` to an action.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+pub struct Upload {
+    /// Where to send it, with its name: `POST {address}?name=photo.jpg`, and what it holds as
+    /// the body, without any form around. The answer has its `key`. Without an action that
+    /// gives it to a record, it is soon erased.
+    pub address: String,
+    pub accepts: AcceptedFiles,
+    /// The largest one, in megabytes.
+    pub max_size: i32,
+}
+
+/// Programs, scripts, web pages and SVG images are always refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AcceptedFiles {
+    Images,
+    /// PDF, Word, Excel, PowerPoint, LibreOffice, text and CSV.
+    Documents,
+    Any,
+}
+
+impl From<Wanted> for Upload {
+    fn from(wanted: Wanted) -> Self {
+        Self {
+            address: format!("/files/{}", wanted.field),
+            accepts: match wanted.accepts {
+                Accepts::Images => AcceptedFiles::Images,
+                Accepts::Documents => AcceptedFiles::Documents,
+                Accepts::Any => AcceptedFiles::Any,
+            },
+            max_size: wanted.max_size,
+        }
+    }
+}
+
+impl From<&StoredFile> for File {
+    fn from(file: &StoredFile) -> Self {
+        Self {
+            key: file.id,
+            state: match file.state {
+                // A record of the past can still have it.
+                crm_schemas::FileState::Here | crm_schemas::FileState::Removed => FileState::Here,
+                crm_schemas::FileState::Erased => FileState::Erased,
+                crm_schemas::FileState::NotCopied => FileState::NotCopied,
+            },
+            name: file.name.clone(),
+            media_type: file.media_type.clone(),
+            bytes: file.bytes,
+        }
+    }
 }
 
 /// A parameter of the address that reads only some records: `?status=customer`.
@@ -478,6 +563,7 @@ impl FieldType {
             Kind::Record => Self::Record,
             Kind::Member => Self::Person,
             Kind::Team => Self::Choice,
+            Kind::File => Self::File,
             Kind::Group => Self::Group,
             Kind::Any => Self::Any,
         }
@@ -495,6 +581,7 @@ impl FieldType {
             Kind::Country => Self::Country,
             Kind::Person => Self::Person,
             Kind::Record(_) => Self::Record,
+            Kind::File => Self::File,
             Kind::Group(_) => Self::Group,
             Kind::Raw => Self::Any,
         }

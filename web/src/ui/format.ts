@@ -165,6 +165,22 @@ export function size(bytes: number): string {
   return bytes >= 999.5e3 ? megabyte.format(bytes / 1e6) : kilobyte.format(bytes / 1e3);
 }
 
+const megabytes = perCulture(
+  (of) => new Intl.NumberFormat(of, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 }),
+);
+
+/** « 1,2 Mo » or « 84 Ko », for a file. */
+export function fileSize(bytes: number): string {
+  return bytes >= 999.5e3 ? megabytes().format(bytes / 1e6) : sizes().kilobyte.format(Math.max(1, bytes / 1e3));
+}
+
+/** « hier », « 3 janvier ». */
+export function dayNear(iso: string, now = new Date()): string {
+  const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(new Date(iso))) / 86_400_000);
+  return days === 0 || days === 1 ? daysAgo(days) : dayOf(iso, now);
+}
+
 /** « Alice, Bruno et Chloé ». */
 export function list(names: string[]): string {
   return lists().format(names);

@@ -11,4 +11,4 @@ export const firstFormat = (type: FieldType): FieldFormat | null => FORMATS[type
 
 /** It takes the whole width, whatever is next to it. */
 export const isWide = ({ type, format }: Pick<Field, "type" | "format">) =>
-  type === "object" || format === "multiline" || format === "mermaid";
+  type === "object" || type === "file" || format === "multiline" || format === "mermaid";

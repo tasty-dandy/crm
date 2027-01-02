@@ -89,6 +89,7 @@ fn column(definition: &Definition, field: &Field, objects: &HashMap<&str, &str>)
             let object = objects.get(target.as_str());
             Kind::Record(object.map_or(target.clone(), |object| (*object).to_owned()))
         }
+        FieldType::File => Kind::File,
         FieldType::Object => {
             let nested = definition.nested(field).iter();
             let active = nested.filter(|field| field.archived_at.is_none());

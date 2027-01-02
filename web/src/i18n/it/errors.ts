@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -203,7 +203,16 @@ export const reasons: ReasonTexts = {
   storage_taken: "Un altro CRM conserva già qui i suoi backup. Scelga un bucket riservato a questo.",
   invalid_color: "È atteso un colore, come #1b7a43.",
   not_a_picture: "È attesa un'immagine PNG o JPEG.",
-  file_too_large: ({ max }) => `Questa immagine è troppo pesante: ${max / 1000} KB al massimo.`,
+  file_too_large: ({ max }) => `File troppo pesante: ${fileSize(max)} al massimo.`,
+  file_kind_refused: "Questo tipo di file non è accettato. Un programma, uno script o una pagina web viene sempre rifiutato.",
+  not_that_kind: ({ extension }) => `Questo file non è un ${extension.toUpperCase()}.`,
+  file_with_macros: "Questo documento contiene macro, cioè piccoli programmi. Lo salvi senza.",
+  empty_file: "Questo file è vuoto.",
+  images_only: "Questo campo accetta solo immagini.",
+  documents_only: "Questo campo accetta solo documenti, non immagini.",
+  file_gone: "Questo file non esiste più.",
+  files_unavailable: "I file non sono raggiungibili al momento. Avvisi l'amministratore.",
+  disk_full: "Non c'è più spazio. Avvisi l'amministratore.",
   already_joined: "Ha già accesso a questa società. Acceda.",
   account_exists: "Esiste già un accesso con questa e-mail. Inserisca la relativa password.",
   no_password: "Questa e-mail accede senza password. Ne chieda una al supporto del CRM, poi riapra questo link.",
@@ -271,6 +280,7 @@ export const reasons: ReasonTexts = {
   repository_key_needed: "L'indirizzo è cambiato: inserisca la chiave di accesso di questo repository.",
   settings_locked: "Qui le impostazioni sono bloccate. Si modificano in una copia.",
   only_in_copy: "Si modifica in un ambiente di prova, poi si applica in produzione.",
+  only_people: "Può farlo solo una persona, dallo schermo.",
   anonymised: "Questa persona è anonimizzata: la sua scheda non si può più modificare.",
   records_locked: "Le impostazioni di questa copia sono in corso di modifica. Le schede restano in attesa.",
   records_paused: "Le impostazioni sono in corso di aggiornamento. L'inserimento torna tra un istante: ciò che ha scritto resta qui.",
@@ -334,6 +344,8 @@ export const reasons: ReasonTexts = {
   number_expected: "Occorre un numero.",
   boolean_expected: "Occorre sì o no.",
   date_expected: "Occorre una data.",
+  file_expected: "Occorre un file.",
+  file_not_here: "Un file non va né in un gruppo di campi né in un evento.",
   group_expected: "Occorre un gruppo di campi.",
   unknown_record: "Questa scheda non esiste, o lei non può vederla.",
   linked_record_archived: "Questa scheda è archiviata: ne scelga un'altra.",
@@ -648,6 +660,7 @@ export const reasons: ReasonTexts = {
   service_silent: "Il servizio non risponde, o troppo lentamente.",
   service_not_public: "L'indirizzo del servizio non porta più a un sito pubblico.",
   service_key_missing: "In questo ambiente manca la chiave di accesso.",
+  service_site_to_approve: ({ site }) => `Il sito ${site} non è ancora convalidato: non è partito nulla.`,
   service_key_refused: "Il servizio rifiuta la chiave di accesso.",
   service_refuses: ({ status }) => `Il servizio rifiuta la richiesta (codice ${status}).`,
   service_too_large: "Il servizio invia una risposta troppo grande.",
@@ -807,6 +820,7 @@ export const reasons: ReasonTexts = {
   external_contract_name_taken: "Un contratto con questo nome è già in questo modulo.",
   external_contract_changed: "Qualcuno ha salvato questo contratto nel frattempo.",
   site_unknown: "Scelga uno dei siti del contratto.",
+  site_to_choose: ({ sites }) => `Dica quale di questi siti chiamare: ${sites.join(", ")}.`,
   contract_part_missing: ({ part }) => `Questo contratto rimanda a una parte introvabile: ${part}.`,
   contract_too_scattered: ({ max }) => `Questo contratto rimanda a troppi file: al massimo ${number(max)}.`,
   unknown_contract: "Questo contratto non è più in «Contratti in entrata».",

@@ -10,7 +10,7 @@ export type WidgetsReason = { "reason": "element_key_format" } | { "reason": "wi
 /**
  * Says which ones.
  */
-otherwise: Labels, } | { "reason": "confirmation_needed" } | { "reason": "path_not_from_central" } | { "reason": "path_start_needed" } | { "reason": "path_too_long", max: number, } | { "reason": "path_leads_elsewhere" } | { "reason": "single_record_needed" } | { "reason": "report_is_table" } | { "reason": "too_many_section_levels", max: number, } | { "reason": "section_inside_itself", key: string, } | { "reason": "element_twice", key: string, } | { "reason": "too_many_elements", max: number, } | { "reason": "tabs_or_content" } | { "reason": "unknown_container", key: string, } | { "reason": "unsuited_container" } | { "reason": "widget_kept_away", 
+otherwise: Labels, } | { "reason": "path_not_from_central" } | { "reason": "path_start_needed" } | { "reason": "path_too_long", max: number, } | { "reason": "path_leads_elsewhere" } | { "reason": "single_record_needed" } | { "reason": "report_is_table" } | { "reason": "too_many_section_levels", max: number, } | { "reason": "section_inside_itself", key: string, } | { "reason": "element_twice", key: string, } | { "reason": "too_many_elements", max: number, } | { "reason": "tabs_or_content" } | { "reason": "unknown_container", key: string, } | { "reason": "unsuited_container" } | { "reason": "widget_kept_away", 
 /**
  * Says what keeps it away, and what to do.
  */

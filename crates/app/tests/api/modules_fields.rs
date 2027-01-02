@@ -74,7 +74,7 @@ async fn a_field_is_added_where_it_is_asked(pool: PgPool) {
     assert_eq!(names(&form["parameters"], "name"), all);
     let types = parameter(&form, "type");
     let all = [
-        "text", "number", "date", "boolean", "list", "link", "object",
+        "text", "number", "date", "boolean", "list", "link", "file", "object",
     ];
     assert_eq!(names(&types["values"], "key"), all);
     let help = types["help"].as_str().unwrap();
