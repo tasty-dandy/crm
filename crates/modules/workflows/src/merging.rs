@@ -188,6 +188,7 @@ async fn stop(tx: &mut TenantTx, one: &Instance) -> Result<()> {
         kept: None,
         sent_events: None,
         dropped: timing::leave(tx, one.id, one.record_id).await?,
+        chosen: None,
     };
     sqlx::query("UPDATE workflows.instances SET ended_at = $2, last = $3 WHERE id = $1")
         .bind(one.id)

@@ -8,6 +8,7 @@ use crm_kernel::culture::Labels;
 use crm_kernel::events::BUSINESS;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, OWN_PREFIX, Permission, Result, TenantTx};
+use crm_presets::{Sharing, Way};
 use crm_services::Field;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -21,6 +22,7 @@ use crate::moving::{self, Choices, Move};
 use crate::person;
 use crate::sources::{self, Relation, Single};
 use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate};
+use crate::turns::{self, Candidate};
 use crate::versions::{self, Followers, Version};
 
 pub fn routes() -> Router<Db> {
@@ -31,6 +33,7 @@ pub fn routes() -> Router<Db> {
         .route("/actions", get(actions))
         .route("/relations/{object}", get(relations))
         .route("/person", get(person_fields))
+        .route("/turns/{team}", get(turns))
         .route("/single/{object}", get(single))
         .route("/records/{object}/{id}", get(followed))
         .route("/compose/{object}/{id}", post(compose))
@@ -89,6 +92,38 @@ async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<WorkflowDet
 async fn actions(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Action<WorkflowDeed>>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     Ok(Json(building::actions(&mut tx).await?))
+}
+
+/// How someone would be chosen in a team, and for which field.
+#[derive(Deserialize, TS)]
+#[ts(export)]
+#[serde(deny_unknown_fields)]
+struct TeamTurnQuery {
+    /// Type of the records, and their field.
+    object: String,
+    field: String,
+    way: Way,
+    guard: Option<String>,
+    most: Option<u32>,
+}
+
+/// Where everyone of a team is: who receives the next record. For who sets this.
+async fn turns(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(team): Path<Uuid>,
+    Query(asked): Query<TeamTurnQuery>,
+) -> Result<Json<Vec<Candidate>>> {
+    let mut tx = db.begin(&ctx, crm_schemas::WRITE).await?;
+    let sharing = Sharing {
+        team,
+        way: asked.way,
+        guard: asked.guard.filter(|guard| !guard.is_empty()),
+        most: asked.most,
+        otherwise: None,
+    };
+    let counted = (asked.object.as_str(), asked.field.as_str());
+    Ok(Json(turns::look(&mut tx, counted, &sharing).await?))
 }
 
 async fn create(

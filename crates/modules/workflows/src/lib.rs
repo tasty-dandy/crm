@@ -62,6 +62,7 @@ mod sources;
 mod starting;
 mod store;
 mod timing;
+mod turns;
 mod versions;
 mod views;
 mod wrongs;
@@ -205,6 +206,10 @@ impl Module for Workflows {
                 version: 14,
                 sql: include_str!("../migrations/0014_person.sql"),
             },
+            Migration {
+                version: 15,
+                sql: include_str!("../migrations/0015_turns.sql"),
+            },
         ]
     }
 
@@ -280,6 +285,7 @@ impl Module for Workflows {
     fn derived(&self) -> &'static [&'static str] {
         &[
             "workflows.timers",
+            "workflows.turns",
             "workflows.waiting_calls",
             "workflows.passages",
             "workflows.progress",

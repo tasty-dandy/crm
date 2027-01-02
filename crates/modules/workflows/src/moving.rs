@@ -175,6 +175,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
         made: None,
         sent_events: None,
         kept: None,
+        chosen: None,
         dropped: timing::leave(tx, one.id, one.record_id).await?,
     };
     let version = version_of(tx, &workflow).await?;

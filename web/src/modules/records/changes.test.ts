@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import type { Change } from "../../api/types/Change.ts";
+import type { TeamChoice } from "../../api/types/TeamChoice.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
-import { describeCommon } from "./changes.ts";
+import { chosenTexts, describeCommon } from "./changes.ts";
 import type { RecordKind } from "./kind.ts";
 
 const TABLE = "m_sales.base__accounts__contracts";
@@ -339,4 +340,18 @@ test("what a button asked for is told with the passage", () => {
   } as never);
   expect(line.verb).toContain("Perdu");
   expect(line.details.some((one) => one.includes("Nom") && one.includes("ACME 2"))).toBe(true);
+});
+
+test("tells how someone of a team was chosen, or why nobody was", () => {
+  const one = { field: { fr: "Responsable" }, team: "Ventes", way: "turn", person: "hugo" } as const;
+  const tell = (more: Partial<TeamChoice>) => chosenTexts([{ ...one, ...more }], () => "Hugo Petit")[0];
+  expect(tell({})).toBe("Responsable : Hugo Petit, à son tour dans « Ventes »");
+  expect(tell({ way: "least", count: 8, guard: { fr: "Lead en cours" } })).toBe(
+    "Responsable : Hugo Petit, qui a le moins de fiches dans « Ventes » (8, « Lead en cours »)",
+  );
+  expect(tell({ by_default: true })).toBe("Responsable : Hugo Petit, car personne n'était libre dans « Ventes »");
+  expect(tell({ person: null, passed_over: { away: 1, full: 2, barred: 0 } })).toBe(
+    "Responsable : personne n'était libre dans « Ventes » (1 absence, 2 au maximum)",
+  );
+  expect(tell({ team: null, person: null, passed_over: { away: 0, full: 0, barred: 0 } })).toContain("une équipe supprimée");
 });

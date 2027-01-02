@@ -17,6 +17,7 @@ use crate::acting::Made;
 use crate::does;
 use crate::following::{ADVANCING, By, seen};
 use crate::sending::EventSent;
+use crate::turns::Chosen;
 
 /// Most runs that are over, whatever is asked, and those told first.
 const MOST: u32 = 200;
@@ -93,6 +94,9 @@ struct Passage {
     /// The field that stays as it was: it goes to whoever had this start, and nobody did.
     #[sqlx(json(nullable))]
     kept: Option<Labels>,
+    /// How someone of a team was chosen for its fields, or why nobody was.
+    #[sqlx(json(nullable))]
+    chosen: Option<Vec<Chosen>>,
     /// Nothing really left.
     example: bool,
 }
@@ -125,7 +129,7 @@ pub async fn of_record(tx: &mut TenantTx, object: &str, record: Uuid, ended: u32
     let ids: Vec<Uuid> = runs.iter().map(|run| run.id).collect();
     let passages: Vec<Passage> = sqlx::query_as(
         "SELECT id, run_id, service, turn, asked_at, due_at, ended_at, outcome, reason, field,
-                made, sent, launched, kept, example
+                made, sent, launched, kept, chosen, example
          FROM workflows.passages WHERE run_id = ANY ($1) ORDER BY rank",
     )
     .bind(&ids)

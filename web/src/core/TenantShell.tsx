@@ -7,6 +7,7 @@ import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import { EntryBlocked, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile, LetterTile } from "../ui/tiles.tsx";
+import { MY_PROFILE_PAGE } from "./Absence.tsx";
 import { API_ACCESS_PAGE, MANAGE_CONNECTIONS, opensApiAccess } from "./apiAccess.ts";
 import { Entrance } from "./Entrance.tsx";
 import { CodeMissing, ProviderOnly } from "./Barred.tsx";
@@ -191,6 +192,9 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           <Avatar name={user.name} size="medium" />
           <span className="lines">
             <strong>{user.name}</strong>
+            <NavLink className="link" to={path(MY_PROFILE_PAGE)}>
+              {t.members.absence.myProfile}
+            </NavLink>
             {(opensApiAccess(can) || tenant.has_connections) && (
               <NavLink className="link" to={path(API_ACCESS_PAGE)}>
                 {t.access.title}

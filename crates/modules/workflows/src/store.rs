@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 
 pub use crm_filling::changing;
 use crm_guards::{Catalogue, GUARD, Kind, Place};
-use crm_kernel::auth::{self, ROLE};
+use crm_kernel::auth::{self, ROLE, TEAM};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
@@ -599,7 +599,7 @@ fn usages(found: impl Iterator<Item = Held>) -> Vec<Usage> {
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
     if !matches!(
         setting.kind,
-        PROPERTY | GUARD | HEARD | SENT | MODULE | ROLE | SERVICE | AUTOMATION
+        PROPERTY | GUARD | HEARD | SENT | MODULE | ROLE | TEAM | SERVICE | AUTOMATION
     ) {
         return Ok(Vec::new());
     }
@@ -644,6 +644,14 @@ async fn relying_among(
             buttons.any(|(_, button)| id.is_some_and(|id| button.roles.contains(&id)))
         };
         return Ok(usages(held.into_iter().filter(is_for)));
+    }
+    if setting.kind == TEAM {
+        let id: Option<Uuid> = setting.key.parse().ok();
+        let chooses = |held: &Held| {
+            let mut shared = held.definition.shared();
+            shared.any(|sharing| Some(sharing.team) == id)
+        };
+        return Ok(usages(held.into_iter().filter(chooses)));
     }
     let own = crm_schemas::business_events(tx).await?;
     let modules = modules(&own);
@@ -690,6 +698,8 @@ async fn unsound_among(
         .iter()
         .map(|one| automations::name_of(&one.module, &one.key))
         .collect();
+    let teams = auth::team_names(tx).await?.into_iter();
+    let teams: BTreeSet<Uuid> = teams.map(|(id, _)| id).collect();
     let own = crm_schemas::business_events(tx).await?;
     let modules = modules(&own);
     let is_sound = |one: &Workflow| {
@@ -721,6 +731,7 @@ async fn unsound_among(
                 let mut asked = button.asks.iter().filter(own);
                 asked.all(|one| has_field(&catalogue, object, &one.field))
             })
+            && definition.shared().all(|one| teams.contains(&one.team))
             && sources::objects(definition).all(|name| catalogue.record(name).is_ok())
             && definition.actions().all(|(.., action)| {
                 let is_offered = action.leaves_to().is_none() || services.contains(&action.service);
